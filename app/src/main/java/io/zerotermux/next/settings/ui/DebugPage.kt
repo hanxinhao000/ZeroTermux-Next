@@ -15,19 +15,28 @@ import io.zerotermux.next.common.stringResource
 internal fun DebugPage(
     showExamples: Boolean,
     onShowExamples: (Boolean) -> Unit,
+    keyNotResponding: Boolean,
+    onKeyNotResponding: (Boolean) -> Unit,
+    rejectSecrets: Boolean,
+    onRejectSecrets: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     CenteredList(modifier) {
-        item {
-            ListItem(
-                modifier = Modifier.toggleable(
-                    value = showExamples,
-                    role = Role.Switch,
-                    onValueChange = onShowExamples,
-                ),
-                headlineContent = { Text(stringResource(R.string.demo_data)) },
-                trailingContent = { Switch(checked = showExamples, onCheckedChange = null) },
-            )
-        }
+        item { DebugSwitch(showExamples, onShowExamples, R.string.demo_data) }
+        item { DebugSwitch(keyNotResponding, onKeyNotResponding, R.string.debug_key_not_responding) }
+        item { DebugSwitch(rejectSecrets, onRejectSecrets, R.string.debug_reject_secrets) }
     }
+}
+
+@Composable
+private fun DebugSwitch(checked: Boolean, onChange: (Boolean) -> Unit, label: Int) {
+    ListItem(
+        modifier = Modifier.toggleable(
+            value = checked,
+            role = Role.Switch,
+            onValueChange = onChange,
+        ),
+        headlineContent = { Text(stringResource(label)) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
+    )
 }

@@ -58,6 +58,8 @@ internal fun SettingsRoute(
     sync: SyncConfiguration?,
     isDebugBuild: Boolean,
     showExamples: Boolean,
+    keyNotResponding: Boolean,
+    rejectSecrets: Boolean,
     sshKeys: List<SshKey>,
     ai: AiSettings,
     sshHosts: List<SshHost>,
@@ -146,6 +148,10 @@ internal fun SettingsRoute(
         Page.Debug -> DebugPage(
             showExamples = showExamples,
             onShowExamples = model::setExamples,
+            keyNotResponding = keyNotResponding,
+            onKeyNotResponding = model::setKeyNotResponding,
+            rejectSecrets = rejectSecrets,
+            onRejectSecrets = model::setRejectSecrets,
             modifier = modifier,
         )
         Page.Ai -> AiSettingsPage(

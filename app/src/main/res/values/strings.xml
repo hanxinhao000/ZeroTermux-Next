@@ -50,6 +50,8 @@
     <string name="terracotta_theme">Terracotta</string>
     <string name="debug_tools">Debug tools</string>
     <string name="demo_data">Show sample data</string>
+    <string name="debug_key_not_responding">Security key does not respond</string>
+    <string name="debug_reject_secrets">Passphrase and PIN checks fail</string>
     <string name="distro_debian" translatable="false">Debian 13</string>
     <string name="distro_ubuntu" translatable="false">Ubuntu 26.04</string>
     <string name="distro_alpine" translatable="false">Alpine Linux</string>

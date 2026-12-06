@@ -105,6 +105,8 @@ internal fun ZeroTermuxApp(
     val nav = rememberAppNavigation(navigation.startPage)
     val sshKeys by model.sshKeys.keys.collectAsStateWithLifecycle()
     val ai by model.ai.settings.collectAsStateWithLifecycle()
+    val keyNotResponding by model.keyNotResponding.collectAsStateWithLifecycle()
+    val rejectSecrets by model.rejectSecrets.collectAsStateWithLifecycle()
     var showAdd by rememberSaveable { mutableStateOf(false) }
     val installedPlugins by model.plugins.installed.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -493,6 +495,8 @@ internal fun ZeroTermuxApp(
                     sync = sync,
                     isDebugBuild = isDebugBuild,
                     showExamples = snapshot.showExamples,
+                    keyNotResponding = keyNotResponding,
+                    rejectSecrets = rejectSecrets,
                     sshKeys = sshKeys,
                     ai = ai,
                     sshHosts = ssh.hosts,
