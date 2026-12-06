@@ -28,7 +28,8 @@ adb shell am start -n io.zerotermux.next/.MainActivity
 | --- | --- |
 | `MainActivity.kt` | 启动应用、主题与系统栏，收集 ViewModel 的界面状态；接收长按图标的快捷方式；`singleTask`，从后台回来保持原页面 |
 | `ZeroTermuxApp.kt` | 顶层导航、页面切换动画、会话页、多选、各类确认框、快捷方式的处理与发布 |
-| `Appearance.kt` | 外观偏好、按主题色相生成整套配色、全部颜色角色的过渡、ViewModel |
+| `Appearance.kt` | 外观偏好、按主题色相生成整套配色、全部颜色角色的过渡 |
+| `PrototypeViewModel.kt` | 持有全部模拟后端与存储；外观与导航设置的读写；示例数据开关、删除密钥、启动环境、快捷方式请求 |
 | `AppLanguage.kt` | 应用内语言设置与切换时的淡入淡出（不重建页面） |
 | `TextWrapping.kt` | 中文按词断行：ICU 分词加词表，项目内的 `stringResource` 都经过它 |
 | `CommonUi.kt` | 应用栏、分组标题、发行版标志与强调色、操作行、三段式选择、`facts()` 信息行、相对时间 |

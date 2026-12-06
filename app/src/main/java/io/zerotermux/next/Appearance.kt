@@ -3,10 +3,8 @@ package io.zerotermux.next
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.Typography
-import android.app.Application
 import android.content.Context
 import android.os.Build
-import androidx.core.content.edit
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.ColorScheme
@@ -19,11 +17,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.core.graphics.ColorUtils
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 internal enum class ThemeMode { System, Light, Dark }
 internal enum class ThemeColor { System, Blue, Green, Terracotta }
@@ -41,92 +34,6 @@ internal data class NavigationSettings(val startPage: Destination, val home: Hom
 
 internal val supportsSystemColors: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
-internal class PrototypeViewModel(application: Application) : AndroidViewModel(application) {
-    val backend: EnvironmentBackend = MockEnvironmentBackend(
-        application.getSharedPreferences("mock_environments", Context.MODE_PRIVATE),
-    )
-    val ssh = MockSshBackend(
-        application.getSharedPreferences("mock_ssh", Context.MODE_PRIVATE),
-        showExamples = backend.snapshot.value.showExamples,
-    )
-    val plugins = PluginStore(showExamples = backend.snapshot.value.showExamples)
-    val sshKeys = SshKeyStore(
-        application.getSharedPreferences("ssh_keys", Context.MODE_PRIVATE),
-        showExamples = backend.snapshot.value.showExamples,
-    )
-    val sync = LocalSyncSettings(application.getSharedPreferences("sync_config", Context.MODE_PRIVATE))
-
-    private val preferences = application.getSharedPreferences("appearance", Context.MODE_PRIVATE)
-    private val savedMode = preferences.getString("mode", null)
-    private val savedColor = preferences.getString("color", null)
-    private val appearanceState = MutableStateFlow(
-        AppearanceSettings(
-            mode = ThemeMode.entries.firstOrNull { it.name == savedMode } ?: ThemeMode.System,
-            color = ThemeColor.entries.firstOrNull {
-                it.name == savedColor && (it != ThemeColor.System || supportsSystemColors)
-            } ?: if (supportsSystemColors) ThemeColor.System else ThemeColor.Blue,
-        ),
-    )
-    val appearance = appearanceState.asStateFlow()
-    private val navigationState = MutableStateFlow(
-        NavigationSettings(
-            startPage = Destination.entries.firstOrNull {
-                it.name == preferences.getString("start_page", null)
-            } ?: Destination.Environments,
-            home = HomeDisplaySettings(
-                // Older saves could hide both groups; one group always stays visible now.
-                showLocal = preferences.getBoolean("home_local", true) ||
-                    !preferences.getBoolean("home_ssh", true),
-                showSsh = preferences.getBoolean("home_ssh", true),
-                sshFirst = preferences.getBoolean("home_ssh_first", false),
-            ),
-        ),
-    )
-    val navigation = navigationState.asStateFlow()
-
-    fun setAppearance(settings: AppearanceSettings) {
-        appearanceState.value = settings
-        preferences.edit {
-            putString("mode", settings.mode.name)
-            putString("color", settings.color.name)
-        }
-    }
-
-    fun setNavigation(settings: NavigationSettings) {
-        navigationState.value = settings
-        preferences.edit {
-            putString("start_page", settings.startPage.name)
-            putBoolean("home_local", settings.home.showLocal)
-            putBoolean("home_ssh", settings.home.showSsh)
-            putBoolean("home_ssh_first", settings.home.sshFirst)
-        }
-    }
-
-    /** One switch for all example data: environments, sessions, SSH hosts and plugins. */
-    fun setExamples(show: Boolean) {
-        backend.resetExamples(show)
-        ssh.setExamples(show)
-        plugins.setExamples(show)
-        sshKeys.setExamples(show)
-    }
-
-    /** Deleting a key also clears it from the hosts and the SFTP sync that used it. */
-    fun deleteKey(id: String) {
-        sshKeys.delete(id)
-        ssh.forgetKey(id)
-        sync.configuration.value?.takeIf { it.authentication.keyId == id }?.let {
-            sync.save(it.copy(authentication = it.authentication.copy(keyId = null)))
-        }
-    }
-
-    fun start(id: Long) {
-        viewModelScope.launch { backend.start(id) }
-    }
-
-    /** Set from a launcher shortcut's intent; the app performs it once and clears it. */
-    val shortcutRequest = MutableStateFlow<ShortcutAction?>(null)
-}
 
 /** One HSL color; hue in degrees, saturation and lightness 0..1. */
 private fun hsl(hue: Float, saturation: Float, lightness: Float) =

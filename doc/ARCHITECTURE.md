@@ -31,7 +31,7 @@ gradle/, gradlew     Gradle Wrapper
 flowchart TD
     Activity["MainActivity<br/>唯一的 Activity，接收快捷方式"]
     App["ZeroTermuxApp<br/>导航、页面切换、对话框"]
-    VM["PrototypeViewModel（Appearance.kt）<br/>持有全部状态与模拟后端"]
+    VM["PrototypeViewModel.kt<br/>持有全部状态与模拟后端"]
     Screens["各页面<br/>EnvironmentHome、EnvironmentDetailsScreen、CreateEnvironmentScreen、<br/>TerminalScreen、Plugins、SettingsScreen、SshKeys、Permissions、Repair、About……"]
     Common["公共界面<br/>CommonUi、PressFeedback、TextWrapping"]
     Backends["模拟后端与存储<br/>EnvironmentBackend、MockSshBackend、SshKeyStore、<br/>PluginStore、LocalSyncSettings"]
