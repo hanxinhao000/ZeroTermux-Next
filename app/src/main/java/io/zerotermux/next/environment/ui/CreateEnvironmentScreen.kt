@@ -1,5 +1,6 @@
 package io.zerotermux.next.environment.ui
 
+import android.net.Uri
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.getValue
@@ -34,12 +35,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
+import io.zerotermux.next.environment.PreviewManifest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import io.zerotermux.next.R
 import io.zerotermux.next.common.CenteredList
 import io.zerotermux.next.common.ActionIconButton
@@ -52,8 +51,6 @@ import io.zerotermux.next.common.SectionHeading
 import io.zerotermux.next.common.plainText
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.Distribution
-import io.zerotermux.next.environment.data.PreviewManifest
-import io.zerotermux.next.environment.data.readPreviewManifest
 
 private enum class CreationStage { Sources, CloudCatalog, LocalFile, Review, Transfer, Failed, Complete }
 private enum class CreationSource { Cloud, Local }
@@ -64,6 +61,8 @@ internal fun CreateEnvironmentScreen(
     onCreate: (Distribution, String) -> Long,
     onEnableTermux: () -> Unit,
     onStart: (Long) -> Unit,
+    /** Reads an exported manifest; returns null when the file is not one. */
+    readManifest: suspend (Uri) -> PreviewManifest?,
     initialDistribution: Distribution? = null,
     existingNames: List<String> = emptyList(),
 ) {
@@ -87,7 +86,6 @@ internal fun CreateEnvironmentScreen(
     var progress by rememberSaveable { mutableIntStateOf(0) }
     var failureSimulated by rememberSaveable { mutableStateOf(false) }
     var createdId by rememberSaveable { mutableStateOf<Long?>(null) }
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     fun acceptManifest(manifest: PreviewManifest) {
@@ -104,7 +102,7 @@ internal fun CreateEnvironmentScreen(
             reading = true
             fileError = false
             scope.launch {
-                val manifest = withContext(Dispatchers.IO) { readPreviewManifest(context, uri) }
+                val manifest = readManifest(uri)
                 reading = false
                 if (stage == CreationStage.LocalFile) {
                     if (manifest == null) fileError = true else acceptManifest(manifest)

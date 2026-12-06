@@ -1,5 +1,6 @@
 package io.zerotermux.next.environment.ui
 
+import android.net.Uri
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,13 +47,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
+import io.zerotermux.next.environment.PREVIEW_MIME
+import io.zerotermux.next.environment.previewFilename
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.sin
 import io.zerotermux.next.R
 import io.zerotermux.next.common.CenteredList
@@ -76,9 +76,6 @@ import io.zerotermux.next.environment.Distribution
 import io.zerotermux.next.environment.EnvironmentStatus
 import io.zerotermux.next.environment.LinuxEnvironment
 import io.zerotermux.next.environment.TerminalSession
-import io.zerotermux.next.environment.data.PREVIEW_MIME
-import io.zerotermux.next.environment.data.previewFilename
-import io.zerotermux.next.environment.data.writePreviewManifest
 import io.zerotermux.next.plugins.Plugin
 import io.zerotermux.next.plugins.PluginInstall
 import io.zerotermux.next.plugins.ui.PluginIcon
@@ -102,9 +99,10 @@ internal fun EnvironmentDetails(
     onStop: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    /** Writes this environment's manifest to the chosen file; returns whether it succeeded. */
+    onExport: suspend (Uri, String) -> Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val name = environment.displayName()
     val now = rememberNow()
@@ -116,9 +114,7 @@ internal fun EnvironmentDetails(
         if (uri != null && !exporting) {
             exporting = true
             scope.launch {
-                exportSucceeded = withContext(Dispatchers.IO) {
-                    writePreviewManifest(context, uri, environment.distribution, name)
-                }
+                exportSucceeded = onExport(uri, name)
                 exporting = false
             }
         }

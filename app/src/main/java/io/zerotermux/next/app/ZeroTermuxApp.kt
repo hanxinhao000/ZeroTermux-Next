@@ -49,6 +49,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.dp
 import io.zerotermux.next.common.pluralStringResource
+import io.zerotermux.next.environment.data.readPreviewManifest
+import io.zerotermux.next.environment.data.writePreviewManifest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,8 +75,8 @@ import io.zerotermux.next.environment.EnvironmentSnapshot
 import io.zerotermux.next.environment.EnvironmentStatus
 import io.zerotermux.next.environment.LinuxEnvironment
 import io.zerotermux.next.environment.TerminalSession
-import io.zerotermux.next.environment.data.PreviewManifest
-import io.zerotermux.next.environment.data.previewFilename
+import io.zerotermux.next.environment.PreviewManifest
+import io.zerotermux.next.environment.previewFilename
 import io.zerotermux.next.environment.data.writePreviewManifests
 import io.zerotermux.next.environment.ui.CreateEnvironmentScreen
 import io.zerotermux.next.environment.ui.EmptyContent
@@ -503,6 +505,7 @@ internal fun ZeroTermuxApp(
                 onExit = ::closePage,
                 onCreate = model.backend::createEnvironment,
                 onEnableTermux = { openTerminal(model.backend.enableTermux()) },
+                readManifest = { uri -> withContext(Dispatchers.IO) { readPreviewManifest(context, uri) } },
                 onStart = { id ->
                     environmentId = id
                     page = Page.Details
@@ -678,6 +681,9 @@ internal fun ZeroTermuxApp(
                         onStop = { stopTarget = environment.id },
                         onRename = { renameTarget = environment.id },
                         onDelete = { deleteTarget = environment.id },
+                        onExport = { uri, name ->
+                            withContext(Dispatchers.IO) { writePreviewManifest(context, uri, environment.distribution, name) }
+                        },
                         modifier = modifier,
                     )
                 }

@@ -5,24 +5,12 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.provider.DocumentsContract
 import org.json.JSONObject
-import io.zerotermux.next.common.plainText
 import io.zerotermux.next.environment.Distribution
+import io.zerotermux.next.environment.PREVIEW_EXTENSION
+import io.zerotermux.next.environment.PREVIEW_MIME
+import io.zerotermux.next.environment.PreviewManifest
 
 private const val MAX_PREVIEW_BYTES = 8192
-internal const val PREVIEW_EXTENSION = ".ztpreview"
-
-internal data class PreviewManifest(val distribution: Distribution, val name: String, val filename: String)
-
-/**
- * A generic binary type, so the system file picker keeps the .ztpreview name as written instead of
- * appending ".json" and showing a different extension from the one the app describes.
- */
-internal const val PREVIEW_MIME = "application/octet-stream"
-
-internal fun previewFilename(name: String): String =
-    name.plainText().map { if (it.isLetterOrDigit() || it in " -_.") it else '_' }
-        .joinToString("").trim().take(72).trim('.').ifBlank { "ZeroTermux" } + PREVIEW_EXTENSION
-
 internal fun writePreviewManifests(context: Context, tree: Uri, manifests: List<PreviewManifest>): Int {
     val resolver = context.contentResolver
     val folder = runCatching {
