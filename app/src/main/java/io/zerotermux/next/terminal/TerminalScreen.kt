@@ -1,11 +1,11 @@
 package io.zerotermux.next.terminal
 
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.selected
 import io.zerotermux.next.ai.AgentReply
+import io.zerotermux.next.ai.AgentTurn
 import io.zerotermux.next.ai.AiApproval
 import io.zerotermux.next.ai.ui.AiTaskSheet
 import io.zerotermux.next.common.pluralStringResource
@@ -141,10 +141,12 @@ internal fun TerminalScreen(
     onSelect: (String) -> Unit,
     onNew: () -> Unit,
     onClose: (String) -> Unit,
+    /** Each session's command line and AI, held by the view model so they survive this page. */
+    workspace: TerminalWorkspace,
     /** The assistant's model name and how to ask it; null while AI is off or has no connection. */
     aiModel: String? = null,
     /** Asks the AI for the next step of a task; null while AI is off or has no connection. */
-    aiNext: (suspend (task: String, completed: Int) -> AgentReply)? = null,
+    aiNext: (suspend (task: String, history: List<AgentTurn>) -> AgentReply)? = null,
     aiApproval: AiApproval = AiApproval.ReadOnly,
     /** Whether requests carry the environment and folder, and the recent output (from the AI settings). */
     aiSendsContext: Boolean = false,
@@ -165,21 +167,10 @@ internal fun TerminalScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // Per session, so switching sessions keeps what each one has on its command line and screen.
-    val inputs = remember { mutableMapOf<String, TerminalInput>() }
     val listStates = remember { mutableMapOf<String, LazyListState>() }
-    val input = inputs.getOrPut(current.key) { TerminalInput() }
-    val currentApproval by rememberUpdatedState(aiApproval)
-    val currentNext by rememberUpdatedState(aiNext)
+    val input = workspace.input(current.key)
     // One agent per session, so a task keeps running in its own session while another is in view.
-    val agents = remember { mutableMapOf<String, TerminalAgent>() }
-    val agent = agents.getOrPut(current.key) {
-        TerminalAgent(
-            scope = scope,
-            input = input,
-            next = { task, completed -> requireNotNull(currentNext)(task, completed) },
-            approval = { currentApproval },
-        )
-    }
+    val agent = workspace.agent(current.key)
     fun paste() {
         if (agent.active) return
         val clipboard = context.getSystemService(ClipboardManager::class.java)
@@ -312,7 +303,7 @@ internal fun TerminalScreen(
             label = "session",
         ) { key ->
         val shown = tabs.find { it.key == key } ?: current
-        val shownInput = inputs.getOrPut(key) { TerminalInput() }
+        val shownInput = workspace.input(key)
         val lines = transcript(shown, user, host, shownInput)
         val listState = listStates.getOrPut(key) { LazyListState() }
         LaunchedEffect(key, lines.size, shownInput.line.text) { listState.scrollToItem(lines.lastIndex.coerceAtLeast(0)) }
@@ -406,6 +397,7 @@ internal fun TerminalScreen(
         }
     }
     if (showAi && aiNext != null && aiModel != null) {
+        val next = aiNext
         val outputLabel = stringResource(R.string.ai_recent_output)
         AiTaskSheet(
             model = aiModel,
@@ -417,7 +409,7 @@ internal fun TerminalScreen(
             onStart = { task ->
                 showAi = false
                 keyboard?.hide()
-                agent.start(task)
+                agent.start(task, next, aiApproval)
             },
             onDismiss = { showAi = false },
         )

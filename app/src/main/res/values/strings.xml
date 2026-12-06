@@ -486,4 +486,7 @@
     <string name="ai_done_disk">The root file system is 41%% full with 18 GB free; the largest folder in your home folder is projects, 2.1 GB.</string>
     <string name="ai_done_memory">1.2 GB of 3.8 GB memory is in use.</string>
     <string name="ai_done_unknown">The AI could not work out this task. Try rewording it, or describe the specific steps you want.</string>
+    <string name="ai_done_install_skipped">%1$s was not installed: the install step was skipped.</string>
+    <string name="ai_done_upgrade_skipped">Packages were not upgraded: the upgrade step was skipped.</string>
+    <string name="ai_done_check_skipped">Not done: a step that checks the system was skipped.</string>
 </resources>

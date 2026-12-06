@@ -29,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.zerotermux.next.ai.PackageManager
 import io.zerotermux.next.ai.data.MockAiAgent
 import io.zerotermux.next.common.pluralStringResource
 import io.zerotermux.next.environment.data.readPreviewManifest
@@ -323,17 +322,16 @@ internal fun ZeroTermuxApp(
                 Distribution.Ubuntu -> "dev" to "ubuntu"
                 Distribution.Alpine -> "root" to "alpine"
             }
-            val packages = when (terminalEnvironment.distribution) {
-                Distribution.Debian, Distribution.Ubuntu -> PackageManager.Apt
-                Distribution.Alpine -> PackageManager.Apk
-                Distribution.Termux -> PackageManager.Pkg
-            }
             TerminalScreen(
                 aiModel = ai.connection?.model?.takeIf { ai.ready },
                 aiSendsContext = ai.sendContext,
-                aiSendsOutput = ai.sendOutput,
-                aiNext = if (ai.ready) { task, completed -> MockAiAgent.next(task, completed, packages) } else null,
+                aiNext = if (ai.ready) {
+                    { task, history -> MockAiAgent.next(task, history, terminalEnvironment.distribution) }
+                } else {
+                    null
+                },
                 aiApproval = ai.approval,
+                workspace = model.workspace,
                 title = terminalEnvironment.displayName(),
                 user = user,
                 host = host,
@@ -349,6 +347,7 @@ internal fun ZeroTermuxApp(
                 },
                 onNew = { model.backend.newSession(terminalEnvironment.id)?.let { nav.terminalSessionId = it } },
                 onClose = { key ->
+                    model.workspace.close(key)
                     val remaining = snapshot.terminalsOf(terminalEnvironment.id).filterNot { it.id == key.toLong() }
                     model.backend.closeSession(key.toLong())
                     if (key.toLong() == nav.terminalSessionId) {
@@ -362,10 +361,9 @@ internal fun ZeroTermuxApp(
             TerminalScreen(
                 aiModel = ai.connection?.model?.takeIf { ai.ready },
                 aiSendsContext = ai.sendContext,
-                aiSendsOutput = ai.sendOutput,
-                // The remote system's package manager is not known yet; apt is the common case.
-                aiNext = if (ai.ready) { task, completed -> MockAiAgent.next(task, completed, PackageManager.Apt) } else null,
+                aiNext = if (ai.ready) { task, history -> MockAiAgent.next(task, history, null) } else null,
                 aiApproval = ai.approval,
+                workspace = model.workspace,
                 title = sshHost.name,
                 user = sshHost.username,
                 host = sshHost.address.substringBefore('.'),
@@ -376,6 +374,7 @@ internal fun ZeroTermuxApp(
                 onSelect = { nav.sshSessionId = it },
                 onNew = { model.ssh.open(sshHost.id)?.let { nav.sshSessionId = it } },
                 onClose = { key ->
+                    model.workspace.close(key)
                     val remaining = hostSessions.filterNot { it.id == key }
                     model.ssh.close(key)
                     if (key == nav.sshSessionId) {

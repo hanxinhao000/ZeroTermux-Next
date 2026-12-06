@@ -460,4 +460,7 @@
     <string name="ai_done_disk">根分区已用 41%%，剩余 18 GB；主目录中占用最多的是 projects，2.1 GB。</string>
     <string name="ai_done_memory">内存共 3.8 GB，已用 1.2 GB。</string>
     <string name="ai_done_unknown">没能理解这个任务。换一种说法，或描述要完成的具体操作。</string>
+    <string name="ai_done_install_skipped">没有安装 %1$s：安装这一步被跳过了。</string>
+    <string name="ai_done_upgrade_skipped">软件包没有升级：升级这一步被跳过了。</string>
+    <string name="ai_done_check_skipped">没有完成：查看这一步被跳过了。</string>
 </resources>

@@ -23,6 +23,7 @@ import io.zerotermux.next.settings.NavigationSettings
 import io.zerotermux.next.ssh.data.MockSshBackend
 import io.zerotermux.next.ssh.data.SshKeyStore
 import io.zerotermux.next.sync.data.LocalSyncSettings
+import io.zerotermux.next.terminal.TerminalWorkspace
 
 internal class PrototypeViewModel(application: Application) : AndroidViewModel(application) {
     val backend: EnvironmentBackend = MockEnvironmentBackend(
@@ -42,6 +43,8 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         showExamples = backend.snapshot.value.showExamples,
     )
     val sync = LocalSyncSettings(application.getSharedPreferences("sync_config", Context.MODE_PRIVATE))
+    /** Each terminal session's command line and AI, kept here so they survive the terminal page. */
+    val workspace = TerminalWorkspace(viewModelScope)
 
     private val preferences = application.getSharedPreferences("appearance", Context.MODE_PRIVATE)
     private val savedMode = preferences.getString("mode", null)

@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.zerotermux.next.ai.AgentReply
 import io.zerotermux.next.ai.AgentStep
+import io.zerotermux.next.ai.AgentTurn
 import io.zerotermux.next.ai.AiApproval
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -30,8 +31,6 @@ internal sealed interface AgentState {
 internal class TerminalAgent(
     private val scope: CoroutineScope,
     private val input: TerminalInput,
-    private val next: suspend (task: String, completed: Int) -> AgentReply,
-    private val approval: () -> AiApproval,
 ) {
     var state by mutableStateOf<AgentState>(AgentState.Idle)
         private set
@@ -40,31 +39,49 @@ internal class TerminalAgent(
 
     val active: Boolean get() = state is AgentState.Working || state is AgentState.Asking
 
-    fun start(task: String) {
+    /**
+     * Starts a task. [next] is asked for each step with everything that happened so far;
+     * [approval] decides which commands wait for the person.
+     */
+    fun start(
+        task: String,
+        next: suspend (task: String, history: List<AgentTurn>) -> AgentReply,
+        approval: AiApproval,
+    ) {
         job?.cancel()
-        job = scope.launch { run(task) }
+        input.clearLine()
+        job = scope.launch { run(task, next, approval) }
     }
 
-    private suspend fun run(task: String) {
-        var completed = 0
+    private suspend fun run(
+        task: String,
+        next: suspend (task: String, history: List<AgentTurn>) -> AgentReply,
+        approval: AiApproval,
+    ) {
+        val history = mutableListOf<AgentTurn>()
         while (true) {
             state = AgentState.Working(task, null)
-            when (val reply = next(task, completed)) {
+            when (val reply = next(task, history)) {
                 is AgentReply.Finished -> {
                     state = AgentState.Finished(reply.summary, reply.summaryArgs)
                     return
                 }
                 is AgentReply.Run -> {
                     val step = reply.step
-                    completed++
-                    if (approval().needsConfirmation(step)) {
+                    if (approval.needsConfirmation(step.command)) {
                         state = AgentState.Asking(task, step)
                         val answer = CompletableDeferred<Boolean>().also { decision = it }
-                        if (!answer.await()) continue
+                        val run = answer.await()
+                        decision = null
+                        if (!run) {
+                            history += AgentTurn(step, ran = false, output = emptyList())
+                            continue
+                        }
                     }
                     state = AgentState.Working(task, step)
                     input.typeForAi(step.command)
                     input.enterForAi(step.command, step.output)
+                    history += AgentTurn(step, ran = true, output = step.output)
                 }
             }
         }
@@ -75,7 +92,9 @@ internal class TerminalAgent(
         decision?.complete(run)
     }
 
+    /** Stops only while the AI is operating; a finished or idle agent keeps its state. */
     fun stop() {
+        if (!active) return
         job?.cancel()
         input.clearLine()
         state = AgentState.Stopped

@@ -26,14 +26,13 @@ internal data class AiConnection(
 )
 
 /**
- * [sendContext]: requests carry the environment's distribution and current folder.
- * [sendOutput]: requests also carry the terminal's recent output, which may contain file names and other data.
+ * [sendContext]: requests carry the environment's distribution and current folder. The output of
+ * the commands the AI runs is always sent, since the AI decides each next step from it.
  */
 internal data class AiSettings(
     val enabled: Boolean,
     val connection: AiConnection?,
     val sendContext: Boolean = true,
-    val sendOutput: Boolean = false,
     val approval: AiApproval = AiApproval.ReadOnly,
 ) {
     /** The terminal offers the assistant only when it is on and has somewhere to send requests. */
@@ -48,8 +47,9 @@ internal enum class AiApproval(val label: Int) {
     None(R.string.ai_approval_none),
     ;
 
-    fun needsConfirmation(step: AgentStep): Boolean = when (this) {
-        ReadOnly -> !step.readOnly
+    /** Read-only is judged on this device from the command itself, see [isReadOnlyCommand]. */
+    fun needsConfirmation(command: String): Boolean = when (this) {
+        ReadOnly -> !isReadOnlyCommand(command)
         Every -> true
         None -> false
     }
@@ -58,11 +58,13 @@ internal enum class AiApproval(val label: Int) {
 /** One command the AI runs, what it is for, and (until the runtime core runs it for real) its output. */
 internal data class AgentStep(
     val command: String,
-    val readOnly: Boolean,
     val purpose: Int,
     val purposeArgs: List<String> = emptyList(),
     val output: List<String> = emptyList(),
 )
+
+/** What happened to a step: run, with its output, or skipped by the person. The AI decides the next step from these. */
+internal data class AgentTurn(val step: AgentStep, val ran: Boolean, val output: List<String>)
 
 /** The AI's answer when asked what to do next: run another command, or report that the task is done. */
 internal sealed interface AgentReply {
@@ -70,12 +72,6 @@ internal sealed interface AgentReply {
     data class Finished(val summary: Int, val summaryArgs: List<String> = emptyList()) : AgentReply
 }
 
-/** The package manager the AI's commands use, from the environment the terminal runs in. */
-internal enum class PackageManager(val refresh: String, val install: String, val upgrade: String) {
-    Apt("sudo apt update", "sudo apt install -y", "sudo apt upgrade -y"),
-    Apk("apk update", "apk add", "apk upgrade"),
-    Pkg("pkg update", "pkg install -y", "pkg upgrade -y"),
-}
 
 /** The result of trying a connection before relying on it. */
 internal sealed interface AiCheck {
