@@ -1,6 +1,9 @@
 package io.zerotermux.next.ai.data
 
 import io.zerotermux.next.R
+import io.zerotermux.next.ai.AiCheck
+import io.zerotermux.next.ai.AiConnection
+import io.zerotermux.next.ai.AiFormat
 import io.zerotermux.next.ai.AiSuggestion
 import io.zerotermux.next.ai.PackageManager
 import kotlinx.coroutines.delay
@@ -12,6 +15,21 @@ import kotlinx.coroutines.delay
  */
 internal object MockAiAssistant {
     private const val THINKING_MS = 700L
+
+    /** Tries the connection the way the real client will: a small request, timed. */
+    suspend fun check(connection: AiConnection): AiCheck {
+        delay(900)
+        return if (connection.apiKeySet) AiCheck.Reachable(latencyMs = 320) else AiCheck.Failed(R.string.ai_check_no_key)
+    }
+
+    /** The models the service lists for this key. */
+    suspend fun models(format: AiFormat): List<String> {
+        delay(600)
+        return when (format) {
+            AiFormat.OpenAi -> listOf("gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini")
+            AiFormat.Anthropic -> listOf("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
+        }
+    }
 
     suspend fun suggest(request: String, packages: PackageManager): AiSuggestion {
         delay(THINKING_MS)

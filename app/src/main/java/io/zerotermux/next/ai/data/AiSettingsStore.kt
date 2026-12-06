@@ -18,6 +18,26 @@ internal class AiSettingsStore(private val preferences: SharedPreferences) {
         state.value = state.value.copy(enabled = enabled)
     }
 
+    fun setSendContext(send: Boolean) {
+        preferences.edit { putBoolean("send_context", send) }
+        state.value = state.value.copy(sendContext = send)
+    }
+
+    fun setSendOutput(send: Boolean) {
+        preferences.edit { putBoolean("send_output", send) }
+        state.value = state.value.copy(sendOutput = send)
+    }
+
+    fun removeConnection() {
+        preferences.edit {
+            remove("format")
+            remove("address")
+            remove("model")
+            remove("api_key_set")
+        }
+        state.value = state.value.copy(connection = null)
+    }
+
     fun saveConnection(connection: AiConnection) {
         preferences.edit {
             putString("format", connection.format.name)
@@ -41,6 +61,11 @@ internal class AiSettingsStore(private val preferences: SharedPreferences) {
         } else {
             null
         }
-        return AiSettings(preferences.getBoolean("enabled", false), connection)
+        return AiSettings(
+            enabled = preferences.getBoolean("enabled", false),
+            connection = connection,
+            sendContext = preferences.getBoolean("send_context", true),
+            sendOutput = preferences.getBoolean("send_output", false),
+        )
     }
 }

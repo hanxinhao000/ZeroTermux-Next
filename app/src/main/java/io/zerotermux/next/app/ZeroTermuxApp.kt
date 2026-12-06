@@ -330,6 +330,8 @@ internal fun ZeroTermuxApp(
             }
             TerminalScreen(
                 aiModel = ai.connection?.model?.takeIf { ai.ready },
+                aiSendsContext = ai.sendContext,
+                aiSendsOutput = ai.sendOutput,
                 askAi = if (ai.ready) { request -> MockAiAssistant.suggest(request, packages) } else null,
                 title = terminalEnvironment.displayName(),
                 user = user,
@@ -358,6 +360,8 @@ internal fun ZeroTermuxApp(
             val hostSessions = ssh.sessions.filter { it.hostId == sshHost.id }
             TerminalScreen(
                 aiModel = ai.connection?.model?.takeIf { ai.ready },
+                aiSendsContext = ai.sendContext,
+                aiSendsOutput = ai.sendOutput,
                 // The remote system's package manager is not known yet; apt is the common case.
                 askAi = if (ai.ready) { request -> MockAiAssistant.suggest(request, PackageManager.Apt) } else null,
                 title = sshHost.name,

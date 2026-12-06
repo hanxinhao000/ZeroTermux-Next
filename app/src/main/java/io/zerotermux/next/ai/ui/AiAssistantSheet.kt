@@ -49,6 +49,7 @@ import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.AppIcon
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.SectionHeading
+import io.zerotermux.next.common.facts
 import io.zerotermux.next.common.plainText
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.terminal.TerminalBackground
@@ -70,6 +71,8 @@ private sealed interface AssistantState {
 @Composable
 internal fun AiAssistantSheet(
     model: String,
+    /** What each request carries besides the typed text; empty when only the text is sent. */
+    includes: List<String>,
     ask: suspend (String) -> AiSuggestion,
     onUseCommand: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -93,6 +96,12 @@ internal fun AiAssistantSheet(
             Column(Modifier.padding(start = 16.dp)) {
                 SectionHeading(stringResource(R.string.ai_assistant), style = MaterialTheme.typography.titleMedium)
                 Text(model, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (includes.isEmpty()) stringResource(R.string.ai_includes_nothing)
+                    else stringResource(R.string.ai_includes, facts(*includes.toTypedArray())),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
