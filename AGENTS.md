@@ -32,8 +32,9 @@ ZeroTermux‑Next 是 Android 上的 Linux 环境管理工具，由 ZeroTermux �
 
 ## 代码约定
 
-- 先用已有的实现。公共的标题、图标、信息行和操作行在 `CommonUi.kt`，按压反馈在 `PressFeedback.kt`。同用途、同交互的元素调用同一实现；有缺口就扩展公共组件，并迁移受影响的调用点。
-- 文字一律通过项目内的 `stringResource`（`TextWrapping.kt`）取得，中文才能按词断行。多项信息用 `facts()` 连接，嵌入句子的名称用 `keepTogether()`。
+- 先用已有的实现。公共的标题、图标、信息行和操作行在 `common/CommonUi.kt`，按压反馈在 `common/PressFeedback.kt`。同用途、同交互的元素调用同一实现；有缺口就扩展公共组件，并迁移受影响的调用点。
+- 新代码放进对应的功能包，并按三层放置：纯数据类型在包根目录，存储与后端在 `data/`，页面在 `ui/`。`ui/` 不引用 `data/`，页面需要的数据作为参数传入，操作改为回调。详见 [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md)。
+- 文字一律通过项目内的 `stringResource` 和 `pluralStringResource`（`common/TextWrapping.kt`）取得，中文才能按词断行。多项信息用 `facts()` 连接，嵌入句子的名称用 `keepTogether()`。
 - 新文案同时写进 `res/values/strings.xml` 和 `res/values-zh/strings.xml`，格式参数保持一致。
 - 所有状态变化都要有过渡：页面进出、列表增删、按钮和状态替换、主题切换。时长用 `SHORT_UI_TRANSITION_MS` 等现有常量。
 - 只为确实存在的需求增加复杂度。不写兜底链条，不保留被取代的旧路径；修问题修根因，并搜一遍同类问题一起改。

@@ -8,7 +8,7 @@ Android 对中文逐字断行，常把“发行版”“电池优化”这样的
 
 ## 决定
 
-所有界面文字经过 `TextWrapping.kt` 的 `stringResource`：用 ICU 分词，在词内插入不可断开的连接符，并用词表补充通用词典分不对的产品用语。多项信息用 `facts()` 连接，每项内部不断开；嵌入句子的名称用 `keepTogether()`。
+所有界面文字经过 `common/TextWrapping.kt` 的 `stringResource` 和 `pluralStringResource`：用 ICU 分词，在词内插入不可断开的连接符，并用词表补充通用词典分不对的产品用语。多项信息用 `facts()` 连接，每项内部不断开；嵌入句子的名称用 `keepTogether()`。
 
 ## 理由
 
