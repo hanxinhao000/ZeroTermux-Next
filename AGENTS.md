@@ -21,7 +21,7 @@ ZeroTermux‑Next 是 Android 上的 Linux 环境管理工具，由 ZeroTermux �
 ## 构建与验证
 
 ```bash
-./gradlew :app:checkArchitecture :app:assembleDebug :app:lintDebug
+./gradlew :app:checkArchitecture :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
 - `checkArchitecture` 检查 `doc/ARCHITECTURE.md` 中列出的约束，失败信息会说明怎么改。
