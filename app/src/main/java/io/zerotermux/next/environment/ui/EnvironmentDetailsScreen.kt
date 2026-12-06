@@ -72,11 +72,11 @@ import io.zerotermux.next.common.facts
 import io.zerotermux.next.common.relativeTime
 import io.zerotermux.next.common.rememberNow
 import io.zerotermux.next.common.stringResource
-import io.zerotermux.next.environment.data.Distribution
-import io.zerotermux.next.environment.data.EnvironmentStatus
-import io.zerotermux.next.environment.data.LinuxEnvironment
+import io.zerotermux.next.environment.Distribution
+import io.zerotermux.next.environment.EnvironmentStatus
+import io.zerotermux.next.environment.LinuxEnvironment
+import io.zerotermux.next.environment.TerminalSession
 import io.zerotermux.next.environment.data.PREVIEW_MIME
-import io.zerotermux.next.environment.data.TerminalSession
 import io.zerotermux.next.environment.data.previewFilename
 import io.zerotermux.next.environment.data.writePreviewManifest
 import io.zerotermux.next.plugins.ui.Plugin

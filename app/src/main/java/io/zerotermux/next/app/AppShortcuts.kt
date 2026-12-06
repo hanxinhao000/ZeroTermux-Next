@@ -8,7 +8,7 @@ import androidx.core.graphics.drawable.IconCompat
 import io.zerotermux.next.MainActivity
 import io.zerotermux.next.R
 import io.zerotermux.next.common.plainText
-import io.zerotermux.next.environment.data.EnvironmentSnapshot
+import io.zerotermux.next.environment.EnvironmentSnapshot
 import io.zerotermux.next.environment.ui.label
 import io.zerotermux.next.ssh.data.SshHost
 

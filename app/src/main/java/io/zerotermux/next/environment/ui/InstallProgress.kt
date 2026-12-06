@@ -44,7 +44,7 @@ import io.zerotermux.next.common.DistributionIcon
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.SectionHeading
 import io.zerotermux.next.common.stringResource
-import io.zerotermux.next.environment.data.Distribution
+import io.zerotermux.next.environment.Distribution
 
 /** Ticks of the simulated install: download, then extract, then first-time setup. */
 internal const val DOWNLOAD_TICKS = 20

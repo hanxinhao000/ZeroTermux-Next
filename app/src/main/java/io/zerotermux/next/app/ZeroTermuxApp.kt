@@ -32,7 +32,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,16 +65,15 @@ import io.zerotermux.next.common.actionRow
 import io.zerotermux.next.common.actionSelection
 import io.zerotermux.next.common.displayName
 import io.zerotermux.next.common.facts
-import io.zerotermux.next.common.plainText
 import io.zerotermux.next.common.relativeTime
 import io.zerotermux.next.common.rememberNow
 import io.zerotermux.next.common.stringResource
-import io.zerotermux.next.environment.data.Distribution
-import io.zerotermux.next.environment.data.EnvironmentSnapshot
-import io.zerotermux.next.environment.data.EnvironmentStatus
-import io.zerotermux.next.environment.data.LinuxEnvironment
+import io.zerotermux.next.environment.Distribution
+import io.zerotermux.next.environment.EnvironmentSnapshot
+import io.zerotermux.next.environment.EnvironmentStatus
+import io.zerotermux.next.environment.LinuxEnvironment
+import io.zerotermux.next.environment.TerminalSession
 import io.zerotermux.next.environment.data.PreviewManifest
-import io.zerotermux.next.environment.data.TerminalSession
 import io.zerotermux.next.environment.data.previewFilename
 import io.zerotermux.next.environment.data.writePreviewManifests
 import io.zerotermux.next.environment.ui.CreateEnvironmentScreen
@@ -84,6 +82,7 @@ import io.zerotermux.next.environment.ui.EnvironmentBatchBar
 import io.zerotermux.next.environment.ui.EnvironmentDetails
 import io.zerotermux.next.environment.ui.EnvironmentHome
 import io.zerotermux.next.environment.ui.HomeGroupHeading
+import io.zerotermux.next.environment.ui.RenameEnvironmentDialog
 import io.zerotermux.next.environment.ui.label
 import io.zerotermux.next.plugins.ui.PluginCatalog
 import io.zerotermux.next.plugins.ui.PluginDetail
@@ -907,39 +906,6 @@ internal fun ZeroTermuxApp(
             },
         )
     }
-}
-
-@Composable
-private fun RenameEnvironmentDialog(
-    environment: LinuxEnvironment,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit,
-) {
-    val previous = environment.displayName().plainText()
-    var name by rememberSaveable(environment.id) { mutableStateOf(previous) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.rename_environment)) },
-        text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(stringResource(R.string.environment_name)) },
-                singleLine = true,
-            )
-        },
-        dismissButton = {
-            ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-        },
-        confirmButton = {
-            ActionTextButton(
-                onClick = { onSave(name.trim()) },
-                enabled = name.isNotBlank() && name.trim() != previous,
-            ) {
-                Text(stringResource(R.string.save_environment_name))
-            }
-        },
-    )
 }
 
 @Composable

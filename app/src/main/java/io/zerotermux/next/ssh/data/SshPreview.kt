@@ -9,7 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import io.zerotermux.next.common.DAY
 import io.zerotermux.next.common.HOUR
-import io.zerotermux.next.environment.data.Distribution
+import io.zerotermux.next.environment.Distribution
 import io.zerotermux.next.ssh.ui.SshAuthMethod
 import io.zerotermux.next.ssh.ui.SshAuthentication
 import io.zerotermux.next.ssh.ui.SshKeyStore

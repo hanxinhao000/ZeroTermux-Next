@@ -51,7 +51,7 @@ import io.zerotermux.next.common.DistributionIcon
 import io.zerotermux.next.common.SectionHeading
 import io.zerotermux.next.common.plainText
 import io.zerotermux.next.common.stringResource
-import io.zerotermux.next.environment.data.Distribution
+import io.zerotermux.next.environment.Distribution
 import io.zerotermux.next.environment.data.PreviewManifest
 import io.zerotermux.next.environment.data.readPreviewManifest
 

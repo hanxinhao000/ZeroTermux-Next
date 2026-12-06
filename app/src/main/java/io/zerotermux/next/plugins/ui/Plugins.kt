@@ -69,8 +69,8 @@ import io.zerotermux.next.common.actionSelection
 import io.zerotermux.next.common.displayName
 import io.zerotermux.next.common.facts
 import io.zerotermux.next.common.stringResource
-import io.zerotermux.next.environment.data.Distribution
-import io.zerotermux.next.environment.data.LinuxEnvironment
+import io.zerotermux.next.environment.Distribution
+import io.zerotermux.next.environment.LinuxEnvironment
 import io.zerotermux.next.environment.ui.label
 
 internal data class Plugin(

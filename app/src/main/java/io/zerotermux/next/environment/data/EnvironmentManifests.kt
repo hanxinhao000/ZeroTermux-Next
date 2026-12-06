@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import android.provider.DocumentsContract
 import org.json.JSONObject
 import io.zerotermux.next.common.plainText
+import io.zerotermux.next.environment.Distribution
 
 private const val MAX_PREVIEW_BYTES = 8192
 internal const val PREVIEW_EXTENSION = ".ztpreview"

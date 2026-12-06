@@ -29,8 +29,8 @@ import io.zerotermux.next.common.DistributionIcon
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.displayName
 import io.zerotermux.next.common.stringResource
-import io.zerotermux.next.environment.data.EnvironmentStatus
-import io.zerotermux.next.environment.data.LinuxEnvironment
+import io.zerotermux.next.environment.EnvironmentStatus
+import io.zerotermux.next.environment.LinuxEnvironment
 import io.zerotermux.next.environment.ui.HomeGroupHeading
 
 /**

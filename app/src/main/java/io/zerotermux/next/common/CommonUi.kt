@@ -62,8 +62,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.zerotermux.next.R
-import io.zerotermux.next.environment.data.Distribution
-import io.zerotermux.next.environment.data.LinuxEnvironment
+import io.zerotermux.next.environment.Distribution
+import io.zerotermux.next.environment.LinuxEnvironment
 import io.zerotermux.next.environment.ui.label
 
 @OptIn(ExperimentalMaterial3Api::class)
