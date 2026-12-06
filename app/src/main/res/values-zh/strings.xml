@@ -443,6 +443,8 @@
     <string name="ai_stop">停止</string>
     <string name="ai_agent_stopped">已停止，终端交还给你。</string>
     <string name="ai_agent_done">完成</string>
+    <string name="ai_waiting_confirmation">AI 等待确认</string>
+    <string name="ai_close_session_body">AI 正在操作这个会话，关闭会停止它。</string>
     <string name="ai_approval">执行前确认</string>
     <string name="ai_approval_read_only">只读命令直接运行，其余先确认</string>
     <string name="ai_approval_every">每条命令都先确认</string>

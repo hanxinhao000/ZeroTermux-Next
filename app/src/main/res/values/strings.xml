@@ -469,6 +469,8 @@
     <string name="ai_stop">Stop</string>
     <string name="ai_agent_stopped">Stopped. The terminal is yours again.</string>
     <string name="ai_agent_done">Done</string>
+    <string name="ai_waiting_confirmation">AI is waiting for confirmation</string>
+    <string name="ai_close_session_body">The AI is operating this session. Closing it stops the AI.</string>
     <string name="ai_approval">Confirm before running</string>
     <string name="ai_approval_read_only">Run read-only commands, confirm the rest</string>
     <string name="ai_approval_every">Confirm every command</string>

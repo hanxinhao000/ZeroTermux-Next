@@ -56,12 +56,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -85,6 +87,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -143,6 +146,8 @@ internal fun TerminalScreen(
     onClose: (String) -> Unit,
     /** Each session's command line and AI, held by the view model so they survive this page. */
     workspace: TerminalWorkspace,
+    /** Sessions whose AI waits for the person's answer, badged on the tab strip, session list and switch button. */
+    aiWaiting: Set<String> = emptySet(),
     /** The assistant's model name and how to ask it; null while AI is off or has no connection. */
     aiModel: String? = null,
     /** Asks the AI for the next step of a task; null while AI is off or has no connection. */
@@ -158,9 +163,20 @@ internal fun TerminalScreen(
     var showMenu by remember { mutableStateOf(false) }
     var keepScreenOn by rememberSaveable { mutableStateOf(false) }
     var confirmClose by rememberSaveable { mutableStateOf<String?>(null) }
-    // Closing a session that still runs a program ends that program, so only then ask first.
+    var confirmCloseAi by rememberSaveable { mutableStateOf(false) }
+    // Closing a session that still runs a program or has the AI operating ends that work, so ask first.
     fun requestClose(key: String) {
-        if (tabs.find { it.key == key }?.running != null) confirmClose = key else onClose(key)
+        when {
+            workspace.agentActive(key) -> {
+                confirmCloseAi = true
+                confirmClose = key
+            }
+            tabs.find { it.key == key }?.running != null -> {
+                confirmCloseAi = false
+                confirmClose = key
+            }
+            else -> onClose(key)
+        }
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
@@ -245,6 +261,10 @@ internal fun TerminalScreen(
                                 lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
                             ),
                         )
+                        // A session in the background waiting on the AI gets a dot on the switch button.
+                        if (tabs.any { it.key != current.key && it.key in aiWaiting }) {
+                            Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(TerminalAi, CircleShape))
+                        }
                     }
                 }
                 if (aiNext != null) {
@@ -260,13 +280,15 @@ internal fun TerminalScreen(
                         AppIcon(R.drawable.ic_more_vert, description = stringResource(R.string.more_options))
                     }
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.reset_terminal)) },
-                            onClick = {
-                                showMenu = false
-                                input.reset()
-                            },
-                        )
+                        if (!agent.active) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.reset_terminal)) },
+                                onClick = {
+                                    showMenu = false
+                                    input.reset()
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.keep_screen_on)) },
                             trailingIcon = { Checkbox(checked = keepScreenOn, onCheckedChange = null) },
@@ -285,7 +307,7 @@ internal fun TerminalScreen(
         }
 
         AnimatedVisibility(visible = wide) {
-            SessionTabStrip(tabs, current.key, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
+            SessionTabStrip(tabs, current.key, aiWaiting, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
         }
 
         // Terminal area: plain text with native selection; no gestures are taken over here.
@@ -388,6 +410,7 @@ internal fun TerminalScreen(
         tabs.find { it.key == key }?.let { tab ->
             CloseSessionDialog(
                 tab = tab,
+                aiActive = confirmCloseAi,
                 onDismiss = { confirmClose = null },
                 onConfirm = {
                     confirmClose = null
@@ -445,10 +468,20 @@ internal fun TerminalScreen(
                             Text(facts(stringResource(R.string.session_number, tab.number), relativeTime(tab.lastActiveAt, now)))
                         },
                         supportingContent = {
-                            Column {
-                                Text(tab.directory, style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                tab.lastCommand?.let {
-                                    Text("$ $it", style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (tab.key in aiWaiting) {
+                                Text(
+                                    stringResource(R.string.ai_waiting_confirmation),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TerminalAi,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            } else {
+                                Column {
+                                    Text(tab.directory, style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    tab.lastCommand?.let {
+                                        Text("$ $it", style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                             }
                         },
@@ -471,11 +504,16 @@ internal fun TerminalScreen(
 }
 
 @Composable
-private fun CloseSessionDialog(tab: TerminalTab, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+private fun CloseSessionDialog(tab: TerminalTab, aiActive: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.close_session_confirm, tab.number)) },
-        text = { Text(stringResource(R.string.close_session_running, tab.running.orEmpty())) },
+        text = {
+            Text(
+                if (aiActive) stringResource(R.string.ai_close_session_body)
+                else stringResource(R.string.close_session_running, tab.running.orEmpty()),
+            )
+        },
         dismissButton = { ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
         confirmButton = {
             ActionTextButton(onClick = onConfirm, contentColor = MaterialTheme.colorScheme.error) {
@@ -619,6 +657,7 @@ private fun ExtraKey(label: String, active: Boolean, onClick: () -> Unit, modifi
 private fun SessionTabStrip(
     tabs: List<TerminalTab>,
     currentKey: String,
+    aiWaiting: Set<String>,
     onSelect: (String) -> Unit,
     onNew: () -> Unit,
     onClose: (String) -> Unit,
@@ -641,6 +680,14 @@ private fun SessionTabStrip(
                         Modifier.actionSelection(selected, Role.Tab) { onSelect(tab.key) }.padding(start = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (tab.key in aiWaiting) {
+                            Icon(
+                                painterResource(R.drawable.ic_ai),
+                                contentDescription = stringResource(R.string.ai_waiting_confirmation),
+                                tint = TerminalAi,
+                                modifier = Modifier.padding(end = 6.dp).size(14.dp),
+                            )
+                        }
                         Text(
                             facts(stringResource(R.string.session_number, tab.number), tab.directory),
                             style = MaterialTheme.typography.labelLarge,
