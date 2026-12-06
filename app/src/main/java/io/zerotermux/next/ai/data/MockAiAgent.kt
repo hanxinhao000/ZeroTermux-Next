@@ -20,14 +20,19 @@ internal object MockAiAgent {
     suspend fun next(task: String, history: List<AgentTurn>, distribution: Distribution?): AgentReply {
         delay(THINKING_MS)
         val script = script(task.lowercase(), PackageManager.of(distribution))
-        val skippedEssential = history.zip(script.steps).any { (turn, planned) -> !turn.ran && planned.essential }
-        if (skippedEssential) return script.notDone
+        val skipped = history.zip(script.steps).firstOrNull { (turn, planned) -> !turn.ran && planned.essential }
+        if (skipped != null) return skipped.second.skipped ?: script.done
         return script.steps.getOrNull(history.size)?.let { AgentReply.Run(it.step) } ?: script.done
     }
 
-    private class Planned(val step: AgentStep, val essential: Boolean)
+    private class Planned(
+        val step: AgentStep,
+        val essential: Boolean,
+        /** The ending to report when the person skips this step; every essential step needs one. */
+        val skipped: AgentReply.Finished? = null,
+    )
 
-    private class Script(val steps: List<Planned>, val done: AgentReply.Finished, val notDone: AgentReply.Finished)
+    private class Script(val steps: List<Planned>, val done: AgentReply.Finished)
 
     private fun script(task: String, packages: PackageManager): Script {
         fun has(vararg words: String) = words.any { it in task }
@@ -51,14 +56,15 @@ internal object MockAiAgent {
                                 output = listOf("Reading package lists... Done", "Unpacking $target ($version) ...", "Setting up $target ($version) ..."),
                             ),
                             essential = true,
+                            skipped = AgentReply.Finished(R.string.ai_done_install_skipped, listOf(target)),
                         ),
                         Planned(
                             AgentStep("$target --version", R.string.ai_step_verify, listOf(target), listOf("$target version $version")),
                             essential = true,
+                            skipped = AgentReply.Finished(R.string.ai_done_install_unverified, listOf(target)),
                         ),
                     ),
                     done = AgentReply.Finished(R.string.ai_done_install, listOf(target, version)),
-                    notDone = AgentReply.Finished(R.string.ai_done_install_skipped, listOf(target)),
                 )
             }
             has("更新", "升级", "update", "upgrade") -> Script(
@@ -76,10 +82,10 @@ internal object MockAiAgent {
                             output = listOf("12 upgraded, 0 newly installed, 0 to remove.", "Setting up libssl3 (3.3.2-1) ..."),
                         ),
                         essential = true,
+                        skipped = AgentReply.Finished(R.string.ai_done_upgrade_skipped),
                     ),
                 ),
                 done = AgentReply.Finished(R.string.ai_done_upgrade),
-                notDone = AgentReply.Finished(R.string.ai_done_upgrade_skipped),
             )
             has("磁盘", "空间", "disk", "storage") -> Script(
                 listOf(
@@ -89,17 +95,18 @@ internal object MockAiAgent {
                             output = listOf("Filesystem      Size  Used Avail Use% Mounted on", "/dev/vda1        32G   13G   18G  41% /"),
                         ),
                         essential = true,
+                        skipped = AgentReply.Finished(R.string.ai_done_check_skipped),
                     ),
                     Planned(
                         AgentStep(
-                            "du -sh ~/*", R.string.ai_step_largest,
-                            output = listOf("2.1G    /home/dev/projects", "640M    /home/dev/.cache", "180M    /home/dev/downloads"),
+                            "du -h -d 1 .", R.string.ai_step_largest,
+                            output = listOf("2.1G    ./projects", "640M    ./.cache", "180M    ./downloads", "2.9G    ."),
                         ),
                         essential = true,
+                        skipped = AgentReply.Finished(R.string.ai_done_check_skipped),
                     ),
                 ),
                 done = AgentReply.Finished(R.string.ai_done_disk),
-                notDone = AgentReply.Finished(R.string.ai_done_check_skipped),
             )
             has("内存", "memory", "ram") -> Script(
                 listOf(
@@ -109,12 +116,12 @@ internal object MockAiAgent {
                             output = listOf("               total        used        free", "Mem:           3.8Gi       1.2Gi       2.1Gi"),
                         ),
                         essential = true,
+                        skipped = AgentReply.Finished(R.string.ai_done_check_skipped),
                     ),
                 ),
                 done = AgentReply.Finished(R.string.ai_done_memory),
-                notDone = AgentReply.Finished(R.string.ai_done_check_skipped),
             )
-            else -> Script(emptyList(), AgentReply.Finished(R.string.ai_done_unknown), AgentReply.Finished(R.string.ai_done_unknown))
+            else -> Script(emptyList(), AgentReply.Finished(R.string.ai_done_unknown))
         }
     }
 }
