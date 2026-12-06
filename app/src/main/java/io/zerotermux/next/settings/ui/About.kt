@@ -47,11 +47,6 @@ private fun Context.openLink(url: String) = startActivity(Intent(Intent.ACTION_V
 @Composable
 internal fun AboutPage(onLicenses: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val build = when (BuildConfig.BUILD_TYPE) {
-        "release" -> null
-        "demo" -> stringResource(R.string.build_demo)
-        else -> stringResource(R.string.build_debug)
-    }
     CenteredList(modifier) {
         item(key = "identity") {
             Row(
@@ -70,7 +65,7 @@ internal fun AboutPage(onLicenses: () -> Unit, modifier: Modifier = Modifier) {
                 Column {
                     SectionHeading(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        facts(stringResource(R.string.version_name, BuildConfig.VERSION_NAME), build),
+                        stringResource(R.string.version_name, BuildConfig.VERSION_NAME),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

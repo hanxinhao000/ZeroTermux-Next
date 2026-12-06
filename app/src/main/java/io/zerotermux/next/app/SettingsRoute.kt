@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import io.zerotermux.next.R
+import io.zerotermux.next.ai.AiSettings
+import io.zerotermux.next.ai.ui.AiSettingsPage
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.settings.AppPermission
 import io.zerotermux.next.settings.AppearanceSettings
@@ -39,6 +41,7 @@ internal fun settingsTitle(page: Page): String = when (page) {
         Page.About -> stringResource(R.string.about)
         Page.Licenses -> stringResource(R.string.open_source_licenses)
         Page.Sync -> stringResource(R.string.sync)
+        Page.Ai -> stringResource(R.string.ai_assistant)
     else -> error("$page is not a settings page")
 }
 
@@ -55,6 +58,7 @@ internal fun SettingsRoute(
     isDebugBuild: Boolean,
     showExamples: Boolean,
     sshKeys: List<SshKey>,
+    ai: AiSettings,
     sshHosts: List<SshHost>,
     keyActions: SshKeyActions,
     permissionStates: Map<AppPermission, Boolean>,
@@ -82,6 +86,8 @@ internal fun SettingsRoute(
             onSync = { nav.page = Page.Sync },
             sshKeys = sshKeys.size,
             onSshKeys = { nav.page = Page.SshKeys },
+            ai = ai,
+            onAi = { nav.page = Page.Ai },
             onAbout = { nav.page = Page.About },
             onDebug = { nav.page = Page.Debug }.takeIf { isDebugBuild },
             modifier = modifier,
@@ -139,6 +145,12 @@ internal fun SettingsRoute(
         Page.Debug -> DebugPage(
             showExamples = showExamples,
             onShowExamples = model::setExamples,
+            modifier = modifier,
+        )
+        Page.Ai -> AiSettingsPage(
+            settings = ai,
+            onEnabled = model.ai::setEnabled,
+            onSave = model.ai::saveConnection,
             modifier = modifier,
         )
         else -> error("$page is not a settings page")

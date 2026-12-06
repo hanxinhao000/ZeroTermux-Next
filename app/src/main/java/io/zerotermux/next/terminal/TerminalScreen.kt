@@ -4,6 +4,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.selected
+import io.zerotermux.next.ai.AiSuggestion
+import io.zerotermux.next.ai.ui.AiAssistantSheet
 import io.zerotermux.next.common.pluralStringResource
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.KeyboardOptions
@@ -137,8 +139,12 @@ internal fun TerminalScreen(
     onSelect: (String) -> Unit,
     onNew: () -> Unit,
     onClose: (String) -> Unit,
+    /** The assistant's model name and how to ask it; null while AI is off or has no connection. */
+    aiModel: String? = null,
+    askAi: (suspend (String) -> AiSuggestion)? = null,
 ) {
     val current = tabs.find { it.key == currentKey } ?: return
+    var showAi by rememberSaveable { mutableStateOf(false) }
     var showSessions by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var keepScreenOn by rememberSaveable { mutableStateOf(false) }
@@ -227,6 +233,11 @@ internal fun TerminalScreen(
                                 lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
                             ),
                         )
+                    }
+                }
+                if (askAi != null) {
+                    ActionIconButton(onClick = { showAi = true }) {
+                        AppIcon(R.drawable.ic_ai, description = stringResource(R.string.ai_assistant))
                     }
                 }
                 ActionIconButton(onClick = ::paste) {
@@ -363,6 +374,20 @@ internal fun TerminalScreen(
             )
         }
     }
+    if (showAi && askAi != null && aiModel != null) {
+        AiAssistantSheet(
+            model = aiModel,
+            ask = askAi,
+            onUseCommand = { command ->
+                showAi = false
+                input.replaceLine(command)
+                focus.requestFocus()
+                keyboard?.show()
+            },
+            onDismiss = { showAi = false },
+        )
+    }
+
     if (showSessions) {
         val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val now = rememberNow()
@@ -523,9 +548,7 @@ private fun sampleTranscript(tab: TerminalTab, user: String, host: String): List
             add(Line.Output("   1342 dev        8.1  6.3  java -Xmx2g org.gradle.launcher.daemon"))
             add(Line.Output("    912 dev        1.2  0.4  htop"))
         }
-        null -> {
-            add(Line.Output("Welcome. Type a command to get started.", muted = true))
-        }
+        null -> Unit
         else -> add(Line.Prompt(user, host, tab.directory, tab.lastCommand))
     }
 }

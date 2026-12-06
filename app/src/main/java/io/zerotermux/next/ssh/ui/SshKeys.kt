@@ -23,6 +23,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -57,6 +58,7 @@ import io.zerotermux.next.common.relativeTime
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.ui.HomeGroupHeading
 import io.zerotermux.next.ssh.KeyRequest
+import io.zerotermux.next.ssh.SecurityKeyEvents
 import io.zerotermux.next.ssh.SshHost
 import io.zerotermux.next.ssh.SshKey
 import io.zerotermux.next.ssh.SshKeyActions
@@ -143,6 +145,7 @@ internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onF
             onGenerate = { name, type, passphrase -> onFinished(keyActions.generate(name, type, passphrase)) },
         )
         KeyRequest.SecurityKey -> RegisterSecurityKeyDialog(
+            securityKey = keyActions.securityKey,
             onDismiss = { onFinished(null) },
             onRegister = { name, pin -> onFinished(keyActions.registerSecurityKey(name, pin)) },
         )
@@ -204,24 +207,30 @@ private fun GenerateKeyDialog(onDismiss: () -> Unit, onGenerate: (String, SshKey
 
 /** Registering asks for the name and PIN choice, then for a touch on the key, as ssh-keygen -t ed25519-sk does. */
 @Composable
-private fun RegisterSecurityKeyDialog(onDismiss: () -> Unit, onRegister: (String, Boolean) -> Unit) {
+private fun RegisterSecurityKeyDialog(
+    securityKey: SecurityKeyEvents,
+    onDismiss: () -> Unit,
+    onRegister: (String, Boolean) -> Unit,
+) {
     var name by rememberSaveable { mutableStateOf("") }
     var pin by rememberSaveable { mutableStateOf(true) }
     var touching by rememberSaveable { mutableStateOf(false) }
     if (touching) {
+        LaunchedEffect(Unit) {
+            securityKey.touched()
+            onRegister(name.trim(), pin)
+        }
         AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text(stringResource(R.string.ssh_fido_touch)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(R.string.ssh_simulated))
-                    Text(stringResource(R.string.ssh_fido_touch_body))
+                    Text(stringResource(R.string.ssh_key_register_touch_body))
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             },
             dismissButton = { ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-            confirmButton = {
-                ActionTextButton(onClick = { onRegister(name.trim(), pin) }) { Text(stringResource(R.string.ssh_mock_touch)) }
-            },
+            confirmButton = {},
         )
         return
     }

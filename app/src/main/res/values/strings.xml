@@ -50,7 +50,6 @@
     <string name="terracotta_theme">Terracotta</string>
     <string name="debug_tools">Debug tools</string>
     <string name="demo_data">Show sample data</string>
-    <string name="demo_data_body">Environments, sessions, SSH hosts, SSH keys and plugins in each of their states. Turning this off removes them; what you added is kept.</string>
     <string name="distro_debian" translatable="false">Debian 13</string>
     <string name="distro_ubuntu" translatable="false">Ubuntu 26.04</string>
     <string name="distro_alpine" translatable="false">Alpine Linux</string>
@@ -65,7 +64,7 @@
     <string name="ssh_host_name">Name (optional)</string>
     <string name="ssh_port">Port</string>
     <string name="save_ssh_host">Save host</string>
-    <string name="ssh_terminal">Simulated SSH terminal</string>
+    <string name="ssh_terminal">SSH terminal</string>
     <string name="home_display">Environment page display</string>
     <string name="show_local_environments">Show local Linux environments</string>
     <string name="show_ssh_hosts">Show SSH hosts</string>
@@ -78,7 +77,6 @@
     <string name="sync_sftp" translatable="false">SFTP</string>
     <string name="sync">Sync</string>
     <string name="sync_not_configured">Not configured</string>
-    <string name="sync_preview_notice">This prototype saves configuration locally. Sync is not available yet.</string>
     <string name="sync_webdav_url">WebDAV server URL</string>
     <string name="sync_worker_url">Compatible sync service URL</string>
     <string name="sync_optional_user">Username (optional)</string>
@@ -89,45 +87,35 @@
     <string name="ssh_auth_password">Password</string>
     <string name="ssh_auth_key">SSH key</string>
     <string name="ssh_auth_fido">Security key (FIDO2)</string>
-    <string name="ssh_password_preview">Password is supplied when connecting. The simulation needs no password.</string>
+    <string name="ssh_password_preview">You enter the password when connecting. ZeroTermux does not store it.</string>
     <string name="edit_ssh_host">Edit SSH host</string>
     <string name="edit_ssh_host_for">Edit SSH host %1$s</string>
     <string name="ssh_passphrase_prompt">SSH key passphrase</string>
-    <string name="ssh_passphrase_body">This sample identity requires a passphrase. Use the simulated verification to continue.</string>
-    <string name="ssh_mock_passphrase">Simulate passphrase verification</string>
+    <string name="ssh_passphrase_body">The key “%1$s” is protected by a passphrase. Enter it to continue.</string>
     <string name="ssh_fido_connect">Waiting for security key</string>
-    <string name="ssh_fido_connect_body">Simulate connecting the hardware security key associated with this SSH identity.</string>
-    <string name="ssh_mock_attached">Simulate key connected</string>
+    <string name="ssh_fido_connect_body">Insert or hold the security key “%1$s” near the phone.</string>
     <string name="ssh_fido_pin">Security key requests a PIN</string>
-    <string name="ssh_fido_pin_body">Use the test value 0000 for this simulation.</string>
-    <string name="ssh_mock_pin_hint">Simulated PIN</string>
-    <string name="ssh_mock_verify">Simulate verification</string>
+    <string name="ssh_fido_pin_body">Enter the security key\'s PIN.</string>
     <string name="ssh_fido_touch">Waiting for a touch</string>
-    <string name="ssh_fido_touch_body">Simulate touching the key to confirm this SSH authentication request.</string>
-    <string name="ssh_mock_touch">Simulate touch</string>
-    <string name="ssh_simulation_canceled">Authentication canceled</string>
-    <string name="ssh_simulation_timed_out">Security key timed out</string>
-    <string name="ssh_simulation_ended_body">Retry this simulation or choose another authentication method.</string>
+    <string name="ssh_fido_touch_body">Touch the contact on the security key to confirm this connection.</string>
     <string name="ssh_change_method">Change authentication method</string>
     <string name="rename_environment">Rename environment</string>
     <string name="environment_name">Environment name</string>
     <string name="save_environment_name">Save name</string>
     <string name="delete_environment">Delete environment</string>
     <string name="delete_environment_confirmation">Delete %1$s?</string>
-    <string name="delete_environment_active">This will end its local terminal session and remove this simulated environment from your list.</string>
-    <string name="delete_environment_idle">This will remove this simulated environment from your list.</string>
+    <string name="delete_environment_active">This ends its terminal sessions and deletes all files in the environment. This cannot be undone.</string>
+    <string name="delete_environment_idle">This deletes all files in the environment. This cannot be undone.</string>
     <string name="create_environment_title">Create environment</string>
     <string name="from_cloud">Download a distribution</string>
     <string name="from_local">Import from a file</string>
     <string name="termux_default_environment">Native Termux</string>
     <string name="confirm_environment">Confirm environment</string>
     <string name="cloud_catalog_preview">Choose a distribution to install.</string>
-    <string name="local_import_preview">Choose a ZeroTermux preview manifest (.ztpreview) or use the sample backup.</string>
-    <string name="unsupported_import">This file is not a supported preview manifest. Choose a .ztpreview file or use the sample.</string>
+    <string name="local_import_preview">Choose an environment backup you exported earlier.</string>
+    <string name="unsupported_import">This file is not an environment backup exported by ZeroTermux. Choose another file.</string>
     <string name="choose_file">Choose file</string>
     <string name="reading_manifest">Reading file information</string>
-    <string name="use_sample_backup">Use sample backup</string>
-    <string name="sample_backup_environment">Sample Ubuntu backup</string>
     <string name="available_runtime">Available runtime: %1$s</string>
     <string name="preview_download_size">Download size: about %1$s</string>
     <string name="selected_backup_file">Selected file: %1$s</string>
@@ -139,19 +127,19 @@
     <string name="environment_created">Environment created</string>
     <string name="rename_environment_for">Rename %1$s</string>
     <string name="export_environment">Export environment</string>
-    <string name="export_in_progress">Exporting configuration</string>
-    <string name="export_config_saved">Configuration exported</string>
-    <string name="export_config_only">The .ztpreview file contains only the simulated environment configuration.</string>
+    <string name="export_in_progress">Exporting environment</string>
+    <string name="export_config_saved">Environment exported</string>
+    <string name="export_config_only">Open this file with “Import from local” on another device to restore the environment.</string>
     <string name="export_failed">Could not export</string>
-    <string name="export_failed_body">Could not write the preview file. Choose another location and retry.</string>
+    <string name="export_failed_body">Could not write the file. Choose another location and retry.</string>
     <string name="select_environment_for">Select %1$s</string>
     <string name="exit_selection">Exit selection</string>
     <string name="select_all">Select all</string>
     <string name="clear_selection">Clear selection</string>
     <string name="action_export">Export</string>
     <string name="action_delete">Delete</string>
-    <string name="batch_export_result">Preview configurations exported: %1$d/%2$d.</string>
-    <string name="batch_delete_configs_only">The selected simulated environment records will be removed.</string>
+    <string name="batch_export_result">Exported %1$d of %2$d environments.</string>
+    <string name="batch_delete_configs_only">The files in the selected environments are deleted with them and cannot be recovered.</string>
     <plurals name="selection_count">
         <item quantity="one">%d item selected</item>
         <item quantity="other">%d items selected</item>
@@ -165,8 +153,8 @@
         <item quantity="other">This also ends %d local terminal sessions.</item>
     </plurals>
     <plurals name="batch_export_success">
-        <item quantity="one">Exported %d environment configuration.</item>
-        <item quantity="other">Exported %d environment configurations.</item>
+        <item quantity="one">Exported %d environment.</item>
+        <item quantity="other">Exported %d environments.</item>
     </plurals>
     <string name="add_environment">Add environment</string>
     <string name="session_number">Session %1$d</string>
@@ -321,7 +309,6 @@
         <item quantity="one">Switch session, %d open</item>
         <item quantity="other">Switch session, %d open</item>
     </plurals>
-    <string name="ssh_simulated">Simulated SSH authentication</string>
     <string name="ssh_auth_key_compact">Key</string>
     <string name="language">Language</string>
     <string name="language_system">System default</string>
@@ -408,8 +395,6 @@
     <string name="about">About</string>
     <string name="version_name">Version %1$s</string>
     <string name="ssh_key_details">Key details</string>
-    <string name="build_demo">Demo build</string>
-    <string name="build_debug">Debug build</string>
     <string name="about_summary">Manage Linux environments on Android: create and run distributions, connect to SSH hosts and extend it with plugins.</string>
     <string name="about_original">Original ZeroTermux</string>
     <string name="open_source_licenses">Open source licenses</string>
@@ -427,4 +412,45 @@
         <item quantity="one">%d key</item>
         <item quantity="other">%d keys</item>
     </plurals>
+    <string name="ai_assistant">AI assistant</string>
+    <string name="ai_enable">Use AI assistant</string>
+    <string name="ai_enable_body">Describe what you want to do in the terminal and get the command for it.</string>
+    <string name="ai_off">Off</string>
+    <string name="ai_no_connection">No connection</string>
+    <string name="ai_connection">Connection</string>
+    <string name="ai_format">API format</string>
+    <string name="ai_format_openai">OpenAI compatible</string>
+    <string name="ai_format_anthropic">Anthropic</string>
+    <string name="ai_address">Base URL</string>
+    <string name="ai_model">Model</string>
+    <string name="ai_api_key">API key</string>
+    <string name="ai_save">Save connection</string>
+    <string name="ai_saved">Connection saved</string>
+    <string name="ai_request_hint">Describe what to do</string>
+    <string name="ai_send">Send</string>
+    <string name="ai_thinking">Writing a command</string>
+    <string name="ai_copy">Copy</string>
+    <string name="ai_use_command">Put on command line</string>
+    <string name="ai_example_disk">Check disk space</string>
+    <string name="ai_example_install">Install git</string>
+    <string name="ai_example_update">Update packages</string>
+    <string name="ai_explain_install">Installs %1$s with the package manager.</string>
+    <string name="ai_explain_upgrade">Refreshes the package lists, then upgrades installed packages to their latest versions.</string>
+    <string name="ai_explain_disk">Lists total, used and free space for each file system in readable sizes.</string>
+    <string name="ai_explain_memory">Shows total, used and available memory and swap.</string>
+    <string name="ai_explain_processes">Lists the 10 processes using the most CPU.</string>
+    <string name="ai_explain_ports">Lists listening TCP ports and the processes behind them.</string>
+    <string name="ai_explain_find">Finds files ending in .log under the current folder; replace *.log with the name you are looking for.</string>
+    <string name="ai_explain_archive">Packs and compresses the folder directory into archive.tar.gz.</string>
+    <string name="ai_explain_extract">Extracts archive.tar.gz into the current folder.</string>
+    <string name="ai_explain_list">Lists every file in the current folder, hidden ones included, with permissions, size and modification time.</string>
+    <string name="ai_explain_unknown">No command matches this request. Try rewording it, or describe the operation you want to run.</string>
+    <string name="ssh_auth_canceled">Authentication canceled</string>
+    <string name="ssh_auth_timed_out">Security key timed out</string>
+    <string name="ssh_auth_ended_body">Retry, or choose another authentication method.</string>
+    <string name="ssh_passphrase_label">Passphrase</string>
+    <string name="ssh_pin_label">PIN</string>
+    <string name="ssh_unlock">Unlock</string>
+    <string name="ssh_continue">Continue</string>
+    <string name="ssh_key_register_touch_body">Touch the contact on the security key to finish registering.</string>
 </resources>

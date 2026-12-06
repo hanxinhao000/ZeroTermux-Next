@@ -243,12 +243,6 @@ internal fun CreateEnvironmentScreen(
                         Button(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !reading, elevation = null) {
                             Text(stringResource(if (reading) R.string.reading_manifest else R.string.choose_file))
                         }
-                        val sampleName = stringResource(R.string.sample_backup_environment)
-                        ActionTextButton(onClick = {
-                            acceptManifest(PreviewManifest(Distribution.Ubuntu, sampleName, "ubuntu.ztpreview"))
-                        }) {
-                            Text(stringResource(R.string.use_sample_backup))
-                        }
                     }
                 }
                 CreationStage.Review -> item {

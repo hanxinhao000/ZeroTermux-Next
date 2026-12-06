@@ -2,6 +2,7 @@ package io.zerotermux.next.ssh.ui
 
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
@@ -25,10 +26,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import io.zerotermux.next.common.keepTogether
+import io.zerotermux.next.ssh.SecurityKeyEvents
 import io.zerotermux.next.ssh.SshKey
 import io.zerotermux.next.ssh.SshKeyActions
 import io.zerotermux.next.ssh.initialStep
-import kotlinx.coroutines.delay
 import io.zerotermux.next.R
 import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.AppIcon
@@ -41,6 +43,7 @@ import io.zerotermux.next.ssh.KeyRequest
 import io.zerotermux.next.ssh.SshAuthMethod
 import io.zerotermux.next.ssh.SshAuthentication
 import io.zerotermux.next.ssh.SshHost
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 internal fun SshAuthenticationFields(
@@ -134,12 +137,18 @@ internal fun SshAuthenticationFields(
     }
 }
 
+/**
+ * The steps of signing in with a key: a passphrase for a protected key, or for a security key
+ * waiting for it to be connected, its PIN if it has one, and a touch. Waiting steps move on by
+ * themselves when the key responds and time out if it never does.
+ */
 @Composable
-internal fun SimulatedAuthenticationDialog(
+internal fun SshAuthenticationDialog(
     host: SshHost,
     /** The key the host signs in with, if any. */
     key: SshKey?,
     step: AuthStep,
+    securityKey: SecurityKeyEvents,
     onStep: (AuthStep) -> Unit,
     onComplete: () -> Unit,
     onChangeMethod: () -> Unit,
@@ -151,29 +160,32 @@ internal fun SimulatedAuthenticationDialog(
         AuthStep.ConnectKey -> R.string.ssh_fido_connect
         AuthStep.Pin -> R.string.ssh_fido_pin
         AuthStep.Touch -> R.string.ssh_fido_touch
-        AuthStep.Canceled -> R.string.ssh_simulation_canceled
-        AuthStep.TimedOut -> R.string.ssh_simulation_timed_out
+        AuthStep.Canceled -> R.string.ssh_auth_canceled
+        AuthStep.TimedOut -> R.string.ssh_auth_timed_out
     }
+    val keyName = key?.name.orEmpty()
     val body = when (step) {
-        AuthStep.Passphrase -> R.string.ssh_passphrase_body
-        AuthStep.ConnectKey -> R.string.ssh_fido_connect_body
-        AuthStep.Pin -> R.string.ssh_fido_pin_body
-        AuthStep.Touch -> R.string.ssh_fido_touch_body
-        AuthStep.Canceled, AuthStep.TimedOut -> R.string.ssh_simulation_ended_body
+        AuthStep.Passphrase -> stringResource(R.string.ssh_passphrase_body, keepTogether(keyName))
+        AuthStep.ConnectKey -> stringResource(R.string.ssh_fido_connect_body, keepTogether(keyName))
+        AuthStep.Pin -> stringResource(R.string.ssh_fido_pin_body)
+        AuthStep.Touch -> stringResource(R.string.ssh_fido_touch_body)
+        AuthStep.Canceled, AuthStep.TimedOut -> stringResource(R.string.ssh_auth_ended_body)
     }
-    val action = when (step) {
-        AuthStep.Passphrase -> R.string.ssh_mock_passphrase
-        AuthStep.ConnectKey -> R.string.ssh_mock_attached
-        AuthStep.Pin -> R.string.ssh_mock_verify
-        AuthStep.Touch -> R.string.ssh_mock_touch
-        AuthStep.Canceled, AuthStep.TimedOut -> R.string.retry
-    }
-    var pin by remember(step) { mutableStateOf("") }
+    var secret by remember(step) { mutableStateOf("") }
 
     LaunchedEffect(host.id, step) {
-        if (step == AuthStep.ConnectKey || step == AuthStep.Touch) {
-            delay(18_000)
-            onStep(AuthStep.TimedOut)
+        when (step) {
+            AuthStep.ConnectKey -> if (withTimeoutOrNull(SECURITY_KEY_TIMEOUT_MS) { securityKey.connected() } == null) {
+                onStep(AuthStep.TimedOut)
+            } else {
+                onStep(if (key?.pin == true) AuthStep.Pin else AuthStep.Touch)
+            }
+            AuthStep.Touch -> if (withTimeoutOrNull(SECURITY_KEY_TIMEOUT_MS) { securityKey.touched() } == null) {
+                onStep(AuthStep.TimedOut)
+            } else {
+                onComplete()
+            }
+            else -> Unit
         }
     }
 
@@ -186,18 +198,25 @@ internal fun SimulatedAuthenticationDialog(
         title = { Text(stringResource(title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(facts(stringResource(R.string.ssh_simulated), host.name))
-                Text(stringResource(body))
-                if (step == AuthStep.Pin) {
+                Text(host.endpoint(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(body)
+                if (step == AuthStep.Passphrase || step == AuthStep.Pin) {
                     OutlinedTextField(
-                        value = pin,
-                        onValueChange = { if ("0000".startsWith(it)) pin = it },
+                        value = secret,
+                        onValueChange = { secret = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text(stringResource(R.string.ssh_mock_pin_hint)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        label = {
+                            Text(stringResource(if (step == AuthStep.Pin) R.string.ssh_pin_label else R.string.ssh_passphrase_label))
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (step == AuthStep.Pin) KeyboardType.NumberPassword else KeyboardType.Password,
+                        ),
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                     )
+                }
+                if (step == AuthStep.ConnectKey || step == AuthStep.Touch) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
                 if (finished) {
                     ActionTextButton(onClick = onChangeMethod) { Text(stringResource(R.string.ssh_change_method)) }
@@ -208,19 +227,22 @@ internal fun SimulatedAuthenticationDialog(
             ActionTextButton(onClick = ::dismiss) { Text(stringResource(if (finished) R.string.close else R.string.cancel)) }
         },
         confirmButton = {
-            ActionTextButton(
-                enabled = step != AuthStep.Pin || pin == "0000",
-                onClick = {
-                    when (step) {
-                        AuthStep.Passphrase, AuthStep.Touch -> onComplete()
-                        AuthStep.ConnectKey -> onStep(
-                            if (key?.pin == true) AuthStep.Pin else AuthStep.Touch,
-                        )
-                        AuthStep.Pin -> onStep(AuthStep.Touch)
-                        AuthStep.Canceled, AuthStep.TimedOut -> host.authentication.initialStep(key)?.let(onStep)
-                    }
-                },
-            ) { Text(stringResource(action)) }
+            when (step) {
+                AuthStep.Passphrase -> ActionTextButton(enabled = secret.isNotEmpty(), onClick = onComplete) {
+                    Text(stringResource(R.string.ssh_unlock))
+                }
+                AuthStep.Pin -> ActionTextButton(enabled = secret.length >= 4, onClick = { onStep(AuthStep.Touch) }) {
+                    Text(stringResource(R.string.ssh_continue))
+                }
+                AuthStep.Canceled, AuthStep.TimedOut -> ActionTextButton(
+                    onClick = { host.authentication.initialStep(key)?.let(onStep) },
+                ) { Text(stringResource(R.string.retry)) }
+                AuthStep.ConnectKey, AuthStep.Touch -> Unit
+            }
         },
     )
 }
+
+/** How long a waiting step gives the person to connect or touch the key. */
+private const val SECURITY_KEY_TIMEOUT_MS = 30_000L
+

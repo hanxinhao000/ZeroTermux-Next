@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.zerotermux.next.ai.data.AiSettingsStore
 import io.zerotermux.next.settings.Destination
 import io.zerotermux.next.settings.data.PermissionReminders
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +33,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         showExamples = backend.snapshot.value.showExamples,
     )
     val plugins = PluginStore(showExamples = backend.snapshot.value.showExamples)
+    val ai = AiSettingsStore(application.getSharedPreferences("ai", Context.MODE_PRIVATE))
     val permissionReminders = PermissionReminders(
         application.getSharedPreferences("permissions", Context.MODE_PRIVATE),
     )

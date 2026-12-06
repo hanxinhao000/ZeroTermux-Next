@@ -1,0 +1,46 @@
+package io.zerotermux.next.ai.data
+
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import io.zerotermux.next.ai.AiConnection
+import io.zerotermux.next.ai.AiFormat
+import io.zerotermux.next.ai.AiSettings
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+internal class AiSettingsStore(private val preferences: SharedPreferences) {
+    private val state = MutableStateFlow(read())
+    val settings: StateFlow<AiSettings> = state.asStateFlow()
+
+    fun setEnabled(enabled: Boolean) {
+        preferences.edit { putBoolean("enabled", enabled) }
+        state.value = state.value.copy(enabled = enabled)
+    }
+
+    fun saveConnection(connection: AiConnection) {
+        preferences.edit {
+            putString("format", connection.format.name)
+            putString("address", connection.address)
+            putString("model", connection.model)
+            putBoolean("api_key_set", connection.apiKeySet)
+        }
+        state.value = state.value.copy(connection = connection)
+    }
+
+    private fun read(): AiSettings {
+        val format = AiFormat.entries.firstOrNull { it.name == preferences.getString("format", null) }
+        val address = preferences.getString("address", null)
+        val connection = if (format != null && address != null) {
+            AiConnection(
+                format = format,
+                address = address,
+                model = preferences.getString("model", "").orEmpty(),
+                apiKeySet = preferences.getBoolean("api_key_set", false),
+            )
+        } else {
+            null
+        }
+        return AiSettings(preferences.getBoolean("enabled", false), connection)
+    }
+}

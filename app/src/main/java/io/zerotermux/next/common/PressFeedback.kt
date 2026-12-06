@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 internal fun ActionIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     contentColor: Color = LocalContentColor.current,
     content: @Composable () -> Unit,
 ) {
@@ -41,6 +42,7 @@ internal fun ActionIconButton(
     IconButton(
         onClick = onClick,
         modifier = modifier.size(48.dp).clip(CircleShape),
+        enabled = enabled,
         interactionSource = interactions,
         colors = IconButtonDefaults.iconButtonColors(
             containerColor = pressColor(interactions),

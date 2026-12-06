@@ -34,11 +34,12 @@ adb shell am start -n io.zerotermux.next/.MainActivity
   - 示例数据都以 `example-` 或固定 ID 区分，不写入保存的数据。
 - 下载 Ubuntu 时第一次会在下载到 40% 时模拟网络中断，“继续下载”从中断处完成。
 - 「打开终端」建立新会话，「继续」回到最近的会话。终端可以输入，回车后命令留在屏幕上但不执行；`clear`、Ctrl+L 和「重置终端」清屏。关闭仍在运行程序的会话前会确认。
-- 连接 SSH 主机时，模拟按地址给出系统信息：含 `pi` 识别为 Raspberry Pi OS，含 `nas` 识别为 Debian，其余在 Ubuntu、Alpine、Fedora 中固定选一个。模拟会话没有网络连接；安全密钥的 PIN 测试值是 0000。
+- 连接 SSH 主机时，模拟按地址给出系统信息：含 `pi` 识别为 Raspberry Pi OS，含 `nas` 识别为 Debian，其余在 Ubuntu、Alpine、Fedora 中固定选一个。模拟会话没有网络连接。认证时，口令和 PIN（至少 4 位）输入任意值即可；等待插入和触碰安全密钥的步骤由 `ssh/data/MockSecurityKey` 在 1.5 秒和 2 秒后自动通过。
 - SSH 密钥的公钥由随机字节按 OpenSSH 格式生成，指纹按公钥计算；导入只读取文件名。
 - 同步设置只保存所选方式的连接参数，Workers 的 API 令牌只记录是否已填写。
 - 导入导出使用 `.ztpreview` 清单，只包含名称和发行版类型，以 `application/octet-stream` 写出以保留扩展名。
 - 环境记录用本地稳定 ID 区分；运行状态和终端会话在进程重开后重置。
+- AI 助手不发出请求：`ai/data/MockAiAssistant` 认得查看磁盘空间、内存、进程、端口，安装或更新软件包，查找、压缩、解压文件，列出文件等请求，按环境的发行版给出 apt、apk 或 pkg 命令，其余请求回答“没有对应的命令”。连接设置只保存格式、地址、模型和“已填写密钥”。
 - 长按图标的入口可以用 adb 直接触发，例如 `adb shell am start -a io.zerotermux.next.action.REPAIR -n io.zerotermux.next/.MainActivity`，其余动作是 `CONTINUE`、`NEW_SESSION`、`SSH`、`PLUGINS`。
 
 ## 本地化

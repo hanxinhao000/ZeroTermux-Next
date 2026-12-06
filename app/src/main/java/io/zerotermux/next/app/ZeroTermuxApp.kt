@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.zerotermux.next.ai.PackageManager
+import io.zerotermux.next.ai.data.MockAiAssistant
 import io.zerotermux.next.common.pluralStringResource
 import io.zerotermux.next.environment.data.readPreviewManifest
 import io.zerotermux.next.environment.data.writePreviewManifest
@@ -40,8 +42,10 @@ import io.zerotermux.next.environment.ui.StopEnvironmentDialog
 import io.zerotermux.next.environment.ui.displayName
 import io.zerotermux.next.settings.Destination
 import io.zerotermux.next.ssh.SshKeyActions
+import io.zerotermux.next.ssh.data.MockSecurityKey
 import io.zerotermux.next.ssh.data.keyFileName
 import io.zerotermux.next.ssh.initialStep
+import io.zerotermux.next.ssh.ui.SshAuthenticationDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -78,7 +82,6 @@ import io.zerotermux.next.settings.ui.rememberPermissionRequester
 import io.zerotermux.next.settings.ui.rememberPermissionStates
 import io.zerotermux.next.ssh.AuthStep
 import io.zerotermux.next.ssh.SshPreviewState
-import io.zerotermux.next.ssh.ui.SimulatedAuthenticationDialog
 import io.zerotermux.next.ssh.ui.SshHostDialog
 import io.zerotermux.next.ssh.ui.SshHostIcon
 import io.zerotermux.next.ssh.ui.SshKeyAddButton
@@ -102,6 +105,7 @@ internal fun ZeroTermuxApp(
     // opens the start page, where the home offers a one-line way back to the last session.
     val nav = rememberAppNavigation(navigation.startPage)
     val sshKeys by model.sshKeys.keys.collectAsStateWithLifecycle()
+    val ai by model.ai.settings.collectAsStateWithLifecycle()
     var showAdd by rememberSaveable { mutableStateOf(false) }
     val installedPlugins by model.plugins.installed.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -110,6 +114,7 @@ internal fun ZeroTermuxApp(
             generate = model.sshKeys::generate,
             import = { uri -> model.sshKeys.import(keyFileName(context, uri), passphrase = false) },
             registerSecurityKey = model.sshKeys::registerSecurityKey,
+            securityKey = MockSecurityKey,
         )
     }
     val permissionStates = rememberPermissionStates()
@@ -299,7 +304,7 @@ internal fun ZeroTermuxApp(
         val sshSession = latestNonNull(ssh.sessions.find { it.id == nav.sshSessionId && it.hostId == key.sshHostId })
         val title = when (key.page) {
             Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
-            Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses -> settingsTitle(key.page)
+            Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.Ai -> settingsTitle(key.page)
             Page.Repair -> stringResource(R.string.repair_mode)
             Page.Creation -> stringResource(R.string.create_environment_title)
             Page.Details -> stringResource(R.string.environment_details)
@@ -318,7 +323,14 @@ internal fun ZeroTermuxApp(
                 Distribution.Ubuntu -> "dev" to "ubuntu"
                 Distribution.Alpine -> "root" to "alpine"
             }
+            val packages = when (terminalEnvironment.distribution) {
+                Distribution.Debian, Distribution.Ubuntu -> PackageManager.Apt
+                Distribution.Alpine -> PackageManager.Apk
+                Distribution.Termux -> PackageManager.Pkg
+            }
             TerminalScreen(
+                aiModel = ai.connection?.model?.takeIf { ai.ready },
+                askAi = if (ai.ready) { request -> MockAiAssistant.suggest(request, packages) } else null,
                 title = terminalEnvironment.displayName(),
                 user = user,
                 host = host,
@@ -345,6 +357,9 @@ internal fun ZeroTermuxApp(
         } else if (key.page == Page.SshTerminal && sshSession != null && sshHost != null) {
             val hostSessions = ssh.sessions.filter { it.hostId == sshHost.id }
             TerminalScreen(
+                aiModel = ai.connection?.model?.takeIf { ai.ready },
+                // The remote system's package manager is not known yet; apt is the common case.
+                askAi = if (ai.ready) { request -> MockAiAssistant.suggest(request, PackageManager.Apt) } else null,
                 title = sshHost.name,
                 user = sshHost.username,
                 host = sshHost.address.substringBefore('.'),
@@ -445,7 +460,7 @@ internal fun ZeroTermuxApp(
             when (key.page) {
                 Page.Creation -> Unit
                 Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
-                Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses -> SettingsRoute(
+                Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.Ai -> SettingsRoute(
                     page = key.page,
                     keyId = key.itemId,
                     nav = nav,
@@ -457,6 +472,7 @@ internal fun ZeroTermuxApp(
                     isDebugBuild = isDebugBuild,
                     showExamples = snapshot.showExamples,
                     sshKeys = sshKeys,
+                    ai = ai,
                     sshHosts = ssh.hosts,
                     keyActions = keyActions,
                     permissionStates = permissionStates,
@@ -592,9 +608,10 @@ internal fun ZeroTermuxApp(
     }
     val step = authStep
     if (authHost != null && step != null) {
-        SimulatedAuthenticationDialog(
+        SshAuthenticationDialog(
             host = authHost,
             key = sshKeys.find { it.id == authHost.authentication.keyId },
+            securityKey = MockSecurityKey,
             step = step,
             onStep = { authStep = it },
             onComplete = {

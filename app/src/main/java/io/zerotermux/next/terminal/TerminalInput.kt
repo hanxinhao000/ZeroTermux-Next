@@ -87,6 +87,12 @@ internal class TerminalInput {
         }
     }
 
+    /** Puts a command on the line, ready to edit or enter; it does not run. */
+    fun replaceLine(command: String) {
+        line = TextFieldValue(command, TextRange(command.length))
+        recall = null
+    }
+
     fun reset() {
         entered.clear()
         cleared = true

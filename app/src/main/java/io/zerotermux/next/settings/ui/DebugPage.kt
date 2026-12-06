@@ -26,7 +26,6 @@ internal fun DebugPage(
                     onValueChange = onShowExamples,
                 ),
                 headlineContent = { Text(stringResource(R.string.demo_data)) },
-                supportingContent = { Text(stringResource(R.string.demo_data_body)) },
                 trailingContent = { Switch(checked = showExamples, onCheckedChange = null) },
             )
         }

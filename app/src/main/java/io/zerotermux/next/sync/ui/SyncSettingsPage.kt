@@ -57,12 +57,6 @@ internal fun SyncSettingsPage(
 
     CenteredList(modifier) {
         item {
-            Text(
-                stringResource(R.string.sync_preview_notice),
-                modifier = Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             Column(Modifier.selectableGroup()) {
                 SyncMethod.entries.forEach { choice ->
                     ChoiceRow(choice.label, selected = method == choice, onClick = { method = choice })

@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.zerotermux.next.BuildConfig
 import io.zerotermux.next.R
+import io.zerotermux.next.ai.AiSettings
 import io.zerotermux.next.common.AppActionRow
 import io.zerotermux.next.common.CenteredList
 import io.zerotermux.next.common.ChoiceRow
@@ -79,6 +80,8 @@ internal fun SettingsPage(
     onSync: () -> Unit,
     sshKeys: Int,
     onSshKeys: () -> Unit,
+    ai: AiSettings,
+    onAi: () -> Unit,
     onAbout: () -> Unit,
     onDebug: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -130,6 +133,15 @@ internal fun SettingsPage(
                     value = if (sshKeys == 0) stringResource(R.string.ssh_keys_none)
                     else pluralStringResource(R.plurals.ssh_keys_count, sshKeys, sshKeys),
                     onClick = onSshKeys,
+                )
+                AppActionRow(
+                    label = stringResource(R.string.ai_assistant),
+                    value = when {
+                        !ai.enabled -> stringResource(R.string.ai_off)
+                        ai.connection == null -> stringResource(R.string.ai_no_connection)
+                        else -> stringResource(ai.connection.format.label)
+                    },
+                    onClick = onAi,
                 )
                 if (onDebug != null) AppActionRow(label = stringResource(R.string.debug_tools), onClick = onDebug)
                 AppActionRow(
