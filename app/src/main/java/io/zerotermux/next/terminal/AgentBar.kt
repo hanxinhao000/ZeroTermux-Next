@@ -38,8 +38,8 @@ import androidx.compose.ui.unit.dp
 import io.zerotermux.next.R
 import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
+import io.zerotermux.next.common.StatusGreen
 import io.zerotermux.next.common.stringResource
-import io.zerotermux.next.environment.ui.StatusGreen
 
 /** The AI's color in the terminal: its mark here and the ✦ before the commands it ran. */
 internal val TerminalAi = Color(0xFFB4A5FF)

@@ -54,6 +54,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.zerotermux.next.common.HomeGroupHeading
+import io.zerotermux.next.common.StatusGreen
 import io.zerotermux.next.common.pluralStringResource
 import kotlinx.coroutines.launch
 import io.zerotermux.next.R
@@ -282,15 +284,6 @@ private fun LazyListScope.localEnvironmentItems(
             last = index == environments.lastIndex,
         )
     }
-}
-
-@Composable
-internal fun HomeGroupHeading(title: String) {
-    SectionHeading(
-        title,
-        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp),
-        style = MaterialTheme.typography.titleSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
-    )
 }
 
 /** One line that says what state the environment is in and what is going on inside it. */
@@ -593,5 +586,4 @@ private val EnvironmentStatus.label: Int?
         EnvironmentStatus.Stopped, EnvironmentStatus.Ready -> null
     }
 
-internal val StatusGreen = Color(0xFF2E9D5B)
 internal val StatusAmber = Color(0xFFE0A100)

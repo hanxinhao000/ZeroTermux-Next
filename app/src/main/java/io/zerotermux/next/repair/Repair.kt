@@ -24,13 +24,13 @@ import androidx.compose.ui.unit.dp
 import io.zerotermux.next.R
 import io.zerotermux.next.common.CenteredList
 import io.zerotermux.next.common.ActionTextButton
+import io.zerotermux.next.common.HomeGroupHeading
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.pluralStringResource
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.EnvironmentStatus
 import io.zerotermux.next.environment.LinuxEnvironment
 import io.zerotermux.next.environment.ui.DistributionIcon
-import io.zerotermux.next.environment.ui.HomeGroupHeading
 import io.zerotermux.next.environment.ui.displayName
 
 /**

@@ -13,6 +13,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import io.zerotermux.next.R
 import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.CenteredList
+import io.zerotermux.next.common.HomeGroupHeading
 import io.zerotermux.next.common.actionRow
 import io.zerotermux.next.common.facts
 import io.zerotermux.next.common.relativeTime
@@ -22,7 +23,6 @@ import io.zerotermux.next.environment.EnvironmentSnapshot
 import io.zerotermux.next.environment.TerminalSession
 import io.zerotermux.next.environment.ui.DistributionIcon
 import io.zerotermux.next.environment.ui.EmptyContent
-import io.zerotermux.next.environment.ui.HomeGroupHeading
 import io.zerotermux.next.environment.ui.displayName
 import io.zerotermux.next.ssh.SshPreviewState
 import io.zerotermux.next.ssh.ui.SshHostIcon

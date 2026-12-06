@@ -48,12 +48,12 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.zerotermux.next.R
 import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.CenteredList
+import io.zerotermux.next.common.HomeGroupHeading
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
+import io.zerotermux.next.common.StatusGreen
 import io.zerotermux.next.common.keepTogether
 import io.zerotermux.next.common.plainText
 import io.zerotermux.next.common.stringResource
-import io.zerotermux.next.environment.ui.HomeGroupHeading
-import io.zerotermux.next.environment.ui.StatusGreen
 import io.zerotermux.next.settings.AppPermission
 import io.zerotermux.next.settings.PermissionGroup
 

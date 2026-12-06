@@ -47,6 +47,7 @@ import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.AddButton
 import io.zerotermux.next.common.AppActionRow
 import io.zerotermux.next.common.AppIcon
+import io.zerotermux.next.common.HomeGroupHeading
 import io.zerotermux.next.common.SectionHeading
 import io.zerotermux.next.common.SegmentOption
 import io.zerotermux.next.common.SegmentedChoice
@@ -56,7 +57,6 @@ import io.zerotermux.next.common.keepTogether
 import io.zerotermux.next.common.pluralStringResource
 import io.zerotermux.next.common.relativeTime
 import io.zerotermux.next.common.stringResource
-import io.zerotermux.next.environment.ui.HomeGroupHeading
 import io.zerotermux.next.ssh.KeyRequest
 import io.zerotermux.next.ssh.SecurityKeyEvents
 import io.zerotermux.next.ssh.SshHost

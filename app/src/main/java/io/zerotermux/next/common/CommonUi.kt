@@ -358,3 +358,16 @@ internal fun CenteredList(
         )
     }
 }
+
+/** The heading above a group of rows or a card, inset to line up with the rows' text. */
+@Composable
+internal fun HomeGroupHeading(title: String) {
+    SectionHeading(
+        title,
+        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.titleSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+    )
+}
+
+/** The color of a healthy state: running, granted, done. */
+internal val StatusGreen = Color(0xFF2E9D5B)

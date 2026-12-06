@@ -61,12 +61,12 @@ import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.AppIcon
 import io.zerotermux.next.common.CenteredList
 import io.zerotermux.next.common.ChoiceRow
+import io.zerotermux.next.common.HomeGroupHeading
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.SegmentOption
 import io.zerotermux.next.common.SegmentedChoice
+import io.zerotermux.next.common.StatusGreen
 import io.zerotermux.next.common.stringResource
-import io.zerotermux.next.environment.ui.HomeGroupHeading
-import io.zerotermux.next.environment.ui.StatusGreen
 import java.net.URI
 import kotlinx.coroutines.launch
 
