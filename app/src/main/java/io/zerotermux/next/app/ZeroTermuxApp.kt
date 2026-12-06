@@ -1,5 +1,7 @@
 package io.zerotermux.next.app
 
+import androidx.compose.foundation.background
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.activity.compose.BackHandler
@@ -278,8 +280,11 @@ internal fun ZeroTermuxApp(
     LaunchedEffect(nav.page, terminalSession) {
         if (nav.page == Page.Terminal && terminalSession == null) closePage()
     }
+    // The pages cross-fade, so for a moment both are partly transparent. Painting the theme's
+    // background underneath keeps the window's own (light) background from showing through.
     AnimatedContent(
         targetState = screenKey,
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         transitionSpec = {
             if (targetState.depth >= initialState.depth) pageForward() else pageBackward()
         },
