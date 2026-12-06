@@ -100,6 +100,14 @@ internal class TerminalAgent(
         state = AgentState.Stopped
     }
 
+    /** Switching the assistant off ends the task without a "stopped" mark; the line returns to the person. */
+    fun stopQuietly() {
+        if (!active) return
+        job?.cancel()
+        input.clearLine()
+        state = AgentState.Idle
+    }
+
     /** Closes the finished or stopped bar. */
     fun dismiss() {
         state = AgentState.Idle

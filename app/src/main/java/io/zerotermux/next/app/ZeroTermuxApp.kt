@@ -284,6 +284,19 @@ internal fun ZeroTermuxApp(
     LaunchedEffect(nav.page, terminalSession) {
         if (nav.page == Page.Terminal && terminalSession == null) closePage()
     }
+
+    // Sessions can leave the lists without the terminal's close action: stopping or deleting an
+    // environment, switching example data, an SSH session going away. Whatever they kept goes too.
+    val terminalSessionKeys = snapshot.terminals.mapTo(mutableSetOf<String>()) { it.id.toString() }
+    val sshSessionKeys = ssh.sessions.mapTo(mutableSetOf()) { it.id }
+    LaunchedEffect(terminalSessionKeys, sshSessionKeys) {
+        model.workspace.retain(terminalSessionKeys + sshSessionKeys)
+    }
+
+    // Switching the assistant off ends every running or waiting task at once, without a "stopped" mark.
+    LaunchedEffect(ai.enabled) {
+        if (!ai.enabled) model.workspace.stopAll()
+    }
     // The pages cross-fade, so for a moment both are partly transparent. Painting the theme's
     // background underneath keeps the window's own (light) background from showing through.
     AnimatedContent(
@@ -325,6 +338,7 @@ internal fun ZeroTermuxApp(
             TerminalScreen(
                 aiModel = ai.connection?.model?.takeIf { ai.ready },
                 aiSendsContext = ai.sendContext,
+                aiEnabled = ai.enabled,
                 aiNext = if (ai.ready) {
                     { task, history -> MockAiAgent.next(task, history, terminalEnvironment.distribution) }
                 } else {
@@ -362,6 +376,7 @@ internal fun ZeroTermuxApp(
             TerminalScreen(
                 aiModel = ai.connection?.model?.takeIf { ai.ready },
                 aiSendsContext = ai.sendContext,
+                aiEnabled = ai.enabled,
                 aiNext = if (ai.ready) { task, history -> MockAiAgent.next(task, history, null) } else null,
                 aiApproval = ai.approval,
                 workspace = model.workspace,

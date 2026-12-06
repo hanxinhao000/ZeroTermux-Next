@@ -146,7 +146,7 @@ internal fun TerminalScreen(
     onClose: (String) -> Unit,
     /** Each session's command line and AI, held by the view model so they survive this page. */
     workspace: TerminalWorkspace,
-    /** Sessions whose AI waits for the person's answer, badged on the tab strip, session list and switch button. */
+    /** Sessions whose AI waits for the person's answer, badged for sessions other than the current one. */
     aiWaiting: Set<String> = emptySet(),
     /** The assistant's model name and how to ask it; null while AI is off or has no connection. */
     aiModel: String? = null,
@@ -155,6 +155,8 @@ internal fun TerminalScreen(
     aiApproval: AiApproval = AiApproval.ReadOnly,
     /** Whether requests carry the environment and folder (from the AI settings). */
     aiSendsContext: Boolean = false,
+    /** The "enable AI assistant" switch: while off, no mark of the AI stays on screen. */
+    aiEnabled: Boolean = false,
 ) {
     val current = tabs.find { it.key == currentKey } ?: return
     var showAi by rememberSaveable { mutableStateOf(false) }
@@ -186,6 +188,8 @@ internal fun TerminalScreen(
     val input = workspace.input(current.key)
     // One agent per session, so a task keeps running in its own session while another is in view.
     val agent = workspace.agent(current.key)
+    // With the assistant switched off nothing of it stays on screen: no bar, no ✦, no waiting badges.
+    val waitingBadges = if (aiEnabled) aiWaiting else emptySet()
     fun paste() {
         if (agent.active) return
         val clipboard = context.getSystemService(ClipboardManager::class.java)
@@ -261,7 +265,7 @@ internal fun TerminalScreen(
                             ),
                         )
                         // A session in the background waiting on the AI gets a dot on the switch button.
-                        if (tabs.any { it.key != current.key && it.key in aiWaiting }) {
+                        if (tabs.any { it.key != current.key && it.key in waitingBadges }) {
                             Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(TerminalAi, CircleShape))
                         }
                     }
@@ -306,7 +310,7 @@ internal fun TerminalScreen(
         }
 
         AnimatedVisibility(visible = wide) {
-            SessionTabStrip(tabs, current.key, aiWaiting, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
+            SessionTabStrip(tabs, current.key, waitingBadges, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
         }
 
         // Terminal area: plain text with native selection; no gestures are taken over here.
@@ -325,7 +329,7 @@ internal fun TerminalScreen(
         ) { key ->
         val shown = tabs.find { it.key == key } ?: current
         val shownInput = workspace.input(key)
-        val lines = transcript(shown, user, host, shownInput)
+        val lines = transcript(shown, user, host, shownInput, aiEnabled)
         val listState = listStates.getOrPut(key) { LazyListState() }
         LaunchedEffect(key, lines.size, shownInput.line.text) { listState.scrollToItem(lines.lastIndex.coerceAtLeast(0)) }
         SelectionContainer(Modifier.fillMaxSize()) {
@@ -356,7 +360,7 @@ internal fun TerminalScreen(
         )
 
         AnimatedVisibility(
-            visible = agent.state != AgentState.Idle,
+            visible = aiEnabled && agent.state != AgentState.Idle,
             enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
             exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
         ) {
@@ -467,7 +471,8 @@ internal fun TerminalScreen(
                             Text(facts(stringResource(R.string.session_number, tab.number), relativeTime(tab.lastActiveAt, now)))
                         },
                         supportingContent = {
-                            if (tab.key in aiWaiting) {
+                            // The current session already shows its ask in the bar above the input.
+                            if (tab.key != current.key && tab.key in waitingBadges) {
                                 Text(
                                     stringResource(R.string.ai_waiting_confirmation),
                                     style = MaterialTheme.typography.bodySmall,
@@ -586,10 +591,11 @@ private fun buildAnnotated(line: Line.Prompt) = androidx.compose.ui.text.buildAn
 }
 
 /** Sample output for the prototype; the real terminal view replaces this when the runtime core lands. */
-private fun transcript(tab: TerminalTab, user: String, host: String, input: TerminalInput): List<Line> = buildList {
+private fun transcript(tab: TerminalTab, user: String, host: String, input: TerminalInput, aiEnabled: Boolean): List<Line> = buildList {
     if (!input.cleared) addAll(sampleTranscript(tab, user, host))
     input.entered.forEach { entry ->
-        add(Line.Prompt(user, host, tab.directory, if (entry.cancelled) "${entry.command}^C" else entry.command, byAi = entry.byAi))
+        // The record keeps that the AI ran the command; only the mark follows the switch.
+        add(Line.Prompt(user, host, tab.directory, if (entry.cancelled) "${entry.command}^C" else entry.command, byAi = entry.byAi && aiEnabled))
         entry.output.forEach { add(Line.Output(it)) }
     }
     add(Line.Prompt(user, host, tab.directory, input.line.text, input.line.selection.start))
@@ -679,7 +685,8 @@ private fun SessionTabStrip(
                         Modifier.actionSelection(selected, Role.Tab) { onSelect(tab.key) }.padding(start = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (tab.key in aiWaiting) {
+                        // The current tab's ask already shows in the bar above the input.
+                        if (tab.key != currentKey && tab.key in aiWaiting) {
                             Icon(
                                 painterResource(R.drawable.ic_ai),
                                 contentDescription = stringResource(R.string.ai_waiting_confirmation),

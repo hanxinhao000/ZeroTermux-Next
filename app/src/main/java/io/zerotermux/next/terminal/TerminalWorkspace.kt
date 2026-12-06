@@ -27,4 +27,14 @@ internal class TerminalWorkspace(private val scope: CoroutineScope) {
         agents.remove(key)?.stop()
         inputs.remove(key)
     }
+
+    /** The assistant was switched off: every task still running or waiting ends without a "stopped" mark. */
+    fun stopAll() {
+        agents.values.forEach { it.stopQuietly() }
+    }
+
+    /** Keeps only the sessions in [keys]; a session that is gone stops its AI and drops what it kept. */
+    fun retain(keys: Set<String>) {
+        (agents.keys + inputs.keys).filterNot(keys::contains).forEach(::close)
+    }
 }
