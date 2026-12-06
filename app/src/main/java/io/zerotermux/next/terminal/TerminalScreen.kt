@@ -1,11 +1,13 @@
 package io.zerotermux.next.terminal
 
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.selected
-import io.zerotermux.next.ai.AiSuggestion
-import io.zerotermux.next.ai.ui.AiAssistantSheet
+import io.zerotermux.next.ai.AgentReply
+import io.zerotermux.next.ai.AiApproval
+import io.zerotermux.next.ai.ui.AiTaskSheet
 import io.zerotermux.next.common.pluralStringResource
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.KeyboardOptions
@@ -106,8 +108,8 @@ internal val TerminalBackground = Color(0xFF15161B)
 internal val TerminalForeground = Color(0xFFE4E4EA)
 internal val TerminalDirectory = Color(0xFF8AB4F8)
 private val TerminalPrompt = Color(0xFF7FD493)
-private val TerminalMuted = Color(0xFF9A9AA6)
-private val ExtraKeysBackground = Color(0xFF202128)
+internal val TerminalMuted = Color(0xFF9A9AA6)
+internal val ExtraKeysBackground = Color(0xFF202128)
 private val TerminalActiveKey = Color(0xFF3A3C48)
 internal val TerminalTextStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp)
 
@@ -141,7 +143,9 @@ internal fun TerminalScreen(
     onClose: (String) -> Unit,
     /** The assistant's model name and how to ask it; null while AI is off or has no connection. */
     aiModel: String? = null,
-    askAi: (suspend (String) -> AiSuggestion)? = null,
+    /** Asks the AI for the next step of a task; null while AI is off or has no connection. */
+    aiNext: (suspend (task: String, completed: Int) -> AgentReply)? = null,
+    aiApproval: AiApproval = AiApproval.ReadOnly,
     /** Whether requests carry the environment and folder, and the recent output (from the AI settings). */
     aiSendsContext: Boolean = false,
     aiSendsOutput: Boolean = false,
@@ -164,12 +168,26 @@ internal fun TerminalScreen(
     val inputs = remember { mutableMapOf<String, TerminalInput>() }
     val listStates = remember { mutableMapOf<String, LazyListState>() }
     val input = inputs.getOrPut(current.key) { TerminalInput() }
+    val currentApproval by rememberUpdatedState(aiApproval)
+    val currentNext by rememberUpdatedState(aiNext)
+    // One agent per session, so a task keeps running in its own session while another is in view.
+    val agents = remember { mutableMapOf<String, TerminalAgent>() }
+    val agent = agents.getOrPut(current.key) {
+        TerminalAgent(
+            scope = scope,
+            input = input,
+            next = { task, completed -> requireNotNull(currentNext)(task, completed) },
+            approval = { currentApproval },
+        )
+    }
     fun paste() {
+        if (agent.active) return
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
         if (!text.isNullOrEmpty()) input.paste(text)
     }
     fun pressKey(label: String) {
+        if (agent.active && label != "PGUP" && label != "PGDN") return
         when (label) {
             "PGUP", "PGDN" -> listStates[current.key]?.let { state ->
                 val page = state.layoutInfo.viewportSize.height.toFloat()
@@ -238,8 +256,8 @@ internal fun TerminalScreen(
                         )
                     }
                 }
-                if (askAi != null) {
-                    ActionIconButton(onClick = { showAi = true }) {
+                if (aiNext != null) {
+                    ActionIconButton(onClick = { showAi = true }, enabled = !agent.active) {
                         AppIcon(R.drawable.ic_ai, description = stringResource(R.string.ai_assistant))
                     }
                 }
@@ -312,6 +330,8 @@ internal fun TerminalScreen(
         BasicTextField(
             value = input.line,
             onValueChange = input::edit,
+            // While the AI operates the session, what the person types would interleave with its commands.
+            readOnly = agent.active,
             modifier = Modifier.size(1.dp).focusRequester(focus).semantics { contentDescription = inputLabel },
             // Like Termux: an ASCII keyboard without suggestions, so keys go straight to the command line.
             keyboardOptions = KeyboardOptions(
@@ -322,6 +342,14 @@ internal fun TerminalScreen(
             keyboardActions = KeyboardActions(onGo = { input.enter() }),
             singleLine = true,
         )
+
+        AnimatedVisibility(
+            visible = agent.state != AgentState.Idle,
+            enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
+            exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
+        ) {
+            AgentBar(state = agent.state, onStop = agent::stop, onAnswer = agent::answer, onDismiss = agent::dismiss)
+        }
 
         AnimatedVisibility(
             visible = !hardwareKeyboard,
@@ -377,21 +405,19 @@ internal fun TerminalScreen(
             )
         }
     }
-    if (showAi && askAi != null && aiModel != null) {
+    if (showAi && aiNext != null && aiModel != null) {
         val outputLabel = stringResource(R.string.ai_recent_output)
-        AiAssistantSheet(
+        AiTaskSheet(
             model = aiModel,
             includes = listOfNotNull(
                 title.takeIf { aiSendsContext },
                 current.directory.takeIf { aiSendsContext },
                 outputLabel.takeIf { aiSendsOutput },
             ),
-            ask = askAi,
-            onUseCommand = { command ->
+            onStart = { task ->
                 showAi = false
-                input.replaceLine(command)
-                focus.requestFocus()
-                keyboard?.show()
+                keyboard?.hide()
+                agent.start(task)
             },
             onDismiss = { showAi = false },
         )
@@ -475,6 +501,7 @@ private sealed interface Line {
         val directory: String,
         val command: String,
         val cursor: Int? = null,
+        val byAi: Boolean = false,
     ) : Line
     data class Output(val text: String, val muted: Boolean = false) : Line
 }
@@ -506,6 +533,11 @@ private fun buildAnnotated(line: Line.Prompt) = androidx.compose.ui.text.buildAn
     pop()
     pushStyle(androidx.compose.ui.text.SpanStyle(color = TerminalForeground))
     append("$ ")
+    if (line.byAi) {
+        pushStyle(androidx.compose.ui.text.SpanStyle(color = TerminalAi))
+        append("✦ ")
+        pop()
+    }
     val cursor = line.cursor
     if (cursor == null) {
         append(line.command)
@@ -527,8 +559,9 @@ private fun buildAnnotated(line: Line.Prompt) = androidx.compose.ui.text.buildAn
 /** Sample output for the prototype; the real terminal view replaces this when the runtime core lands. */
 private fun transcript(tab: TerminalTab, user: String, host: String, input: TerminalInput): List<Line> = buildList {
     if (!input.cleared) addAll(sampleTranscript(tab, user, host))
-    input.entered.forEach { (command, entered) ->
-        add(Line.Prompt(user, host, tab.directory, if (entered) command else "$command^C"))
+    input.entered.forEach { entry ->
+        add(Line.Prompt(user, host, tab.directory, if (entry.cancelled) "${entry.command}^C" else entry.command, byAi = entry.byAi))
+        entry.output.forEach { add(Line.Output(it)) }
     }
     add(Line.Prompt(user, host, tab.directory, input.line.text, input.line.selection.start))
 }

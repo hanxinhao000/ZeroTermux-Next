@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import io.zerotermux.next.R
+import io.zerotermux.next.ai.AiApproval
 import io.zerotermux.next.ai.AiCheck
 import io.zerotermux.next.ai.AiConnection
 import io.zerotermux.next.ai.AiFormat
@@ -58,6 +60,7 @@ import io.zerotermux.next.common.ActionIconButton
 import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.AppIcon
 import io.zerotermux.next.common.CenteredList
+import io.zerotermux.next.common.ChoiceRow
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.SegmentOption
 import io.zerotermux.next.common.SegmentedChoice
@@ -77,6 +80,7 @@ internal fun AiSettingsPage(
     onEnabled: (Boolean) -> Unit,
     onSendContext: (Boolean) -> Unit,
     onSendOutput: (Boolean) -> Unit,
+    onApproval: (AiApproval) -> Unit,
     onSave: (AiConnection) -> Unit,
     onRemove: () -> Unit,
     check: suspend (AiConnection) -> AiCheck,
@@ -132,6 +136,14 @@ internal fun AiSettingsPage(
         item(key = "terminal") {
             AnimatedVisibility(visible = settings.enabled, enter = reveal, exit = hide) {
                 Column {
+                    HomeGroupHeading(stringResource(R.string.ai_approval))
+                    Card {
+                        Column(Modifier.selectableGroup().padding(vertical = 4.dp)) {
+                            AiApproval.entries.forEach { choice ->
+                                ChoiceRow(choice.label, selected = settings.approval == choice, onClick = { onApproval(choice) })
+                            }
+                        }
+                    }
                     HomeGroupHeading(stringResource(R.string.ai_in_terminal))
                     Card {
                         Column {
@@ -139,12 +151,6 @@ internal fun AiSettingsPage(
                             ToggleRow(R.string.ai_send_output, R.string.ai_send_output_body, settings.sendOutput, onSendOutput)
                         }
                     }
-                    Text(
-                        stringResource(R.string.ai_privacy),
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         }
@@ -393,7 +399,6 @@ private fun ConnectionForm(
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.ai_api_key)) },
             placeholder = if (prior?.apiKeySet == true) { { Text("••••••••••••") } } else null,
-            supportingText = if (prior?.apiKeySet == true) { { Text(stringResource(R.string.ai_key_keep)) } } else null,
             singleLine = true,
             visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),

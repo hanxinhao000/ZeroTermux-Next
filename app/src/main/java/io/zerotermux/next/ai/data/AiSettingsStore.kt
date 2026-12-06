@@ -2,6 +2,7 @@ package io.zerotermux.next.ai.data
 
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import io.zerotermux.next.ai.AiApproval
 import io.zerotermux.next.ai.AiConnection
 import io.zerotermux.next.ai.AiFormat
 import io.zerotermux.next.ai.AiSettings
@@ -26,6 +27,11 @@ internal class AiSettingsStore(private val preferences: SharedPreferences) {
     fun setSendOutput(send: Boolean) {
         preferences.edit { putBoolean("send_output", send) }
         state.value = state.value.copy(sendOutput = send)
+    }
+
+    fun setApproval(approval: AiApproval) {
+        preferences.edit { putString("approval", approval.name) }
+        state.value = state.value.copy(approval = approval)
     }
 
     fun removeConnection() {
@@ -66,6 +72,8 @@ internal class AiSettingsStore(private val preferences: SharedPreferences) {
             connection = connection,
             sendContext = preferences.getBoolean("send_context", true),
             sendOutput = preferences.getBoolean("send_output", false),
+            approval = AiApproval.entries.firstOrNull { it.name == preferences.getString("approval", null) }
+                ?: AiApproval.ReadOnly,
         )
     }
 }

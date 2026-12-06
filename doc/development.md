@@ -39,7 +39,7 @@ adb shell am start -n io.zerotermux.next/.MainActivity
 - 同步设置只保存所选方式的连接参数，Workers 的 API 令牌只记录是否已填写。
 - 导入导出使用 `.ztpreview` 清单，只包含名称和发行版类型，以 `application/octet-stream` 写出以保留扩展名。
 - 环境记录用本地稳定 ID 区分；运行状态和终端会话在进程重开后重置。
-- AI 助手不发出请求：`ai/data/MockAiAssistant` 认得查看磁盘空间、内存、进程、端口，安装或更新软件包，查找、压缩、解压文件，列出文件等请求，按环境的发行版给出 apt、apk 或 pkg 命令，其余请求回答“没有对应的命令”。连接设置只保存格式、地址、模型和“已填写密钥”。
+- AI 助手不发出请求。`ai/data/MockAiAgent` 每一步被问一次“下一步做什么”，按脚本完成几类任务：安装软件包（检查、刷新列表、安装、确认版本）、更新软件包、查看磁盘空间、查看内存，命令按环境的发行版使用 apt、apk 或 pkg，输出是示例文本；认不出的任务直接报告无法完成。测试连接和模型列表由 `ai/data/MockAiAssistant` 模拟。
 - 长按图标的入口可以用 adb 直接触发，例如 `adb shell am start -a io.zerotermux.next.action.REPAIR -n io.zerotermux.next/.MainActivity`，其余动作是 `CONTINUE`、`NEW_SESSION`、`SSH`、`PLUGINS`。
 
 ## 本地化

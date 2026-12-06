@@ -34,19 +34,47 @@ internal data class AiSettings(
     val connection: AiConnection?,
     val sendContext: Boolean = true,
     val sendOutput: Boolean = false,
+    val approval: AiApproval = AiApproval.ReadOnly,
 ) {
     /** The terminal offers the assistant only when it is on and has somewhere to send requests. */
     val ready: Boolean get() = enabled && connection != null
 }
 
-/** What the assistant answers in the terminal: a command to put on the command line, and what it does. */
-internal data class AiSuggestion(val command: String?, val explanation: Int, val explanationArgs: List<String> = emptyList())
+/** How much the AI may run in the terminal before it stops and asks. */
+internal enum class AiApproval(val label: Int) {
+    /** Commands that only read run at once; anything that changes the system waits for the person. */
+    ReadOnly(R.string.ai_approval_read_only),
+    Every(R.string.ai_approval_every),
+    None(R.string.ai_approval_none),
+    ;
 
-/** The package manager the suggested commands use, from the environment the terminal runs in. */
-internal enum class PackageManager(val install: String, val upgrade: String) {
-    Apt("sudo apt install", "sudo apt update && sudo apt upgrade"),
-    Apk("apk add", "apk update && apk upgrade"),
-    Pkg("pkg install", "pkg upgrade"),
+    fun needsConfirmation(step: AgentStep): Boolean = when (this) {
+        ReadOnly -> !step.readOnly
+        Every -> true
+        None -> false
+    }
+}
+
+/** One command the AI runs, what it is for, and (until the runtime core runs it for real) its output. */
+internal data class AgentStep(
+    val command: String,
+    val readOnly: Boolean,
+    val purpose: Int,
+    val purposeArgs: List<String> = emptyList(),
+    val output: List<String> = emptyList(),
+)
+
+/** The AI's answer when asked what to do next: run another command, or report that the task is done. */
+internal sealed interface AgentReply {
+    data class Run(val step: AgentStep) : AgentReply
+    data class Finished(val summary: Int, val summaryArgs: List<String> = emptyList()) : AgentReply
+}
+
+/** The package manager the AI's commands use, from the environment the terminal runs in. */
+internal enum class PackageManager(val refresh: String, val install: String, val upgrade: String) {
+    Apt("sudo apt update", "sudo apt install -y", "sudo apt upgrade -y"),
+    Apk("apk update", "apk add", "apk upgrade"),
+    Pkg("pkg update", "pkg install -y", "pkg upgrade -y"),
 }
 
 /** The result of trying a connection before relying on it. */

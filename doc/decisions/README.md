@@ -19,4 +19,5 @@
 | [0011](0011-termux-prefix.md) | Termux 软件包前缀：改写为通用前缀 | 提议中 |
 | [0012](0012-language-switch.md) | 应用内切换语言，不重建页面 | 已采纳 |
 | [0013](0013-feature-packages.md) | 按功能分包，运行核心接入时再拆模块 | 已采纳 |
-| [0014](0014-ai-commands-not-run.md) | AI 助手的命令只填入命令行，不自动执行 | 已采纳 |
+| [0014](0014-ai-commands-not-run.md) | AI 助手的命令只填入命令行，不自动执行 | 已被 0015 取代 |
+| [0015](0015-ai-operates-terminal.md) | AI 持续操作终端，按设置决定哪些命令先确认 | 已采纳 |

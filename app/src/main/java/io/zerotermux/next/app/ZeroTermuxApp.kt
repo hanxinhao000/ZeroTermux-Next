@@ -30,7 +30,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.zerotermux.next.ai.PackageManager
-import io.zerotermux.next.ai.data.MockAiAssistant
+import io.zerotermux.next.ai.data.MockAiAgent
 import io.zerotermux.next.common.pluralStringResource
 import io.zerotermux.next.environment.data.readPreviewManifest
 import io.zerotermux.next.environment.data.writePreviewManifest
@@ -332,7 +332,8 @@ internal fun ZeroTermuxApp(
                 aiModel = ai.connection?.model?.takeIf { ai.ready },
                 aiSendsContext = ai.sendContext,
                 aiSendsOutput = ai.sendOutput,
-                askAi = if (ai.ready) { request -> MockAiAssistant.suggest(request, packages) } else null,
+                aiNext = if (ai.ready) { task, completed -> MockAiAgent.next(task, completed, packages) } else null,
+                aiApproval = ai.approval,
                 title = terminalEnvironment.displayName(),
                 user = user,
                 host = host,
@@ -363,7 +364,8 @@ internal fun ZeroTermuxApp(
                 aiSendsContext = ai.sendContext,
                 aiSendsOutput = ai.sendOutput,
                 // The remote system's package manager is not known yet; apt is the common case.
-                askAi = if (ai.ready) { request -> MockAiAssistant.suggest(request, PackageManager.Apt) } else null,
+                aiNext = if (ai.ready) { task, completed -> MockAiAgent.next(task, completed, PackageManager.Apt) } else null,
+                aiApproval = ai.approval,
                 title = sshHost.name,
                 user = sshHost.username,
                 host = sshHost.address.substringBefore('.'),

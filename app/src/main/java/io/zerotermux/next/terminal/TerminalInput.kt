@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import kotlinx.coroutines.delay
 
 /**
  * The prototype's command line for one session: what is typed, the cursor, the commands entered so
@@ -17,8 +18,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 internal class TerminalInput {
     var line by mutableStateOf(TextFieldValue(""))
         private set
-    /** Commands entered in this session, oldest first, each with whether it was entered (false: cancelled with Ctrl+C). */
-    val entered = mutableStateListOf<Pair<String, Boolean>>()
+    /** Commands entered in this session, oldest first. */
+    val entered = mutableStateListOf<TerminalEntry>()
     /** Set by `clear`, Ctrl+L and "Reset terminal": the screen starts empty from here. */
     var cleared by mutableStateOf(false)
         private set
@@ -87,10 +88,29 @@ internal class TerminalInput {
         }
     }
 
-    /** Puts a command on the line, ready to edit or enter; it does not run. */
-    fun replaceLine(command: String) {
-        line = TextFieldValue(command, TextRange(command.length))
-        recall = null
+    /** The AI types a command the way a person would, so its work is visible on the line. */
+    suspend fun typeForAi(command: String) {
+        line = TextFieldValue("")
+        command.indices.forEach { end ->
+            line = TextFieldValue(command.substring(0, end + 1), TextRange(end + 1))
+            delay(AI_TYPING_MS)
+        }
+    }
+
+    /** The AI enters the command on the line; its output then appears a line at a time. */
+    suspend fun enterForAi(command: String, output: List<String>) {
+        val entry = TerminalEntry(command, byAi = true)
+        entered += entry
+        line = TextFieldValue("")
+        output.forEach {
+            delay(AI_OUTPUT_LINE_MS)
+            entry.output += it
+        }
+    }
+
+    /** Stopping the AI clears whatever it was typing. */
+    fun clearLine() {
+        line = TextFieldValue("")
     }
 
     fun reset() {
@@ -104,7 +124,7 @@ internal class TerminalInput {
     private fun control(char: Char) {
         when (char.lowercaseChar()) {
             'c' -> {
-                entered += line.text to false
+                entered += TerminalEntry(line.text, cancelled = true)
                 line = TextFieldValue("")
                 recall = null
             }
@@ -121,7 +141,7 @@ internal class TerminalInput {
             reset()
             return
         }
-        entered += command to true
+        entered += TerminalEntry(command)
     }
 
     /** Completes the first word from common commands, as far as all matches agree. */
@@ -143,7 +163,7 @@ internal class TerminalInput {
     }
 
     private fun recall(step: Int) {
-        val commands = entered.filter { it.second && it.first.isNotBlank() }.map { it.first }
+        val commands = entered.filter { !it.cancelled && it.command.isNotBlank() }.map { it.command }
         if (commands.isEmpty()) return
         val next = ((recall ?: commands.size) + step).coerceIn(0, commands.size)
         recall = next
@@ -156,3 +176,12 @@ private val CommonCommands = listOf(
     "apt", "cat", "cd", "clear", "cp", "curl", "echo", "exit", "git", "grep", "htop", "less", "ls", "mkdir",
     "mv", "nano", "pkg", "pwd", "python3", "rm", "ssh", "sudo", "tar", "top", "uname", "vim", "wget",
 )
+
+/** One command in the session's history, with its output and whether the AI ran it. */
+@Stable
+internal class TerminalEntry(val command: String, val cancelled: Boolean = false, val byAi: Boolean = false) {
+    val output = mutableStateListOf<String>()
+}
+
+private const val AI_TYPING_MS = 18L
+private const val AI_OUTPUT_LINE_MS = 160L

@@ -1,0 +1,88 @@
+package io.zerotermux.next.terminal
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.zerotermux.next.ai.AgentReply
+import io.zerotermux.next.ai.AgentStep
+import io.zerotermux.next.ai.AiApproval
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+internal sealed interface AgentState {
+    data object Idle : AgentState
+    /** Working out the next step ([step] null) or running [step]. */
+    data class Working(val task: String, val step: AgentStep?) : AgentState
+    data class Asking(val task: String, val step: AgentStep) : AgentState
+    data class Finished(val summary: Int, val summaryArgs: List<String>) : AgentState
+    data object Stopped : AgentState
+}
+
+/**
+ * Lets the AI operate one terminal session: it asks the AI for the next step, waits for the
+ * person's go-ahead when [AiApproval] requires it, types and enters the command, and repeats until
+ * the AI reports the task done or the person stops it. While it runs, the person's own input is paused.
+ */
+@Stable
+internal class TerminalAgent(
+    private val scope: CoroutineScope,
+    private val input: TerminalInput,
+    private val next: suspend (task: String, completed: Int) -> AgentReply,
+    private val approval: () -> AiApproval,
+) {
+    var state by mutableStateOf<AgentState>(AgentState.Idle)
+        private set
+    private var job: Job? = null
+    private var decision: CompletableDeferred<Boolean>? = null
+
+    val active: Boolean get() = state is AgentState.Working || state is AgentState.Asking
+
+    fun start(task: String) {
+        job?.cancel()
+        job = scope.launch { run(task) }
+    }
+
+    private suspend fun run(task: String) {
+        var completed = 0
+        while (true) {
+            state = AgentState.Working(task, null)
+            when (val reply = next(task, completed)) {
+                is AgentReply.Finished -> {
+                    state = AgentState.Finished(reply.summary, reply.summaryArgs)
+                    return
+                }
+                is AgentReply.Run -> {
+                    val step = reply.step
+                    completed++
+                    if (approval().needsConfirmation(step)) {
+                        state = AgentState.Asking(task, step)
+                        val answer = CompletableDeferred<Boolean>().also { decision = it }
+                        if (!answer.await()) continue
+                    }
+                    state = AgentState.Working(task, step)
+                    input.typeForAi(step.command)
+                    input.enterForAi(step.command, step.output)
+                }
+            }
+        }
+    }
+
+    /** The person's answer to [AgentState.Asking]: run the command, or skip it and let the AI go on. */
+    fun answer(run: Boolean) {
+        decision?.complete(run)
+    }
+
+    fun stop() {
+        job?.cancel()
+        input.clearLine()
+        state = AgentState.Stopped
+    }
+
+    /** Closes the finished or stopped bar. */
+    fun dismiss() {
+        state = AgentState.Idle
+    }
+}

@@ -38,8 +38,8 @@ gradle/, gradlew     Gradle Wrapper
 | `app` | 组合根（最上层）：`ZeroTermuxApp`（页面切换和各页的连接）、`Navigation`（页面枚举、`AppNavigation` 导航状态与返回规则、页面过渡）、`PrototypeViewModel`（持有全部后端与存储）、`SettingsRoute`（设置及其子页）、`SessionsTab`、`BottomNavigation`、`LanguageTransition`、`AppShortcuts` |
 | `common` | 最下层的公共部分：公共界面组件（`CommonUi`）、按压反馈（`PressFeedback`）、中文断行与取词（`TextWrapping`）、配色与主题（`Theme`）、时间常量 |
 | `environment` | 环境与会话的模型、导出清单格式；`data/` 后端接口与模拟实现、清单读写；`ui/` 环境的名称与标志、首页、详情、创建、安装进度、多选栏、确认框 |
-| `terminal` | 终端页与原型命令行 |
-| `ai` | AI 连接设置的模型；`data/` 设置存储与模拟助手；`ui/` 设置页、终端里的助手面板 |
+| `terminal` | 终端页、原型命令行、让 AI 操作会话的 `TerminalAgent` 与输入区上方的 AI 栏 |
+| `ai` | AI 设置、确认方式、AI 的步骤与回答等模型；`data/` 设置存储、模拟的 AI 与连接测试；`ui/` 设置页、终端里布置任务的面板 |
 | `ssh` | 主机、认证方式、密钥的模型；`data/` 模拟 SSH 后端、密钥存储；`ui/` 主机行与编辑框、认证、密钥页 |
 | `plugins` | 插件模型；`data/` 插件目录与安装状态；`ui/` 市场与详情 |
 | `sync` | 同步方式与配置；`data/` 本地保存；`ui/` 设置页 |
