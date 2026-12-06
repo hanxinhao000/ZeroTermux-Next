@@ -35,10 +35,10 @@ gradle/, gradlew     Gradle Wrapper
 
 | 包 | 内容 |
 | --- | --- |
-| `app` | 组合根（最上层）：`ZeroTermuxApp`（页面切换和各页的连接）、`Navigation`（页面枚举、`AppNavigation` 导航状态与返回规则、页面过渡）、`PrototypeViewModel`（持有全部后端与存储）、`SettingsRoute`（设置及其子页）、`SessionsTab`、`BottomNavigation`、`LanguageTransition`、`AppShortcuts` |
+| `app` | 组合根（最上层）：`ZeroTermuxApp`（页面切换和各页的连接）、`Navigation`（页面枚举、`AppNavigation` 导航状态与返回规则、页面过渡）、`PrototypeViewModel`（持有全部后端与存储、终端会话状态）、`SettingsRoute`（设置及其子页）、`SessionsTab`、`BottomNavigation`、`LanguageTransition`、`AppShortcuts` |
 | `common` | 最下层的公共部分：公共界面组件（`CommonUi`）、按压反馈（`PressFeedback`）、中文断行与取词（`TextWrapping`）、配色与主题（`Theme`）、时间常量 |
 | `environment` | 环境与会话的模型、导出清单格式；`data/` 后端接口与模拟实现、清单读写；`ui/` 环境的名称与标志、首页、详情、创建、安装进度、多选栏、确认框 |
-| `terminal` | 终端页、原型命令行、让 AI 操作会话的 `TerminalAgent` 与输入区上方的 AI 栏 |
+| `terminal` | 终端页、原型命令行、让 AI 操作会话的 `TerminalAgent`、按会话持有输入与 AI 的 `TerminalWorkspace` 与输入区上方的 AI 栏 |
 | `ai` | AI 设置、确认方式、AI 的步骤与回答等模型；`data/` 设置存储、模拟的 AI 与连接测试；`ui/` 设置页、终端里布置任务的面板 |
 | `ssh` | 主机、认证方式、密钥的模型；`data/` 模拟 SSH 后端、密钥存储；`ui/` 主机行与编辑框、认证、密钥页 |
 | `plugins` | 插件模型；`data/` 插件目录与安装状态；`ui/` 市场与详情 |
@@ -52,7 +52,7 @@ gradle/, gradlew     Gradle Wrapper
 flowchart TD
     Activity["MainActivity<br/>唯一的 Activity，接收快捷方式"]
     App["app 包<br/>ZeroTermuxApp、AppNavigation、SettingsRoute"]
-    VM["PrototypeViewModel<br/>持有全部后端与存储"]
+    VM["PrototypeViewModel<br/>持有全部后端与存储、终端会话状态"]
     UI["各功能的 ui 包<br/>页面与组件"]
     Model["各功能包根目录<br/>纯数据类型"]
     Data["各功能的 data 包<br/>后端、存储、文件读写"]
