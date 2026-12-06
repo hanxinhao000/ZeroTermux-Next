@@ -3,7 +3,6 @@ package io.zerotermux.next.sync.ui
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import android.content.SharedPreferences
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,72 +19,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.core.content.edit
 import java.net.URI
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import io.zerotermux.next.R
 import io.zerotermux.next.common.CenteredList
 import io.zerotermux.next.common.ChoiceRow
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.ssh.SshAuthMethod
 import io.zerotermux.next.ssh.SshAuthentication
-import io.zerotermux.next.ssh.readSshAuthentication
 import io.zerotermux.next.ssh.ui.SshAuthenticationFields
-
-internal enum class SyncMethod(val label: Int) {
-    WebDav(R.string.sync_webdav),
-    Workers(R.string.sync_workers),
-    Sftp(R.string.sync_sftp),
-}
-
-internal data class SyncConfiguration(
-    val method: SyncMethod,
-    val address: String,
-    val username: String = "",
-    val directory: String = "",
-    val port: Int = 22,
-    val authentication: SshAuthentication = SshAuthentication(),
-    /** Workers needs an API token. The prototype records only that one was entered, never the token itself. */
-    val apiTokenSet: Boolean = false,
-)
-
-internal class LocalSyncSettings(private val preferences: SharedPreferences) {
-    private val state = MutableStateFlow(readConfiguration())
-    val configuration = state.asStateFlow()
-
-    fun save(config: SyncConfiguration) {
-        preferences.edit {
-            putString("method", config.method.name)
-            putString("address", config.address)
-            putString("username", config.username)
-            putString("directory", config.directory)
-            putInt("port", config.port)
-            putString("authentication", config.authentication.method.name)
-            putString("keyId", config.authentication.keyId)
-            putBoolean("api_token_set", config.apiTokenSet)
-        }
-        state.value = config
-    }
-
-    private fun readConfiguration(): SyncConfiguration? {
-        val method = SyncMethod.entries.firstOrNull { it.name == preferences.getString("method", null) }
-            ?: return null
-        val address = preferences.getString("address", null) ?: return null
-        return SyncConfiguration(
-            method = method,
-            address = address,
-            username = preferences.getString("username", "").orEmpty(),
-            directory = preferences.getString("directory", "").orEmpty(),
-            port = preferences.getInt("port", 22),
-            authentication = readSshAuthentication(
-                preferences.getString("authentication", null),
-                preferences.getString("keyId", null),
-            ),
-            apiTokenSet = preferences.getBoolean("api_token_set", false),
-        )
-    }
-}
+import io.zerotermux.next.sync.SyncConfiguration
+import io.zerotermux.next.sync.SyncMethod
 
 @Composable
 internal fun SyncSettingsPage(

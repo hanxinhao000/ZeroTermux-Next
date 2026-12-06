@@ -19,7 +19,7 @@ import io.zerotermux.next.settings.HomeDisplaySettings
 import io.zerotermux.next.settings.NavigationSettings
 import io.zerotermux.next.ssh.data.MockSshBackend
 import io.zerotermux.next.ssh.data.SshKeyStore
-import io.zerotermux.next.sync.ui.LocalSyncSettings
+import io.zerotermux.next.sync.data.LocalSyncSettings
 
 internal class PrototypeViewModel(application: Application) : AndroidViewModel(application) {
     val backend: EnvironmentBackend = MockEnvironmentBackend(

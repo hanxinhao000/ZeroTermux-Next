@@ -61,7 +61,7 @@ import io.zerotermux.next.common.supportsSystemColors
 import io.zerotermux.next.settings.AppLanguage
 import io.zerotermux.next.settings.AppearanceSettings
 import io.zerotermux.next.settings.HomeDisplaySettings
-import io.zerotermux.next.sync.ui.SyncConfiguration
+import io.zerotermux.next.sync.SyncConfiguration
 
 @Composable
 internal fun SettingsPage(

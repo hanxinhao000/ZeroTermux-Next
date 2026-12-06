@@ -114,7 +114,7 @@ import io.zerotermux.next.ssh.ui.SshKeyDetailPage
 import io.zerotermux.next.ssh.ui.SshKeysPage
 import io.zerotermux.next.ssh.ui.endpoint
 import io.zerotermux.next.ssh.ui.initialStep
-import io.zerotermux.next.sync.ui.SyncConfiguration
+import io.zerotermux.next.sync.SyncConfiguration
 import io.zerotermux.next.sync.ui.SyncSettingsPage
 import io.zerotermux.next.terminal.TerminalScreen
 import io.zerotermux.next.terminal.TerminalTab
