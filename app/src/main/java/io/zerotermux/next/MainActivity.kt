@@ -19,7 +19,7 @@ import io.zerotermux.next.app.ZeroTermuxApp
 import io.zerotermux.next.common.ThemeMode
 import io.zerotermux.next.common.ZeroTermuxTheme
 import io.zerotermux.next.settings.data.AppLanguages
-import io.zerotermux.next.settings.ui.LanguageTransition
+import io.zerotermux.next.app.LanguageTransition
 import io.zerotermux.next.ssh.ui.LocalSshKeys
 
 class MainActivity : ComponentActivity() {

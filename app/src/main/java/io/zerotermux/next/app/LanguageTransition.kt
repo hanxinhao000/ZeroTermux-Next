@@ -1,4 +1,4 @@
-package io.zerotermux.next.settings.ui
+package io.zerotermux.next.app
 
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.graphicsLayer

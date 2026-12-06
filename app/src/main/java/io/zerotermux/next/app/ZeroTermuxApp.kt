@@ -100,7 +100,6 @@ import io.zerotermux.next.settings.ui.DebugPage
 import io.zerotermux.next.settings.ui.HomeDisplayPage
 import io.zerotermux.next.settings.ui.LanguageSettings
 import io.zerotermux.next.settings.ui.LicensesPage
-import io.zerotermux.next.settings.ui.LocalLanguageSwitcher
 import io.zerotermux.next.settings.ui.PermissionsPage
 import io.zerotermux.next.settings.ui.SettingsPage
 import io.zerotermux.next.settings.ui.StartPageSettings
@@ -747,6 +746,7 @@ internal fun ZeroTermuxApp(
                         modifier = modifier,
                     )
                     Destination.Plugins -> PluginMarket(
+                        catalog = PluginCatalog,
                         installed = installedPlugins,
                         environments = snapshot.environments,
                         onOpen = {

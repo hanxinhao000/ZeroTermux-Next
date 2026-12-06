@@ -71,7 +71,6 @@ import io.zerotermux.next.environment.LinuxEnvironment
 import io.zerotermux.next.environment.ui.label
 import io.zerotermux.next.plugins.Plugin
 import io.zerotermux.next.plugins.PluginInstall
-import io.zerotermux.next.plugins.data.PluginCatalog
 
 private enum class PluginFilter(val label: Int) { All(R.string.filter_all), Installed(R.string.filter_installed), Updates(R.string.filter_updates) }
 
@@ -85,6 +84,7 @@ private fun worksInText(plugin: Plugin): String =
 
 @Composable
 internal fun PluginMarket(
+    catalog: List<Plugin>,
     installed: Map<String, PluginInstall>,
     environments: List<LinuxEnvironment>,
     onOpen: (String) -> Unit,
@@ -93,8 +93,8 @@ internal fun PluginMarket(
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(PluginFilter.All) }
     var mineOnly by rememberSaveable { mutableStateOf(false) }
-    val names = PluginCatalog.associate { it.id to stringResource(it.name) + " " + stringResource(it.summary) }
-    val shown = PluginCatalog.filter { plugin ->
+    val names = catalog.associate { it.id to stringResource(it.name) + " " + stringResource(it.summary) }
+    val shown = catalog.filter { plugin ->
         val install = installed[plugin.id]
         val matchesFilter = when (filter) {
             PluginFilter.All -> true
