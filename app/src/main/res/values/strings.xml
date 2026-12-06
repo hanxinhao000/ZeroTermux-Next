@@ -50,7 +50,7 @@
     <string name="terracotta_theme">Terracotta</string>
     <string name="debug_tools">Debug tools</string>
     <string name="demo_data">Show sample data</string>
-    <string name="demo_data_body">Environments, sessions, SSH hosts and plugins in each of their states. Turning this off removes them; what you added is kept.</string>
+    <string name="demo_data_body">Environments, sessions, SSH hosts, SSH keys and plugins in each of their states. Turning this off removes them; what you added is kept.</string>
     <string name="distro_debian" translatable="false">Debian 13</string>
     <string name="distro_ubuntu" translatable="false">Ubuntu 26.04</string>
     <string name="distro_alpine" translatable="false">Alpine Linux</string>
