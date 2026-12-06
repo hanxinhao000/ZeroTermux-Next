@@ -20,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.unit.dp
 import io.zerotermux.next.R
 import io.zerotermux.next.common.CenteredList
@@ -28,6 +27,7 @@ import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.DistributionIcon
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.displayName
+import io.zerotermux.next.common.pluralStringResource
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.EnvironmentStatus
 import io.zerotermux.next.environment.LinuxEnvironment

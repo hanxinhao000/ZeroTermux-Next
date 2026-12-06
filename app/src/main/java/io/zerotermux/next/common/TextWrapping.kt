@@ -2,12 +2,13 @@ package io.zerotermux.next.common
 
 import android.icu.text.BreakIterator
 import android.icu.util.ULocale
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 
 /**
- * Every visible string in the app is read through these two functions instead of Compose's own,
+ * Every visible string in the app is read through these functions instead of Compose's own,
  * so Chinese text wraps between words and never splits one (发行版, 未开放). Android only breaks by
  * phrase for Japanese; for Chinese, ICU's dictionary word segmentation finds the words, and a word
  * joiner between the characters of each word removes the break opportunities inside it.
@@ -21,6 +22,16 @@ internal fun stringResource(@StringRes id: Int): String =
 @ReadOnlyComposable
 internal fun stringResource(@StringRes id: Int, vararg formatArgs: Any): String =
     keepWordsTogether(androidx.compose.ui.res.stringResource(id, *formatArgs))
+
+@Composable
+@ReadOnlyComposable
+internal fun pluralStringResource(@PluralsRes id: Int, count: Int): String =
+    keepWordsTogether(androidx.compose.ui.res.pluralStringResource(id, count))
+
+@Composable
+@ReadOnlyComposable
+internal fun pluralStringResource(@PluralsRes id: Int, count: Int, vararg formatArgs: Any): String =
+    keepWordsTogether(androidx.compose.ui.res.pluralStringResource(id, count, *formatArgs))
 
 internal const val WORD_JOINER_CHAR = '⁠'
 

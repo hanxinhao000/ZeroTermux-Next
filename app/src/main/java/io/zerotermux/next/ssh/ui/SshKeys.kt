@@ -40,7 +40,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -57,6 +56,7 @@ import io.zerotermux.next.common.SegmentedChoice
 import io.zerotermux.next.common.actionRow
 import io.zerotermux.next.common.facts
 import io.zerotermux.next.common.keepTogether
+import io.zerotermux.next.common.pluralStringResource
 import io.zerotermux.next.common.relativeTime
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.ui.HomeGroupHeading

@@ -1,6 +1,5 @@
 package io.zerotermux.next.settings.ui
 
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +55,7 @@ import io.zerotermux.next.common.ThemeColor
 import io.zerotermux.next.common.ThemeMode
 import io.zerotermux.next.common.actionSelection
 import io.zerotermux.next.common.appearanceColorScheme
+import io.zerotermux.next.common.pluralStringResource
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.common.supportsSystemColors
 import io.zerotermux.next.settings.AppLanguage
