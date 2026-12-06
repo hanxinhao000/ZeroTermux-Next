@@ -1,4 +1,14 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+import java.io.File
 
 plugins {
     id("com.android.application")
@@ -68,4 +78,71 @@ dependencies {
     // Installs the baseline profiles that Compose libraries ship, so scrolling is precompiled instead of JIT-warmed.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+/**
+ * Enforces the boundaries listed in doc/ARCHITECTURE.md on every .kt file under src/main/java.
+ * Kept as a plain task with declared inputs so it also runs under the configuration cache.
+ */
+abstract class CheckArchitectureTask : DefaultTask() {
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val repositoryRoot: Property<File>
+
+    @TaskAction
+    fun run() {
+        val root = repositoryRoot.get().toPath()
+        val violations = mutableListOf<String>()
+        sources.files.sortedBy { it.path }.forEach { file ->
+            val path = root.relativize(file.toPath()).toString().replace('\\', '/')
+            file.readLines().forEachIndexed { index, line -> checkLine(path, index + 1, line, violations) }
+        }
+        if (violations.isEmpty()) {
+            logger.lifecycle("checkArchitecture: all rules passed")
+        } else {
+            throw GradleException(violations.joinToString("\n"))
+        }
+    }
+
+    private fun checkLine(path: String, line: Int, text: String, violations: MutableList<String>) {
+        val at = "$path:$line"
+        if ("/ui/" in path && text.trimStart().startsWith("import io.zerotermux.next.") && ".data." in text) {
+            violations += "$at 违反 R1：界面不碰数据层，ui/ 下的文件不能引用数据层\n" +
+                "  改法：把需要的数据作为参数传入，操作改为回调，由 app 层连接到 data"
+        }
+        val wrapsText = path.endsWith("/common/TextWrapping.kt")
+        if (!wrapsText && "androidx.compose.ui.res.stringResource" in text) {
+            violations += "$at 违反 R2：文字只经项目的取词函数，不能直接使用 Compose 的 stringResource\n" +
+                "  改法：改为 import io.zerotermux.next.common.stringResource"
+        }
+        if (!wrapsText && "androidx.compose.ui.res.pluralStringResource" in text) {
+            violations += "$at 违反 R3：复数只经项目的取词函数，不能直接使用 Compose 的 pluralStringResource\n" +
+                "  改法：改为 import io.zerotermux.next.common.pluralStringResource"
+        }
+        val allowedPrefs = "/data/" in path || path.endsWith("/app/PrototypeViewModel.kt")
+        if (!allowedPrefs && "SharedPreferences" in text) {
+            violations += "$at 违反 R4：本地存储只在数据层，SharedPreferences 只能由 data/ 包和 PrototypeViewModel 使用\n" +
+                "  改法：把读写移到该功能的 data/ 包，由 PrototypeViewModel 创建"
+        }
+    }
+}
+
+val architectureSources = fileTree("src/main/java") {
+    include("**/*.kt")
+}
+val repositoryRootDir = rootDir
+
+val checkArchitecture = tasks.register<CheckArchitectureTask>("checkArchitecture") {
+    group = "verification"
+    description = "Checks the package and resource rules listed in doc/ARCHITECTURE.md"
+    sources.from(architectureSources)
+    repositoryRoot.set(repositoryRootDir)
+}
+
+tasks.named("check") {
+    dependsOn(checkArchitecture)
 }
