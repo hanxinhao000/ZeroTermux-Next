@@ -419,7 +419,7 @@
     <string name="ai_no_connection">No connection</string>
     <string name="ai_connection">Connection</string>
     <string name="ai_format">API format</string>
-    <string name="ai_format_openai">OpenAI compatible</string>
+    <string name="ai_format_openai">OpenAI</string>
     <string name="ai_format_anthropic">Anthropic</string>
     <string name="ai_address">Base URL</string>
     <string name="ai_model">Model</string>
@@ -453,7 +453,7 @@
     <string name="ssh_continue">Continue</string>
     <string name="ssh_key_register_touch_body">Touch the contact on the security key to finish registering.</string>
     <string name="ai_format_openai_body">For OpenAI, and other services and local model servers that use the same format.</string>
-    <string name="ai_format_anthropic_body">For Anthropic\'s Claude models.</string>
+    <string name="ai_format_anthropic_body">For Anthropic\'s Claude models, and other services that use the same format.</string>
     <string name="ai_address_invalid">The address must start with https:// or http://.</string>
     <string name="ai_key_saved">Saved</string>
     <string name="ai_key_keep">Leave empty to keep the saved key.</string>

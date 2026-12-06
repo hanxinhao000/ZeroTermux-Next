@@ -393,7 +393,7 @@
     <string name="ai_no_connection">未设置连接</string>
     <string name="ai_connection">连接方式</string>
     <string name="ai_format">接口格式</string>
-    <string name="ai_format_openai">OpenAI 兼容</string>
+    <string name="ai_format_openai">OpenAI</string>
     <string name="ai_format_anthropic">Anthropic</string>
     <string name="ai_address">接口地址</string>
     <string name="ai_model">模型</string>
@@ -427,7 +427,7 @@
     <string name="ssh_continue">继续</string>
     <string name="ssh_key_register_touch_body">触碰安全密钥上的触点，完成注册。</string>
     <string name="ai_format_openai_body">适用于 OpenAI，以及采用同一格式的其他服务和本地模型服务。</string>
-    <string name="ai_format_anthropic_body">适用于 Anthropic 的 Claude 模型。</string>
+    <string name="ai_format_anthropic_body">适用于 Anthropic 的 Claude 模型，以及采用同一格式的其他服务。</string>
     <string name="ai_address_invalid">地址需以 https:// 或 http:// 开头。</string>
     <string name="ai_key_saved">已保存</string>
     <string name="ai_key_keep">留空则继续使用已保存的密钥。</string>
