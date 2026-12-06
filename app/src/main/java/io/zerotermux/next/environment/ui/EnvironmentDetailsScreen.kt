@@ -79,9 +79,9 @@ import io.zerotermux.next.environment.TerminalSession
 import io.zerotermux.next.environment.data.PREVIEW_MIME
 import io.zerotermux.next.environment.data.previewFilename
 import io.zerotermux.next.environment.data.writePreviewManifest
-import io.zerotermux.next.plugins.ui.Plugin
+import io.zerotermux.next.plugins.Plugin
+import io.zerotermux.next.plugins.PluginInstall
 import io.zerotermux.next.plugins.ui.PluginIcon
-import io.zerotermux.next.plugins.ui.PluginInstall
 import io.zerotermux.next.terminal.TerminalTextStyle
 
 /**

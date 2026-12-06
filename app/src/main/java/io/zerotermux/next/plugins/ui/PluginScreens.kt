@@ -53,8 +53,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import io.zerotermux.next.R
 import io.zerotermux.next.common.CenteredList
 import io.zerotermux.next.common.ActionTextButton
@@ -69,103 +67,11 @@ import io.zerotermux.next.common.actionSelection
 import io.zerotermux.next.common.displayName
 import io.zerotermux.next.common.facts
 import io.zerotermux.next.common.stringResource
-import io.zerotermux.next.environment.Distribution
 import io.zerotermux.next.environment.LinuxEnvironment
 import io.zerotermux.next.environment.ui.label
-
-internal data class Plugin(
-    val id: String,
-    val name: Int,
-    val summary: Int,
-    val about: Int,
-    val developer: String?,
-    val developerRes: Int?,
-    val verified: Boolean,
-    val version: String,
-    val installs: String,
-    val license: String,
-    val sourceUrl: String,
-    /** null means every environment. */
-    val worksIn: List<Distribution>?,
-    val uiChanges: List<Int>,
-    val execChanges: List<Int>,
-    val whatsNew: Int,
-    /** Icon shipped by the plugin; plugins without one show the first letter of their name. */
-    val icon: Int? = null,
-) {
-    fun appliesTo(environment: LinuxEnvironment) = worksIn == null || environment.distribution in worksIn
-}
-
-/** [environments] null means the plugin applies everywhere and has no per-environment choice. */
-internal data class PluginInstall(val version: String, val enabled: Boolean, val environments: Set<Long>? = null)
-
-internal val PluginCatalog = listOf(
-    Plugin(
-        "extra-keys", R.string.plugin_extra_keys, R.string.plugin_extra_keys_summary, R.string.plugin_extra_keys_about,
-        null, R.string.zerotermux_team, true, "1.2.0", "18k", "Apache-2.0",
-        "github.com/zerotermux/plugin-extra-keys", null,
-        listOf(R.string.plugin_extra_keys_ui), emptyList(), R.string.plugin_extra_keys_whatsnew, R.drawable.ic_keyboard,
-    ),
-    Plugin(
-        "colors", R.string.plugin_colors, R.string.plugin_colors_summary, R.string.plugin_colors_about,
-        null, R.string.zerotermux_team, true, "2.1.0", "25k", "Apache-2.0",
-        "github.com/zerotermux/plugin-colors", null,
-        listOf(R.string.plugin_colors_ui), emptyList(), R.string.plugin_colors_whatsnew, R.drawable.ic_palette,
-    ),
-    Plugin(
-        "mirror", R.string.plugin_mirror, R.string.plugin_mirror_summary, R.string.plugin_mirror_about,
-        "mirror-tools", null, false, "0.9.4", "9.6k", "MIT",
-        "github.com/mirror-tools/zt-mirror", listOf(Distribution.Termux, Distribution.Ubuntu, Distribution.Debian),
-        emptyList(), listOf(R.string.plugin_mirror_exec1, R.string.plugin_mirror_exec2), R.string.plugin_mirror_whatsnew,
-        R.drawable.ic_speed,
-    ),
-    Plugin(
-        "qemu", R.string.plugin_qemu, R.string.plugin_qemu_summary, R.string.plugin_qemu_about,
-        null, R.string.zerotermux_team, true, "3.0.2", "12k", "GPL-3.0",
-        "github.com/zerotermux/plugin-qemu", listOf(Distribution.Termux),
-        listOf(R.string.plugin_qemu_ui), listOf(R.string.plugin_qemu_exec1, R.string.plugin_qemu_exec2),
-        R.string.plugin_qemu_whatsnew, R.drawable.ic_monitor,
-    ),
-    Plugin(
-        "backup", R.string.plugin_backup, R.string.plugin_backup_summary, R.string.plugin_backup_about,
-        "backup-kit", null, false, "1.0.1", "4.1k", "MIT",
-        "github.com/backup-kit/zt-backup", listOf(Distribution.Ubuntu, Distribution.Debian),
-        listOf(R.string.plugin_backup_ui), listOf(R.string.plugin_backup_exec1, R.string.plugin_backup_exec2),
-        R.string.plugin_backup_whatsnew, R.drawable.ic_history,
-    ),
-)
-
-/** Installed plugins for the prototype; kept in memory, two preinstalled to show both states. */
-internal class PluginStore(showExamples: Boolean) {
-    private val state = MutableStateFlow(if (showExamples) ExampleInstalls else emptyMap())
-    val installed = state.asStateFlow()
-
-    /** Example data covers each state: installed everywhere, update available, scoped to some environments, turned off. */
-    fun setExamples(show: Boolean) {
-        state.value = if (show) ExampleInstalls + state.value.filterKeys { it !in ExampleInstalls } else
-            state.value.filterKeys { it !in ExampleInstalls }
-    }
-
-    fun install(plugin: Plugin, environments: Set<Long>?) {
-        val previous = state.value[plugin.id]
-        state.value = state.value + (
-            plugin.id to PluginInstall(plugin.version, previous?.enabled ?: true, environments)
-        )
-    }
-
-    fun setEnabled(id: String, enabled: Boolean) {
-        val current = state.value[id] ?: return
-        state.value = state.value + (id to current.copy(enabled = enabled))
-    }
-
-    fun disableAll() {
-        state.value = state.value.mapValues { (_, install) -> install.copy(enabled = false) }
-    }
-
-    fun uninstall(id: String) {
-        state.value = state.value - id
-    }
-}
+import io.zerotermux.next.plugins.Plugin
+import io.zerotermux.next.plugins.PluginInstall
+import io.zerotermux.next.plugins.data.PluginCatalog
 
 private enum class PluginFilter(val label: Int) { All(R.string.filter_all), Installed(R.string.filter_installed), Updates(R.string.filter_updates) }
 
@@ -577,10 +483,3 @@ private fun InfoLine(label: String, value: String, link: Boolean = false) {
         )
     }
 }
-
-private val ExampleInstalls = mapOf(
-    "extra-keys" to PluginInstall("1.2.0", enabled = true),
-    "colors" to PluginInstall("2.0.1", enabled = true),
-    "mirror" to PluginInstall("0.9.4", enabled = true, environments = setOf(1L, 2L)),
-    "backup" to PluginInstall("1.0.1", enabled = false, environments = setOf(1L)),
-)

@@ -84,7 +84,7 @@ import io.zerotermux.next.environment.ui.EnvironmentHome
 import io.zerotermux.next.environment.ui.HomeGroupHeading
 import io.zerotermux.next.environment.ui.RenameEnvironmentDialog
 import io.zerotermux.next.environment.ui.label
-import io.zerotermux.next.plugins.ui.PluginCatalog
+import io.zerotermux.next.plugins.data.PluginCatalog
 import io.zerotermux.next.plugins.ui.PluginDetail
 import io.zerotermux.next.plugins.ui.PluginMarket
 import io.zerotermux.next.repair.RepairPage

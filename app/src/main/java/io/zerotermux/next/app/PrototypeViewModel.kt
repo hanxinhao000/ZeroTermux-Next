@@ -13,7 +13,7 @@ import io.zerotermux.next.common.ThemeMode
 import io.zerotermux.next.common.supportsSystemColors
 import io.zerotermux.next.environment.data.EnvironmentBackend
 import io.zerotermux.next.environment.data.MockEnvironmentBackend
-import io.zerotermux.next.plugins.ui.PluginStore
+import io.zerotermux.next.plugins.data.PluginStore
 import io.zerotermux.next.settings.AppearanceSettings
 import io.zerotermux.next.settings.HomeDisplaySettings
 import io.zerotermux.next.settings.NavigationSettings
