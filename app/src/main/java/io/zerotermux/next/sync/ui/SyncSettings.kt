@@ -28,10 +28,10 @@ import io.zerotermux.next.R
 import io.zerotermux.next.common.CenteredList
 import io.zerotermux.next.common.ChoiceRow
 import io.zerotermux.next.common.stringResource
-import io.zerotermux.next.ssh.ui.SshAuthMethod
-import io.zerotermux.next.ssh.ui.SshAuthentication
+import io.zerotermux.next.ssh.SshAuthMethod
+import io.zerotermux.next.ssh.SshAuthentication
+import io.zerotermux.next.ssh.readSshAuthentication
 import io.zerotermux.next.ssh.ui.SshAuthenticationFields
-import io.zerotermux.next.ssh.ui.readSshAuthentication
 
 internal enum class SyncMethod(val label: Int) {
     WebDav(R.string.sync_webdav),

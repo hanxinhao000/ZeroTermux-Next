@@ -18,7 +18,7 @@ import io.zerotermux.next.settings.AppearanceSettings
 import io.zerotermux.next.settings.HomeDisplaySettings
 import io.zerotermux.next.settings.NavigationSettings
 import io.zerotermux.next.ssh.data.MockSshBackend
-import io.zerotermux.next.ssh.ui.SshKeyStore
+import io.zerotermux.next.ssh.data.SshKeyStore
 import io.zerotermux.next.sync.ui.LocalSyncSettings
 
 internal class PrototypeViewModel(application: Application) : AndroidViewModel(application) {

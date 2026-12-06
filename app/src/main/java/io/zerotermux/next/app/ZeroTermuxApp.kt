@@ -104,8 +104,8 @@ import io.zerotermux.next.settings.ui.SettingsPage
 import io.zerotermux.next.settings.ui.StartPageSettings
 import io.zerotermux.next.settings.ui.rememberPermissionRequester
 import io.zerotermux.next.settings.ui.rememberPermissionStates
-import io.zerotermux.next.ssh.data.SshPreviewState
-import io.zerotermux.next.ssh.ui.AuthStep
+import io.zerotermux.next.ssh.AuthStep
+import io.zerotermux.next.ssh.SshPreviewState
 import io.zerotermux.next.ssh.ui.SimulatedAuthenticationDialog
 import io.zerotermux.next.ssh.ui.SshHostDialog
 import io.zerotermux.next.ssh.ui.SshHostIcon

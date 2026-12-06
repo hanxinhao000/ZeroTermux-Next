@@ -34,29 +34,12 @@ import io.zerotermux.next.common.SegmentOption
 import io.zerotermux.next.common.SegmentedChoice
 import io.zerotermux.next.common.facts
 import io.zerotermux.next.common.stringResource
-import io.zerotermux.next.ssh.data.SshHost
-
-internal enum class SshAuthMethod(val label: Int, val shortLabel: Int) {
-    Password(R.string.ssh_auth_password, R.string.ssh_auth_password),
-    Key(R.string.ssh_auth_key, R.string.ssh_auth_key),
-    SecurityKey(R.string.ssh_auth_fido, R.string.ssh_auth_security_key),
-}
-
-internal data class SshAuthentication(
-    val method: SshAuthMethod = SshAuthMethod.Password,
-    /** The [SshKey] used for key and security-key sign-in. */
-    val keyId: String? = null,
-) {
-    val isReady: Boolean get() = method == SshAuthMethod.Password || keyId != null
-}
-
-internal fun readSshAuthentication(methodName: String?, keyId: String?): SshAuthentication =
-    SshAuthentication(
-        method = SshAuthMethod.entries.firstOrNull { it.name == methodName } ?: SshAuthMethod.Password,
-        keyId = keyId?.takeIf { it.isNotEmpty() },
-    )
-
-internal enum class AuthStep { Passphrase, ConnectKey, Pin, Touch, Canceled, TimedOut }
+import io.zerotermux.next.ssh.AuthStep
+import io.zerotermux.next.ssh.KeyRequest
+import io.zerotermux.next.ssh.SshAuthMethod
+import io.zerotermux.next.ssh.SshAuthentication
+import io.zerotermux.next.ssh.SshHost
+import io.zerotermux.next.ssh.data.SshKeyStore
 
 internal fun SshAuthentication.initialStep(keys: SshKeyStore): AuthStep? = when {
     method == SshAuthMethod.SecurityKey -> AuthStep.ConnectKey

@@ -51,8 +51,10 @@ import io.zerotermux.next.common.keepTogether
 import io.zerotermux.next.common.relativeTime
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.ui.HomeGroupHeading
-import io.zerotermux.next.ssh.data.SshHost
-import io.zerotermux.next.ssh.data.SshHostDraft
+import io.zerotermux.next.ssh.SshAuthMethod
+import io.zerotermux.next.ssh.SshAuthentication
+import io.zerotermux.next.ssh.SshHost
+import io.zerotermux.next.ssh.SshHostDraft
 
 internal fun LazyListScope.sshHostItems(
     hosts: List<SshHost>,

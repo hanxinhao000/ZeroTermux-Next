@@ -9,54 +9,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import io.zerotermux.next.common.DAY
 import io.zerotermux.next.common.HOUR
-import io.zerotermux.next.environment.Distribution
-import io.zerotermux.next.ssh.ui.SshAuthMethod
-import io.zerotermux.next.ssh.ui.SshAuthentication
-import io.zerotermux.next.ssh.ui.SshKeyStore
-import io.zerotermux.next.ssh.ui.readSshAuthentication
-
-internal data class SshHost(
-    val id: String,
-    val name: String,
-    val address: String,
-    val username: String,
-    val port: Int,
-    val authentication: SshAuthentication = SshAuthentication(),
-    /** Read from the host's /etc/os-release on the first successful connection. */
-    val system: RemoteSystem? = null,
-    val lastConnectedAt: Long? = null,
-)
-
-/** `ID` and `PRETTY_NAME` from os-release. */
-internal data class RemoteSystem(val id: String, val prettyName: String) {
-    /** Distributions with a bundled logo; anything else shows the generic server icon. */
-    val distribution: Distribution? get() = when (id) {
-        "debian", "raspbian" -> Distribution.Debian
-        "ubuntu" -> Distribution.Ubuntu
-        "alpine" -> Distribution.Alpine
-        else -> null
-    }
-}
-
-internal data class SshHostDraft(
-    val name: String,
-    val address: String,
-    val username: String,
-    val port: Int,
-    val authentication: SshAuthentication,
-)
-
-internal data class SshPreviewSession(
-    val id: String,
-    val hostId: String,
-    val number: Int,
-    val openedAt: Long = System.currentTimeMillis(),
-)
-
-internal data class SshPreviewState(
-    val hosts: List<SshHost>,
-    val sessions: List<SshPreviewSession> = emptyList(),
-)
+import io.zerotermux.next.ssh.RemoteSystem
+import io.zerotermux.next.ssh.SshAuthentication
+import io.zerotermux.next.ssh.SshAuthMethod
+import io.zerotermux.next.ssh.SshHost
+import io.zerotermux.next.ssh.SshHostDraft
+import io.zerotermux.next.ssh.SshPreviewSession
+import io.zerotermux.next.ssh.SshPreviewState
+import io.zerotermux.next.ssh.readSshAuthentication
 
 internal class MockSshBackend(private val preferences: SharedPreferences, showExamples: Boolean) {
     private val state = MutableStateFlow(SshPreviewState(readHosts()))

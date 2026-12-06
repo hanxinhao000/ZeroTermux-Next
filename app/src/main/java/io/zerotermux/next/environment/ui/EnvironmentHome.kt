@@ -83,7 +83,7 @@ import io.zerotermux.next.environment.TerminalSession
 import io.zerotermux.next.settings.AppPermission
 import io.zerotermux.next.settings.HomeDisplaySettings
 import io.zerotermux.next.settings.ui.PermissionReminder
-import io.zerotermux.next.ssh.data.SshHost
+import io.zerotermux.next.ssh.SshHost
 import io.zerotermux.next.ssh.ui.sshHostItems
 
 @Composable
