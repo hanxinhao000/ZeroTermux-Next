@@ -1,5 +1,6 @@
 package io.zerotermux.next.ssh
 
+import android.net.Uri
 import android.util.Base64
 import io.zerotermux.next.R
 import java.security.MessageDigest
@@ -40,3 +41,10 @@ internal data class SshKey(
 }
 
 internal enum class KeyRequest { Generate, Import, SecurityKey }
+
+/** Ways the key screens can add a key. The app layer connects them to the key store. */
+internal class SshKeyActions(
+    val generate: (name: String, type: SshKeyType, passphrase: Boolean) -> SshKey,
+    val import: (Uri) -> SshKey,
+    val registerSecurityKey: (name: String, pin: Boolean) -> SshKey,
+)

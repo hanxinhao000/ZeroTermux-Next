@@ -1,6 +1,9 @@
 package io.zerotermux.next.ssh.data
 
+import android.content.Context
 import android.content.SharedPreferences
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Base64
 import androidx.core.content.edit
 import java.io.ByteArrayOutputStream
@@ -130,3 +133,9 @@ internal class SshKeyStore(private val preferences: SharedPreferences, showExamp
         private const val DAY = 24 * 60 * 60 * 1000L
     }
 }
+
+/** The picked key file's display name, used as the imported key's name. */
+internal fun keyFileName(context: Context, uri: Uri): String =
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+    } ?: uri.lastPathSegment.orEmpty()

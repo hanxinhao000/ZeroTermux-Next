@@ -19,6 +19,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import io.zerotermux.next.ssh.SshKey
+import io.zerotermux.next.ssh.SshKeyActions
 import java.net.URI
 import io.zerotermux.next.R
 import io.zerotermux.next.common.CenteredList
@@ -33,6 +35,8 @@ import io.zerotermux.next.sync.SyncMethod
 @Composable
 internal fun SyncSettingsPage(
     saved: SyncConfiguration?,
+    keys: List<SshKey>,
+    keyActions: SshKeyActions,
     onSave: (SyncConfiguration) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -126,7 +130,7 @@ internal fun SyncSettingsPage(
                     )
                 }
                 if (method == SyncMethod.Sftp) {
-                    SshAuthenticationFields(authentication) { selection ->
+                    SshAuthenticationFields(authentication, keys, keyActions) { selection ->
                         authMethod = selection.method
                         keyId = selection.keyId
                     }

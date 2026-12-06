@@ -2,11 +2,8 @@ package io.zerotermux.next.ssh.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -36,7 +33,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -63,13 +59,11 @@ import io.zerotermux.next.environment.ui.HomeGroupHeading
 import io.zerotermux.next.ssh.KeyRequest
 import io.zerotermux.next.ssh.SshHost
 import io.zerotermux.next.ssh.SshKey
+import io.zerotermux.next.ssh.SshKeyActions
 import io.zerotermux.next.ssh.SshKeyType
-import io.zerotermux.next.ssh.data.SshKeyStore
 import io.zerotermux.next.terminal.TerminalBackground
 import io.zerotermux.next.terminal.TerminalForeground
 import io.zerotermux.next.terminal.TerminalTextStyle
-
-internal val LocalSshKeys = staticCompositionLocalOf<SshKeyStore> { error("SshKeyStore not provided") }
 
 /** "Type · passphrase or PIN" for a key row or picker. */
 @Composable
@@ -96,7 +90,7 @@ internal fun SshKeyIcon(key: SshKey, size: androidx.compose.ui.unit.Dp = 40.dp) 
 
 /** The "Add" menu of the keys page: generate, import a key file or register a security key. */
 @Composable
-internal fun SshKeyAddButton(onCreated: (SshKey) -> Unit) {
+internal fun SshKeyAddButton(keyActions: SshKeyActions, onCreated: (SshKey) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var request by rememberSaveable { mutableStateOf<KeyRequest?>(null) }
     Box {
@@ -114,7 +108,7 @@ internal fun SshKeyAddButton(onCreated: (SshKey) -> Unit) {
             }
         }
     }
-    SshKeyCreation(request) { key ->
+    SshKeyCreation(request, keyActions) { key ->
         request = null
         if (key != null) onCreated(key)
     }
@@ -136,11 +130,9 @@ internal val KeyRequest.icon: Int
 
 /** Runs one way of adding a key and reports the new key, or null when the person backs out. */
 @Composable
-internal fun SshKeyCreation(request: KeyRequest?, onFinished: (SshKey?) -> Unit) {
-    val store = LocalSshKeys.current
-    val context = LocalContext.current
+internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onFinished: (SshKey?) -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        onFinished(uri?.let { store.import(keyFileName(context, it), passphrase = false) })
+        onFinished(uri?.let(keyActions.import))
     }
     LaunchedEffect(request) {
         if (request == KeyRequest.Import) picker.launch(arrayOf("*/*"))
@@ -148,20 +140,15 @@ internal fun SshKeyCreation(request: KeyRequest?, onFinished: (SshKey?) -> Unit)
     when (request) {
         KeyRequest.Generate -> GenerateKeyDialog(
             onDismiss = { onFinished(null) },
-            onGenerate = { name, type, passphrase -> onFinished(store.generate(name, type, passphrase)) },
+            onGenerate = { name, type, passphrase -> onFinished(keyActions.generate(name, type, passphrase)) },
         )
         KeyRequest.SecurityKey -> RegisterSecurityKeyDialog(
             onDismiss = { onFinished(null) },
-            onRegister = { name, pin -> onFinished(store.registerSecurityKey(name, pin)) },
+            onRegister = { name, pin -> onFinished(keyActions.registerSecurityKey(name, pin)) },
         )
         KeyRequest.Import, null -> Unit
     }
 }
-
-private fun keyFileName(context: Context, uri: Uri): String =
-    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) cursor.getString(0) else null
-    } ?: uri.lastPathSegment.orEmpty()
 
 private fun defaultKeyName(): String = Build.MODEL.lowercase().replace(' ', '-')
 

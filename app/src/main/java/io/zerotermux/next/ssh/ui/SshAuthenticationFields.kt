@@ -1,7 +1,6 @@
 package io.zerotermux.next.ssh.ui
 
 import androidx.compose.material3.HorizontalDivider
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -26,6 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import io.zerotermux.next.ssh.SshKey
+import io.zerotermux.next.ssh.SshKeyActions
+import io.zerotermux.next.ssh.initialStep
 import kotlinx.coroutines.delay
 import io.zerotermux.next.R
 import io.zerotermux.next.common.ActionTextButton
@@ -39,18 +41,14 @@ import io.zerotermux.next.ssh.KeyRequest
 import io.zerotermux.next.ssh.SshAuthMethod
 import io.zerotermux.next.ssh.SshAuthentication
 import io.zerotermux.next.ssh.SshHost
-import io.zerotermux.next.ssh.data.SshKeyStore
-
-internal fun SshAuthentication.initialStep(keys: SshKeyStore): AuthStep? = when {
-    method == SshAuthMethod.SecurityKey -> AuthStep.ConnectKey
-    method == SshAuthMethod.Key && keys.find(keyId)?.passphrase == true -> AuthStep.Passphrase
-    else -> null
-}
 
 @Composable
-internal fun SshAuthenticationFields(selection: SshAuthentication, onSelection: (SshAuthentication) -> Unit) {
-    val store = LocalSshKeys.current
-    val keys by store.keys.collectAsStateWithLifecycle()
+internal fun SshAuthenticationFields(
+    selection: SshAuthentication,
+    keys: List<SshKey>,
+    keyActions: SshKeyActions,
+    onSelection: (SshAuthentication) -> Unit,
+) {
     var showKeys by rememberSaveable { mutableStateOf(false) }
     var request by rememberSaveable { mutableStateOf<KeyRequest?>(null) }
 
@@ -130,7 +128,7 @@ internal fun SshAuthenticationFields(selection: SshAuthentication, onSelection: 
         }
     }
 
-    SshKeyCreation(request) { key ->
+    SshKeyCreation(request, keyActions) { key ->
         request = null
         if (key != null) onSelection(selection.copy(keyId = key.id))
     }
@@ -139,6 +137,8 @@ internal fun SshAuthenticationFields(selection: SshAuthentication, onSelection: 
 @Composable
 internal fun SimulatedAuthenticationDialog(
     host: SshHost,
+    /** The key the host signs in with, if any. */
+    key: SshKey?,
     step: AuthStep,
     onStep: (AuthStep) -> Unit,
     onComplete: () -> Unit,
@@ -169,7 +169,6 @@ internal fun SimulatedAuthenticationDialog(
         AuthStep.Canceled, AuthStep.TimedOut -> R.string.retry
     }
     var pin by remember(step) { mutableStateOf("") }
-    val keys = LocalSshKeys.current
 
     LaunchedEffect(host.id, step) {
         if (step == AuthStep.ConnectKey || step == AuthStep.Touch) {
@@ -215,10 +214,10 @@ internal fun SimulatedAuthenticationDialog(
                     when (step) {
                         AuthStep.Passphrase, AuthStep.Touch -> onComplete()
                         AuthStep.ConnectKey -> onStep(
-                            if (keys.find(host.authentication.keyId)?.pin == true) AuthStep.Pin else AuthStep.Touch,
+                            if (key?.pin == true) AuthStep.Pin else AuthStep.Touch,
                         )
                         AuthStep.Pin -> onStep(AuthStep.Touch)
-                        AuthStep.Canceled, AuthStep.TimedOut -> host.authentication.initialStep(keys)?.let(onStep)
+                        AuthStep.Canceled, AuthStep.TimedOut -> host.authentication.initialStep(key)?.let(onStep)
                     }
                 },
             ) { Text(stringResource(action)) }

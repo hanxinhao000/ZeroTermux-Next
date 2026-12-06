@@ -55,6 +55,8 @@ import io.zerotermux.next.ssh.SshAuthMethod
 import io.zerotermux.next.ssh.SshAuthentication
 import io.zerotermux.next.ssh.SshHost
 import io.zerotermux.next.ssh.SshHostDraft
+import io.zerotermux.next.ssh.SshKey
+import io.zerotermux.next.ssh.SshKeyActions
 
 internal fun LazyListScope.sshHostItems(
     hosts: List<SshHost>,
@@ -79,7 +81,13 @@ internal fun LazyListScope.sshHostItems(
 }
 
 @Composable
-internal fun SshHostDialog(host: SshHost?, onDismiss: () -> Unit, onSave: (SshHostDraft) -> Unit) {
+internal fun SshHostDialog(
+    host: SshHost?,
+    keys: List<SshKey>,
+    keyActions: SshKeyActions,
+    onDismiss: () -> Unit,
+    onSave: (SshHostDraft) -> Unit,
+) {
     var name by rememberSaveable(host?.id) { mutableStateOf(host?.name.orEmpty()) }
     var address by rememberSaveable(host?.id) { mutableStateOf(host?.address.orEmpty()) }
     var username by rememberSaveable(host?.id) { mutableStateOf(host?.username.orEmpty()) }
@@ -122,7 +130,7 @@ internal fun SshHostDialog(host: SshHost?, onDismiss: () -> Unit, onSave: (SshHo
                 OutlinedTextField(name, { name = it }, modifier = field,
                     label = { Text(stringResource(R.string.ssh_host_name)) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next))
-                SshAuthenticationFields(authentication) { selection ->
+                SshAuthenticationFields(authentication, keys, keyActions) { selection ->
                     method = selection.method
                     keyId = selection.keyId
                 }

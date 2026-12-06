@@ -9,7 +9,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -20,7 +19,6 @@ import io.zerotermux.next.common.ThemeMode
 import io.zerotermux.next.common.ZeroTermuxTheme
 import io.zerotermux.next.settings.data.AppLanguages
 import io.zerotermux.next.app.LanguageTransition
-import io.zerotermux.next.ssh.ui.LocalSshKeys
 
 class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
@@ -62,9 +60,7 @@ class MainActivity : ComponentActivity() {
             }
             ZeroTermuxTheme(appearance.color, dark) {
                 LanguageTransition {
-                    CompositionLocalProvider(LocalSshKeys provides model.sshKeys) {
-                        ZeroTermuxApp(snapshot, ssh, appearance, navigation, sync, dark, isDebugBuild, model)
-                    }
+                    ZeroTermuxApp(snapshot, ssh, appearance, navigation, sync, dark, isDebugBuild, model)
                 }
             }
         }

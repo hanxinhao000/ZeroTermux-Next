@@ -51,6 +51,9 @@ import androidx.compose.ui.unit.dp
 import io.zerotermux.next.common.pluralStringResource
 import io.zerotermux.next.environment.data.readPreviewManifest
 import io.zerotermux.next.environment.data.writePreviewManifest
+import io.zerotermux.next.ssh.SshKeyActions
+import io.zerotermux.next.ssh.data.keyFileName
+import io.zerotermux.next.ssh.initialStep
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,7 +97,6 @@ import io.zerotermux.next.settings.AppPermission
 import io.zerotermux.next.settings.AppearanceSettings
 import io.zerotermux.next.settings.NavigationSettings
 import io.zerotermux.next.settings.data.AppLanguages
-import io.zerotermux.next.settings.data.PermissionReminders
 import io.zerotermux.next.settings.ui.AboutPage
 import io.zerotermux.next.settings.ui.DebugPage
 import io.zerotermux.next.settings.ui.HomeDisplayPage
@@ -114,7 +116,6 @@ import io.zerotermux.next.ssh.ui.SshKeyAddButton
 import io.zerotermux.next.ssh.ui.SshKeyDetailPage
 import io.zerotermux.next.ssh.ui.SshKeysPage
 import io.zerotermux.next.ssh.ui.endpoint
-import io.zerotermux.next.ssh.ui.initialStep
 import io.zerotermux.next.sync.SyncConfiguration
 import io.zerotermux.next.sync.ui.SyncSettingsPage
 import io.zerotermux.next.terminal.TerminalScreen
@@ -185,9 +186,16 @@ internal fun ZeroTermuxApp(
     var createFor by rememberSaveable { mutableStateOf<Distribution?>(null) }
     val installedPlugins by model.plugins.installed.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val keyActions = remember(model) {
+        SshKeyActions(
+            generate = model.sshKeys::generate,
+            import = { uri -> model.sshKeys.import(keyFileName(context, uri), passphrase = false) },
+            registerSecurityKey = model.sshKeys::registerSecurityKey,
+        )
+    }
     val permissionStates = rememberPermissionStates()
     val requestPermission = rememberPermissionRequester()
-    var dismissedReminders by remember { mutableStateOf(PermissionReminders.dismissed(context)) }
+    val dismissedReminders by model.permissionReminders.dismissed.collectAsStateWithLifecycle()
     var permissionsFromSettings by rememberSaveable { mutableStateOf(false) }
     val missingPermissions = AppPermission.entries.filter { it.checkable && permissionStates[it] == false }
     val remindPermissions = missingPermissions.filter { it.remind && it.name !in dismissedReminders }
@@ -326,7 +334,7 @@ internal fun ZeroTermuxApp(
             editSshId = hostId
             return
         }
-        val requiredStep = host.authentication.initialStep(model.sshKeys)
+        val requiredStep = host.authentication.initialStep(sshKeys.find { it.id == host.authentication.keyId })
         if (requiredStep == null) {
             model.ssh.open(hostId)?.let(::openSshSession)
         } else {
@@ -539,7 +547,7 @@ internal fun ZeroTermuxApp(
                                 Text(stringResource(if (allSelected) R.string.clear_selection else R.string.select_all))
                             }
                         } else if (key.page == Page.SshKeys) {
-                            SshKeyAddButton(onCreated = {})
+                            SshKeyAddButton(keyActions, onCreated = {})
                         } else if (key.page == null) {
                             if (destination == Destination.Environments &&
                                 (snapshot.environments.isNotEmpty() || ssh.hosts.isNotEmpty())
@@ -655,7 +663,13 @@ internal fun ZeroTermuxApp(
                     onChange = { model.setNavigation(navigation.copy(startPage = it)) },
                     modifier = modifier,
                 )
-                Page.Sync -> SyncSettingsPage(saved = sync, onSave = model.sync::save, modifier = modifier)
+                Page.Sync -> SyncSettingsPage(
+                    saved = sync,
+                    keys = sshKeys,
+                    keyActions = keyActions,
+                    onSave = model.sync::save,
+                    modifier = modifier,
+                )
                 Page.Debug -> DebugPage(
                     showExamples = snapshot.showExamples,
                     onShowExamples = model::setExamples,
@@ -718,8 +732,7 @@ internal fun ZeroTermuxApp(
                         onResume = ::resume,
                         missingPermissions = remindPermissions,
                         onDismissPermissions = {
-                            PermissionReminders.dismiss(context, remindPermissions)
-                            dismissedReminders = PermissionReminders.dismissed(context)
+                            model.permissionReminders.dismiss(remindPermissions)
                         },
                         onOpenPermissions = {
                             permissionsFromSettings = false
@@ -763,6 +776,8 @@ internal fun ZeroTermuxApp(
     if (showAddSsh || editSshId != null) {
         SshHostDialog(
             host = ssh.hosts.find { it.id == editSshId },
+            keys = sshKeys,
+            keyActions = keyActions,
             onDismiss = {
                 showAddSsh = false
                 editSshId = null
@@ -778,6 +793,7 @@ internal fun ZeroTermuxApp(
     if (authHost != null && step != null) {
         SimulatedAuthenticationDialog(
             host = authHost,
+            key = sshKeys.find { it.id == authHost.authentication.keyId },
             step = step,
             onStep = { authStep = it },
             onComplete = {

@@ -23,3 +23,9 @@ internal fun readSshAuthentication(methodName: String?, keyId: String?): SshAuth
     )
 
 internal enum class AuthStep { Passphrase, ConnectKey, Pin, Touch, Canceled, TimedOut }
+
+internal fun SshAuthentication.initialStep(key: SshKey?): AuthStep? = when {
+    method == SshAuthMethod.SecurityKey -> AuthStep.ConnectKey
+    method == SshAuthMethod.Key && key?.passphrase == true -> AuthStep.Passphrase
+    else -> null
+}

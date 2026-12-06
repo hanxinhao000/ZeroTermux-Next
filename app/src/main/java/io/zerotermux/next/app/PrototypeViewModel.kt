@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.zerotermux.next.settings.data.PermissionReminders
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -30,6 +31,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         showExamples = backend.snapshot.value.showExamples,
     )
     val plugins = PluginStore(showExamples = backend.snapshot.value.showExamples)
+    val permissionReminders = PermissionReminders(
+        application.getSharedPreferences("permissions", Context.MODE_PRIVATE),
+    )
     val sshKeys = SshKeyStore(
         application.getSharedPreferences("ssh_keys", Context.MODE_PRIVATE),
         showExamples = backend.snapshot.value.showExamples,
