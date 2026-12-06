@@ -264,9 +264,10 @@ internal fun TerminalScreen(
                                 lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
                             ),
                         )
-                        // A session in the background waiting on the AI gets a dot on the switch button.
+                        // A session in the background waiting on the AI gets a dot on the switch button. The bars and
+                        // sheet around the terminal follow the theme, so the mark uses the theme color, not the terminal one.
                         if (tabs.any { it.key != current.key && it.key in waitingBadges }) {
-                            Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(TerminalAi, CircleShape))
+                            Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                         }
                     }
                 }
@@ -476,7 +477,7 @@ internal fun TerminalScreen(
                                 Text(
                                     stringResource(R.string.ai_waiting_confirmation),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = TerminalAi,
+                                    color = MaterialTheme.colorScheme.primary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -690,7 +691,7 @@ private fun SessionTabStrip(
                             Icon(
                                 painterResource(R.drawable.ic_ai),
                                 contentDescription = stringResource(R.string.ai_waiting_confirmation),
-                                tint = TerminalAi,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(end = 6.dp).size(14.dp),
                             )
                         }
