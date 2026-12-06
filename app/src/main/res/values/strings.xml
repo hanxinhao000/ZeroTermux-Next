@@ -199,7 +199,7 @@
     <string name="plugin_changes_exec">Runs</string>
     <string name="plugin_about">About</string>
     <string name="plugin_source">Source</string>
-    <string name="plugin_source_code">Source code</string>
+    <string name="source_code">Source code</string>
     <string name="plugin_license">License</string>
     <string name="plugin_version">Version %1$s</string>
     <string name="plugin_verified">Verified identity</string>
@@ -398,7 +398,6 @@
     <string name="version_name">Version %1$s</string>
     <string name="ssh_key_details">Key details</string>
     <string name="about_summary">Manage Linux environments on Android: create and run distributions, connect to SSH hosts and extend it with plugins.</string>
-    <string name="about_original">Original ZeroTermux</string>
     <string name="open_source_licenses">Open source licenses</string>
     <string name="credit_termux">Terminal and package base</string>
     <string name="credit_zerotermux">The app this one grew from</string>

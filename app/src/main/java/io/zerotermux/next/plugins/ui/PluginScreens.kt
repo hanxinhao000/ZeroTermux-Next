@@ -356,7 +356,7 @@ internal fun PluginDetail(
         }
         item {
             DetailSection(stringResource(R.string.plugin_source)) {
-                InfoLine(stringResource(R.string.plugin_source_code), plugin.sourceUrl, link = true)
+                InfoLine(stringResource(R.string.source_code), plugin.sourceUrl, link = true)
                 InfoLine(stringResource(R.string.plugin_feedback), plugin.sourceUrl + "/issues", link = true)
                 InfoLine(stringResource(R.string.plugin_license), plugin.license)
             }

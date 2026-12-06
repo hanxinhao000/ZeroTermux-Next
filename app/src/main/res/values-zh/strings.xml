@@ -186,7 +186,7 @@
     <string name="plugin_changes_exec">执行</string>
     <string name="plugin_about">说明</string>
     <string name="plugin_source">来源</string>
-    <string name="plugin_source_code">源代码</string>
+    <string name="source_code">源代码</string>
     <string name="plugin_license">许可证</string>
     <string name="plugin_version">版本 %1$s</string>
     <string name="plugin_verified">已验证身份</string>
@@ -374,7 +374,6 @@
     <string name="version_name">版本 %1$s</string>
     <string name="ssh_key_details">密钥详情</string>
     <string name="about_summary">在 Android 上管理 Linux 环境：创建和运行发行版，连接 SSH 主机，用插件扩展功能。</string>
-    <string name="about_original">原版 ZeroTermux</string>
     <string name="open_source_licenses">开源许可</string>
     <string name="credit_termux">终端与软件包基础</string>
     <string name="credit_zerotermux">本应用的前身</string>

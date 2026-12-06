@@ -83,10 +83,10 @@ internal fun AboutPage(onLicenses: () -> Unit, modifier: Modifier = Modifier) {
             Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column {
                     LinkRow(
-                        stringResource(R.string.about_original),
-                        "github.com/hanxinhao000/ZeroTermux",
+                        stringResource(R.string.source_code),
+                        "github.com/hanxinhao000/ZeroTermux-Next",
                         R.drawable.ic_open_in_new,
-                    ) { context.openLink("https://github.com/hanxinhao000/ZeroTermux") }
+                    ) { context.openLink("https://github.com/hanxinhao000/ZeroTermux-Next") }
                     LinkRow(stringResource(R.string.open_source_licenses), null, R.drawable.ic_chevron, onLicenses)
                 }
             }
