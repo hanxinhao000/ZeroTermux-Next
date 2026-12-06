@@ -78,6 +78,7 @@ dependencies {
     // Installs the baseline profiles that Compose libraries ship, so scrolling is precompiled instead of JIT-warmed.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
 }
 
 /**
