@@ -7,7 +7,7 @@
 - Android Studio 可以直接打开项目根目录。命令行可设定 `JAVA_HOME` 与 `ANDROID_HOME`，或通过本机 `local.properties` 指定 SDK 路径。
 
 ```bash
-./gradlew :app:assembleDebug :app:lintDebug
+./gradlew :app:checkArchitecture :app:assembleDebug :app:lintDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n io.zerotermux.next/.MainActivity
 ```

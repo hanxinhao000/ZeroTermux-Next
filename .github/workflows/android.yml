@@ -32,7 +32,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build and lint
-        run: ./gradlew :app:assembleDebug :app:lintDebug
+        run: ./gradlew :app:checkArchitecture :app:assembleDebug :app:lintDebug
 
       - name: Upload lint report
         if: failure()
