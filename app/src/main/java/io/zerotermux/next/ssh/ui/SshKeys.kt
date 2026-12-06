@@ -58,7 +58,7 @@ import io.zerotermux.next.common.pluralStringResource
 import io.zerotermux.next.common.relativeTime
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.ssh.KeyRequest
-import io.zerotermux.next.ssh.SecurityKeyEvents
+import io.zerotermux.next.ssh.SshAuthenticator
 import io.zerotermux.next.ssh.SshHost
 import io.zerotermux.next.ssh.SshKey
 import io.zerotermux.next.ssh.SshKeyActions
@@ -145,7 +145,7 @@ internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onF
             onGenerate = { name, type, passphrase -> onFinished(keyActions.generate(name, type, passphrase)) },
         )
         KeyRequest.SecurityKey -> RegisterSecurityKeyDialog(
-            securityKey = keyActions.securityKey,
+            authenticator = keyActions.authenticator,
             onDismiss = { onFinished(null) },
             onRegister = { name, pin -> onFinished(keyActions.registerSecurityKey(name, pin)) },
         )
@@ -208,7 +208,7 @@ private fun GenerateKeyDialog(onDismiss: () -> Unit, onGenerate: (String, SshKey
 /** Registering asks for the name and PIN choice, then for a touch on the key, as ssh-keygen -t ed25519-sk does. */
 @Composable
 private fun RegisterSecurityKeyDialog(
-    securityKey: SecurityKeyEvents,
+    authenticator: SshAuthenticator,
     onDismiss: () -> Unit,
     onRegister: (String, Boolean) -> Unit,
 ) {
@@ -217,7 +217,7 @@ private fun RegisterSecurityKeyDialog(
     var touching by rememberSaveable { mutableStateOf(false) }
     if (touching) {
         LaunchedEffect(Unit) {
-            securityKey.touched()
+            authenticator.keyTouched()
             onRegister(name.trim(), pin)
         }
         AlertDialog(

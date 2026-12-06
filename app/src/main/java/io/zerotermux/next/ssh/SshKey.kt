@@ -43,18 +43,22 @@ internal data class SshKey(
 internal enum class KeyRequest { Generate, Import, SecurityKey }
 
 /**
- * Waits for the person to act on a security key: each call returns once the key is connected or
- * touched. The screens show what to do and move on by themselves when the key responds.
+ * What signing in with a key asks of the person and the security key: waits until the key is
+ * connected or touched, and checks the passphrase or PIN that was typed.
  */
-internal class SecurityKeyEvents(
-    val connected: suspend () -> Unit,
-    val touched: suspend () -> Unit,
-)
+internal interface SshAuthenticator {
+    /** Returns once the security key answers that it is connected. */
+    suspend fun keyConnected()
+    /** Returns once the person has touched the security key. */
+    suspend fun keyTouched()
+    suspend fun checkPassphrase(key: SshKey, passphrase: String): Boolean
+    suspend fun checkPin(key: SshKey, pin: String): Boolean
+}
 
 /** Ways the key screens can add a key. The app layer connects them to the key store. */
 internal class SshKeyActions(
     val generate: (name: String, type: SshKeyType, passphrase: Boolean) -> SshKey,
     val import: (Uri) -> SshKey,
     val registerSecurityKey: (name: String, pin: Boolean) -> SshKey,
-    val securityKey: SecurityKeyEvents,
+    val authenticator: SshAuthenticator,
 )

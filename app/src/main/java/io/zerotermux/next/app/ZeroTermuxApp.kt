@@ -41,7 +41,7 @@ import io.zerotermux.next.environment.ui.StopEnvironmentDialog
 import io.zerotermux.next.environment.ui.displayName
 import io.zerotermux.next.settings.Destination
 import io.zerotermux.next.ssh.SshKeyActions
-import io.zerotermux.next.ssh.data.MockSecurityKey
+import io.zerotermux.next.ssh.data.MockSshAuthenticator
 import io.zerotermux.next.ssh.data.keyFileName
 import io.zerotermux.next.ssh.initialStep
 import io.zerotermux.next.ssh.ui.SshAuthenticationDialog
@@ -113,7 +113,7 @@ internal fun ZeroTermuxApp(
             generate = model.sshKeys::generate,
             import = { uri -> model.sshKeys.import(keyFileName(context, uri), passphrase = false) },
             registerSecurityKey = model.sshKeys::registerSecurityKey,
-            securityKey = MockSecurityKey,
+            authenticator = MockSshAuthenticator,
         )
     }
     val permissionStates = rememberPermissionStates()
@@ -633,7 +633,7 @@ internal fun ZeroTermuxApp(
         SshAuthenticationDialog(
             host = authHost,
             key = sshKeys.find { it.id == authHost.authentication.keyId },
-            securityKey = MockSecurityKey,
+            authenticator = MockSshAuthenticator,
             step = step,
             onStep = { authStep = it },
             onComplete = {

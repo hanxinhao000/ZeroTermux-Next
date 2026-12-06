@@ -27,7 +27,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.zerotermux.next.common.keepTogether
-import io.zerotermux.next.ssh.SecurityKeyEvents
+import io.zerotermux.next.ssh.SshAuthenticator
 import io.zerotermux.next.ssh.SshKey
 import io.zerotermux.next.ssh.SshKeyActions
 import io.zerotermux.next.ssh.initialStep
@@ -148,7 +148,7 @@ internal fun SshAuthenticationDialog(
     /** The key the host signs in with, if any. */
     key: SshKey?,
     step: AuthStep,
-    securityKey: SecurityKeyEvents,
+    authenticator: SshAuthenticator,
     onStep: (AuthStep) -> Unit,
     onComplete: () -> Unit,
     onChangeMethod: () -> Unit,
@@ -175,12 +175,12 @@ internal fun SshAuthenticationDialog(
 
     LaunchedEffect(host.id, step) {
         when (step) {
-            AuthStep.ConnectKey -> if (withTimeoutOrNull(SECURITY_KEY_TIMEOUT_MS) { securityKey.connected() } == null) {
+            AuthStep.ConnectKey -> if (withTimeoutOrNull(SECURITY_KEY_TIMEOUT_MS) { authenticator.keyConnected() } == null) {
                 onStep(AuthStep.TimedOut)
             } else {
                 onStep(if (key?.pin == true) AuthStep.Pin else AuthStep.Touch)
             }
-            AuthStep.Touch -> if (withTimeoutOrNull(SECURITY_KEY_TIMEOUT_MS) { securityKey.touched() } == null) {
+            AuthStep.Touch -> if (withTimeoutOrNull(SECURITY_KEY_TIMEOUT_MS) { authenticator.keyTouched() } == null) {
                 onStep(AuthStep.TimedOut)
             } else {
                 onComplete()
