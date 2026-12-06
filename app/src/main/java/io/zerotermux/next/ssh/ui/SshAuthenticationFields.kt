@@ -11,6 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -27,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -38,6 +45,7 @@ import io.zerotermux.next.ssh.initialStep
 import io.zerotermux.next.R
 import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.AppIcon
+import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.SegmentOption
 import io.zerotermux.next.common.SegmentedChoice
 import io.zerotermux.next.common.facts
@@ -226,6 +234,21 @@ internal fun SshAuthenticationDialog(
         }
     }
 
+    // The button and the keyboard's Done key submit the same way.
+    val canSubmit = !checking && when (step) {
+        AuthStep.Passphrase -> secret.isNotEmpty()
+        AuthStep.Pin -> secret.length >= 4
+        else -> false
+    }
+
+    fun submit() {
+        when (step) {
+            AuthStep.Passphrase -> submitSecret(step) { currentOnComplete() }
+            AuthStep.Pin -> submitSecret(step) { currentOnStep(AuthStep.Touch) }
+            else -> Unit
+        }
+    }
+
     fun dismiss() {
         if (finished) onClose() else onStep(AuthStep.Canceled)
     }
@@ -240,7 +263,11 @@ internal fun SshAuthenticationDialog(
                 if (step == AuthStep.Passphrase || step == AuthStep.Pin) {
                     OutlinedTextField(
                         value = secret,
-                        onValueChange = { secret = it },
+                        onValueChange = {
+                            secret = it
+                            // The message was about the previous entry, not the one being typed.
+                            wrongSecret = false
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         label = {
                             Text(stringResource(if (step == AuthStep.Pin) R.string.ssh_pin_label else R.string.ssh_passphrase_label))
@@ -259,7 +286,9 @@ internal fun SshAuthenticationDialog(
                         },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = if (step == AuthStep.Pin) KeyboardType.NumberPassword else KeyboardType.Password,
+                            imeAction = ImeAction.Done,
                         ),
+                        keyboardActions = KeyboardActions(onDone = { if (canSubmit) submit() }),
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                     )
@@ -277,16 +306,10 @@ internal fun SshAuthenticationDialog(
         },
         confirmButton = {
             when (step) {
-                AuthStep.Passphrase -> ActionTextButton(
-                    enabled = secret.isNotEmpty() && !checking,
-                    onClick = { submitSecret(AuthStep.Passphrase) { currentOnComplete() } },
-                ) {
+                AuthStep.Passphrase -> ActionTextButton(enabled = canSubmit, onClick = ::submit) {
                     SecretSubmitLabel(checking, R.string.ssh_unlock)
                 }
-                AuthStep.Pin -> ActionTextButton(
-                    enabled = secret.length >= 4 && !checking,
-                    onClick = { submitSecret(AuthStep.Pin) { currentOnStep(AuthStep.Touch) } },
-                ) {
+                AuthStep.Pin -> ActionTextButton(enabled = canSubmit, onClick = ::submit) {
                     SecretSubmitLabel(checking, R.string.ssh_continue)
                 }
                 AuthStep.Canceled, AuthStep.TimedOut -> ActionTextButton(
@@ -301,10 +324,16 @@ internal fun SshAuthenticationDialog(
 /** The confirm button's content: a spinner while the typed secret is being checked. */
 @Composable
 private fun SecretSubmitLabel(checking: Boolean, label: Int) {
-    if (checking) {
-        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-    } else {
-        Text(stringResource(label))
+    AnimatedContent(
+        targetState = checking,
+        transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+        label = "submit",
+    ) { busy ->
+        if (busy) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        } else {
+            Text(stringResource(label))
+        }
     }
 }
 
