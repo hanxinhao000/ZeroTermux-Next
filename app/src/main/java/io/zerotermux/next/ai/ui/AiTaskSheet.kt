@@ -39,7 +39,7 @@ import io.zerotermux.next.common.stringResource
 @Composable
 internal fun AiTaskSheet(
     model: String,
-    /** What each request carries besides the task; empty when only the task is sent. */
+    /** What each request carries besides the task. */
     includes: List<String>,
     onStart: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -59,8 +59,7 @@ internal fun AiTaskSheet(
                 Text(
                     facts(
                         model,
-                        if (includes.isEmpty()) stringResource(R.string.ai_includes_nothing)
-                        else stringResource(R.string.ai_includes, facts(*includes.toTypedArray())),
+                        stringResource(R.string.ai_includes, facts(*includes.toTypedArray())),
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -428,11 +428,8 @@
     <string name="ai_in_terminal">在终端中</string>
     <string name="ai_send_context">附带环境信息</string>
     <string name="ai_send_context_body">发行版和当前目录，用来给出适合这个环境的命令。</string>
-    <string name="ai_send_output">附带最近的输出</string>
-    <string name="ai_send_output_body">最近 50 行终端输出，用来解释报错。其中可能有文件名等内容。</string>
     <string name="ai_includes">附带：%1$s</string>
-    <string name="ai_includes_nothing">只发送你输入的内容</string>
-    <string name="ai_recent_output">最近的输出</string>
+    <string name="ai_command_output">AI 运行的命令的输出</string>
     <string name="ai_task_hint">让 AI 做什么</string>
     <string name="ai_start">开始</string>
     <string name="ai_agent_working">AI 正在操作终端</string>

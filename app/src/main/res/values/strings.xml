@@ -454,11 +454,8 @@
     <string name="ai_in_terminal">In the terminal</string>
     <string name="ai_send_context">Include environment details</string>
     <string name="ai_send_context_body">The distribution and current folder, so commands fit this environment.</string>
-    <string name="ai_send_output">Include recent output</string>
-    <string name="ai_send_output_body">The last 50 lines of terminal output, to explain errors. They may contain file names and other data.</string>
     <string name="ai_includes">Includes: %1$s</string>
-    <string name="ai_includes_nothing">Sends only what you type</string>
-    <string name="ai_recent_output">recent output</string>
+    <string name="ai_command_output">output of the commands the AI runs</string>
     <string name="ai_task_hint">What should the AI do</string>
     <string name="ai_start">Start</string>
     <string name="ai_agent_working">AI is operating the terminal</string>

@@ -153,9 +153,8 @@ internal fun TerminalScreen(
     /** Asks the AI for the next step of a task; null while AI is off or has no connection. */
     aiNext: (suspend (task: String, history: List<AgentTurn>) -> AgentReply)? = null,
     aiApproval: AiApproval = AiApproval.ReadOnly,
-    /** Whether requests carry the environment and folder, and the recent output (from the AI settings). */
+    /** Whether requests carry the environment and folder (from the AI settings). */
     aiSendsContext: Boolean = false,
-    aiSendsOutput: Boolean = false,
 ) {
     val current = tabs.find { it.key == currentKey } ?: return
     var showAi by rememberSaveable { mutableStateOf(false) }
@@ -421,13 +420,13 @@ internal fun TerminalScreen(
     }
     if (showAi && aiNext != null && aiModel != null) {
         val next = aiNext
-        val outputLabel = stringResource(R.string.ai_recent_output)
+        val outputLabel = stringResource(R.string.ai_command_output)
         AiTaskSheet(
             model = aiModel,
             includes = listOfNotNull(
                 title.takeIf { aiSendsContext },
                 current.directory.takeIf { aiSendsContext },
-                outputLabel.takeIf { aiSendsOutput },
+                outputLabel,
             ),
             onStart = { task ->
                 showAi = false

@@ -24,11 +24,6 @@ internal class AiSettingsStore(private val preferences: SharedPreferences) {
         state.value = state.value.copy(sendContext = send)
     }
 
-    fun setSendOutput(send: Boolean) {
-        preferences.edit { putBoolean("send_output", send) }
-        state.value = state.value.copy(sendOutput = send)
-    }
-
     fun setApproval(approval: AiApproval) {
         preferences.edit { putString("approval", approval.name) }
         state.value = state.value.copy(approval = approval)
@@ -71,7 +66,6 @@ internal class AiSettingsStore(private val preferences: SharedPreferences) {
             enabled = preferences.getBoolean("enabled", false),
             connection = connection,
             sendContext = preferences.getBoolean("send_context", true),
-            sendOutput = preferences.getBoolean("send_output", false),
             approval = AiApproval.entries.firstOrNull { it.name == preferences.getString("approval", null) }
                 ?: AiApproval.ReadOnly,
         )

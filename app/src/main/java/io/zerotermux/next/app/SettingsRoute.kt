@@ -152,7 +152,6 @@ internal fun SettingsRoute(
             settings = ai,
             onEnabled = model.ai::setEnabled,
             onSendContext = model.ai::setSendContext,
-            onSendOutput = model.ai::setSendOutput,
             onApproval = model.ai::setApproval,
             onSave = model.ai::saveConnection,
             onRemove = model.ai::removeConnection,

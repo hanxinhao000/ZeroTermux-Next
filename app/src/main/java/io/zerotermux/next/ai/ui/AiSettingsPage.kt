@@ -79,7 +79,6 @@ internal fun AiSettingsPage(
     settings: AiSettings,
     onEnabled: (Boolean) -> Unit,
     onSendContext: (Boolean) -> Unit,
-    onSendOutput: (Boolean) -> Unit,
     onApproval: (AiApproval) -> Unit,
     onSave: (AiConnection) -> Unit,
     onRemove: () -> Unit,
@@ -146,10 +145,7 @@ internal fun AiSettingsPage(
                     }
                     HomeGroupHeading(stringResource(R.string.ai_in_terminal))
                     Card {
-                        Column {
-                            ToggleRow(R.string.ai_send_context, R.string.ai_send_context_body, settings.sendContext, onSendContext)
-                            ToggleRow(R.string.ai_send_output, R.string.ai_send_output_body, settings.sendOutput, onSendOutput)
-                        }
+                        ToggleRow(R.string.ai_send_context, R.string.ai_send_context_body, settings.sendContext, onSendContext)
                     }
                 }
             }
@@ -304,7 +300,8 @@ private fun ConnectionForm(
     val prior = saved?.takeIf { it.format == format }
     var address by rememberSaveable(format) { mutableStateOf(prior?.address ?: format.defaultAddress) }
     var model by rememberSaveable(format) { mutableStateOf(prior?.model.orEmpty()) }
-    var apiKey by rememberSaveable(format) { mutableStateOf("") }
+    // The key must not end up in saved instance state, so it uses remember rather than rememberSaveable.
+    var apiKey by remember(format) { mutableStateOf("") }
     var showKey by rememberSaveable { mutableStateOf(false) }
     var models by remember(format) { mutableStateOf<List<String>?>(null) }
     var loadingModels by remember(format) { mutableStateOf(false) }
@@ -370,10 +367,15 @@ private fun ConnectionForm(
                                 showModels = true
                             } else {
                                 loadingModels = true
+                                val requested = format
                                 scope.launch {
-                                    models = loadModels(format)
+                                    val found = loadModels(requested)
+                                    // The format may have changed while the request was out; its list no longer applies.
+                                    if (format == requested) {
+                                        models = found
+                                        showModels = true
+                                    }
                                     loadingModels = false
-                                    showModels = true
                                 }
                             }
                         }) { AppIcon(R.drawable.ic_expand_more, description = stringResource(R.string.ai_choose_model)) }
