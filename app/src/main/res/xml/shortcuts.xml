@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Repair is static so it is there even when the app fails before it can publish its dynamic
+     shortcuts. targetPackage must match applicationId; build types do not add a suffix. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="repair"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_build"
+        android:shortcutShortLabel="@string/repair_mode"
+        android:shortcutLongLabel="@string/repair_mode">
+        <intent
+            android:action="io.zerotermux.next.action.REPAIR"
+            android:targetPackage="io.zerotermux.next"
+            android:targetClass="io.zerotermux.next.MainActivity" />
+    </shortcut>
+</shortcuts>

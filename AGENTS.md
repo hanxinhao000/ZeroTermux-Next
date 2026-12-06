@@ -1,0 +1,52 @@
+# AGENTS.md
+
+本文件写给参与 ZeroTermux‑Next 的 AI 编程工具，人类贡献者也适用。开始任何工作前先读完本文件和下面列出的文档。
+
+## 项目
+
+ZeroTermux‑Next 是 Android 上的 Linux 环境管理工具，由 ZeroTermux 重新设计而来。当前处在界面原型阶段：用 Kotlin、Jetpack Compose、Material 3 做完整界面，运行核心（环境、终端、SSH、同步）由模拟后端代替。
+
+## 必读
+
+| 文档 | 内容 |
+| --- | --- |
+| [README.md](README.md) | 项目是什么、当前状态 |
+| [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md) | 仓库地图：目录、模块关系、不能破坏的约束 |
+| [doc/design.md](doc/design.md) | 界面规则：对齐、状态、动效、各页面的设计 |
+| [doc/development.md](doc/development.md) | 构建、示例数据、验证方法 |
+| [doc/decisions/](doc/decisions/README.md) | 已定的决定和理由 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 提交流程与 PR 要求 |
+
+改设计或架构前，先在 `doc/decisions/` 里找有没有相关决定。要推翻已有决定，先开 issue 讨论，通过后写一条新的决策记录，不要直接改回去。
+
+## 构建与验证
+
+```bash
+./gradlew :app:assembleDebug :app:lintDebug
+```
+
+- 每次改动都要能编译通过，lint 不能新增错误。
+- 改了界面，要在模拟器或真机上亲自操作一遍：每个选项、保存、出错、取消都走到。检查简体中文和英语、浅色和深色、150% 字号、横屏。只看代码不算验证。
+- 新增页面或状态时，同步补充调试工具里的示例数据，让每种状态都能看到。
+
+## 代码约定
+
+- 先用已有的实现。公共的标题、图标、信息行和操作行在 `CommonUi.kt`，按压反馈在 `PressFeedback.kt`。同用途、同交互的元素调用同一实现；有缺口就扩展公共组件，并迁移受影响的调用点。
+- 文字一律通过项目内的 `stringResource`（`TextWrapping.kt`）取得，中文才能按词断行。多项信息用 `facts()` 连接，嵌入句子的名称用 `keepTogether()`。
+- 新文案同时写进 `res/values/strings.xml` 和 `res/values-zh/strings.xml`，格式参数保持一致。
+- 所有状态变化都要有过渡：页面进出、列表增删、按钮和状态替换、主题切换。时长用 `SHORT_UI_TRANSITION_MS` 等现有常量。
+- 只为确实存在的需求增加复杂度。不写兜底链条，不保留被取代的旧路径；修问题修根因，并搜一遍同类问题一起改。
+- 注释写“为什么”，不复述代码。
+
+## 界面与文案
+
+- 第一次使用的人不看说明也能完成主要操作。不能执行的操作不出现，不用提示句弥补设计缺口。
+- 文案用正式、直白的书面语：标签用名词，按钮用动词短语，一词一义，不露错误码和内部标识。不用感叹号、破折号、emoji，不用“轻松”“智能”“无缝”“一站式”之类的空话。
+- 写不下时整项换到下一行，不能把一个词拆在两行。
+
+## 提交
+
+- 一个提交只做一件事，提交前检查暂存的文件，只包含这件事需要的改动。
+- 不提交构建产物、`local.properties`、密钥和个人的临时文件。
+- 不修改应用 ID、签名配置和许可证；新增依赖前先在 issue 里说明理由。
+- 可以用 AI 完成改动，但提交 PR 的人必须亲自验证过，并对改动负责。

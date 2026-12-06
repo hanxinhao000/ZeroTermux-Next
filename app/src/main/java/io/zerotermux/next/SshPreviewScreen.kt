@@ -1,0 +1,215 @@
+package io.zerotermux.next
+
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+
+internal fun LazyListScope.sshHostItems(
+    hosts: List<SshHost>,
+    now: Long,
+    onOpenSsh: (String) -> Unit,
+    onEditSsh: (String) -> Unit,
+) {
+    item(key = "ssh-hosts-title") {
+        Box(Modifier.animateItem()) { HomeGroupHeading(stringResource(R.string.ssh_hosts)) }
+    }
+    itemsIndexed(hosts, key = { _, host -> host.id }) { index, host ->
+        SshHostRow(
+            host = host,
+            now = now,
+            first = index == 0,
+            last = index == hosts.lastIndex,
+            onConnect = { onOpenSsh(host.id) },
+            onEdit = { onEditSsh(host.id) },
+            modifier = Modifier.animateItem(),
+        )
+    }
+}
+
+@Composable
+internal fun SshHostDialog(host: SshHost?, onDismiss: () -> Unit, onSave: (SshHostDraft) -> Unit) {
+    var name by rememberSaveable(host?.id) { mutableStateOf(host?.name.orEmpty()) }
+    var address by rememberSaveable(host?.id) { mutableStateOf(host?.address.orEmpty()) }
+    var username by rememberSaveable(host?.id) { mutableStateOf(host?.username.orEmpty()) }
+    var port by rememberSaveable(host?.id) { mutableStateOf(host?.port?.toString() ?: "22") }
+    var method by rememberSaveable(host?.id) { mutableStateOf(host?.authentication?.method ?: SshAuthMethod.Password) }
+    var keyId by rememberSaveable(host?.id) { mutableStateOf(host?.authentication?.keyId) }
+    val authentication = SshAuthentication(method, keyId)
+    val endpoint = address.trim()
+    val user = username.trim()
+    val portNumber = port.trim().toIntOrNull()?.takeIf { it in 1..65535 }
+    val validHost = endpoint.isNotEmpty() && endpoint.none { it.isWhitespace() || it == '/' || it == '@' }
+    val validUser = user.isNotEmpty() && user.none { it.isWhitespace() || it == '@' }
+    val field = Modifier.fillMaxWidth()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(if (host == null) R.string.add_ssh_host else R.string.edit_ssh_host)) },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // The port sits beside the address, so it is always in view and never needs a reveal step.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(address, { address = it }, modifier = Modifier.weight(1f),
+                        label = { Text(stringResource(R.string.ssh_address), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        singleLine = true, isError = endpoint.isNotEmpty() && !validHost,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii,
+                            autoCorrectEnabled = false, imeAction = ImeAction.Next))
+                    OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, modifier = Modifier.width(88.dp),
+                        label = { Text(stringResource(R.string.ssh_port), maxLines = 1) },
+                        singleLine = true, isError = port.isNotEmpty() && portNumber == null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next))
+                }
+                OutlinedTextField(username, { username = it }, modifier = field,
+                    label = { Text(stringResource(R.string.ssh_username)) },
+                    singleLine = true, isError = user.isNotEmpty() && !validUser,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii,
+                        autoCorrectEnabled = false, imeAction = ImeAction.Next))
+                OutlinedTextField(name, { name = it }, modifier = field,
+                    label = { Text(stringResource(R.string.ssh_host_name)) }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next))
+                SshAuthenticationFields(authentication) { selection ->
+                    method = selection.method
+                    keyId = selection.keyId
+                }
+            }
+        },
+        dismissButton = {
+            ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+        confirmButton = {
+            ActionTextButton(
+                enabled = validHost && validUser && portNumber != null && authentication.isReady,
+                onClick = {
+                    if (portNumber != null) {
+                        onSave(SshHostDraft(name.trim(), endpoint, user, portNumber, authentication))
+                    }
+                },
+            ) {
+                Text(stringResource(R.string.save_ssh_host))
+            }
+        },
+    )
+}
+
+internal fun SshHost.endpoint(): String {
+    if (port == 22) return "$username@$address"
+    val endpointAddress = if (':' in address && !address.startsWith('[')) "[$address]" else address
+    return "$username@$endpointAddress:$port"
+}
+
+/** The host's own system logo once known, the generic server icon before the first connection. */
+@Composable
+internal fun SshHostIcon(host: SshHost, size: androidx.compose.ui.unit.Dp = 40.dp) {
+    val distribution = host.system?.distribution
+    if (distribution != null) {
+        DistributionIcon(distribution, size)
+    } else {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+                AppIcon(R.drawable.ic_server, modifier = Modifier.size(size * 0.5f))
+            }
+        }
+    }
+}
+
+/** Same layout as an environment row: the body opens the host's settings, the trailing button connects. */
+@Composable
+private fun SshHostRow(
+    host: SshHost,
+    now: Long,
+    first: Boolean,
+    last: Boolean,
+    onConnect: () -> Unit,
+    onEdit: () -> Unit,
+    modifier: Modifier,
+) {
+    val shape = RoundedCornerShape(
+        topStart = if (first) 20.dp else 0.dp, topEnd = if (first) 20.dp else 0.dp,
+        bottomStart = if (last) 20.dp else 0.dp, bottomEnd = if (last) 20.dp else 0.dp,
+    )
+    Surface(modifier = modifier.fillMaxWidth(), shape = shape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth()
+                    .actionRow(onClickLabel = stringResource(R.string.edit_ssh_host_for, host.name), onClick = onEdit)
+                    .padding(start = 16.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SshHostIcon(host)
+                ListItem(
+                    headlineContent = { Text(host.name) },
+                    supportingContent = {
+                        Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(host.endpoint(), style = MaterialTheme.typography.bodySmall)
+                            host.system?.let {
+                                Text(keepTogether(it.prettyName), style = MaterialTheme.typography.labelMedium)
+                            }
+                            Text(
+                                host.lastConnectedAt?.let { stringResource(R.string.last_connected, relativeTime(it, now)) }
+                                    ?: stringResource(R.string.not_connected_yet),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.weight(1f),
+                )
+                val connectLabel = stringResource(R.string.connect_to, host.name)
+                ActionTextButton(
+                    onClick = onConnect,
+                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = connectLabel },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) { Text(stringResource(R.string.connect), Modifier.clearAndSetSemantics {}) }
+            }
+            if (!last) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 72.dp, end = 16.dp),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                )
+            }
+        }
+    }
+}
