@@ -44,46 +44,18 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import androidx.core.content.edit
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.zerotermux.next.R
-import io.zerotermux.next.app.CenteredList
 import io.zerotermux.next.common.ActionTextButton
+import io.zerotermux.next.common.CenteredList
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.keepTogether
 import io.zerotermux.next.common.plainText
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.ui.HomeGroupHeading
 import io.zerotermux.next.environment.ui.StatusGreen
-
-internal enum class PermissionGroup(val title: Int) {
-    Background(R.string.permission_group_background),
-    FilesAndInstall(R.string.permission_group_files),
-}
-
-/**
- * The permissions the original ZeroTermux asks people to grant, in the order they matter.
- * [remind]: missing it puts the reminder on the home page; the others are asked for when a feature
- * needs them. Feature permissions (camera, contacts, SMS, usage access) move to plugins and are
- * requested there. [checkable] is false where Android cannot report the state (vendor background rules).
- */
-internal enum class AppPermission(
-    val title: Int,
-    val purpose: Int,
-    val group: PermissionGroup,
-    val remind: Boolean,
-    val checkable: Boolean = true,
-) {
-    Notifications(R.string.permission_notifications, R.string.permission_notifications_purpose, PermissionGroup.Background, remind = true),
-    Battery(R.string.permission_battery, R.string.permission_battery_purpose, PermissionGroup.Background, remind = true),
-    Overlay(R.string.permission_overlay, R.string.permission_overlay_purpose, PermissionGroup.Background, remind = false),
-    VendorBackground(
-        R.string.permission_vendor, R.string.permission_vendor_purpose, PermissionGroup.Background,
-        remind = false, checkable = false,
-    ),
-    Storage(R.string.permission_storage, R.string.permission_storage_purpose, PermissionGroup.FilesAndInstall, remind = true),
-    InstallPackages(R.string.permission_install, R.string.permission_install_purpose, PermissionGroup.FilesAndInstall, remind = false),
-}
+import io.zerotermux.next.settings.AppPermission
+import io.zerotermux.next.settings.PermissionGroup
 
 internal fun AppPermission.isGranted(context: Context): Boolean = when (this) {
     AppPermission.Notifications -> NotificationManagerCompat.from(context).areNotificationsEnabled()
@@ -151,20 +123,6 @@ internal fun rememberPermissionRequester(): (AppPermission) -> Unit {
         } else {
             context.startActivity(permission.settingsIntent(context))
         }
-    }
-}
-
-/** Home reminder choices: permissions the person chose not to be reminded about again. */
-internal object PermissionReminders {
-    private const val PREFERENCES = "permissions"
-    private const val KEY = "dismissed"
-
-    fun dismissed(context: Context): Set<String> =
-        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getStringSet(KEY, emptySet()).orEmpty()
-
-    fun dismiss(context: Context, permissions: Collection<AppPermission>) {
-        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-        preferences.edit { putStringSet(KEY, dismissed(context) + permissions.map { it.name }) }
     }
 }
 

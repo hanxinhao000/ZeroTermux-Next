@@ -62,7 +62,6 @@ import io.zerotermux.next.common.AppActionRow
 import io.zerotermux.next.common.AppIcon
 import io.zerotermux.next.common.DistributionIcon
 import io.zerotermux.next.common.EnvironmentMetadata
-import io.zerotermux.next.common.HomeDisplaySettings
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.SectionHeading
 import io.zerotermux.next.common.SelectionCircle
@@ -81,7 +80,8 @@ import io.zerotermux.next.environment.data.EnvironmentStatus
 import io.zerotermux.next.environment.data.LinuxEnvironment
 import io.zerotermux.next.environment.data.RuntimeKind
 import io.zerotermux.next.environment.data.TerminalSession
-import io.zerotermux.next.settings.ui.AppPermission
+import io.zerotermux.next.settings.AppPermission
+import io.zerotermux.next.settings.HomeDisplaySettings
 import io.zerotermux.next.settings.ui.PermissionReminder
 import io.zerotermux.next.ssh.data.SshHost
 import io.zerotermux.next.ssh.ui.sshHostItems

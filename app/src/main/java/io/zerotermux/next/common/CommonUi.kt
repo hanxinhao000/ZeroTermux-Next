@@ -30,12 +30,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -59,11 +62,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.zerotermux.next.R
-import io.zerotermux.next.environment.data.DAY
 import io.zerotermux.next.environment.data.Distribution
-import io.zerotermux.next.environment.data.HOUR
 import io.zerotermux.next.environment.data.LinuxEnvironment
-import io.zerotermux.next.environment.data.MINUTE
 import io.zerotermux.next.environment.ui.label
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -386,5 +386,36 @@ internal fun SegmentedChoice(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun ChoiceRow(
+    label: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    trailingContent: (@Composable () -> Unit)? = null,
+) {
+    ListItem(
+        headlineContent = { Text(stringResource(label)) },
+        leadingContent = { RadioButton(selected = selected, onClick = null) },
+        trailingContent = trailingContent,
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.actionSelection(selected = selected, role = Role.RadioButton, onClick = onClick),
+    )
+}
+
+@Composable
+internal fun CenteredList(
+    modifier: Modifier,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) {
+    Box(modifier, contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content,
+        )
     }
 }

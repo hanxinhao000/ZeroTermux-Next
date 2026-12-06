@@ -17,30 +17,23 @@ import androidx.compose.animation.togetherWith
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +42,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -57,7 +49,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -68,9 +59,8 @@ import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.AddButton
 import io.zerotermux.next.common.AppIcon
 import io.zerotermux.next.common.AppTopBar
-import io.zerotermux.next.common.AppearanceSettings
+import io.zerotermux.next.common.CenteredList
 import io.zerotermux.next.common.DistributionIcon
-import io.zerotermux.next.common.NavigationSettings
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.actionRow
 import io.zerotermux.next.common.actionSelection
@@ -99,14 +89,17 @@ import io.zerotermux.next.plugins.ui.PluginCatalog
 import io.zerotermux.next.plugins.ui.PluginDetail
 import io.zerotermux.next.plugins.ui.PluginMarket
 import io.zerotermux.next.repair.RepairPage
+import io.zerotermux.next.settings.AppPermission
+import io.zerotermux.next.settings.AppearanceSettings
+import io.zerotermux.next.settings.NavigationSettings
+import io.zerotermux.next.settings.data.AppLanguages
+import io.zerotermux.next.settings.data.PermissionReminders
 import io.zerotermux.next.settings.ui.AboutPage
-import io.zerotermux.next.settings.ui.AppLanguages
-import io.zerotermux.next.settings.ui.AppPermission
+import io.zerotermux.next.settings.ui.DebugPage
 import io.zerotermux.next.settings.ui.HomeDisplayPage
 import io.zerotermux.next.settings.ui.LanguageSettings
 import io.zerotermux.next.settings.ui.LicensesPage
 import io.zerotermux.next.settings.ui.LocalLanguageSwitcher
-import io.zerotermux.next.settings.ui.PermissionReminders
 import io.zerotermux.next.settings.ui.PermissionsPage
 import io.zerotermux.next.settings.ui.SettingsPage
 import io.zerotermux.next.settings.ui.StartPageSettings
@@ -1010,55 +1003,3 @@ private fun SessionList(
     }
 }
 
-@Composable
-private fun DebugPage(
-    showExamples: Boolean,
-    onShowExamples: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    CenteredList(modifier) {
-        item {
-            ListItem(
-                modifier = Modifier.toggleable(
-                    value = showExamples,
-                    role = Role.Switch,
-                    onValueChange = onShowExamples,
-                ),
-                headlineContent = { Text(stringResource(R.string.demo_data)) },
-                supportingContent = { Text(stringResource(R.string.demo_data_body)) },
-                trailingContent = { Switch(checked = showExamples, onCheckedChange = null) },
-            )
-        }
-    }
-}
-
-@Composable
-internal fun ChoiceRow(
-    label: Int,
-    selected: Boolean,
-    onClick: () -> Unit,
-    trailingContent: (@Composable () -> Unit)? = null,
-) {
-    ListItem(
-        headlineContent = { Text(stringResource(label)) },
-        leadingContent = { RadioButton(selected = selected, onClick = null) },
-        trailingContent = trailingContent,
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.actionSelection(selected = selected, role = Role.RadioButton, onClick = onClick),
-    )
-}
-
-@Composable
-internal fun CenteredList(
-    modifier: Modifier,
-    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
-) {
-    Box(modifier, contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
-            modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content,
-        )
-    }
-}

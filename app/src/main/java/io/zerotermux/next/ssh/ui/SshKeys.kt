@@ -57,7 +57,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import io.zerotermux.next.R
-import io.zerotermux.next.app.CenteredList
+import io.zerotermux.next.common.CenteredList
 import io.zerotermux.next.common.ActionIconButton
 import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.AddButton

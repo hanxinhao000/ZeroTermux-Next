@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import io.zerotermux.next.common.DAY
+import io.zerotermux.next.common.HOUR
+import io.zerotermux.next.common.MINUTE
 import io.zerotermux.next.common.plainText
 
 internal enum class RuntimeKind { Avf, PRoot, Termux }
@@ -32,9 +35,6 @@ internal data class LinuxEnvironment(
 }
 
 private const val FIRST_USER_ENVIRONMENT_ID = 4L
-internal const val MINUTE = 60_000L
-internal const val HOUR = 60 * MINUTE
-internal const val DAY = 24 * HOUR
 
 internal data class TerminalSession(
     val id: Long,

@@ -55,7 +55,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.sin
 import io.zerotermux.next.R
-import io.zerotermux.next.app.CenteredList
+import io.zerotermux.next.common.CenteredList
 import io.zerotermux.next.common.ActionIconButton
 import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.AppActionRow

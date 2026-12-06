@@ -56,7 +56,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import io.zerotermux.next.R
-import io.zerotermux.next.app.CenteredList
+import io.zerotermux.next.common.CenteredList
 import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.AppActionRow
 import io.zerotermux.next.common.AppIcon

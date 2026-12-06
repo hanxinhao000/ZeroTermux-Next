@@ -23,7 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.zerotermux.next.BuildConfig
 import io.zerotermux.next.R
-import io.zerotermux.next.app.CenteredList
+import io.zerotermux.next.common.CenteredList
 import io.zerotermux.next.common.AppIcon
 import io.zerotermux.next.common.SectionHeading
 import io.zerotermux.next.common.actionRow

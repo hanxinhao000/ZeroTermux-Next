@@ -23,7 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.unit.dp
 import io.zerotermux.next.R
-import io.zerotermux.next.app.CenteredList
+import io.zerotermux.next.common.CenteredList
 import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.DistributionIcon
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS

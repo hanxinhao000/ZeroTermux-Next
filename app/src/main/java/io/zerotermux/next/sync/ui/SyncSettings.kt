@@ -25,8 +25,8 @@ import java.net.URI
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import io.zerotermux.next.R
-import io.zerotermux.next.app.CenteredList
-import io.zerotermux.next.app.ChoiceRow
+import io.zerotermux.next.common.CenteredList
+import io.zerotermux.next.common.ChoiceRow
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.ssh.ui.SshAuthMethod
 import io.zerotermux.next.ssh.ui.SshAuthentication

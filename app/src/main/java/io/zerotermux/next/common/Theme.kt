@@ -17,21 +17,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.core.graphics.ColorUtils
 import androidx.compose.ui.platform.LocalContext
-import io.zerotermux.next.app.Destination
 
 internal enum class ThemeMode { System, Light, Dark }
 internal enum class ThemeColor { System, Blue, Green, Terracotta }
 internal const val SHORT_UI_TRANSITION_MS = 150
-
-internal data class AppearanceSettings(val mode: ThemeMode, val color: ThemeColor)
-
-internal data class HomeDisplaySettings(
-    val showLocal: Boolean,
-    val showSsh: Boolean,
-    val sshFirst: Boolean,
-)
-
-internal data class NavigationSettings(val startPage: Destination, val home: HomeDisplaySettings)
 
 internal val supportsSystemColors: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S

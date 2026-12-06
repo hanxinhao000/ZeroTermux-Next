@@ -44,12 +44,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.zerotermux.next.BuildConfig
 import io.zerotermux.next.R
-import io.zerotermux.next.app.CenteredList
-import io.zerotermux.next.app.ChoiceRow
 import io.zerotermux.next.app.Destination
 import io.zerotermux.next.common.AppActionRow
-import io.zerotermux.next.common.AppearanceSettings
-import io.zerotermux.next.common.HomeDisplaySettings
+import io.zerotermux.next.common.CenteredList
+import io.zerotermux.next.common.ChoiceRow
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.SectionHeading
 import io.zerotermux.next.common.SegmentOption
@@ -60,6 +58,9 @@ import io.zerotermux.next.common.actionSelection
 import io.zerotermux.next.common.appearanceColorScheme
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.common.supportsSystemColors
+import io.zerotermux.next.settings.AppLanguage
+import io.zerotermux.next.settings.AppearanceSettings
+import io.zerotermux.next.settings.HomeDisplaySettings
 import io.zerotermux.next.sync.ui.SyncConfiguration
 
 @Composable
