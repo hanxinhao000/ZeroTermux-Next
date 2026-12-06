@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +23,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -43,6 +47,7 @@ import io.zerotermux.next.ssh.KeyRequest
 import io.zerotermux.next.ssh.SshAuthMethod
 import io.zerotermux.next.ssh.SshAuthentication
 import io.zerotermux.next.ssh.SshHost
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
@@ -172,20 +177,52 @@ internal fun SshAuthenticationDialog(
         AuthStep.Canceled, AuthStep.TimedOut -> stringResource(R.string.ssh_auth_ended_body)
     }
     var secret by remember(step) { mutableStateOf("") }
+    var checking by remember(step) { mutableStateOf(false) }
+    var wrongSecret by remember(step) { mutableStateOf(false) }
+    // A waiting step can run for half a minute; always call the latest values.
+    val currentKey by rememberUpdatedState(key)
+    val currentStep by rememberUpdatedState(step)
+    val currentOnStep by rememberUpdatedState(onStep)
+    val currentOnComplete by rememberUpdatedState(onComplete)
+    val currentAuthenticator by rememberUpdatedState(authenticator)
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(host.id, step) {
         when (step) {
-            AuthStep.ConnectKey -> if (withTimeoutOrNull(SECURITY_KEY_TIMEOUT_MS) { authenticator.keyConnected() } == null) {
-                onStep(AuthStep.TimedOut)
+            AuthStep.ConnectKey -> if (withTimeoutOrNull(SECURITY_KEY_TIMEOUT_MS) { currentAuthenticator.keyConnected() } == null) {
+                currentOnStep(AuthStep.TimedOut)
             } else {
-                onStep(if (key?.pin == true) AuthStep.Pin else AuthStep.Touch)
+                currentOnStep(if (currentKey?.pin == true) AuthStep.Pin else AuthStep.Touch)
             }
-            AuthStep.Touch -> if (withTimeoutOrNull(SECURITY_KEY_TIMEOUT_MS) { authenticator.keyTouched() } == null) {
-                onStep(AuthStep.TimedOut)
+            AuthStep.Touch -> if (withTimeoutOrNull(SECURITY_KEY_TIMEOUT_MS) { currentAuthenticator.keyTouched() } == null) {
+                currentOnStep(AuthStep.TimedOut)
             } else {
-                onComplete()
+                currentOnComplete()
             }
             else -> Unit
+        }
+    }
+
+    /** Checks what was typed; a wrong secret is reported under the field and cleared for a retry. */
+    fun submitSecret(step: AuthStep, onValid: () -> Unit) {
+        val entered = secret
+        val checkedKey = key
+        if (checkedKey == null || checking) return
+        checking = true
+        scope.launch {
+            val accepted = when (step) {
+                AuthStep.Passphrase -> currentAuthenticator.checkPassphrase(checkedKey, entered)
+                AuthStep.Pin -> currentAuthenticator.checkPin(checkedKey, entered)
+                else -> false
+            }
+            if (currentStep != step) return@launch
+            checking = false
+            if (accepted) {
+                onValid()
+            } else {
+                secret = ""
+                wrongSecret = true
+            }
         }
     }
 
@@ -208,6 +245,18 @@ internal fun SshAuthenticationDialog(
                         label = {
                             Text(stringResource(if (step == AuthStep.Pin) R.string.ssh_pin_label else R.string.ssh_passphrase_label))
                         },
+                        isError = wrongSecret,
+                        supportingText = if (wrongSecret) {
+                            {
+                                Text(
+                                    stringResource(
+                                        if (step == AuthStep.Pin) R.string.ssh_pin_wrong else R.string.ssh_passphrase_wrong,
+                                    ),
+                                )
+                            }
+                        } else {
+                            null
+                        },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = if (step == AuthStep.Pin) KeyboardType.NumberPassword else KeyboardType.Password,
                         ),
@@ -228,11 +277,17 @@ internal fun SshAuthenticationDialog(
         },
         confirmButton = {
             when (step) {
-                AuthStep.Passphrase -> ActionTextButton(enabled = secret.isNotEmpty(), onClick = onComplete) {
-                    Text(stringResource(R.string.ssh_unlock))
+                AuthStep.Passphrase -> ActionTextButton(
+                    enabled = secret.isNotEmpty() && !checking,
+                    onClick = { submitSecret(AuthStep.Passphrase) { currentOnComplete() } },
+                ) {
+                    SecretSubmitLabel(checking, R.string.ssh_unlock)
                 }
-                AuthStep.Pin -> ActionTextButton(enabled = secret.length >= 4, onClick = { onStep(AuthStep.Touch) }) {
-                    Text(stringResource(R.string.ssh_continue))
+                AuthStep.Pin -> ActionTextButton(
+                    enabled = secret.length >= 4 && !checking,
+                    onClick = { submitSecret(AuthStep.Pin) { currentOnStep(AuthStep.Touch) } },
+                ) {
+                    SecretSubmitLabel(checking, R.string.ssh_continue)
                 }
                 AuthStep.Canceled, AuthStep.TimedOut -> ActionTextButton(
                     onClick = { host.authentication.initialStep(key)?.let(onStep) },
@@ -243,6 +298,16 @@ internal fun SshAuthenticationDialog(
     )
 }
 
+/** The confirm button's content: a spinner while the typed secret is being checked. */
+@Composable
+private fun SecretSubmitLabel(checking: Boolean, label: Int) {
+    if (checking) {
+        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+    } else {
+        Text(stringResource(label))
+    }
+}
+
 /** How long a waiting step gives the person to connect or touch the key. */
-private const val SECURITY_KEY_TIMEOUT_MS = 30_000L
+internal const val SECURITY_KEY_TIMEOUT_MS = 30_000L
 

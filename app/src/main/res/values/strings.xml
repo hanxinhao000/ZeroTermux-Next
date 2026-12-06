@@ -433,9 +433,12 @@
     <string name="ssh_auth_ended_body">Retry, or choose another authentication method.</string>
     <string name="ssh_passphrase_label">Passphrase</string>
     <string name="ssh_pin_label">PIN</string>
+    <string name="ssh_passphrase_wrong">Incorrect passphrase.</string>
+    <string name="ssh_pin_wrong">Incorrect PIN.</string>
     <string name="ssh_unlock">Unlock</string>
     <string name="ssh_continue">Continue</string>
     <string name="ssh_key_register_touch_body">Touch the contact on the security key to finish registering.</string>
+    <string name="ssh_key_register_timed_out">No touch was detected. Check that the security key is connected and retry.</string>
     <string name="ai_format_openai_body">For OpenAI, and other services and local model servers that use the same format.</string>
     <string name="ai_format_anthropic_body">For Anthropic\'s Claude models, and other services that use the same format.</string>
     <string name="ai_address_invalid">The address must start with https:// or http://.</string>

@@ -66,6 +66,7 @@ import io.zerotermux.next.ssh.SshKeyType
 import io.zerotermux.next.terminal.TerminalBackground
 import io.zerotermux.next.terminal.TerminalForeground
 import io.zerotermux.next.terminal.TerminalTextStyle
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** "Type · passphrase or PIN" for a key row or picker. */
 @Composable
@@ -215,22 +216,36 @@ private fun RegisterSecurityKeyDialog(
     var name by rememberSaveable { mutableStateOf("") }
     var pin by rememberSaveable { mutableStateOf(true) }
     var touching by rememberSaveable { mutableStateOf(false) }
+    var timedOut by rememberSaveable { mutableStateOf(false) }
     if (touching) {
-        LaunchedEffect(Unit) {
-            authenticator.keyTouched()
-            onRegister(name.trim(), pin)
+        // Retrying clears timedOut, which relaunches the wait.
+        LaunchedEffect(timedOut) {
+            if (timedOut) return@LaunchedEffect
+            if (withTimeoutOrNull(SECURITY_KEY_TIMEOUT_MS) { authenticator.keyTouched() } == null) {
+                timedOut = true
+            } else {
+                onRegister(name.trim(), pin)
+            }
         }
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text(stringResource(R.string.ssh_fido_touch)) },
+            title = { Text(stringResource(if (timedOut) R.string.ssh_auth_timed_out else R.string.ssh_fido_touch)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(R.string.ssh_key_register_touch_body))
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(
+                        stringResource(
+                            if (timedOut) R.string.ssh_key_register_timed_out else R.string.ssh_key_register_touch_body,
+                        ),
+                    )
+                    if (!timedOut) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             },
             dismissButton = { ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-            confirmButton = {},
+            confirmButton = {
+                if (timedOut) {
+                    ActionTextButton(onClick = { timedOut = false }) { Text(stringResource(R.string.retry)) }
+                }
+            },
         )
         return
     }
