@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome layer for themed icons (Android 13+): the launcher tints it with one colour, so the two
+     cards behind show only their edges, set apart by a gap, and the prompt is cut out of the front card.
+     Same geometry and transform as ic_launcher_foreground. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="22.462" android:translateY="27.908" android:scaleX="0.04538" android:scaleY="0.04538">
+        <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="M481.4,154A170,170 0 0 1 625,75H1120A170,170 0 0 1 1290,245V690A170,170 0 0 1 1241,809.4V350A196,196 0 0 0 1045,154Z" />
+        <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="M275.9,274A170,170 0 0 1 428,180H1045A170,170 0 0 1 1215,350V795A170,170 0 0 1 1161,919.3V475A201,201 0 0 0 960,274Z" />
+        <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="M275,300H960A175,175 0 0 1 1135,475V900A175,175 0 0 1 960,1075H275A175,175 0 0 1 100,900V475A175,175 0 0 1 275,300ZM307.5,509.4L477.5,634.4A38,38 0 0 1 478.1,695.2L308.1,825.2A38,38 0 0 1 254.8,818.1A38,38 0 0 1 261.9,764.8L391.7,665.6L262.5,570.6A38,38 0 0 1 254.4,517.5A38,38 0 0 1 307.5,509.4ZM538,752H737A38,38 0 0 1 775,790V790A38,38 0 0 1 737,828H538A38,38 0 0 1 500,790V790A38,38 0 0 1 538,752Z" />
+    </group>
+</vector>

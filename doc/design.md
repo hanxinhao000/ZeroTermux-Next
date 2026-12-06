@@ -80,7 +80,7 @@ ZeroTermux‑Next 是 Android 上的 Linux 环境管理工具。首页列出本�
 
 关于页显示图标、版本与构建类型、简介、原版 ZeroTermux 链接和开源许可（Termux、ZeroTermux、AndroidX、Material Symbols、Debian 与 Ubuntu 标志）。离开应用的链接用外部链接图标，进入下一页的用箭头。
 
-应用图标为三层叠放的会话卡片加提示符，源文件 `doc/icon/zerotermux-next-icon.svg`；背景暂用默认主题的浅色背景 #F9FBFD，计划与应用底色一起变化。
+应用图标为三层叠放的会话卡片加提示符，源文件 `doc/icon/zerotermux-next-icon.svg`；背景暂用默认主题的浅色背景 #F9FBFD，计划与应用底色一起变化。另有单色层（`ic_launcher_monochrome`），供 Android 13 起的主题图标使用：后两张卡片只留边缘，提示符从前卡片中镂空。
 
 ## 原型验收
 
