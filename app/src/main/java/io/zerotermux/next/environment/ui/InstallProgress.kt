@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import io.zerotermux.next.R
 import io.zerotermux.next.common.ActionTextButton
-import io.zerotermux.next.common.DistributionIcon
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.SectionHeading
 import io.zerotermux.next.common.stringResource

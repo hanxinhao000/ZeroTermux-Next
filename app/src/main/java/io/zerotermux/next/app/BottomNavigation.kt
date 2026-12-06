@@ -42,12 +42,7 @@ import io.zerotermux.next.R
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.actionSelection
 import io.zerotermux.next.common.stringResource
-
-internal enum class Destination(val label: Int, val icon: Int) {
-    Environments(R.string.environments, R.drawable.ic_layers),
-    Sessions(R.string.sessions, R.drawable.ic_terminal),
-    Plugins(R.string.plugins, R.drawable.ic_plugins),
-}
+import io.zerotermux.next.settings.Destination
 
 @Composable
 internal fun EnvironmentNavigation(selected: Destination, onSelect: (Destination) -> Unit) {

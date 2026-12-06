@@ -9,7 +9,6 @@ import android.os.Build
 import android.os.LocaleList
 import androidx.core.content.edit
 import java.util.Locale
-import io.zerotermux.next.MainActivity
 import io.zerotermux.next.settings.AppLanguage
 
 /**
@@ -41,7 +40,7 @@ internal object AppLanguages {
             // Before Android 13 the locale only applies to a new activity; open it with a crossfade.
             activity.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit { putString(KEY, language.tag) }
             activity.finish()
-            activity.startActivity(Intent(activity, MainActivity::class.java))
+            activity.startActivity(Intent(activity, activity.javaClass))
             @Suppress("DEPRECATION")
             activity.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
         }

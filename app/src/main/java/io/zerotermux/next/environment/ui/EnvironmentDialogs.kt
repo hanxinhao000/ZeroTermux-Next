@@ -9,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import io.zerotermux.next.R
 import io.zerotermux.next.common.ActionTextButton
-import io.zerotermux.next.common.displayName
 import io.zerotermux.next.common.pluralStringResource
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.LinuxEnvironment

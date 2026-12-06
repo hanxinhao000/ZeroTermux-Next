@@ -33,7 +33,10 @@ import io.zerotermux.next.environment.data.writePreviewManifest
 import io.zerotermux.next.environment.ui.BatchDeleteDialog
 import io.zerotermux.next.environment.ui.BatchExportResultDialog
 import io.zerotermux.next.environment.ui.DeleteEnvironmentDialog
+import io.zerotermux.next.environment.ui.DistributionIcon
 import io.zerotermux.next.environment.ui.StopEnvironmentDialog
+import io.zerotermux.next.environment.ui.displayName
+import io.zerotermux.next.settings.Destination
 import io.zerotermux.next.ssh.SshKeyActions
 import io.zerotermux.next.ssh.data.keyFileName
 import io.zerotermux.next.ssh.initialStep
@@ -46,9 +49,7 @@ import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.AddButton
 import io.zerotermux.next.common.AppIcon
 import io.zerotermux.next.common.AppTopBar
-import io.zerotermux.next.common.DistributionIcon
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
-import io.zerotermux.next.common.displayName
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.Distribution
 import io.zerotermux.next.environment.EnvironmentSnapshot

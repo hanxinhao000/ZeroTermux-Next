@@ -2,6 +2,7 @@ package io.zerotermux.next.environment.data
 
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import io.zerotermux.next.environment.FIRST_USER_ENVIRONMENT_ID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,7 +19,6 @@ import io.zerotermux.next.environment.LinuxEnvironment
 import io.zerotermux.next.environment.RuntimeKind
 import io.zerotermux.next.environment.TerminalSession
 
-internal const val FIRST_USER_ENVIRONMENT_ID = 4L
 
 internal interface EnvironmentBackend {
     val snapshot: StateFlow<EnvironmentSnapshot>

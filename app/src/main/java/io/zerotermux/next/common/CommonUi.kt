@@ -16,10 +16,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -58,12 +56,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.zerotermux.next.R
-import io.zerotermux.next.environment.Distribution
-import io.zerotermux.next.environment.LinuxEnvironment
-import io.zerotermux.next.environment.ui.label
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -111,22 +105,6 @@ internal fun SectionHeading(
 }
 
 @Composable
-internal fun EnvironmentMetadata(environment: LinuxEnvironment, compact: Boolean, modifier: Modifier = Modifier) {
-    // The runtime reads as a plain word first ("Virtual machine"), with its technical name beside it.
-    val method = stringResource(environment.runtime.label)
-    val distribution = stringResource(environment.distribution.label)
-    val named = environment.customName != null && environment.customName != distribution
-    val details = if (!compact && named) facts(distribution, method, environment.storage)
-    else facts(method, environment.storage)
-    Text(
-        text = details,
-        modifier = modifier,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-@Composable
 internal fun AppActionRow(
     label: String,
     onClick: () -> Unit,
@@ -166,10 +144,6 @@ internal fun AppActionRow(
 }
 
 @Composable
-internal fun LinuxEnvironment.displayName(): String =
-    customName ?: stringResource(distribution.label)
-
-@Composable
 internal fun AddButton(onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     ActionTextButton(
@@ -183,31 +157,6 @@ internal fun AddButton(onClick: () -> Unit) {
             text = stringResource(R.string.add),
             modifier = Modifier.padding(start = 4.dp),
         )
-    }
-}
-
-@Composable
-internal fun DistributionIcon(distribution: Distribution, size: Dp = 40.dp) {
-    val mark = when (distribution) {
-        Distribution.Debian -> R.drawable.logo_debian
-        Distribution.Ubuntu -> R.drawable.logo_ubuntu
-        Distribution.Alpine, Distribution.Termux -> null
-    }
-    val accent = distribution.accent()
-    Surface(
-        shape = CircleShape,
-        color = if (mark == null) accent.copy(alpha = 0.16f) else Color.White,
-        border = if (mark == null) null else BorderStroke(size / 20, accent.copy(alpha = 0.55f)),
-    ) {
-        Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-            if (mark != null) {
-                Image(painterResource(mark), contentDescription = null, modifier = Modifier.size(size * 0.6f))
-            } else {
-                val icon = if (distribution == Distribution.Termux) R.drawable.ic_terminal
-                else R.drawable.ic_layers
-                Icon(painterResource(icon), contentDescription = null, tint = accent, modifier = Modifier.size(size * 0.55f))
-            }
-        }
     }
 }
 
@@ -237,15 +186,6 @@ internal fun SelectionCircle(selected: Boolean) {
     }
 }
 
-
-/** Each environment keeps its distribution's own color so people can tell environments apart at a glance. */
-@Composable
-internal fun Distribution.accent(): Color = when (this) {
-    Distribution.Debian -> Color(0xFFC70036)
-    Distribution.Ubuntu -> Color(0xFFE95420)
-    Distribution.Alpine -> Color(0xFF0D7FB0)
-    Distribution.Termux -> MaterialTheme.colorScheme.primary
-}
 
 /** Current time, refreshed every 30 seconds so relative times stay accurate on screen. */
 @Composable

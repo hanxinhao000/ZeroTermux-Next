@@ -10,7 +10,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import io.zerotermux.next.R
 import io.zerotermux.next.common.ActionTextButton
-import io.zerotermux.next.common.displayName
 import io.zerotermux.next.common.plainText
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.LinuxEnvironment

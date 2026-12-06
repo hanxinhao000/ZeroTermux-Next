@@ -43,7 +43,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.zerotermux.next.BuildConfig
 import io.zerotermux.next.R
-import io.zerotermux.next.app.Destination
 import io.zerotermux.next.common.AppActionRow
 import io.zerotermux.next.common.CenteredList
 import io.zerotermux.next.common.ChoiceRow
@@ -60,6 +59,7 @@ import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.common.supportsSystemColors
 import io.zerotermux.next.settings.AppLanguage
 import io.zerotermux.next.settings.AppearanceSettings
+import io.zerotermux.next.settings.Destination
 import io.zerotermux.next.settings.HomeDisplaySettings
 import io.zerotermux.next.sync.SyncConfiguration
 

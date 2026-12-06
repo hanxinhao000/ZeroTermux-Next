@@ -60,13 +60,9 @@ import io.zerotermux.next.common.ActionIconButton
 import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.AppActionRow
 import io.zerotermux.next.common.AppIcon
-import io.zerotermux.next.common.DistributionIcon
-import io.zerotermux.next.common.EnvironmentMetadata
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.SectionHeading
-import io.zerotermux.next.common.accent
 import io.zerotermux.next.common.actionRow
-import io.zerotermux.next.common.displayName
 import io.zerotermux.next.common.durationText
 import io.zerotermux.next.common.facts
 import io.zerotermux.next.common.relativeTime

@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import io.zerotermux.next.environment.Distribution
+import io.zerotermux.next.settings.Destination
 
 /** Every screen above the three top-level destinations. */
 internal enum class Page {

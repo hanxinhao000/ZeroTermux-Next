@@ -1,6 +1,7 @@
 package io.zerotermux.next.environment
 
-import io.zerotermux.next.environment.data.FIRST_USER_ENVIRONMENT_ID
+/** IDs below this belong to the built-in examples and Termux; people's own environments start here. */
+internal const val FIRST_USER_ENVIRONMENT_ID = 4L
 
 internal enum class RuntimeKind { Avf, PRoot, Termux }
 internal enum class EnvironmentStatus { Running, Stopped, Ready, Starting, Failed }
