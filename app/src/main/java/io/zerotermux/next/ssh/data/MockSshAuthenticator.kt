@@ -4,24 +4,26 @@ import io.zerotermux.next.ssh.SshAuthenticator
 import io.zerotermux.next.ssh.SshKey
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Answers as if a security key were connected and then touched, after the time a person would
  * take, and accepts every passphrase and PIN. The two switches reproduce a key that never
- * answers and checks that always fail; they last until the process ends.
+ * answers and checks that always fail. They live here, not in a screen's state, so the debug page
+ * always shows what the mock is doing; they last until the process ends.
  */
 internal object MockSshAuthenticator : SshAuthenticator {
     /** Insert and touch never return, so the waiting steps time out. */
-    var keyNotResponding = false
+    val keyNotResponding = MutableStateFlow(false)
     /** Passphrase and PIN checks fail. */
-    var rejectSecrets = false
+    val rejectSecrets = MutableStateFlow(false)
 
     override suspend fun keyConnected() {
-        if (keyNotResponding) awaitCancellation() else delay(1_500)
+        if (keyNotResponding.value) awaitCancellation() else delay(1_500)
     }
 
     override suspend fun keyTouched() {
-        if (keyNotResponding) awaitCancellation() else delay(2_000)
+        if (keyNotResponding.value) awaitCancellation() else delay(2_000)
     }
 
     override suspend fun checkPassphrase(key: SshKey, passphrase: String): Boolean = check()
@@ -30,6 +32,6 @@ internal object MockSshAuthenticator : SshAuthenticator {
 
     private suspend fun check(): Boolean {
         delay(600)
-        return !rejectSecrets
+        return !rejectSecrets.value
     }
 }

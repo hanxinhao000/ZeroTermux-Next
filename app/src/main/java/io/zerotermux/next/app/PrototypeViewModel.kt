@@ -101,20 +101,16 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         sshKeys.setExamples(show)
     }
 
-    private val _keyNotResponding = MutableStateFlow(false)
-    val keyNotResponding = _keyNotResponding.asStateFlow()
-    private val _rejectSecrets = MutableStateFlow(false)
-    val rejectSecrets = _rejectSecrets.asStateFlow()
-
     /** Debug switches for the mock SSH sign-in; they apply until the process ends. */
+    val keyNotResponding = MockSshAuthenticator.keyNotResponding.asStateFlow()
+    val rejectSecrets = MockSshAuthenticator.rejectSecrets.asStateFlow()
+
     fun setKeyNotResponding(on: Boolean) {
-        _keyNotResponding.value = on
-        MockSshAuthenticator.keyNotResponding = on
+        MockSshAuthenticator.keyNotResponding.value = on
     }
 
     fun setRejectSecrets(on: Boolean) {
-        _rejectSecrets.value = on
-        MockSshAuthenticator.rejectSecrets = on
+        MockSshAuthenticator.rejectSecrets.value = on
     }
 
     /** Deleting a key also clears it from the hosts and the SFTP sync that used it. */
