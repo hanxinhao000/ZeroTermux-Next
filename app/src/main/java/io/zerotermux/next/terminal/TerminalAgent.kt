@@ -96,6 +96,7 @@ internal class TerminalAgent(
     fun stop() {
         if (!active) return
         job?.cancel()
+        decision = null
         input.clearLine()
         state = AgentState.Stopped
     }
@@ -104,6 +105,7 @@ internal class TerminalAgent(
     fun stopQuietly() {
         if (!active) return
         job?.cancel()
+        decision = null
         input.clearLine()
         state = AgentState.Idle
     }

@@ -155,7 +155,7 @@ internal fun TerminalScreen(
     aiApproval: AiApproval = AiApproval.ReadOnly,
     /** Whether requests carry the environment and folder (from the AI settings). */
     aiSendsContext: Boolean = false,
-    /** The "enable AI assistant" switch: while off, no mark of the AI stays on screen. */
+    /** Whether the assistant is on and has a connection; while false, no mark of the AI stays on screen. */
     aiEnabled: Boolean = false,
 ) {
     val current = tabs.find { it.key == currentKey } ?: return
@@ -186,18 +186,20 @@ internal fun TerminalScreen(
     // Per session, so switching sessions keeps what each one has on its command line and screen.
     val listStates = remember { mutableMapOf<String, LazyListState>() }
     val input = workspace.input(current.key)
-    // One agent per session, so a task keeps running in its own session while another is in view.
-    val agent = workspace.agent(current.key)
+    // One agent per session, created by its first task; before that there is nothing to show.
+    val agent = workspace.existingAgent(current.key)
+    val agentActive = agent?.active == true
+    val agentState = agent?.state ?: AgentState.Idle
     // With the assistant switched off nothing of it stays on screen: no bar, no ✦, no waiting badges.
     val waitingBadges = if (aiEnabled) aiWaiting else emptySet()
     fun paste() {
-        if (agent.active) return
+        if (agentActive) return
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
         if (!text.isNullOrEmpty()) input.paste(text)
     }
     fun pressKey(label: String) {
-        if (agent.active && label != "PGUP" && label != "PGDN") return
+        if (agentActive && label != "PGUP" && label != "PGDN") return
         when (label) {
             "PGUP", "PGDN" -> listStates[current.key]?.let { state ->
                 val page = state.layoutInfo.viewportSize.height.toFloat()
@@ -272,7 +274,7 @@ internal fun TerminalScreen(
                     }
                 }
                 if (aiNext != null) {
-                    ActionIconButton(onClick = { showAi = true }, enabled = !agent.active) {
+                    ActionIconButton(onClick = { showAi = true }, enabled = !agentActive) {
                         AppIcon(R.drawable.ic_ai, description = stringResource(R.string.ai_assistant))
                     }
                 }
@@ -284,7 +286,7 @@ internal fun TerminalScreen(
                         AppIcon(R.drawable.ic_more_vert, description = stringResource(R.string.more_options))
                     }
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        if (!agent.active) {
+                        if (!agentActive) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.reset_terminal)) },
                                 onClick = {
@@ -348,7 +350,7 @@ internal fun TerminalScreen(
             value = input.line,
             onValueChange = input::edit,
             // While the AI operates the session, what the person types would interleave with its commands.
-            readOnly = agent.active,
+            readOnly = agentActive,
             modifier = Modifier.size(1.dp).focusRequester(focus).semantics { contentDescription = inputLabel },
             // Like Termux: an ASCII keyboard without suggestions, so keys go straight to the command line.
             keyboardOptions = KeyboardOptions(
@@ -361,11 +363,16 @@ internal fun TerminalScreen(
         )
 
         AnimatedVisibility(
-            visible = aiEnabled && agent.state != AgentState.Idle,
+            visible = aiEnabled && agentState != AgentState.Idle,
             enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
             exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
         ) {
-            AgentBar(state = agent.state, onStop = agent::stop, onAnswer = agent::answer, onDismiss = agent::dismiss)
+            AgentBar(
+                state = agentState,
+                onStop = { agent?.stop() },
+                onAnswer = { agent?.answer(it) },
+                onDismiss = { agent?.dismiss() },
+            )
         }
 
         AnimatedVisibility(
@@ -436,7 +443,7 @@ internal fun TerminalScreen(
             onStart = { task ->
                 showAi = false
                 keyboard?.hide()
-                agent.start(task, next, aiApproval)
+                workspace.start(current.key, task, next, aiApproval)
             },
             onDismiss = { showAi = false },
         )
