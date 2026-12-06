@@ -13,6 +13,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.zerotermux.next.app.PrototypeViewModel
+import io.zerotermux.next.app.ShortcutAction
+import io.zerotermux.next.app.ZeroTermuxApp
+import io.zerotermux.next.common.ThemeMode
+import io.zerotermux.next.common.ZeroTermuxTheme
+import io.zerotermux.next.settings.ui.AppLanguages
+import io.zerotermux.next.settings.ui.LanguageTransition
+import io.zerotermux.next.ssh.ui.LocalSshKeys
 
 class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {

@@ -1,0 +1,600 @@
+package io.zerotermux.next.environment.ui
+
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import android.animation.ValueAnimator
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import io.zerotermux.next.R
+import io.zerotermux.next.common.ActionTextButton
+import io.zerotermux.next.common.AppActionRow
+import io.zerotermux.next.common.AppIcon
+import io.zerotermux.next.common.DistributionIcon
+import io.zerotermux.next.common.EnvironmentMetadata
+import io.zerotermux.next.common.HomeDisplaySettings
+import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
+import io.zerotermux.next.common.SectionHeading
+import io.zerotermux.next.common.SelectionCircle
+import io.zerotermux.next.common.actionCheckbox
+import io.zerotermux.next.common.actionRow
+import io.zerotermux.next.common.displayName
+import io.zerotermux.next.common.durationText
+import io.zerotermux.next.common.facts
+import io.zerotermux.next.common.keepTogether
+import io.zerotermux.next.common.relativeTime
+import io.zerotermux.next.common.rememberNow
+import io.zerotermux.next.common.stringResource
+import io.zerotermux.next.environment.data.Distribution
+import io.zerotermux.next.environment.data.EnvironmentSnapshot
+import io.zerotermux.next.environment.data.EnvironmentStatus
+import io.zerotermux.next.environment.data.LinuxEnvironment
+import io.zerotermux.next.environment.data.RuntimeKind
+import io.zerotermux.next.environment.data.TerminalSession
+import io.zerotermux.next.settings.ui.AppPermission
+import io.zerotermux.next.settings.ui.PermissionReminder
+import io.zerotermux.next.ssh.data.SshHost
+import io.zerotermux.next.ssh.ui.sshHostItems
+
+@Composable
+internal fun EnvironmentHome(
+    snapshot: EnvironmentSnapshot,
+    sshHosts: List<SshHost>,
+    display: HomeDisplaySettings,
+    showAdd: Boolean,
+    onShowAdd: (Boolean) -> Unit,
+    onCreate: () -> Unit,
+    onInstallUbuntu: () -> Unit,
+    onEnableTermux: () -> Unit,
+    onResume: (TerminalSession) -> Unit,
+    missingPermissions: List<AppPermission>,
+    onDismissPermissions: () -> Unit,
+    onOpenPermissions: () -> Unit,
+    onDetails: (Long) -> Unit,
+    onPrimary: (LinuxEnvironment) -> Unit,
+    onAddSsh: () -> Unit,
+    onOpenSsh: (String) -> Unit,
+    onEditSsh: (String) -> Unit,
+    selectedIds: Set<Long>?,
+    onSelect: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val environments = snapshot.environments
+    val selecting = selectedIds != null
+    val showLocal = display.showLocal && environments.isNotEmpty()
+    val showSsh = display.showSsh && sshHosts.isNotEmpty() && !selecting
+    val firstRun = !selecting && environments.isEmpty() && sshHosts.isEmpty()
+    val now = rememberNow()
+    // Measured once for the page: a per-row BoxWithConstraints would subcompose every row while scrolling.
+    val density = LocalDensity.current
+    val listWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }.coerceAtMost(720.dp) - 32.dp
+    val stackedRows = listWidth < 320.dp || density.fontScale >= 1.5f
+    val latest = snapshot.latest
+    val latestEnvironment = latest?.let { session -> environments.find { it.id == session.environmentId } }
+
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+        ) {
+            if (!selecting && missingPermissions.isNotEmpty()) {
+                item(key = "permissions") {
+                    Box(Modifier.animateItem()) {
+                        PermissionReminder(missingPermissions, onDismiss = onDismissPermissions, onOpen = onOpenPermissions)
+                    }
+                }
+            }
+            if (!selecting && latest != null && latestEnvironment != null) {
+                item(key = "continue") {
+                    Box(Modifier.animateItem()) {
+                        ContinueRow(latestEnvironment, relativeTime(latest.lastActiveAt, now)) { onResume(latest) }
+                    }
+                }
+            }
+            if (firstRun) {
+                item(key = "first-run") {
+                    Box(Modifier.animateItem()) { FirstRunCard(
+                        onInstallUbuntu = onInstallUbuntu,
+                        onOtherDistribution = onCreate,
+                        onEnableTermux = onEnableTermux,
+                        onAddSsh = onAddSsh,
+                    ) }
+                }
+            }
+            if (showSsh && display.sshFirst) sshHostItems(sshHosts, now, onOpenSsh, onEditSsh)
+            if (showLocal) {
+                localEnvironmentItems(snapshot, now, stackedRows, onDetails, onPrimary, selectedIds, onSelect)
+            }
+            if (showSsh && !display.sshFirst) sshHostItems(sshHosts, now, onOpenSsh, onEditSsh)
+        }
+    }
+
+    if (showAdd) {
+        AlertDialog(
+            onDismissRequest = { onShowAdd(false) },
+            title = { Text(stringResource(R.string.add)) },
+            text = {
+                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                    AppActionRow(
+                        label = stringResource(R.string.add_environment),
+                        icon = R.drawable.ic_layers,
+                        containerColor = Color.Transparent,
+                        onClick = {
+                            onShowAdd(false)
+                            onCreate()
+                        },
+                    )
+                    AppActionRow(
+                        label = stringResource(R.string.add_ssh_host),
+                        icon = R.drawable.ic_terminal,
+                        containerColor = Color.Transparent,
+                        onClick = {
+                            onShowAdd(false)
+                            onAddSsh()
+                        },
+                    )
+                }
+            },
+            confirmButton = {
+                ActionTextButton(onClick = { onShowAdd(false) }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+}
+
+/** One line back to the most recent session; no preview, the environment row below carries the details. */
+@Composable
+private fun ContinueRow(environment: LinuxEnvironment, time: String, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        shape = RoundedCornerShape(20.dp),
+        color = colors.primary.copy(alpha = 0.10f).compositeOver(colors.background),
+    ) {
+        Row(
+            // Same icon size and insets as the environment rows below, so icons and text line up.
+            Modifier.actionRow(onClick = onClick).heightIn(min = 64.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            DistributionIcon(environment.distribution)
+            Text(
+                stringResource(R.string.continue_using, keepTogether(environment.displayName())),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.primary,
+            )
+            Text(time, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            AppIcon(R.drawable.ic_chevron, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+/** First launch: one recommended step, other ways listed below it. */
+@Composable
+private fun FirstRunCard(
+    onInstallUbuntu: () -> Unit,
+    onOtherDistribution: () -> Unit,
+    onEnableTermux: () -> Unit,
+    onAddSsh: () -> Unit,
+) {
+    Column(Modifier.padding(top = 8.dp)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                DistributionIcon(Distribution.Ubuntu)
+                SectionHeading(stringResource(R.string.first_run_title), style = MaterialTheme.typography.titleLarge)
+                Text(
+                    stringResource(R.string.first_run_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    Button(onClick = onInstallUbuntu, elevation = null) {
+                        AppIcon(R.drawable.ic_cloud_download, modifier = Modifier.padding(end = 8.dp).size(18.dp))
+                        Text(stringResource(R.string.install_ubuntu))
+                    }
+                }
+            }
+        }
+        HomeGroupHeading(stringResource(R.string.other_ways))
+        AppActionRow(stringResource(R.string.other_distributions), onOtherDistribution, icon = R.drawable.ic_layers)
+        AppActionRow(stringResource(R.string.enable_termux), onEnableTermux, icon = R.drawable.ic_terminal)
+        AppActionRow(stringResource(R.string.add_ssh_host), onAddSsh, icon = R.drawable.ic_add)
+    }
+}
+
+private fun LazyListScope.localEnvironmentItems(
+    snapshot: EnvironmentSnapshot,
+    now: Long,
+    stacked: Boolean,
+    onDetails: (Long) -> Unit,
+    onPrimary: (LinuxEnvironment) -> Unit,
+    selectedIds: Set<Long>?,
+    onSelect: (Long) -> Unit,
+) {
+    val environments = snapshot.environments
+    item(key = "local-environments-title") {
+        Box(Modifier.animateItem()) { HomeGroupHeading(stringResource(R.string.my_environments)) }
+    }
+    itemsIndexed(environments, key = { _, environment -> environment.id }) { index, environment ->
+        EnvironmentRow(
+            modifier = Modifier.animateItem(),
+            environment = environment,
+            sessionCount = snapshot.terminalsOf(environment.id).size,
+            now = now,
+            stacked = stacked,
+            onDetails = { onDetails(environment.id) },
+            onPrimary = { onPrimary(environment) },
+            selected = selectedIds?.contains(environment.id),
+            onSelect = { onSelect(environment.id) },
+            first = index == 0,
+            last = index == environments.lastIndex,
+        )
+    }
+}
+
+@Composable
+internal fun HomeGroupHeading(title: String) {
+    SectionHeading(
+        title,
+        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.titleSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+    )
+}
+
+/** One line that says what state the environment is in and what is going on inside it. */
+@Composable
+internal fun activitySummary(environment: LinuxEnvironment, sessionCount: Int, now: Long): String? = when {
+    environment.status == EnvironmentStatus.Running || environment.status == EnvironmentStatus.Ready -> {
+        val parts = buildList {
+            if (sessionCount > 0) add(pluralStringResource(R.plurals.session_count, sessionCount, sessionCount))
+            environment.startedAt?.let { add(stringResource(R.string.running_for, durationText(now - it))) }
+        }
+        facts(*parts.toTypedArray()).ifEmpty {
+            environment.lastUsedAt?.let { stringResource(R.string.last_used, relativeTime(it, now)) }
+        }
+    }
+    environment.status == EnvironmentStatus.Stopped ->
+        environment.lastUsedAt?.let { stringResource(R.string.last_used, relativeTime(it, now)) }
+            ?: stringResource(R.string.not_used_yet)
+    else -> null
+}
+
+@Composable
+private fun EnvironmentRow(
+    modifier: Modifier,
+    environment: LinuxEnvironment,
+    sessionCount: Int,
+    now: Long,
+    stacked: Boolean,
+    onDetails: () -> Unit,
+    onPrimary: () -> Unit,
+    selected: Boolean?,
+    onSelect: () -> Unit,
+    first: Boolean,
+    last: Boolean,
+) {
+    val shape = RoundedCornerShape(
+        topStart = if (first) 20.dp else 0.dp,
+        topEnd = if (first) 20.dp else 0.dp,
+        bottomStart = if (last) 20.dp else 0.dp,
+        bottomEnd = if (last) 20.dp else 0.dp,
+    )
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Box {
+            val name = environment.displayName()
+            Column(
+                Modifier.animateContentSize(tween(SHORT_UI_TRANSITION_MS), Alignment.TopStart),
+            ) {
+                // Termux native can't be exported or removed, so it never joins a selection.
+                val rowAction = when {
+                    selected == null -> Modifier.actionRow(
+                        onClickLabel = stringResource(R.string.environment_details),
+                        onLongClickLabel = stringResource(R.string.select_environment_for, name)
+                            .takeIf { environment.canDelete },
+                        onLongClick = onSelect.takeIf { environment.canDelete },
+                        onClick = onDetails,
+                    )
+                    environment.canDelete -> Modifier.actionCheckbox(checked = selected, onToggle = onSelect)
+                    else -> Modifier
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().then(rowAction).padding(start = 16.dp, end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DistributionIcon(environment.distribution)
+                    ListItem(
+                        headlineContent = { Text(name) },
+                        supportingContent = {
+                            Column(
+                                Modifier.padding(top = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                EnvironmentMetadata(environment, compact = true)
+                                EnvironmentState(environment.status, activitySummary(environment, sessionCount, now))
+                            }
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.weight(1f),
+                    )
+                    // Entering or leaving selection swaps the row action and the selection circle in place.
+                    AnimatedContent(
+                        targetState = selected != null,
+                        transitionSpec = {
+                            (fadeIn(tween(SHORT_UI_TRANSITION_MS)) + scaleIn(tween(SHORT_UI_TRANSITION_MS), 0.8f)) togetherWith
+                                fadeOut(tween(SHORT_UI_TRANSITION_MS))
+                        },
+                        contentAlignment = Alignment.CenterEnd,
+                        label = "row trailing",
+                    ) { inSelection ->
+                        if (inSelection) {
+                            if (environment.canDelete) SelectionCircle(selected == true)
+                        } else if (!stacked) {
+                            AnimatedContent(
+                                targetState = environment.status,
+                                transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+                                contentAlignment = Alignment.CenterEnd,
+                                label = "row action",
+                            ) { status ->
+                                EnvironmentAction(status, onPrimary, sessionCount > 0, compactFor = name)
+                            }
+                        }
+                    }
+                }
+                if (stacked && selected == null && environment.status != EnvironmentStatus.Starting) {
+                    Box(Modifier.fillMaxWidth().padding(end = 12.dp, bottom = 8.dp), Alignment.CenterEnd) {
+                        EnvironmentAction(environment.status, onPrimary, sessionCount > 0, compactFor = name)
+                    }
+                }
+                if (environment.status == EnvironmentStatus.Failed) {
+                    Text(
+                        stringResource(R.string.mock_start_failure),
+                        modifier = Modifier.padding(start = 72.dp, end = 16.dp, bottom = 12.dp),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (!last) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 72.dp, end = 16.dp),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun EnvironmentState(status: EnvironmentStatus, detail: String? = null) {
+    val colorScheme = MaterialTheme.colorScheme
+    // Only states that need attention get a dot and a word: green running, amber starting, red failed.
+    // An idle environment says nothing about itself; its Start or Open terminal button already does.
+    val label = status.label
+    val dot = when (status) {
+        EnvironmentStatus.Running -> StatusGreen
+        EnvironmentStatus.Starting -> StatusAmber
+        EnvironmentStatus.Failed -> colorScheme.error
+        EnvironmentStatus.Stopped, EnvironmentStatus.Ready -> Color.Transparent
+    }
+    val color by animateColorAsState(
+        if (status == EnvironmentStatus.Failed) colorScheme.error else colorScheme.onSurfaceVariant,
+        tween(SHORT_UI_TRANSITION_MS),
+        label = "status text",
+    )
+    val dotColor by animateColorAsState(dot, tween(SHORT_UI_TRANSITION_MS), label = "status dot")
+    Row(
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        if (label == null) {
+            if (detail != null) Text(facts(detail), color = color, style = MaterialTheme.typography.labelMedium)
+            return@Row
+        }
+        if (status == EnvironmentStatus.Starting && ValueAnimator.areAnimatorsEnabled()) {
+            CircularProgressIndicator(
+                Modifier.padding(top = 2.dp).size(12.dp).clearAndSetSemantics {},
+                color = dot,
+                strokeWidth = 2.dp,
+            )
+        } else {
+            Box(Modifier.padding(top = 4.dp).size(8.dp).background(dotColor, CircleShape))
+        }
+        Text(
+            facts(stringResource(label), detail),
+            color = color,
+            style = MaterialTheme.typography.labelMedium,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun EnvironmentAction(
+    status: EnvironmentStatus,
+    onClick: () -> Unit,
+    hasSession: Boolean,
+    compactFor: String? = null,
+) {
+    val label = when (status) {
+        EnvironmentStatus.Running, EnvironmentStatus.Ready ->
+            if (hasSession) R.string.resume_session else R.string.open_terminal
+        EnvironmentStatus.Stopped -> R.string.start
+        EnvironmentStatus.Failed -> R.string.retry
+        EnvironmentStatus.Starting -> return
+    }
+    val action = stringResource(label)
+    if (compactFor != null) {
+        val description = when (label) {
+            R.string.start -> R.string.start_environment
+            R.string.resume_session -> R.string.resume_session_for
+            R.string.retry -> R.string.retry_start_for
+            else -> R.string.open_terminal_for
+        }
+        val accessibleAction = stringResource(description, compactFor)
+        val colors = MaterialTheme.colorScheme
+        ActionTextButton(
+            onClick = onClick,
+            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = accessibleAction },
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            contentColor = if (label == R.string.retry) colors.error else colors.primary,
+        ) {
+            Text(action, Modifier.clearAndSetSemantics {})
+        }
+        return
+    }
+    val colors = MaterialTheme.colorScheme
+    ActionTextButton(
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = 48.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        containerColor = colors.secondaryContainer,
+        contentColor = colors.onSecondaryContainer,
+    ) {
+        when (status) {
+            EnvironmentStatus.Running, EnvironmentStatus.Ready ->
+                AppIcon(R.drawable.ic_terminal, modifier = Modifier.padding(end = 8.dp))
+            EnvironmentStatus.Stopped -> AppIcon(R.drawable.ic_play, modifier = Modifier.padding(end = 8.dp))
+            else -> Unit
+        }
+        Text(action)
+    }
+}
+
+@Composable
+internal fun EmptyContent(
+    icon: Int,
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 88.dp, bottom = 24.dp),
+    ) {
+        item { EmptyPanel(icon, title, message, action = action) }
+    }
+}
+
+@Composable
+private fun EmptyPanel(
+    icon: Int,
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+                AppIcon(icon, modifier = Modifier.size(28.dp))
+            }
+        }
+        SectionHeading(title, style = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.Center))
+        Text(
+            message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 360.dp),
+        )
+        if (action != null) Box(Modifier.padding(top = 8.dp)) { action() }
+    }
+}
+
+internal val Distribution.label: Int
+    get() = when (this) {
+        Distribution.Debian -> R.string.distro_debian
+        Distribution.Ubuntu -> R.string.distro_ubuntu
+        Distribution.Alpine -> R.string.distro_alpine
+        Distribution.Termux -> R.string.native_environment
+    }
+
+internal val RuntimeKind.label: Int
+    get() = when (this) {
+        RuntimeKind.Avf -> R.string.runtime_avf
+        RuntimeKind.PRoot -> R.string.runtime_proot
+        RuntimeKind.Termux -> R.string.runtime_termux
+    }
+
+internal val RuntimeKind.shortLabel: Int
+    get() = when (this) {
+        RuntimeKind.Avf -> R.string.runtime_avf_short
+        RuntimeKind.PRoot -> R.string.runtime_proot_short
+        RuntimeKind.Termux -> R.string.runtime_termux
+    }
+
+private val EnvironmentStatus.label: Int?
+    get() = when (this) {
+        EnvironmentStatus.Running -> R.string.running
+        EnvironmentStatus.Starting -> R.string.starting
+        EnvironmentStatus.Failed -> R.string.start_failed
+        EnvironmentStatus.Stopped, EnvironmentStatus.Ready -> null
+    }
+
+internal val StatusGreen = Color(0xFF2E9D5B)
+internal val StatusAmber = Color(0xFFE0A100)
