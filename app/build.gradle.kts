@@ -110,9 +110,21 @@ abstract class CheckArchitectureTask : DefaultTask() {
 
     private fun checkLine(path: String, line: Int, text: String, violations: MutableList<String>) {
         val at = "$path:$line"
-        if ("/ui/" in path && text.trimStart().startsWith("import io.zerotermux.next.") && ".data." in text) {
-            violations += "$at 违反 R1：界面不碰数据层，ui/ 下的文件不能引用数据层\n" +
+        val projectImport = text.trimStart().startsWith("import io.zerotermux.next.")
+        val inApp = "/next/app/" in path || path.endsWith("/next/MainActivity.kt")
+        if (projectImport && ".data." in text && !inApp && "/data/" !in path) {
+            violations += "$at 违反 R1：只有 app 层和数据层可以引用 data 包，界面、模型和公共代码都不行\n" +
                 "  改法：把需要的数据作为参数传入，操作改为回调，由 app 层连接到 data"
+        }
+        if (projectImport && "import io.zerotermux.next.app." in text && !inApp) {
+            violations += "$at 违反 R5：app 层在最上层，功能包不能引用它\n" +
+                "  改法：把被引用的类型移到所属功能包或 common，由 app 层引用它"
+        }
+        val ownOrResources = "import io.zerotermux.next.common." in text ||
+            text.trim() == "import io.zerotermux.next.R" || text.trim() == "import io.zerotermux.next.BuildConfig"
+        if ("/next/common/" in path && projectImport && !ownOrResources) {
+            violations += "$at 违反 R6：common 在最下层，不能引用功能包\n" +
+                "  改法：把只属于某个功能的代码移到那个功能包"
         }
         val wrapsText = path.endsWith("/common/TextWrapping.kt")
         if (!wrapsText && "androidx.compose.ui.res.stringResource" in text) {

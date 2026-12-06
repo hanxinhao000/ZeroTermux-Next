@@ -35,14 +35,14 @@ gradle/, gradlew     Gradle Wrapper
 
 | 包 | 内容 |
 | --- | --- |
-| `app` | 组合根：`ZeroTermuxApp`（页面切换和各页的连接）、`Navigation`（页面枚举、`AppNavigation` 导航状态与返回规则、页面过渡）、`PrototypeViewModel`（持有全部后端与存储）、`SettingsRoute`（设置及其子页）、`SessionsTab`、`BottomNavigation`、`LanguageTransition`、`AppShortcuts` |
-| `common` | 公共界面组件（`CommonUi`）、按压反馈（`PressFeedback`）、中文断行与取词（`TextWrapping`）、配色与主题（`Theme`）、时间常量 |
-| `environment` | 环境与会话的模型、导出清单格式；`data/` 后端接口与模拟实现、清单读写；`ui/` 首页、详情、创建、安装进度、多选栏、确认框 |
+| `app` | 组合根（最上层）：`ZeroTermuxApp`（页面切换和各页的连接）、`Navigation`（页面枚举、`AppNavigation` 导航状态与返回规则、页面过渡）、`PrototypeViewModel`（持有全部后端与存储）、`SettingsRoute`（设置及其子页）、`SessionsTab`、`BottomNavigation`、`LanguageTransition`、`AppShortcuts` |
+| `common` | 最下层的公共部分：公共界面组件（`CommonUi`）、按压反馈（`PressFeedback`）、中文断行与取词（`TextWrapping`）、配色与主题（`Theme`）、时间常量 |
+| `environment` | 环境与会话的模型、导出清单格式；`data/` 后端接口与模拟实现、清单读写；`ui/` 环境的名称与标志、首页、详情、创建、安装进度、多选栏、确认框 |
 | `terminal` | 终端页与原型命令行 |
 | `ssh` | 主机、认证方式、密钥的模型；`data/` 模拟 SSH 后端、密钥存储；`ui/` 主机行与编辑框、认证、密钥页 |
 | `plugins` | 插件模型；`data/` 插件目录与安装状态；`ui/` 市场与详情 |
 | `sync` | 同步方式与配置；`data/` 本地保存；`ui/` 设置页 |
-| `settings` | 外观、导航、权限、语言的设置模型；`data/` 权限提醒、语言存储；`ui/` 设置首页、权限、关于、调试工具 |
+| `settings` | 外观、导航（含底栏页签 `Destination`）、权限、语言的设置模型；`data/` 权限提醒、语言存储；`ui/` 设置首页、权限、关于、调试工具 |
 | `repair` | 修复模式页 |
 
 ## 代码如何配合
@@ -80,14 +80,16 @@ flowchart TD
 
 ## 约束
 
-`./gradlew :app:checkArchitecture` 检查前三条，CI 每次都运行，失败时会写出违反的位置和改法。
+`./gradlew :app:checkArchitecture` 检查前五条，CI 每次都运行，失败时会写出违反的位置和改法。
 
-1. `ui/` 包不引用任何 `data/` 包。页面需要的数据作为参数传入，操作改为回调，由 `app` 层连接到数据层。
-2. 界面文字只通过 `common/TextWrapping.kt` 的 `stringResource` 和 `pluralStringResource` 取得，Compose 自带的同名函数只在该文件中出现。
-3. `SharedPreferences` 只出现在各 `data/` 包和 `PrototypeViewModel.kt`。
-4. 示例数据以 `example-` 前缀或固定 ID 区分，永远不写入保存的数据，关掉示例后不留痕迹。
-5. 应用只有一个 Activity（`singleTask`）。Android 13 起切换语言不重建 Activity。
-6. 终端配色在深浅两种主题下都保持深色。
+1. 只有 `app` 包、`MainActivity` 和各 `data/` 包可以引用 `data/` 包。页面、模型和公共代码需要的数据作为参数传入，操作改为回调，由 `app` 层连接到数据层。
+2. `app` 在最上层：除 `MainActivity` 外，`app` 以外的代码不引用 `app` 包。
+3. `common` 在最下层：不引用任何功能包，只引用自身和资源。
+4. 界面文字只通过 `common/TextWrapping.kt` 的 `stringResource` 和 `pluralStringResource` 取得，Compose 自带的同名函数只在该文件中出现。
+5. `SharedPreferences` 只出现在各 `data/` 包和 `PrototypeViewModel.kt`。
+6. 示例数据以 `example-` 前缀或固定 ID 区分，永远不写入保存的数据，关掉示例后不留痕迹。
+7. 应用只有一个 Activity（`singleTask`）。Android 13 起切换语言不重建 Activity。
+8. 终端配色在深浅两种主题下都保持深色。
 
 ## 跨功能的部分
 

@@ -8,7 +8,7 @@
 
 ## 决定
 
-按功能分包（`app`、`common`、`environment`、`terminal`、`ssh`、`plugins`、`sync`、`settings`、`repair`），每个功能包内分三层：包根目录放纯数据类型，`data/` 放存储和后端，`ui/` 放页面。用 Gradle 任务 `checkArchitecture` 检查包之间的界限，CI 每次运行。
+按功能分包（`app`、`common`、`environment`、`terminal`、`ssh`、`plugins`、`sync`、`settings`、`repair`），每个功能包内分三层：包根目录放纯数据类型，`data/` 放存储和后端，`ui/` 放页面。用 Gradle 任务 `checkArchitecture` 检查包之间的界限：`app` 在最上层，`common` 在最下层，只有 `app` 和数据层可以引用 `data/`。CI 每次运行。
 
 暂不拆成多个 Gradle 模块。运行核心接入、需要定义正式的后端接口时，把后端接口拆成独立模块，由模块依赖取代 `checkArchitecture` 中关于 `ui/` 与 `data/` 的规则。
 
@@ -17,6 +17,7 @@
 - 拆模块的好处现在都用不上：源码不到一万行，编译速度没有差别；还没有外部贡献者，按模块分工的边界只能猜。
 - 后端全是模拟实现，模块之间的接口还没定。现在拆，接入运行核心时还要再拆一次。
 - Kotlin 的 `internal` 只在模块之间起作用，分包后跨包仍然可见，所以界限要靠检查守住。检查只有几条文本规则，不需要新增依赖。
+- 功能包之间有互相引用（`environment` 与 `plugins`、`settings`、`ssh`），按包划分时没有问题。拆模块时再按依赖方向整理，这是已知的情况。
 - 插件目录的数据里存的是资源 ID（`R.string`、`R.drawable`）。拆模块要先拆资源或改模型，这要等接入真实的插件市场时才能决定。这是已知的问题，到时处理。
 
 ## 考虑过的其他方案
