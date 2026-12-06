@@ -4,4 +4,9 @@
 local.properties
 **/build/
 *.iml
+.DS_Store
+*.apk
+*.aab
+*.jks
+*.keystore
 
