@@ -5,7 +5,7 @@
 ## 目录
 
 ```
-README.md            项目介绍
+README.md            项目首页
 AGENTS.md            给 AI 工具和贡献者的工作规则
 CONTRIBUTING.md      贡献流程
 LICENSE              GPL-3.0

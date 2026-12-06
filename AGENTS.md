@@ -10,7 +10,6 @@ ZeroTermux‑Next 是 Android 上的 Linux 环境管理工具，由 ZeroTermux �
 
 | 文档 | 内容 |
 | --- | --- |
-| [README.md](README.md) | 项目是什么、当前状态 |
 | [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md) | 仓库地图：目录、模块关系、不能破坏的约束 |
 | [doc/design.md](doc/design.md) | 界面规则：对齐、状态、动效、各页面的设计 |
 | [doc/development.md](doc/development.md) | 构建、示例数据、验证方法 |
