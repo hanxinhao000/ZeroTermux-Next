@@ -457,11 +457,11 @@
     <string name="ai_step_verify">确认 %1$s 已可用</string>
     <string name="ai_step_upgrade">升级已安装的软件包</string>
     <string name="ai_step_disk">查看各分区的空间</string>
-    <string name="ai_step_largest">找出主目录中占用最多的文件夹</string>
+    <string name="ai_step_largest">找出当前目录中占用最多的文件夹</string>
     <string name="ai_step_memory">查看内存使用情况</string>
     <string name="ai_done_install">已安装 %1$s，版本 %2$s。</string>
     <string name="ai_done_upgrade">软件包已全部升级到最新版本。</string>
-    <string name="ai_done_disk">根分区已用 41%%，剩余 18 GB；主目录中占用最多的是 projects，2.1 GB。</string>
+    <string name="ai_done_disk">根分区已用 41%%，剩余 18 GB；当前目录中占用最多的是 projects，2.1 GB。</string>
     <string name="ai_done_memory">内存共 3.8 GB，已用 1.2 GB。</string>
     <string name="ai_done_unknown">没能理解这个任务。换一种说法，或描述要完成的具体操作。</string>
     <string name="ai_done_install_skipped">没有安装 %1$s：安装这一步被跳过了。</string>
