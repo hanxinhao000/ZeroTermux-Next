@@ -58,6 +58,16 @@ internal class SiteSelector(
         }
     }
 
+    /**
+     * Bytes of [path] fetched from [site] alone; null when the site fails, refuses http without
+     * [allowInsecureHttp], or answers with a non-200 or an over-cap body. The catalog repository
+     * fetches catalog.json and its signature as a pair per site and races the sites itself.
+     */
+    suspend fun get(site: DownloadSite, path: String): ByteArray? {
+        if (!allowInsecureHttp && !site.rootUrl.startsWith("https://", ignoreCase = true)) return null
+        return withContext(dispatcher) { fetch(site, path) }
+    }
+
     private fun fetch(site: DownloadSite, path: String): ByteArray? {
         val url = site.rootUrl.removeSuffix("/") + "/" + path.removePrefix("/")
         val conn = try {
