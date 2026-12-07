@@ -27,6 +27,7 @@ app/                 Android app (currently the only module)
   src/main/
     AndroidManifest.xml
     java/io/zerotermux/next/   Kotlin sources, split by feature into packages; see next section
+    cpp/                       Native code: the libztpty.so local pseudo-terminal, called from terminal/data/PtyProcess via JNI
     res/                       Copy (values, values-zh), icons, shortcuts, locale config
 gradle/, gradlew     Gradle Wrapper
 ```
@@ -44,7 +45,7 @@ The source root package is `io.zerotermux.next`, which contains only `MainActivi
 | `app` | Composition root (top layer): `ZeroTermuxApp` (page switching and the wiring of each page), `Navigation` (page enum, `AppNavigation` navigation state and back rules, page transitions), `PrototypeViewModel` (holds all backends and storage, terminal session state), `SettingsRoute` (settings and its subpages), `SessionsTab`, `BottomNavigation`, `LanguageTransition`, `AppShortcuts` |
 | `common` | Bottom-most shared parts: shared UI components (`CommonUi`), press feedback (`PressFeedback`), Chinese line breaking and text lookup (`TextWrapping`), colors and theme (`Theme`), time constants |
 | `environment` | Models for environments and sessions, export manifest format; `data/` backend interface and mock implementation, manifest read/write; `ui/` environment names and badges, home page, details, creation, install progress, multi-select bar, confirmation dialogs |
-| `terminal` | Terminal page, prototype command line, `TerminalAgent` that lets AI operate a session, `TerminalWorkspace` that holds input and AI state per session, and the AI bar above the input area |
+| `terminal` | Terminal page, prototype command line, `TerminalAgent` that lets AI operate a session, `TerminalWorkspace` that holds input and AI state per session, and the AI bar above the input area; `data/` local pseudo-terminal `PtyProcess` (JNI `libztpty.so`) |
 | `ai` | AI settings, confirmation modes, models of AI steps and replies; `data/` settings storage, mock AI and connection test; `ui/` settings page, panel for composing a task in the terminal |
 | `ssh` | Models for hosts, authentication methods, and keys; `data/` mock SSH backend, key store; `ui/` host rows and edit dialog, authentication, key pages |
 | `plugins` | Plugin model, manifest and script protocol types; `data/` plugin catalog and install state, `plugin.json` parsing, `.ztplugin` package checks and installation, script calls; `ui/` marketplace and details |
