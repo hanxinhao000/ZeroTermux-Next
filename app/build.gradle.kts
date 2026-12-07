@@ -255,7 +255,7 @@ val checkDocs = tasks.register<CheckDocsTask>("checkDocs") {
 val runtimeJniLibsDir = File(projectDir, "src/main/jniLibs")
 // chroot-ng ships for arm64 only; tools/upstream.py prepare generates all of them.
 val runtimeLibPaths = listOf("arm64-v8a", "x86_64").flatMap { abi ->
-    listOf("libproot.so", "libproot_loader.so", "libtalloc.so", "libandroid-shmem.so")
+    listOf("libproot.so", "libproot_loader.so", "libtalloc.so", "libandroid-shmem.so", "libruri.so")
         .map { "$abi/$it" }
 } + "arm64-v8a/libchrootng.so"
 

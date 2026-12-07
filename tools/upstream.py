@@ -730,13 +730,35 @@ def prepare_termux_package(reg):
 # git-source prepare (Android NDK cross-compile)
 
 
-NDK_TARGET = "aarch64-linux-android26"  # API level matches minSdk
+NDK_API_LEVEL = 26  # matches minSdk
 
-# git-source upstream -> path of the built binary below the extracted source
-# root. Like PACKAGE_LAYOUT, a git-source upstream without an entry cannot be
-# prepared; add its build output when registering it.
-GIT_SOURCE_OUTPUT = {
-    "chroot-ng": "build/chroot-ng",
+
+def ndk_target(arch):
+    """NDK clang --target triple for [arch] (aarch64, x86_64)."""
+    return f"{arch}-linux-android{NDK_API_LEVEL}"
+
+
+# git-source upstream -> build recipe. "make" runs the upstream Makefile for
+# the listed arches (chroot-ng builds arm64 only); "clang" compiles every
+# source matching "sources" globs directly with the NDK clang (ruri's CMake
+# build needs libraries the NDK does not ship, and its sources need no
+# generated files). "defines" are extra -D flags, "output" the binary name
+# below the per-arch build directory. Like PACKAGE_LAYOUT, a git-source
+# upstream without an entry cannot be prepared; add its recipe when
+# registering it.
+GIT_SOURCE_BUILD = {
+    "chroot-ng": {
+        "tool": "make",
+        "arches": ["aarch64"],
+        "output": "build/chroot-ng",
+    },
+    "ruri": {
+        "tool": "clang",
+        "arches": ["aarch64", "x86_64"],
+        "sources": ["src/**/*.c"],
+        "defines": ["DISABLE_LIBCAP", "DISABLE_LIBSECCOMP"],
+        "output": "ruri",
+    },
 }
 
 
@@ -785,9 +807,6 @@ def find_clang(ndk):
         key=lambda p: 0 if platform_prefix and p.name.startswith(platform_prefix) else 1
     )
     clang = hosts[0] / "bin" / exe
-    if any(char.isspace() for char in str(clang)):
-        fail(f"NDK path contains spaces, which the upstream Makefile cannot "
-             f"handle: {clang}")
     return clang
 
 
@@ -834,8 +853,11 @@ def extract_git_source(archive_path, src_dir):
     fail("cannot locate the source root inside the extracted archive")
 
 
-def build_git_source(src_dir, clang, name):
-    cc = f"{clang} --target={NDK_TARGET}"
+def build_make_source(src_dir, clang, arch, spec):
+    if any(char.isspace() for char in str(clang)):
+        fail(f"NDK path contains spaces, which the upstream Makefile cannot "
+             f"handle: {clang}")
+    cc = f"{clang} --target={ndk_target(arch)}"
     print(f"building with CC={cc}")
     try:
         result = subprocess.run(
@@ -845,20 +867,85 @@ def build_git_source(src_dir, clang, name):
         fail("`make` was not found; install it and re-run")
     if result.returncode != 0:
         fail(f"make exited with status {result.returncode}")
-    binary = src_dir / GIT_SOURCE_OUTPUT[name]
+    binary = src_dir / spec["output"]
     if not binary.is_file():
         fail(f"expected build output {binary} was not produced")
     return binary
 
 
-def check_static_arm64_elf(path):
-    """Pure-Python readelf equivalent: ELF64, AArch64, no PT_INTERP."""
+def build_clang_source(src_dir, clang, arch, spec, name):
+    """Compile [spec]'s sources with the NDK clang into a static binary."""
+    sources = []
+    for pattern in spec["sources"]:
+        found = sorted(src_dir.glob(pattern))
+        if not found:
+            fail(f"{name}: no sources match {pattern!r}")
+        sources.extend(found)
+    build_dir = src_dir / "build" / arch
+    binary = build_dir / spec["output"]
+    build_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        str(clang),
+        f"--target={ndk_target(arch)}",
+        "-O2", "-DNDEBUG", "-w",
+        "-fstack-protector-strong", "-fdata-sections", "-ffunction-sections",
+        "-D_FILE_OFFSET_BITS=64",
+        *(f"-D{define}" for define in spec.get("defines", [])),
+        "-static", "-pthread",
+        "-Wl,--gc-sections", "-Wl,--build-id=sha1",
+        "-Wl,-z,noexecstack", "-Wl,--strip-all",
+        "-o", str(binary),
+        *(str(source) for source in sources),
+    ]
+    print(f"building {name} for {arch}: {clang} --target={ndk_target(arch)}")
+    result = subprocess.run(cmd, cwd=src_dir)
+    if result.returncode != 0:
+        fail(f"clang exited with status {result.returncode} for {arch}")
+    if not binary.is_file():
+        fail(f"expected build output {binary} was not produced")
+    return binary
+
+
+def build_git_source(src_dir, clang, name):
+    """Cross-compile the pinned source; returns {arch: built binary path}."""
+    spec = GIT_SOURCE_BUILD.get(name)
+    if spec is None:
+        fail(f"{name} is a git-source but has no build recipe in "
+             "tools/upstream.py; add its layout when registering it")
+    tool = spec["tool"]
+    binaries = {}
+    for arch in spec["arches"]:
+        if tool == "make":
+            binaries[arch] = build_make_source(src_dir, clang, arch, spec)
+        elif tool == "clang":
+            binaries[arch] = build_clang_source(src_dir, clang, arch, spec, name)
+        else:
+            fail(f"{name}: unknown build tool {tool!r}")
+    return binaries
+
+
+def check_static_elf(path, arch):
+    """Pure-Python readelf equivalent: ELF64, machine for [arch], no PT_INTERP."""
     elf = Elf64(path.read_bytes())
-    if elf.machine != MACHINE["aarch64"]:
-        fail(f"{path}: ELF machine {elf.machine} is not AArch64")
+    if elf.machine != MACHINE[arch]:
+        fail(f"{path}: ELF machine {elf.machine} does not match {arch}")
     if elf.has_interp:
         fail(f"{path}: has PT_INTERP, so it is not static")
     return ET_NAMES.get(elf.etype, f"type {elf.etype}")
+
+
+def output_arch(output):
+    """The CPU arch a jniLibs output targets, read from its <abi> directory."""
+    parts = Path(output).parts
+    if "jniLibs" in parts:
+        index = parts.index("jniLibs")
+        if index + 1 < len(parts):
+            abi = parts[index + 1]
+            for arch, known_abi in ARCH_TO_ABI.items():
+                if abi == known_abi:
+                    return arch
+    fail(f"cannot tell which architecture {output!r} targets; "
+         "git-source outputs must live under jniLibs/<abi>/")
 
 
 def install_outputs(binary, outputs):
@@ -881,9 +968,9 @@ def prepare_git_source(reg):
         fail(f"{name}: 'commit' must be a full 40-hex SHA")
     if not re.fullmatch(r"[0-9a-f]{64}", expected):
         fail(f"{name}: 'tarball_sha256' must be a SHA256 hex digest")
-    if name not in GIT_SOURCE_OUTPUT:
+    if name not in GIT_SOURCE_BUILD:
         fail(
-            f"{name} is a git-source but has no build output in tools/upstream.py; "
+            f"{name} is a git-source but has no build recipe in tools/upstream.py; "
             "add its layout when registering it"
         )
     # The NDK is checked before downloading so a missing toolchain fails fast.
@@ -896,10 +983,18 @@ def prepare_git_source(reg):
         expected,
     )
     src_dir = extract_git_source(tarball, ROOT / "build" / f"{name}-src")
-    binary = build_git_source(src_dir, clang, name)
-    etype = check_static_arm64_elf(binary)
-    print(f"ELF check: 64-bit AArch64, {etype}, static (no PT_INTERP)")
-    install_outputs(binary, reg.get("outputs", []))
+    binaries = build_git_source(src_dir, clang, name)
+    by_arch = {}
+    for output in reg.get("outputs", []):
+        by_arch.setdefault(output_arch(output), []).append(output)
+    for arch, arch_outputs in by_arch.items():
+        binary = binaries.get(arch)
+        if binary is None:
+            fail(f"{name}: output needs an {arch} build, but the recipe only "
+                 f"builds {sorted(binaries)}")
+        etype = check_static_elf(binary, arch)
+        print(f"ELF check: 64-bit {arch}, {etype}, static (no PT_INTERP)")
+        install_outputs(binary, arch_outputs)
     print(f"{name} {reg.get('version', '')} ({commit[:12]}) installed from {ndk}")
 
 

@@ -15,6 +15,7 @@
 | libtalloc | termux-package | 2.5.0 | PRoot 的依赖库：talloc 内存管理 |
 | proot | termux-package | 5.1.107.104 | PRoot 运行引擎：libproot.so 与加载器 libproot_loader.so |
 | rootfs-images | index | latest | 官方 rootfs 镜像目录：应用不再在运行时读取，由下载站清单的生成工具按目录页取最新构建并用 SHA256SUMS 校验 |
+| ruri | git-source | 3.9.5 | 已 root 设备上发行版环境可选的 ruri chroot 运行引擎，打成 arm64 与 x86_64 原生库 |
 | termux-bootstrap | release-asset | bootstrap-2026.12.06-r1+apt.android-7 | Termux 官方初始文件包：解压后得到 Termux 前缀 |
 
 ## 登记格式
@@ -45,13 +46,13 @@ python3 tools/upstream.py prepare            # 按登记文件生成全部构建
 python3 tools/upstream.py verify <名称>      # 跑登记的验证，设备项打印为待办
 ```
 
-`prepare` 生成全部产物；`git-source` 类上游（chroot-ng）从固定提交源码用 Android NDK 交叉编译，只产出 arm64，需要本机有 NDK（`ANDROID_NDK_HOME`、`ANDROID_NDK_LATEST_HOME` 或 `$ANDROID_HOME/ndk/` 下的最新版本）。没有 NDK 时其余产物照常生成，chroot-ng 单独报错、退出码非 0。
+`prepare` 生成全部产物；`git-source` 类上游（chroot-ng、ruri）从固定提交源码用 Android NDK 交叉编译，需要本机有 NDK（`ANDROID_NDK_HOME`、`ANDROID_NDK_LATEST_HOME` 或 `$ANDROID_HOME/ndk/` 下的最新版本）。chroot-ng 走上游 Makefile 只产出 arm64；ruri 用 NDK clang 直接编译源码，产出 arm64 与 x86_64 两个静态可执行文件。没有 NDK 时其余产物照常生成，两个 git-source 上游各自单独报错、退出码非 0。
 
 1. `check` 的输出里出现「可更新」才继续；全是「已是最新」就不用做。
 2. `update` 会改登记文件并重新生成该上游的产物。需要指定版本时用 `--version`：`termux-package` 填版本号，`release-asset` 填 release 标签，`git-source` 填分支、标签或提交。`update` 下载文件并计算 sha256：Termux 包与 GitHub release 资产与官方公布的校验值交叉核对，不一致就中止；没有官方校验值的（git-source）以下载值为准，同一提交重复执行时与登记值核对。
 3. 构建与测试全部通过才算同步完成；lint 不能新增错误。
 4. `verify` 运行登记文件里能在本机跑的验证；其余条目对照下方实测清单逐条执行。
-5. 涉及运行核心的上游（`proot`、`libtalloc`、`libandroid-shmem`、`termux-bootstrap`、`rootfs-images`、`chroot-ng`）必须在设备上跑完实测清单对应条目，不能只看模拟数据。
+5. 涉及运行核心的上游（`proot`、`libtalloc`、`libandroid-shmem`、`termux-bootstrap`、`rootfs-images`、`chroot-ng`、`ruri`）必须在设备上跑完实测清单对应条目，不能只看模拟数据。
 6. 提交：每个上游一个提交，只提交该上游的改动，标题格式 `Sync <名称> to <版本>`（英文），例如 `Sync proot to 5.1.108.1`。
 
 ## 设备实测清单
@@ -67,6 +68,9 @@ python3 tools/upstream.py verify <名称>      # 跑登记的验证，设备项�
 7. 把同一份 Debian 13 rootfs 用 chroot-ng 引擎启动（新建环境选 chroot-ng，或在环境编辑里切换运行方式）。期望：进入 shell，`cat /etc/os-release` 显示 Debian 13。
 8. 在 chroot-ng 环境里运行 `apt-get update`。期望：更新成功，没有报错。
 9. 在 chroot-ng 环境里用 gcc 编译并运行一个程序。期望：编译无错误，程序输出预期内容。
+10. 把同一份 Debian 13 rootfs 用 ruri chroot 运行方式启动（需要已 root 的设备，新建环境选“需要 root · chroot”，或在环境编辑里切换运行方式）。期望：进入 shell，`cat /etc/os-release` 显示 Debian 13。
+11. 在 ruri chroot 环境里运行 `apt-get update`。期望：更新成功，没有报错。
+12. 在 ruri chroot 环境里用 gcc 编译并运行一个程序。期望：编译无错误，程序输出预期内容。
 
 ## 存档到发行页
 
@@ -104,7 +108,7 @@ gh release upload runtime-2026-12-07 \
 - 同一个提交里必须新增 `upstream/<名称>.json`，否则不合入。
 - `termux-package`：在 `tools/upstream.py` 的 `PACKAGE_LAYOUT` 里补 deb 成员路径到产物名的映射；`files` 的键用 Termux 架构名，`outputs` 列出全部生成路径。
 - `release-asset`：`source` 是 GitHub 仓库地址；release 资产名要包含 abi 名（如 `bootstrap-aarch64.zip`），`update` 按此匹配。
-- `git-source`：`source` 是 GitHub 仓库地址；`commit` 写完整 40 位哈希，`tarball_sha256` 用 `update` 生成；产物由 `prepare` 用 Android NDK 交叉编译，在 `GIT_SOURCE_OUTPUT` 里登记构建产物在源码根目录下的路径。
+- `git-source`：`source` 是 GitHub 仓库地址；`commit` 写完整 40 位哈希，`tarball_sha256` 用 `update` 生成；产物由 `prepare` 用 Android NDK 交叉编译，在 `GIT_SOURCE_BUILD` 里登记构建方式（`make` 走上游 Makefile，`clang` 用 NDK clang 直接编译 `sources` 匹配的源文件）、架构列表、编译定义与产物文件名，`outputs` 按 `jniLibs/<abi>/` 路径决定每个架构装哪个产物。
 - `index`：`directories` 列出本项目使用的发行版目录，`arches` 列出站点架构，`checksum` 写校验文件名。
 - 涉及运行核心的上游要在上方实测清单里补对应条目，并在 `verify` 里引用条目编号。
 
@@ -119,6 +123,7 @@ gh release upload runtime-2026-12-07 \
 | `libtalloc.so` | `libtalloc` 软件包 | 见 `upstream/libtalloc.json` | LGPL-3.0 | <https://github.com/samba-team/samba/tree/master/lib/talloc> |
 | `libandroid-shmem.so` | `libandroid-shmem` 软件包 | 见 `upstream/libandroid-shmem.json` | BSD-3-Clause | <https://github.com/termux/libandroid-shmem> |
 | `libchrootng.so` | `chroot-ng` 源码编译 | 见 `upstream/chroot-ng.json` | Apache-2.0 | <https://github.com/sylirre/fake-chroot-ng> |
+| `libruri.so` | `ruri` 源码编译 | 见 `upstream/ruri.json` | MIT | <https://github.com/RuriOSS/ruri> |
 
 前四个库由 Termux 官方软件包生成。许可证以各包内 `usr/share/doc/<包名>/copyright` 为准：proot 的 copyright 链接到 GPL-2.0 文本，libtalloc 上游声明为 LGPL-3.0（包内 copyright 链接到 GPL-3.0 文本，LGPL-3.0 是在 GPL-3.0 上附加条款），libandroid-shmem 的 copyright 为 BSD 三条款。
 
