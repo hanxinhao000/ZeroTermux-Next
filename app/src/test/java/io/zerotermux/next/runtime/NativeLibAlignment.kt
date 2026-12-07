@@ -46,24 +46,24 @@ internal fun programHeaders(data: ByteArray): ProgramHeaders {
         data[0] == 0x7F.toByte() && data[1] == 'E'.code.toByte() &&
         data[2] == 'L'.code.toByte() && data[3] == 'F'.code.toByte() &&
         data[4] == ELF_CLASS_64.toByte() && data[5] == ELF_DATA_LSB.toByte()
-    if (!isElf64Le) return ProgramHeaders.Rejected("不是 ELF64 小端文件")
+    if (!isElf64Le) return ProgramHeaders.Rejected("not a little-endian ELF64 file")
     val header = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
     val phoff = header.getLong(E_PHOFF)
     val phentsize = header.getShort(E_PHENTSIZE).toInt() and 0xFFFF
     var phnum = header.getShort(E_PHNUM).toInt() and 0xFFFF
     if (phentsize < PROGRAM_HEADER_SIZE || phoff < 0) {
-        return ProgramHeaders.Rejected("程序头项大小异常")
+        return ProgramHeaders.Rejected("unexpected program header entry size")
     }
     if (phnum == PN_XNUM) {
         // The real count lives in section header 0's sh_info when e_phnum is maxed out.
         val shoff = header.getLong(E_SHOFF)
         if (shoff < 0 || shoff + SECTION_HEADER_SIZE > data.size) {
-            return ProgramHeaders.Rejected("程序头数量溢出且节头表不完整")
+            return ProgramHeaders.Rejected("program header count overflows and the section header table is incomplete")
         }
         phnum = header.getInt(shoff.toInt() + SH_INFO_OFFSET)
     }
     if (phnum < 0 || phoff + phnum.toLong() * phentsize > data.size) {
-        return ProgramHeaders.Rejected("程序头表不完整")
+        return ProgramHeaders.Rejected("incomplete program header table")
     }
     val loads = mutableListOf<LoadSegment>()
     for (index in 0 until phnum) {
@@ -87,30 +87,30 @@ internal fun libraryProblems(file: File): List<String> {
     val data = file.readBytes()
     return when (val headers = programHeaders(data)) {
         is ProgramHeaders.Rejected ->
-            listOf("${file.path}: 不是有效的 ELF64 文件（${headers.reason}）")
+            listOf("${file.path}: not a valid ELF64 file (${headers.reason})")
         is ProgramHeaders.Parsed -> belowRequiredAlign(headers.loads).map {
-            "${file.path}: LOAD 段 #${it.headerIndex} 的 p_align=${it.align}，小于 $REQUIRED_LOAD_ALIGN"
+            "${file.path}: LOAD segment #${it.headerIndex} has p_align=${it.align}, below $REQUIRED_LOAD_ALIGN"
         }
     }
 }
 
 fun main(args: Array<String>) {
     if (args.isEmpty()) {
-        System.err.println("checkNativeAlignment: 缺少要检查的目录")
+        System.err.println("checkNativeAlignment: no directories to check")
         exitProcess(2)
     }
     val libraries = librariesUnder(args.map(::File))
     if (libraries.isEmpty()) {
-        System.err.println("checkNativeAlignment: 在 ${args.joinToString()} 下没有找到 .so 文件")
+        System.err.println("checkNativeAlignment: no .so files under ${args.joinToString()}")
         exitProcess(1)
     }
     val problems = libraries.flatMap(::libraryProblems)
     if (problems.isEmpty()) {
-        println("checkNativeAlignment: ${libraries.size} 个原生库的 LOAD 段 p_align 均不小于 $REQUIRED_LOAD_ALIGN")
+        println("checkNativeAlignment: all ${libraries.size} native libraries align their LOAD segments to at least $REQUIRED_LOAD_ALIGN")
         return
     }
     problems.forEach(::println)
-    println("checkNativeAlignment: ${problems.size} 个 LOAD 段对齐不足 $REQUIRED_LOAD_ALIGN")
-    println("改法：从源码构建的上游在链接参数加 -Wl,-z,max-page-size=16384；预编译二进制不能直接修改，需要上游提供对齐版本或改从源码自行编译")
+    println("checkNativeAlignment: ${problems.size} LOAD segments are aligned below $REQUIRED_LOAD_ALIGN")
+    println("Fix: link source-built upstreams with -Wl,-z,max-page-size=16384; prebuilt binaries cannot be patched, so they need an aligned build from upstream or a build from source")
     exitProcess(1)
 }
