@@ -1,0 +1,27 @@
+package io.zerotermux.next.ssh.data
+
+import io.zerotermux.next.terminal.TerminalTransport
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * An established SSH connection. It opens shell channels as [TerminalTransport]s and reports
+ * when the connection drops on its own; reconnecting is the caller's decision, made by calling
+ * `connect` on the same `SshConnector` again.
+ */
+internal interface SshConnection {
+    /**
+     * Emits when the connection drops without [disconnect] being called: the value is the
+     * cause, or null when the server closed the connection cleanly. Does not emit for a
+     * disconnect this side asked for.
+     */
+    val disconnected: Flow<Throwable?>
+
+    /**
+     * Opens a shell channel with a pseudo-terminal (`TERM=xterm-256color`, the given initial
+     * size in characters). Throws [SshConnectException] when the server refuses.
+     */
+    suspend fun openTerminal(columns: Int, rows: Int): TerminalTransport
+
+    /** Hangs up the connection and releases its resources. */
+    suspend fun disconnect()
+}
