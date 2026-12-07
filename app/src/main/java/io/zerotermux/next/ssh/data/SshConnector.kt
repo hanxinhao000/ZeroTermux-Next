@@ -32,7 +32,7 @@ import io.zerotermux.next.terminal.TerminalTransport
 
 /**
  * Establishes real SSH connections through ConnectBot's cbssh library. The library's types
- * stay inside `ssh/data`; callers see [SshHost], [SshConnectCallbacks], [SshConnection] and
+ * stay inside `ssh/data`; callers see [SshHost], [SshConnectCallbacks], [SshClientSession] and
  * [TerminalTransport] only.
  *
  * One connector serves any number of hosts and can connect to the same host again after a
@@ -51,7 +51,7 @@ internal class SshConnector(
      * [MAX_AUTH_ATTEMPTS] rounds; an attempt in which the callbacks supplied nothing ends the
      * connection instead, so declining everything cannot loop.
      */
-    suspend fun connect(host: SshHost, callbacks: SshConnectCallbacks): SshConnection {
+    suspend fun connect(host: SshHost, callbacks: SshConnectCallbacks): SshClientSession {
         val serverAddress = host.address
         val serverPort = host.port
         val method = host.authentication.method
@@ -198,7 +198,7 @@ internal class SshConnector(
 
     private class Connection(
         private val client: SshClient,
-    ) : SshConnection {
+    ) : SshClientSession {
         // Resize and exit-status work are best-effort after the channel or connection dies;
         // the handler keeps their expected failures out of the default handler.
         private val scope = CoroutineScope(

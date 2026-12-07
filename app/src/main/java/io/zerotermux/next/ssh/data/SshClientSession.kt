@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.Flow
  * when the connection drops on its own; reconnecting is the caller's decision, made by calling
  * `connect` on the same `SshConnector` again.
  */
-internal interface SshConnection {
+internal interface SshClientSession {
     /**
      * Emits when the connection drops without [disconnect] being called: the value is the
      * cause, or null when the server closed the connection cleanly. Does not emit for a

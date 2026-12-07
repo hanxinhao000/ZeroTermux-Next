@@ -15,7 +15,7 @@ import org.connectbot.sshlib.SshSession
 /**
  * A shell channel as a [TerminalTransport]: stdout and stderr both feed [output], typed
  * bytes go to the channel's stdin, [resize] sends `window-change`, and [exitStatus] carries
- * the remote exit code. The channel belongs to one [SshConnection]; closing it does not
+ * the remote exit code. The channel belongs to one [SshClientSession]; closing it does not
  * close the connection.
  */
 internal class SshTerminalTransport(
