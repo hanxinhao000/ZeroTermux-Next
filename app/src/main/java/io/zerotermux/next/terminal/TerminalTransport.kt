@@ -24,3 +24,17 @@ internal interface TerminalTransport {
     /** Ends the session: hangs up the terminal or closes the channel. */
     fun close()
 }
+
+/**
+ * A [TerminalTransport] driven by a script rather than a real program: the mock shell the
+ * prototype runs on, and anything else that can stage program output itself. The terminal agent
+ * uses it to mark the line it is typing on and to print each step's canned output a line at a
+ * time; a real pty or SSH channel never implements it, so those hooks simply do not fire there.
+ */
+internal interface ScriptedTransport : TerminalTransport {
+    /** Marks the prompt the AI is about to type on, so its commands read differently on screen. */
+    fun markAiInput()
+
+    /** Prints [text] as if the running program wrote it, followed by a line break. */
+    fun programOutput(text: String)
+}
