@@ -96,6 +96,8 @@ internal object TermuxBootstrap {
         }
     } catch (e: IOException) {
         Result.IoError(e.message ?: "cannot read ${file.path}")
+    } catch (e: RuntimeException) {
+        Result.IoError(e.message ?: "cannot read ${file.path}")
     }
 
     /**
@@ -111,6 +113,8 @@ internal object TermuxBootstrap {
             total
         }
     } catch (e: IOException) {
+        null
+    } catch (e: RuntimeException) {
         null
     }
 
