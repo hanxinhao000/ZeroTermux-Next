@@ -742,14 +742,21 @@ def ndk_target(arch):
 # the listed arches (chroot-ng builds arm64 only); "clang" compiles every
 # source matching "sources" globs directly with the NDK clang (ruri's CMake
 # build needs libraries the NDK does not ship, and its sources need no
-# generated files). "defines" are extra -D flags, "output" the binary name
-# below the per-arch build directory. Like PACKAGE_LAYOUT, a git-source
-# upstream without an entry cannot be prepared; add its recipe when
-# registering it.
+# generated files). "defines" are extra -D flags, "ldflags" extra linker
+# flags, "output" the binary name below the per-arch build directory. Like
+# PACKAGE_LAYOUT, a git-source upstream without an entry cannot be prepared;
+# add its recipe when registering it.
+#
+# ldflags carries -Wl,-z,max-page-size=16384 for every git-source build:
+# Android 15 devices with 16 KB pages and the store listing rules require
+# every packaged .so to have LOAD segments aligned to 16 KB, which
+# checkNativeAlignment verifies. It is harmless on NDKs that already default
+# to it and required on the ones that do not.
 GIT_SOURCE_BUILD = {
     "chroot-ng": {
         "tool": "make",
         "arches": ["aarch64"],
+        "ldflags": ["-Wl,-z,max-page-size=16384"],
         "output": "build/chroot-ng",
     },
     "ruri": {
@@ -757,6 +764,7 @@ GIT_SOURCE_BUILD = {
         "arches": ["aarch64", "x86_64"],
         "sources": ["src/**/*.c"],
         "defines": ["DISABLE_LIBCAP", "DISABLE_LIBSECCOMP"],
+        "ldflags": ["-Wl,-z,max-page-size=16384"],
         "output": "ruri",
     },
 }
@@ -859,9 +867,16 @@ def build_make_source(src_dir, clang, arch, spec):
              f"handle: {clang}")
     cc = f"{clang} --target={ndk_target(arch)}"
     print(f"building with CC={cc}")
+    env = None
+    ldflags = " ".join(spec.get("ldflags", []))
+    if ldflags:
+        # LDFLAGS goes through the environment, not the command line: upstream
+        # Makefiles build it with `?=`/`+=`, and a command-line variable would
+        # replace their whole link flag set instead of prepending to it.
+        env = {**os.environ, "LDFLAGS": ldflags}
     try:
         result = subprocess.run(
-            ["make", f"-j{os.cpu_count() or 1}", f"CC={cc}"], cwd=src_dir
+            ["make", f"-j{os.cpu_count() or 1}", f"CC={cc}"], cwd=src_dir, env=env
         )
     except FileNotFoundError:
         fail("`make` was not found; install it and re-run")
@@ -894,6 +909,7 @@ def build_clang_source(src_dir, clang, arch, spec, name):
         "-static", "-pthread",
         "-Wl,--gc-sections", "-Wl,--build-id=sha1",
         "-Wl,-z,noexecstack", "-Wl,--strip-all",
+        *spec.get("ldflags", []),
         "-o", str(binary),
         *(str(source) for source in sources),
     ]
