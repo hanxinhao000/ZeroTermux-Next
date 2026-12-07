@@ -40,11 +40,11 @@ adb shell am start -n io.zerotermux.next/.MainActivity
   - 运行配置：PRoot 的“dev”与 chroot 的“server”两个示例方案。
   - 示例数据都以 `example-` 或固定 ID 区分，不写入保存的数据。
 - 「打开终端」建立新会话，「继续」回到最近的会话。终端可以输入，回车后命令留在屏幕上但不执行；`clear`、Ctrl+L 和「重置终端」清屏。关闭仍在运行程序的会话前会确认。
-- 连接 SSH 主机时，模拟按地址给出系统信息：含 `pi` 识别为 Raspberry Pi OS，含 `nas` 识别为 Debian，其余在 Ubuntu、Alpine、Fedora 中固定选一个。模拟会话没有网络连接。认证由 `ssh/data/MockSshAuthenticator` 模拟：口令和 PIN（至少 4 位）校验 0.6 秒后通过，等待插入和触碰安全密钥的步骤在 1.5 秒和 2 秒后自动通过，等待超过 30 秒判定超时。主机指纹按地址固定生成。
+- 添加的 SSH 主机是真实连接：经 cbssh 完成握手与登录，先由人确认主机指纹（与已保存的比对，不一致要明示），再按所选方式登录——密码直接输入，密钥经 `SshKeyStore` 解锁后签名，连接成功后读一次 `/etc/os-release` 供主机图标识别发行版。认证对话框由 `ssh/data/SshConnectFlow` 的事件驱动：每一步（主机指纹、密码、口令、键盘交互问答、失败原因）由后端上报，界面只负责回答。会话由 `ssh/data/SshSessionHost` 托管，断线后按递增间隔自动重连（用上次登录的凭据静默完成），重连时 `SshSessionTransport` 换入新通道、屏幕保留；重试用完或手动停止后停在“已断开”，由人决定重连或关闭。示例主机（`example-` 前缀）仍走 `MockSshBackend` 与 `MockSshAuthenticator`：按地址给出系统信息（含 `pi` 识别为 Raspberry Pi OS，含 `nas` 识别为 Debian，其余在 Ubuntu、Alpine、Fedora 中固定选一个），模拟会话没有网络连接；口令和 PIN（至少 4 位）校验 0.6 秒后通过，等待插入和触碰安全密钥的步骤在 1.5 秒和 2 秒后自动通过，等待超过 30 秒判定超时，主机指纹按地址固定生成。
 - 模拟的故障都由「调试工具」里的开关触发，不写死在某个示例上；开关放在对应的模拟对象里，只在进程内有效：
   - SSH（`ssh/data/MockSshAuthenticator`、`MockSshBackend`）：安全密钥无响应、口令和 PIN 校验失败、主机指纹改变、主机要求验证码、网络断开。
   - 运行方式（`environment/data/MockRuntimeProbe`）：设备或环境不支持 chroot-ng、设备已 root（默认关闭，chroot 需要它）、设备或环境不支持 chroot、启动时运行核心无响应、下载中断。运行方式在创建、编辑和启动时都会检查，不通过时选项变灰或启动失败，原因的说法相同。
-- SSH 密钥的公钥来自真实的 Ed25519 与 RSA-4096 密钥对，私钥经 Android Keystore 加密存储；「导入」目前仍只读取文件名、以一把新 Ed25519 密钥顶替，示例密钥的公钥仍是占位随机字节。指纹按公钥计算。
+- SSH 密钥的公钥来自真实的 Ed25519 与 RSA-4096 密钥对，私钥经 Android Keystore 加密存储；「生成」与「导入」都产出真实密钥，导入解码 OpenSSH 或 PEM 私钥（PKCS#1、SEC1、PKCS#8，含加密文件，加密文件会重问口令），不支持的类型与读不出的文件会说明原因。示例密钥的公钥仍是占位随机字节。指纹按公钥计算。
 - 同步设置只保存所选方式的连接参数，Workers 的 API 令牌只记录是否已填写。
 - 导入导出使用 `.ztpreview` 清单，只包含名称和发行版类型，以 `application/octet-stream` 写出以保留扩展名。
 - 环境记录用本地稳定 ID 区分；运行状态和终端会话在进程重开后重置。

@@ -47,7 +47,7 @@ gradle/, gradlew     Gradle Wrapper
 | `environment` | 环境与会话的模型、导出清单格式；`data/` 后端接口与模拟实现、清单读写；`ui/` 环境的名称与标志、首页、详情、创建、安装进度、多选栏、确认框 |
 | `terminal` | 终端页与 termlib 终端界面、按会话持有传输与 AI 的 `TerminalWorkspace`、让 AI 操作会话的 `TerminalAgent`、输入区上方的 AI 栏；`data/` 是实现 `TerminalTransport` 的模拟 shell 与本地伪终端 `PtyProcess`（JNI `libztpty.so`） |
 | `ai` | AI 设置、确认方式、AI 的步骤与回答等模型；`data/` 设置存储、模拟的 AI 与连接测试；`ui/` 设置页、终端里布置任务的面板 |
-| `ssh` | 主机、认证方式、密钥、连接回调与连接的模型；`data/` 模拟 SSH 后端、密钥存储、cbssh 真实连接（`SshConnector`）；`ui/` 主机行与编辑框、认证、密钥页 |
+| `ssh` | 主机、认证方式、密钥、连接回调与连接的模型；`data/` 示例主机的模拟后端、真实主机的后端与会话托管（cbssh 连接、事件驱动的认证流、断线重连）、密钥存储；`ui/` 主机行与编辑框、认证、密钥页 |
 | `plugins` | 插件模型、清单与脚本协议的类型；`data/` 插件目录与安装状态、`plugin.json` 解析、`.ztplugin` 安装包的校验与安装、脚本调用；`ui/` 市场与详情。目录里的示例插件（`Plugin`）与 `.ztplugin` 装出的真实插件（`InstalledPlugin`）是两条数据，由 `PluginEntry` 在界面层合并展示 |
 | `catalog` | 下载清单 `catalog.json` 的条目类型（插件与 rootfs 共用）；`data/` 验签、解析、跳过原因、本机缓存读写 |
 | `sync` | 同步方式与配置；`data/` 本地保存；`ui/` 设置页 |
@@ -101,6 +101,7 @@ flowchart TD
 7. 应用只有一个 Activity（`singleTask`）。Android 13 起切换语言不重建 Activity。
 8. 终端配色在深浅两种主题下都保持深色。
 9. 终端会话按“环境的文件是否真的在设备上”分界：文件在的环境（目前只有装完 Termux 基础包的 Termux 环境）接真实 pty 进程，由前台服务 `terminal/data/TerminalSessionService` 托管；没有文件的环境仍接模拟 shell，界面走查不受影响。
+10. SSH 会话由 `ssh/data/SshSessionHost` 托管：每个会话一个 `SshClientSession` 和一个 `SshSessionTransport`，后者在重连时换入新通道、对界面保持同一个 `TerminalTransport`，屏幕内容不丢；前台服务的存活计数把本地 pty 与 SSH 会话相加。
 
 ## 跨功能的部分
 
@@ -111,9 +112,9 @@ flowchart TD
 
 ## 将要变化的部分
 
-目前只有一个 Gradle 模块，按包划分，界限由 `checkArchitecture` 守住。运行核心（见 [runtime.md](runtime.md)）的其余部分（rootfs 环境的下载安装等）、SSH 与同步接入、需要定义正式的后端接口时，把后端接口拆成独立模块，由模块依赖取代 `ui/` 与 `data/` 的规则。
+目前只有一个 Gradle 模块，按包划分，界限由 `checkArchitecture` 守住。运行核心（见 [runtime.md](runtime.md)）的其余部分（rootfs 环境的下载安装等）、同步接入、需要定义正式的后端接口时，把后端接口拆成独立模块，由模块依赖取代 `ui/` 与 `data/` 的规则。
 
-- 现在不拆：源码不到一万行，编译速度没有差别；后端全是模拟实现，接口没定，现在拆，接入时还要再拆一次。
+- 现在不拆：源码不到一万行，编译速度没有差别；除 SSH 外后端仍是模拟实现，接口没定，现在拆，接入时还要再拆一次。
 - Kotlin 的 `internal` 只在模块之间起作用，分包后跨包仍可见，所以界限靠检查守住。检查只有几条文本规则，不需要新增依赖。
 - 已知要在拆模块时处理的：`environment` 与 `plugins`、`settings`、`ssh` 之间有互相引用，要按依赖方向整理；插件目录的数据里存的是资源 ID，要先拆资源或改模型。
 - 不采用：只拆文件仍然一个包（约束没有东西守住）；现在就拆成 `:core`、`:feature:*`、`:app`（见上）；用 detekt 或 Konsist 写架构规则（要新增依赖和测试源集，而规则只有几条）。

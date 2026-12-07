@@ -47,7 +47,7 @@ The source root package is `io.zerotermux.next`, which contains only `MainActivi
 | `environment` | Models for environments and sessions, export manifest format; `data/` backend interface and mock implementation, manifest read/write; `ui/` environment names and badges, home page, details, creation, install progress, multi-select bar, confirmation dialogs |
 | `terminal` | Terminal page and the termlib surface, `TerminalWorkspace` holding each session's transport and AI, `TerminalAgent` that lets AI operate a session, and the AI bar above the input area; `data/` is the mock shell implementing `TerminalTransport` and the local pseudo-terminal `PtyProcess` (JNI `libztpty.so`) |
 | `ai` | AI settings, confirmation modes, models of AI steps and replies; `data/` settings storage, mock AI and connection test; `ui/` settings page, panel for composing a task in the terminal |
-| `ssh` | Models for hosts, authentication methods, keys, connect callbacks, and connections; `data/` mock SSH backend, key store, real cbssh connector (`SshConnector`); `ui/` host rows and edit dialog, authentication, key pages |
+| `ssh` | Models for hosts, authentication methods, keys, connect callbacks, and connections; `data/` mock backend for example hosts, the real backend with session hosting (cbssh connections, event-driven auth flow, reconnects), and the key store; `ui/` host rows and edit dialog, authentication, key pages |
 | `plugins` | Plugin model, manifest and script protocol types; `data/` plugin catalog and install state, `plugin.json` parsing, `.ztplugin` package checks and installation, script calls; `ui/` marketplace and details. Catalog examples (`Plugin`) and real plugins installed from `.ztplugin` files (`InstalledPlugin`) are two data sets, merged for the UI as `PluginEntry` |
 | `catalog` | Item types of the `catalog.json` download catalog shared by plugins and rootfs; `data/` signature verification, parsing, skip reasons, and local cache read/write |
 | `sync` | Sync methods and configuration; `data/` local persistence; `ui/` settings page |
@@ -101,6 +101,7 @@ flowchart TD
 7. The app has a single Activity (`singleTask`). Since Android 13, switching languages does not recreate the Activity.
 8. Terminal colors stay dark under both light and dark themes.
 9. Terminal sessions split on whether the environment's files really sit on the device: an environment with files (today only a Termux environment whose bootstrap package finished installing) gets a real pty process hosted by the `terminal/data/TerminalSessionService` foreground service; environments without files keep the mock shell so interface walkthroughs still see every state.
+10. SSH sessions are hosted by `ssh/data/SshSessionHost`: each session owns one `SshClientSession` and one `SshSessionTransport`, the latter swapping in a new channel on reconnect while staying the same `TerminalTransport` to the interface, so the screen survives; the foreground service's keep-alive count adds local ptys and SSH sessions together.
 
 ## Cross-cutting parts
 
@@ -111,9 +112,9 @@ flowchart TD
 
 ## Parts that will change
 
-There is a single Gradle module for now, split by package, with the boundaries guarded by `checkArchitecture`. When the rest of the runtime core (see [runtime.en.md](runtime.en.md); rootfs downloads among it), SSH, and sync are connected and formal backend interfaces are needed, the backend interfaces move into separate modules and module dependencies replace the `ui/` and `data/` rules.
+There is a single Gradle module for now, split by package, with the boundaries guarded by `checkArchitecture`. When the rest of the runtime core (see [runtime.en.md](runtime.en.md); rootfs downloads among it), sync, and formal backend interfaces are needed, the backend interfaces move into separate modules and module dependencies replace the `ui/` and `data/` rules.
 
-- Not split now: the source is under ten thousand lines and build speed would not change; every backend is a mock and the interfaces are not settled, so splitting now would mean splitting again when the runtime core arrives.
+- Not split now: the source is under ten thousand lines and build speed would not change; every backend except SSH is still a mock and the interfaces are not settled, so splitting now would mean splitting again when the runtime core arrives.
 - Kotlin's `internal` only works between modules and packages remain visible to each other, so the boundaries are kept by the check. The check is a few text rules and needs no new dependency.
 - Known items for the module split: `environment` references `plugins`, `settings`, and `ssh` and back, and must be sorted by dependency direction; the plugin catalog stores resource IDs, so resources must be split or the model changed first.
 - Not adopted: only renaming and splitting files in one package (nothing would guard the constraints); splitting into `:core`, `:feature:*`, `:app` now (see above); detekt or Konsist rules (new dependencies and test source sets for a few rules).
