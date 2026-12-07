@@ -1,0 +1,122 @@
+package io.zerotermux.next.runtime.data
+
+import io.zerotermux.next.runtime.FAKE_KERNEL_HOSTNAME
+import io.zerotermux.next.runtime.FAKE_KERNEL_RELEASE
+import io.zerotermux.next.runtime.FAKE_KERNEL_VERSION
+import io.zerotermux.next.runtime.LaunchSpec
+import io.zerotermux.next.runtime.RuntimePaths
+
+private const val TERMUX_PREFIX = "/data/data/com.termux/files/usr"
+private const val TERMUX_HOME = "/data/data/com.termux/files/home"
+private const val TERMUX_CACHE = "/data/data/com.termux/cache"
+
+/** Launch arguments for termux/proot, following the tested tx/dx scripts (decision 0016). */
+internal object ProotLaunch {
+
+    /**
+     * Termux environment: the official prefix is used as is, and PRoot binds the
+     * app's directories onto the fixed com.termux paths the packages expect.
+     * [program] is a guest path inside the bound prefix.
+     */
+    fun termuxLaunch(
+        paths: RuntimePaths,
+        program: String,
+        args: List<String>,
+        extraEnv: Map<String, String> = emptyMap(),
+    ): LaunchSpec {
+        val guestEnv = linkedMapOf(
+            "HOME" to TERMUX_HOME,
+            "PREFIX" to TERMUX_PREFIX,
+            "TMPDIR" to "$TERMUX_PREFIX/tmp",
+            "PATH" to "$TERMUX_PREFIX/bin",
+            "LANG" to "en_US.UTF-8",
+            "TERM" to "xterm-256color",
+            "ANDROID_ROOT" to "/system",
+            "ANDROID_DATA" to "/data",
+        )
+        guestEnv.putAll(extraEnv)
+
+        val argv = mutableListOf(
+            "--kill-on-exit",
+            "-b", "${paths.filesDir}/usr:$TERMUX_PREFIX",
+            "-b", "${paths.filesDir}/home:$TERMUX_HOME",
+            "-b", "${paths.filesDir}/tcache:$TERMUX_CACHE",
+            "-w", TERMUX_HOME,
+            "$TERMUX_PREFIX/bin/env", "-i",
+        )
+        argv += guestEnv.map { "${it.key}=${it.value}" }
+        argv += program
+        argv += args
+        return LaunchSpec(prootExecutable(paths), argv, prootEnvironment(paths), paths.filesDir)
+    }
+
+    /**
+     * Rootfs environment: the rootfs is the guest root. Fake root, hardlink and
+     * SysV IPC emulation follow proot-distro's session command; the /proc files
+     * Android denies are covered by [FakeProcFiles] written to its sysdata dir.
+     * [program] is a guest path inside the rootfs.
+     */
+    fun rootfsLaunch(
+        paths: RuntimePaths,
+        rootfs: String,
+        program: String,
+        args: List<String>,
+        extraEnv: Map<String, String> = emptyMap(),
+        fakeRoot: Boolean,
+    ): LaunchSpec {
+        val argv = mutableListOf(
+            "--kill-on-exit",
+            "--link2symlink",
+            "--sysvipc",
+            kernelReleaseArg(paths),
+            "-L",
+        )
+        if (fakeRoot) argv += "-0"
+        argv += "-r"
+        argv += rootfs
+        argv += listOf(
+            "-b", "/dev",
+            "-b", "/proc",
+            "-b", "/sys",
+            "-b", "/dev/urandom:/dev/random",
+            "-b", "/proc/self/fd:/dev/fd",
+            "-b", "/proc/self/fd/0:/dev/stdin",
+            "-b", "/proc/self/fd/1:/dev/stdout",
+            "-b", "/proc/self/fd/2:/dev/stderr",
+            "-b", "$rootfs/tmp:/dev/shm",
+        )
+        argv += FakeProcFiles.binds(FakeProcFiles.sysdataDir(rootfs))
+        argv += "-w"
+        argv += if (fakeRoot) "/root" else "/"
+        argv += "/usr/bin/env"
+        argv += "-i"
+        argv += rootfsGuestEnv(fakeRoot, extraEnv).map { "${it.key}=${it.value}" }
+        argv += program
+        argv += args
+        return LaunchSpec(prootExecutable(paths), argv, prootEnvironment(paths), paths.filesDir)
+    }
+
+    private fun prootExecutable(paths: RuntimePaths) = "${paths.nativeLibraryDir}/libproot.so"
+
+    private fun prootEnvironment(paths: RuntimePaths) = mapOf(
+        "LD_LIBRARY_PATH" to paths.nativeLibraryDir,
+        "PROOT_LOADER" to "${paths.nativeLibraryDir}/libproot_loader.so",
+        "PROOT_TMP_DIR" to paths.prootTempDir,
+    )
+
+    /** The utsname tuple proot parses: \sysname\nodename\release\version\machine\domainname\hwcap\. */
+    private fun kernelReleaseArg(paths: RuntimePaths) =
+        "--kernel-release=\\Linux\\$FAKE_KERNEL_HOSTNAME\\$FAKE_KERNEL_RELEASE\\$FAKE_KERNEL_VERSION\\${paths.machine}\\localdomain\\-1\\"
+}
+
+/** Guest environment shared by both rootfs engines (PRoot's env -i, chroot-ng's -E). */
+internal fun rootfsGuestEnv(fakeRoot: Boolean, extraEnv: Map<String, String>): Map<String, String> {
+    val env = linkedMapOf<String, String>()
+    env["HOME"] = if (fakeRoot) "/root" else "/"
+    if (fakeRoot) env["USER"] = "root"
+    env["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    env["TERM"] = "xterm-256color"
+    env["LANG"] = "C.UTF-8"
+    env.putAll(extraEnv)
+    return env
+}
