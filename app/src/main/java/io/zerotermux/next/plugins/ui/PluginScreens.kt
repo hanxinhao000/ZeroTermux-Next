@@ -66,9 +66,9 @@ import io.zerotermux.next.common.actionSelection
 import io.zerotermux.next.common.facts
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.LinuxEnvironment
+import io.zerotermux.next.environment.label
 import io.zerotermux.next.environment.ui.DistributionIcon
 import io.zerotermux.next.environment.ui.displayName
-import io.zerotermux.next.environment.ui.label
 import io.zerotermux.next.environment.ui.shortLabel
 import io.zerotermux.next.plugins.Plugin
 import io.zerotermux.next.plugins.PluginInstall

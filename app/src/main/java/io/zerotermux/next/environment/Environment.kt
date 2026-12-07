@@ -1,5 +1,7 @@
 package io.zerotermux.next.environment
 
+import io.zerotermux.next.R
+
 /** IDs below this belong to the built-in examples and Termux; people's own environments start here. */
 internal const val FIRST_USER_ENVIRONMENT_ID = 4L
 
@@ -36,6 +38,15 @@ internal data class RuntimeChecks(
 }
 internal enum class EnvironmentStatus { Running, Stopped, Ready, Starting, Failed }
 internal enum class Distribution { Debian, Ubuntu, Alpine, Termux }
+
+/** The distribution's name as a string resource; non-Compose readers such as the documents provider resolve it with Context.getString. */
+internal val Distribution.label: Int
+    get() = when (this) {
+        Distribution.Debian -> R.string.distro_debian
+        Distribution.Ubuntu -> R.string.distro_ubuntu
+        Distribution.Alpine -> R.string.distro_alpine
+        Distribution.Termux -> R.string.native_environment
+    }
 
 internal data class LinuxEnvironment(
     val id: Long,

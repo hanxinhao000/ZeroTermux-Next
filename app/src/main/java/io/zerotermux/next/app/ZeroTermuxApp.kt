@@ -73,7 +73,6 @@ import io.zerotermux.next.environment.ui.EnvironmentBatchBar
 import io.zerotermux.next.environment.ui.EnvironmentDetails
 import io.zerotermux.next.environment.ui.EnvironmentHome
 import io.zerotermux.next.environment.ui.EditEnvironmentDialog
-import io.zerotermux.next.environment.ui.label
 import io.zerotermux.next.plugins.data.PluginCatalog
 import io.zerotermux.next.plugins.ui.PluginDetail
 import io.zerotermux.next.plugins.ui.PluginMarket

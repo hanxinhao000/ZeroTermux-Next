@@ -21,6 +21,7 @@ import io.zerotermux.next.common.facts
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.Distribution
 import io.zerotermux.next.environment.LinuxEnvironment
+import io.zerotermux.next.environment.label
 
 // How an environment is shown wherever it appears: its name, its distribution's logo and color,
 // its runtime and size.

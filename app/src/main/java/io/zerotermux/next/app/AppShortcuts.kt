@@ -9,7 +9,7 @@ import io.zerotermux.next.MainActivity
 import io.zerotermux.next.R
 import io.zerotermux.next.common.plainText
 import io.zerotermux.next.environment.EnvironmentSnapshot
-import io.zerotermux.next.environment.ui.label
+import io.zerotermux.next.environment.label
 import io.zerotermux.next.ssh.SshHost
 
 /** What a launcher shortcut (long press on the app icon) asks the app to do. */

@@ -556,14 +556,6 @@ private fun EmptyPanel(
     }
 }
 
-internal val Distribution.label: Int
-    get() = when (this) {
-        Distribution.Debian -> R.string.distro_debian
-        Distribution.Ubuntu -> R.string.distro_ubuntu
-        Distribution.Alpine -> R.string.distro_alpine
-        Distribution.Termux -> R.string.native_environment
-    }
-
 internal val RuntimeKind.label: Int
     get() = when (this) {
         RuntimeKind.Avf -> R.string.runtime_avf
