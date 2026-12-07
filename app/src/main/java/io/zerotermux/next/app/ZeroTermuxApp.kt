@@ -66,7 +66,9 @@ import io.zerotermux.next.environment.EnvironmentStatus
 import io.zerotermux.next.environment.LinuxEnvironment
 import io.zerotermux.next.environment.TerminalSession
 import io.zerotermux.next.environment.PreviewManifest
+import io.zerotermux.next.environment.data.environmentFilesPresent
 import io.zerotermux.next.environment.previewFilename
+import io.zerotermux.next.environment.profileFor
 import io.zerotermux.next.environment.data.writePreviewManifests
 import io.zerotermux.next.environment.ui.CreateEnvironmentScreen
 import io.zerotermux.next.environment.ui.EnvironmentBatchBar
@@ -93,6 +95,7 @@ import io.zerotermux.next.sync.SyncConfiguration
 import io.zerotermux.next.terminal.TerminalScreen
 import io.zerotermux.next.terminal.TerminalTab
 import io.zerotermux.next.terminal.data.MockShellTransport
+import io.zerotermux.next.terminal.data.RealSessions
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -162,6 +165,18 @@ internal fun ZeroTermuxApp(
     val canBatchDelete = selected.isNotEmpty()
     val canBatchExport = selected.isNotEmpty()
     val scope = rememberCoroutineScope()
+
+    // Sessions whose environment files are really on the device run as pty processes; the
+    // host starts the foreground service on the first one and it stops itself at the last.
+    // Sessions no longer open end their processes here.
+    LaunchedEffect(snapshot.terminals, snapshot.environments) {
+        val realIds = snapshot.terminals.mapNotNull { session ->
+            snapshot.environments.find { it.id == session.environmentId }
+                ?.takeIf { environmentFilesPresent(context.filesDir, it) }
+                ?.let { session.id }
+        }.toSet()
+        RealSessions.retain(context, realIds)
+    }
     // Names are read here, in composition, so the folder-picker callback below uses the current language.
     val exportNames = snapshot.environments.associate { it.id to it.displayName().plainText() }
     val exportFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -355,7 +370,8 @@ internal fun ZeroTermuxApp(
         if (key.page == Page.Terminal && environment != null && terminalSession != null) {
             val terminalEnvironment = environment
             val envSessions = snapshot.terminalsOf(terminalEnvironment.id)
-            // Each session's mock shell attaches once; a repeated sync keeps the live one.
+            // Each session attaches once: a real pty when the environment's files are on the
+            // device, the mock shell otherwise; a repeated sync keeps the live one.
             LaunchedEffect(envSessions) {
                 val (user, host) = when (terminalEnvironment.distribution) {
                     Distribution.Termux -> "u0_a312" to "localhost"
@@ -364,10 +380,10 @@ internal fun ZeroTermuxApp(
                     Distribution.Alpine -> "root" to "alpine"
                 }
                 envSessions.forEach { session ->
-                    model.workspace.attach(
-                        session.id.toString(),
-                        MockShellTransport(user, host, session.directory, session.lastCommand),
-                    )
+                    val transport = RealSessions.transport(
+                        context, session, terminalEnvironment, profiles.profileFor(terminalEnvironment),
+                    ) ?: MockShellTransport(user, host, session.directory, session.lastCommand)
+                    model.workspace.attach(session.id.toString(), transport)
                 }
             }
             TerminalScreen(
@@ -385,7 +401,10 @@ internal fun ZeroTermuxApp(
                 title = terminalEnvironment.displayName(),
                 leading = { DistributionIcon(terminalEnvironment.distribution) },
                 tabs = envSessions.sortedBy { it.number }.map {
-                    TerminalTab(it.id.toString(), it.number, it.directory, it.lastCommand, it.lastActiveAt, it.runningProgram)
+                    TerminalTab(
+                        it.id.toString(), it.number, it.directory, it.lastCommand, it.lastActiveAt,
+                        it.runningProgram, model.workspace.isEnded(it.id.toString()),
+                    )
                 },
                 currentKey = terminalSession.id.toString(),
                 onBack = ::closePage,

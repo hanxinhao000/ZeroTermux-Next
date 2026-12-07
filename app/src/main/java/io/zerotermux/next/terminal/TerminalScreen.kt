@@ -111,6 +111,8 @@ internal data class TerminalTab(
     val lastCommand: String?,
     val lastActiveAt: Long,
     val running: String? = null,
+    /** The session's process already exited; the tab stays readable but takes no input. */
+    val ended: Boolean = false,
 )
 
 /** Termux's default extra keys, so existing `extra-keys` habits carry over. */
@@ -149,6 +151,8 @@ internal fun TerminalScreen(
     statusBar: @Composable () -> Unit = {},
 ) {
     val current = tabs.find { it.key == currentKey } ?: return
+    // An ended session keeps its last screen but is as good as disconnected for input.
+    val sessionConnected = connected && !current.ended
     var showAi by rememberSaveable { mutableStateOf(false) }
     var showSessions by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
@@ -182,7 +186,7 @@ internal fun TerminalScreen(
     // With the assistant switched off nothing of it stays on screen: no bar, no ✦, no waiting badges.
     val waitingBadges = if (aiEnabled) aiWaiting else emptySet()
     fun paste(key: String) {
-        if (workspace.agentActive(key) || !connected) return
+        if (workspace.agentActive(key) || !sessionConnected) return
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
         if (!text.isNullOrEmpty()) workspace.runtime(key)?.emulator?.pasteText(text)
@@ -190,7 +194,7 @@ internal fun TerminalScreen(
     fun pressKey(label: String) {
         // Every extra key is input to the session, paging included: while the AI works the line
         // or the link is down, nothing the person presses may reach the transport.
-        if (agentActive || !connected) return
+        if (agentActive || !sessionConnected) return
         runtime?.pressExtraKey(label)
     }
     val imeVisible = WindowInsets.isImeVisible
@@ -205,7 +209,7 @@ internal fun TerminalScreen(
     val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 600.dp
     val keyboardLabel = stringResource(if (imeVisible) R.string.hide_keyboard else R.string.show_keyboard)
     fun toggleKeyboard() {
-        if (agentActive || !connected) return
+        if (agentActive || !sessionConnected) return
         val requester = focusRequests[current.key] ?: return
         if (imeVisible) {
             keyboard?.hide()
@@ -345,12 +349,12 @@ internal fun TerminalScreen(
                 }
                 SideEffect {
                     shownRuntime.userPaused = shownAgentActive
-                    shownRuntime.connected = connected
+                    shownRuntime.connected = sessionConnected
                     focusRequests[key] = requester
                 }
                 TerminalSurface(
                     runtime = shownRuntime,
-                    inputEnabled = connected && !shownAgentActive,
+                    inputEnabled = sessionConnected && !shownAgentActive,
                     // A hardware keyboard gets no soft keyboard on tap; the top-bar toggle still works.
                     showSoftKeyboard = !hardwareKeyboard,
                     focusRequester = requester,
@@ -361,11 +365,23 @@ internal fun TerminalScreen(
         }
 
         AnimatedVisibility(
-            visible = !connected,
+            visible = !sessionConnected,
             enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
             exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
         ) {
-            statusBar()
+            if (current.ended) {
+                // The process is gone for good: say so where a connection bar would sit.
+                Surface(color = MaterialTheme.colorScheme.surface) {
+                    Text(
+                        stringResource(R.string.session_ended),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                }
+            } else {
+                statusBar()
+            }
         }
 
         AnimatedVisibility(
@@ -497,6 +513,15 @@ internal fun TerminalScreen(
                                 )
                             } else {
                                 Column {
+                                    if (tab.ended) {
+                                        Text(
+                                            stringResource(R.string.session_ended),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                     Text(tab.directory, style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     tab.lastCommand?.let {
                                         Text("$ $it", style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -607,7 +632,11 @@ private fun SessionTabStrip(
                             )
                         }
                         Text(
-                            facts(stringResource(R.string.session_number, tab.number), tab.directory),
+                            facts(
+                                stringResource(R.string.session_number, tab.number),
+                                tab.directory,
+                                stringResource(R.string.session_ended).takeIf { tab.ended },
+                            ),
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
                         )

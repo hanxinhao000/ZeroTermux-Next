@@ -213,6 +213,11 @@
     <string name="new_session">새 세션</string>
     <string name="close_session">세션 닫기</string>
     <string name="sessions_in">%1$s의 세션</string>
+    <string name="session_ended">세션이 종료되었습니다</string>
+    <string name="notification_channel_sessions">터미널 세션</string>
+    <plurals name="sessions_running">
+        <item quantity="other">세션 %d개 실행 중</item>
+    </plurals>
     <string name="paste">붙여넣기</string>
     <string name="more_options">더보기</string>
     <string name="show_keyboard">키보드 표시</string>

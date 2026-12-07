@@ -100,6 +100,7 @@ flowchart TD
 6. 示例数据以 `example-` 前缀或固定 ID 区分，永远不写入保存的数据，关掉示例后不留痕迹。
 7. 应用只有一个 Activity（`singleTask`）。Android 13 起切换语言不重建 Activity。
 8. 终端配色在深浅两种主题下都保持深色。
+9. 终端会话按“环境的文件是否真的在设备上”分界：文件在的环境（目前只有装完 Termux 基础包的 Termux 环境）接真实 pty 进程，由前台服务 `terminal/data/TerminalSessionService` 托管；没有文件的环境仍接模拟 shell，界面走查不受影响。
 
 ## 跨功能的部分
 
@@ -110,7 +111,7 @@ flowchart TD
 
 ## 将要变化的部分
 
-目前只有一个 Gradle 模块，按包划分，界限由 `checkArchitecture` 守住。运行核心（见 [runtime.md](runtime.md)）、真实终端、SSH 与同步接入、需要定义正式的后端接口时，把后端接口拆成独立模块，由模块依赖取代 `ui/` 与 `data/` 的规则。
+目前只有一个 Gradle 模块，按包划分，界限由 `checkArchitecture` 守住。运行核心（见 [runtime.md](runtime.md)）的其余部分（rootfs 环境的下载安装等）、SSH 与同步接入、需要定义正式的后端接口时，把后端接口拆成独立模块，由模块依赖取代 `ui/` 与 `data/` 的规则。
 
 - 现在不拆：源码不到一万行，编译速度没有差别；后端全是模拟实现，接口没定，现在拆，接入时还要再拆一次。
 - Kotlin 的 `internal` 只在模块之间起作用，分包后跨包仍可见，所以界限靠检查守住。检查只有几条文本规则，不需要新增依赖。

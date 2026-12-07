@@ -213,6 +213,11 @@
     <string name="new_session">Sesi baru</string>
     <string name="close_session">Tutup sesi</string>
     <string name="sessions_in">Sesi di %1$s</string>
+    <string name="session_ended">Sesi berakhir</string>
+    <string name="notification_channel_sessions">Sesi terminal</string>
+    <plurals name="sessions_running">
+        <item quantity="other">%d sesi berjalan</item>
+    </plurals>
     <string name="paste">Tempel</string>
     <string name="more_options">Opsi lainnya</string>
     <string name="show_keyboard">Tampilkan keyboard</string>

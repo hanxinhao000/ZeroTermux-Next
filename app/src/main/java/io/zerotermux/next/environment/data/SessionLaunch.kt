@@ -10,9 +10,48 @@ import io.zerotermux.next.runtime.RuntimePaths
 import io.zerotermux.next.runtime.data.ChrootLaunch
 import io.zerotermux.next.runtime.data.ChrootNgLaunch
 import io.zerotermux.next.runtime.data.ProotLaunch
+import java.io.File
 
 /** Turns the selected shell into a login shell: bash and dash both accept -l. */
 private val LOGIN_SHELL_ARGS = listOf("-l")
+
+/**
+ * Where a rootfs environment's unpacked root filesystem lives: next to its home, under the
+ * same per-environment directory the documents provider uses.
+ */
+internal fun environmentRootfsDir(filesDir: File, environment: LinuxEnvironment): File =
+    File(filesDir, "environments/${environment.id}/rootfs")
+
+/**
+ * Whether the environment's own files really sit on this device — the line between a real
+ * pty session and the prototype's mock shell. Termux counts once its bootstrap prefix is
+ * unpacked; a rootfs environment counts once its rootfs directory exists (nothing installs
+ * one yet, so they stay mock); AVF has no files to check and never qualifies.
+ */
+internal fun environmentFilesPresent(filesDir: File, environment: LinuxEnvironment): Boolean =
+    when (environment.runtime) {
+        RuntimeKind.Termux -> termuxPrefixDir(filesDir).isDirectory
+        RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot ->
+            environmentRootfsDir(filesDir, environment).isDirectory
+        RuntimeKind.Avf -> false
+    }
+
+/**
+ * The shell a Termux session starts: the guest path of bash when the bootstrap installed it,
+ * sh otherwise. The prefix location inside the guest is fixed by [ProotLaunch.termuxLaunch].
+ */
+internal fun termuxShell(filesDir: File): String {
+    val prefix = "/data/data/com.termux/files/usr"
+    return if (File(termuxPrefixDir(filesDir), "bin/bash").isFile) {
+        "$prefix/bin/bash"
+    } else {
+        "$prefix/bin/sh"
+    }
+}
+
+/** The shell inside a rootfs environment: /bin/bash when present, /bin/sh otherwise. */
+internal fun rootfsShell(rootfsDir: File): String =
+    if (File(rootfsDir, "bin/bash").isFile) "/bin/bash" else "/bin/sh"
 
 /**
  * The LaunchSpec that opens a login shell in [environment]. The caller probes

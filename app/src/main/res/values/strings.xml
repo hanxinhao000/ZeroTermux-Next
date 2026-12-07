@@ -239,6 +239,12 @@
     <string name="new_session">New session</string>
     <string name="close_session">Close session</string>
     <string name="sessions_in">Sessions in %1$s</string>
+    <string name="session_ended">Session ended</string>
+    <string name="notification_channel_sessions">Terminal sessions</string>
+    <plurals name="sessions_running">
+        <item quantity="one">%d session running</item>
+        <item quantity="other">%d sessions running</item>
+    </plurals>
     <string name="paste">Paste</string>
     <string name="more_options">More options</string>
     <string name="show_keyboard">Show keyboard</string>

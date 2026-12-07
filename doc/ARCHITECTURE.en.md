@@ -100,6 +100,7 @@ flowchart TD
 6. Sample data is distinguished by the `example-` prefix or fixed IDs, is never written into saved data, and leaves no trace after sample data is turned off.
 7. The app has a single Activity (`singleTask`). Since Android 13, switching languages does not recreate the Activity.
 8. Terminal colors stay dark under both light and dark themes.
+9. Terminal sessions split on whether the environment's files really sit on the device: an environment with files (today only a Termux environment whose bootstrap package finished installing) gets a real pty process hosted by the `terminal/data/TerminalSessionService` foreground service; environments without files keep the mock shell so interface walkthroughs still see every state.
 
 ## Cross-cutting parts
 
@@ -110,7 +111,7 @@ flowchart TD
 
 ## Parts that will change
 
-There is a single Gradle module for now, split by package, with the boundaries guarded by `checkArchitecture`. When the runtime core (see [runtime.en.md](runtime.en.md)), the real terminal, SSH, and sync are connected and formal backend interfaces are needed, the backend interfaces move into separate modules and module dependencies replace the `ui/` and `data/` rules.
+There is a single Gradle module for now, split by package, with the boundaries guarded by `checkArchitecture`. When the rest of the runtime core (see [runtime.en.md](runtime.en.md); rootfs downloads among it), SSH, and sync are connected and formal backend interfaces are needed, the backend interfaces move into separate modules and module dependencies replace the `ui/` and `data/` rules.
 
 - Not split now: the source is under ten thousand lines and build speed would not change; every backend is a mock and the interfaces are not settled, so splitting now would mean splitting again when the runtime core arrives.
 - Kotlin's `internal` only works between modules and packages remain visible to each other, so the boundaries are kept by the check. The check is a few text rules and needs no new dependency.

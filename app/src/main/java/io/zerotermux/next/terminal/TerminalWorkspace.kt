@@ -5,6 +5,9 @@ import io.zerotermux.next.ai.AgentReply
 import io.zerotermux.next.ai.AgentTurn
 import io.zerotermux.next.ai.AiApproval
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * What each terminal session keeps while it is open: its transport, the termlib runtime drawing
@@ -16,11 +19,22 @@ internal class TerminalWorkspace(private val scope: CoroutineScope) {
     private val transports = mutableStateMapOf<String, TerminalTransport>()
     private val runtimes = mutableMapOf<String, TerminalRuntime>()
     private val agents = mutableStateMapOf<String, TerminalAgent>()
+    /** Sessions whose process already exited; the tab shows them ended until closed. */
+    private val ended = mutableStateMapOf<String, Boolean>()
+    private val exitJobs = mutableMapOf<String, Job>()
 
     /** Gives [key] its byte stream; the first attach wins so a repeated sync keeps the live session. */
     fun attach(key: String, transport: TerminalTransport) {
-        transports.putIfAbsent(key, transport)
+        if (transports.putIfAbsent(key, transport) != null) return
+        // A real process reports its exit once; mock transports simply never do.
+        exitJobs[key] = scope.launch {
+            transport.exitStatus.first { it != null }
+            ended[key] = true
+        }
     }
+
+    /** Whether the session's process already exited; snapshot state, safe to read in composition. */
+    fun isEnded(key: String): Boolean = ended[key] == true
 
     /**
      * The session's runtime for the surface to draw, created on first use; null until [attach]
@@ -59,6 +73,8 @@ internal class TerminalWorkspace(private val scope: CoroutineScope) {
         agents.remove(key)?.stop()
         runtimes.remove(key)?.close()
         transports.remove(key)
+        exitJobs.remove(key)?.cancel()
+        ended.remove(key)
     }
 
     /** The assistant was switched off: every task still running or waiting ends without a "stopped" mark. */

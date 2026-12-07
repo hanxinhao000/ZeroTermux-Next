@@ -224,6 +224,11 @@
     <string name="new_session">新建会话</string>
     <string name="close_session">关闭会话</string>
     <string name="sessions_in">%1$s 的会话</string>
+    <string name="session_ended">会话已结束</string>
+    <string name="notification_channel_sessions">终端会话</string>
+    <plurals name="sessions_running">
+        <item quantity="other">%d 个会话正在运行</item>
+    </plurals>
     <string name="paste">粘贴</string>
     <string name="more_options">更多选项</string>
     <string name="show_keyboard">显示键盘</string>

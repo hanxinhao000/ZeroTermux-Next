@@ -213,6 +213,11 @@
     <string name="new_session">新しいセッション</string>
     <string name="close_session">セッションを閉じる</string>
     <string name="sessions_in">%1$s のセッション</string>
+    <string name="session_ended">セッションは終了しました</string>
+    <string name="notification_channel_sessions">ターミナルセッション</string>
+    <plurals name="sessions_running">
+        <item quantity="other">%d 件のセッションを実行中</item>
+    </plurals>
     <string name="paste">貼り付け</string>
     <string name="more_options">その他のオプション</string>
     <string name="show_keyboard">キーボードを表示</string>
