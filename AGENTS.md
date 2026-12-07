@@ -21,6 +21,7 @@ ZeroTermux‑Next 是 Android 上的 Linux 环境管理工具，由 ZeroTermux �
 ## 构建与验证
 
 ```bash
+python3 tools/prepare-runtime.py
 ./gradlew :app:checkArchitecture :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
