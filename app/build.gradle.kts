@@ -173,17 +173,26 @@ val runtimeLibPaths = listOf("arm64-v8a", "x86_64").flatMap { abi ->
     listOf("libproot.so", "libproot_loader.so", "libtalloc.so", "libandroid-shmem.so")
         .map { "$abi/$it" }
 }
+// chroot-ng ships for arm64 only and is built by a different script.
+val chrootNgLibPaths = listOf("arm64-v8a/libchrootng.so")
 
 val checkRuntimeLibs = tasks.register("checkRuntimeLibs") {
     group = "verification"
-    description = "Checks that tools/prepare-runtime.py has generated the runtime libraries"
+    description = "Checks that the PRoot and chroot-ng libraries have been generated"
     doLast {
-        val missing = runtimeLibPaths.filterNot { File(runtimeJniLibsDir, it).isFile }
-        if (missing.isNotEmpty()) {
-            throw GradleException(
-                "Missing runtime libraries in app/src/main/jniLibs: ${missing.joinToString()}. " +
-                    "Run `python3 tools/prepare-runtime.py` first."
-            )
+        val problems = mutableListOf<String>()
+        val missingRuntime = runtimeLibPaths.filterNot { File(runtimeJniLibsDir, it).isFile }
+        if (missingRuntime.isNotEmpty()) {
+            problems += "Missing runtime libraries in app/src/main/jniLibs: " +
+                "${missingRuntime.joinToString()}. Run `python3 tools/prepare-runtime.py` first."
+        }
+        val missingChrootNg = chrootNgLibPaths.filterNot { File(runtimeJniLibsDir, it).isFile }
+        if (missingChrootNg.isNotEmpty()) {
+            problems += "Missing chroot-ng library in app/src/main/jniLibs: " +
+                "${missingChrootNg.joinToString()}. Run `python3 tools/build-chroot-ng.py` first."
+        }
+        if (problems.isNotEmpty()) {
+            throw GradleException(problems.joinToString("\n"))
         }
     }
 }
