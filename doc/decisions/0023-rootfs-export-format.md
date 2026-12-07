@@ -1,3 +1,5 @@
+[English](0023-rootfs-export-format.en.md)
+
 # 0023 发行版环境的导出包只含 rootfs
 
 状态：已采纳，补充 [0017](0017-legacy-backup-import.md) 与 [0022](0022-download-catalog.md)

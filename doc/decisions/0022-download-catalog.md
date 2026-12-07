@@ -1,3 +1,5 @@
+[English](0022-download-catalog.en.md)
+
 # 0022 插件与 rootfs 共用下载站上的一个清单
 
 状态：已采纳，取代 [0020](0020-plugin-architecture.md) 中“市场”一节
