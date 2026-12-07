@@ -19,6 +19,16 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The two download-site addresses stay out of the repository (doc/runtime.md): the build
+// reads them from a Gradle property or an environment variable, and a build without them
+// ships no sites and hides download entries.
+val downloadSitePrimary = providers.gradleProperty("downloadSitePrimary")
+    .orElse(providers.environmentVariable("ZT_DOWNLOAD_SITE_PRIMARY"))
+    .orElse("")
+val downloadSiteMirror = providers.gradleProperty("downloadSiteMirror")
+    .orElse(providers.environmentVariable("ZT_DOWNLOAD_SITE_MIRROR"))
+    .orElse("")
+
 android {
     namespace = "io.zerotermux.next"
     compileSdk = 37
@@ -33,6 +43,8 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
+        buildConfigField("String", "DOWNLOAD_SITE_PRIMARY", "\"${downloadSitePrimary.get()}\"")
+        buildConfigField("String", "DOWNLOAD_SITE_MIRROR", "\"${downloadSiteMirror.get()}\"")
     }
 
     buildFeatures {
