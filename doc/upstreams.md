@@ -42,7 +42,7 @@
 python3 tools/upstream.py check              # 列出各上游的可更新项；单个上游用 check <名称>
 python3 tools/upstream.py update <名称>      # 锁定新版本、校验 sha256、重新生成产物
 python3 tools/upstream.py prepare            # 按登记文件生成全部构建产物
-./gradlew :app:checkArchitecture :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+./gradlew :app:checkArchitecture :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkNativeAlignment
 python3 tools/upstream.py verify <名称>      # 跑登记的验证，设备项打印为待办
 ```
 

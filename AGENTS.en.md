@@ -25,10 +25,11 @@ The documents above hold the current rules and their reasons. To change a rule i
 
 ```bash
 python3 tools/upstream.py prepare
-./gradlew :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+./gradlew :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkNativeAlignment
 ```
 
 - `checkArchitecture` checks the constraints listed in `doc/ARCHITECTURE.en.md`; failure messages explain how to fix them.
+- `checkNativeAlignment` checks that every packaged `.so` aligns its LOAD segments to 16 KB (required by Android 15 16 KB-page devices); failures list the file, segment, and fix.
 - `prepare` generates the runtime core's native libraries (not committed): it unpacks Termux packages and cross-compiles chroot-ng from source. chroot-ng supports arm64 only and needs the Android NDK on the machine; without an NDK, prepare generates everything else and then reports the error separately.
 - When syncing upstreams (runtime core dependencies, Termux packages, rootfs images and so on), follow the procedure in [doc/upstreams.en.md](doc/upstreams.en.md).
 - Every change must compile, and lint must not add new errors.

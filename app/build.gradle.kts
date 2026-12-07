@@ -8,10 +8,12 @@ import org.gradle.api.provider.Property
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.JavaExec
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
+import org.gradle.api.tasks.testing.Test
 import java.io.File
 
 plugins {
@@ -296,6 +298,26 @@ val checkRuntimeLibs = tasks.register("checkRuntimeLibs") {
     }
 }
 
+// .cxx is where externalNativeBuild (CMake) puts its per-ABI build outputs; the
+// pty task's libpty lands there. Both roots are scanned for every .so.
+val cmakeOutputDir = File(projectDir, ".cxx")
+
+val checkNativeAlignment = tasks.register<JavaExec>("checkNativeAlignment") {
+    group = "verification"
+    description = "Checks that every packaged .so aligns its LOAD segments to 16 KB"
+    // The checker is a unit-test-source class so it stays out of the APK and runs
+    // on the unit-test classpath. jniLibs come from tools/upstream.py prepare and
+    // .cxx from externalNativeBuild, so the debug variant is assembled first.
+    dependsOn("assembleDebug", "compileDebugUnitTestKotlin")
+    classpath = project.tasks.named<Test>("testDebugUnitTest").get().classpath
+    mainClass.set("io.zerotermux.next.runtime.NativeLibAlignmentKt")
+    args(runtimeJniLibsDir.absolutePath, cmakeOutputDir.absolutePath)
+    inputs.files(
+        fileTree(runtimeJniLibsDir) { include("**/*.so") },
+        fileTree(cmakeOutputDir) { include("**/*.so") },
+    ).withPropertyName("nativeLibraries")
+}
+
 abstract class GenerateUpstreamAssetsTask : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
@@ -333,5 +355,5 @@ tasks.named("preBuild") {
 }
 
 tasks.named("check") {
-    dependsOn(checkArchitecture, checkDocs)
+    dependsOn(checkArchitecture, checkDocs, checkNativeAlignment)
 }
