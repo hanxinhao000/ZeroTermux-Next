@@ -125,7 +125,7 @@ Connecting takes three steps in one dialog: reach the host and check its host ke
   - the bar above the input area shows "AI is operating the terminal", the current step, and "Stop"; the AI marker breathes and blinks while working;
   - when confirmation is needed, the bar shows the command and its purpose, with buttons Stop, Skip, and Run;
   - when finished it shows a result sentence and "Done"; when stopped it shows "Stopped. The terminal is yours again."; when a required step was skipped, the result truthfully says it was not completed;
-  - commands run by the AI are marked with ✦ in the terminal; during AI operation, keyboard input and extra keys pause (page keys excepted);
+  - commands run by the AI are marked with ✦ in the terminal; during AI operation, keyboard input and extra keys all pause;
   - the task and each session's state are held by the view model and continue after leaving the terminal page or rotating the screen;
   - when the AI waits for confirmation in another session, that session's tab, session list row, and switch button carry a marker;
   - while the AI is operating, closing the session asks for confirmation first, and "Reset terminal" does not appear in the menu.
