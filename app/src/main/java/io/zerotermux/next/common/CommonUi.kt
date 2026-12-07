@@ -217,15 +217,31 @@ internal fun facts(vararg parts: String?): String =
         .joinToString(FACT_SEPARATOR) { fact -> keepTogether(fact) }
 
 /**
- * Chinese text may break between any two characters, so a no-break space alone is not enough:
- * a word joiner goes between every character of the fact, and spaces become no-break spaces.
+ * Keeps one fact on one line when it fits. Chinese and Japanese may break between any two
+ * characters, so a word joiner goes between every character and spaces become no-break spaces.
+ * Languages that separate words with spaces never break inside a word; there a short fact such as
+ * "12.4 GB" is bound with no-break spaces, while a longer one keeps its spaces so it can wrap
+ * between words instead of being forced apart mid-word when it is wider than the line.
  */
-internal fun keepTogether(fact: String): String = buildString {
-    fact.forEachIndexed { index, char ->
-        if (index > 0) append(WORD_JOINER)
-        append(if (char == ' ') NO_BREAK_SPACE else char)
+internal fun keepTogether(fact: String): String = when {
+    fact.any(::breaksBetweenCharacters) -> buildString {
+        fact.forEachIndexed { index, char ->
+            if (index > 0) append(WORD_JOINER)
+            append(if (char == ' ') NO_BREAK_SPACE else char)
+        }
     }
+    fact.count { it == ' ' } <= SHORT_FACT_SPACES -> fact.replace(' ', NO_BREAK_SPACE)
+    else -> fact
 }
+
+private fun breaksBetweenCharacters(char: Char): Boolean =
+    when (Character.UnicodeScript.of(char.code)) {
+        Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA -> true
+        else -> false
+    }
+
+/** Up to three words, such as a number with its unit or "3 days ago", stay together. */
+private const val SHORT_FACT_SPACES = 2
 
 private const val FACT_SEPARATOR = " · "
 private const val NO_BREAK_SPACE = '\u00A0'
