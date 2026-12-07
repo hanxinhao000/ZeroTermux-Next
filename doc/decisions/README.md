@@ -22,3 +22,4 @@
 | [0014](0014-ai-commands-not-run.md) | AI 助手的命令只填入命令行，不自动执行 | 已被 0015 取代 |
 | [0015](0015-ai-operates-terminal.md) | AI 持续操作终端，按设置决定哪些命令先确认 | 已采纳 |
 | [0016](0016-termux-proot-runtime.md) | 运行引擎用 termux/proot，Termux 环境保留官方前缀 | 已采纳 |
+| [0017](0017-legacy-backup-import.md) | 导入导出兼容原版 ZeroTermux 的备份包 | 已采纳 |
