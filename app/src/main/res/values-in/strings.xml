@@ -33,7 +33,7 @@
     <string name="runtime_profile_delete">Hapus konfigurasi</string>
     <string name="delete">Hapus</string>
     <string name="runtime_profile_delete_confirm">Hapus %1$s?</string>
-    <string name="runtime_profile_delete_body">Lingkungan yang menggunakannya akan memakai konfigurasi default runtime tersebut.</string>
+    <string name="runtime_profile_delete_body">Lingkungan yang menggunakannya akan beralih ke konfigurasi default runtime masing-masing.</string>
     <string name="profile_storage">Penyimpanan ponsel</string>
     <string name="profile_storage_body">Penyimpanan bersama muncul di /sdcard di dalam lingkungan.</string>
     <string name="profile_binds">Folder</string>
@@ -131,14 +131,14 @@
     <string name="sync_webdav_url">URL server WebDAV</string>
     <string name="sync_worker_url">URL layanan sinkronisasi yang kompatibel</string>
     <string name="sync_optional_user">Nama pengguna (opsional)</string>
-    <string name="sync_optional_directory">Folder remote (opsional)</string>
+    <string name="sync_optional_directory">Folder jarak jauh (opsional)</string>
     <string name="save_sync_config">Simpan konfigurasi</string>
     <string name="sync_config_saved">Konfigurasi disimpan</string>
     <string name="ssh_authentication">Autentikasi</string>
     <string name="ssh_auth_password">Kata sandi</string>
     <string name="ssh_auth_key">Kunci SSH</string>
     <string name="ssh_auth_fido">Kunci keamanan (FIDO2)</string>
-    <string name="ssh_password_preview">Anda memasukkan kata sandi saat terhubung. ZeroTermux tidak menyimpannya.</string>
+    <string name="ssh_password_preview">Anda memasukkan kata sandi saat menghubungkan. ZeroTermux tidak menyimpannya.</string>
     <string name="edit_ssh_host">Edit host SSH</string>
     <string name="edit_ssh_host_for">Edit host SSH %1$s</string>
     <string name="ssh_passphrase_prompt">Frasa sandi kunci SSH</string>
@@ -148,13 +148,13 @@
     <string name="ssh_fido_pin">Kunci keamanan meminta PIN</string>
     <string name="ssh_fido_pin_body">Masukkan PIN kunci keamanan.</string>
     <string name="ssh_fido_touch">Menunggu sentuhan</string>
-    <string name="ssh_fido_touch_body">Sentuh kontak pada kunci keamanan untuk mengonfirmasi koneksi ini.</string>
+    <string name="ssh_fido_touch_body">Sentuh sensor pada kunci keamanan untuk mengonfirmasi koneksi ini.</string>
     <string name="ssh_change_method">Ganti metode autentikasi</string>
     <string name="environment_name">Nama lingkungan</string>
     <string name="delete_environment">Hapus lingkungan</string>
     <string name="delete_environment_confirmation">Hapus %1$s?</string>
-    <string name="delete_environment_active">Ini mengakhiri sesi terminalnya dan menghapus semua file di lingkungan. Tindakan ini tidak dapat dibatalkan.</string>
-    <string name="delete_environment_idle">Ini menghapus semua file di lingkungan. Tindakan ini tidak dapat dibatalkan.</string>
+    <string name="delete_environment_active">Tindakan ini mengakhiri sesi terminalnya dan menghapus semua file di lingkungan ini, serta tidak dapat dibatalkan.</string>
+    <string name="delete_environment_idle">Tindakan ini menghapus semua file di lingkungan ini dan tidak dapat dibatalkan.</string>
     <string name="create_environment_title">Buat lingkungan</string>
     <string name="from_cloud">Unduh distro</string>
     <string name="origin_official">Resmi</string>
@@ -164,7 +164,7 @@
     <string name="package_shared_by">Dibagikan oleh %1$s</string>
     <string name="package_command_line">Hanya baris perintah</string>
     <string name="package_debian_xfce">Debian 12 dengan Xfce</string>
-    <string name="package_debian_xfce_summary">Termasuk desktop Xfce dan fonta Mandarin</string>
+    <string name="package_debian_xfce_summary">Termasuk desktop Xfce dan font Tionghoa</string>
     <string name="package_ubuntu_python">Ubuntu 24.04 untuk Python</string>
     <string name="package_ubuntu_python_summary">Python 3.12, pip, dan Jupyter sudah terinstal</string>
     <string name="package_alpine_web">Server web Alpine</string>
@@ -175,7 +175,7 @@
     <string name="termux_default_environment">Termux native</string>
     <string name="confirm_environment">Konfirmasi lingkungan</string>
     <string name="local_import_preview">Pilih cadangan lingkungan yang Anda ekspor sebelumnya.</string>
-    <string name="unsupported_import">File ini bukan cadangan lingkungan yang diekspor ZeroTermux. Pilih file lain.</string>
+    <string name="unsupported_import">File ini bukan cadangan lingkungan yang diekspor oleh ZeroTermux. Pilih file lain.</string>
     <string name="choose_file">Pilih file</string>
     <string name="reading_manifest">Membaca informasi file</string>
     <string name="preview_download_size">Ukuran unduhan: sekitar %1$s</string>
@@ -193,13 +193,13 @@
     <string name="export_failed">Gagal mengekspor</string>
     <string name="export_failed_body">Tidak dapat menulis file. Pilih lokasi lain lalu coba lagi.</string>
     <string name="select_environment_for">Pilih %1$s</string>
-    <string name="exit_selection">Keluar dari pilihan</string>
+    <string name="exit_selection">Keluar dari mode pilih</string>
     <string name="select_all">Pilih semua</string>
     <string name="clear_selection">Kosongkan pilihan</string>
     <string name="action_export">Ekspor</string>
     <string name="action_delete">Hapus</string>
     <string name="batch_export_result">%1$d dari %2$d lingkungan diekspor.</string>
-    <string name="batch_delete_configs_only">File di lingkungan yang dipilih akan dihapus bersamanya dan tidak dapat dipulihkan.</string>
+    <string name="batch_delete_configs_only">File di lingkungan yang dipilih akan ikut terhapus dan tidak dapat dipulihkan.</string>
     <string name="add_environment">Tambah lingkungan</string>
     <string name="session_number">Sesi %1$d</string>
     <string name="running_for">Aktif %1$s</string>
@@ -215,7 +215,7 @@
     <string name="reset_terminal">Atur ulang terminal</string>
     <string name="keep_screen_on">Biarkan layar menyala</string>
     <string name="first_run_title">Instal lingkungan Linux pertama Anda</string>
-    <string name="first_run_body">Ubuntu 26.04 cocok untuk sebagian besar kebutuhan pengembangan. Ukuran unduhan sekitar 375 MB.</string>
+    <string name="first_run_body">Ubuntu 26.04 cocok untuk sebagian besar kebutuhan pengembangan. Ukuran unduhan sekitar 375 MB.</string>
     <string name="install_ubuntu">Instal Ubuntu</string>
     <string name="other_ways">Opsi lain</string>
     <string name="enable_termux">Aktifkan Termux native</string>
@@ -236,10 +236,10 @@
     <string name="plugin_enabled">Aktif</string>
     <string name="plugin_works_in">Berfungsi di</string>
     <string name="plugin_runtimes">Runtime: %1$s</string>
-    <string name="plugin_changes">Apa yang diubahnya</string>
+    <string name="plugin_changes">Yang diubah</string>
     <string name="plugin_changes_note">Dinyatakan oleh pengembang. Plugin terinstal berjalan dengan izin Anda.</string>
     <string name="plugin_changes_ui">Antarmuka</string>
-    <string name="plugin_changes_exec">Menjalankan</string>
+    <string name="plugin_changes_exec">Eksekusi</string>
     <string name="plugin_about">Tentang</string>
     <string name="plugin_source">Sumber</string>
     <string name="source_code">Kode sumber</string>
@@ -248,21 +248,21 @@
     <string name="plugin_verified">Identitas terverifikasi</string>
     <string name="plugin_details">Detail plugin</string>
     <string name="uninstall_confirm">Copot %1$s?</string>
-    <string name="uninstall_body">Pengaturan dan data plugin akan dihapus. Untuk sementara tidak memakainya, matikan “Aktif” saja.</string>
+    <string name="uninstall_body">Setelan dan data plugin akan dihapus. Untuk menghentikan penggunaannya sementara, nonaktifkan opsi “Aktif”.</string>
     <string name="plugin_no_results">Tidak ada plugin yang cocok</string>
     <string name="all_environments">Semua lingkungan</string>
     <string name="plugin_installs">%1$s kali instalasi</string>
     <string name="plugin_extra_keys">Editor tombol ekstra</string>
     <string name="plugin_extra_keys_summary">Edit baris tombol ekstra di bawah terminal secara visual.</string>
-    <string name="plugin_extra_keys_about">Seret tombol untuk mengubah urutan dan tambahkan kombinasi tombol atau cuplikan perintah. Pengaturan disimpan per lingkungan.</string>
+    <string name="plugin_extra_keys_about">Seret tombol untuk mengubah urutan dan tambahkan kombinasi tombol atau cuplikan perintah. Setelan disimpan per lingkungan.</string>
     <string name="plugin_extra_keys_ui">Mengubah baris tombol ekstra di halaman terminal</string>
     <string name="plugin_colors">Skema warna terminal</string>
     <string name="plugin_colors_summary">40 skema warna terminal, diatur per lingkungan.</string>
     <string name="plugin_colors_about">Termasuk skema gelap dan terang umum. Beri setiap lingkungan skemanya sendiri agar mudah dibedakan.</string>
-    <string name="plugin_colors_ui">Mengganti warna teks dan latar terminal</string>
+    <string name="plugin_colors_ui">Mengganti warna teks dan latar belakang terminal</string>
     <string name="plugin_mirror">Pengalih mirror</string>
-    <string name="plugin_mirror_summary">Mengukur mirror apt dan pkg lalu beralih ke yang lebih cepat.</string>
-    <string name="plugin_mirror_about">Menampilkan mirror terdekat beserta kecepatan terukurnya, menulis ulang konfigurasi setelah Anda memilih, dan dapat mengembalikan yang asli.</string>
+    <string name="plugin_mirror_summary">Mengukur kecepatan mirror apt dan pkg lalu beralih ke yang lebih cepat.</string>
+    <string name="plugin_mirror_about">Menampilkan mirror terdekat beserta kecepatan terukurnya, menulis ulang konfigurasi setelah Anda memilih, dan dapat mengembalikan konfigurasi asli.</string>
     <string name="plugin_mirror_exec1">Mengubah konfigurasi sumber paket di lingkungan</string>
     <string name="plugin_mirror_exec2">Mengakses jaringan untuk mengukur kecepatan mirror</string>
     <string name="plugin_qemu">Mesin virtual QEMU</string>
@@ -290,7 +290,7 @@
     <string name="close_session_confirm">Tutup sesi %1$d?</string>
     <string name="close_session_running">%1$s masih berjalan. Menutup sesi akan mengakhirinya.</string>
     <string name="plugin_extra_keys_whatsnew">1.2.0: Tata letak tombol disimpan per lingkungan.</string>
-    <string name="plugin_colors_whatsnew">2.1.0: Menambah 8 skema terang dan memperbaiki warna teks terpilih di latar gelap.</string>
+    <string name="plugin_colors_whatsnew">2.1.0: Menambah 8 skema terang dan memperbaiki warna teks terpilih di latar belakang gelap.</string>
     <string name="plugin_mirror_whatsnew">0.9.4: Mirror diukur secara paralel dan diurutkan menurut latensi.</string>
     <string name="plugin_qemu_whatsnew">3.0.2: Memperbaiki hilangnya jaringan saat melanjutkan mesin yang dijeda.</string>
     <string name="plugin_backup_whatsnew">1.0.1: Menampilkan ukuran cadangan di notifikasi penyelesaian.</string>
@@ -346,7 +346,7 @@
     <string name="permission_overlay">Tampilkan di atas aplikasi lain</string>
     <string name="permission_overlay_purpose">Memungkinkan terminal terbuka dari latar belakang dan menampilkan jendela mengambang.</string>
     <string name="permission_vendor">Aturan latar belakang produsen ponsel</string>
-    <string name="permission_vendor_purpose">Sebagian ponsel memiliki aturan mulai-otomatis dan latar belakang tersendiri. Izinkan aktivitas latar belakang di halaman info aplikasi.</string>
+    <string name="permission_vendor_purpose">Sebagian ponsel memiliki pembatasan mulai otomatis dan latar belakang tersendiri. Izinkan aktivitas latar belakang di halaman info aplikasi.</string>
     <string name="permission_install">Instal aplikasi tidak dikenal</string>
     <string name="permission_install_purpose">Digunakan untuk menginstal pembaruan aplikasi dan plugin yang dikemas sebagai paket.</string>
     <string name="shortcut_continue">Lanjutkan</string>
@@ -357,16 +357,16 @@
     <string name="repair_notice">Plugin tidak dimuat dan skrip awal lingkungan tidak dijalankan. Setelah diperbaiki, ketuk “Keluar dari mode perbaikan” untuk menggunakan aplikasi seperti biasa.</string>
     <string name="repair_environments">Lingkungan</string>
     <string name="repair_env_ok">OK</string>
-    <string name="repair_env_failed">Terakhir kali gagal dimulai</string>
+    <string name="repair_env_failed">Gagal dimulai terakhir kali</string>
     <string name="repair_env_repaired">Diperbaiki, siap dimulai</string>
     <string name="repair_action">Perbaiki</string>
     <string name="repair_plugins">Plugin</string>
     <string name="repair_plugins_none">Tidak ada plugin aktif</string>
     <string name="repair_exit">Keluar dari mode perbaikan</string>
     <string name="repair_action_disable">Nonaktifkan semua</string>
-    <string name="ssh_key_generated">%1$s dibuat</string>
-    <string name="ssh_key_imported">%1$s diimpor</string>
-    <string name="ssh_key_registered">%1$s didaftarkan</string>
+    <string name="ssh_key_generated">Dibuat %1$s</string>
+    <string name="ssh_key_imported">Diimpor %1$s</string>
+    <string name="ssh_key_registered">Didaftarkan %1$s</string>
     <string name="ssh_key_has_passphrase">Dilindungi frasa sandi</string>
     <string name="ssh_key_has_pin">Perlu PIN</string>
     <string name="ssh_key_generate">Buat kunci baru</string>
@@ -380,7 +380,7 @@
     <string name="ssh_key_register_body">Hubungkan kunci keamanan, ketuk “Daftarkan”, lalu sentuh saat diminta.</string>
     <string name="ssh_key_require_pin">Minta PIN saat digunakan</string>
     <string name="ssh_key_register_action">Daftarkan</string>
-    <string name="ssh_keys_empty">Belum ada kunci SSH. Buat atau impor satu untuk masuk ke host SSH dan sinkronisasi SFTP.</string>
+    <string name="ssh_keys_empty">Belum ada kunci SSH. Buat atau impor kunci untuk masuk ke host SSH dan sinkronisasi SFTP.</string>
     <string name="ssh_security_keys">Kunci keamanan</string>
     <string name="ssh_key_files">Kunci</string>
     <string name="ssh_public_key">Kunci publik</string>
@@ -389,7 +389,7 @@
     <string name="ssh_copy_public_key">Salin kunci publik</string>
     <string name="ssh_fingerprint">Sidik jari</string>
     <string name="ssh_key_hosts">Host yang menggunakan kunci ini</string>
-    <string name="ssh_key_hosts_none">Belum digunakan host mana pun.</string>
+    <string name="ssh_key_hosts_none">Belum digunakan oleh host mana pun.</string>
     <string name="ssh_key_delete">Hapus kunci</string>
     <string name="ssh_key_delete_title">Hapus “%1$s”?</string>
     <string name="ssh_key_delete_body">Tindakan ini tidak dapat dibatalkan. Kunci publik tetap ada di server sampai Anda menghapusnya di sana.</string>
@@ -427,7 +427,7 @@
     <string name="ai_example_update">Perbarui paket</string>
     <string name="ssh_auth_canceled">Autentikasi dibatalkan</string>
     <string name="ssh_auth_timed_out">Waktu tunggu kunci keamanan habis</string>
-    <string name="ssh_auth_ended_body">Bisa coba lagi, atau ganti metode autentikasi.</string>
+    <string name="ssh_auth_ended_body">Coba lagi, atau pilih metode autentikasi lain.</string>
     <string name="debug_host_key_changed">Sidik jari host berubah</string>
     <string name="debug_ask_questions">Host meminta kode verifikasi</string>
     <string name="debug_network_down">Jaringan terputus</string>
@@ -435,9 +435,9 @@
     <string name="ssh_signing_in">Sedang masuk</string>
     <string name="ssh_host_key_new">Konfirmasi host</string>
     <string name="ssh_host_key_new_body">Ini koneksi pertama ke host ini. Cocokkan sidik jari di bawah dengan administrator host; hubungkan hanya jika sama.</string>
-    <string name="ssh_host_key_trust">Percaya dan hubungkan</string>
+    <string name="ssh_host_key_trust">Percayai dan hubungkan</string>
     <string name="ssh_host_key_changed">Sidik jari host berubah</string>
-    <string name="ssh_host_key_changed_body">Host ini menampilkan kunci yang berbeda dari koneksi terakhir. Sistem mungkin telah diinstal ulang, atau mesin lain menyamar sebagai host ini. Jangan hubungkan sebelum Anda mengetahuinya.</string>
+    <string name="ssh_host_key_changed_body">Host ini menampilkan kunci yang berbeda dari koneksi terakhir. Sistem mungkin telah diinstal ulang, atau mesin lain menyamar sebagai host ini. Jangan hubungkan sebelum Anda memastikan penyebabnya.</string>
     <string name="ssh_host_key_previous">Koneksi terakhir</string>
     <string name="ssh_host_key_current">Koneksi ini</string>
     <string name="ssh_host_key_dont_connect">Jangan hubungkan</string>
@@ -455,7 +455,7 @@
     <string name="ssh_pin_wrong">PIN salah.</string>
     <string name="ssh_unlock">Buka kunci</string>
     <string name="ssh_continue">Lanjutkan</string>
-    <string name="ssh_key_register_touch_body">Sentuh kontak pada kunci keamanan untuk menyelesaikan pendaftaran.</string>
+    <string name="ssh_key_register_touch_body">Sentuh sensor pada kunci keamanan untuk menyelesaikan pendaftaran.</string>
     <string name="ssh_key_register_timed_out">Tidak ada sentuhan yang terdeteksi. Pastikan kunci keamanan terhubung lalu coba lagi.</string>
     <string name="ai_format_openai_body">Untuk OpenAI, serta layanan lain dan server model lokal yang menggunakan format sama.</string>
     <string name="ai_format_anthropic_body">Untuk model Claude dari Anthropic, serta layanan lain yang menggunakan format sama.</string>
@@ -490,7 +490,7 @@
     <string name="ai_waiting_confirmation">AI menunggu konfirmasi</string>
     <string name="ai_close_session_body">AI sedang mengoperasikan sesi ini. Menutupnya akan menghentikan AI.</string>
     <string name="ai_approval">Konfirmasi sebelum menjalankan</string>
-    <string name="ai_approval_read_only">Jalankan perintah baca-saja, konfirmasi sisanya</string>
+    <string name="ai_approval_read_only">Jalankan perintah hanya baca, konfirmasi sisanya</string>
     <string name="ai_approval_every">Konfirmasi setiap perintah</string>
     <string name="ai_approval_none">Jalankan semuanya tanpa bertanya</string>
     <string name="ai_step_check_installed">Periksa apakah %1$s sudah terinstal</string>
@@ -498,12 +498,12 @@
     <string name="ai_step_install">Instal %1$s</string>
     <string name="ai_step_verify">Pastikan %1$s berfungsi</string>
     <string name="ai_step_upgrade">Perbarui paket terinstal</string>
-    <string name="ai_step_disk">Periksa ruang di setiap sistem berkas</string>
+    <string name="ai_step_disk">Periksa ruang di setiap sistem file</string>
     <string name="ai_step_largest">Temukan folder terbesar di folder saat ini</string>
     <string name="ai_step_memory">Periksa penggunaan memori</string>
     <string name="ai_done_install">%1$s terinstal, versi %2$s.</string>
     <string name="ai_done_upgrade">Semua paket sudah versi terbaru.</string>
-    <string name="ai_done_disk">Sistem berkas root terisi 41%%, sisa 18 GB; folder terbesar di folder saat ini adalah projects, 2.1 GB.</string>
+    <string name="ai_done_disk">Sistem file root terisi 41%%, tersisa 18 GB; folder terbesar di folder saat ini adalah projects, 2.1 GB.</string>
     <string name="ai_done_memory">Memori 3.8 GB, terpakai 1.2 GB.</string>
     <string name="ai_done_unknown">AI tidak dapat memahami tugas ini. Coba ungkapkan dengan kata lain, atau jelaskan langkah yang diinginkan.</string>
     <string name="ai_done_install_skipped">%1$s tidak terinstal: langkah instalasi dilewati.</string>
@@ -511,34 +511,34 @@
     <string name="ai_done_upgrade_skipped">Paket tidak diperbarui: langkah pembaruan dilewati.</string>
     <string name="ai_done_check_skipped">Tidak selesai: langkah yang memeriksa sistem dilewati.</string>
     <plurals name="selection_count">
-        <item quantity="other">%d item dipilih</item>
+        <item quantity="other">%d item dipilih</item>
     </plurals>
     <plurals name="batch_delete_confirmation">
         <item quantity="other">Hapus %d lingkungan?</item>
     </plurals>
     <plurals name="batch_delete_sessions">
-        <item quantity="other">Ini juga mengakhiri %d sesi terminal lokal.</item>
+        <item quantity="other">Tindakan ini juga mengakhiri %d sesi terminal lokal.</item>
     </plurals>
     <plurals name="batch_export_success">
         <item quantity="other">%d lingkungan diekspor.</item>
     </plurals>
     <plurals name="session_count">
-        <item quantity="other">%d sesi</item>
+        <item quantity="other">%d sesi</item>
     </plurals>
     <plurals name="duration_minutes">
-        <item quantity="other">%d menit</item>
+        <item quantity="other">%d menit</item>
     </plurals>
     <plurals name="duration_hours">
-        <item quantity="other">%d jam</item>
+        <item quantity="other">%d jam</item>
     </plurals>
     <plurals name="minutes_ago">
-        <item quantity="other">%d menit yang lalu</item>
+        <item quantity="other">%d menit yang lalu</item>
     </plurals>
     <plurals name="hours_ago">
-        <item quantity="other">%d jam yang lalu</item>
+        <item quantity="other">%d jam yang lalu</item>
     </plurals>
     <plurals name="days_ago">
-        <item quantity="other">%d hari yang lalu</item>
+        <item quantity="other">%d hari yang lalu</item>
     </plurals>
     <plurals name="switch_session">
         <item quantity="other">Ganti sesi, %d terbuka</item>
