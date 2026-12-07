@@ -14,7 +14,7 @@
 | libandroid-shmem | termux-package | 0.7 | PRoot 的依赖库：Android 共享内存 |
 | libtalloc | termux-package | 2.5.0 | PRoot 的依赖库：talloc 内存管理 |
 | proot | termux-package | 5.1.107.104 | PRoot 运行引擎：libproot.so 与加载器 libproot_loader.so |
-| rootfs-images | index | latest | 发行版环境的 rootfs 镜像目录：运行时按目录页取最新构建并用 SHA256SUMS 校验 |
+| rootfs-images | index | latest | 官方 rootfs 镜像目录：应用不再在运行时读取，由下载站清单的生成工具按目录页取最新构建并用 SHA256SUMS 校验 |
 | termux-bootstrap | release-asset | bootstrap-2026.12.06-r1+apt.android-7 | Termux 官方初始文件包：解压后得到 Termux 前缀 |
 
 ## 登记格式
