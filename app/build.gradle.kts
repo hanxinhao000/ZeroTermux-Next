@@ -2,10 +2,13 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
-import org.gradle.api.tasks.Copy
+import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
@@ -61,13 +64,6 @@ android {
         jniLibs {
             // PRoot and its loader must exist as files in the native library directory to run.
             useLegacyPackaging = true
-        }
-    }
-
-    sourceSets {
-        getByName("main") {
-            // generateUpstreamAssets copies the registry files the app reads into this dir.
-            assets.srcDir("build/generated/upstream-assets")
         }
     }
 
@@ -252,16 +248,37 @@ val checkRuntimeLibs = tasks.register("checkRuntimeLibs") {
     }
 }
 
-val generateUpstreamAssets = tasks.register<Copy>("generateUpstreamAssets") {
-    description = "Copies the upstream registry files the app reads into generated assets"
-    from(rootProject.file("upstream/termux-bootstrap.json"))
-    into("build/generated/upstream-assets/upstream")
+abstract class GenerateUpstreamAssetsTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val registry: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val target = outputDir.get().asFile.resolve("upstream")
+        target.deleteRecursively()
+        registry.get().asFile.copyTo(target.resolve(registry.get().asFile.name))
+    }
 }
 
-tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }
-    .configureEach {
-        dependsOn(generateUpstreamAssets)
+// Registered as a generated asset directory so every task reading assets, lint included,
+// depends on the copy.
+val generateUpstreamAssets = tasks.register<GenerateUpstreamAssetsTask>("generateUpstreamAssets") {
+    description = "Copies the upstream registry files the app reads into generated assets"
+    registry.set(rootProject.layout.projectDirectory.file("upstream/termux-bootstrap.json"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            generateUpstreamAssets,
+            GenerateUpstreamAssetsTask::outputDir,
+        )
     }
+}
 
 tasks.named("preBuild") {
     dependsOn(checkRuntimeLibs)
