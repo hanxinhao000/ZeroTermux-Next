@@ -317,7 +317,6 @@
     <string name="connect_to">Hubungkan ke %1$s</string>
     <string name="last_connected">Terakhir terhubung %1$s</string>
     <string name="not_connected_yet">Belum pernah terhubung</string>
-    <string name="terminal_input">Input terminal</string>
     <string name="key_up">Panah atas</string>
     <string name="key_down">Panah bawah</string>
     <string name="key_left">Panah kiri</string>
