@@ -1,6 +1,7 @@
 package io.zerotermux.next.app
 
 import android.app.Application
+import io.zerotermux.next.R
 import android.content.Context
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
@@ -16,7 +17,9 @@ import io.zerotermux.next.common.ThemeMode
 import io.zerotermux.next.common.supportsSystemColors
 import io.zerotermux.next.environment.data.EnvironmentBackend
 import io.zerotermux.next.environment.data.MockEnvironmentBackend
+import io.zerotermux.next.environment.RuntimeProfileActions
 import io.zerotermux.next.environment.data.MockRuntimeProbe
+import io.zerotermux.next.environment.data.RuntimeProfileStore
 import io.zerotermux.next.plugins.data.PluginStore
 import io.zerotermux.next.settings.AppearanceSettings
 import io.zerotermux.next.settings.HomeDisplaySettings
@@ -37,6 +40,18 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         scope = viewModelScope,
     )
     val plugins = PluginStore(showExamples = backend.snapshot.value.showExamples)
+    val profiles = RuntimeProfileStore(
+        application.getSharedPreferences("runtime_profiles", Context.MODE_PRIVATE),
+        showExamples = backend.snapshot.value.showExamples,
+    )
+    val profileActions = RuntimeProfileActions(
+        save = profiles::save,
+        delete = { id ->
+            profiles.delete(id)
+            backend.forgetProfile(id)
+        },
+        newId = profiles::newId,
+    )
     val ai = AiSettingsStore(application.getSharedPreferences("ai", Context.MODE_PRIVATE))
     val permissionReminders = PermissionReminders(
         application.getSharedPreferences("permissions", Context.MODE_PRIVATE),
@@ -100,48 +115,28 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         backend.resetExamples(show)
         ssh.setExamples(show)
         plugins.setExamples(show)
+        profiles.setExamples(show)
         sshKeys.setExamples(show)
     }
 
-    /** Debug switches for the mock SSH connection; they apply until the process ends. */
-    val keyNotResponding = MockSshAuthenticator.keyNotResponding.asStateFlow()
-    val rejectSecrets = MockSshAuthenticator.rejectSecrets.asStateFlow()
-
-    fun setKeyNotResponding(on: Boolean) {
-        MockSshAuthenticator.keyNotResponding.value = on
-    }
-
-    fun setRejectSecrets(on: Boolean) {
-        MockSshAuthenticator.rejectSecrets.value = on
-    }
-
-    val hostKeyChanged = MockSshAuthenticator.hostKeyChanged.asStateFlow()
-    val askQuestions = MockSshAuthenticator.askQuestions.asStateFlow()
-    val networkDown = ssh.networkDown.asStateFlow()
-
-    fun setHostKeyChanged(on: Boolean) {
-        MockSshAuthenticator.hostKeyChanged.value = on
-    }
-
-    fun setAskQuestions(on: Boolean) {
-        MockSshAuthenticator.askQuestions.value = on
-    }
-
-    fun setNetworkDown(on: Boolean) {
-        ssh.networkDown.value = on
-    }
-
-    /** Debug switches for where chroot-ng can't run; they apply until the process ends. */
-    val deviceNoChrootNg = MockRuntimeProbe.deviceUnsupported.asStateFlow()
-    val environmentNoChrootNg = MockRuntimeProbe.environmentUnsupported.asStateFlow()
-
-    fun setDeviceNoChrootNg(on: Boolean) {
-        MockRuntimeProbe.deviceUnsupported.value = on
-    }
-
-    fun setEnvironmentNoChrootNg(on: Boolean) {
-        MockRuntimeProbe.environmentUnsupported.value = on
-    }
+    /**
+     * The debug page's switches for the mock backends, in the order shown. Each lives in its mock
+     * so the page always shows what the mock does; they last until the process ends.
+     */
+    val debugSwitches: List<Pair<Int, MutableStateFlow<Boolean>>> = listOf(
+        R.string.debug_key_not_responding to MockSshAuthenticator.keyNotResponding,
+        R.string.debug_reject_secrets to MockSshAuthenticator.rejectSecrets,
+        R.string.debug_host_key_changed to MockSshAuthenticator.hostKeyChanged,
+        R.string.debug_ask_questions to MockSshAuthenticator.askQuestions,
+        R.string.debug_network_down to ssh.networkDown,
+        R.string.debug_device_no_chroot_ng to MockRuntimeProbe.chrootNgDeviceUnsupported,
+        R.string.debug_environment_no_chroot_ng to MockRuntimeProbe.chrootNgEnvironmentUnsupported,
+        R.string.debug_rooted to MockRuntimeProbe.rooted,
+        R.string.debug_device_no_chroot to MockRuntimeProbe.chrootDeviceUnsupported,
+        R.string.debug_environment_no_chroot to MockRuntimeProbe.chrootEnvironmentUnsupported,
+        R.string.debug_not_responding to MockRuntimeProbe.notResponding,
+        R.string.debug_download_interrupted to MockRuntimeProbe.downloadInterrupted,
+    )
 
     /** Deleting a key also clears it from the hosts and the SFTP sync that used it. */
     fun deleteKey(id: String) {

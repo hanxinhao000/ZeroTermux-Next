@@ -396,7 +396,7 @@ private fun EnvironmentRow(
                 }
                 if (environment.status == EnvironmentStatus.Failed) {
                     Text(
-                        stringResource(R.string.mock_start_failure),
+                        stringResource(environment.failureText),
                         modifier = Modifier.padding(start = 72.dp, end = 16.dp, bottom = 12.dp),
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall,
@@ -569,6 +569,7 @@ internal val RuntimeKind.label: Int
         RuntimeKind.Avf -> R.string.runtime_avf
         RuntimeKind.PRoot -> R.string.runtime_proot
         RuntimeKind.ChrootNg -> R.string.runtime_chroot_ng
+        RuntimeKind.Chroot -> R.string.runtime_chroot
         RuntimeKind.Termux -> R.string.runtime_termux
     }
 
@@ -577,6 +578,7 @@ internal val RuntimeKind.shortLabel: Int
         RuntimeKind.Avf -> R.string.runtime_avf_short
         RuntimeKind.PRoot -> R.string.runtime_proot_short
         RuntimeKind.ChrootNg -> R.string.runtime_chroot_ng_short
+        RuntimeKind.Chroot -> R.string.runtime_chroot_short
         RuntimeKind.Termux -> R.string.runtime_termux
     }
 

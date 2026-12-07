@@ -59,7 +59,7 @@ internal fun SyncSettingsPage(
         item {
             Column(Modifier.selectableGroup()) {
                 SyncMethod.entries.forEach { choice ->
-                    ChoiceRow(choice.label, selected = method == choice, onClick = { method = choice })
+                    ChoiceRow(stringResource(choice.label), selected = method == choice, onClick = { method = choice })
                 }
             }
         }

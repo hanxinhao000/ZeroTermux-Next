@@ -51,6 +51,7 @@ internal object CatalogStore {
         "avf" to RuntimeKind.Avf,
         "proot" to RuntimeKind.PRoot,
         "chroot-ng" to RuntimeKind.ChrootNg,
+        "chroot" to RuntimeKind.Chroot,
         "termux" to RuntimeKind.Termux,
     )
     private val SHA256_HEX = Regex("[0-9a-fA-F]{64}")

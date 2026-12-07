@@ -65,8 +65,10 @@ import io.zerotermux.next.environment.Distribution
 import io.zerotermux.next.environment.DistributionPackage
 import io.zerotermux.next.environment.PackageOrigin
 import io.zerotermux.next.environment.ROOTFS_RUNTIMES
+import io.zerotermux.next.environment.RuntimeProfile
+import io.zerotermux.next.environment.RuntimeProfileActions
 import io.zerotermux.next.environment.allows
-import io.zerotermux.next.environment.ChrootNgSupport
+import io.zerotermux.next.environment.RuntimeChecks
 import io.zerotermux.next.environment.RuntimeKind
 
 private enum class CreationStage { Sources, CloudCatalog, LocalFile, Review, Transfer, Failed, Complete }
@@ -79,13 +81,18 @@ private enum class CatalogFilter(val label: Int) {
 @Composable
 internal fun CreateEnvironmentScreen(
     onExit: () -> Unit,
-    /** Distribution, name, runtime, and the runtimes the package declared (null for all). */
-    onCreate: (Distribution, String, RuntimeKind, Set<RuntimeKind>?) -> Long,
+    /** Distribution, name, runtime, the runtimes the package declared (null for all), and the profile. */
+    onCreate: (Distribution, String, RuntimeKind, Set<RuntimeKind>?, String?) -> Long,
     onEnableTermux: () -> Unit,
     onStart: (Long) -> Unit,
     /** Reads an exported manifest; returns null when the file is not one. */
     readManifest: suspend (Uri) -> PreviewManifest?,
-    chrootNgSupport: ChrootNgSupport,
+    checks: RuntimeChecks,
+    /** Debug switch: downloads stop partway, so the failure and resume states can be seen. */
+    downloadInterrupted: Boolean,
+    profiles: List<RuntimeProfile>,
+    profileUsage: Map<String, Int>,
+    profileActions: RuntimeProfileActions,
     /** Packages offered for download, already limited to ones this device can run. */
     catalog: List<DistributionPackage>,
     initialDistribution: Distribution? = null,
@@ -115,6 +122,7 @@ internal fun CreateEnvironmentScreen(
     val declaredRuntimes = chosenPackage?.takeIf { source == CreationSource.Cloud }?.runtimes
     var distribution by rememberSaveable { mutableStateOf(initialPackage?.distribution ?: Distribution.Debian) }
     var name by rememberSaveable { mutableStateOf(initialName) }
+    var profileId by rememberSaveable { mutableStateOf<String?>(null) }
     // The first runtime the package allows, PRoot unless it declares otherwise.
     var runtime by rememberSaveable {
         mutableStateOf(ROOTFS_RUNTIMES.first { initialPackage?.runtimes.allows(it) })
@@ -123,7 +131,6 @@ internal fun CreateEnvironmentScreen(
     var fileError by rememberSaveable { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
     var progress by rememberSaveable { mutableIntStateOf(0) }
-    var failureSimulated by rememberSaveable { mutableStateOf(false) }
     var createdId by rememberSaveable { mutableStateOf<Long?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -173,18 +180,17 @@ internal fun CreateEnvironmentScreen(
     BackHandler(onBack = ::goBack)
     LaunchedEffect(stage) {
         if (stage == CreationStage.Transfer) {
-            // The official Ubuntu download fails once, so the failure and resume states can be seen.
-            val shouldFail = source == CreationSource.Cloud && packageId == "ubuntu" && !failureSimulated
-            val finalStep = if (shouldFail) DOWNLOAD_TICKS * 2 / 5 else INSTALL_TICKS
+            // An interrupted download stops partway through the download phase, or at once when resumed past it.
+            val shouldFail = source == CreationSource.Cloud && downloadInterrupted && progress < DOWNLOAD_TICKS
+            val finalStep = if (shouldFail) maxOf(progress + 1, DOWNLOAD_TICKS * 2 / 5) else INSTALL_TICKS
             while (progress < finalStep) {
                 delay(INSTALL_TICK_MS)
                 progress++
             }
             if (shouldFail) {
-                failureSimulated = true
                 stage = CreationStage.Failed
             } else {
-                createdId = onCreate(distribution, name, runtime, declaredRuntimes)
+                createdId = onCreate(distribution, name, runtime, declaredRuntimes, profileId)
                 stage = CreationStage.Complete
             }
         }
@@ -281,9 +287,9 @@ internal fun CreateEnvironmentScreen(
                         onPick = { pkg, pkgName ->
                             packageId = pkg.id
                             runtime = ROOTFS_RUNTIMES.first { pkg.runtimes.allows(it) }
+                            profileId = null
                             distribution = pkg.distribution
                             name = uniqueName(pkgName)
-                            failureSimulated = false
                             stage = CreationStage.Review
                         },
                     )
@@ -319,11 +325,24 @@ internal fun CreateEnvironmentScreen(
                             Text(stringResource(R.string.runtime_method), style = MaterialTheme.typography.labelLarge)
                             RuntimeChoice(
                                 selected = runtime,
-                                onSelect = { runtime = it },
-                                chrootNgSupport = chrootNgSupport,
+                                onSelect = {
+                                    runtime = it
+                                    // A profile belongs to one runtime; a new runtime starts from its default.
+                                    profileId = null
+                                },
+                                checks = checks,
                                 declared = declaredRuntimes,
                             )
                         }
+                        RuntimeProfileField(
+                            runtime = runtime,
+                            selectedId = profileId,
+                            profiles = profiles,
+                            usage = profileUsage,
+                            actions = profileActions,
+                            onSelect = { profileId = it },
+                            modifier = Modifier.rowBleed(),
+                        )
                         if (source == CreationSource.Cloud) {
                             val amount = "$downloadMb\u00A0MB"
                             Text(stringResource(R.string.preview_download_size, amount))

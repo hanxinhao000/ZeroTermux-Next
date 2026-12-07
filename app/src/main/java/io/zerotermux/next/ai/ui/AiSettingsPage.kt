@@ -139,7 +139,7 @@ internal fun AiSettingsPage(
                     Card {
                         Column(Modifier.selectableGroup().padding(vertical = 4.dp)) {
                             AiApproval.entries.forEach { choice ->
-                                ChoiceRow(choice.label, selected = settings.approval == choice, onClick = { onApproval(choice) })
+                                ChoiceRow(stringResource(choice.label), selected = settings.approval == choice, onClick = { onApproval(choice) })
                             }
                         }
                     }

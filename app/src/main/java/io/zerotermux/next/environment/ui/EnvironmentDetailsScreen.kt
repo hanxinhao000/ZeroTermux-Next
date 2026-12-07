@@ -72,6 +72,8 @@ import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.Distribution
 import io.zerotermux.next.environment.EnvironmentStatus
 import io.zerotermux.next.environment.LinuxEnvironment
+import io.zerotermux.next.environment.RuntimeProfile
+import io.zerotermux.next.environment.RuntimeProfileActions
 import io.zerotermux.next.environment.TerminalSession
 import io.zerotermux.next.plugins.Plugin
 import io.zerotermux.next.plugins.PluginInstall
@@ -96,6 +98,10 @@ internal fun EnvironmentDetails(
     onStop: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    profiles: List<RuntimeProfile>,
+    profileUsage: Map<String, Int>,
+    profileActions: RuntimeProfileActions,
+    onProfile: (String) -> Unit,
     /** Writes this environment's manifest to the chosen file; returns whether it succeeded. */
     onExport: suspend (Uri, String) -> Boolean,
     modifier: Modifier = Modifier,
@@ -142,7 +148,7 @@ internal fun EnvironmentDetails(
                 }
                 if (environment.status == EnvironmentStatus.Failed) {
                     Text(
-                        stringResource(R.string.mock_start_failure),
+                        stringResource(environment.failureText),
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -246,6 +252,18 @@ internal fun EnvironmentDetails(
             item(key = "manage") {
                 Column(Modifier.animateItem()) {
                     HomeGroupHeading(stringResource(R.string.details_manage))
+                    // The runtime's settings belong to the environment being managed, so they live here.
+                    if (environment.runtime.rootfs) {
+                        RuntimeProfileField(
+                            runtime = environment.runtime,
+                            selectedId = environment.profileId,
+                            profiles = profiles,
+                            usage = profileUsage,
+                            actions = profileActions,
+                            onSelect = onProfile,
+                            icon = R.drawable.ic_settings,
+                        )
+                    }
                     AppActionRow(
                         stringResource(if (exporting) R.string.export_in_progress else R.string.export_environment),
                         onClick = { if (!exporting) exportPicker.launch(previewFilename(name)) },

@@ -4,23 +4,36 @@ package io.zerotermux.next.environment
 internal const val FIRST_USER_ENVIRONMENT_ID = 4L
 
 internal enum class RuntimeKind {
-    Avf, PRoot, ChrootNg, Termux;
+    Avf, PRoot, ChrootNg, Chroot, Termux;
 
     /** Runs a distribution's root filesystem; such environments can move between the rootfs runtimes. */
-    val rootfs: Boolean get() = this == PRoot || this == ChrootNg
+    val rootfs: Boolean get() = this == PRoot || this == ChrootNg || this == Chroot
 }
 
 /** The runtimes a rootfs environment can use, in the order they are offered. */
-internal val ROOTFS_RUNTIMES = listOf(RuntimeKind.PRoot, RuntimeKind.ChrootNg)
+internal val ROOTFS_RUNTIMES = listOf(RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot)
 
 /** Whether [runtime] is allowed by a declaration; a missing declaration allows every runtime. */
 internal fun Set<RuntimeKind>?.allows(runtime: RuntimeKind): Boolean = this == null || runtime in this
 
 /**
- * Whether chroot-ng can run a given environment on this device. PRoot always can. An unsupported
- * chroot-ng stays listed with its reason, so people learn it exists and why it isn't available.
+ * Whether a runtime can run a given environment on this device. An unsupported runtime stays listed
+ * with its reason, so people learn it exists and why it isn't available; starting an environment on
+ * it fails with the same reason.
  */
-internal enum class ChrootNgSupport { Supported, DeviceUnsupported, EnvironmentUnsupported }
+internal enum class RuntimeSupport { Supported, NotRooted, DeviceUnsupported, EnvironmentUnsupported }
+
+/** The checks of the runtimes that have them; PRoot, AVF and Termux have none and always pass here. */
+internal data class RuntimeChecks(
+    val chrootNg: RuntimeSupport = RuntimeSupport.Supported,
+    val chroot: RuntimeSupport = RuntimeSupport.Supported,
+) {
+    fun of(runtime: RuntimeKind): RuntimeSupport = when (runtime) {
+        RuntimeKind.ChrootNg -> chrootNg
+        RuntimeKind.Chroot -> chroot
+        RuntimeKind.Avf, RuntimeKind.PRoot, RuntimeKind.Termux -> RuntimeSupport.Supported
+    }
+}
 internal enum class EnvironmentStatus { Running, Stopped, Ready, Starting, Failed }
 internal enum class Distribution { Debian, Ubuntu, Alpine, Termux }
 
@@ -37,6 +50,10 @@ internal data class LinuxEnvironment(
     val lastUsedAt: Long? = null,
     /** Runtimes its package declared it supports; null means it declared none, so all of them. */
     val declaredRuntimes: Set<RuntimeKind>? = null,
+    /** The runtime profile it refers to; null uses its runtime's default profile. */
+    val profileId: String? = null,
+    /** Why the last start failed when a runtime check stopped it; null for any other failure. */
+    val failure: RuntimeSupport? = null,
 ) {
     val canRename: Boolean get() = distribution != Distribution.Termux
     /** Termux native is the base every other environment runs on; it can't be exported or removed. */

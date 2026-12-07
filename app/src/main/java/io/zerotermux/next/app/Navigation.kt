@@ -24,7 +24,7 @@ import io.zerotermux.next.settings.Destination
 /** Every screen above the three top-level destinations. */
 internal enum class Page {
     Settings, Debug, HomeDisplay, StartPage, Language, Permissions, Repair, Sync, SshKeys, SshKeyDetail,
-    About, Licenses, Ai, Details, Terminal, SshTerminal, Creation, PluginDetail,
+    About, Licenses, Ai, Details, Terminal, SshTerminal, Creation, PluginDetail, RuntimeProfiles,
 }
 
 /** Identifies one screen; a change of key is a page transition, anything else updates in place. */
@@ -59,7 +59,8 @@ internal class AppNavigation(startPage: Destination) {
     private fun Page.parent(): Page? = when (this) {
         Page.SshKeyDetail -> Page.SshKeys
         Page.Licenses -> Page.About
-        Page.Debug, Page.StartPage, Page.Language, Page.Sync, Page.SshKeys, Page.About, Page.HomeDisplay, Page.Ai -> Page.Settings
+        Page.Debug, Page.StartPage, Page.Language, Page.Sync, Page.SshKeys, Page.About, Page.HomeDisplay, Page.Ai,
+        Page.RuntimeProfiles -> Page.Settings
         Page.Permissions -> Page.Settings.takeIf { permissionsFromSettings }
         Page.Terminal -> Page.Details.takeIf { terminalFromDetails }
         else -> null

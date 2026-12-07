@@ -17,6 +17,7 @@ import io.zerotermux.next.environment.EnvironmentSnapshot
 import io.zerotermux.next.environment.EnvironmentStatus
 import io.zerotermux.next.environment.LinuxEnvironment
 import io.zerotermux.next.environment.RuntimeKind
+import io.zerotermux.next.environment.RuntimeSupport
 import io.zerotermux.next.environment.TerminalSession
 
 
@@ -36,12 +37,17 @@ internal interface EnvironmentBackend {
         name: String,
         runtime: RuntimeKind,
         declaredRuntimes: Set<RuntimeKind>?,
+        profileId: String?,
     ): Long
     fun enableTermux(): Long
     fun resetExamples(showExamples: Boolean)
     fun rename(id: Long, name: String)
     /** Moves a stopped rootfs environment to another rootfs runtime; both use the same files. */
     fun setRuntime(id: Long, runtime: RuntimeKind)
+    /** Points an environment at a runtime profile; null goes back to its runtime's default. */
+    fun setProfile(id: Long, profileId: String?)
+    /** A deleted profile's environments go back to their runtime's default. */
+    fun forgetProfile(profileId: String)
     fun delete(id: Long): Boolean
     fun deleteAll(ids: Set<Long>): Boolean
 }
@@ -53,9 +59,10 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
             1, Distribution.Debian, RuntimeKind.Avf, "12.4 GB", EnvironmentStatus.Running,
             startedAt = loadedAt - 42 * MINUTE, lastUsedAt = loadedAt - 6 * MINUTE,
         ),
+        // Refers to the example "dev" profile, so editing a profile shared by environments can be tried.
         LinuxEnvironment(
             2, Distribution.Ubuntu, RuntimeKind.PRoot, "4.8 GB", EnvironmentStatus.Stopped,
-            lastUsedAt = loadedAt - 3 * DAY,
+            lastUsedAt = loadedAt - 3 * DAY, profileId = RuntimeProfileStore.EXAMPLE_DEVELOPMENT,
         ),
         // Example of a failed start, of a renamed environment and of one that runs on chroot-ng.
         LinuxEnvironment(
@@ -89,7 +96,6 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
         (savedEnvironments.maxOfOrNull { it.id } ?: (FIRST_USER_ENVIRONMENT_ID - 1L)) + 1L,
     )
     private var generation = 0L
-    private var failFirstUbuntuStart = true
 
     override suspend fun start(id: Long) {
         val environment = state.value.environments.find { it.id == id } ?: return
@@ -100,18 +106,22 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
         // A preview reset can restore a row with the same ID while this start is pending.
         if (id < FIRST_USER_ENVIRONMENT_ID && currentGeneration != generation) return
 
-        val fail = id == 2L && failFirstUbuntuStart
-        if (fail) failFirstUbuntuStart = false
-        if (fail) {
-            setStatus(id, EnvironmentStatus.Failed)
+        // The runtime is checked again at every start: root can be revoked and a device updated.
+        val support = MockRuntimeProbe.checks().of(environment.runtime)
+        if (support != RuntimeSupport.Supported) {
+            update(id) { it.copy(status = EnvironmentStatus.Failed, failure = support) }
+            return
+        }
+        if (MockRuntimeProbe.notResponding.value) {
+            update(id) { it.copy(status = EnvironmentStatus.Failed, failure = null) }
         } else {
-            update(id) { it.copy(status = EnvironmentStatus.Running, startedAt = System.currentTimeMillis()) }
+            update(id) { it.copy(status = EnvironmentStatus.Running, startedAt = System.currentTimeMillis(), failure = null) }
         }
     }
 
     override fun repair(id: Long) {
         if (state.value.environments.find { it.id == id }?.status == EnvironmentStatus.Failed) {
-            setStatus(id, EnvironmentStatus.Stopped)
+            update(id) { it.copy(status = EnvironmentStatus.Stopped, failure = null) }
         }
     }
 
@@ -171,11 +181,17 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
         name: String,
         runtime: RuntimeKind,
         declaredRuntimes: Set<RuntimeKind>?,
+        profileId: String?,
     ): Long {
         val name = name.plainText()
         val current = state.value
         val environment = createMockEnvironment(nextId++, distribution)
-            .copy(customName = name.trim().ifBlank { null }, runtime = runtime, declaredRuntimes = declaredRuntimes)
+            .copy(
+                customName = name.trim().ifBlank { null },
+                runtime = runtime,
+                declaredRuntimes = declaredRuntimes,
+                profileId = profileId,
+            )
         val environments = current.environments + environment
         state.value = current.copy(environments = environments)
         persistEnvironments(environments)
@@ -194,7 +210,6 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
 
     override fun resetExamples(showExamples: Boolean) {
         generation++
-        failFirstUbuntuStart = true
         val current = state.value
         state.value = current.copy(
             environments = visibleBuiltIns(showExamples) +
@@ -227,10 +242,27 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
         val environment = current.environments.find { it.id == id } ?: return
         if (!runtime.rootfs || !environment.runtime.rootfs || environment.runtime == runtime) return
         if (environment.status != EnvironmentStatus.Stopped && environment.status != EnvironmentStatus.Failed) return
-        val updated = current.environments.map { if (it.id == id) it.copy(runtime = runtime) else it }
+        // A profile belongs to one runtime, so a new runtime starts from its default profile.
+        val updated = current.environments.map { if (it.id == id) it.copy(runtime = runtime, profileId = null) else it }
         if (environment.isUserCreated) persistEnvironments(updated)
-        else preferences.edit { putString("example_runtime_$id", runtime.name) }
+        else preferences.edit {
+            putString("example_runtime_$id", runtime.name)
+            putString("example_profile_$id", "")
+        }
         state.value = current.copy(environments = updated)
+    }
+
+    override fun setProfile(id: Long, profileId: String?) {
+        val current = state.value
+        val environment = current.environments.find { it.id == id } ?: return
+        val updated = current.environments.map { if (it.id == id) it.copy(profileId = profileId) else it }
+        if (environment.isUserCreated) persistEnvironments(updated)
+        else preferences.edit { putString("example_profile_$id", profileId.orEmpty()) }
+        state.value = current.copy(environments = updated)
+    }
+
+    override fun forgetProfile(profileId: String) {
+        state.value.environments.filter { it.profileId == profileId }.forEach { setProfile(it.id, null) }
     }
 
     override fun delete(id: Long): Boolean = deleteAll(setOf(id))
@@ -267,6 +299,9 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
         env.copy(
             customName = preferences.getString("example_name_${env.id}", null) ?: env.customName,
             runtime = savedRuntime(preferences.getString("example_runtime_${env.id}", null)) ?: env.runtime,
+            // An empty saved value means the default profile was chosen; no saved value keeps the example's own.
+            profileId = preferences.getString("example_profile_${env.id}", null)
+                .let { saved -> if (saved == null) env.profileId else saved.ifEmpty { null } },
         )
     }
 
@@ -297,6 +332,7 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
                 declaredRuntimes = record.optJSONArray("declaredRuntimes")?.let { list ->
                     (0 until list.length()).mapNotNull { savedRuntime(list.optString(it)) }.toSet()
                 },
+                profileId = record.optString("profileId").takeUnless { record.isNull("profileId") || it.isBlank() },
             )
         }
     }
@@ -310,7 +346,8 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
                     .put("distribution", env.distribution.name)
                     .put("name", env.customName.orEmpty())
                     .put("runtime", env.runtime.name)
-                    .put("declaredRuntimes", env.declaredRuntimes?.let { set -> JSONArray(set.map { it.name }) }),
+                    .put("declaredRuntimes", env.declaredRuntimes?.let { set -> JSONArray(set.map { it.name }) })
+                    .put("profileId", env.profileId ?: JSONObject.NULL),
             )
         }
         preferences.edit {

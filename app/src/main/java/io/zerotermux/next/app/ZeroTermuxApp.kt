@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.zerotermux.next.ai.data.MockAiAgent
 import io.zerotermux.next.common.pluralStringResource
 import io.zerotermux.next.environment.data.distributionCatalog
+import io.zerotermux.next.environment.profileUsage
 import io.zerotermux.next.environment.data.readPreviewManifest
 import io.zerotermux.next.environment.data.writePreviewManifest
 import io.zerotermux.next.environment.ui.BatchDeleteDialog
@@ -109,14 +110,14 @@ internal fun ZeroTermuxApp(
     val nav = rememberAppNavigation(navigation.startPage)
     val sshKeys by model.sshKeys.keys.collectAsStateWithLifecycle()
     val ai by model.ai.settings.collectAsStateWithLifecycle()
-    val keyNotResponding by model.keyNotResponding.collectAsStateWithLifecycle()
-    val rejectSecrets by model.rejectSecrets.collectAsStateWithLifecycle()
-    val hostKeyChanged by model.hostKeyChanged.collectAsStateWithLifecycle()
-    val askQuestions by model.askQuestions.collectAsStateWithLifecycle()
-    val networkDown by model.networkDown.collectAsStateWithLifecycle()
-    val deviceNoChrootNg by model.deviceNoChrootNg.collectAsStateWithLifecycle()
-    val environmentNoChrootNg by model.environmentNoChrootNg.collectAsStateWithLifecycle()
-    val chrootNgSupport = MockRuntimeProbe.chrootNgSupport(deviceNoChrootNg, environmentNoChrootNg)
+    val profiles by model.profiles.profiles.collectAsStateWithLifecycle()
+    val chrootNgDevice by MockRuntimeProbe.chrootNgDeviceUnsupported.collectAsStateWithLifecycle()
+    val chrootNgEnvironment by MockRuntimeProbe.chrootNgEnvironmentUnsupported.collectAsStateWithLifecycle()
+    val rooted by MockRuntimeProbe.rooted.collectAsStateWithLifecycle()
+    val chrootDevice by MockRuntimeProbe.chrootDeviceUnsupported.collectAsStateWithLifecycle()
+    val chrootEnvironment by MockRuntimeProbe.chrootEnvironmentUnsupported.collectAsStateWithLifecycle()
+    val downloadInterrupted by MockRuntimeProbe.downloadInterrupted.collectAsStateWithLifecycle()
+    val runtimeChecks = MockRuntimeProbe.checks(chrootNgDevice, chrootNgEnvironment, rooted, chrootDevice, chrootEnvironment)
     var showAdd by rememberSaveable { mutableStateOf(false) }
     val installedPlugins by model.plugins.installed.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -336,7 +337,8 @@ internal fun ZeroTermuxApp(
         val sshSession = latestNonNull(ssh.sessions.find { it.id == nav.sshSessionId && it.hostId == key.sshHostId })
         val title = when (key.page) {
             Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
-            Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.Ai -> settingsTitle(key.page)
+            Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.Ai, Page.RuntimeProfiles ->
+                settingsTitle(key.page)
             Page.Repair -> stringResource(R.string.repair_mode)
             Page.Creation -> stringResource(R.string.create_environment_title)
             Page.Details -> stringResource(R.string.environment_details)
@@ -427,7 +429,11 @@ internal fun ZeroTermuxApp(
                 existingNames = snapshot.environments.map { it.displayName() },
                 onExit = ::closePage,
                 onCreate = model.backend::createEnvironment,
-                chrootNgSupport = chrootNgSupport,
+                checks = runtimeChecks,
+                downloadInterrupted = downloadInterrupted,
+                profiles = profiles,
+                profileUsage = profileUsage(snapshot.environments),
+                profileActions = model.profileActions,
                 catalog = remember { distributionCatalog(Build.SUPPORTED_ABIS.toList()) },
                 onEnableTermux = { openTerminal(model.backend.enableTermux()) },
                 readManifest = { uri -> withContext(Dispatchers.IO) { readPreviewManifest(context, uri) } },
@@ -505,7 +511,8 @@ internal fun ZeroTermuxApp(
             when (key.page) {
                 Page.Creation -> Unit
                 Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
-                Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.Ai -> SettingsRoute(
+                Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.Ai,
+                Page.RuntimeProfiles -> SettingsRoute(
                     page = key.page,
                     keyId = key.itemId,
                     nav = nav,
@@ -516,13 +523,8 @@ internal fun ZeroTermuxApp(
                     sync = sync,
                     isDebugBuild = isDebugBuild,
                     showExamples = snapshot.showExamples,
-                    keyNotResponding = keyNotResponding,
-                    rejectSecrets = rejectSecrets,
-                    hostKeyChanged = hostKeyChanged,
-                    askQuestions = askQuestions,
-                    networkDown = networkDown,
-                    deviceNoChrootNg = deviceNoChrootNg,
-                    environmentNoChrootNg = environmentNoChrootNg,
+                    profiles = profiles,
+                    profileUsage = profileUsage(snapshot.environments),
                     sshKeys = sshKeys,
                     ai = ai,
                     sshHosts = ssh.hosts,
@@ -563,6 +565,10 @@ internal fun ZeroTermuxApp(
                         onStop = { stopTarget = environment.id },
                         onEdit = { editTarget = environment.id },
                         onDelete = { deleteTarget = environment.id },
+                        profiles = profiles,
+                        profileUsage = profileUsage(snapshot.environments),
+                        profileActions = model.profileActions,
+                        onProfile = { model.backend.setProfile(environment.id, it) },
                         onExport = { uri, name ->
                             withContext(Dispatchers.IO) { writePreviewManifest(context, uri, environment.distribution, name) }
                         },
@@ -692,7 +698,7 @@ internal fun ZeroTermuxApp(
     if (editEnvironment != null) {
         EditEnvironmentDialog(
             environment = editEnvironment,
-            chrootNgSupport = chrootNgSupport,
+            checks = runtimeChecks,
             onDismiss = { editTarget = null },
             onSave = { name, runtime ->
                 name?.let { model.backend.rename(editEnvironment.id, it) }

@@ -15,6 +15,51 @@
     <string name="runtime_chroot_ng">用户空间 · chroot-ng</string>
     <string name="runtime_proot_body">兼容性最好，启动程序和读写文件较慢。</string>
     <string name="runtime_chroot_ng_body">启动程序和读写文件快得多，部分程序可能无法运行。</string>
+    <string name="runtime_chroot_body">接近原生速度，挂载由 su 完成；以 root 身份做的改动可能影响 Android。</string>
+    <string name="runtime_root">需要 root</string>
+    <string name="runtime_root_missing">需要 root，但你的设备没有 root</string>
+    <string name="runtime_root_device_unsupported">需要 root，但你的 Android 不受支持</string>
+    <string name="runtime_root_environment_unsupported">需要 root，但你选择的环境不受支持</string>
+    <string name="runtime_profile">配置方案</string>
+    <string name="runtime_profiles">运行配置</string>
+    <string name="runtime_profile_default">默认</string>
+    <string name="runtime_profile_new">新建方案</string>
+    <string name="runtime_profile_edit">编辑方案</string>
+    <string name="runtime_profile_name">名称</string>
+    <string name="runtime_profile_copy">复制为新方案</string>
+    <string name="runtime_profile_copy_name">%1$s 副本</string>
+    <string name="runtime_profile_delete">删除方案</string>
+    <string name="delete">删除</string>
+    <string name="runtime_profile_delete_confirm">删除 %1$s？</string>
+    <string name="runtime_profile_delete_body">使用它的环境会改用所属运行方式的默认方案。</string>
+    <string name="profile_storage">手机存储</string>
+    <string name="profile_storage_body">在环境里的 /sdcard 访问手机的共享存储。</string>
+    <string name="profile_binds">目录</string>
+    <string name="profile_bind_add">添加目录</string>
+    <string name="profile_bind_host">手机上的目录</string>
+    <string name="profile_bind_guest">环境中的路径</string>
+    <string name="profile_bind_read_only">只读</string>
+    <string name="profile_bind_remove">移除 %1$s</string>
+    <string name="profile_dns">DNS 服务器</string>
+    <string name="profile_dns_hint">用逗号分隔；留空则跟随网络</string>
+    <string name="profile_fake_root">模拟 root 身份</string>
+    <string name="profile_fake_root_body">程序以为自己是 root，软件包管理器需要这样。</string>
+    <string name="profile_isolate">独立命名空间</string>
+    <string name="profile_isolate_body">进程、挂载和主机名与 Android 分开。</string>
+    <string name="profile_memory">内存上限（MB）</string>
+    <string name="profile_cpu">CPU 上限（%）</string>
+    <string name="profile_no_limit">不限</string>
+    <string name="profile_drop_caps">收回危险权限</string>
+    <string name="profile_drop_caps_body">即使以 root 身份运行，也不能加载内核模块或修改系统时间。</string>
+    <string name="profile_hostname">主机名</string>
+    <string name="profile_hostname_hint">留空则沿用设备的</string>
+    <string name="profile_read_only_root">系统目录只读</string>
+    <string name="profile_read_only_root_body">只有添加的目录可以写入。</string>
+    <string name="debug_rooted">设备已 root</string>
+    <string name="debug_device_no_chroot">设备不支持 chroot</string>
+    <string name="debug_environment_no_chroot">环境不支持 chroot</string>
+    <string name="debug_not_responding">启动时运行核心无响应</string>
+    <string name="debug_download_interrupted">下载中断</string>
     <string name="runtime_experimental">实验性</string>
     <string name="runtime_no_root_environment_unsupported">无需 root，但你选择的环境不受支持</string>
     <string name="runtime_no_root_device_unsupported">无需 root，但你的 Android 不受支持</string>
@@ -511,4 +556,13 @@
     <string name="ai_done_install_unverified">已安装 %1$s，没有确认版本。</string>
     <string name="ai_done_upgrade_skipped">软件包没有升级：升级这一步被跳过了。</string>
     <string name="ai_done_check_skipped">没有完成：查看这一步被跳过了。</string>
+    <plurals name="runtime_profile_shared">
+        <item quantity="other">有 %1$d 个环境使用这个方案，修改会同时影响它们。</item>
+    </plurals>
+    <plurals name="runtime_profile_used_by">
+        <item quantity="other">%1$d 个环境使用</item>
+    </plurals>
+    <plurals name="runtime_profiles_count">
+        <item quantity="other">%1$d 个方案</item>
+    </plurals>
 </resources>

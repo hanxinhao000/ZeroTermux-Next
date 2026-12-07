@@ -80,6 +80,8 @@ internal fun SettingsPage(
     onSync: () -> Unit,
     sshKeys: Int,
     onSshKeys: () -> Unit,
+    runtimeProfiles: Int,
+    onRuntimeProfiles: () -> Unit,
     ai: AiSettings,
     onAi: () -> Unit,
     onAbout: () -> Unit,
@@ -129,6 +131,11 @@ internal fun SettingsPage(
                     onClick = onSync,
                 )
                 AppActionRow(
+                    label = stringResource(R.string.runtime_profiles),
+                    value = pluralStringResource(R.plurals.runtime_profiles_count, runtimeProfiles, runtimeProfiles),
+                    onClick = onRuntimeProfiles,
+                )
+                AppActionRow(
                     label = stringResource(R.string.ssh_keys),
                     value = if (sshKeys == 0) stringResource(R.string.ssh_keys_none)
                     else pluralStringResource(R.plurals.ssh_keys_count, sshKeys, sshKeys),
@@ -160,7 +167,7 @@ internal fun LanguageSettings(selected: AppLanguage, onChange: (AppLanguage) -> 
         item {
             Column(Modifier.selectableGroup()) {
                 AppLanguage.entries.forEach { language ->
-                    ChoiceRow(language.label, selected = selected == language, onClick = { onChange(language) })
+                    ChoiceRow(stringResource(language.label), selected = selected == language, onClick = { onChange(language) })
                 }
             }
         }
@@ -173,7 +180,7 @@ internal fun StartPageSettings(selected: Destination, onChange: (Destination) ->
         item {
             Column(Modifier.selectableGroup()) {
                 Destination.entries.forEach { page ->
-                    ChoiceRow(page.label, selected = selected == page, onClick = { onChange(page) })
+                    ChoiceRow(stringResource(page.label), selected = selected == page, onClick = { onChange(page) })
                 }
             }
         }
@@ -210,12 +217,12 @@ internal fun HomeDisplayPage(
                 )
                 Column(Modifier.selectableGroup()) {
                     ChoiceRow(
-                        R.string.local_first,
+                        stringResource(R.string.local_first),
                         selected = !settings.sshFirst,
                         onClick = { onChange(settings.copy(sshFirst = false)) },
                     )
                     ChoiceRow(
-                        R.string.ssh_first,
+                        stringResource(R.string.ssh_first),
                         selected = settings.sshFirst,
                         onClick = { onChange(settings.copy(sshFirst = true)) },
                     )

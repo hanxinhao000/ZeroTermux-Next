@@ -336,7 +336,7 @@ internal fun SegmentedChoice(
 
 @Composable
 internal fun ChoiceRow(
-    label: Int,
+    label: String,
     selected: Boolean,
     onClick: () -> Unit,
     /** What this option means, for choices whose names alone don't tell them apart. */
@@ -350,7 +350,7 @@ internal fun ChoiceRow(
     val colors = MaterialTheme.colorScheme
     ListItem(
         headlineContent = {
-            TaggedText(stringResource(label), tag, tagAlpha = if (enabled) 1f else DISABLED_CONTENT_ALPHA)
+            TaggedText(label, tag, tagAlpha = if (enabled) 1f else DISABLED_CONTENT_ALPHA)
         },
         supportingContent = supporting?.let { { Text(it) } },
         leadingContent = { RadioButton(selected = selected, onClick = null, enabled = enabled) },

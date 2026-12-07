@@ -29,7 +29,7 @@ import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.plainText
 import io.zerotermux.next.common.stringResource
-import io.zerotermux.next.environment.ChrootNgSupport
+import io.zerotermux.next.environment.RuntimeChecks
 import io.zerotermux.next.environment.EnvironmentStatus
 import io.zerotermux.next.environment.LinuxEnvironment
 import io.zerotermux.next.environment.RuntimeKind
@@ -41,7 +41,7 @@ import io.zerotermux.next.environment.RuntimeKind
 @Composable
 internal fun EditEnvironmentDialog(
     environment: LinuxEnvironment,
-    chrootNgSupport: ChrootNgSupport,
+    checks: RuntimeChecks,
     onDismiss: () -> Unit,
     /** Each argument is null when it was left as it was. */
     onSave: (name: String?, runtime: RuntimeKind?) -> Unit,
@@ -77,7 +77,7 @@ internal fun EditEnvironmentDialog(
                         RuntimeChoice(
                             selected = runtime,
                             onSelect = { runtime = it },
-                            chrootNgSupport = chrootNgSupport,
+                            checks = checks,
                             declared = environment.declaredRuntimes,
                         )
                     }

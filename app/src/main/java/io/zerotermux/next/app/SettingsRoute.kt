@@ -1,6 +1,8 @@
 package io.zerotermux.next.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import io.zerotermux.next.R
@@ -8,12 +10,15 @@ import io.zerotermux.next.ai.AiSettings
 import io.zerotermux.next.ai.data.MockAiAssistant
 import io.zerotermux.next.ai.ui.AiSettingsPage
 import io.zerotermux.next.common.stringResource
+import io.zerotermux.next.environment.RuntimeProfile
+import io.zerotermux.next.environment.ui.RuntimeProfilesPage
 import io.zerotermux.next.settings.AppPermission
 import io.zerotermux.next.settings.AppearanceSettings
 import io.zerotermux.next.settings.NavigationSettings
 import io.zerotermux.next.settings.data.AppLanguages
 import io.zerotermux.next.settings.ui.AboutPage
 import io.zerotermux.next.settings.ui.DebugPage
+import io.zerotermux.next.settings.ui.DebugToggle
 import io.zerotermux.next.settings.ui.HomeDisplayPage
 import io.zerotermux.next.settings.ui.LanguageSettings
 import io.zerotermux.next.settings.ui.LicensesPage
@@ -43,6 +48,7 @@ internal fun settingsTitle(page: Page): String = when (page) {
         Page.Licenses -> stringResource(R.string.open_source_licenses)
         Page.Sync -> stringResource(R.string.sync)
         Page.Ai -> stringResource(R.string.ai_assistant)
+        Page.RuntimeProfiles -> stringResource(R.string.runtime_profiles)
     else -> error("$page is not a settings page")
 }
 
@@ -58,13 +64,8 @@ internal fun SettingsRoute(
     sync: SyncConfiguration?,
     isDebugBuild: Boolean,
     showExamples: Boolean,
-    keyNotResponding: Boolean,
-    rejectSecrets: Boolean,
-    hostKeyChanged: Boolean,
-    askQuestions: Boolean,
-    networkDown: Boolean,
-    deviceNoChrootNg: Boolean,
-    environmentNoChrootNg: Boolean,
+    profiles: List<RuntimeProfile>,
+    profileUsage: Map<String, Int>,
     sshKeys: List<SshKey>,
     ai: AiSettings,
     sshHosts: List<SshHost>,
@@ -94,10 +95,18 @@ internal fun SettingsRoute(
             onSync = { nav.page = Page.Sync },
             sshKeys = sshKeys.size,
             onSshKeys = { nav.page = Page.SshKeys },
+            runtimeProfiles = profiles.size,
+            onRuntimeProfiles = { nav.page = Page.RuntimeProfiles },
             ai = ai,
             onAi = { nav.page = Page.Ai },
             onAbout = { nav.page = Page.About },
             onDebug = { nav.page = Page.Debug }.takeIf { isDebugBuild },
+            modifier = modifier,
+        )
+        Page.RuntimeProfiles -> RuntimeProfilesPage(
+            profiles = profiles,
+            usage = profileUsage,
+            actions = model.profileActions,
             modifier = modifier,
         )
         Page.HomeDisplay -> HomeDisplayPage(
@@ -151,22 +160,11 @@ internal fun SettingsRoute(
             modifier = modifier,
         )
         Page.Debug -> DebugPage(
-            showExamples = showExamples,
-            onShowExamples = model::setExamples,
-            keyNotResponding = keyNotResponding,
-            onKeyNotResponding = model::setKeyNotResponding,
-            rejectSecrets = rejectSecrets,
-            onRejectSecrets = model::setRejectSecrets,
-            hostKeyChanged = hostKeyChanged,
-            onHostKeyChanged = model::setHostKeyChanged,
-            askQuestions = askQuestions,
-            onAskQuestions = model::setAskQuestions,
-            networkDown = networkDown,
-            onNetworkDown = model::setNetworkDown,
-            deviceNoChrootNg = deviceNoChrootNg,
-            onDeviceNoChrootNg = model::setDeviceNoChrootNg,
-            environmentNoChrootNg = environmentNoChrootNg,
-            onEnvironmentNoChrootNg = model::setEnvironmentNoChrootNg,
+            toggles = listOf(DebugToggle(R.string.demo_data, showExamples, model::setExamples)) +
+                model.debugSwitches.map { (label, flow) ->
+                    val checked by flow.collectAsStateWithLifecycle()
+                    DebugToggle(label, checked) { flow.value = it }
+                },
             modifier = modifier,
         )
         Page.Ai -> AiSettingsPage(
