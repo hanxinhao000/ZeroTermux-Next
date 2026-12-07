@@ -22,8 +22,6 @@ import java.nio.file.LinkOption
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private const val ALL_MIME_TYPES = "*/*"
@@ -55,12 +53,18 @@ private val DEFAULT_DOCUMENT_PROJECTION = arrayOf(
 )
 
 /**
- * The environment list behind the provider's roots. The app publishes its live backend so the
- * roots match the UI even for changes not yet written to storage; until then the provider reads
- * the persisted state on its own.
+ * The one environment backend of the process. The app and the file picker's provider both use it,
+ * so the provider's roots always match what the app shows, whether or not the app is open.
  */
 internal object EnvironmentListing {
-    val backend = MutableStateFlow<EnvironmentBackend?>(null)
+    @Volatile
+    private var instance: EnvironmentBackend? = null
+
+    fun backend(context: Context): EnvironmentBackend = instance ?: synchronized(this) {
+        instance ?: MockEnvironmentBackend(
+            context.applicationContext.getSharedPreferences("mock_environments", Context.MODE_PRIVATE),
+        ).also { instance = it }
+    }
 }
 
 /**
@@ -83,17 +87,10 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
     private val appContext: Context
         get() = checkNotNull(context)
 
-    /** Reads the persisted state for when the provider runs without the app in this process. */
-    private val fallbackBackend by lazy {
-        MockEnvironmentBackend(appContext.getSharedPreferences("mock_environments", Context.MODE_PRIVATE))
-    }
-
     override fun onCreate(): Boolean {
         // Queries always read the latest list; this only tells watchers when the root set changes.
         providerScope.launch {
-            EnvironmentListing.backend.collectLatest { backend ->
-                backend?.snapshot?.collect { notifyIfRootSetChanged(it.environments) }
-            }
+            EnvironmentListing.backend(appContext).snapshot.collect { notifyIfRootSetChanged(it.environments) }
         }
         return true
     }
@@ -214,8 +211,7 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
         isChildDocumentId(parentDocumentId, documentId)
 
     private fun environments(): List<LinuxEnvironment> =
-        EnvironmentListing.backend.value?.snapshot?.value?.environments
-            ?: fallbackBackend.snapshot.value.environments
+        EnvironmentListing.backend(appContext).snapshot.value.environments
 
     /** The environment's home directory, created on first use; the prototype keeps no real files yet. */
     private fun environmentHome(environment: LinuxEnvironment): File =

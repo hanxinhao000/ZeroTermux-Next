@@ -17,7 +17,6 @@ import io.zerotermux.next.common.ThemeMode
 import io.zerotermux.next.common.supportsSystemColors
 import io.zerotermux.next.environment.data.EnvironmentBackend
 import io.zerotermux.next.environment.data.EnvironmentListing
-import io.zerotermux.next.environment.data.MockEnvironmentBackend
 import io.zerotermux.next.environment.RuntimeProfileActions
 import io.zerotermux.next.environment.data.MockRuntimeProbe
 import io.zerotermux.next.environment.data.RuntimeProfileStore
@@ -32,9 +31,7 @@ import io.zerotermux.next.sync.data.LocalSyncSettings
 import io.zerotermux.next.terminal.TerminalWorkspace
 
 internal class PrototypeViewModel(application: Application) : AndroidViewModel(application) {
-    val backend: EnvironmentBackend = MockEnvironmentBackend(
-        application.getSharedPreferences("mock_environments", Context.MODE_PRIVATE),
-    ).also { EnvironmentListing.backend.value = it }
+    val backend: EnvironmentBackend = EnvironmentListing.backend(application)
     val ssh = MockSshBackend(
         application.getSharedPreferences("mock_ssh", Context.MODE_PRIVATE),
         showExamples = backend.snapshot.value.showExamples,
