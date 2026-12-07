@@ -270,7 +270,40 @@ class RootfsUnpackTest {
     }
 
     @Test
-    fun hardlinkCopiesContent() {
+    fun memberUnderSymlinkedDirectoryIsUnsafe() {
+        assumePosix()
+        // "d -> ." makes d/l sit in the root on disk while its text says one level down, so
+        // "../x" would leave the root; members under a symlink are refused before that.
+        val archive = tar(
+            listOf(
+                Entry("d", link = ".", mode = 0b111_111_111),
+                Entry("d/l", link = "../x", mode = 0b111_111_111),
+                Entry("l/evil", "x".toByteArray()),
+            ),
+        )
+        val (result, _) = unpack(archive)
+        assertEquals(RootfsUnpack.Result.Unsafe, result)
+        assertTrue(!File(work, "x").exists())
+    }
+
+    @Test
+    fun fileReplacesSymlinkInsteadOfFollowingIt() {
+        assumePosix()
+        val archive = tar(
+            listOf(
+                Entry("etc/real", "original".toByteArray()),
+                Entry("etc/alias", link = "real", mode = 0b111_111_111),
+                Entry("etc/alias", "replaced".toByteArray()),
+            ),
+        )
+        val (result, staging) = unpack(archive)
+        assertEquals(RootfsUnpack.Result.Success(2), result)
+        assertEquals("original", File(staging, "etc/real").readText())
+        assertEquals("replaced", File(staging, "etc/alias").readText())
+    }
+
+    @Test
+    fun hardlinkSharesContent() {
         assumePosix()
         val archive = tar(
             listOf(

@@ -9,7 +9,6 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
-import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermission
 import java.util.zip.GZIPInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
@@ -148,13 +147,8 @@ internal object RootfsUnpack {
             val target = safeChild(root, targetRel)
             if (!Files.exists(target)) throw UnsafeArchive()
             Files.createDirectories(link.parent)
-            runCatching { Files.deleteIfExists(link) }
-            try {
-                Files.createLink(link, target)
-            } catch (e: IOException) {
-                // Some filesystems refuse hard links; a copy keeps the content correct.
-                Files.copy(target, link, StandardCopyOption.REPLACE_EXISTING)
-            }
+            Files.deleteIfExists(link)
+            Files.createLink(link, target)
         }
         for ((dir, mode) in dirModes) applyMode(dir, mode)
         return Result.Success(files)
@@ -204,12 +198,24 @@ internal object RootfsUnpack {
     /**
      * The file [rel] names inside [root]; "." , ".." and empty segments are refused, matching
      * the plugin package rules, and the resolved path must stay under [root].
+     *
+     * No directory on the way may be a symlink the archive created earlier: the checks here
+     * and in [writeLink] work on the path text, which only matches the disk while every parent
+     * is a real directory. Through a link such as "d -> ." a later "d/l -> ../x" would pass the
+     * text check yet point outside [root]. Real rootfs archives never place members under a
+     * symlinked directory, and an existing symlink at the target itself is replaced, not
+     * followed.
      */
     private fun safeChild(root: Path, rel: String): Path {
         val segments = rel.split('/')
         if (segments.any { it.isEmpty() || it == "." || it == ".." }) throw UnsafeArchive()
         val resolved = root.resolve(rel).normalize()
         if (!resolved.startsWith(root)) throw UnsafeArchive()
+        var parent = resolved.parent
+        while (parent != root) {
+            if (Files.isSymbolicLink(parent)) throw UnsafeArchive()
+            parent = parent.parent
+        }
         return resolved
     }
 
@@ -237,6 +243,7 @@ internal object RootfsUnpack {
     }
 
     private fun writeFile(tar: TarArchiveInputStream, target: Path, size: Long): Long {
+        if (Files.isSymbolicLink(target)) Files.delete(target)
         var written = 0L
         FileOutputStream(target.toFile()).use { out ->
             val buffer = ByteArray(64 * 1024)
