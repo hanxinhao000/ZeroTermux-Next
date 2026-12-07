@@ -26,6 +26,9 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
     }
 
     buildFeatures {
@@ -50,6 +53,13 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             buildConfigField("boolean", "SAMPLE_TOOLS", "true")
             matchingFallbacks += listOf("release")
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // PRoot and its loader must exist as files in the native library directory to run.
+            useLegacyPackaging = true
         }
     }
 
@@ -154,6 +164,30 @@ val checkArchitecture = tasks.register<CheckArchitectureTask>("checkArchitecture
     description = "Checks the package and resource rules listed in doc/ARCHITECTURE.md"
     sources.from(architectureSources)
     repositoryRoot.set(repositoryRootDir)
+}
+
+val runtimeJniLibsDir = File(projectDir, "src/main/jniLibs")
+val runtimeLibPaths = listOf("arm64-v8a", "x86_64").flatMap { abi ->
+    listOf("libproot.so", "libproot_loader.so", "libtalloc.so", "libandroid-shmem.so")
+        .map { "$abi/$it" }
+}
+
+val checkRuntimeLibs = tasks.register("checkRuntimeLibs") {
+    group = "verification"
+    description = "Checks that tools/prepare-runtime.py has generated the runtime libraries"
+    doLast {
+        val missing = runtimeLibPaths.filterNot { File(runtimeJniLibsDir, it).isFile }
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "Missing runtime libraries in app/src/main/jniLibs: ${missing.joinToString()}. " +
+                    "Run `python3 tools/prepare-runtime.py` first."
+            )
+        }
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn(checkRuntimeLibs)
 }
 
 tasks.named("check") {
