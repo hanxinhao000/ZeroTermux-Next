@@ -1,0 +1,563 @@
+package io.zerotermux.next.plugins
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
+import org.junit.Test
+import kotlinx.coroutines.runBlocking
+import io.zerotermux.next.plugins.data.DecodedResponse
+import io.zerotermux.next.plugins.data.PluginScriptLaunch
+import io.zerotermux.next.plugins.data.PluginScriptProtocol
+import io.zerotermux.next.plugins.data.PluginScriptRunner
+import io.zerotermux.next.runtime.LaunchSpec
+import io.zerotermux.next.runtime.RuntimePaths
+import io.zerotermux.next.runtime.data.ChrootNgLaunch
+import io.zerotermux.next.runtime.data.ProotLaunch
+
+class PluginScriptTest {
+
+    private val nld = "/data/app/~~abc==/io.zerotermux.next-xyz==/lib/arm64"
+    private val filesDir = "/data/user/0/io.zerotermux.next/files"
+    private val rootfs = "$filesDir/envs/debian/rootfs"
+
+    private fun paths() = RuntimePaths(
+        nativeLibraryDir = nld,
+        filesDir = filesDir,
+        prootTempDir = "$filesDir/tmp",
+        chrootNgTempDir = "$filesDir/cng-tmp",
+        machine = "aarch64",
+    )
+
+    private fun plugin() = PluginScriptLaunch.PluginFiles(
+        id = "dev.example.mirror",
+        dir = "$filesDir/plugins/dev.example.mirror/1.0.0",
+        dataDir = "$filesDir/plugin-data/dev.example.mirror",
+    )
+
+    private fun request(kind: PluginKind = PluginKind.Info) = PluginRequest(
+        kind = kind,
+        environment = PluginEnvironmentInfo(7, PluginEnvironment.Debian),
+    )
+
+    /** The "spec" argument of every -b option, in order. */
+    private fun bindSpecs(args: List<String>): List<String> =
+        args.windowed(2).filter { it[0] == "-b" }.map { it[1] }
+
+    private fun envPairSpecs(args: List<String>): List<String> =
+        args.windowed(2).filter { it[0] == "-E" }.map { it[1] }
+
+    // region encodeRequest
+
+    @Test
+    fun encodeRequestWritesTheProtocolEnvelope() {
+        val json = JSONObject(
+            PluginScriptProtocol.encodeRequest(
+                PluginRequest(
+                    kind = PluginKind.PanelSubmit,
+                    environment = PluginEnvironmentInfo(7, PluginEnvironment.Ubuntu),
+                    values = mapOf(
+                        "mirror" to " tuna",
+                        "retries" to 2,
+                        "force" to true,
+                        "nested" to mapOf("a" to listOf(1, 2)),
+                        "nothing" to null,
+                    ),
+                ),
+            ),
+        )
+        assertEquals(PluginScriptProtocol.PROTOCOL_VERSION, json.getInt("protocol"))
+        assertEquals("panel.submit", json.getString("kind"))
+        val environment = json.getJSONObject("environment")
+        assertEquals(7L, environment.getLong("id"))
+        assertEquals("ubuntu", environment.getString("distribution"))
+
+        val values = json.getJSONObject("values")
+        assertEquals(" tuna", values.getString("mirror"))
+        assertEquals(2, values.getInt("retries"))
+        assertTrue(values.getBoolean("force"))
+        assertEquals(1, values.getJSONObject("nested").getJSONArray("a").getInt(0))
+        assertEquals(2, values.getJSONObject("nested").getJSONArray("a").getInt(1))
+        assertTrue(values.isNull("nothing"))
+    }
+
+    @Test
+    fun encodeRequestWritesEmptyValuesAndEveryKindName() {
+        for (kind in PluginKind.entries) {
+            val json = JSONObject(PluginScriptProtocol.encodeRequest(request(kind)))
+            assertEquals(kind.wireName, json.getString("kind"))
+            assertEquals(0, json.getJSONObject("values").length())
+        }
+        assertEquals(
+            setOf(
+                "action", "panel.load", "panel.submit", "info",
+                "runtime.create", "runtime.start", "runtime.stop", "runtime.status", "task.run",
+            ),
+            PluginKind.entries.map { it.wireName }.toSet(),
+        )
+    }
+
+    // endregion
+
+    // region decodeResponse
+
+    @Test
+    fun decodeResponseReadsPayloadFields() {
+        val decoded = PluginScriptProtocol.decodeResponse(
+            """{"ok":true,"text":"hi","values":{"a":1,"b":"x"},"items":[{"k":"v"},2,"s",null]}""",
+        )
+        val response = (decoded as DecodedResponse.Response).response
+        assertTrue(response.ok)
+        assertEquals("hi", response.text)
+        assertEquals(1, response.values?.get("a"))
+        assertEquals("x", response.values?.get("b"))
+        assertEquals(4, response.items?.size)
+        val first = response.items?.get(0) as Map<*, *>
+        assertEquals("v", first["k"])
+        assertEquals(2, response.items?.get(1))
+        assertNull(response.items?.get(3))
+    }
+
+    @Test
+    fun decodeResponseReadsErrorMessageAndNestedValues() {
+        val decoded = PluginScriptProtocol.decodeResponse(
+            """{"ok":false,"error":"no network","message":"done","values":{"m":{"port":8080,"tags":["a",null]}}}""",
+        )
+        val response = (decoded as DecodedResponse.Response).response
+        assertFalse(response.ok)
+        assertEquals("no network", response.error)
+        assertEquals("done", response.message)
+        val mirror = response.values?.get("m") as Map<*, *>
+        assertEquals(8080, mirror["port"])
+        assertEquals(listOf("a", null), mirror["tags"])
+    }
+
+    @Test
+    fun decodeResponseToleratesWhitespaceAndUnknownFields() {
+        val decoded = PluginScriptProtocol.decodeResponse(
+            "  \n{\"ok\":true,\"surprise\":{\"x\":[1,{\"y\":2}]}}\n\t ",
+        )
+        val response = (decoded as DecodedResponse.Response).response
+        assertTrue(response.ok)
+        assertNull(response.values)
+        assertNull(response.items)
+    }
+
+    @Test
+    fun decodeResponseRejectsNonJson() {
+        for (output in listOf("", "   \n  ", "garbage", "[1,2,3]", "\"text\"", "123")) {
+            assertTrue("expected Invalid for <$output>", PluginScriptProtocol.decodeResponse(output) is DecodedResponse.Invalid)
+        }
+    }
+
+    @Test
+    fun decodeResponseRejectsMissingOrNonBooleanOk() {
+        for (output in listOf(
+            """{"text":"hi"}""",
+            """{"ok":"yes"}""",
+            """{"ok":null}""",
+            """{"ok":1}""",
+        )) {
+            assertTrue(
+                "expected MissingOk for <$output>",
+                PluginScriptProtocol.decodeResponse(output) is DecodedResponse.MissingOk,
+            )
+        }
+    }
+
+    @Test
+    fun decodeResponseRejectsWrongFieldTypes() {
+        for (output in listOf(
+            """{"ok":true,"values":[1,2]}""",
+            """{"ok":true,"items":"none"}""",
+            """{"ok":true,"error":5}""",
+            """{"ok":true,"text":{"a":1}}""",
+            """{"ok":true,"message":["x"]}""",
+        )) {
+            val decoded = PluginScriptProtocol.decodeResponse(output)
+            assertTrue("expected Invalid for <$output>", decoded is DecodedResponse.Invalid)
+            assertNotNull((decoded as DecodedResponse.Invalid).detail)
+        }
+    }
+
+    // endregion
+
+    // region timeouts and failure messages
+
+    @Test
+    fun defaultTimeoutsFollowTheProtocol() {
+        assertEquals(10_000L, PluginScriptProtocol.defaultTimeoutMs(PluginKind.Info))
+        assertEquals(30_000L, PluginScriptProtocol.defaultTimeoutMs(PluginKind.PanelLoad))
+        assertEquals(30_000L, PluginScriptProtocol.defaultTimeoutMs(PluginKind.PanelSubmit))
+        assertEquals(600_000L, PluginScriptProtocol.defaultTimeoutMs(PluginKind.Action))
+        for (kind in listOf(
+            PluginKind.RuntimeCreate, PluginKind.RuntimeStart, PluginKind.RuntimeStop,
+            PluginKind.RuntimeStatus, PluginKind.TaskRun,
+        )) {
+            assertNull("expected no default for $kind", PluginScriptProtocol.defaultTimeoutMs(kind))
+        }
+    }
+
+    @Test
+    fun failureMessagePrefersResponseError() {
+        val failure = ScriptFailure(
+            ScriptFailureKind.ExitCode,
+            exitCode = 1,
+            response = PluginResponse(ok = false, error = "denied"),
+            stderrTail = "a stderr line",
+        )
+        assertEquals("denied", PluginScriptProtocol.failureMessage(failure))
+    }
+
+    @Test
+    fun failureMessageFallsBackToLastStderrLine() {
+        val failure = ScriptFailure(
+            ScriptFailureKind.ExitCode,
+            exitCode = 1,
+            stderrTail = "first line\nsecond line\n\n",
+        )
+        assertEquals("second line", PluginScriptProtocol.failureMessage(failure))
+    }
+
+    @Test
+    fun failureMessageFallsBackToKind() {
+        assertEquals("the script timed out", PluginScriptProtocol.failureMessage(ScriptFailure(ScriptFailureKind.Timeout)))
+        assertEquals(
+            "the script exited with code 3",
+            PluginScriptProtocol.failureMessage(ScriptFailure(ScriptFailureKind.ExitCode, exitCode = 3)),
+        )
+        assertTrue(PluginScriptProtocol.failureMessage(ScriptFailure(ScriptFailureKind.OutputTooLarge)).isNotBlank())
+        assertTrue(PluginScriptProtocol.failureMessage(ScriptFailure(ScriptFailureKind.InvalidJson)).isNotBlank())
+        assertTrue(PluginScriptProtocol.failureMessage(ScriptFailure(ScriptFailureKind.MissingOk)).isNotBlank())
+    }
+
+    @Test
+    fun failureMessageUsesDetailBeforeKind() {
+        val failure = ScriptFailure(
+            ScriptFailureKind.InvalidJson,
+            detail = "field 'values' has the wrong type",
+        )
+        assertEquals("field 'values' has the wrong type", PluginScriptProtocol.failureMessage(failure))
+    }
+
+    @Test
+    fun interpretMapsOutcomesToResults() {
+        val responded = PluginScriptProtocol.interpret(
+            exitCode = 0, timedOut = false, stdoutOverflowed = false,
+            stdout = """{"ok":true,"text":"hi"}""", stderrTail = "",
+        )
+        assertEquals("hi", (responded as PluginScriptResult.Responded).response.text)
+
+        val timedOut = PluginScriptProtocol.interpret(
+            exitCode = 0, timedOut = true, stdoutOverflowed = true,
+            stdout = """{"ok":true}""", stderrTail = "killed",
+        ) as PluginScriptResult.Failed
+        assertEquals(ScriptFailureKind.Timeout, timedOut.failure.kind)
+
+        val overflowed = PluginScriptProtocol.interpret(
+            exitCode = 0, timedOut = false, stdoutOverflowed = true,
+            stdout = "", stderrTail = "",
+        ) as PluginScriptResult.Failed
+        assertEquals(ScriptFailureKind.OutputTooLarge, overflowed.failure.kind)
+
+        val exited = PluginScriptProtocol.interpret(
+            exitCode = 3, timedOut = false, stdoutOverflowed = false,
+            stdout = """{"ok":false,"error":"denied"}""", stderrTail = "oops",
+        ) as PluginScriptResult.Failed
+        assertEquals(ScriptFailureKind.ExitCode, exited.failure.kind)
+        assertEquals(3, exited.failure.exitCode)
+        assertEquals("denied", exited.failure.response?.error)
+        assertEquals("denied", PluginScriptProtocol.failureMessage(exited.failure))
+
+        val invalid = PluginScriptProtocol.interpret(
+            exitCode = 0, timedOut = false, stdoutOverflowed = false,
+            stdout = "junk", stderrTail = "",
+        ) as PluginScriptResult.Failed
+        assertEquals(ScriptFailureKind.InvalidJson, invalid.failure.kind)
+
+        val missingOk = PluginScriptProtocol.interpret(
+            exitCode = 0, timedOut = false, stdoutOverflowed = false,
+            stdout = """{"text":"hi"}""", stderrTail = "",
+        ) as PluginScriptResult.Failed
+        assertEquals(ScriptFailureKind.MissingOk, missingOk.failure.kind)
+    }
+
+    // endregion
+
+    // region PluginScriptLaunch
+
+    @Test
+    fun termuxProotAddsBindsEnvAndScript() {
+        val base = ProotLaunch.termuxLaunch(
+            paths(), "/data/data/com.termux/files/usr/bin/bash", listOf("-l"),
+        )
+        val spec = PluginScriptLaunch.termuxProot(base, plugin(), "scripts/switch.sh")
+        val args = spec.arguments
+        val prefix = "/data/data/com.termux/files/usr"
+        val guestPlugin = "$prefix/opt/zerotermux/plugins/dev.example.mirror"
+        val guestData = "$prefix/var/lib/zerotermux/plugins/dev.example.mirror"
+
+        val envIndex = args.indexOf("$prefix/bin/env")
+        // The plugin binds join the engine options right before the env executable.
+        assertEquals(
+            listOf(
+                "-b", "${plugin().dir}:$guestPlugin",
+                "-b", "${plugin().dataDir}:$guestData",
+            ),
+            args.subList(envIndex - 4, envIndex),
+        )
+        // PRoot has no read-only bind, so the plugin directory is bound plainly.
+        assertFalse(bindSpecs(args).any { it.endsWith(":ro") })
+        // The ZT_PLUGIN_* pairs join the environment after the standard pairs.
+        assertEquals(
+            listOf(
+                "ZT_PLUGIN_DIR=$guestPlugin",
+                "ZT_PLUGIN_DATA=$guestData",
+                "ZT_PLUGIN_ID=dev.example.mirror",
+            ),
+            args.subList(args.size - 5, args.size - 2),
+        )
+        // The program becomes sh plus the script path inside the plugin mount.
+        assertEquals(
+            listOf("$prefix/bin/sh", "$guestPlugin/scripts/switch.sh"),
+            args.takeLast(2),
+        )
+        // The base spec is untouched.
+        assertFalse(base.arguments.any { it.startsWith("ZT_PLUGIN") })
+        assertEquals("-l", base.arguments.last())
+    }
+
+    @Test
+    fun rootfsProotFakeRootAddsBindsEnvAndScript() {
+        val base = ProotLaunch.rootfsLaunch(
+            paths(), rootfs, "/bin/bash", listOf("-l"), fakeRoot = true,
+        )
+        val spec = PluginScriptLaunch.rootfsProot(base, plugin(), "scripts/status.sh")
+        val args = spec.arguments
+
+        val envIndex = args.indexOf("/usr/bin/env")
+        assertEquals(
+            listOf(
+                "-b", "${plugin().dir}:/opt/zerotermux/plugins/dev.example.mirror",
+                "-b", "${plugin().dataDir}:/var/lib/zerotermux/plugins/dev.example.mirror",
+            ),
+            args.subList(envIndex - 4, envIndex),
+        )
+        assertEquals(
+            listOf(
+                "ZT_PLUGIN_DIR=/opt/zerotermux/plugins/dev.example.mirror",
+                "ZT_PLUGIN_DATA=/var/lib/zerotermux/plugins/dev.example.mirror",
+                "ZT_PLUGIN_ID=dev.example.mirror",
+            ),
+            args.subList(args.size - 5, args.size - 2),
+        )
+        assertEquals(
+            listOf("/bin/sh", "/opt/zerotermux/plugins/dev.example.mirror/scripts/status.sh"),
+            args.takeLast(2),
+        )
+        assertTrue(args.contains("-0"))
+        assertFalse(base.arguments.any { it.startsWith("ZT_PLUGIN") })
+    }
+
+    @Test
+    fun rootfsProotWithoutFakeRootAddsBindsEnvAndScript() {
+        val base = ProotLaunch.rootfsLaunch(
+            paths(), rootfs, "/bin/sh", emptyList(), fakeRoot = false,
+        )
+        val spec = PluginScriptLaunch.rootfsProot(base, plugin(), "scripts/info.sh")
+        val args = spec.arguments
+
+        assertFalse(args.contains("-0"))
+        assertTrue(bindSpecs(args).contains("${plugin().dataDir}:/var/lib/zerotermux/plugins/dev.example.mirror"))
+        assertTrue(args.contains("ZT_PLUGIN_ID=dev.example.mirror"))
+        assertEquals(
+            listOf("/bin/sh", "/opt/zerotermux/plugins/dev.example.mirror/scripts/info.sh"),
+            args.takeLast(2),
+        )
+    }
+
+    @Test
+    fun rootfsChrootNgAddsReadOnlyBindEnvAndScript() {
+        val base = ChrootNgLaunch.rootfsLaunch(
+            paths(), rootfs, "/bin/bash", listOf("-l"), fakeRoot = true,
+        )
+        val spec = PluginScriptLaunch.rootfsChrootNg(base, plugin(), "scripts/create.sh")
+        val args = spec.arguments
+
+        val wIndex = args.indexOf("-w")
+        // The plugin options join the engine options right before -w: binds first,
+        // then the -E variables, with :ro on the plugin directory only.
+        assertEquals(
+            listOf(
+                "-b", "${plugin().dir}:/opt/zerotermux/plugins/dev.example.mirror:ro",
+                "-b", "${plugin().dataDir}:/var/lib/zerotermux/plugins/dev.example.mirror",
+                "-E", "ZT_PLUGIN_DIR=/opt/zerotermux/plugins/dev.example.mirror",
+                "-E", "ZT_PLUGIN_DATA=/var/lib/zerotermux/plugins/dev.example.mirror",
+                "-E", "ZT_PLUGIN_ID=dev.example.mirror",
+            ),
+            args.subList(wIndex - 10, wIndex),
+        )
+        // <rootfs> stays in place and the program becomes sh plus the script path.
+        assertEquals(rootfs, args[wIndex + 2])
+        assertEquals(
+            listOf("/bin/sh", "/opt/zerotermux/plugins/dev.example.mirror/scripts/create.sh"),
+            args.takeLast(2),
+        )
+        assertTrue(args.contains("-u"))
+        assertFalse(base.arguments.any { it.startsWith("ZT_PLUGIN") })
+    }
+
+    @Test
+    fun launchRejectsBadScriptPathsAndIds() {
+        val base = ProotLaunch.rootfsLaunch(paths(), rootfs, "/bin/sh", emptyList(), fakeRoot = true)
+        for (script in listOf("../x.sh", "/abs/x.sh", "a\\b.sh", "a//b.sh", "./x.sh", "a/./b.sh")) {
+            assertThrows("script=$script", IllegalArgumentException::class.java) {
+                PluginScriptLaunch.rootfsProot(base, plugin(), script)
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PluginScriptLaunch.rootfsProot(base, plugin().copy(id = "a/b"), "x.sh")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PluginScriptLaunch.rootfsProot(base, plugin().copy(id = ".."), "x.sh")
+        }
+    }
+
+    @Test
+    fun launchRejectsSpecsFromTheOtherEngine() {
+        val chrootSpec = ChrootNgLaunch.rootfsLaunch(
+            paths(), rootfs, "/bin/bash", listOf("-l"), fakeRoot = true,
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            PluginScriptLaunch.rootfsProot(chrootSpec, plugin(), "x.sh")
+        }
+        val prootSpec = ProotLaunch.rootfsLaunch(paths(), rootfs, "/bin/bash", listOf("-l"), fakeRoot = true)
+        assertThrows(IllegalArgumentException::class.java) {
+            PluginScriptLaunch.rootfsChrootNg(prootSpec, plugin(), "x.sh")
+        }
+    }
+
+    // endregion
+
+    // region PluginScriptRunner
+
+    private fun shSpec(script: String) = LaunchSpec(
+        executable = "/bin/sh",
+        arguments = listOf("-c", script),
+        environment = emptyMap(),
+        workingDirectory = System.getProperty("java.io.tmpdir"),
+    )
+
+    @Test
+    fun runnerReturnsTheScriptResponse() = runBlocking {
+        val result = PluginScriptRunner.run(
+            shSpec("""cat >/dev/null; printf '%s' '{"ok":true,"text":"hello","values":{"n":1}}'"""),
+            request(),
+            timeoutMs = 10_000,
+        )
+        val responded = result as PluginScriptResult.Responded
+        assertTrue(responded.response.ok)
+        assertEquals("hello", responded.response.text)
+        assertEquals(1, responded.response.values?.get("n"))
+    }
+
+    @Test
+    fun runnerDeliversTheRequestOnStandardInput() = runBlocking {
+        // cat echoes the request back; it is a JSON object without "ok".
+        val result = PluginScriptRunner.run(shSpec("cat"), request(), timeoutMs = 10_000)
+        val failed = result as PluginScriptResult.Failed
+        assertEquals(ScriptFailureKind.MissingOk, failed.failure.kind)
+    }
+
+    @Test
+    fun runnerKeepsAnOkFalseAnswerAsAResponse() = runBlocking {
+        val result = PluginScriptRunner.run(
+            shSpec("""cat >/dev/null; printf '%s' '{"ok":false,"error":"offline"}'"""),
+            request(),
+            timeoutMs = 10_000,
+        )
+        val responded = result as PluginScriptResult.Responded
+        assertFalse(responded.response.ok)
+        assertEquals("offline", responded.response.error)
+    }
+
+    @Test
+    fun runnerFailsOnTimeout() = runBlocking {
+        val result = PluginScriptRunner.run(
+            shSpec("sleep 30"),
+            request(),
+            timeoutMs = 500,
+        )
+        val failed = result as PluginScriptResult.Failed
+        assertEquals(ScriptFailureKind.Timeout, failed.failure.kind)
+        assertTrue(PluginScriptProtocol.failureMessage(failed.failure).isNotBlank())
+    }
+
+    @Test
+    fun runnerFailsOnOutputOverflow() = runBlocking {
+        val result = PluginScriptRunner.run(
+            shSpec("cat >/dev/null; while :; do echo x; done"),
+            request(),
+            timeoutMs = 10_000,
+            maxOutput = 1024,
+        )
+        val failed = result as PluginScriptResult.Failed
+        assertEquals(ScriptFailureKind.OutputTooLarge, failed.failure.kind)
+    }
+
+    @Test
+    fun runnerFailsOnNonZeroExitAndReadsStderr() = runBlocking {
+        val result = PluginScriptRunner.run(
+            shSpec("""cat >/dev/null; echo 'boom' >&2; exit 3"""),
+            request(),
+            timeoutMs = 10_000,
+        )
+        val failed = result as PluginScriptResult.Failed
+        assertEquals(ScriptFailureKind.ExitCode, failed.failure.kind)
+        assertEquals(3, failed.failure.exitCode)
+        assertTrue(failed.failure.stderrTail.contains("boom"))
+        assertEquals("boom", PluginScriptProtocol.failureMessage(failed.failure))
+    }
+
+    @Test
+    fun runnerFailsOnNonZeroExitButKeepsJsonError() = runBlocking {
+        val result = PluginScriptRunner.run(
+            shSpec("""cat >/dev/null; printf '%s' '{"ok":false,"error":"denied"}' >&1; echo 'ignored' >&2; exit 1"""),
+            request(),
+            timeoutMs = 10_000,
+        )
+        val failed = result as PluginScriptResult.Failed
+        assertEquals(ScriptFailureKind.ExitCode, failed.failure.kind)
+        assertEquals("denied", PluginScriptProtocol.failureMessage(failed.failure))
+    }
+
+    @Test
+    fun runnerFailsOnInvalidJson() = runBlocking {
+        val result = PluginScriptRunner.run(
+            shSpec("""cat >/dev/null; printf 'this is not json'"""),
+            request(),
+            timeoutMs = 10_000,
+        )
+        val failed = result as PluginScriptResult.Failed
+        assertEquals(ScriptFailureKind.InvalidJson, failed.failure.kind)
+        assertNotNull(failed.failure.detail)
+    }
+
+    @Test
+    fun runnerKeepsOnlyTheStderrTail() = runBlocking {
+        val script = """cat >/dev/null; for i in ${'$'}(seq 1 9000); do echo "stderrline${'$'}i" >&2; done; exit 1"""
+        val result = PluginScriptRunner.run(shSpec(script), request(), timeoutMs = 30_000)
+        val failed = result as PluginScriptResult.Failed
+        assertEquals(ScriptFailureKind.ExitCode, failed.failure.kind)
+        val tail = failed.failure.stderrTail
+        assertTrue(tail.length <= PluginScriptProtocol.STDERR_TAIL_BYTES)
+        assertTrue(tail.contains("stderrline9000"))
+        assertFalse(tail.contains("stderrline1\n"))
+        assertEquals("stderrline9000", PluginScriptProtocol.failureMessage(failed.failure))
+    }
+
+    // endregion
+}
