@@ -152,12 +152,11 @@ internal fun AppActionRow(
 
 @Composable
 internal fun AddButton(onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
+    // No fill, so it sits in the top bar the same way as the icon buttons beside it.
     ActionTextButton(
         onClick = onClick,
         modifier = Modifier.heightIn(min = 48.dp),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-        containerColor = colors.primary.copy(alpha = 0.10f).compositeOver(colors.background),
     ) {
         AppIcon(R.drawable.ic_add, modifier = Modifier.size(20.dp))
         Text(
