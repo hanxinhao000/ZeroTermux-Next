@@ -4,7 +4,7 @@
 
 ## 本地构建
 
-- JDK 17，Android SDK Platform 35 和 Build Tools 35.0.0。
+- JDK 17，Android SDK Platform 37.1 和 Build Tools 36.0.0。
 - Android 应用的最低版本是 API 26。UI 使用 Kotlin、Jetpack Compose 和 Material 3。
 - Android Studio 可以直接打开项目根目录。命令行可设定 `JAVA_HOME` 与 `ANDROID_HOME`，或通过本机 `local.properties` 指定 SDK 路径。
 - 运行核心用的原生库由 `tools/upstream.py prepare` 按 `upstream/` 里的登记文件生成：Termux 官方软件源的固定版本软件包下载校验后解包、改写依赖名，chroot-ng 运行引擎（只 arm64）从登记的固定提交源码交叉编译，产物写入 `app/src/main/jniLibs/`（生成物不入库）。需要 Python 3、网络和 Android NDK（`ANDROID_NDK_HOME`、`ANDROID_NDK_LATEST_HOME` 或 `$ANDROID_HOME/ndk/` 下的最新版本）；没有 NDK 时 prepare 生成其余产物后单独报错 chroot-ng 缺 NDK。下载的包缓存在 `build/upstream-cache/`，重复运行不再联网。上游的来源、版本、许可证和同步方法见 [doc/upstreams.md](upstreams.md)。
