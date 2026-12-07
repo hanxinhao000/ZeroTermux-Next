@@ -442,27 +442,5 @@ private const val MANIFEST_FORMAT = "zerotermux-backup"
  * as a plain string so this layer does not depend on the launch-spec types.
  */
 internal fun exportManifest(name: String, runtime: String, createdAt: Long): String =
-    "{\"format\":\"$MANIFEST_FORMAT\",\"name\":${jsonString(name)}," +
-        "\"createdAt\":$createdAt,\"runtime\":${jsonString(runtime)}}"
-
-/** JSONObject is part of Android and unavailable to unit tests, so strings are escaped by hand. */
-private fun jsonString(value: String): String = buildString(value.length + 2) {
-    append('"')
-    value.forEach { char ->
-        when (char) {
-            '"' -> append("\\\"")
-            '\\' -> append("\\\\")
-            '\b' -> append("\\b")
-            '\u000C' -> append("\\f")
-            '\n' -> append("\\n")
-            '\r' -> append("\\r")
-            '\t' -> append("\\t")
-            else -> if (char < ' ') {
-                append("\\u").append(char.code.toString(16).padStart(4, '0'))
-            } else {
-                append(char)
-            }
-        }
-    }
-    append('"')
-}
+    "{\"format\":\"$MANIFEST_FORMAT\",\"name\":${JSONObject.quote(name)}," +
+        "\"createdAt\":$createdAt,\"runtime\":${JSONObject.quote(runtime)}}"
