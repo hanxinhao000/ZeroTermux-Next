@@ -24,7 +24,7 @@ Before changing a design or the architecture, look for related decisions in `doc
 
 ```bash
 python3 tools/prepare-runtime.py
-./gradlew :app:checkArchitecture :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+./gradlew :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
 - `checkArchitecture` checks the constraints listed in `doc/ARCHITECTURE.en.md`; failure messages explain how to fix them.
@@ -50,6 +50,7 @@ python3 tools/prepare-runtime.py
 
 ## Commits
 
+- When changing a document, update the other language's version in the same commit; see [0021](doc/decisions/0021-bilingual-text.en.md).
 - One commit does one thing; check the staged files before committing and include only the changes that thing needs.
 - Do not commit build artifacts, `local.properties`, keys, or personal temporary files.
 - Do not change the application ID, signing configuration, or license; explain the reason in an issue before adding dependencies.

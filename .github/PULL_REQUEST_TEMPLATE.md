@@ -17,7 +17,7 @@
 
 - [ ] 我亲自运行并验证过这些改动，能解释每一处修改，并对它负责
   I ran and verified these changes myself, can explain each modification, and am responsible for them
-- [ ] `./gradlew :app:checkArchitecture :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` 通过，没有新增 lint 错误
+- [ ] `./gradlew :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` 通过，没有新增 lint 错误
   Passes with no new lint errors
 - [ ] 界面改动已检查简体中文和英语、浅色和深色；改动布局时也检查了 150% 字号和横屏
   Interface changes checked in Simplified Chinese and English, light and dark; layout changes also checked at 150% font size and in landscape

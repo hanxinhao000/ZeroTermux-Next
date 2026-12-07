@@ -164,6 +164,46 @@ abstract class CheckArchitectureTask : DefaultTask() {
     }
 }
 
+/**
+ * Requires every Markdown document in the repository to exist in both Chinese and English, as
+ * decided in doc/decisions/0021-bilingual-text.md. Kept as a plain task with declared inputs so it
+ * also runs under the configuration cache.
+ */
+abstract class CheckDocsTask : DefaultTask() {
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val documents: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val repositoryRoot: Property<File>
+
+    @TaskAction
+    fun run() {
+        val root = repositoryRoot.get().toPath()
+        val missing = documents.files
+            .map { root.relativize(it.toPath()).toString().replace('\\', '/') }
+            .filter { it.endsWith(".md") }
+            .sorted()
+            .mapNotNull { path ->
+                val counterpart = if (path.endsWith(".en.md")) {
+                    path.removeSuffix(".en.md") + ".md"
+                } else {
+                    path.removeSuffix(".md") + ".en.md"
+                }
+                counterpart.takeUnless { File(root.toFile(), it).isFile }?.let { "$path -> $it" }
+            }
+        if (missing.isEmpty()) {
+            logger.lifecycle("checkDocs: every document has both language versions")
+        } else {
+            throw GradleException(
+                "Missing document counterparts (see doc/decisions/0021-bilingual-text.md):\n" +
+                    missing.joinToString("\n") { "  $it" }
+            )
+        }
+    }
+}
+
 val architectureSources = fileTree("src/main/java") {
     include("**/*.kt")
 }
@@ -173,6 +213,20 @@ val checkArchitecture = tasks.register<CheckArchitectureTask>("checkArchitecture
     group = "verification"
     description = "Checks the package and resource rules listed in doc/ARCHITECTURE.md"
     sources.from(architectureSources)
+    repositoryRoot.set(repositoryRootDir)
+}
+
+val docsTree = fileTree(rootDir) {
+    // Public documents live at the top level and under doc/. The top-level README carries both
+    // languages in one file, so it has no counterpart.
+    include("*.md", "doc/**/*.md")
+    exclude("README.md")
+}
+
+val checkDocs = tasks.register<CheckDocsTask>("checkDocs") {
+    group = "verification"
+    description = "Checks that every document has both Chinese and English versions"
+    documents.from(docsTree)
     repositoryRoot.set(repositoryRootDir)
 }
 
@@ -221,5 +275,5 @@ tasks.named("preBuild") {
 }
 
 tasks.named("check") {
-    dependsOn(checkArchitecture)
+    dependsOn(checkArchitecture, checkDocs)
 }

@@ -12,6 +12,8 @@ Issues, suggestions, and code contributions are welcome. Before you start, read 
 4. **Verify it yourself.** Build as described in the [development document](doc/development.en.md) and operate it on an emulator or a real device. For interface changes, check Simplified Chinese and English, light and dark, and when the layout changes also check 150% font size and landscape, and attach screenshots to the PR.
 5. **Submit the PR.** Fill in the template: what changed, why, and how it was verified. The PR automatically runs the architecture check, unit tests, build, and lint; failures must be fixed first. Fixes may go in the same commit as the original change or in a separate commit.
 
+When changing a document, update the other language's version in the same commit; see [decision 0021](doc/decisions/0021-bilingual-text.en.md).
+
 ## About AI tools
 
 You may use AI tools to write code, documents, and designs; you do not need to say which tool you used. But the person submitting the PR must:

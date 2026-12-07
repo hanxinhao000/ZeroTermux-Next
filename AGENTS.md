@@ -24,7 +24,7 @@ ZeroTermux‑Next 是 Android 上的 Linux 环境管理工具，由 ZeroTermux �
 
 ```bash
 python3 tools/upstream.py prepare
-./gradlew :app:checkArchitecture :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+./gradlew :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
 - `checkArchitecture` 检查 `doc/ARCHITECTURE.md` 中列出的约束，失败信息会说明怎么改。
@@ -51,6 +51,7 @@ python3 tools/upstream.py prepare
 
 ## 提交
 
+- 文档改动时，同一提交里同步另一种语言的版本，见 [0021](doc/decisions/0021-bilingual-text.md)。
 - 一个提交只做一件事，提交前检查暂存的文件，只包含这件事需要的改动。
 - 不提交构建产物、`local.properties`、密钥和个人的临时文件。
 - 不修改应用 ID、签名配置和许可证；新增依赖前先在 issue 里说明理由。

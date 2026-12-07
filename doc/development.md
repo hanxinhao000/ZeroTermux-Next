@@ -13,7 +13,7 @@
 ```bash
 python3 tools/upstream.py prepare
 python3 tools/build-chroot-ng.py
-./gradlew :app:checkArchitecture :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+./gradlew :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n io.zerotermux.next/.MainActivity
 ```
