@@ -73,6 +73,11 @@
     <string name="starting">Starting</string>
     <string name="start_failed">Could not start</string>
     <string name="mock_start_failure">The runtime did not respond.</string>
+    <string name="failure_install_no_network">No network connection. Connect to the internet and try again.</string>
+    <string name="failure_install_download">The download failed. Check the connection and try again.</string>
+    <string name="failure_install_verify">The downloaded file failed verification.</string>
+    <string name="failure_install_space">Not enough storage space.</string>
+    <string name="failure_install_files">The installation failed.</string>
     <string name="start">Start</string>
     <string name="open_terminal">Open terminal</string>
     <string name="resume_session">Continue</string>
@@ -249,7 +254,7 @@
     <string name="other_distributions">Download another distribution</string>
     <string name="from_cloud_body">Download Ubuntu, Debian, or another distribution. Requires internet.</string>
     <string name="from_local_body">Restore an environment from a backup you exported earlier.</string>
-    <string name="termux_default_body">Use the command-line environment built into Termux. No download needed.</string>
+    <string name="termux_default_body">Use the command-line environment built into Termux. Downloads the official base package on first use.</string>
     <string name="plugin_search">Search plugins</string>
     <string name="filter_all">All</string>
     <string name="filter_installed">Installed</string>

@@ -69,6 +69,11 @@
     <string name="starting">Memulai</string>
     <string name="start_failed">Gagal memulai</string>
     <string name="mock_start_failure">Runtime tidak merespons.</string>
+    <string name="failure_install_no_network">Tidak ada koneksi jaringan. Hubungkan ke internet lalu coba lagi.</string>
+    <string name="failure_install_download">Unduhan gagal. Periksa koneksi lalu coba lagi.</string>
+    <string name="failure_install_verify">Berkas yang diunduh gagal diverifikasi.</string>
+    <string name="failure_install_space">Ruang penyimpanan tidak cukup.</string>
+    <string name="failure_install_files">Pemasangan gagal.</string>
     <string name="start">Mulai</string>
     <string name="open_terminal">Buka terminal</string>
     <string name="resume_session">Lanjutkan</string>
@@ -223,7 +228,7 @@
     <string name="other_distributions">Unduh distro lain</string>
     <string name="from_cloud_body">Unduh Ubuntu, Debian, atau distro lain. Memerlukan internet.</string>
     <string name="from_local_body">Pulihkan lingkungan dari cadangan yang Anda ekspor sebelumnya.</string>
-    <string name="termux_default_body">Gunakan lingkungan baris perintah bawaan Termux. Tidak perlu mengunduh.</string>
+    <string name="termux_default_body">Gunakan lingkungan baris perintah bawaan Termux. Mengunduh paket dasar resmi saat pertama digunakan.</string>
     <string name="plugin_search">Cari plugin</string>
     <string name="filter_all">Semua</string>
     <string name="filter_installed">Terinstal</string>

@@ -1560,6 +1560,9 @@ internal class SegmentedDownloader(
                 Files.getFileStore(dir.toPath()).usableSpace
             } catch (e: IOException) {
                 0L
+            } catch (e: RuntimeException) {
+                // Android's default FileSystemProvider does not implement getFileStore.
+                dir.usableSpace.coerceAtLeast(0)
             }
     }
 }

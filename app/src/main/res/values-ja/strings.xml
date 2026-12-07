@@ -69,6 +69,11 @@
     <string name="starting">起動中</string>
     <string name="start_failed">起動できませんでした</string>
     <string name="mock_start_failure">ランタイムが応答しませんでした。</string>
+    <string name="failure_install_no_network">ネットワーク接続がありません。インターネットに接続してから再試行してください。</string>
+    <string name="failure_install_download">ダウンロードに失敗しました。接続を確認して再試行してください。</string>
+    <string name="failure_install_verify">ダウンロードしたファイルの検証に失敗しました。</string>
+    <string name="failure_install_space">ストレージの空き容量が不足しています。</string>
+    <string name="failure_install_files">インストールに失敗しました。</string>
     <string name="start">起動</string>
     <string name="open_terminal">ターミナルを開く</string>
     <string name="resume_session">続行</string>
@@ -223,7 +228,7 @@
     <string name="other_distributions">別のディストリビューションをダウンロード</string>
     <string name="from_cloud_body">Ubuntu、Debian などのディストリビューションをダウンロードします。インターネット接続が必要です。</string>
     <string name="from_local_body">以前にエクスポートしたバックアップから環境を復元します。</string>
-    <string name="termux_default_body">Termux に内蔵のコマンドライン環境を使います。ダウンロードは不要です。</string>
+    <string name="termux_default_body">Termux に内蔵のコマンドライン環境を使います。初回使用時に公式の基本パッケージをダウンロードします。</string>
     <string name="plugin_search">プラグインを検索</string>
     <string name="filter_all">すべて</string>
     <string name="filter_installed">インストール済み</string>

@@ -69,6 +69,11 @@
     <string name="starting">시작 중</string>
     <string name="start_failed">시작 실패</string>
     <string name="mock_start_failure">런타임이 응답하지 않았습니다.</string>
+    <string name="failure_install_no_network">네트워크에 연결되어 있지 않습니다. 인터넷에 연결한 후 다시 시도하세요.</string>
+    <string name="failure_install_download">다운로드에 실패했습니다. 연결을 확인한 후 다시 시도하세요.</string>
+    <string name="failure_install_verify">다운로드한 파일의 검증에 실패했습니다.</string>
+    <string name="failure_install_space">저장 공간이 부족합니다.</string>
+    <string name="failure_install_files">설치에 실패했습니다.</string>
     <string name="start">시작</string>
     <string name="open_terminal">터미널 열기</string>
     <string name="resume_session">계속</string>
@@ -223,7 +228,7 @@
     <string name="other_distributions">다른 배포판 다운로드</string>
     <string name="from_cloud_body">Ubuntu, Debian 등의 배포판을 다운로드합니다. 인터넷 연결이 필요합니다.</string>
     <string name="from_local_body">이전에 내보낸 백업에서 환경을 복원합니다.</string>
-    <string name="termux_default_body">Termux에 내장된 명령줄 환경을 사용합니다. 다운로드가 필요 없습니다.</string>
+    <string name="termux_default_body">Termux에 내장된 명령줄 환경을 사용합니다. 처음 사용할 때 공식 기본 패키지를 다운로드합니다.</string>
     <string name="plugin_search">플러그인 검색</string>
     <string name="filter_all">전체</string>
     <string name="filter_installed">설치됨</string>

@@ -68,6 +68,11 @@
     <string name="starting">启动中</string>
     <string name="start_failed">启动失败</string>
     <string name="mock_start_failure">运行核心暂未响应。</string>
+    <string name="failure_install_no_network">没有可用的网络连接。连接网络后重试。</string>
+    <string name="failure_install_download">下载失败。检查网络连接后重试。</string>
+    <string name="failure_install_verify">下载的文件校验失败。</string>
+    <string name="failure_install_space">存储空间不足。</string>
+    <string name="failure_install_files">安装失败。</string>
     <string name="start">启动</string>
     <string name="open_terminal">打开终端</string>
     <string name="resume_session">继续</string>
@@ -234,7 +239,7 @@
     <string name="other_distributions">下载其他发行版</string>
     <string name="from_cloud_body">下载 Ubuntu、Debian 等发行版。需要联网。</string>
     <string name="from_local_body">从之前导出的备份文件恢复环境。</string>
-    <string name="termux_default_body">使用 Termux 自带的命令行环境，无需下载。</string>
+    <string name="termux_default_body">使用 Termux 自带的命令行环境，首次使用时下载官方基础包。</string>
     <string name="plugin_search">搜索插件</string>
     <string name="filter_all">全部</string>
     <string name="filter_installed">已安装</string>

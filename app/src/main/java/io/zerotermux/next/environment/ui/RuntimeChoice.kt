@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import io.zerotermux.next.R
 import io.zerotermux.next.common.ChoiceRow
 import io.zerotermux.next.common.stringResource
+import io.zerotermux.next.environment.EnvironmentFailure
 import io.zerotermux.next.environment.LinuxEnvironment
 import io.zerotermux.next.environment.RuntimeChecks
 import io.zerotermux.next.environment.RuntimeSupport
@@ -88,6 +89,14 @@ internal fun runtimeSupportText(runtime: RuntimeKind, support: RuntimeSupport): 
     }
 }
 
-/** Why a failed environment did not start: the runtime check that stopped it, or the runtime itself. */
+/** Why a failed environment did not start or could not be installed: the check or download that stopped it. */
 internal val LinuxEnvironment.failureText: Int
-    get() = failure?.let { runtimeSupportText(runtime, it) } ?: R.string.mock_start_failure
+    get() = when (val failure = failure) {
+        is EnvironmentFailure.RuntimeCheck -> runtimeSupportText(runtime, failure.support)
+        EnvironmentFailure.Install.NoNetwork -> R.string.failure_install_no_network
+        EnvironmentFailure.Install.Download -> R.string.failure_install_download
+        EnvironmentFailure.Install.Verify -> R.string.failure_install_verify
+        EnvironmentFailure.Install.Space -> R.string.failure_install_space
+        EnvironmentFailure.Install.Files -> R.string.failure_install_files
+        null -> R.string.mock_start_failure
+    }

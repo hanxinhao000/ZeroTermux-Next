@@ -63,6 +63,7 @@ internal object EnvironmentListing {
     fun backend(context: Context): EnvironmentBackend = instance ?: synchronized(this) {
         instance ?: MockEnvironmentBackend(
             context.applicationContext.getSharedPreferences("mock_environments", Context.MODE_PRIVATE),
+            termuxInstaller(context.applicationContext),
         ).also { instance = it }
     }
 }

@@ -69,6 +69,11 @@
     <string name="starting">En cours de démarrage</string>
     <string name="start_failed">Échec du démarrage</string>
     <string name="mock_start_failure">Le runtime n\'a pas répondu.</string>
+    <string name="failure_install_no_network">Aucune connexion réseau. Connectez-vous à Internet et réessayez.</string>
+    <string name="failure_install_download">Le téléchargement a échoué. Vérifiez la connexion et réessayez.</string>
+    <string name="failure_install_verify">Le fichier téléchargé n\'a pas passé la vérification.</string>
+    <string name="failure_install_space">Espace de stockage insuffisant.</string>
+    <string name="failure_install_files">L\'installation a échoué.</string>
     <string name="start">Démarrer</string>
     <string name="open_terminal">Ouvrir le terminal</string>
     <string name="resume_session">Continuer</string>
@@ -223,7 +228,7 @@
     <string name="other_distributions">Télécharger une autre distribution</string>
     <string name="from_cloud_body">Téléchargez Ubuntu, Debian ou une autre distribution. Connexion Internet requise.</string>
     <string name="from_local_body">Restaurez un environnement depuis une sauvegarde exportée précédemment.</string>
-    <string name="termux_default_body">Utilisez l\'environnement en ligne de commande intégré à Termux. Aucun téléchargement nécessaire.</string>
+    <string name="termux_default_body">Utilisez l\'environnement en ligne de commande intégré à Termux. Télécharge le paquet de base officiel à la première utilisation.</string>
     <string name="plugin_search">Rechercher des plugins</string>
     <string name="filter_all">Tous</string>
     <string name="filter_installed">Installés</string>

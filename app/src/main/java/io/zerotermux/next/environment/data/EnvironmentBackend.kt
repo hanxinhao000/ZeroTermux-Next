@@ -3,16 +3,21 @@ package io.zerotermux.next.environment.data
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import io.zerotermux.next.environment.FIRST_USER_ENVIRONMENT_ID
+import io.zerotermux.next.environment.Distribution
+import io.zerotermux.next.environment.EnvironmentFailure
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import io.zerotermux.next.common.DAY
 import io.zerotermux.next.common.HOUR
 import io.zerotermux.next.common.MINUTE
 import io.zerotermux.next.common.plainText
-import io.zerotermux.next.environment.Distribution
 import io.zerotermux.next.environment.EnvironmentSnapshot
 import io.zerotermux.next.environment.EnvironmentStatus
 import io.zerotermux.next.environment.LinuxEnvironment
@@ -52,7 +57,11 @@ internal interface EnvironmentBackend {
     fun deleteAll(ids: Set<Long>): Boolean
 }
 
-internal class MockEnvironmentBackend(private val preferences: SharedPreferences) : EnvironmentBackend {
+internal class MockEnvironmentBackend(
+    private val preferences: SharedPreferences,
+    private val termux: TermuxInstaller,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+) : EnvironmentBackend {
     private val loadedAt = System.currentTimeMillis()
     private val initial = listOf(
         LinuxEnvironment(
@@ -97,8 +106,21 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
     )
     private var generation = 0L
 
+    init {
+        // The install state drives the Termux environment's card status; a process restart
+        // mid-install resumes it because the downloader keeps its partial file.
+        scope.launch { termux.state.collect(::applyTermuxInstall) }
+        if (termuxEnabled) termux.install()
+    }
+
     override suspend fun start(id: Long) {
         val environment = state.value.environments.find { it.id == id } ?: return
+        if (environment.distribution == Distribution.Termux) {
+            if (environment.status in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed, EnvironmentStatus.Ready)) {
+                termux.install()
+            }
+            return
+        }
         if (environment.status !in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed)) return
         val currentGeneration = generation
         setStatus(id, EnvironmentStatus.Starting)
@@ -109,7 +131,7 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
         // The runtime is checked again at every start: root can be revoked and a device updated.
         val support = MockRuntimeProbe.checks().of(environment.runtime)
         if (support != RuntimeSupport.Supported) {
-            update(id) { it.copy(status = EnvironmentStatus.Failed, failure = support) }
+            update(id) { it.copy(status = EnvironmentStatus.Failed, failure = EnvironmentFailure.RuntimeCheck(support)) }
             return
         }
         if (MockRuntimeProbe.notResponding.value) {
@@ -203,8 +225,11 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
         termuxEnabled = true
         preferences.edit { putBoolean("termux_enabled", true) }
         if (current.environments.none { it.id == 3L }) {
-            state.value = current.copy(environments = current.environments + initial.last())
+            state.value = current.copy(environments = current.environments + termuxEnvironment())
+        } else {
+            update(3L) { withTermuxInstallState(it) }
         }
+        termux.install()
         return 3L
     }
 
@@ -296,19 +321,43 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
     )
 
     private fun demoEnvironments() = initial.map { env ->
-        env.copy(
-            customName = preferences.getString("example_name_${env.id}", null) ?: env.customName,
-            runtime = savedRuntime(preferences.getString("example_runtime_${env.id}", null)) ?: env.runtime,
-            // An empty saved value means the default profile was chosen; no saved value keeps the example's own.
-            profileId = preferences.getString("example_profile_${env.id}", null)
-                .let { saved -> if (saved == null) env.profileId else saved.ifEmpty { null } },
+        // With examples on, id 3 doubles as the real Termux environment once it is enabled.
+        withTermuxInstallState(
+            env.copy(
+                customName = preferences.getString("example_name_${env.id}", null) ?: env.customName,
+                runtime = savedRuntime(preferences.getString("example_runtime_${env.id}", null)) ?: env.runtime,
+                // An empty saved value means the default profile was chosen; no saved value keeps the example's own.
+                profileId = preferences.getString("example_profile_${env.id}", null)
+                    .let { saved -> if (saved == null) env.profileId else saved.ifEmpty { null } },
+            ),
         )
     }
 
     private fun visibleBuiltIns(showExamples: Boolean): List<LinuxEnvironment> = when {
         showExamples -> demoEnvironments()
-        termuxEnabled -> listOf(initial.last())
+        termuxEnabled -> listOf(termuxEnvironment())
         else -> emptyList()
+    }
+
+    /** The real Termux environment's row: its status follows the install, not a mock timer. */
+    private fun termuxEnvironment(): LinuxEnvironment = withTermuxInstallState(initial.last())
+
+    private fun withTermuxInstallState(env: LinuxEnvironment): LinuxEnvironment {
+        if (env.distribution != Distribution.Termux || !termuxEnabled) return env
+        return when (val install = termux.state.value) {
+            TermuxInstaller.State.Installed -> env.copy(status = EnvironmentStatus.Ready, failure = null)
+            is TermuxInstaller.State.Failed -> env.copy(
+                status = EnvironmentStatus.Failed,
+                failure = install.reason,
+            )
+            is TermuxInstaller.State.Installing -> env.copy(status = EnvironmentStatus.Starting, failure = null)
+            TermuxInstaller.State.Idle ->
+                if (termux.installed()) env.copy(status = EnvironmentStatus.Ready, failure = null) else env
+        }
+    }
+
+    private fun applyTermuxInstall(install: TermuxInstaller.State) {
+        update(3L) { withTermuxInstallState(it) }
     }
 
     private fun readSavedEnvironments(): List<LinuxEnvironment> {

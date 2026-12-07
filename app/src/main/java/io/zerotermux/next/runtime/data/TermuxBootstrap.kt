@@ -232,7 +232,7 @@ internal object TermuxBootstrap {
                 }
             }
             if (!sawSymlinks) throw MalformedArchiveException("$SYMLINKS_ENTRY is missing")
-            val available = Files.getFileStore(staging).usableSpace
+            val available = usableSpace(staging)
             if (required > available) throw NotEnoughSpaceException(required, available)
 
             for (entry in entries) {
@@ -301,6 +301,16 @@ internal object TermuxBootstrap {
         } catch (e: InvalidPathException) {
             false
         }
+    }
+
+    /**
+     * Free bytes at [dir]. Android's default FileSystemProvider does not implement
+     * getFileStore, so the java.io fallback is what actually answers on device.
+     */
+    private fun usableSpace(dir: Path): Long = try {
+        Files.getFileStore(dir).usableSpace
+    } catch (e: RuntimeException) {
+        dir.toFile().usableSpace.coerceAtLeast(0)
     }
 
     private fun deleteTree(root: Path) {

@@ -39,6 +39,16 @@ internal data class RuntimeChecks(
 internal enum class EnvironmentStatus { Running, Stopped, Ready, Starting, Failed }
 internal enum class Distribution { Debian, Ubuntu, Alpine, Termux }
 
+/**
+ * Why an environment's last start or install failed; null while it is healthy or running.
+ * [RuntimeCheck] is a runtime probe refusing the start; [Install] is downloading or unpacking
+ * the environment's own files (today only the Termux bootstrap does this).
+ */
+internal sealed interface EnvironmentFailure {
+    data class RuntimeCheck(val support: RuntimeSupport) : EnvironmentFailure
+    enum class Install : EnvironmentFailure { NoNetwork, Download, Verify, Space, Files }
+}
+
 /** The distribution's name as a string resource; non-Compose readers such as the documents provider resolve it with Context.getString. */
 internal val Distribution.label: Int
     get() = when (this) {
@@ -63,8 +73,8 @@ internal data class LinuxEnvironment(
     val declaredRuntimes: Set<RuntimeKind>? = null,
     /** The runtime profile it refers to; null uses its runtime's default profile. */
     val profileId: String? = null,
-    /** Why the last start failed when a runtime check stopped it; null for any other failure. */
-    val failure: RuntimeSupport? = null,
+    /** Why the last start or install failed; null for any other failure. */
+    val failure: EnvironmentFailure? = null,
 ) {
     val canRename: Boolean get() = distribution != Distribution.Termux
     /** Termux native is the base every other environment runs on; it can't be exported or removed. */
