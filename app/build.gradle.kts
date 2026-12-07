@@ -45,6 +45,8 @@ android {
         }
         buildConfigField("String", "DOWNLOAD_SITE_PRIMARY", "\"${downloadSitePrimary.get()}\"")
         buildConfigField("String", "DOWNLOAD_SITE_MIRROR", "\"${downloadSiteMirror.get()}\"")
+        // The pty check is a bare Instrumentation; no androidx.test dependency is added for it.
+        testInstrumentationRunner = "io.zerotermux.next.terminal.PtyShellInstrumentation"
     }
 
     // libztpty.so: the local pseudo-terminal behind terminal/data/PtyProcess.
