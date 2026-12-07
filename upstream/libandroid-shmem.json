@@ -1,0 +1,27 @@
+{
+  "name": "libandroid-shmem",
+  "purpose": "PRoot 的依赖库：Android 共享内存",
+  "license": "BSD-3-Clause",
+  "source": "https://github.com/termux/libandroid-shmem",
+  "homepage": "https://github.com/termux/libandroid-shmem",
+  "kind": "termux-package",
+  "version": "0.7",
+  "files": {
+    "aarch64": {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb",
+      "sha256": "0da3a24d558b93c92bcf8d611e0826a99ff96e396b148e6cdf33b47c47c57ff6"
+    },
+    "x86_64": {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_x86_64.deb",
+      "sha256": "ffa9e4c87467b158b148d0ff92dda796aa038276c2075af3269cdcdb06f25797"
+    }
+  },
+  "outputs": [
+    "app/src/main/jniLibs/arm64-v8a/libandroid-shmem.so",
+    "app/src/main/jniLibs/x86_64/libandroid-shmem.so"
+  ],
+  "verify": [
+    "设备实测清单第 4 条至第 6 条（随 proot 条目）"
+  ],
+  "notes": "Termux 官方源只保留最新版，需存档。"
+}

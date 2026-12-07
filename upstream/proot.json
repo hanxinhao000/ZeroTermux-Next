@@ -1,0 +1,30 @@
+{
+  "name": "proot",
+  "purpose": "PRoot 运行引擎：libproot.so 与加载器 libproot_loader.so",
+  "license": "GPL-2.0-only",
+  "source": "https://github.com/termux/proot",
+  "homepage": "https://github.com/termux/proot",
+  "kind": "termux-package",
+  "version": "5.1.107.104",
+  "files": {
+    "aarch64": {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.104_aarch64.deb",
+      "sha256": "deecd14c8f2e05f2235d9edddc211ba288033091e10dbc06c0619a5af6f064db"
+    },
+    "x86_64": {
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.104_x86_64.deb",
+      "sha256": "4d921259207f8eb12e454771de21591427233a8a06cdd1352a33673d658d0eef"
+    }
+  },
+  "outputs": [
+    "app/src/main/jniLibs/arm64-v8a/libproot.so",
+    "app/src/main/jniLibs/arm64-v8a/libproot_loader.so",
+    "app/src/main/jniLibs/x86_64/libproot.so",
+    "app/src/main/jniLibs/x86_64/libproot_loader.so"
+  ],
+  "verify": [
+    "unittest:io.zerotermux.next.runtime.RuntimeLaunchTest",
+    "设备实测清单第 4 条至第 6 条（PRoot 发行版环境）"
+  ],
+  "notes": "Termux 官方源只保留每个包的最新版，锁定版本被移除后 files 里的地址会失效；更新前先把产物存档到本项目发布页并填写 archive 字段，构建优先使用存档地址。"
+}

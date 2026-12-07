@@ -1,0 +1,25 @@
+{
+  "name": "termux-bootstrap",
+  "purpose": "Termux 官方初始文件包：解压后得到 Termux 前缀",
+  "license": "混合（各软件包自带许可证，termux-packages 仓库未声明单一许可证）",
+  "source": "https://github.com/termux/termux-packages",
+  "homepage": "https://github.com/termux/termux-packages",
+  "kind": "release-asset",
+  "version": "bootstrap-2026.12.06-r1+apt.android-7",
+  "files": {
+    "aarch64": {
+      "url": "https://github.com/termux/termux-packages/releases/download/bootstrap-2026.12.06-r1%2Bapt.android-7/bootstrap-aarch64.zip",
+      "sha256": "ec8a753279a52b2499a60eaf9845aba34c1e079726ebd5eab0ce6287312b94ba"
+    },
+    "x86_64": {
+      "url": "https://github.com/termux/termux-packages/releases/download/bootstrap-2026.12.06-r1%2Bapt.android-7/bootstrap-x86_64.zip",
+      "sha256": "4a4cb1ac0401148587add11d3eb38e94933c846dea750be9e9459f84b1986e21"
+    }
+  },
+  "outputs": [],
+  "verify": [
+    "unittest:io.zerotermux.next.runtime.TermuxBootstrapTest",
+    "设备实测清单第 1 条至第 3 条"
+  ],
+  "notes": "version 是 GitHub release 标签，下载地址中的 + 写作 %2B；同一 release 还有 arm 与 i686 包，本项目只用 aarch64 与 x86_64。构建时由 Gradle 把本文件复制进 assets，应用运行时读取。"
+}
