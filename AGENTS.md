@@ -16,6 +16,7 @@ ZeroTermux‑Next 是 Android 上的 Linux 环境管理工具，由 ZeroTermux �
 | [doc/design.md](doc/design.md) | 界面规则：对齐、状态、动效、各页面的设计 |
 | [doc/development.md](doc/development.md) | 构建、示例数据、验证方法 |
 | [doc/runtime.md](doc/runtime.md) | 运行核心：引擎、备份格式、下载清单、插件、上游同步 |
+| [doc/plugins.md](doc/plugins.md) | 插件开发：包结构、plugin.json、脚本协议、发布 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 提交流程与 PR 要求 |
 
 上面几份文档写了现行规则和理由。要改其中的规则部分，先开 issue 讨论，通过后在同一个 PR 里改文档。

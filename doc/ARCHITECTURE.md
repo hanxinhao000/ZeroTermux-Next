@@ -17,6 +17,7 @@ doc/
   design.md          界面规则与各页面设计
   development.md     构建、示例数据、验证方法
   runtime.md         运行核心、备份格式、下载清单、插件
+  plugins.md         插件开发：包结构、plugin.json、脚本协议、发布
   upstreams.md       上游的登记与同步流程
   icon/              应用图标源文件
 upstream/            每个上游一个登记文件（来源、锁定版本、校验值、许可证）

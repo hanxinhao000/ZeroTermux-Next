@@ -17,6 +17,7 @@ doc/
   design.md          Interface rules and per-page design
   development.md     Build, sample data, and verification
   runtime.md         Runtime core, backup formats, download catalog, plugins
+  plugins.md         Plugin development: package structure, plugin.json, script protocol, publishing
   upstreams.md       How upstreams are registered and synced
   icon/              App icon source files
 upstream/            One registry file per upstream (source, pinned version, checksums, license)

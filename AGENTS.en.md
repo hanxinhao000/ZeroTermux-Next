@@ -16,6 +16,7 @@ ZeroTermux‑Next is a Linux environment manager for Android, redesigned from Ze
 | [doc/design.en.md](doc/design.en.md) | Interface rules: alignment, states, motion, and the design of each page |
 | [doc/development.en.md](doc/development.en.md) | Build, sample data, and verification |
 | [doc/runtime.en.md](doc/runtime.en.md) | Runtime core: engines, backup formats, the download catalog, plugins, upstream sync |
+| [doc/plugins.en.md](doc/plugins.en.md) | Plugin development: package structure, plugin.json, script protocol, publishing |
 | [CONTRIBUTING.en.md](CONTRIBUTING.en.md) | Contribution process and PR requirements |
 
 The documents above hold the current rules and their reasons. To change a rule in them, open an issue to discuss it first; once it is accepted, change the document in the same PR.

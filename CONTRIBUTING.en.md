@@ -6,7 +6,7 @@ Issues, suggestions, and code contributions are welcome. Before you start, read 
 
 ## If it can be a plugin, make it a plugin
 
-If the feature you want can be built on the plugin extension points (terminal color schemes, extra keys, terminal actions, panels, environment info rows, runtimes, background tasks; see "Plugins" in the [runtime core](doc/runtime.en.md) document), please write it as a plugin instead of changing the main app. A plugin is maintained and released by its author without waiting for app releases; people install it when they need it and everyone else is unaffected; the main app stays small and stable, and review stays focused on the core.
+If the feature you want can be built on the plugin extension points (terminal color schemes, extra keys, terminal actions, panels, environment info rows, runtimes, background tasks; see "Plugins" in the [runtime core](doc/runtime.en.md) document), please write it as a plugin instead of changing the main app. A plugin is maintained and released by its author without waiting for app releases; people install it when they need it and everyone else is unaffected; the main app stays small and stable, and review stays focused on the core. How to write a plugin is in [Plugin development](doc/plugins.en.md).
 
 The main app accepts changes to the runtime core, the interface framework and shared components, the extension points themselves, security and data handling, and features a plugin genuinely cannot provide. When a plugin cannot do something because an extension point is missing, propose adding or extending the extension point rather than building the feature into the main app. The feature request template asks about this first.
 
