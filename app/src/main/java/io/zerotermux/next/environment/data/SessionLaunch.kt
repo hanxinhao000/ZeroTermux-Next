@@ -10,6 +10,7 @@ import io.zerotermux.next.runtime.RuntimePaths
 import io.zerotermux.next.runtime.TERMUX_PREFIX
 import io.zerotermux.next.runtime.data.ChrootLaunch
 import io.zerotermux.next.runtime.data.ChrootNgLaunch
+import io.zerotermux.next.runtime.data.FakeProcFiles
 import io.zerotermux.next.runtime.data.ProotLaunch
 import java.io.File
 
@@ -115,13 +116,12 @@ internal fun environmentLaunchSpec(
     RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> {
         val rootfs = environmentRootfsDir(filesDir, environment)
         // The profile's DNS list must land in resolv.conf before the launch binds it.
-        runCatching {
-            profile?.let { sessionDnsContent(it) }?.let { content ->
-                File(ChrootLaunch.resolvConfPath(rootfs.path))
-                    .apply { parentFile?.mkdirs() }
-                    .writeText(content)
-            }
+        profile?.let { sessionDnsContent(it) }?.let { content ->
+            File(ChrootLaunch.resolvConfPath(rootfs.path))
+                .apply { parentFile?.mkdirs() }
+                .writeText(content)
         }
+        if (environment.runtime == RuntimeKind.PRoot) writeFakeProcFiles(rootfs)
         sessionLaunch(
             environment, profile, paths,
             rootfsDir = rootfs.path,
@@ -130,6 +130,17 @@ internal fun environmentLaunchSpec(
         )
     }
     RuntimeKind.Avf -> null
+}
+
+/**
+ * The stand-ins for the /proc files Android denies, which every PRoot rootfs launch binds.
+ * They are rewritten on each launch because the binds are writable from inside the guest.
+ */
+private fun writeFakeProcFiles(rootfs: File) {
+    val dir = File(FakeProcFiles.sysdataDir(rootfs.path))
+    File(dir, "sys_empty").mkdirs()
+    val cpus = (0 until Runtime.getRuntime().availableProcessors()).toList()
+    FakeProcFiles.contents(cpus).forEach { (name, text) -> File(dir, name).writeText(text) }
 }
 
 private fun rootfsSession(

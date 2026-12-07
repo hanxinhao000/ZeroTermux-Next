@@ -60,8 +60,10 @@ internal class PluginRuntime(context: Context) {
         // directory), so it runs on the IO dispatcher like the process spawn itself.
         val spec = try {
             withContext(Dispatchers.IO) { scriptSpec(plugin, environment, profile, script) }
-        } catch (e: RuntimeException) {
+        } catch (e: IOException) {
             // Launch errors are internal; the interface words the failure itself.
+            return PluginCallResult.Failed(kind = null, message = null)
+        } catch (e: RuntimeException) {
             return PluginCallResult.Failed(kind = null, message = null)
         } ?: return PluginCallResult.Unsupported
         val request = PluginRequest(

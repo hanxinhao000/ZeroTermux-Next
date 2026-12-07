@@ -58,8 +58,9 @@ internal class SessionHost(context: Context) {
     ): TerminalTransport? {
         sessions[session.id]?.let { return it }
         if (!environmentFilesPresent(appContext.filesDir, environment)) return null
-        val spec = launchSpec(environment, profile) ?: return null
+        // Building the spec writes the session's DNS and /proc stand-ins, so it fails like a spawn.
         val process = try {
+            val spec = launchSpec(environment, profile) ?: return null
             PtyProcess.start(spec, INITIAL_COLUMNS, INITIAL_ROWS)
         } catch (e: Exception) {
             return FailedTransport()
