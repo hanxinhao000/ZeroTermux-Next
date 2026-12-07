@@ -5,6 +5,12 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.util.Collections
 import java.util.zip.ZipException
 import java.util.zip.ZipFile
@@ -12,7 +18,7 @@ import java.util.zip.ZipFile
 /**
  * `.ztplugin` packages: a zip archive with `plugin.json` at its root (decision 0020). Plugins
  * carry no Android code, so installing one means checking the archive, unpacking it under the
- * plugins root and tracking which version is current; running its scripts is the launcher’s job.
+ * plugins root and tracking which version is current; running its scripts is the launcher's job.
  *
  * Versions live at `<pluginsRoot>/<id>/<version>` with `<id>/current` and `<id>/previous` as
  * plain text files naming versions, never symlinks. A fresh install keeps the previous version
@@ -103,6 +109,119 @@ internal object PluginPackages {
         } catch (e: RuntimeException) {
             PackageResult.IoError(e.message ?: "cannot inspect ${zip.path}")
         }
+    }
+
+    /**
+     * Installs a package that [inspect] accepts as `<pluginsRoot>/<id>/<version>`: entries are
+     * unpacked into `<version>.staging` first and the directory is renamed into place only when
+     * every file is written, so an interrupted install leaves no half-installed version.
+     * `current` then names the new version while `previous` keeps the one it replaced; the old
+     * version directory stays until [commit] or [rollback] resolves the update.
+     */
+    fun install(zip: File, pluginsRoot: File, parse: (String) -> PluginManifest?): PackageResult {
+        val inspected = inspect(zip, parse)
+        if (inspected !is PackageResult.Success) return inspected
+        val manifest = inspected.manifest
+
+        val pluginDir = File(pluginsRoot, manifest.id)
+        val stagingPath = pluginDir.toPath().resolve("${manifest.version}$STAGING_SUFFIX")
+        val targetPath = pluginDir.toPath().resolve(manifest.version)
+        try {
+            if (Files.exists(stagingPath)) deleteTree(stagingPath)
+            Files.createDirectories(stagingPath)
+        } catch (e: IOException) {
+            return PackageResult.IoError(e.message ?: "cannot prepare ${stagingPath}")
+        } catch (e: RuntimeException) {
+            return PackageResult.IoError(e.message ?: "cannot prepare ${stagingPath}")
+        }
+
+        val result = try {
+            extractEntries(zip, stagingPath)
+            if (Files.exists(targetPath)) deleteTree(targetPath)
+            moveIntoPlace(stagingPath, targetPath)
+            updatePointers(pluginDir, manifest.version)
+            PackageResult.Success(manifest)
+        } catch (e: UnsafeEntryException) {
+            PackageResult.UnsafePath(e.entry)
+        } catch (e: ZipException) {
+            PackageResult.NotAZip
+        } catch (e: IOException) {
+            PackageResult.IoError(e.message ?: "cannot install ${zip.path}")
+        } catch (e: RuntimeException) {
+            PackageResult.IoError(e.message ?: e.javaClass.simpleName)
+        }
+        if (result !is PackageResult.Success) {
+            runCatching { deleteTree(stagingPath) }
+            // A plugin directory left empty by the failed install is removed again.
+            if (pluginDir.isDirectory && pluginDir.listFiles()?.isEmpty() == true) {
+                runCatching { pluginDir.delete() }
+            }
+        }
+        return result
+    }
+
+    /**
+     * Confirms the version [current] names for plugin [id]: every other version directory and
+     * the rollback pointer are removed. Returns false when the plugin or its pointer is missing
+     * or the cleanup fails.
+     */
+    fun commit(pluginsRoot: File, id: String): Boolean {
+        val dir = pluginDirOrNull(pluginsRoot, id) ?: return false
+        return try {
+            val current = File(dir, CURRENT_FILE)
+            if (!current.isFile) return false
+            val keep = current.readText().trim()
+            if (!File(dir, keep).isDirectory) return false
+            dir.listFiles()?.forEach { child ->
+                if (child.isDirectory && child.name != keep) deleteTree(child.toPath())
+            }
+            File(dir, PREVIOUS_FILE).delete()
+            true
+        } catch (e: IOException) {
+            false
+        }
+    }
+
+    /**
+     * Points `current` of plugin [id] back at the version `previous` names, keeping the failed
+     * version on disk until [commit]. Returns false when there is no rollback target or it does
+     * not name an installed version.
+     */
+    fun rollback(pluginsRoot: File, id: String): Boolean {
+        val dir = pluginDirOrNull(pluginsRoot, id) ?: return false
+        return try {
+            val previous = File(dir, PREVIOUS_FILE)
+            if (!previous.isFile) return false
+            val target = previous.readText().trim()
+            if (!isSafeComponent(target) || !File(dir, target).isDirectory) return false
+            File(dir, CURRENT_FILE).writeText(target)
+            previous.delete()
+            true
+        } catch (e: IOException) {
+            false
+        }
+    }
+
+    /** Removes every installed version of [id] and its writable data directory. */
+    fun uninstall(pluginsRoot: File, id: String, dataRoot: File) {
+        if (!isSafeComponent(id)) return
+        // Each removal is independent; a partial failure is retried by the next uninstall.
+        runCatching { deleteTree(File(pluginsRoot, id).toPath()) }
+        runCatching { deleteTree(File(dataRoot, id).toPath()) }
+    }
+
+    /** Lowercase hex SHA-256 of [file]; throws [IOException] when it cannot be read. */
+    fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun inspectEntries(
@@ -246,7 +365,9 @@ internal object PluginPackages {
         return buildList {
             contributions.colorSchemes.forEach { add(it.file) }
             contributions.extraKeys.forEach { add(it.file) }
-            contributions.terminalActions.forEach { it.script?.let(::add) }
+            contributions.terminalActions.forEach { action ->
+                action.script?.let { script -> add(script) }
+            }
             contributions.panels.forEach {
                 add(it.schema)
                 add(it.script)
@@ -263,9 +384,69 @@ internal object PluginPackages {
     }
 
     /**
+     * Unpacks every entry under [staging]. Paths were validated by [inspect]; the containment
+     * check is repeated here because this is the step that writes files.
+     */
+    private fun extractEntries(zip: File, staging: Path) {
+        ZipFile(zip).use { archive ->
+            for (entry in Collections.list(archive.entries())) {
+                val target = staging.resolve(entry.name).normalize()
+                if (!target.startsWith(staging)) throw UnsafeEntryException(entry.name)
+                if (entry.isDirectory) {
+                    Files.createDirectories(target)
+                } else {
+                    Files.createDirectories(target.parent)
+                    archive.getInputStream(entry).use { input ->
+                        Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun moveIntoPlace(staging: Path, target: Path) {
+        try {
+            Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE)
+        } catch (e: AtomicMoveNotSupportedException) {
+            Files.move(staging, target)
+        }
+    }
+
+    /**
+     * `current` names the version just installed; the version it replaces moves to `previous`
+     * so [rollback] can find it. Reinstalling the same version leaves no rollback target.
+     */
+    private fun updatePointers(pluginDir: File, version: String) {
+        val current = File(pluginDir, CURRENT_FILE)
+        val previous = File(pluginDir, PREVIOUS_FILE)
+        val old = if (current.isFile) current.readText().trim() else null
+        if (old != null && old != version) {
+            previous.writeText(old)
+        } else {
+            previous.delete()
+        }
+        current.writeText(version)
+    }
+
+    private fun pluginDirOrNull(pluginsRoot: File, id: String): File? =
+        if (isSafeComponent(id)) File(pluginsRoot, id) else null
+
+    private fun deleteTree(root: Path) {
+        // NOFOLLOW: a symlink to a directory must be removed as a link, never walked into.
+        if (Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
+            Files.newDirectoryStream(root).use { children ->
+                for (child in children) deleteTree(child)
+            }
+        }
+        Files.deleteIfExists(root)
+    }
+
+    /**
      * Ids and versions become directory names under the plugins root, so they are limited to a
      * conservative character set; the manifest parser already enforces stricter formats.
      */
     private fun isSafeComponent(name: String): Boolean =
         name != "." && name != ".." && SAFE_COMPONENT.matches(name)
+
+    private class UnsafeEntryException(val entry: String) : Exception(entry)
 }
