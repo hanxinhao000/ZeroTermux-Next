@@ -11,6 +11,7 @@
 ## 决定
 
 - 应用只从下载站获取可下载的内容。下载站根地址下有一个清单 `catalog.json` 和它的签名 `catalog.json.sig`，插件和 rootfs 都列在这一个清单里。
+- 下载站是 OpenList：浏览地址 `https://download.example.org/ZeroTermux-Next`，应用使用的文件根地址是直链 `https://download.example.org/d/ZeroTermux-Next/`（浏览地址返回网页，不能用来下载）。直链不需要签名参数，支持断点续传，大文件下载中断后从断点继续。根地址作为一个常量放在应用里，只有这一个下载站。
 - 签名：对 `catalog.json` 原始字节做 ECDSA P-256 / SHA-256 签名，DER 编码后 Base64。应用内置下载站公钥，先验签，再解析。
 - 清单格式：
 
