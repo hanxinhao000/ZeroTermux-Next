@@ -2,6 +2,9 @@ package io.zerotermux.next.runtime.data
 
 import java.time.LocalDateTime
 import java.time.ZoneId
+import org.json.JSONException
+import org.json.JSONObject
+import org.json.JSONTokener
 import io.zerotermux.next.runtime.ElfArchitecture
 import io.zerotermux.next.runtime.EmbeddedRootfs
 import io.zerotermux.next.runtime.LegacyBackupFile
@@ -128,12 +131,16 @@ internal fun inspectBackup(
  * that is not a whole number, makes the whole file unusable (null) rather than guessed at.
  */
 internal fun parseSystemInfo(json: String): LegacySystemInfo? {
-    val fields = parseJsonFields(json) ?: return null
-    val systemName = fields["systemName"] as? String ?: return null
-    val createdAt = when (val time = fields["time"]) {
+    val fields = try {
+        JSONTokener(json).nextValue() as? JSONObject
+    } catch (_: JSONException) {
+        null
+    } ?: return null
+    val systemName = fields.opt("systemName") as? String ?: return null
+    val createdAt = when (val time = fields.opt("time")) {
         null -> null
-        is Long -> time
-        is Double -> if (time == time.toLong().toDouble()) time.toLong() else return null
+        is Int, is Long -> (time as Number).toLong()
+        is Number -> time.toDouble().takeIf { it % 1.0 == 0.0 }?.toLong() ?: return null
         is String -> time.toLongOrNull() ?: return null
         else -> return null
     }
@@ -422,201 +429,6 @@ private fun firstElfArchitecture(
     return ElfArchitecture.Unknown
 }
 
-/** Marker for JSON values parseJsonFields skips over: nested structures and true/false. */
-private object JsonOther
-
-private val JSON_NUMBER = Regex("""-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?""")
-
-/**
- * Parses one flat JSON object into String/Long/Double/null values. Returns null on malformed
- * input; nested structures and literals other than null become [JsonOther]. Written by hand
- * because org.json is part of Android and unavailable to JVM unit tests.
- */
-private fun parseJsonFields(json: String): Map<String, Any?>? {
-    val parser = JsonParser(json)
-    parser.skipWhitespace()
-    if (!parser.consume('{')) return null
-    val fields = linkedMapOf<String, Any?>()
-    parser.skipWhitespace()
-    if (parser.consume('}')) return parser.finish(fields)
-    while (true) {
-        parser.skipWhitespace()
-        val key = parser.parseString() ?: return null
-        parser.skipWhitespace()
-        if (!parser.consume(':')) return null
-        parser.skipWhitespace()
-        fields[key] = parser.parseValue()
-        if (parser.failed) return null
-        parser.skipWhitespace()
-        if (parser.consume(',')) continue
-        if (parser.consume('}')) return parser.finish(fields)
-        return null
-    }
-}
-
-/** Anything after the closing brace, other than whitespace, makes the document malformed. */
-private fun JsonParser.finish(fields: Map<String, Any?>): Map<String, Any?>? {
-    skipWhitespace()
-    return if (atEnd()) fields else null
-}
-
-private class JsonParser(private val text: String) {
-    private var index = 0
-    var failed = false
-        private set
-
-    fun atEnd(): Boolean = index >= text.length
-
-    fun skipWhitespace() {
-        while (index < text.length && text[index].isWhitespace()) index++
-    }
-
-    fun consume(expected: Char): Boolean {
-        if (index < text.length && text[index] == expected) {
-            index++
-            return true
-        }
-        return false
-    }
-
-    fun parseString(): String? {
-        if (!consume('"')) {
-            failed = true
-            return null
-        }
-        val out = StringBuilder()
-        while (index < text.length) {
-            when (val c = text[index++]) {
-                '"' -> return out.toString()
-                '\\' -> if (!parseEscape(out)) return null
-                else -> {
-                    if (c < ' ') {
-                        failed = true
-                        return null
-                    }
-                    out.append(c)
-                }
-            }
-        }
-        failed = true
-        return null
-    }
-
-    private fun parseEscape(out: StringBuilder): Boolean {
-        if (index >= text.length) {
-            failed = true
-            return false
-        }
-        when (val escape = text[index++]) {
-            '"', '\\', '/' -> out.append(escape)
-            'b' -> out.append('\b')
-            'f' -> out.append('\u000C')
-            'n' -> out.append('\n')
-            'r' -> out.append('\r')
-            't' -> out.append('\t')
-            'u' -> {
-                if (index + 4 > text.length) {
-                    failed = true
-                    return false
-                }
-                val code = text.substring(index, index + 4).toIntOrNull(16)
-                if (code == null) {
-                    failed = true
-                    return false
-                }
-                index += 4
-                // A surrogate pair arrives as two escapes and lands as two UTF-16 units,
-                // which is exactly how Kotlin strings store it.
-                out.append(code.toChar())
-            }
-            else -> {
-                failed = true
-                return false
-            }
-        }
-        return true
-    }
-
-    fun parseValue(): Any? {
-        skipWhitespace()
-        val c = text.getOrNull(index) ?: return invalid()
-        return when (c) {
-            '"' -> parseString()
-            '{', '[' -> {
-                skipComposite()
-                JsonOther
-            }
-            't' -> if (consumeLiteral("true")) JsonOther else invalid()
-            'f' -> if (consumeLiteral("false")) JsonOther else invalid()
-            'n' -> if (consumeLiteral("null")) null else invalid()
-            '-', in '0'..'9' -> parseNumber()
-            else -> invalid()
-        }
-    }
-
-    private fun invalid(): Any? {
-        failed = true
-        return JsonOther
-    }
-
-    private fun consumeLiteral(literal: String): Boolean {
-        if (text.startsWith(literal, index)) {
-            index += literal.length
-            return true
-        }
-        failed = true
-        return false
-    }
-
-    private fun parseNumber(): Any? {
-        val start = index
-        while (index < text.length && text[index] in "-+0123456789.eE") index++
-        val token = text.substring(start, index)
-        if (!JSON_NUMBER.matches(token)) {
-            failed = true
-            return JsonOther
-        }
-        val isDecimal = token.any { it == '.' || it == 'e' || it == 'E' }
-        val value = if (isDecimal) token.toDoubleOrNull() else token.toLongOrNull()
-        if (value == null) {
-            failed = true
-            return JsonOther
-        }
-        return value
-    }
-
-    private fun skipComposite() {
-        var depth = 0
-        while (index < text.length) {
-            when (text[index]) {
-                '"' -> skipStringRaw()
-                '{', '[' -> {
-                    depth++
-                    index++
-                }
-                '}', ']' -> {
-                    depth--
-                    index++
-                    if (depth == 0) return
-                }
-                else -> index++
-            }
-        }
-        failed = true
-    }
-
-    private fun skipStringRaw() {
-        val quote = text[index]
-        index++
-        while (index < text.length) {
-            when (text[index++]) {
-                '\\' -> index++
-                quote -> return
-            }
-        }
-        failed = true
-    }
-}
 
 /** Entries an export writes, identical to the original layout so ZeroTermux can restore it too. */
 internal val exportLayout = listOf(TERMUX_USR_ENTRY, TERMUX_HOME_ENTRY)

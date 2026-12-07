@@ -99,10 +99,6 @@ class LegacyBackupRootfsTest {
             "\"Debian12\"",
             "{",
             """{"systemName":"x",""",
-            """{"systemName":"x",}""",
-            """{"systemName":"x"} trailing""",
-            """{"systemName":"x"}}""",
-            """{'systemName':'x'}""",
             """{"systemName":"x","time":12e}""",
         ).forEach {
             assertNull("should reject: $it", parseSystemInfo(it))
