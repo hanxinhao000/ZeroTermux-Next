@@ -1,0 +1,136 @@
+package io.zerotermux.next.environment.data
+
+import io.zerotermux.next.environment.LinuxEnvironment
+import io.zerotermux.next.environment.RuntimeKind
+import io.zerotermux.next.environment.RuntimeProfile
+import io.zerotermux.next.runtime.ChrootBind
+import io.zerotermux.next.runtime.ChrootOptions
+import io.zerotermux.next.runtime.LaunchSpec
+import io.zerotermux.next.runtime.RuntimePaths
+import io.zerotermux.next.runtime.data.ChrootLaunch
+import io.zerotermux.next.runtime.data.ChrootNgLaunch
+import io.zerotermux.next.runtime.data.ProotLaunch
+
+/** Turns the selected shell into a login shell: bash and dash both accept -l. */
+private val LOGIN_SHELL_ARGS = listOf("-l")
+
+/**
+ * The LaunchSpec that opens a login shell in [environment]. The caller probes
+ * the environment first and passes the result: [shell] is the guest-absolute
+ * path of its bash when present, sh otherwise, and [homeDir] is the
+ * guest-absolute home directory the shell starts in and gets as HOME.
+ * [rootfsDir] is the host path of the environment's rootfs; Termux ignores it
+ * together with [homeDir] and [profile] because its prefix layout is fixed.
+ *
+ * A non-empty [sessionDnsContent] result means the caller must write it to
+ * [ChrootLaunch.resolvConfPath] before launch: every engine binds that file
+ * over /etc/resolv.conf (PRoot and chroot-ng through a -b entry, chroot
+ * through ruri's own resolv.conf bind).
+ */
+internal fun sessionLaunch(
+    environment: LinuxEnvironment,
+    profile: RuntimeProfile?,
+    paths: RuntimePaths,
+    rootfsDir: String,
+    homeDir: String,
+    shell: String,
+): LaunchSpec {
+    require(shell.startsWith("/")) { "shell must be an absolute guest path: $shell" }
+    require(homeDir.startsWith("/")) { "homeDir must be an absolute guest path: $homeDir" }
+    return when (environment.runtime) {
+        RuntimeKind.Termux -> ProotLaunch.termuxLaunch(
+            paths, shell, LOGIN_SHELL_ARGS, mapOf("SHELL" to shell),
+        )
+        RuntimeKind.Avf -> error("AVF environments have no session launch yet")
+        RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot ->
+            rootfsSession(environment, profile, paths, rootfsDir, homeDir, shell)
+    }
+}
+
+/**
+ * The resolv.conf content for [profile]'s DNS servers, or null when the
+ * profile sets none and the rootfs keeps the file its setup wrote. The caller
+ * writes a non-null result to [ChrootLaunch.resolvConfPath] before launch.
+ */
+internal fun sessionDnsContent(profile: RuntimeProfile): String? =
+    profile.dns.takeIf { it.isNotEmpty() }?.let(ChrootLaunch::resolvConfContent)
+
+private fun rootfsSession(
+    environment: LinuxEnvironment,
+    profile: RuntimeProfile?,
+    paths: RuntimePaths,
+    rootfsDir: String,
+    homeDir: String,
+    shell: String,
+): LaunchSpec {
+    val p = requireProfile(profile, environment)
+    require(rootfsDir.startsWith("/")) { "rootfsDir must be an absolute host path: $rootfsDir" }
+    val guestEnv = mapOf("HOME" to homeDir, "SHELL" to shell)
+    return when (environment.runtime) {
+        RuntimeKind.PRoot -> ProotLaunch.rootfsLaunch(
+            paths = paths,
+            rootfs = rootfsDir,
+            program = shell,
+            args = LOGIN_SHELL_ARGS,
+            extraEnv = guestEnv,
+            fakeRoot = p.fakeRoot,
+            binds = sessionBinds(p, rootfsDir),
+            workDir = homeDir,
+        )
+        RuntimeKind.ChrootNg -> ChrootNgLaunch.rootfsLaunch(
+            paths = paths,
+            rootfs = rootfsDir,
+            program = shell,
+            args = LOGIN_SHELL_ARGS,
+            extraEnv = guestEnv,
+            // chroot-ng's -u is its standard mode; the profile's fakeRoot
+            // setting belongs to PRoot alone.
+            fakeRoot = true,
+            binds = sessionBinds(p, rootfsDir),
+            workDir = homeDir,
+        )
+        RuntimeKind.Chroot -> ChrootLaunch.launch(
+            paths = paths,
+            rootfs = rootfsDir,
+            options = chrootOptions(p),
+            program = shell,
+            args = LOGIN_SHELL_ARGS,
+            extraEnv = guestEnv,
+            workDir = homeDir,
+        )
+        else -> error("not a rootfs runtime: ${environment.runtime}")
+    }
+}
+
+private fun requireProfile(profile: RuntimeProfile?, environment: LinuxEnvironment): RuntimeProfile {
+    requireNotNull(profile) {
+        "environment ${environment.id} runs on ${environment.runtime} but has no runtime profile"
+    }
+    require(profile.runtime == environment.runtime) {
+        "profile ${profile.id} is for ${profile.runtime}, not ${environment.runtime}"
+    }
+    return profile
+}
+
+/** The binds PRoot and chroot-ng share: extra directories, shared storage, resolv.conf. */
+private fun sessionBinds(profile: RuntimeProfile, rootfsDir: String): List<ChrootBind> {
+    val binds = profile.binds.map { ChrootBind(it.host, it.guest, it.readOnly) }.toMutableList()
+    if (profile.sharedStorage) binds += ChrootBind("/sdcard", "/sdcard")
+    if (profile.dns.isNotEmpty()) {
+        binds += ChrootBind(ChrootLaunch.resolvConfPath(rootfsDir), "/etc/resolv.conf")
+    }
+    return binds
+}
+
+private fun chrootOptions(profile: RuntimeProfile) = ChrootOptions(
+    extraBinds = profile.binds.map { ChrootBind(it.host, it.guest, it.readOnly) },
+    bindSharedStorage = profile.sharedStorage,
+    unshare = profile.isolate,
+    memoryLimitMb = profile.memoryLimitMb,
+    cpuPercent = profile.cpuLimitPercent,
+    dnsServers = profile.dns,
+    // Without a private mount namespace ruri cannot apply a hostname; the
+    // profile keeps the field for runtimes that can use it, so drop it here.
+    hostname = profile.hostname.takeIf { profile.isolate },
+    readOnlyRootfs = profile.readOnlyRoot,
+)
