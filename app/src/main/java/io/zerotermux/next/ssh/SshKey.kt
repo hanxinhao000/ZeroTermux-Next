@@ -40,6 +40,17 @@ internal data class SshKey(
         )
 }
 
+/**
+ * What importing a private key file answers: the stored key, a passphrase problem on an
+ * encrypted file, a key type the store cannot represent, or bytes that are not a private key.
+ */
+internal sealed interface KeyImportResult {
+    data class Imported(val key: SshKey) : KeyImportResult
+    data object WrongPassphrase : KeyImportResult
+    data object Unsupported : KeyImportResult
+    data object Unreadable : KeyImportResult
+}
+
 internal enum class KeyRequest { Generate, Import, SecurityKey }
 
 /**

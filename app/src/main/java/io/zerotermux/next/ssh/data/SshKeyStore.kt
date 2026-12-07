@@ -4,21 +4,45 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.util.Base64
-import androidx.core.content.edit
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
-import java.security.SecureRandom
-import java.util.UUID
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import org.json.JSONArray
-import org.json.JSONObject
+import com.google.crypto.tink.subtle.Ed25519Sign
+import io.zerotermux.next.ssh.IdentityResult
+import io.zerotermux.next.ssh.KeyImportResult
+import io.zerotermux.next.ssh.SshIdentity
 import io.zerotermux.next.ssh.SshKey
 import io.zerotermux.next.ssh.SshKeyOrigin
 import io.zerotermux.next.ssh.SshKeyType
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.connectbot.sshlib.SshKeys
+import org.json.JSONArray
+import org.json.JSONObject
 
-internal class SshKeyStore(private val preferences: SharedPreferences, showExamples: Boolean) {
+internal class SshKeyStore(
+    private val storage: KeyValueStorage,
+    private val sealer: PrivateKeySealer,
+    showExamples: Boolean,
+) {
+    constructor(preferences: SharedPreferences, showExamples: Boolean) : this(
+        PreferencesKeyValueStorage(preferences),
+        AndroidKeyStoreSealer(),
+        showExamples,
+    )
+
+    /** Sealed private key material per key id, kept out of [SshKey] so pages never see it. */
+    private val sealedKeys = ConcurrentHashMap<String, ByteArray>()
+
+    /** Signing identities unlocked by [identity], dropped together with their keys. */
+    private val unlocked = ConcurrentHashMap<String, SshIdentity>()
+
     private val state = MutableStateFlow(readKeys())
     val keys = state.asStateFlow()
     private val random = SecureRandom()
@@ -45,18 +69,149 @@ internal class SshKeyStore(private val preferences: SharedPreferences, showExamp
 
     fun find(id: String?): SshKey? = state.value.find { it.id == id }
 
-    fun generate(name: String, type: SshKeyType, passphrase: Boolean): SshKey =
-        add(key(UUID.randomUUID().toString(), name, type, SshKeyOrigin.Generated, passphrase, false))
+    /**
+     * Prototype path kept for the current screens: the dialog only reports whether a passphrase
+     * was chosen, not the passphrase itself, so the stored key is left unprotected and marked
+     * accordingly. Real passphrase handling goes through [generateKey].
+     */
+    fun generate(name: String, type: SshKeyType, passphrase: Boolean): SshKey = when (type) {
+        SshKeyType.Ed25519Sk -> add(key(UUID.randomUUID().toString(), name, type, SshKeyOrigin.Generated, passphrase, false))
+        else -> runBlocking { generateKey(name, type, passphrase = null) }
+    }
 
-    fun import(name: String, passphrase: Boolean): SshKey =
-        add(key(UUID.randomUUID().toString(), name, SshKeyType.Ed25519, SshKeyOrigin.Imported, passphrase, false))
+    /**
+     * Prototype path kept for the current screens: no file content reaches the store here, so a
+     * real Ed25519 key pair stands in for the picked file. Real import goes through [importKey].
+     */
+    fun import(name: String, passphrase: Boolean): SshKey = runBlocking {
+        val material = SshKeyMaterial.generate(SshKeyType.Ed25519)
+        storeKey(name, SshKeyType.Ed25519, SshKeyOrigin.Imported, null, material.privatePayload, material.publicBlob)
+    }
 
     fun registerSecurityKey(name: String, pin: Boolean): SshKey =
         add(key(UUID.randomUUID().toString(), name, SshKeyType.Ed25519Sk, SshKeyOrigin.Registered, false, pin))
 
+    /**
+     * Generates a real Ed25519 or RSA-4096 key pair and stores it sealed. [passphrase], when
+     * given, adds the passphrase layer inside the Keystore seal; the key then asks for it on use.
+     */
+    suspend fun generateKey(name: String, type: SshKeyType, passphrase: String?): SshKey =
+        withContext(Dispatchers.Default) {
+            require(type != SshKeyType.Ed25519Sk) { "a security key is registered on its token, not generated" }
+            val material = SshKeyMaterial.generate(type)
+            storeKey(name, type, SshKeyOrigin.Generated, passphrase, material.privatePayload, material.publicBlob)
+        }
+
+    /**
+     * Imports an OpenSSH or PEM private key (PKCS#1, SEC1 or PKCS#8, encrypted or not) from the
+     * picked file's bytes. A wrong or missing passphrase on an encrypted key answers
+     * [KeyImportResult.WrongPassphrase]; key types the store cannot represent answer
+     * [KeyImportResult.Unsupported].
+     */
+    suspend fun importKey(name: String, content: ByteArray, passphrase: String?): KeyImportResult =
+        withContext(Dispatchers.Default) {
+            val keyPair = try {
+                SshKeys.decodePemPrivateKey(
+                    content.toString(Charsets.UTF_8),
+                    passphrase?.takeIf { it.isNotEmpty() },
+                )
+            } catch (e: Exception) {
+                return@withContext if (SshKeyMaterial.isEncryptedKey(content)) {
+                    KeyImportResult.WrongPassphrase
+                } else {
+                    KeyImportResult.Unreadable
+                }
+            }
+            val type = when (keyPair.public.algorithm) {
+                "RSA" -> SshKeyType.Rsa
+                "Ed25519", "EdDSA" -> SshKeyType.Ed25519
+                else -> return@withContext KeyImportResult.Unsupported
+            }
+            val payload = try {
+                SshKeyMaterial.privatePayload(keyPair, type)
+            } catch (e: Exception) {
+                return@withContext KeyImportResult.Unreadable
+            }
+            val blob = try {
+                SshKeyMaterial.publicBlob(keyPair)
+            } catch (e: Exception) {
+                return@withContext KeyImportResult.Unreadable
+            }
+            KeyImportResult.Imported(
+                storeKey(name, type, SshKeyOrigin.Imported, passphrase, payload, blob),
+            )
+        }
+
+    /**
+     * The signing identity for [keyId], unlocking the stored key once and caching it. Passphrase
+     * keys verify the passphrase here; security keys and keys without private material cannot sign.
+     */
+    suspend fun identity(keyId: String, passphrase: String?): IdentityResult = withContext(Dispatchers.Default) {
+        val key = find(keyId) ?: return@withContext IdentityResult.Deleted
+        if (key.type.securityKey) return@withContext IdentityResult.Unsupported
+        unlocked[keyId]?.let { return@withContext IdentityResult.Ready(it) }
+        val sealed = sealedKeys[keyId] ?: return@withContext IdentityResult.Unavailable
+        val payload = try {
+            SshKeyMaterial.unprotectPayload(sealer.open(sealed), passphrase?.takeIf { it.isNotEmpty() })
+        } catch (e: WrongPassphraseException) {
+            return@withContext IdentityResult.WrongPassphrase
+        } catch (e: Exception) {
+            return@withContext IdentityResult.Unavailable
+        }
+        val publicBlob = try {
+            Base64.getMimeDecoder().decode(key.blob)
+        } catch (e: Exception) {
+            return@withContext IdentityResult.Unavailable
+        }
+        val identity = try {
+            when (key.type) {
+                SshKeyType.Ed25519 -> {
+                    require(payload.size == Ed25519Sign.SECRET_KEY_LEN) { "bad Ed25519 seed" }
+                    Ed25519Identity(payload.copyOf(), publicBlob)
+                }
+                SshKeyType.Rsa -> RsaIdentity(SshKeyMaterial.rsaKeyPair(payload, publicBlob), publicBlob)
+                SshKeyType.Ed25519Sk -> return@withContext IdentityResult.Unsupported
+            }
+        } catch (e: Exception) {
+            return@withContext IdentityResult.Unavailable
+        }
+        unlocked[keyId] = identity
+        IdentityResult.Ready(identity)
+    }
+
     fun rename(id: String, name: String) = update(state.value.map { if (it.id == id) it.copy(name = name) else it })
 
-    fun delete(id: String) = update(state.value.filterNot { it.id == id })
+    fun delete(id: String) {
+        unlocked.remove(id)
+        sealedKeys.remove(id)
+        update(state.value.filterNot { it.id == id })
+    }
+
+    private fun storeKey(
+        name: String,
+        type: SshKeyType,
+        origin: SshKeyOrigin,
+        passphrase: String?,
+        privatePayload: ByteArray,
+        publicBlob: ByteArray,
+    ): SshKey {
+        val protection = passphrase?.takeIf { it.isNotEmpty() }
+        val inner = protection?.let { SshKeyMaterial.protectPayload(privatePayload, it) } ?: privatePayload
+        val id = UUID.randomUUID().toString()
+        val key = SshKey(
+            id = id,
+            name = name,
+            type = type,
+            origin = origin,
+            passphrase = protection != null,
+            pin = false,
+            createdAt = System.currentTimeMillis(),
+            blob = Base64.getEncoder().encodeToString(publicBlob),
+        )
+        sealedKeys[id] = sealer.seal(inner)
+        add(key)
+        return key
+    }
 
     private fun add(key: SshKey): SshKey {
         update(state.value + key)
@@ -66,34 +221,48 @@ internal class SshKeyStore(private val preferences: SharedPreferences, showExamp
     private fun update(keys: List<SshKey>) {
         state.value = keys
         val data = JSONArray()
-        keys.filterNot { it.id.startsWith(EXAMPLE_PREFIX) }.forEach {
-            data.put(
-                JSONObject().put("id", it.id).put("name", it.name).put("type", it.type.name)
-                    .put("origin", it.origin.name).put("passphrase", it.passphrase).put("pin", it.pin)
-                    .put("createdAt", it.createdAt).put("blob", it.blob),
-            )
+        keys.filterNot { it.id.startsWith(EXAMPLE_PREFIX) }.forEach { key ->
+            val entry = JSONObject()
+                .put("id", key.id).put("name", key.name).put("type", key.type.name)
+                .put("origin", key.origin.name).put("passphrase", key.passphrase).put("pin", key.pin)
+                .put("createdAt", key.createdAt).put("blob", key.blob)
+            sealedKeys[key.id]?.let { entry.put("sealed", Base64.getEncoder().encodeToString(it)) }
+            data.put(entry)
         }
-        preferences.edit { putString("keys", data.toString()) }
+        storage.putString(PREFS_KEY, data.toString())
     }
 
     private fun readKeys(): List<SshKey> {
-        val data = JSONArray(preferences.getString("keys", "[]"))
-        return (0 until data.length()).map { index ->
-            val entry = data.getJSONObject(index)
+        val data = runCatching { JSONArray(storage.getString(PREFS_KEY).orEmpty()) }.getOrNull()
+            ?: return emptyList()
+        return (0 until data.length()).mapNotNull { index ->
+            val entry = data.optJSONObject(index) ?: return@mapNotNull null
+            val id = entry.optString("id").ifBlank { return@mapNotNull null }
+            val type = runCatching { SshKeyType.valueOf(entry.optString("type")) }.getOrNull()
+                ?: return@mapNotNull null
+            val origin = runCatching { SshKeyOrigin.valueOf(entry.optString("origin")) }
+                .getOrDefault(SshKeyOrigin.Generated)
+            entry.optString("sealed").takeIf { it.isNotEmpty() }?.let { encoded ->
+                runCatching { sealedKeys[id] = Base64.getMimeDecoder().decode(encoded) }
+            }
             SshKey(
-                id = entry.getString("id"),
-                name = entry.getString("name"),
-                type = SshKeyType.valueOf(entry.getString("type")),
-                origin = SshKeyOrigin.valueOf(entry.getString("origin")),
-                passphrase = entry.getBoolean("passphrase"),
-                pin = entry.getBoolean("pin"),
-                createdAt = entry.getLong("createdAt"),
-                blob = entry.getString("blob"),
+                id = id,
+                name = entry.optString("name"),
+                type = type,
+                origin = origin,
+                passphrase = entry.optBoolean("passphrase"),
+                pin = entry.optBoolean("pin"),
+                createdAt = entry.optLong("createdAt"),
+                blob = entry.optString("blob"),
             )
         }
     }
 
-    /** The prototype makes a well-formed public key blob from random bytes; the runtime core generates real keys. */
+    /**
+     * The prototype's placeholder keys: only security keys and the example entries still need a
+     * fabricated public blob, because a real security key's public half lives on its token and
+     * examples are never persisted or used to sign.
+     */
     private fun key(
         id: String,
         name: String,
@@ -122,7 +291,7 @@ internal class SshKeyStore(private val preferences: SharedPreferences, showExamp
                 }
             }
         }
-        return SshKey(id, name, type, origin, passphrase, pin, createdAt, Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP))
+        return SshKey(id, name, type, origin, passphrase, pin, createdAt, Base64.getEncoder().encodeToString(bytes.toByteArray()))
     }
 
     companion object {
@@ -130,6 +299,7 @@ internal class SshKeyStore(private val preferences: SharedPreferences, showExamp
         const val EXAMPLE_KEY = "${EXAMPLE_PREFIX}key"
         const val EXAMPLE_PROTECTED_KEY = "${EXAMPLE_PREFIX}protected-key"
         const val EXAMPLE_SECURITY_KEY = "${EXAMPLE_PREFIX}security-key"
+        private const val PREFS_KEY = "keys"
         private const val DAY = 24 * 60 * 60 * 1000L
     }
 }

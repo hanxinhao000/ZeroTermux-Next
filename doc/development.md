@@ -44,7 +44,7 @@ adb shell am start -n io.zerotermux.next/.MainActivity
 - 模拟的故障都由「调试工具」里的开关触发，不写死在某个示例上；开关放在对应的模拟对象里，只在进程内有效：
   - SSH（`ssh/data/MockSshAuthenticator`、`MockSshBackend`）：安全密钥无响应、口令和 PIN 校验失败、主机指纹改变、主机要求验证码、网络断开。
   - 运行方式（`environment/data/MockRuntimeProbe`）：设备或环境不支持 chroot-ng、设备已 root（默认关闭，chroot 需要它）、设备或环境不支持 chroot、启动时运行核心无响应、下载中断。运行方式在创建、编辑和启动时都会检查，不通过时选项变灰或启动失败，原因的说法相同。
-- SSH 密钥的公钥由随机字节按 OpenSSH 格式生成，指纹按公钥计算；导入只读取文件名。
+- SSH 密钥的公钥来自真实的 Ed25519 与 RSA-4096 密钥对，私钥经 Android Keystore 加密存储；「导入」目前仍只读取文件名、以一把新 Ed25519 密钥顶替，示例密钥的公钥仍是占位随机字节。指纹按公钥计算。
 - 同步设置只保存所选方式的连接参数，Workers 的 API 令牌只记录是否已填写。
 - 导入导出使用 `.ztpreview` 清单，只包含名称和发行版类型，以 `application/octet-stream` 写出以保留扩展名。
 - 环境记录用本地稳定 ID 区分；运行状态和终端会话在进程重开后重置。
