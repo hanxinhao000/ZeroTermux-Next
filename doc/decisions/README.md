@@ -16,8 +16,9 @@
 | [0008](0008-permissions.md) | 权限按原版 ZeroTermux 分组，首页只提醒基础权限 | 已采纳 |
 | [0009](0009-launcher-shortcuts.md) | 长按图标：四个动态入口加固定的修复模式 | 已采纳 |
 | [0010](0010-ssh-key-store.md) | SSH 认证从统一管理的密钥中选择 | 已采纳 |
-| [0011](0011-termux-prefix.md) | Termux 软件包前缀：改写为通用前缀 | 提议中 |
+| [0011](0011-termux-prefix.md) | Termux 软件包前缀：改写为通用前缀 | 已被 0016 取代 |
 | [0012](0012-language-switch.md) | 应用内切换语言，不重建页面 | 已采纳 |
 | [0013](0013-feature-packages.md) | 按功能分包，运行核心接入时再拆模块 | 已采纳 |
 | [0014](0014-ai-commands-not-run.md) | AI 助手的命令只填入命令行，不自动执行 | 已被 0015 取代 |
 | [0015](0015-ai-operates-terminal.md) | AI 持续操作终端，按设置决定哪些命令先确认 | 已采纳 |
+| [0016](0016-termux-proot-runtime.md) | 运行引擎用 termux/proot，Termux 环境保留官方前缀 | 已采纳 |

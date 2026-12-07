@@ -101,4 +101,4 @@ flowchart TD
 
 ## 将要变化的部分
 
-目前按包划分，包之间的界限由 `checkArchitecture` 守住。运行核心（PRoot、Termux 原生环境、AVF）、真实终端、SSH 与同步接入时，会把后端接口拆成独立的 Gradle 模块，界限改由模块依赖保证，见[决策 0013](decisions/0013-feature-packages.md)。
+目前按包划分，包之间的界限由 `checkArchitecture` 守住。运行核心（PRoot、Termux 原生环境、AVF，引擎见[决策 0016](decisions/0016-termux-proot-runtime.md)）、真实终端、SSH 与同步接入时，会把后端接口拆成独立的 Gradle 模块，界限改由模块依赖保证，见[决策 0013](decisions/0013-feature-packages.md)。
