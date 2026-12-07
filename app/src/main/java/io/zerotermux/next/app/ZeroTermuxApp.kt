@@ -1,5 +1,6 @@
 package io.zerotermux.next.app
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
@@ -31,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.zerotermux.next.ai.data.MockAiAgent
 import io.zerotermux.next.common.pluralStringResource
+import io.zerotermux.next.environment.data.distributionCatalog
 import io.zerotermux.next.environment.data.readPreviewManifest
 import io.zerotermux.next.environment.data.writePreviewManifest
 import io.zerotermux.next.environment.ui.BatchDeleteDialog
@@ -413,6 +415,7 @@ internal fun ZeroTermuxApp(
                 onExit = ::closePage,
                 onCreate = model.backend::createEnvironment,
                 chrootNgSupport = chrootNgSupport,
+                catalog = remember { distributionCatalog(Build.SUPPORTED_ABIS.toList()) },
                 onEnableTermux = { openTerminal(model.backend.enableTermux()) },
                 readManifest = { uri -> withContext(Dispatchers.IO) { readPreviewManifest(context, uri) } },
                 onStart = { id ->

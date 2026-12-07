@@ -39,6 +39,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -119,6 +120,8 @@ internal fun AppActionRow(
     containerColor: Color = Color.Unspecified,
     supporting: String? = null,
     leading: (@Composable () -> Unit)? = null,
+    /** A short qualifier set beside the label, such as "Community". */
+    tag: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val labelColor = if (destructive) colors.error else colors.onSurface
@@ -134,7 +137,7 @@ internal fun AppActionRow(
         }
         ListItem(
             modifier = Modifier.actionRow(onClick = onClick),
-            headlineContent = { Text(label, color = labelColor) },
+            headlineContent = { TaggedText(label, tag, color = labelColor) },
             colors = ListItemDefaults.colors(containerColor = containerColor),
             leadingContent = leadingContent,
             supportingContent = when {
@@ -332,7 +335,6 @@ internal fun SegmentedChoice(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChoiceRow(
     label: Int,
@@ -349,18 +351,7 @@ internal fun ChoiceRow(
     val colors = MaterialTheme.colorScheme
     ListItem(
         headlineContent = {
-            if (tag == null) {
-                Text(stringResource(label))
-            } else {
-                // The tag moves to the next line as a whole when the name and tag don't fit side by side.
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(label), modifier = Modifier.align(Alignment.CenterVertically))
-                    InlineTag(
-                        tag,
-                        modifier = Modifier.align(Alignment.CenterVertically).alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA),
-                    )
-                }
-            }
+            TaggedText(stringResource(label), tag, tagAlpha = if (enabled) 1f else DISABLED_CONTENT_ALPHA)
         },
         supportingContent = supporting?.let { { Text(it) } },
         leadingContent = { RadioButton(selected = selected, onClick = null, enabled = enabled) },
@@ -407,6 +398,35 @@ internal fun HomeGroupHeading(title: String) {
 internal val StatusGreen = Color(0xFF2E9D5B)
 
 /** A short label beside a name that qualifies it, such as "Experimental"; it is not a button. */
+/** A row headline with an optional [InlineTag] beside it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TaggedText(text: String, tag: String?, color: Color = Color.Unspecified, tagAlpha: Float = 1f) {
+    if (tag == null) {
+        Text(text, color = color)
+        return
+    }
+    // The tag moves to the next line as a whole when the text and tag don't fit side by side.
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(text, color = color, modifier = Modifier.align(Alignment.CenterVertically))
+        InlineTag(tag, modifier = Modifier.align(Alignment.CenterVertically).alpha(tagAlpha))
+    }
+}
+
+/** The search box above a filterable catalog list. */
+@Composable
+internal fun SearchField(query: String, onQueryChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = modifier.fillMaxWidth(),
+        placeholder = { Text(placeholder) },
+        leadingIcon = { AppIcon(R.drawable.ic_search) },
+        singleLine = true,
+        shape = CircleShape,
+    )
+}
+
 @Composable
 internal fun InlineTag(text: String, modifier: Modifier = Modifier) {
     Surface(modifier = modifier, shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {

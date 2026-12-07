@@ -39,7 +39,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -59,6 +58,7 @@ import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.AppActionRow
 import io.zerotermux.next.common.AppIcon
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
+import io.zerotermux.next.common.SearchField
 import io.zerotermux.next.common.SectionHeading
 import io.zerotermux.next.common.actionCheckbox
 import io.zerotermux.next.common.actionRow
@@ -110,14 +110,11 @@ internal fun PluginMarket(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
             ) {
             item {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    placeholder = { Text(stringResource(R.string.plugin_search)) },
-                    leadingIcon = { AppIcon(R.drawable.ic_search) },
-                    singleLine = true,
-                    shape = CircleShape,
+                SearchField(
+                    query = query,
+                    onQueryChange = { query = it },
+                    placeholder = stringResource(R.string.plugin_search),
+                    modifier = Modifier.padding(top = 8.dp),
                 )
             }
             item {

@@ -15,7 +15,15 @@ import androidx.compose.animation.togetherWith
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.key
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,16 +54,26 @@ import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.AppActionRow
 import io.zerotermux.next.common.AppIcon
 import io.zerotermux.next.common.AppTopBar
+import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
+import io.zerotermux.next.common.SearchField
 import io.zerotermux.next.common.SectionHeading
+import io.zerotermux.next.common.facts
+import io.zerotermux.next.common.keepTogether
 import io.zerotermux.next.common.plainText
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.Distribution
+import io.zerotermux.next.environment.DistributionPackage
+import io.zerotermux.next.environment.PackageOrigin
 import io.zerotermux.next.environment.ChrootNgSupport
 import io.zerotermux.next.environment.RuntimeKind
 
 private enum class CreationStage { Sources, CloudCatalog, LocalFile, Review, Transfer, Failed, Complete }
 private enum class CreationSource { Cloud, Local }
+private enum class CatalogFilter(val label: Int) {
+    All(R.string.filter_all), Official(R.string.origin_official), Community(R.string.origin_community),
+}
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CreateEnvironmentScreen(
     onExit: () -> Unit,
@@ -65,6 +83,8 @@ internal fun CreateEnvironmentScreen(
     /** Reads an exported manifest; returns null when the file is not one. */
     readManifest: suspend (Uri) -> PreviewManifest?,
     chrootNgSupport: ChrootNgSupport,
+    /** Packages offered for download, already limited to ones this device can run. */
+    catalog: List<DistributionPackage>,
     initialDistribution: Distribution? = null,
     existingNames: List<String> = emptyList(),
 ) {
@@ -75,12 +95,20 @@ internal fun CreateEnvironmentScreen(
         if (base !in taken) return base
         return generateSequence(2) { it + 1 }.map { "$base ($it)" }.first { it !in taken }
     }
-    val initialName = initialDistribution?.let { uniqueName(stringResource(it.label)) }.orEmpty()
-    var stage by rememberSaveable {
-        mutableStateOf(if (initialDistribution != null) CreationStage.Review else CreationStage.Sources)
+    // A distribution chosen elsewhere starts from its official package.
+    val initialPackage = initialDistribution?.let { wanted ->
+        catalog.firstOrNull { it.origin == PackageOrigin.Official && it.distribution == wanted }
     }
+    val initialName = initialPackage?.let { uniqueName(stringResource(it.name)) }.orEmpty()
+    var stage by rememberSaveable {
+        mutableStateOf(if (initialPackage != null) CreationStage.Review else CreationStage.Sources)
+    }
+    var packageId by rememberSaveable { mutableStateOf(initialPackage?.id) }
+    val chosenPackage = catalog.firstOrNull { it.id == packageId }
+    var query by rememberSaveable { mutableStateOf("") }
+    var catalogFilter by rememberSaveable { mutableStateOf(CatalogFilter.All) }
     var source by rememberSaveable { mutableStateOf(CreationSource.Cloud) }
-    var distribution by rememberSaveable { mutableStateOf(initialDistribution ?: Distribution.Debian) }
+    var distribution by rememberSaveable { mutableStateOf(initialPackage?.distribution ?: Distribution.Debian) }
     var name by rememberSaveable { mutableStateOf(initialName) }
     var runtime by rememberSaveable { mutableStateOf(RuntimeKind.PRoot) }
     var filename by rememberSaveable { mutableStateOf("") }
@@ -137,7 +165,8 @@ internal fun CreateEnvironmentScreen(
     BackHandler(onBack = ::goBack)
     LaunchedEffect(stage) {
         if (stage == CreationStage.Transfer) {
-            val shouldFail = source == CreationSource.Cloud && distribution == Distribution.Ubuntu && !failureSimulated
+            // The official Ubuntu download fails once, so the failure and resume states can be seen.
+            val shouldFail = source == CreationSource.Cloud && packageId == "ubuntu" && !failureSimulated
             val finalStep = if (shouldFail) DOWNLOAD_TICKS * 2 / 5 else INSTALL_TICKS
             while (progress < finalStep) {
                 delay(INSTALL_TICK_MS)
@@ -162,7 +191,9 @@ internal fun CreateEnvironmentScreen(
         CreationStage.Failed -> R.string.transfer_failed
         CreationStage.Complete -> R.string.environment_created
     }
-    val selectedDistribution = stringResource(distribution.label)
+    val selectedName = chosenPackage?.takeIf { source == CreationSource.Cloud }?.let { stringResource(it.name) }
+        ?: stringResource(distribution.label)
+    val downloadMb = chosenPackage?.sizeMb ?: 0
 
     Scaffold(
         topBar = {
@@ -216,27 +247,37 @@ internal fun CreateEnvironmentScreen(
                         supporting = stringResource(R.string.termux_default_body),
                     )
                 }
-                CreationStage.CloudCatalog -> item {
-                    Column {
-                        Text(
-                            stringResource(R.string.cloud_catalog_preview),
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                CreationStage.CloudCatalog -> {
+                    item {
+                        SearchField(
+                            query = query,
+                            onQueryChange = { query = it },
+                            placeholder = stringResource(R.string.distribution_search),
                         )
-                        listOf(Distribution.Debian, Distribution.Ubuntu, Distribution.Alpine).forEach { item ->
-                            val itemName = stringResource(item.label)
-                            AppActionRow(
-                                itemName,
-                                leading = { DistributionIcon(item, size = 32.dp) },
-                                onClick = {
-                                    distribution = item
-                                    name = uniqueName(itemName)
-                                    failureSimulated = false
-                                    stage = CreationStage.Review
-                                },
-                            )
+                    }
+                    item {
+                        FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CatalogFilter.entries.forEach { option ->
+                                FilterChip(
+                                    selected = catalogFilter == option,
+                                    onClick = { catalogFilter = option },
+                                    label = { Text(stringResource(option.label)) },
+                                )
+                            }
                         }
                     }
+                    catalogRows(
+                        catalog = catalog,
+                        query = query,
+                        filter = catalogFilter,
+                        onPick = { pkg, pkgName ->
+                            packageId = pkg.id
+                            distribution = pkg.distribution
+                            name = uniqueName(pkgName)
+                            failureSimulated = false
+                            stage = CreationStage.Review
+                        },
+                    )
                 }
                 CreationStage.LocalFile -> item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -251,7 +292,13 @@ internal fun CreateEnvironmentScreen(
                 }
                 CreationStage.Review -> item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionHeading(selectedDistribution)
+                        SectionHeading(selectedName)
+                        chosenPackage?.sharedBy?.takeIf { source == CreationSource.Cloud }?.let { sharer ->
+                            Text(
+                                stringResource(R.string.package_shared_by, sharer),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         OutlinedTextField(
                             value = name,
                             onValueChange = { name = it },
@@ -264,7 +311,7 @@ internal fun CreateEnvironmentScreen(
                             RuntimeChoice(selected = runtime, onSelect = { runtime = it }, chrootNgSupport = chrootNgSupport)
                         }
                         if (source == CreationSource.Cloud) {
-                            val amount = "${downloadSizeMb(distribution)}\u00A0MB"
+                            val amount = "$downloadMb\u00A0MB"
                             Text(stringResource(R.string.preview_download_size, amount))
                         } else {
                             Text(stringResource(R.string.selected_backup_file, filename))
@@ -282,7 +329,7 @@ internal fun CreateEnvironmentScreen(
                         name = name,
                         distribution = distribution,
                         fromCloud = source == CreationSource.Cloud,
-                        totalMb = downloadSizeMb(distribution),
+                        totalMb = downloadMb,
                         tick = progress,
                         failed = stage == CreationStage.Failed,
                         onRetry = ::resumeTransfer,
@@ -299,9 +346,67 @@ internal fun CreateEnvironmentScreen(
 
 private const val STEP_MS = 260
 
-private fun downloadSizeMb(distribution: Distribution) = when (distribution) {
-    Distribution.Debian -> 216
-    Distribution.Ubuntu -> 375
-    Distribution.Alpine -> 8
-    Distribution.Termux -> 0
+/**
+ * The catalog list below the search box and filters. Search matches the name, the description and
+ * the sharer, so a community package can be found by who shared it.
+ */
+private fun LazyListScope.catalogRows(
+    catalog: List<DistributionPackage>,
+    query: String,
+    filter: CatalogFilter,
+    onPick: (DistributionPackage, String) -> Unit,
+) {
+    item {
+        val texts = catalog.associate { pkg ->
+            pkg.id to Triple(stringResource(pkg.name), stringResource(pkg.summary), pkg.sharedBy)
+        }
+        val needle = query.trim()
+        val shown = catalog.filter { pkg ->
+            val matchesFilter = when (filter) {
+                CatalogFilter.All -> true
+                CatalogFilter.Official -> pkg.origin == PackageOrigin.Official
+                CatalogFilter.Community -> pkg.origin == PackageOrigin.Community
+            }
+            val (pkgName, summary, sharer) = texts.getValue(pkg.id)
+            matchesFilter && (needle.isEmpty() || listOfNotNull(pkgName, summary, sharer).any { it.contains(needle, ignoreCase = true) })
+        }
+        // Every row stays composed and folds in or out, so filtering animates like any list change.
+        Column {
+            catalog.forEach { pkg ->
+                key(pkg.id) {
+                    AnimatedVisibility(
+                        visible = pkg in shown,
+                        enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
+                        exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
+                    ) {
+                        val (pkgName, summary, sharer) = texts.getValue(pkg.id)
+                        AppActionRow(
+                            pkgName,
+                            leading = { DistributionIcon(pkg.distribution, size = 32.dp) },
+                            tag = stringResource(
+                                if (pkg.origin == PackageOrigin.Official) R.string.origin_official
+                                else R.string.origin_community,
+                            ),
+                            supporting = summary + "\n" + facts(
+                                keepTogether("${pkg.sizeMb}\u00A0MB"),
+                                sharer?.let { stringResource(R.string.package_shared_by, keepTogether(it)) },
+                            ),
+                            onClick = { onPick(pkg, pkgName) },
+                        )
+                    }
+                }
+            }
+            AnimatedVisibility(
+                visible = shown.isEmpty(),
+                enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)),
+                exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)),
+            ) {
+                Text(
+                    stringResource(R.string.distribution_no_results),
+                    modifier = Modifier.padding(16.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
 }
