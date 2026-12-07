@@ -1,0 +1,111 @@
+package io.zerotermux.next.ssh.data
+
+import io.zerotermux.next.ssh.SshAuthFlow
+import io.zerotermux.next.ssh.SshHost
+import io.zerotermux.next.ssh.SshHostDraft
+import io.zerotermux.next.ssh.SshKey
+import io.zerotermux.next.ssh.SshPreviewState
+import io.zerotermux.next.terminal.TerminalTransport
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+
+/**
+ * The one SSH backend the app talks to: example hosts (`example-` ids) and their sessions go
+ * to [mock] so the debug page's switches keep every state reachable; everything the person
+ * added goes to [real], which connects through cbssh. Host and session ids never collide —
+ * the mock only ever holds `example-` ids — so routing is a prefix check plus a session lookup.
+ */
+internal class SshBackends(
+    private val mock: MockSshBackend,
+    private val real: RealSshBackend,
+    private val scope: CoroutineScope,
+) {
+    val snapshot: StateFlow<SshPreviewState> =
+        combine(mock.snapshot, real.snapshot) { mockState, realState ->
+            SshPreviewState(
+                hosts = mockState.hosts + realState.hosts,
+                sessions = mockState.sessions + realState.sessions,
+            )
+        }.stateIn(scope, SharingStarted.Eagerly, SshPreviewState(emptyList()))
+
+    /** The debug page's network switch belongs to the mock; real sessions ignore it. */
+    val networkDown: MutableStateFlow<Boolean> get() = mock.networkDown
+
+    /** The running sign-in attempt, if the dialog is open; survives rotation via the view model. */
+    val authFlow = MutableStateFlow<SshAuthFlow?>(null)
+
+    fun setExamples(show: Boolean) = mock.setExamples(show)
+
+    /** Starts sign-in for [host]; the flow drives the dialog's steps. */
+    fun beginAuth(host: SshHost, key: SshKey?) {
+        // Only one attempt runs at a time; a stale one would keep connecting unseen.
+        authFlow.value?.cancel()
+        authFlow.value = if (host.id.startsWith(EXAMPLE_PREFIX)) {
+            mock.authFlow(host, key)
+        } else {
+            real.beginAuth(host, key)
+        }
+    }
+
+    /** Ends the attempt and drops the flow; safe to call when nothing is running. */
+    fun clearAuth() {
+        authFlow.value?.cancel()
+        authFlow.value = null
+    }
+
+    /**
+     * Saves a host draft. A new host ([editedHost] null) is always a real host; editing routes
+     * by id — example hosts stay in the mock, everything else is persisted for real.
+     */
+    fun save(editedHost: String?, draft: SshHostDraft) {
+        when {
+            editedHost == null -> real.save(null, draft)
+            editedHost.startsWith(EXAMPLE_PREFIX) -> mock.save(editedHost, draft)
+            else -> real.save(editedHost, draft)
+        }
+    }
+
+    /**
+     * Opens a session on [hostId]. Example hosts open instantly; real hosts connect first —
+     * silently with the remembered credentials, or by adopting the connection a finished
+     * sign-in produced — and return null when a silent connect fails, so the caller can show
+     * the sign-in dialog instead.
+     */
+    suspend fun open(hostId: String): String? =
+        if (hostId.startsWith(EXAMPLE_PREFIX)) mock.open(hostId) else real.open(hostId)
+
+    /**
+     * The workspace transport for a real session; null for anything else, so the caller falls
+     * back to the mock shell. Reads the session host directly — the snapshot lags a just-opened
+     * session by a frame, which is exactly when this is called.
+     */
+    fun transport(sessionId: String): TerminalTransport? = real.transport(sessionId)
+
+    /** Whether [hostId] is one of the mock's example hosts. */
+    fun isExampleHost(hostId: String): Boolean = hostId.startsWith(EXAMPLE_PREFIX)
+
+    fun close(sessionId: String) {
+        if (real.ownsSession(sessionId)) real.close(sessionId) else mock.close(sessionId)
+    }
+
+    fun reconnect(sessionId: String) {
+        if (real.ownsSession(sessionId)) real.reconnect(sessionId) else mock.reconnect(sessionId)
+    }
+
+    fun stopReconnecting(sessionId: String) {
+        if (real.ownsSession(sessionId)) real.stopReconnecting(sessionId) else mock.stopReconnecting(sessionId)
+    }
+
+    fun forgetKey(keyId: String) {
+        mock.forgetKey(keyId)
+        real.forgetKey(keyId)
+    }
+
+    private companion object {
+        const val EXAMPLE_PREFIX = "example-"
+    }
+}

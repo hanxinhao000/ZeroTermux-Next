@@ -31,6 +31,8 @@ import io.zerotermux.next.settings.HomeDisplaySettings
 import io.zerotermux.next.settings.NavigationSettings
 import io.zerotermux.next.ssh.data.MockSshAuthenticator
 import io.zerotermux.next.ssh.data.MockSshBackend
+import io.zerotermux.next.ssh.data.RealSshBackend
+import io.zerotermux.next.ssh.data.SshBackends
 import io.zerotermux.next.ssh.data.SshKeyStore
 import io.zerotermux.next.sync.data.LocalSyncSettings
 import io.zerotermux.next.terminal.TerminalWorkspace
@@ -45,9 +47,14 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     )
     /** Rootfs download/install progress per environment id, shared with the environment backend. */
     val rootfsInstalls = RootfsInstalls.installer(application)
-    val ssh = MockSshBackend(
-        application.getSharedPreferences("mock_ssh", Context.MODE_PRIVATE),
+    val sshKeys = SshKeyStore(
+        application.getSharedPreferences("ssh_keys", Context.MODE_PRIVATE),
         showExamples = backend.snapshot.value.showExamples,
+    )
+    /** Example hosts and sessions go to the mock; hosts the person added connect for real. */
+    val ssh = SshBackends(
+        mock = MockSshBackend(showExamples = backend.snapshot.value.showExamples, scope = viewModelScope),
+        real = RealSshBackend(application, sshKeys, viewModelScope),
         scope = viewModelScope,
     )
     val plugins = PluginStore(application, showExamples = backend.snapshot.value.showExamples)
@@ -67,10 +74,6 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val ai = AiSettingsStore(application.getSharedPreferences("ai", Context.MODE_PRIVATE))
     val permissionReminders = PermissionReminders(
         application.getSharedPreferences("permissions", Context.MODE_PRIVATE),
-    )
-    val sshKeys = SshKeyStore(
-        application.getSharedPreferences("ssh_keys", Context.MODE_PRIVATE),
-        showExamples = backend.snapshot.value.showExamples,
     )
     val sync = LocalSyncSettings(application.getSharedPreferences("sync_config", Context.MODE_PRIVATE))
     /** Each terminal session's command line and AI, kept here so they survive the terminal page. */

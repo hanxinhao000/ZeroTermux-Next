@@ -24,10 +24,13 @@ internal fun readSshAuthentication(methodName: String?, keyId: String?): SshAuth
 
 /**
  * The steps of connecting, in order: reaching the host and checking its host key, signing in with
- * the chosen method, then any questions the host asks before it opens the session.
+ * the chosen method (a password, a passphrase for a protected key, or the security key's insert,
+ * PIN and touch), then any questions the host asks before it opens the session. [Failed] ends an
+ * attempt that could not finish; [Canceled] and [TimedOut] end one the person or the clock ended.
  */
 internal enum class AuthStep {
-    Connecting, HostKeyNew, HostKeyChanged, Passphrase, ConnectKey, Pin, Touch, SigningIn, Questions, Canceled, TimedOut,
+    Connecting, HostKeyNew, HostKeyChanged, Password, Passphrase, ConnectKey, Pin, Touch, SigningIn, Questions,
+    Canceled, TimedOut, Failed,
 }
 
 internal fun SshAuthentication.initialStep(key: SshKey?): AuthStep? = when {
@@ -35,3 +38,6 @@ internal fun SshAuthentication.initialStep(key: SshKey?): AuthStep? = when {
     method == SshAuthMethod.Key && key?.passphrase == true -> AuthStep.Passphrase
     else -> null
 }
+
+/** How long a waiting step gives the person to connect or touch the key. */
+internal const val SECURITY_KEY_TIMEOUT_MS = 30_000L

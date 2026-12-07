@@ -481,6 +481,15 @@
     <string name="ssh_auth_canceled">Autentikasi dibatalkan</string>
     <string name="ssh_auth_timed_out">Waktu tunggu kunci keamanan habis</string>
     <string name="ssh_auth_ended_body">Coba lagi, atau pilih metode autentikasi lain.</string>
+    <string name="ssh_auth_failed">Koneksi gagal</string>
+    <string name="ssh_auth_failed_connect">Host tidak dapat dijangkau. Periksa alamat dan jaringan, lalu coba lagi.</string>
+    <string name="ssh_auth_failed_hostkey">Kunci host ditolak.</string>
+    <string name="ssh_auth_failed_auth">Host menolak autentikasi. Periksa kredensial lalu coba lagi.</string>
+    <string name="ssh_auth_failed_session">Host menolak membuka sesi.</string>
+    <string name="ssh_password_body">Masukkan kata sandi untuk %1$s di host ini.</string>
+    <string name="ssh_password_wrong">Kata sandi salah.</string>
+    <string name="ssh_key_import_unsupported">Jenis kunci ini tidak dapat diimpor.</string>
+    <string name="ssh_key_import_unreadable">Berkas bukan kunci privat yang dapat dibaca.</string>
     <string name="debug_host_key_changed">Sidik jari host berubah</string>
     <string name="debug_ask_questions">Host meminta kode verifikasi</string>
     <string name="debug_network_down">Jaringan terputus</string>

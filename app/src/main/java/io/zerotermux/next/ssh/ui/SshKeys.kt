@@ -32,6 +32,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,7 +59,9 @@ import io.zerotermux.next.common.keepTogether
 import io.zerotermux.next.common.pluralStringResource
 import io.zerotermux.next.common.relativeTime
 import io.zerotermux.next.common.stringResource
+import io.zerotermux.next.ssh.KeyImportResult
 import io.zerotermux.next.ssh.KeyRequest
+import io.zerotermux.next.ssh.SECURITY_KEY_TIMEOUT_MS
 import io.zerotermux.next.ssh.SshAuthenticator
 import io.zerotermux.next.ssh.SshHost
 import io.zerotermux.next.ssh.SshKey
@@ -66,6 +70,7 @@ import io.zerotermux.next.ssh.SshKeyType
 import io.zerotermux.next.terminal.TerminalBackground
 import io.zerotermux.next.terminal.TerminalForeground
 import io.zerotermux.next.terminal.TerminalTextStyle
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** "Type · passphrase or PIN" for a key row or picker. */
@@ -131,11 +136,35 @@ internal val KeyRequest.icon: Int
         KeyRequest.SecurityKey -> R.drawable.ic_security_key
     }
 
-/** Runs one way of adding a key and reports the new key, or null when the person backs out. */
+/**
+ * Runs one way of adding a key and reports the new key, or null when the person backs out.
+ * Generating and importing are real store calls now, so they run on a coroutine; an encrypted
+ * import file asks for its passphrase again, and an unreadable or unsupported file explains
+ * itself before the flow ends.
+ */
 @Composable
 internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onFinished: (SshKey?) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var importUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var importPassphrase by remember { mutableStateOf("") }
+    var importError by remember { mutableStateOf<Int?>(null) }
+
+    fun finishImport(uri: android.net.Uri, passphrase: String?) {
+        scope.launch {
+            when (val result = keyActions.import(uri, passphrase)) {
+                is KeyImportResult.Imported -> onFinished(result.key)
+                KeyImportResult.WrongPassphrase -> {
+                    importUri = uri
+                    importPassphrase = ""
+                }
+                KeyImportResult.Unsupported -> importError = R.string.ssh_key_import_unsupported
+                KeyImportResult.Unreadable -> importError = R.string.ssh_key_import_unreadable
+            }
+        }
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        onFinished(uri?.let(keyActions.import))
+        uri?.let { finishImport(it, null) } ?: onFinished(null)
     }
     LaunchedEffect(request) {
         if (request == KeyRequest.Import) picker.launch(arrayOf("*/*"))
@@ -143,7 +172,9 @@ internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onF
     when (request) {
         KeyRequest.Generate -> GenerateKeyDialog(
             onDismiss = { onFinished(null) },
-            onGenerate = { name, type, passphrase -> onFinished(keyActions.generate(name, type, passphrase)) },
+            onGenerate = { name, type, passphrase ->
+                scope.launch { onFinished(runCatching { keyActions.generate(name, type, passphrase) }.getOrNull()) }
+            },
         )
         KeyRequest.SecurityKey -> RegisterSecurityKeyDialog(
             authenticator = keyActions.authenticator,
@@ -152,12 +183,52 @@ internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onF
         )
         KeyRequest.Import, null -> Unit
     }
+
+    val passphraseUri = importUri
+    if (passphraseUri != null) {
+        AlertDialog(
+            onDismissRequest = { importUri = null; onFinished(null) },
+            title = { Text(stringResource(R.string.ssh_passphrase_prompt)) },
+            text = {
+                OutlinedTextField(
+                    value = importPassphrase,
+                    onValueChange = { importPassphrase = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.ssh_passphrase_label)) },
+                    supportingText = { Text(stringResource(R.string.ssh_passphrase_wrong)) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                )
+            },
+            dismissButton = { ActionTextButton(onClick = { importUri = null; onFinished(null) }) { Text(stringResource(R.string.cancel)) } },
+            confirmButton = {
+                ActionTextButton(
+                    enabled = importPassphrase.isNotEmpty(),
+                    onClick = {
+                        val entered = importPassphrase
+                        importUri = null
+                        finishImport(passphraseUri, entered)
+                    },
+                ) { Text(stringResource(R.string.ssh_continue)) }
+            },
+        )
+    }
+    importError?.let { message ->
+        AlertDialog(
+            onDismissRequest = { importError = null; onFinished(null) },
+            text = { Text(stringResource(message)) },
+            confirmButton = {
+                ActionTextButton(onClick = { importError = null; onFinished(null) }) { Text(stringResource(R.string.close)) }
+            },
+        )
+    }
 }
 
 private fun defaultKeyName(): String = Build.MODEL.lowercase().replace(' ', '-')
 
 @Composable
-private fun GenerateKeyDialog(onDismiss: () -> Unit, onGenerate: (String, SshKeyType, Boolean) -> Unit) {
+private fun GenerateKeyDialog(onDismiss: () -> Unit, onGenerate: (String, SshKeyType, String?) -> Unit) {
     var name by rememberSaveable { mutableStateOf(defaultKeyName()) }
     var type by rememberSaveable { mutableStateOf(SshKeyType.Ed25519) }
     var passphrase by rememberSaveable { mutableStateOf("") }
@@ -200,7 +271,7 @@ private fun GenerateKeyDialog(onDismiss: () -> Unit, onGenerate: (String, SshKey
         confirmButton = {
             ActionTextButton(
                 enabled = name.isNotBlank(),
-                onClick = { onGenerate(name.trim(), type, passphrase.isNotEmpty()) },
+                onClick = { onGenerate(name.trim(), type, passphrase.takeIf { it.isNotEmpty() }) },
             ) { Text(stringResource(R.string.ssh_key_generate_action)) }
         },
     )

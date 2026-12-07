@@ -71,10 +71,14 @@ internal interface SshAuthenticator {
     suspend fun checkPin(key: SshKey, pin: String): Boolean
 }
 
-/** Ways the key screens can add a key. The app layer connects them to the key store. */
+/**
+ * Ways the key screens can add a key. The app layer connects them to the key store: [generate]
+ * and [import] are suspending because real key generation and decoding take time, and [import]
+ * reports a [KeyImportResult] so the screen can ask for a passphrase again or explain a failure.
+ */
 internal class SshKeyActions(
-    val generate: (name: String, type: SshKeyType, passphrase: Boolean) -> SshKey,
-    val import: (Uri) -> SshKey,
+    val generate: suspend (name: String, type: SshKeyType, passphrase: String?) -> SshKey,
+    val import: suspend (uri: Uri, passphrase: String?) -> KeyImportResult,
     val registerSecurityKey: (name: String, pin: Boolean) -> SshKey,
     val authenticator: SshAuthenticator,
 )

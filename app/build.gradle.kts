@@ -122,6 +122,8 @@ dependencies {
     // engine runs on API levels below the platform's own Ed25519 (API 33+).
     implementation("org.connectbot.sshlib:sshlib:0.6.11")
     implementation("com.google.crypto.tink:tink:1.24.0")
+    // Ed25519 JCA for cbssh host-key verification on Android; the test sshd uses it too.
+    implementation("net.i2p.crypto:eddsa:0.3.0")
     // The terminal emulator: libvterm plus a Compose surface, Apache-2.0 (libvterm is MIT).
     implementation("org.connectbot:termlib:0.4.0")
     // Rootfs images are tar archives, often xz-compressed: commons-compress reads tar (and gz),
@@ -132,9 +134,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Android ships org.json, but unit tests run on the JVM against empty stubs; this is the real one.
     testImplementation("org.json:json:20260814")
-    // Local SSH server for connector tests; eddsa gives it Ed25519 keys on any JDK.
+    // Local SSH server for connector tests.
     testImplementation("org.apache.sshd:sshd-core:2.20.1")
-    testImplementation("net.i2p.crypto:eddsa:0.3.0")
     // Without a binding the MINA server logs nothing, which makes test failures opaque.
     testImplementation("org.slf4j:slf4j-simple:2.0.20")
 }

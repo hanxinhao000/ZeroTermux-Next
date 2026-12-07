@@ -11,11 +11,13 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import io.zerotermux.next.R
+import io.zerotermux.next.ssh.data.SshSessions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
@@ -52,7 +54,12 @@ internal class TerminalSessionService : Service() {
             ),
         )
         scope.launch {
-            RealSessions.host(this@TerminalSessionService).runningCount.collectLatest { count ->
+            // Local ptys and SSH sessions share this one foreground lifetime; either kind
+            // alone keeps the process — and every session in it — alive.
+            combine(
+                RealSessions.host(this@TerminalSessionService).runningCount,
+                SshSessions.host(this@TerminalSessionService).runningCount,
+            ) { pty, ssh -> pty + ssh }.collectLatest { count ->
                 if (count <= 0) {
                     ServiceCompat.stopForeground(this@TerminalSessionService, ServiceCompat.STOP_FOREGROUND_REMOVE)
                     stopSelf()
@@ -70,10 +77,12 @@ internal class TerminalSessionService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // startForegroundService gives a few seconds; the collector above posts the real one.
+        val running = RealSessions.host(this).runningCount.value +
+            SshSessions.host(this).runningCount.value
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            notification(RealSessions.host(this).runningCount.value.coerceAtLeast(1)),
+            notification(running.coerceAtLeast(1)),
             foregroundType,
         )
         return START_NOT_STICKY

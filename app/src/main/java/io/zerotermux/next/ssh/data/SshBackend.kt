@@ -1,7 +1,18 @@
 package io.zerotermux.next.ssh.data
 
-import android.content.SharedPreferences
-import androidx.core.content.edit
+import io.zerotermux.next.common.HOUR
+import io.zerotermux.next.common.DAY
+import io.zerotermux.next.ssh.HostKey
+import io.zerotermux.next.ssh.RemoteSystem
+import io.zerotermux.next.ssh.SshAuthFlow
+import io.zerotermux.next.ssh.SshConnection
+import io.zerotermux.next.ssh.SshAuthentication
+import io.zerotermux.next.ssh.SshAuthMethod
+import io.zerotermux.next.ssh.SshHost
+import io.zerotermux.next.ssh.SshHostDraft
+import io.zerotermux.next.ssh.SshKey
+import io.zerotermux.next.ssh.SshPreviewSession
+import io.zerotermux.next.ssh.SshPreviewState
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -9,27 +20,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.asStateFlow
-import org.json.JSONArray
-import org.json.JSONObject
-import io.zerotermux.next.common.DAY
-import io.zerotermux.next.common.HOUR
-import io.zerotermux.next.ssh.HostKey
-import io.zerotermux.next.ssh.RemoteSystem
-import io.zerotermux.next.ssh.SshConnection
-import io.zerotermux.next.ssh.SshAuthentication
-import io.zerotermux.next.ssh.SshAuthMethod
-import io.zerotermux.next.ssh.SshHost
-import io.zerotermux.next.ssh.SshHostDraft
-import io.zerotermux.next.ssh.SshPreviewSession
-import io.zerotermux.next.ssh.SshPreviewState
-import io.zerotermux.next.ssh.readSshAuthentication
 
+/**
+ * The prototype's SSH backend, kept for example data only: the `example-` hosts the debug
+ * page's switches exercise and their mock sessions. Everything a person adds goes to
+ * [RealSshBackend] through [SshBackends]; nothing here is persisted.
+ */
 internal class MockSshBackend(
-    private val preferences: SharedPreferences,
     showExamples: Boolean,
     private val scope: CoroutineScope,
 ) {
-    private val state = MutableStateFlow(SshPreviewState(readHosts()))
+    private val state = MutableStateFlow(SshPreviewState(emptyList()))
     val snapshot = state.asStateFlow()
 
     /** Debug switch: the network is gone, so open sessions drop and reconnecting fails. */
@@ -78,25 +79,33 @@ internal class MockSshBackend(
         )
     }
 
-    /** Remembers the host key the person accepted, replacing a changed one. */
+    /** Remembers the host key the person accepted on this example host. */
     fun trustHostKey(hostId: String, key: HostKey) {
         val current = state.value
-        val hosts = current.hosts.map { if (it.id == hostId) it.copy(hostKey = key) else it }
-        persist(hosts)
-        state.value = current.copy(hosts = hosts)
+        state.value = current.copy(
+            hosts = current.hosts.map { if (it.id == hostId) it.copy(hostKey = key) else it },
+        )
     }
+
+    /** Starts the mock sign-in for an example host; the flow drives the dialog's steps. */
+    fun authFlow(host: SshHost, key: SshKey?): SshAuthFlow = MockSshAuthFlow(
+        host = host,
+        key = key,
+        authenticator = MockSshAuthenticator,
+        scope = scope,
+        onTrustHostKey = { trustHostKey(host.id, it) },
+        currentHost = { state.value.hosts.find { it.id == host.id } ?: host },
+    )
 
     /**
      * Example hosts cover each icon case: a known distribution, Raspberry Pi OS, a system without a
-     * bundled logo and a host that was never connected. They are kept out of saved preferences.
+     * bundled logo and a host that was never connected. They live only in memory; real hosts are
+     * [RealSshBackend]'s.
      */
     fun setExamples(show: Boolean) {
         val now = System.currentTimeMillis()
-        val current = state.value
-        val own = current.hosts.filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
-        val ownSessions = current.sessions.filterNot { it.hostId.startsWith(EXAMPLE_PREFIX) }
         if (!show) {
-            state.value = SshPreviewState(own, ownSessions)
+            state.value = SshPreviewState(emptyList())
             return
         }
         val examples = listOf(
@@ -114,17 +123,17 @@ internal class MockSshBackend(
             SshHost("${EXAMPLE_PREFIX}router", "router", "192.168.1.1", "root", 22),
         )
         val sessions = listOf(SshPreviewSession("${EXAMPLE_PREFIX}session", "${EXAMPLE_PREFIX}nas", 1, now - 2 * HOUR))
-        state.value = SshPreviewState(examples + own, sessions + ownSessions)
+        state.value = SshPreviewState(examples, sessions)
     }
 
-    /** After a key is deleted, hosts that used it ask for a sign-in method again. */
+    /** After a key is deleted, example hosts that used it ask for a sign-in method again. */
     fun forgetKey(keyId: String) {
         val current = state.value
-        val hosts = current.hosts.map {
-            if (it.authentication.keyId == keyId) it.copy(authentication = it.authentication.copy(keyId = null)) else it
-        }
-        persist(hosts)
-        state.value = current.copy(hosts = hosts)
+        state.value = current.copy(
+            hosts = current.hosts.map {
+                if (it.authentication.keyId == keyId) it.copy(authentication = it.authentication.copy(keyId = null)) else it
+            },
+        )
     }
 
     fun save(editedHost: String?, draft: SshHostDraft) {
@@ -148,32 +157,10 @@ internal class MockSshBackend(
             lastConnectedAt = previous?.lastConnectedAt.takeIf { sameTarget },
             hostKey = previous?.hostKey.takeIf { sameTarget },
         )
-        val hosts = if (editedHost == null) current.hosts + host
-        else current.hosts.map { if (it.id == editedHost) host else it }
-        persist(hosts)
-        state.value = current.copy(hosts = hosts)
-    }
-
-    private fun persist(hosts: List<SshHost>) {
-        val data = JSONArray()
-        hosts.filterNot { it.id.startsWith(EXAMPLE_PREFIX) }.forEach { entry ->
-            data.put(
-                JSONObject()
-                    .put("id", entry.id)
-                    .put("name", entry.name)
-                    .put("address", entry.address)
-                    .put("username", entry.username)
-                    .put("port", entry.port)
-                    .put("authentication", entry.authentication.method.name)
-                    .put("keyId", entry.authentication.keyId)
-                    .put("systemId", entry.system?.id)
-                    .put("systemName", entry.system?.prettyName)
-                    .put("lastConnectedAt", entry.lastConnectedAt ?: JSONObject.NULL)
-                    .put("hostKeyAlgorithm", entry.hostKey?.algorithm)
-                    .put("hostKeyFingerprint", entry.hostKey?.fingerprint),
-            )
-        }
-        preferences.edit { putString("hosts", data.toString()) }
+        state.value = current.copy(
+            hosts = if (editedHost == null) current.hosts + host
+            else current.hosts.map { if (it.id == editedHost) host else it },
+        )
     }
 
     fun open(hostId: String): String? {
@@ -185,7 +172,6 @@ internal class MockSshBackend(
             lastConnectedAt = System.currentTimeMillis(),
         )
         val hosts = current.hosts.map { if (it.id == hostId) connected else it }
-        persist(hosts)
         val session = SshPreviewSession(
             id = UUID.randomUUID().toString(),
             hostId = hostId,
@@ -199,34 +185,6 @@ internal class MockSshBackend(
         reconnecting.remove(sessionId)?.cancel()
         val current = state.value
         state.value = current.copy(sessions = current.sessions.filterNot { it.id == sessionId })
-    }
-
-    private fun readHosts(): List<SshHost> {
-        val data = runCatching { JSONArray(preferences.getString("hosts", "[]")) }.getOrNull()
-            ?: return emptyList()
-        return (0 until data.length()).mapNotNull { index ->
-            val entry = data.optJSONObject(index) ?: return@mapNotNull null
-            val id = entry.optString("id")
-            val address = entry.optString("address")
-            val username = entry.optString("username")
-            val port = entry.optInt("port")
-            if (id.isBlank() || address.isBlank() || username.isBlank() || port !in 1..65535) {
-                return@mapNotNull null
-            }
-            SshHost(
-                id,
-                entry.optString("name", address),
-                address,
-                username,
-                port,
-                readSshAuthentication(entry.optString("authentication"), entry.optString("keyId")),
-                system = entry.optString("systemId").takeIf { it.isNotBlank() }
-                    ?.let { RemoteSystem(it, entry.optString("systemName", it)) },
-                lastConnectedAt = entry.optLong("lastConnectedAt", 0L).takeIf { it > 0L },
-                hostKey = entry.optString("hostKeyFingerprint").takeIf { it.isNotBlank() }
-                    ?.let { HostKey(entry.optString("hostKeyAlgorithm"), it) },
-            )
-        }
     }
 }
 

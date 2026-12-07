@@ -481,6 +481,15 @@
     <string name="ssh_auth_canceled">認証をキャンセルしました</string>
     <string name="ssh_auth_timed_out">セキュリティキーの待機がタイムアウトしました</string>
     <string name="ssh_auth_ended_body">再試行するか、別の認証方式を選択してください。</string>
+    <string name="ssh_auth_failed">接続に失敗しました</string>
+    <string name="ssh_auth_failed_connect">ホストに接続できませんでした。アドレスとネットワークを確認してから再試行してください。</string>
+    <string name="ssh_auth_failed_hostkey">ホスト鍵が拒否されました。</string>
+    <string name="ssh_auth_failed_auth">ホストがログインを拒否しました。認証情報を確認してから再試行してください。</string>
+    <string name="ssh_auth_failed_session">ホストがセッションの作成を拒否しました。</string>
+    <string name="ssh_password_body">このホストでの %1$s のパスワードを入力してください。</string>
+    <string name="ssh_password_wrong">パスワードが正しくありません。</string>
+    <string name="ssh_key_import_unsupported">この種類の鍵はインポートできません。</string>
+    <string name="ssh_key_import_unreadable">このファイルは読み取り可能な秘密鍵ではありません。</string>
     <string name="debug_host_key_changed">ホスト鍵が変更される</string>
     <string name="debug_ask_questions">ホストが確認コードを要求する</string>
     <string name="debug_network_down">ネットワーク切断</string>

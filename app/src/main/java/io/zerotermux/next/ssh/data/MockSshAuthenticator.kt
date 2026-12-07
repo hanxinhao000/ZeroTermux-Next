@@ -1,13 +1,13 @@
 package io.zerotermux.next.ssh.data
 
-import android.util.Base64
-import java.security.MessageDigest
 import io.zerotermux.next.ssh.HostKey
 import io.zerotermux.next.ssh.HostPrompt
 import io.zerotermux.next.ssh.HostQuestions
 import io.zerotermux.next.ssh.SshAuthenticator
 import io.zerotermux.next.ssh.SshHost
 import io.zerotermux.next.ssh.SshKey
+import java.security.MessageDigest
+import java.util.Base64
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,5 +68,5 @@ internal object MockSshAuthenticator : SshAuthenticator {
 internal fun mockHostKey(address: String, changed: Boolean = false): HostKey {
     val seed = (if (changed) "reinstalled:" else "") + address.lowercase()
     val digest = MessageDigest.getInstance("SHA-256").digest(seed.toByteArray())
-    return HostKey("ED25519", "SHA256:" + Base64.encodeToString(digest, Base64.NO_WRAP or Base64.NO_PADDING))
+    return HostKey("ED25519", "SHA256:" + Base64.getEncoder().withoutPadding().encodeToString(digest))
 }

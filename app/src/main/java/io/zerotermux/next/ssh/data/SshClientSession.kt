@@ -1,5 +1,6 @@
 package io.zerotermux.next.ssh.data
 
+import io.zerotermux.next.ssh.RemoteSystem
 import io.zerotermux.next.terminal.TerminalTransport
 import kotlinx.coroutines.flow.Flow
 
@@ -21,6 +22,12 @@ internal interface SshClientSession {
      * size in characters). Throws [SshConnectException] when the server refuses.
      */
     suspend fun openTerminal(columns: Int, rows: Int): TerminalTransport
+
+    /**
+     * Reads `/etc/os-release` on the host and returns its `ID` and `PRETTY_NAME`; null when
+     * the file cannot be read or parsed. Runs on its own exec channel, not the shell.
+     */
+    suspend fun readOsRelease(): RemoteSystem?
 
     /** Hangs up the connection and releases its resources. */
     suspend fun disconnect()

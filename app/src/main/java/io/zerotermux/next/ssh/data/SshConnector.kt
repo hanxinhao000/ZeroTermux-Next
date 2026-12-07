@@ -11,6 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.connectbot.sshlib.AuthHandler
 import org.connectbot.sshlib.AuthPublicKey
 import org.connectbot.sshlib.AuthResult
@@ -23,6 +24,7 @@ import org.connectbot.sshlib.SshClientConfig
 import io.zerotermux.next.ssh.HostKey
 import io.zerotermux.next.ssh.HostPrompt
 import io.zerotermux.next.ssh.HostQuestions
+import io.zerotermux.next.ssh.RemoteSystem
 import io.zerotermux.next.ssh.SshAuthMethod
 import io.zerotermux.next.ssh.SshConnectCallbacks
 import io.zerotermux.next.ssh.SshConnectException
@@ -51,7 +53,12 @@ internal class SshConnector(
      * [MAX_AUTH_ATTEMPTS] rounds; an attempt in which the callbacks supplied nothing ends the
      * connection instead, so declining everything cannot loop.
      */
-    suspend fun connect(host: SshHost, callbacks: SshConnectCallbacks): SshClientSession {
+    suspend fun connect(host: SshHost, callbacks: SshConnectCallbacks): SshClientSession =
+        // cbssh opens its socket on the caller's thread; Android throws
+        // NetworkOnMainThreadException when that thread is the main one.
+        withContext(Dispatchers.IO) { connect0(host, callbacks) }
+
+    private suspend fun connect0(host: SshHost, callbacks: SshConnectCallbacks): SshClientSession {
         val serverAddress = host.address
         val serverPort = host.port
         val method = host.authentication.method
@@ -238,9 +245,29 @@ internal class SshConnector(
             return SshTerminalTransport(session, scope)
         }
 
+        override suspend fun readOsRelease(): RemoteSystem? {
+            val session = client.openSession() ?: return null
+            try {
+                if (!session.requestExec(OS_RELEASE_COMMAND)) return null
+                val text = StringBuilder()
+                // A server that accepts the exec but never runs it must not hang the caller.
+                val read = withTimeoutOrNull(OS_RELEASE_TIMEOUT_MS) {
+                    for (chunk in session.stdout) text.append(String(chunk, Charsets.UTF_8))
+                }
+                if (read == null) return null
+                return parseOsRelease(text.toString())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return null
+            } finally {
+                session.close()
+            }
+        }
+
         override suspend fun disconnect() {
             try {
-                client.disconnect()
+                withContext(Dispatchers.IO) { client.disconnect() }
             } finally {
                 scope.cancel()
             }
@@ -248,11 +275,43 @@ internal class SshConnector(
     }
 
     private companion object {
+        init {
+            Ed25519Provider.install()
+        }
+
         const val CLIENT_VERSION = "SSH-2.0-ZeroTermuxNext"
         const val TERM_TYPE = "xterm-256color"
         const val DEFAULT_KEEP_ALIVE_INTERVAL_MS = 30_000L
         const val MAX_AUTH_ATTEMPTS = 3
+        const val OS_RELEASE_COMMAND = "cat /etc/os-release"
+        const val OS_RELEASE_TIMEOUT_MS = 15_000L
     }
+}
+
+/**
+ * `ID` and `PRETTY_NAME` out of an os-release file; values may be quoted and comments trail.
+ * Anything without both fields is not a system the host icon can name.
+ */
+internal fun parseOsRelease(text: String): RemoteSystem? {
+    var id: String? = null
+    var prettyName: String? = null
+    for (line in text.lineSequence()) {
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith('#')) continue
+        val separator = trimmed.indexOf('=')
+        if (separator <= 0) continue
+        val key = trimmed.substring(0, separator).trim()
+        var value = trimmed.substring(separator + 1).trim()
+        if (value.length >= 2 && value.first() == '"' && value.last() == '"') {
+            value = value.substring(1, value.length - 1)
+        }
+        when (key) {
+            "ID" -> id = value
+            "PRETTY_NAME" -> prettyName = value
+        }
+        if (id != null && prettyName != null) break
+    }
+    return if (id.isNullOrBlank() || prettyName.isNullOrBlank()) null else RemoteSystem(id, prettyName)
 }
 
 /** `SHA256:` plus the Base64 fingerprint without padding, as `ssh-keygen -l` prints it. */

@@ -561,6 +561,15 @@
     <string name="ssh_auth_canceled">Authentication canceled</string>
     <string name="ssh_auth_timed_out">Security key timed out</string>
     <string name="ssh_auth_ended_body">Retry, or choose another authentication method.</string>
+    <string name="ssh_auth_failed">Connection failed</string>
+    <string name="ssh_auth_failed_connect">The host could not be reached. Check the address and the network, then try again.</string>
+    <string name="ssh_auth_failed_hostkey">The host key was refused.</string>
+    <string name="ssh_auth_failed_auth">The host rejected the sign-in. Check the credentials and try again.</string>
+    <string name="ssh_auth_failed_session">The host refused to open a session.</string>
+    <string name="ssh_password_body">Enter the password for %1$s on this host.</string>
+    <string name="ssh_password_wrong">Incorrect password.</string>
+    <string name="ssh_key_import_unsupported">This key type cannot be imported.</string>
+    <string name="ssh_key_import_unreadable">The file is not a readable private key.</string>
     <string name="debug_host_key_changed">Host key changed</string>
     <string name="debug_ask_questions">Host asks for a verification code</string>
     <string name="debug_network_down">Network down</string>

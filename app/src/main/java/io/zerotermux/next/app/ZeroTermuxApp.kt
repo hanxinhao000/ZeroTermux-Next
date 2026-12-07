@@ -44,9 +44,11 @@ import io.zerotermux.next.environment.ui.DistributionIcon
 import io.zerotermux.next.environment.ui.StopEnvironmentDialog
 import io.zerotermux.next.environment.ui.displayName
 import io.zerotermux.next.settings.Destination
+import io.zerotermux.next.ssh.KeyImportResult
 import io.zerotermux.next.ssh.SshKeyActions
 import io.zerotermux.next.ssh.data.MockSshAuthenticator
 import io.zerotermux.next.environment.data.MockRuntimeProbe
+import io.zerotermux.next.ssh.data.SshKeyStore
 import io.zerotermux.next.ssh.data.keyFileName
 import io.zerotermux.next.ssh.ui.SshAuthenticationDialog
 import kotlinx.coroutines.Dispatchers
@@ -95,7 +97,6 @@ import io.zerotermux.next.settings.AppearanceSettings
 import io.zerotermux.next.settings.NavigationSettings
 import io.zerotermux.next.settings.ui.rememberPermissionRequester
 import io.zerotermux.next.settings.ui.rememberPermissionStates
-import io.zerotermux.next.ssh.AuthStep
 import io.zerotermux.next.ssh.SshConnection
 import io.zerotermux.next.ssh.ui.SshConnectionBar
 import io.zerotermux.next.ssh.SshPreviewState
@@ -146,8 +147,8 @@ internal fun ZeroTermuxApp(
     val context = LocalContext.current
     val keyActions = remember(model) {
         SshKeyActions(
-            generate = model.sshKeys::generate,
-            import = { uri -> model.sshKeys.import(keyFileName(context, uri), passphrase = false) },
+            generate = model.sshKeys::generateKey,
+            import = { uri, passphrase -> importSshKey(context, model.sshKeys, uri, passphrase) },
             registerSecurityKey = model.sshKeys::registerSecurityKey,
             authenticator = MockSshAuthenticator,
         )
@@ -163,7 +164,7 @@ internal fun ZeroTermuxApp(
     var showAddSsh by rememberSaveable { mutableStateOf(false) }
     var editSshId by rememberSaveable { mutableStateOf<String?>(null) }
     var authHostId by rememberSaveable { mutableStateOf<String?>(null) }
-    var authStep by rememberSaveable { mutableStateOf<AuthStep?>(null) }
+    val authFlow by model.ssh.authFlow.collectAsStateWithLifecycle()
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selectedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     var showBatchDelete by rememberSaveable { mutableStateOf(false) }
@@ -285,7 +286,7 @@ internal fun ZeroTermuxApp(
 
     fun clearAuthentication() {
         authHostId = null
-        authStep = null
+        model.ssh.clearAuth()
     }
 
     fun connectToSshHost(hostId: String) {
@@ -295,9 +296,23 @@ internal fun ZeroTermuxApp(
             editSshId = hostId
             return
         }
-        // Every connection checks the host key first, then signs in.
-        authHostId = hostId
-        authStep = AuthStep.Connecting
+        // Example hosts always run the scripted sign-in so the debug switches stay reachable.
+        if (model.ssh.isExampleHost(hostId)) {
+            authHostId = hostId
+            model.ssh.beginAuth(host, sshKeys.find { it.id == host.authentication.keyId })
+            return
+        }
+        scope.launch {
+            // A host connected before reuses its remembered credentials silently; anything
+            // else — first contact, a changed key, a locked passphrase — lands on the dialog.
+            val id = model.ssh.open(hostId)
+            if (id != null) {
+                openSshSession(id)
+            } else {
+                authHostId = hostId
+                model.ssh.beginAuth(host, sshKeys.find { it.id == host.authentication.keyId })
+            }
+        }
     }
 
     val screenKey = ScreenKey(
@@ -529,12 +544,13 @@ internal fun ZeroTermuxApp(
             }
         } else if (key.page == Page.SshTerminal && sshSession != null && sshHost != null) {
             val hostSessions = ssh.sessions.filter { it.hostId == sshHost.id }
+            // A real session's transport is the session host's wrapper, which survives
+            // reconnects; example sessions keep the mock shell.
             LaunchedEffect(hostSessions) {
                 hostSessions.forEach { session ->
-                    model.workspace.attach(
-                        session.id,
-                        MockShellTransport(sshHost.username, sshHost.address.substringBefore('.'), "~", null),
-                    )
+                    val transport = model.ssh.transport(session.id)
+                        ?: MockShellTransport(sshHost.username, sshHost.address.substringBefore('.'), "~", null)
+                    model.workspace.attach(session.id, transport)
                 }
             }
             TerminalScreen(
@@ -560,7 +576,13 @@ internal fun ZeroTermuxApp(
                 currentKey = sshSession.id,
                 onBack = ::closePage,
                 onSelect = { nav.sshSessionId = it },
-                onNew = { model.ssh.open(sshHost.id)?.let { nav.sshSessionId = it } },
+                onNew = {
+                    scope.launch {
+                        // A real host that cannot connect silently falls back to sign-in.
+                        val id = model.ssh.open(sshHost.id)
+                        if (id != null) nav.sshSessionId = id else connectToSshHost(sshHost.id)
+                    }
+                },
                 onClose = ::closeSshSession,
             )
         } else if (key.page == Page.Creation) {
@@ -818,18 +840,16 @@ internal fun ZeroTermuxApp(
             },
         )
     }
-    val step = authStep
-    if (authHost != null && step != null) {
+    val flow = authFlow
+    if (authHost != null && flow != null) {
         SshAuthenticationDialog(
             host = authHost,
             key = sshKeys.find { it.id == authHost.authentication.keyId },
-            authenticator = MockSshAuthenticator,
-            step = step,
-            onStep = { authStep = it },
-            onTrustHostKey = { model.ssh.trustHostKey(authHost.id, it) },
+            flow = flow,
             onComplete = {
+                val hostId = authHost.id
                 clearAuthentication()
-                model.ssh.open(authHost.id)?.let(::openSshSession)
+                scope.launch { model.ssh.open(hostId)?.let(::openSshSession) }
             },
             onChangeMethod = {
                 clearAuthentication()
@@ -892,4 +912,17 @@ internal fun ZeroTermuxApp(
     if (exported != null) {
         BatchExportResultDialog(exported = exported, requested = batchRequestedCount, onDismiss = { batchExported = null })
     }
+}
+
+/** Reads the picked key file and hands its bytes to the key store under the file's name. */
+private suspend fun importSshKey(
+    context: android.content.Context,
+    store: SshKeyStore,
+    uri: android.net.Uri,
+    passphrase: String?,
+): KeyImportResult {
+    val bytes = withContext(Dispatchers.IO) {
+        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+    } ?: return KeyImportResult.Unreadable
+    return store.importKey(keyFileName(context, uri).ifBlank { "imported-key" }, bytes, passphrase)
 }

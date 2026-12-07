@@ -481,6 +481,15 @@
     <string name="ssh_auth_canceled">Authentification annulée</string>
     <string name="ssh_auth_timed_out">Délai dépassé pour la clé de sécurité</string>
     <string name="ssh_auth_ended_body">Réessayez ou choisissez une autre méthode d\'authentification.</string>
+    <string name="ssh_auth_failed">Échec de la connexion</string>
+    <string name="ssh_auth_failed_connect">Impossible de joindre l\'hôte. Vérifiez l\'adresse et le réseau, puis réessayez.</string>
+    <string name="ssh_auth_failed_hostkey">La clé d\'hôte a été refusée.</string>
+    <string name="ssh_auth_failed_auth">L\'hôte a refusé l\'authentification. Vérifiez les identifiants et réessayez.</string>
+    <string name="ssh_auth_failed_session">L\'hôte a refusé d\'ouvrir une session.</string>
+    <string name="ssh_password_body">Saisissez le mot de passe de %1$s sur cet hôte.</string>
+    <string name="ssh_password_wrong">Mot de passe incorrect.</string>
+    <string name="ssh_key_import_unsupported">Ce type de clé ne peut pas être importé.</string>
+    <string name="ssh_key_import_unreadable">Le fichier n\'est pas une clé privée lisible.</string>
     <string name="debug_host_key_changed">Clé d\'hôte modifiée</string>
     <string name="debug_ask_questions">L\'hôte demande un code de vérification</string>
     <string name="debug_network_down">Réseau indisponible</string>

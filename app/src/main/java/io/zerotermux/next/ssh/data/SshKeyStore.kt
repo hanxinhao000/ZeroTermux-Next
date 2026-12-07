@@ -20,7 +20,6 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.connectbot.sshlib.SshKeys
 import org.json.JSONArray
@@ -68,25 +67,6 @@ internal class SshKeyStore(
     }
 
     fun find(id: String?): SshKey? = state.value.find { it.id == id }
-
-    /**
-     * Prototype path kept for the current screens: the dialog only reports whether a passphrase
-     * was chosen, not the passphrase itself, so the stored key is left unprotected and marked
-     * accordingly. Real passphrase handling goes through [generateKey].
-     */
-    fun generate(name: String, type: SshKeyType, passphrase: Boolean): SshKey = when (type) {
-        SshKeyType.Ed25519Sk -> add(key(UUID.randomUUID().toString(), name, type, SshKeyOrigin.Generated, passphrase, false))
-        else -> runBlocking { generateKey(name, type, passphrase = null) }
-    }
-
-    /**
-     * Prototype path kept for the current screens: no file content reaches the store here, so a
-     * real Ed25519 key pair stands in for the picked file. Real import goes through [importKey].
-     */
-    fun import(name: String, passphrase: Boolean): SshKey = runBlocking {
-        val material = SshKeyMaterial.generate(SshKeyType.Ed25519)
-        storeKey(name, SshKeyType.Ed25519, SshKeyOrigin.Imported, null, material.privatePayload, material.publicBlob)
-    }
 
     fun registerSecurityKey(name: String, pin: Boolean): SshKey =
         add(key(UUID.randomUUID().toString(), name, SshKeyType.Ed25519Sk, SshKeyOrigin.Registered, false, pin))
