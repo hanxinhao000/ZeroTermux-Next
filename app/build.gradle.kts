@@ -117,9 +117,10 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     // Installs the baseline profiles that Compose libraries ship, so scrolling is precompiled instead of JIT-warmed.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
-    // ConnectBot's SSH library reads and writes OpenSSH/PEM private keys and produces SSH wire-format
-    // signatures; its Ed25519 engine runs on API levels below the platform's own Ed25519 (API 33+).
-    implementation("org.connectbot.sshlib:sshlib:0.6.9")
+    // ConnectBot's SSH library: the client for connections (its types stay inside ssh/data), and
+    // OpenSSH/PEM private keys with SSH wire-format signatures for the key store. Its Ed25519
+    // engine runs on API levels below the platform's own Ed25519 (API 33+).
+    implementation("org.connectbot.sshlib:sshlib:0.6.11")
     implementation("com.google.crypto.tink:tink:1.24.0")
     // The terminal emulator: libvterm plus a Compose surface, Apache-2.0 (libvterm is MIT).
     implementation("org.connectbot:termlib:0.4.0")
@@ -127,6 +128,11 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Android ships org.json, but unit tests run on the JVM against empty stubs; this is the real one.
     testImplementation("org.json:json:20260814")
+    // Local SSH server for connector tests; eddsa gives it Ed25519 keys on any JDK.
+    testImplementation("org.apache.sshd:sshd-core:2.20.1")
+    testImplementation("net.i2p.crypto:eddsa:0.3.0")
+    // Without a binding the MINA server logs nothing, which makes test failures opaque.
+    testImplementation("org.slf4j:slf4j-simple:2.0.20")
 }
 
 /**
