@@ -25,11 +25,9 @@ internal data class RuntimeProfile(
     val isolate: Boolean = false,
     /** chroot: memory limit in MB; null means no limit. */
     val memoryLimitMb: Int? = null,
-    /** chroot: CPU limit as a percentage of one core times the core count; null means no limit. */
+    /** chroot: share of total CPU time, 1 to 100 percent; null means no limit. */
     val cpuLimitPercent: Int? = null,
-    /** chroot: drop capabilities that can change the Android system, such as loading kernel modules. */
-    val dropCapabilities: Boolean = true,
-    /** chroot: host name inside the environment; null keeps the device's. */
+    /** chroot: host name inside the environment; only applies with [isolate]. Null keeps the device's. */
     val hostname: String? = null,
     /** chroot: mount the root filesystem read-only, so only bound directories can be written. */
     val readOnlyRoot: Boolean = false,

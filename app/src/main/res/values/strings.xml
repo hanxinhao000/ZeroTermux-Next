@@ -51,10 +51,8 @@
     <string name="profile_isolate">Separate namespaces</string>
     <string name="profile_isolate_body">Processes, mounts and the host name are kept apart from Android.</string>
     <string name="profile_memory">Memory limit (MB)</string>
-    <string name="profile_cpu">CPU limit (%)</string>
+    <string name="profile_cpu">CPU limit (1 to 100%)</string>
     <string name="profile_no_limit">No limit</string>
-    <string name="profile_drop_caps">Drop risky permissions</string>
-    <string name="profile_drop_caps_body">The environment cannot load kernel modules or change system time, even as root.</string>
     <string name="profile_hostname">Host name</string>
     <string name="profile_hostname_hint">Leave empty to keep the device\'s</string>
     <string name="profile_read_only_root">Read-only system</string>

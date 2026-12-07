@@ -82,7 +82,7 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences, s
             ),
             RuntimeProfile(
                 "${EXAMPLE_PREFIX}isolated", RuntimeKind.Chroot, name = "server",
-                sharedStorage = false, isolate = true, memoryLimitMb = 2048, cpuLimitPercent = 200,
+                sharedStorage = false, isolate = true, memoryLimitMb = 2048, cpuLimitPercent = 50,
                 hostname = "build-box",
             ),
         )
@@ -100,7 +100,6 @@ private fun RuntimeProfile.toJson(): JSONObject = JSONObject()
     .put("isolate", isolate)
     .put("memoryLimitMb", memoryLimitMb ?: JSONObject.NULL)
     .put("cpuLimitPercent", cpuLimitPercent ?: JSONObject.NULL)
-    .put("dropCapabilities", dropCapabilities)
     .put("hostname", hostname ?: JSONObject.NULL)
     .put("readOnlyRoot", readOnlyRoot)
 
@@ -122,7 +121,6 @@ private fun JSONObject.toProfile(): RuntimeProfile? {
         isolate = optBoolean("isolate"),
         memoryLimitMb = if (isNull("memoryLimitMb")) null else optInt("memoryLimitMb"),
         cpuLimitPercent = if (isNull("cpuLimitPercent")) null else optInt("cpuLimitPercent"),
-        dropCapabilities = optBoolean("dropCapabilities", true),
         hostname = optString("hostname").takeUnless { isNull("hostname") || it.isBlank() },
         readOnlyRoot = optBoolean("readOnlyRoot"),
     )

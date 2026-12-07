@@ -233,14 +233,15 @@ private fun RuntimeProfileEditor(
     val memory = memoryText.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
     val cpu = cpuText.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
     val numbersValid = (memoryText.isBlank() || (memory != null && memory > 0)) &&
-        (cpuText.isBlank() || (cpu != null && cpu > 0))
+        (cpuText.isBlank() || (cpu != null && cpu in 1..100))
     val canSave = (initial.builtIn || !draft.name.isNullOrBlank()) && numbersValid
     fun result() = draft.copy(
         name = if (initial.builtIn) null else draft.name?.trim(),
         dns = dnsText.split(',', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() },
         memoryLimitMb = memory,
         cpuLimitPercent = cpu,
-        hostname = draft.hostname?.trim()?.takeIf { it.isNotEmpty() },
+        // The engine sets a host name only inside its own namespace, so it is dropped without one.
+        hostname = draft.hostname?.trim()?.takeIf { it.isNotEmpty() && draft.isolate },
     )
     val chroot = initial.runtime == RuntimeKind.Chroot
     val copyName = stringResource(
@@ -308,9 +309,6 @@ private fun RuntimeProfileEditor(
                             ProfileSwitch(R.string.profile_isolate, R.string.profile_isolate_body, draft.isolate) {
                                 draft = draft.copy(isolate = it)
                             }
-                            ProfileSwitch(R.string.profile_drop_caps, R.string.profile_drop_caps_body, draft.dropCapabilities) {
-                                draft = draft.copy(dropCapabilities = it)
-                            }
                             ProfileSwitch(R.string.profile_read_only_root, R.string.profile_read_only_root_body, draft.readOnlyRoot) {
                                 draft = draft.copy(readOnlyRoot = it)
                             }
@@ -360,14 +358,21 @@ private fun RuntimeProfileEditor(
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 NumberField(memoryText, { memoryText = it }, R.string.profile_memory)
                                 NumberField(cpuText, { cpuText = it }, R.string.profile_cpu)
-                                OutlinedTextField(
-                                    value = draft.hostname.orEmpty(),
-                                    onValueChange = { draft = draft.copy(hostname = it) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = { Text(stringResource(R.string.profile_hostname)) },
-                                    placeholder = { Text(stringResource(R.string.profile_hostname_hint)) },
-                                    singleLine = true,
-                                )
+                                // A host name only exists inside separate namespaces, so the field follows that switch.
+                                AnimatedVisibility(
+                                    visible = draft.isolate,
+                                    enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
+                                    exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
+                                ) {
+                                    OutlinedTextField(
+                                        value = draft.hostname.orEmpty(),
+                                        onValueChange = { draft = draft.copy(hostname = it) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text(stringResource(R.string.profile_hostname)) },
+                                        placeholder = { Text(stringResource(R.string.profile_hostname_hint)) },
+                                        singleLine = true,
+                                    )
+                                }
                             }
                         }
                     }
@@ -375,7 +380,11 @@ private fun RuntimeProfileEditor(
                 if (!isNew) {
                     item {
                         Column {
-                            AppActionRow(stringResource(R.string.runtime_profile_copy), onClick = { onCopy(result().copy(name = copyName)) })
+                            AppActionRow(
+                                stringResource(R.string.runtime_profile_copy),
+                                onClick = { onCopy(result().copy(name = copyName)) },
+                                icon = R.drawable.ic_add,
+                            )
                             if (!initial.builtIn) {
                                 AppActionRow(
                                     stringResource(R.string.runtime_profile_delete),

@@ -48,10 +48,8 @@
     <string name="profile_isolate">独立命名空间</string>
     <string name="profile_isolate_body">进程、挂载和主机名与 Android 分开。</string>
     <string name="profile_memory">内存上限（MB）</string>
-    <string name="profile_cpu">CPU 上限（%）</string>
+    <string name="profile_cpu">CPU 上限（1 到 100%）</string>
     <string name="profile_no_limit">不限</string>
-    <string name="profile_drop_caps">收回危险权限</string>
-    <string name="profile_drop_caps_body">即使以 root 身份运行，也不能加载内核模块或修改系统时间。</string>
     <string name="profile_hostname">主机名</string>
     <string name="profile_hostname_hint">留空则沿用设备的</string>
     <string name="profile_read_only_root">系统目录只读</string>

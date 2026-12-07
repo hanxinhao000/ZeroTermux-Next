@@ -7,7 +7,7 @@ import io.zerotermux.next.runtime.RuntimePaths
 
 /**
  * Launch arguments for ruri (https://github.com/RuriOSS/ruri), the
- * "需要 root · chroot" runtime for distribution environments on rooted
+ * chroot (SU) runtime for distribution environments on rooted
  * devices. ruri ships as a static executable named libruri.so in the native
  * library directory and runs through `su -c`, like the other engines.
  *
