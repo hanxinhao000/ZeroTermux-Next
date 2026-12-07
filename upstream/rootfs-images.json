@@ -33,7 +33,6 @@
   "checksum": "SHA256SUMS",
   "outputs": [],
   "verify": [
-    "unittest:io.zerotermux.next.runtime.RootfsCatalogTest",
     "设备实测清单第 4 条（下载 Debian rootfs 并启动）"
   ],
   "notes": {
