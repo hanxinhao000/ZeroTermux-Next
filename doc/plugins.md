@@ -1,0 +1,386 @@
+[English](plugins.en.md)
+
+# 插件开发
+
+写给第一次给 ZeroTermux‑Next 写插件的人。插件能做什么、为什么这样设计，见 [runtime.md](runtime.md) 的“插件”和“下载站与清单”两节；本文按动手顺序写：能做什么、包里放什么、`plugin.json` 怎么写、脚本怎么应答、在本机怎么试、怎么发布。字段的最终判定以应用里的解析代码为准（`app/src/main/java/io/zerotermux/next/plugins/`）。
+
+## 能做什么
+
+插件是一个 `.ztplugin` 文件（zip），不含 Android 代码，应用也不加载插件代码。插件的一切行为都是在环境里以你的用户身份运行的脚本，经运行引擎启动，权限与你在终端里执行命令相同：能用环境里已装的软件包，能联网，能改环境里的文件，代价是没有额外权限，也没有沙箱。
+
+界面上插件只能填进七个固定的扩展点，由应用自己的组件显示，样式与原生界面一致：
+
+| 扩展点 | `contributes` 键 | 插件提供 | 应用怎么显示 |
+| --- | --- | --- | --- |
+| 终端配色 | `colorSchemes` | 配色数据文件 | 设置里的配色选项，用户选一套 |
+| 扩展按键 | `extraKeys` | 按键布局数据文件 | 终端页的按键布局选项，用户选一套 |
+| 终端操作 | `terminalActions` | 名称和脚本，或一个面板 | 终端“更多”菜单里的一项 |
+| 面板 | `panels` | 表单或列表的结构（JSON）和数据脚本 | 底部面板或页面 |
+| 环境信息行 | `infoRows` | 返回一行文字的脚本 | 环境详情页的一行 |
+| 运行方式 | `runtimes` | 创建、启动、停止、查状态四个脚本 | 一种新的环境类型 |
+| 后台任务 | `backgroundTasks` | 脚本和运行间隔 | 插件详情里的状态，可停止 |
+
+下面逐个说明，`contributes` 里的每一项都以这个插件为例：`dev.example.mirror`，一个换源助手。
+
+### 终端配色 `colorSchemes`
+
+一项一个配色方案。`file` 指向包内的数据文件，内容是配色数据：前景色、背景色、光标色和 16 个 ANSI 色。
+
+```json
+"colorSchemes": [
+  {"id": "slate", "name": {"en": "Slate", "zh": "石板"}, "file": "colors/slate.json"}
+]
+```
+
+用户在设置里选中后，终端按这套颜色显示；插件不提供界面。
+
+### 扩展按键 `extraKeys`
+
+一项一个按键布局。`file` 是包内的数据文件，内容按 Termux 的扩展按键格式组织：若干行，每行若干个键。
+
+```json
+"extraKeys": [
+  {"id": "dev-row", "name": {"en": "Dev row", "zh": "开发行"}, "file": "keys/dev.json"}
+]
+```
+
+用户在终端页选中后，终端输入区上方按这套布局显示按键。
+
+### 终端操作 `terminalActions`
+
+终端“更多”菜单里的一项。`script` 在当前会话所在的环境里运行（调用种类 `action`）；`panel` 打开本插件 `panels` 里声明的面板。两者至少给一个，`panel` 必须指向同一插件声明的面板 id。
+
+```json
+"terminalActions": [
+  {"id": "switch", "title": {"en": "Switch mirror", "zh": "切换镜像"}, "script": "scripts/switch.sh"},
+  {"id": "choose", "title": {"en": "Choose mirror", "zh": "选择镜像"}, "panel": "mirrors"}
+]
+```
+
+### 面板 `panels`
+
+应用用自己的组件画的表单或列表。`schema` 是包内的 JSON 文件，描述面板的结构；`script` 应答 `panel.load`（返回表单的当前值 `values`，列表面板另返回条目 `items`）和 `panel.submit`（收到用户提交的 `values`）。
+
+```json
+"panels": [
+  {"id": "mirrors", "title": {"en": "Mirrors", "zh": "镜像源"},
+   "schema": "panels/mirrors.json", "script": "scripts/mirrors.sh"}
+]
+```
+
+### 环境信息行 `infoRows`
+
+环境详情页上的一行文字。`script` 应答 `info`，回应里的 `text` 就是这一行内容。
+
+```json
+"infoRows": [
+  {"id": "mirror", "label": {"en": "Mirror", "zh": "镜像源"}, "script": "scripts/mirror.sh"}
+]
+```
+
+### 运行方式 `runtimes`
+
+一种新的环境类型，出现在创建环境的类型选项里。`create`、`start`、`stop`、`status` 四个脚本分别对应 `runtime.create`、`runtime.start`、`runtime.stop`、`runtime.status` 四种调用，由应用按环境生命周期触发。
+
+```json
+"runtimes": [
+  {"id": "qemu", "name": {"en": "QEMU VM", "zh": "QEMU 虚拟机"},
+   "create": "rt/create.sh", "start": "rt/start.sh", "stop": "rt/stop.sh", "status": "rt/status.sh"}
+]
+```
+
+### 后台任务 `backgroundTasks`
+
+按间隔周期运行的脚本，状态显示在插件详情页，用户可以停止。`everyMinutes` 是运行间隔（分钟），最小 15。
+
+```json
+"backgroundTasks": [
+  {"id": "check", "title": {"en": "Check mirrors", "zh": "检查镜像"},
+   "script": "scripts/check.sh", "everyMinutes": 1440}
+]
+```
+
+### 做不到的事
+
+- 不能包含 Android 代码，不能改应用界面本身；终端顶栏不开放给插件。
+- 脚本只能在环境里以你的用户身份运行：没有独立于应用的权限，修复模式下全部插件停用。
+- 扩展点之外的交互没有：想要的功能做不到时，先在 issue 里提议补充或扩展扩展点（见 [CONTRIBUTING.md](../CONTRIBUTING.md)），不要把功能要求进主程序。
+
+## 包结构
+
+`.ztplugin` 是一个 zip 包，`plugin.json` 在根目录，其余是脚本、数据文件和翻译。打包用任何 zip 工具都可以，文件名按约定用 `.ztplugin` 结尾：
+
+```
+mirror.ztplugin
+├── plugin.json          清单，必须在根目录
+├── scripts/             各扩展点调用的脚本
+│   ├── switch.sh
+│   ├── mirrors.sh
+│   ├── mirror.sh
+│   └── check.sh
+├── panels/mirrors.json  面板结构
+├── rt/                   运行方式的四个脚本（如有）
+└── colors/, keys/        配色与按键数据文件（如有）
+```
+
+安装时应用检查整个包，规则如下，任一不满足就拒绝安装：
+
+- `plugin.json` 必须在包根目录；嵌套目录里的同名文件不算。
+- 条目路径相对包根：不允许绝对路径、`..`、`.` 或空的路径段、反斜杠；目录条目以 `/` 结尾。
+- 不允许符号链接条目。
+- 条目总数不超过 2000 个；单个文件解压后不超过 20 MiB，全部文件解压后合计不超过 50 MiB（按实际解压出的字节计）。
+- `plugin.json` 里引用的每个文件（配色、按键、各脚本、面板结构）都必须在包里。
+
+装好以后，插件的文件放在应用数据目录的 `<插件标识>/<版本>/` 下，旁边有 `current` 和 `previous` 两个文本文件记录当前与上一个版本；新版本先解到暂存目录、全部写完才改名生效，确认可用前保留旧版供回退。每个插件另有一个可写的数据目录，卸载插件时两个目录一起删除。
+
+## plugin.json
+
+清单是一个 JSON 对象。必填字段：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `schema` | 整数 | 清单格式版本，必须为 `1` |
+| `id` | 字符串 | 插件标识：3 到 100 个字符，小写字母、数字、`.`、`-`、`_`，至少含一个 `.`，惯例是反域名形式，如 `dev.example.mirror` |
+| `version` | 字符串 | 语义化版本 `主版本.次版本.修订号`，可带 `-预发布` 和 `+构建元数据`；应用据此判断是否有更新 |
+| `minAppVersion` | 整数 | 插件要求的最低应用版本（应用的 versionCode；当前发布版为 1） |
+| `name` | 文本对象 | 插件名 |
+| `summary` | 文本对象 | 一句话简介 |
+| `description` | 文本对象 | 详情页的完整介绍 |
+| `developer` | 字符串 | 开发者名称，非空 |
+| `license` | 字符串 | 许可证，非空，写 SPDX 标识，如 `Apache-2.0`、`MIT`、`GPL-3.0-only` |
+| `source` | 字符串 | 源码或主页地址，必须是 https |
+| `environments` | 字符串数组 | 可选。适用的环境，取值 `termux`、`debian`、`ubuntu`、`alpine`；省略表示所有环境 |
+| `capabilities` | 字符串数组 | 可选。脚本需要的执行能力，取值 `network`（访问网络）、`modify-files`（修改环境中的文件）、`background`（应用关闭后继续运行）；省略表示不声明 |
+| `contributes` | 对象 | 可选。扩展点贡献，键为上面七节的名字，值是条目数组 |
+
+文本对象是同时含 `en` 与 `zh` 的对象：`en` 必填且非空，`zh` 可选；应用按用户语言取用，没有中文时用英文。`name`、`summary`、`description` 和每个贡献条目的 `name`、`title`、`label` 都是文本对象。
+
+`capabilities` 的声明会在安装前和更新时展示给用户。插件的脚本不做沙箱，声明是如实说明实际会做什么；清单之外的行为无法被声明约束，所以只声明真实需要的能力。另外，除了配色和按键（纯数据文件）之外，每一种贡献都会让插件详情的“会改变什么”里出现“运行脚本”。
+
+贡献条目的共通规则：`id` 为 1 到 100 个字符的小写字母、数字、`-`、`_`，在同一类列表内唯一；`file`、`script`、`schema`、`create` 等路径字段相对包根，规则与 zip 条目相同。`terminalActions` 的条目用 `title`，`panels` 用 `title`，`infoRows` 用 `label`，`colorSchemes`、`extraKeys`、`runtimes` 用 `name`。
+
+`backgroundTasks` 的 `everyMinutes` 是整数，最小 15。`runtimes` 的四个脚本缺一不可。
+
+完整示例：
+
+```json
+{
+  "schema": 1,
+  "id": "dev.example.mirror",
+  "version": "1.2.0",
+  "minAppVersion": 1,
+  "name": {"en": "Mirror switcher", "zh": "换源助手"},
+  "summary": {"en": "Switch package mirrors and show the current one.", "zh": "切换软件源并显示当前源。"},
+  "description": {
+    "en": "Measures the configured mirrors, switches the package source to a faster one, and shows the current mirror on the environment page.",
+    "zh": "测量已配置的镜像，把软件源切换到更快的一个，并在环境页显示当前镜像。"
+  },
+  "developer": "Example",
+  "license": "Apache-2.0",
+  "source": "https://github.com/example/mirror",
+  "environments": ["debian", "ubuntu"],
+  "capabilities": ["network", "modify-files"],
+  "contributes": {
+    "colorSchemes": [
+      {"id": "slate", "name": {"en": "Slate", "zh": "石板"}, "file": "colors/slate.json"}
+    ],
+    "extraKeys": [
+      {"id": "dev-row", "name": {"en": "Dev row", "zh": "开发行"}, "file": "keys/dev.json"}
+    ],
+    "terminalActions": [
+      {"id": "switch", "title": {"en": "Switch mirror", "zh": "切换镜像"}, "script": "scripts/switch.sh"},
+      {"id": "choose", "title": {"en": "Choose mirror", "zh": "选择镜像"}, "panel": "mirrors"}
+    ],
+    "panels": [
+      {"id": "mirrors", "title": {"en": "Mirrors", "zh": "镜像源"},
+       "schema": "panels/mirrors.json", "script": "scripts/mirrors.sh"}
+    ],
+    "infoRows": [
+      {"id": "mirror", "label": {"en": "Mirror", "zh": "镜像源"}, "script": "scripts/mirror.sh"}
+    ],
+    "runtimes": [
+      {"id": "qemu", "name": {"en": "QEMU VM", "zh": "QEMU 虚拟机"},
+       "create": "rt/create.sh", "start": "rt/start.sh", "stop": "rt/stop.sh", "status": "rt/status.sh"}
+    ],
+    "backgroundTasks": [
+      {"id": "check", "title": {"en": "Check mirrors", "zh": "检查镜像"},
+       "script": "scripts/check.sh", "everyMinutes": 1440}
+    ]
+  }
+}
+```
+
+清单里没有用到的 `contributes` 键可以省略；不认识的字段会被忽略，但写错必填字段会让整个清单被拒绝，应用会一次报出所有问题。
+
+## 脚本协议
+
+每个脚本调用都是一次独立的进程：应用通过运行引擎在环境里以 `/bin/sh <脚本>` 启动它（Termux 环境用 `$PREFIX/bin/sh`），脚本路径相对插件根，与清单里写的路径一致。脚本从标准输入读一个 JSON 请求，把一个 JSON 回应写到标准输出；标准错误进日志，供排错。
+
+### 请求
+
+标准输入是一个 JSON 对象，应用写完后关闭：
+
+```json
+{
+  "protocol": 1,
+  "kind": "info",
+  "environment": {"id": 7, "distribution": "debian"},
+  "values": {}
+}
+```
+
+- `protocol`：协议版本，当前为 `1`。
+- `kind`：调用种类，取值 `action`、`panel.load`、`panel.submit`、`info`、`runtime.create`、`runtime.start`、`runtime.stop`、`runtime.status`、`task.run`。
+- `environment`：脚本运行在哪个环境里。`id` 是应用记录的环境编号，`distribution` 是发行版名，取值 `termux`、`debian`、`ubuntu`、`alpine`。
+- `values`：调用带的参数对象。面板提交时是用户填的表单值，终端操作可带参数，后台任务可带输入；不需要时是空对象。值可以是字符串、数字、布尔、null、对象和数组。
+
+脚本按 `kind` 分支处理；同一份脚本可能收到多种 `kind`（例如面板的 `script` 同时应答 `panel.load` 与 `panel.submit`）。
+
+### 回应
+
+标准输出必须是且只能是一个 JSON 对象：
+
+```json
+{"ok": true, "text": "当前镜像：mirrors.tuna.tsinghua.edu.cn"}
+```
+
+- `ok`：布尔，必填。`false` 表示脚本自己判定这次调用失败。
+- `error`：字符串，`ok` 为 `false` 时给人看的一句话，界面直接显示。
+- `text`：字符串，`info` 调用的内容。
+- `message`：字符串，附加说明；终端操作可用它报告完成情况。
+- `values`：对象，`panel.load` 返回的表单当前值。
+- `items`：数组，列表面板的条目。
+
+`ok` 之外的字段按需要选用；值为 `null` 等同于没有；字段类型不对整个回应无效。标准输出上不要打印任何其他内容：日志、调试信息一律写标准错误，否则回应解析失败。
+
+### 各调用的超时与输出上限
+
+| `kind` | 默认超时 |
+| --- | --- |
+| `info` | 10 秒 |
+| `panel.load`、`panel.submit` | 30 秒 |
+| `action` | 10 分钟 |
+| `runtime.*`、`task.run` | 由调用方决定，没有默认值 |
+
+标准输出上限 256 KB，超出即终止；标准错误只保留最后 64 KB。超时或超限都会终止进程并按失败处理。
+
+### 失败时界面显示什么
+
+- 回应里有非空的 `error`：显示它。
+- 否则取标准错误的最后一个非空行。
+- 两者都没有时，界面按失败种类显示自己的文案（用户界面语言）。失败种类有：超时、输出超限、退出码非 0、标准输出不是合法 JSON、回应缺 `ok`。
+- 退出码非 0 一律算调用失败，即使脚本打出了合法 JSON：回应仍会被读取，`error` 优先用于显示。正常结束请以退出码 0 加 `{"ok": ...}` 收尾。
+
+### 环境变量与目录
+
+脚本运行在环境内部，插件文件和数据目录以绑定的方式出现在固定位置：
+
+| 变量 | rootfs 环境（Debian、Ubuntu、Alpine） | Termux 环境 |
+| --- | --- | --- |
+| `ZT_PLUGIN_DIR` | `/opt/zerotermux/plugins/<插件标识>` | `$PREFIX/opt/zerotermux/plugins/<插件标识>` |
+| `ZT_PLUGIN_DATA` | `/var/lib/zerotermux/plugins/<插件标识>` | `$PREFIX/var/lib/zerotermux/plugins/<插件标识>` |
+| `ZT_PLUGIN_ID` | 插件标识 | 插件标识 |
+
+`$PREFIX` 在 Termux 环境里是 `/data/data/com.termux/files/usr`。
+
+`ZT_PLUGIN_DIR` 是插件包文件的挂载点，按只读对待：chroot-ng 下它是真只读挂载，PRoot 下没有只读绑定，写入会落到应用的插件目录，所以脚本不要往这里写。需要持久化的东西写 `ZT_PLUGIN_DATA`，它对插件可写，卸载插件时随插件一起删除。插件包升级后 `ZT_PLUGIN_DIR` 的内容就是新版本，数据目录保持不变。
+
+### shell 示例
+
+环境信息行 `scripts/mirror.sh`，显示当前配置的软件源：
+
+```sh
+#!/bin/sh
+# 标准输入是请求 JSON；这里只处理 kind == "info"。
+# 下面用字符串匹配取 kind 只为演示协议；正式插件应改用 jq 或 python3 解析。
+request=$(cat)
+
+case "$request" in
+  *'"kind":"info"'*|*'"kind": "info"'*) ;;
+  *) printf '%s\n' '{"ok":false,"error":"unsupported call"}'; exit 0 ;;
+esac
+
+# 取 Debian 系发行版配置里的第一个镜像地址（deb 行或 deb822 的 URIs 行）
+mirror=$(awk '
+  /^deb[ \t]/ { for (i = 2; i <= NF; i++) if ($i ~ /^[a-z]+:/) { print $i; exit } }
+  /^URIs:/ { gsub(/,$/, "", $2); print $2; exit }
+' /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null)
+
+if [ -n "$mirror" ]; then
+  printf '{"ok":true,"text":"%s"}\n' "$mirror"
+else
+  printf '%s\n' '{"ok":false,"error":"no debian mirror configured"}'
+fi
+```
+
+要点：请求先 `cat` 读完；回应是一个 `printf` 出去的 JSON 对象；取不到内容时回 `ok:false` 加一句人话，而不是让脚本崩溃。
+
+解析 JSON 不必自己拼字符串：环境里有 `python3`、`jq` 等工具时优先用它们读请求、写回应。注意脚本以 `sh` 启动，写 Python 要配一个 shell 启动器：
+
+`scripts/mirrors.sh`：
+
+```sh
+#!/bin/sh
+exec python3 "$ZT_PLUGIN_DIR/scripts/mirrors.py"
+```
+
+`scripts/mirrors.py`（应答 `panel.load` 与 `panel.submit`）：
+
+```python
+#!/usr/bin/env python3
+import json
+import sys
+
+request = json.load(sys.stdin)
+kind = request.get("kind")
+
+if kind == "panel.load":
+    # values 是表单当前值；items 是列表面板的条目
+    print(json.dumps({
+        "ok": True,
+        "values": {"mirror": "https://mirrors.tuna.tsinghua.edu.cn"},
+        "items": [{"id": "tuna", "name": "TUNA"}, {"id": "aliyun", "name": "Aliyun"}],
+    }))
+elif kind == "panel.submit":
+    chosen = request.get("values", {}).get("mirror")
+    # 这里写实际的切换逻辑；失败时 ok:false 加一句人话
+    print(json.dumps({"ok": True, "message": "switched to " + str(chosen)}))
+else:
+    print(json.dumps({"ok": False, "error": "unsupported call"}))
+```
+
+`exec` 让 Python 进程直接继承标准输入输出，协议不变。用 Python 或其他解释器前确认目标环境装了它（例如 Debian、Ubuntu 用 apt 安装，Termux 用 pkg 安装）。
+
+## 在本机测试
+
+### 打包
+
+把插件目录用 zip 工具打成 zip，`plugin.json` 放在压缩包根目录。不要带 `./` 前缀的条目名，不要用符号链接。包里只放运行需要的文件。
+
+### 检查清单
+
+`plugin.json` 的规则如上一节；本地可以先用任意 JSON 工具确认语法，再对照字段表检查必填项、取值和路径。应用安装时会把清单里的每一处问题一次报出。
+
+### 试运行脚本
+
+脚本协议只是标准输入输出上的 JSON，在任何有 `sh` 的机器上都能手动试，不需要 Android：
+
+```sh
+printf '%s' '{"protocol":1,"kind":"info","environment":{"id":0,"distribution":"debian"},"values":{}}' \
+  | ZT_PLUGIN_DIR=$PWD ZT_PLUGIN_DATA=/tmp/zt-plugin-data ZT_PLUGIN_ID=dev.example.mirror \
+  /bin/sh scripts/mirror.sh
+```
+
+把 `ZT_PLUGIN_DIR` 指到插件目录、`ZT_PLUGIN_DATA` 指到一个可写目录即可；在真实环境里这两个变量由应用按上表设置。
+
+### 装进开发版应用试用
+
+尚未提供。包的校验、安装、脚本调用所需的代码已经在应用里并有测试，但还没有接到界面：开发版的插件市场目前显示示例数据，不能安装 `.ztplugin` 文件。接好之后本节会补充安装与排查步骤。
+
+## 发布
+
+插件通过社区分享上架：沿用原版 ZeroTermux 的传统，把 `.ztplugin` 文件交给维护者，审核通过后收录进下载站的 `catalog.json` 清单，条目标为 `origin: "community"` 并写明分享者 `sharedBy` 和发布时间 `publishedAt`（Unix 秒）。审核看清单是否完整、能力声明是否属实、脚本是否有明显的安全或隐私问题。
+
+清单条目可以声明 `runtimes`，取值 `avf`、`proot`、`chroot-ng`、`termux`，表示插件测试过哪些运行后端；声明后插件只能装进这些后端上的环境。不写表示都支持，分享者最清楚包在哪些后端上测过。
+
+维护者收录时为包生成清单条目：`sha256`、`size` 以及大于 16 MiB 时的 `chunks` 由文件算出，其余字段由维护者补写，包括 `manifest`（完整的 `plugin.json` 内容，其 `id` 与 `version` 必须和条目一致）、`developerVerified`（维护者是否核实过开发者身份，只说明身份，不代表安全）和 `installs`（安装次数，仅供参考）。

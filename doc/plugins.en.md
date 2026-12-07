@@ -1,0 +1,388 @@
+[中文](plugins.md)
+
+# Plugin development
+
+For people writing their first ZeroTermux‑Next plugin. What plugins can do and why they are designed this way are in "Plugins" and "Download site and catalog" in [runtime.en.md](runtime.en.md); this document follows the order of work: what you can build, what goes in the package, how to write `plugin.json`, how scripts answer, how to try it locally, and how to publish. The parsing code in `app/src/main/java/io/zerotermux/next/plugins/` is the final authority on every field.
+
+## What you can build
+
+A plugin is a `.ztplugin` file (a zip) with no Android code, and the app loads no plugin code. Everything a plugin does is a script running inside an environment as your user, started through the runtime engine: it has the same permissions as commands you run in the terminal. It can use packages installed in the environment, reach the network, and change files in the environment; in return it gets no extra permissions and no sandbox.
+
+On screen a plugin can only fill seven fixed extension points, drawn with the app's own components so they look native:
+
+| Extension point | `contributes` key | Plugin provides | How the app shows it |
+| --- | --- | --- | --- |
+| Terminal colors | `colorSchemes` | Color scheme data file | A color option in Settings; the user picks one |
+| Extra keys | `extraKeys` | Key layout data file | An extra keys layout option on the terminal page; the user picks one |
+| Terminal action | `terminalActions` | A name and a script, or a panel | An item in the terminal's "More" menu |
+| Panel | `panels` | Form or list structure (JSON) and a data script | A bottom panel or page |
+| Environment info row | `infoRows` | A script returning one line of text | A row on the environment details page |
+| Runtime | `runtimes` | Create, start, stop, and status scripts | A new environment type |
+| Background task | `backgroundTasks` | A script and an interval | Status on the plugin page, can be stopped |
+
+Each is described below; every `contributes` entry uses this plugin as the example: `dev.example.mirror`, a mirror switcher.
+
+### Terminal colors `colorSchemes`
+
+One entry per color scheme. `file` points to a data file inside the package holding the scheme's colors: foreground, background, cursor, and the 16 ANSI colors.
+
+```json
+"colorSchemes": [
+  {"id": "slate", "name": {"en": "Slate", "zh": "石板"}, "file": "colors/slate.json"}
+]
+```
+
+Once the user picks the scheme in Settings, the terminal draws with these colors; the plugin provides no interface.
+
+### Extra keys `extraKeys`
+
+One entry per key layout. `file` is a data file inside the package organized in Termux's extra-keys format: several rows of keys.
+
+```json
+"extraKeys": [
+  {"id": "dev-row", "name": {"en": "Dev row", "zh": "开发行"}, "file": "keys/dev.json"}
+]
+```
+
+Once the user picks the layout on the terminal page, the row above the input shows these keys.
+
+### Terminal actions `terminalActions`
+
+An item in the terminal's "More" menu. `script` runs inside the environment of the current session (call kind `action`); `panel` opens a panel declared in the same plugin's `panels`. Give at least one of the two; `panel` must name a panel id the same plugin declares.
+
+```json
+"terminalActions": [
+  {"id": "switch", "title": {"en": "Switch mirror", "zh": "切换镜像"}, "script": "scripts/switch.sh"},
+  {"id": "choose", "title": {"en": "Choose mirror", "zh": "选择镜像"}, "panel": "mirrors"}
+]
+```
+
+### Panels `panels`
+
+A form or list the app draws with its own components. `schema` is a JSON file inside the package describing the panel's structure; `script` answers `panel.load` (returning the form's current `values`, plus `items` for a list panel) and `panel.submit` (receiving the `values` the user submitted).
+
+```json
+"panels": [
+  {"id": "mirrors", "title": {"en": "Mirrors", "zh": "镜像源"},
+   "schema": "panels/mirrors.json", "script": "scripts/mirrors.sh"}
+]
+```
+
+### Environment info rows `infoRows`
+
+One line of text on the environment details page. `script` answers `info`, and `text` in the response is the line's content.
+
+```json
+"infoRows": [
+  {"id": "mirror", "label": {"en": "Mirror", "zh": "镜像源"}, "script": "scripts/mirror.sh"}
+]
+```
+
+### Runtimes `runtimes`
+
+A new kind of environment, listed among the environment types when creating one. The four scripts `create`, `start`, `stop`, and `status` map to the calls `runtime.create`, `runtime.start`, `runtime.stop`, and `runtime.status`, triggered by the app through the environment's lifecycle.
+
+```json
+"runtimes": [
+  {"id": "qemu", "name": {"en": "QEMU VM", "zh": "QEMU 虚拟机"},
+   "create": "rt/create.sh", "start": "rt/start.sh", "stop": "rt/stop.sh", "status": "rt/status.sh"}
+]
+```
+
+### Background tasks `backgroundTasks`
+
+A script run on an interval, with its status shown on the plugin page where the user can stop it. `everyMinutes` is the interval in minutes, minimum 15.
+
+```json
+"backgroundTasks": [
+  {"id": "check", "title": {"en": "Check mirrors", "zh": "检查镜像"},
+   "script": "scripts/check.sh", "everyMinutes": 1440}
+]
+```
+
+### What you cannot do
+
+- No Android code, no changes to the app's interface itself; the terminal top bar is not open to plugins.
+- Scripts only run inside an environment as your user: no permissions independent of the app, and all plugins are disabled in repair mode.
+- Nothing beyond the extension points: when a feature you want cannot be built, propose adding or extending an extension point in an issue first (see [CONTRIBUTING.en.md](../CONTRIBUTING.en.md)) rather than asking for it in the main app.
+
+## Package structure
+
+A `.ztplugin` is a zip package with `plugin.json` at its root; the rest is scripts, data files, and translations. Any zip tool works; the `.ztplugin` suffix is a convention:
+
+```
+mirror.ztplugin
+├── plugin.json          the manifest, must be at the root
+├── scripts/             scripts called by the extension points
+│   ├── switch.sh
+│   ├── mirrors.sh
+│   ├── mirror.sh
+│   └── check.sh
+├── panels/mirrors.json  panel structure
+├── rt/                   the four runtime scripts (if any)
+└── colors/, keys/        color scheme and key layout data files (if any)
+```
+
+The app checks the whole package at install time; any violation rejects it:
+
+- `plugin.json` must sit at the package root; a same-named file in a subdirectory does not count.
+- Entry paths are relative to the package root: no absolute paths, `..`, `.` or empty segments, no backslashes; directory entries end with `/`.
+- Symbolic link entries are not allowed.
+- At most 2000 entries; each file at most 20 MiB unpacked, 50 MiB for all files together (measured in bytes actually unpacked).
+- Every file the manifest references (color schemes, key layouts, scripts, panel structures) must be in the package.
+
+Once installed, a plugin's files live at `<plugin id>/<version>/` in the app's data directory, next to the text files `current` and `previous` naming the current and previous versions; a new version is unpacked into a staging directory and renamed only when complete, and the old version stays for rollback until the new one is confirmed. Each plugin also has a writable data directory; uninstalling the plugin deletes both.
+
+## plugin.json
+
+The manifest is a JSON object. Required fields:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | integer | Manifest format version, must be `1` |
+| `id` | string | Plugin id: 3 to 100 characters of lowercase letters, digits, `.`, `-`, `_`, with at least one `.`; conventionally reverse-domain, e.g. `dev.example.mirror` |
+| `version` | string | Semantic version `major.minor.patch`, optionally with `-prerelease` and `+build` metadata; the app uses it to detect updates |
+| `minAppVersion` | integer | Lowest app versionCode the plugin works with (the current release is 1) |
+| `name` | text object | Plugin name |
+| `summary` | text object | One-line summary |
+| `description` | text object | Full description on the details page |
+| `developer` | string | Developer name, non-empty |
+| `license` | string | License, non-empty; an SPDX identifier such as `Apache-2.0`, `MIT`, `GPL-3.0-only` |
+| `source` | string | Source code or homepage URL, must be https |
+| `environments` | string array | Optional. Environments the plugin applies to: `termux`, `debian`, `ubuntu`, `alpine`; omitted means all environments |
+| `capabilities` | string array | Optional. Execution capabilities the scripts need: `network` (reach the network), `modify-files` (change files in the environment), `background` (keep running after the app closes); omitted means none declared |
+| `contributes` | object | Optional. Extension point contributions, keyed by the seven names above, each an array of entries |
+
+A text object holds both `en` and `zh`: `en` is required and non-empty, `zh` optional; the app picks by the user's language and falls back to English. `name`, `summary`, `description` and every contribution's `name`, `title`, or `label` are text objects.
+
+`capabilities` are shown to users before install and on updates. Plugin scripts are not sandboxed, so the declaration is an honest statement of what they will do; behavior outside the manifest cannot be constrained by it. Declare only what you really need. Also, every contribution except color schemes and key layouts (pure data files) adds "runs scripts" to the plugin page's "What it changes".
+
+Common rules for contribution entries: `id` is 1 to 100 characters of lowercase letters, digits, `-`, `_`, unique within its own list; path fields such as `file`, `script`, `schema`, `create` are relative to the package root under the same rules as zip entries. `terminalActions` entries use `title`, `panels` use `title`, `infoRows` use `label`, and `colorSchemes`, `extraKeys`, `runtimes` use `name`.
+
+`backgroundTasks`' `everyMinutes` is an integer, minimum 15. All four scripts of a `runtimes` entry are required.
+
+A complete example:
+
+```json
+{
+  "schema": 1,
+  "id": "dev.example.mirror",
+  "version": "1.2.0",
+  "minAppVersion": 1,
+  "name": {"en": "Mirror switcher", "zh": "换源助手"},
+  "summary": {"en": "Switch package mirrors and show the current one.", "zh": "切换软件源并显示当前源。"},
+  "description": {
+    "en": "Measures the configured mirrors, switches the package source to a faster one, and shows the current mirror on the environment page.",
+    "zh": "测量已配置的镜像，把软件源切换到更快的一个，并在环境页显示当前镜像。"
+  },
+  "developer": "Example",
+  "license": "Apache-2.0",
+  "source": "https://github.com/example/mirror",
+  "environments": ["debian", "ubuntu"],
+  "capabilities": ["network", "modify-files"],
+  "contributes": {
+    "colorSchemes": [
+      {"id": "slate", "name": {"en": "Slate", "zh": "石板"}, "file": "colors/slate.json"}
+    ],
+    "extraKeys": [
+      {"id": "dev-row", "name": {"en": "Dev row", "zh": "开发行"}, "file": "keys/dev.json"}
+    ],
+    "terminalActions": [
+      {"id": "switch", "title": {"en": "Switch mirror", "zh": "切换镜像"}, "script": "scripts/switch.sh"},
+      {"id": "choose", "title": {"en": "Choose mirror", "zh": "选择镜像"}, "panel": "mirrors"}
+    ],
+    "panels": [
+      {"id": "mirrors", "title": {"en": "Mirrors", "zh": "镜像源"},
+       "schema": "panels/mirrors.json", "script": "scripts/mirrors.sh"}
+    ],
+    "infoRows": [
+      {"id": "mirror", "label": {"en": "Mirror", "zh": "镜像源"}, "script": "scripts/mirror.sh"}
+    ],
+    "runtimes": [
+      {"id": "qemu", "name": {"en": "QEMU VM", "zh": "QEMU 虚拟机"},
+       "create": "rt/create.sh", "start": "rt/start.sh", "stop": "rt/stop.sh", "status": "rt/status.sh"}
+    ],
+    "backgroundTasks": [
+      {"id": "check", "title": {"en": "Check mirrors", "zh": "检查镜像"},
+       "script": "scripts/check.sh", "everyMinutes": 1440}
+    ]
+  }
+}
+```
+
+Unused `contributes` keys may be omitted; unrecognized fields are ignored, but a wrong required field rejects the whole manifest, and the app reports every problem at once.
+
+## Script protocol
+
+Every script call is a separate process: the app starts it inside the environment as `/bin/sh <script>` (Termux environments use `$PREFIX/bin/sh`), with the script path relative to the plugin root as written in the manifest. The script reads one JSON request from standard input and writes one JSON response to standard output; standard error goes to the log for troubleshooting.
+
+### Requests
+
+Standard input is one JSON object, which the app closes after writing:
+
+```json
+{
+  "protocol": 1,
+  "kind": "info",
+  "environment": {"id": 7, "distribution": "debian"},
+  "values": {}
+}
+```
+
+- `protocol`: protocol version, currently `1`.
+- `kind`: the call kind: `action`, `panel.load`, `panel.submit`, `info`, `runtime.create`, `runtime.start`, `runtime.stop`, `runtime.status`, or `task.run`.
+- `environment`: where the script runs. `id` is the app's record number for the environment; `distribution` is the distribution name, one of `termux`, `debian`, `ubuntu`, `alpine`.
+- `values`: the call's argument object: the form values on panel submit, parameters for terminal actions, input for background tasks; an empty object when unused. Values may be strings, numbers, booleans, null, objects, and arrays.
+
+Branch on `kind`; the same script may receive several kinds (a panel's `script` answers both `panel.load` and `panel.submit`).
+
+### Responses
+
+Standard output must be exactly one JSON object:
+
+```json
+{"ok": true, "text": "current mirror: mirrors.tuna.tsinghua.edu.cn"}
+```
+
+- `ok`: boolean, required. `false` means the script itself judged the call a failure.
+- `error`: string; when `ok` is `false`, a sentence for people that the interface shows as is.
+- `text`: string; the content of an `info` call.
+- `message`: string; an extra note; terminal actions may use it to report completion.
+- `values`: object; the form's current values returned by `panel.load`.
+- `items`: array; entries of a list panel.
+
+Use the fields the call needs; a `null` value counts as absent, and a wrongly typed field invalidates the whole response. Print nothing else to standard output: logs and debug output go to standard error, or the response fails to parse.
+
+### Timeouts and output limits per call
+
+| `kind` | Default timeout |
+| --- | --- |
+| `info` | 10 seconds |
+| `panel.load`, `panel.submit` | 30 seconds |
+| `action` | 10 minutes |
+| `runtime.*`, `task.run` | set by the caller, no default |
+
+Standard output is capped at 256 KB and the process is killed past it; standard error keeps only the last 64 KB. Timeout or overflow terminates the process and counts as a failure.
+
+### What the interface shows on failure
+
+- A non-blank `error` in the response is shown.
+- Otherwise the last non-blank line of standard error is used.
+- With neither, the interface shows its own text for the failure kind, in the user's language. Failure kinds: timeout, output too large, non-zero exit code, standard output not valid JSON, or a response without `ok`.
+- A non-zero exit code always fails the call even when the script printed valid JSON: the response is still read and `error` is preferred for display. End normally with exit code 0 and a `{"ok": ...}` object.
+
+### Environment variables and directories
+
+Inside the environment, the plugin's files and data directory appear as binds at fixed locations:
+
+| Variable | rootfs environments (Debian, Ubuntu, Alpine) | Termux environment |
+| --- | --- | --- |
+| `ZT_PLUGIN_DIR` | `/opt/zerotermux/plugins/<plugin id>` | `$PREFIX/opt/zerotermux/plugins/<plugin id>` |
+| `ZT_PLUGIN_DATA` | `/var/lib/zerotermux/plugins/<plugin id>` | `$PREFIX/var/lib/zerotermux/plugins/<plugin id>` |
+| `ZT_PLUGIN_ID` | the plugin id | the plugin id |
+
+`$PREFIX` in a Termux environment is `/data/data/com.termux/files/usr`.
+
+`ZT_PLUGIN_DIR` is the mount point of the package files and is treated as read-only: under chroot-ng it is a real read-only mount; under PRoot there is no read-only bind, so writes would land in the app's plugin directory. Do not write there. Put anything that must persist in `ZT_PLUGIN_DATA`, which is writable by the plugin and deleted together with it on uninstall. After a plugin update `ZT_PLUGIN_DIR` holds the new version while the data directory is unchanged.
+
+### Shell example
+
+An environment info row, `scripts/mirror.sh`, showing the configured package mirror:
+
+```sh
+#!/bin/sh
+# Standard input is the request JSON; only kind == "info" is handled here.
+# The kind is extracted by string matching for demonstration only; real plugins
+# should parse with jq or python3.
+request=$(cat)
+
+case "$request" in
+  *'"kind":"info"'*|*'"kind": "info"'*) ;;
+  *) printf '%s\n' '{"ok":false,"error":"unsupported call"}'; exit 0 ;;
+esac
+
+# First mirror address in the Debian-family apt configuration
+# (a deb line or a URIs line in deb822 format)
+mirror=$(awk '
+  /^deb[ \t]/ { for (i = 2; i <= NF; i++) if ($i ~ /^[a-z]+:/) { print $i; exit } }
+  /^URIs:/ { gsub(/,$/, "", $2); print $2; exit }
+' /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null)
+
+if [ -n "$mirror" ]; then
+  printf '{"ok":true,"text":"%s"}\n' "$mirror"
+else
+  printf '%s\n' '{"ok":false,"error":"no debian mirror configured"}'
+fi
+```
+
+The points: read the request with `cat` first; the response is one JSON object from `printf`; when there is nothing to show, answer `ok:false` with a human sentence instead of crashing.
+
+Parsing JSON does not have to be hand-rolled: use `python3`, `jq`, or similar tools in the environment to read requests and write responses. Note that scripts start through `sh`, so Python needs a shell launcher:
+
+`scripts/mirrors.sh`:
+
+```sh
+#!/bin/sh
+exec python3 "$ZT_PLUGIN_DIR/scripts/mirrors.py"
+```
+
+`scripts/mirrors.py` (answers `panel.load` and `panel.submit`):
+
+```python
+#!/usr/bin/env python3
+import json
+import sys
+
+request = json.load(sys.stdin)
+kind = request.get("kind")
+
+if kind == "panel.load":
+    # values holds the form's current values; items the list panel's entries
+    print(json.dumps({
+        "ok": True,
+        "values": {"mirror": "https://mirrors.tuna.tsinghua.edu.cn"},
+        "items": [{"id": "tuna", "name": "TUNA"}, {"id": "aliyun", "name": "Aliyun"}],
+    }))
+elif kind == "panel.submit":
+    chosen = request.get("values", {}).get("mirror")
+    # the real switching logic goes here; on failure ok:false with a human sentence
+    print(json.dumps({"ok": True, "message": "switched to " + str(chosen)}))
+else:
+    print(json.dumps({"ok": False, "error": "unsupported call"}))
+```
+
+`exec` lets the Python process inherit standard input and output directly, so the protocol is unchanged. Before using Python or another interpreter, make sure the target environment has it installed (apt on Debian and Ubuntu, pkg on Termux).
+
+## Trying it locally
+
+### Packaging
+
+Zip the plugin directory with any zip tool, with `plugin.json` at the archive root. No `./` prefixes on entry names and no symbolic links. Ship only the files the plugin needs.
+
+### Checking the manifest
+
+The `plugin.json` rules are in the section above; locally you can first confirm the syntax with any JSON tool, then check required fields, values, and paths against the field table. The app reports every problem in the manifest at once when it installs a package.
+
+### Trying scripts
+
+The script protocol is just JSON on standard input and output, so it can be tried by hand on any machine with `sh`, no Android needed:
+
+```sh
+printf '%s' '{"protocol":1,"kind":"info","environment":{"id":0,"distribution":"debian"},"values":{}}' \
+  | ZT_PLUGIN_DIR=$PWD ZT_PLUGIN_DATA=/tmp/zt-plugin-data ZT_PLUGIN_ID=dev.example.mirror \
+  /bin/sh scripts/mirror.sh
+```
+
+Point `ZT_PLUGIN_DIR` at the plugin directory and `ZT_PLUGIN_DATA` at a writable directory; inside a real environment the app sets both variables as in the table above.
+
+### Installing into a development build
+
+Not available yet. The code for package checks, installation, and script calls exists in the app and is unit tested, but it is not wired to the interface yet: the plugin marketplace in development builds shows sample data and cannot install `.ztplugin` files. Once it is connected this section will cover installing and troubleshooting.
+
+## Publishing
+
+Plugins are shared through the community: following the original ZeroTermux tradition, hand the `.ztplugin` file to the maintainers; once reviewed it is listed in the download site's `catalog.json` catalog with `origin: "community"`, the sharer `sharedBy`, and the publication time `publishedAt` (Unix seconds). Review looks at whether the manifest is complete, whether the capability declarations are honest, and whether the scripts have obvious security or privacy problems.
+
+A catalog entry may declare `runtimes`, one of `avf`, `proot`, `chroot-ng`, `termux`, naming the runtime backends the package was tested on; once declared, the plugin can only be installed into environments on those backends. Leaving it out means all are supported; the sharer knows best which backends the package was tested on.
+
+When a package is accepted, the maintainers generate its catalog entry: `sha256`, `size`, and over 16 MiB the `chunks`, are computed from the file, and the maintainers fill in the rest, including `manifest` (the full `plugin.json`, whose `id` and `version` must match the entry), `developerVerified` (whether the maintainers checked the developer's identity; it says nothing about safety) and `installs` (install count, for reference only).
