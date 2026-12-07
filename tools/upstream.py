@@ -5,11 +5,15 @@ Every upstream the project builds on or downloads is registered in
 upstream/<name>.json (see doc/upstreams.md for the format and the sync
 flow). This script is the single entry point:
 
-    list [--markdown]            list registered upstreams and pinned versions
+    list [--markdown] [--lang zh|en]  list registered upstreams and pinned versions
     check [name]                 query each upstream for its latest version
     update <name> [--version V]  pin a new version, verify checksums, regenerate
     prepare                      regenerate all build artifacts from the registry
     verify <name>                run the locally runnable parts of its verify list
+
+Preparing git-source upstreams cross-compiles them with the Android NDK, which
+is located through ANDROID_NDK_HOME, ANDROID_NDK_LATEST_HOME or the newest
+version under $ANDROID_HOME/ndk; it is never installed automatically.
 
 Only the Python 3 standard library is used.
 """
@@ -22,6 +26,7 @@ import json
 import os
 import posixpath
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -41,6 +46,7 @@ HTTP_TIMEOUT = 120
 
 ARCH_TO_ABI = {"aarch64": "arm64-v8a", "x86_64": "x86_64"}
 MACHINE = {"aarch64": 183, "x86_64": 62}  # EM_AARCH64, EM_X86_64
+ET_NAMES = {0: "ET_NONE", 1: "ET_REL", 2: "ET_EXEC", 3: "ET_DYN", 4: "ET_CORE"}
 
 KINDS = ("termux-package", "release-asset", "git-source", "index")
 
@@ -71,6 +77,7 @@ DYNAMIC_ENTRY = struct.Struct("<qQ")
 
 PT_LOAD = 1
 PT_DYNAMIC = 2
+PT_INTERP = 3
 DT_NEEDED = 1
 DT_STRTAB = 5
 DT_STRSZ = 10
@@ -208,6 +215,10 @@ def github_repo(source):
     return f"{match.group(1)}/{match.group(2)}"
 
 
+def codeload_tarball_url(repo, ref):
+    return f"https://codeload.github.com/{repo}/tar.gz/{ref}"
+
+
 def github_api(path):
     data = http_get(f"https://api.github.com{path}")
     try:
@@ -310,7 +321,15 @@ def check_git_source(reg):
         fail(f"{reg['name']}: cannot determine the default branch of {repo}")
     commit = github_api(f"/repos/{repo}/commits/{urllib.parse.quote(branch, safe='')}")
     sha = commit.get("sha", "")
-    return {sha}, [f"  {branch} 最新提交: {sha[:12]}"]
+    lines = [f"  {branch} 最新提交: {sha[:12]}"]
+    tags = github_api(f"/repos/{repo}/tags?per_page=1")
+    if tags:
+        tag = tags[0]
+        tag_sha = (tag.get("commit") or {}).get("sha", "")
+        lines.append(f"  最新标签: {tag.get('name', '?')} ({tag_sha[:12]})")
+    else:
+        lines.append("  最新标签: 无")
+    return {sha}, lines
 
 
 def decode_index_path(value):
@@ -505,12 +524,16 @@ class Elf64:
         if data[4] != 2 or data[5] != 1:
             fail("not an ELF64 little-endian file")
         fields = ELF_HEADER.unpack_from(data, 0)
+        self.etype = fields[1]
         self.machine = fields[2]
         self.phoff = fields[5]
         self.phentsize = fields[9]
         self.phnum = fields[10]
+        if self.phoff + self.phnum * self.phentsize > len(data):
+            fail("program headers are truncated")
         self.loads = []
         self.dynamic = None
+        self.has_interp = False
         for index in range(self.phnum):
             entry = self.phoff + index * self.phentsize
             p_type, _, p_offset, p_vaddr, _, p_filesz, _, _ = PROGRAM_HEADER.unpack_from(
@@ -520,6 +543,8 @@ class Elf64:
                 self.loads.append((p_vaddr, p_offset, p_filesz))
             elif p_type == PT_DYNAMIC:
                 self.dynamic = (p_offset, p_filesz)
+            elif p_type == PT_INTERP:
+                self.has_interp = True
 
     def vaddr_to_offset(self, vaddr):
         for vaddr_base, offset, filesz in self.loads:
@@ -676,16 +701,202 @@ def prepare_termux_package(reg):
                 )
 
 
+# ---------------------------------------------------------------------------
+# git-source prepare (Android NDK cross-compile)
+
+
+NDK_TARGET = "aarch64-linux-android26"  # API level matches minSdk
+
+# git-source upstream -> path of the built binary below the extracted source
+# root. Like PACKAGE_LAYOUT, a git-source upstream without an entry cannot be
+# prepared; add its build output when registering it.
+GIT_SOURCE_OUTPUT = {
+    "chroot-ng": "build/chroot-ng",
+}
+
+
+def ndk_version_key(path):
+    return [int(part) if part.isdigit() else 0 for part in re.split(r"[.-]", path.name)]
+
+
+def find_ndk():
+    """Locate the Android NDK; it is never installed automatically."""
+    for var in ("ANDROID_NDK_HOME", "ANDROID_NDK_LATEST_HOME"):
+        value = os.environ.get(var, "").strip()
+        if not value:
+            continue
+        ndk = Path(value)
+        if (ndk / "toolchains" / "llvm" / "prebuilt").is_dir():
+            return ndk
+        fail(f"{var} points to {value}, which is not an NDK "
+             "(missing toolchains/llvm/prebuilt)")
+    android_home = os.environ.get("ANDROID_HOME", "").strip()
+    if android_home:
+        ndk_root = Path(android_home) / "ndk"
+        if ndk_root.is_dir():
+            candidates = [p for p in ndk_root.iterdir() if p.is_dir()]
+            candidates.sort(key=ndk_version_key, reverse=True)
+            for candidate in candidates:
+                if (candidate / "toolchains" / "llvm" / "prebuilt").is_dir():
+                    return candidate
+    fail("Android NDK not found: set ANDROID_NDK_HOME or "
+         "ANDROID_NDK_LATEST_HOME, or install the NDK under $ANDROID_HOME/ndk/ "
+         "(see https://developer.android.com/studio/projects/install-ndk)")
+
+
+def find_clang(ndk):
+    prebuilt = ndk / "toolchains" / "llvm" / "prebuilt"
+    exe = "clang.exe" if os.name == "nt" else "clang"
+    hosts = sorted(p for p in prebuilt.iterdir() if (p / "bin" / exe).is_file())
+    if not hosts:
+        fail(f"no clang found under {prebuilt}/*/bin/")
+    platform_prefix = {
+        "darwin": "darwin",
+        "linux": "linux",
+        "win32": "windows",
+        "cygwin": "windows",
+    }.get(sys.platform)
+    hosts.sort(
+        key=lambda p: 0 if platform_prefix and p.name.startswith(platform_prefix) else 1
+    )
+    clang = hosts[0] / "bin" / exe
+    if any(char.isspace() for char in str(clang)):
+        fail(f"NDK path contains spaces, which the upstream Makefile cannot "
+             f"handle: {clang}")
+    return clang
+
+
+def safe_member_name(name):
+    rel = name
+    while rel.startswith("./"):
+        rel = rel[2:]
+    norm = posixpath.normpath(rel)
+    if norm.startswith("/") or norm == ".." or norm.startswith("../"):
+        fail(f"unsafe path in source archive: {name!r}")
+    return norm
+
+
+def extract_git_source(archive_path, src_dir):
+    """Extract into [src_dir] and return the directory holding the Makefile."""
+    if src_dir.exists():
+        try:
+            shutil.rmtree(src_dir)
+        except OSError as error:
+            fail(f"cannot clean {src_dir}: {error}")
+    src_dir.mkdir(parents=True)
+    with tarfile.open(archive_path, "r:gz") as archive:
+        members = archive.getmembers()
+        for member in members:
+            safe_member_name(member.name)
+        for member in members:
+            rel = safe_member_name(member.name)
+            target = src_dir.joinpath(*rel.split("/"))
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+            elif member.isfile():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                content = archive.extractfile(member)
+                if content is None:
+                    fail(f"cannot read {member.name!r} from the source archive")
+                target.write_bytes(content.read())
+            # Symlinks and device nodes are not expected in a GitHub source
+            # tarball; anything else is skipped rather than trusted.
+    entries = [path for path in src_dir.iterdir()]
+    if len(entries) == 1 and entries[0].is_dir():
+        return entries[0]
+    if (src_dir / "Makefile").is_file():
+        return src_dir
+    fail("cannot locate the source root inside the extracted archive")
+
+
+def build_git_source(src_dir, clang, name):
+    cc = f"{clang} --target={NDK_TARGET}"
+    print(f"building with CC={cc}")
+    try:
+        result = subprocess.run(
+            ["make", f"-j{os.cpu_count() or 1}", f"CC={cc}"], cwd=src_dir
+        )
+    except FileNotFoundError:
+        fail("`make` was not found; install it and re-run")
+    if result.returncode != 0:
+        fail(f"make exited with status {result.returncode}")
+    binary = src_dir / GIT_SOURCE_OUTPUT[name]
+    if not binary.is_file():
+        fail(f"expected build output {binary} was not produced")
+    return binary
+
+
+def check_static_arm64_elf(path):
+    """Pure-Python readelf equivalent: ELF64, AArch64, no PT_INTERP."""
+    elf = Elf64(path.read_bytes())
+    if elf.machine != MACHINE["aarch64"]:
+        fail(f"{path}: ELF machine {elf.machine} is not AArch64")
+    if elf.has_interp:
+        fail(f"{path}: has PT_INTERP, so it is not static")
+    return ET_NAMES.get(elf.etype, f"type {elf.etype}")
+
+
+def install_outputs(binary, outputs):
+    for output in outputs:
+        rel = Path(output)
+        if rel.is_absolute() or ".." in rel.parts:
+            fail(f"unsafe output path in registration: {output!r}")
+        target = ROOT / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(binary, target)
+        print(f"{output}: {target.stat().st_size} bytes")
+
+
+def prepare_git_source(reg):
+    """Download the pinned source tarball and cross-compile it with the NDK."""
+    name = reg["name"]
+    commit = reg.get("commit", "")
+    expected = reg.get("tarball_sha256", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        fail(f"{name}: 'commit' must be a full 40-hex SHA")
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        fail(f"{name}: 'tarball_sha256' must be a SHA256 hex digest")
+    if name not in GIT_SOURCE_OUTPUT:
+        fail(
+            f"{name} is a git-source but has no build output in tools/upstream.py; "
+            "add its layout when registering it"
+        )
+    # The NDK is checked before downloading so a missing toolchain fails fast.
+    ndk = find_ndk()
+    clang = find_clang(ndk)
+    repo = github_repo(reg["source"])
+    tarball = download(
+        codeload_tarball_url(repo, commit),
+        CACHE_DIR / f"{name}-{commit[:12]}.tar.gz",
+        expected,
+    )
+    src_dir = extract_git_source(tarball, ROOT / "build" / f"{name}-src")
+    binary = build_git_source(src_dir, clang, name)
+    etype = check_static_arm64_elf(binary)
+    print(f"ELF check: 64-bit AArch64, {etype}, static (no PT_INTERP)")
+    install_outputs(binary, reg.get("outputs", []))
+    print(f"{name} {reg.get('version', '')} ({commit[:12]}) installed from {ndk}")
+
+
 def prepare_registries(registries):
+    """Generate every registry's artifacts; one failure does not stop the rest."""
+    failures = 0
     for reg in registries:
-        if reg["kind"] == "termux-package":
-            prepare_termux_package(reg)
-        elif reg.get("outputs"):
-            print(f"跳过 {reg['name']}（{reg['kind']}）：产物由对应构建脚本生成")
+        try:
+            if reg["kind"] == "termux-package":
+                prepare_termux_package(reg)
+            elif reg["kind"] == "git-source":
+                prepare_git_source(reg)
+            elif reg.get("outputs"):
+                print(f"跳过 {reg['name']}（{reg['kind']}）：产物由对应构建脚本生成")
+        except UpstreamError as error:
+            failures += 1
+            print(f"upstream: {reg['name']} 准备失败: {error}", file=sys.stderr)
+    return failures
 
 
 def cmd_prepare(args):
-    prepare_registries(load_registries())
+    return 1 if prepare_registries(load_registries()) else 0
 
 
 # ---------------------------------------------------------------------------
@@ -780,7 +991,7 @@ def update_git_source(reg, ref, explicit_ref):
     sha = commit.get("sha", "")
     if not sha:
         fail(f"{reg['name']}: GitHub 未返回 {ref} 的提交")
-    tarball_url = f"https://codeload.github.com/{repo}/tar.gz/{sha}"
+    tarball_url = codeload_tarball_url(repo, sha)
     tarball = download(tarball_url, CACHE_DIR / f"{reg['name']}-{sha[:12]}.tar.gz")
     actual = sha256_file(tarball)
     pinned_sha = reg.get("tarball_sha256")
@@ -797,7 +1008,7 @@ def update_git_source(reg, ref, explicit_ref):
     write_registry(reg)
     print(f"{reg['name']}: 已锁定 {sha[:12]}")
     if reg.get("outputs"):
-        print(f"{reg['name']}: 该类上游的产物由对应构建脚本生成，请按 doc/upstreams.md 验证")
+        prepare_git_source(reg)
 
 
 def update_index(reg, version):

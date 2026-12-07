@@ -34,9 +34,6 @@ jobs:
       - name: Prepare runtime libraries
         run: python3 tools/upstream.py prepare
 
-      - name: Build chroot-ng
-        run: python3 tools/build-chroot-ng.py
-
       - name: Build and lint
         run: ./gradlew :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 

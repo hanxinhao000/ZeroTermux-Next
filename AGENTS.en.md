@@ -23,11 +23,13 @@ Before changing a design or the architecture, look for related decisions in `doc
 ## Build and verification
 
 ```bash
-python3 tools/prepare-runtime.py
+python3 tools/upstream.py prepare
 ./gradlew :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
 - `checkArchitecture` checks the constraints listed in `doc/ARCHITECTURE.en.md`; failure messages explain how to fix them.
+- `prepare` generates the runtime core's native libraries (not committed): it unpacks Termux packages and cross-compiles chroot-ng from source. chroot-ng supports arm64 only and needs the Android NDK on the machine; without an NDK, prepare generates everything else and then reports the error separately.
+- When syncing upstreams (runtime core dependencies, Termux packages, rootfs images and so on), follow the procedure in [doc/upstreams.en.md](doc/upstreams.en.md).
 - Every change must compile, and lint must not add new errors.
 - After changing the interface, operate it yourself on an emulator or a real device: go through every option, save, error, and cancel. Check Simplified Chinese and English, light and dark; when the layout changes, also check 150% font size and landscape. Reading the code does not count as verification.
 - When adding pages or states, also extend the sample data in the debug tools so every state can be seen.
