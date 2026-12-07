@@ -125,10 +125,9 @@ dependencies {
     // The terminal emulator: libvterm plus a Compose surface, Apache-2.0 (libvterm is MIT).
     implementation("org.connectbot:termlib:0.4.0")
     // Rootfs images are tar archives, often xz-compressed: commons-compress reads tar (and gz),
-    // tukaani decodes xz and zstd-jni decodes zst. All Apache-2.0 / BSD-style licenses.
+    // tukaani decodes xz. Apache-2.0 and 0BSD.
     implementation("org.apache.commons:commons-compress:1.27.1")
     implementation("org.tukaani:xz:1.10")
-    implementation("com.github.luben:zstd-jni:1.5.7-20")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     // Android ships org.json, but unit tests run on the JVM against empty stubs; this is the real one.

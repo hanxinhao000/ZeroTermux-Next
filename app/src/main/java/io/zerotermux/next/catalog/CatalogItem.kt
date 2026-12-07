@@ -100,7 +100,7 @@ internal data class RootfsItem(
     /** Architecture ids the archive supports, e.g. arm64, amd64. */
     val arch: List<String>,
     val format: RootfsFormat,
-    /** Archive compression, e.g. xz, gz, zst or none. */
+    /** Archive compression, xz, gz or none. */
     val compression: String,
     /** Size of the unpacked rootfs in bytes. */
     val installedSize: Long,

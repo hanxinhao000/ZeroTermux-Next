@@ -14,7 +14,6 @@ import java.nio.file.attribute.PosixFilePermission
 import java.util.zip.GZIPInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.tukaani.xz.XZInputStream
-import com.github.luben.zstd.ZstdInputStream
 
 /**
  * Unpacks a catalog rootfs archive into a staging directory, following the plugin package's
@@ -52,7 +51,6 @@ internal object RootfsUnpack {
                 "none" -> raw
                 "gz", "gzip" -> GZIPInputStream(raw)
                 "xz" -> XZInputStream(raw)
-                "zst", "zstd" -> ZstdInputStream(raw)
                 else -> {
                     raw.close()
                     return null
