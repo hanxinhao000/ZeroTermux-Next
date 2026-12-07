@@ -14,10 +14,10 @@
     <string name="edit_environment_for">Modifier %1$s</string>
     <string name="runtime_method">Mode d\'exécution</string>
     <string name="runtime_chroot_ng">Environnement chroot-ng (User)</string>
-    <string name="runtime_proot_body">Compatibilité optimale ; le démarrage des programmes et les accès aux fichiers sont plus lents.</string>
-    <string name="runtime_chroot_ng_body">Démarre les programmes et accède aux fichiers beaucoup plus vite ; certains programmes peuvent ne pas fonctionner.</string>
+    <string name="runtime_proot_body">Compatibilité optimale ; le démarrage des programmes et les accès aux fichiers sont plus lents.</string>
+    <string name="runtime_chroot_ng_body">Démarre les programmes et accède aux fichiers beaucoup plus vite ; certains programmes peuvent ne pas fonctionner.</string>
     <string name="runtime_chroot">Environnement chroot (SU)</string>
-    <string name="runtime_chroot_body">Fonctionne à vitesse native avec des montages configurés via su ; les modifications effectuées en root peuvent affecter Android.</string>
+    <string name="runtime_chroot_body">Fonctionne à vitesse native avec des montages configurés via su ; les modifications effectuées en root peuvent affecter Android.</string>
     <string name="runtime_root">Root requis</string>
     <string name="runtime_root_missing">Root requis, mais cet appareil n\'est pas rooté</string>
     <string name="runtime_root_device_unsupported">Root requis, mais votre appareil Android n\'est pas pris en charge</string>
@@ -35,7 +35,7 @@
     <string name="runtime_profile_delete_confirm">Supprimer %1$s ?</string>
     <string name="runtime_profile_delete_body">Les environnements qui l\'utilisent passent à la configuration par défaut de leur mode d\'exécution.</string>
     <string name="profile_storage">Stockage du téléphone</string>
-    <string name="profile_storage_body">Le stockage partagé apparaît à /sdcard dans l\'environnement.</string>
+    <string name="profile_storage_body">Le stockage partagé apparaît sous /sdcard dans l\'environnement.</string>
     <string name="profile_binds">Dossiers</string>
     <string name="profile_bind_add">Ajouter un dossier</string>
     <string name="profile_bind_host">Dossier sur le téléphone</string>
@@ -92,7 +92,7 @@
     <string name="back_to_environments">Retour aux environnements</string>
     <string name="plugin_market">Marché de plugins</string>
     <string name="appearance">Apparence</string>
-    <string name="system_theme">Par défaut du système</string>
+    <string name="system_theme">Par défaut (système)</string>
     <string name="system_theme_compact">Système</string>
     <string name="light_theme">Clair</string>
     <string name="dark_theme">Sombre</string>
@@ -127,7 +127,7 @@
     <string name="ssh_first">Hôtes SSH d\'abord</string>
     <string name="start_page">Page de démarrage</string>
     <string name="sync">Synchronisation</string>
-    <string name="sync_not_configured">Non configuré</string>
+    <string name="sync_not_configured">Non configurée</string>
     <string name="sync_webdav_url">URL du serveur WebDAV</string>
     <string name="sync_worker_url">URL du service de synchronisation compatible</string>
     <string name="sync_optional_user">Nom d\'utilisateur (facultatif)</string>
@@ -142,9 +142,9 @@
     <string name="edit_ssh_host">Modifier l\'hôte SSH</string>
     <string name="edit_ssh_host_for">Modifier l\'hôte SSH %1$s</string>
     <string name="ssh_passphrase_prompt">Phrase secrète de la clé SSH</string>
-    <string name="ssh_passphrase_body">La clé « %1$s » est protégée par une phrase secrète. Saisissez-la pour continuer.</string>
+    <string name="ssh_passphrase_body">La clé « %1$s » est protégée par une phrase secrète. Saisissez-la pour continuer.</string>
     <string name="ssh_fido_connect">En attente de la clé de sécurité</string>
-    <string name="ssh_fido_connect_body">Insérez la clé de sécurité « %1$s » ou rapprochez-la du téléphone.</string>
+    <string name="ssh_fido_connect_body">Insérez la clé de sécurité « %1$s » ou rapprochez-la du téléphone.</string>
     <string name="ssh_fido_pin">La clé de sécurité demande un PIN</string>
     <string name="ssh_fido_pin_body">Saisissez le PIN de la clé de sécurité.</string>
     <string name="ssh_fido_touch">En attente d\'un contact</string>
@@ -189,7 +189,7 @@
     <string name="export_environment">Exporter l\'environnement</string>
     <string name="export_in_progress">Export de l\'environnement</string>
     <string name="export_config_saved">Environnement exporté</string>
-    <string name="export_config_only">Ouvrez ce fichier avec « Importer depuis un fichier » sur un autre appareil pour restaurer l\'environnement.</string>
+    <string name="export_config_only">Ouvrez ce fichier avec « Importer depuis un fichier » sur un autre appareil pour restaurer l\'environnement.</string>
     <string name="export_failed">Échec de l\'exportation</string>
     <string name="export_failed_body">Impossible d\'écrire le fichier. Choisissez un autre emplacement et réessayez.</string>
     <string name="select_environment_for">Sélectionner %1$s</string>
@@ -198,7 +198,7 @@
     <string name="clear_selection">Tout désélectionner</string>
     <string name="action_export">Exporter</string>
     <string name="action_delete">Supprimer</string>
-    <string name="batch_export_result">%1$d environnements exportés sur %2$d.</string>
+    <string name="batch_export_result">Environnements exportés : %1$d sur %2$d.</string>
     <string name="batch_delete_configs_only">Les fichiers des environnements sélectionnés sont supprimés avec eux et ne peuvent pas être récupérés.</string>
     <string name="add_environment">Ajouter un environnement</string>
     <string name="session_number">Session %1$d</string>
@@ -215,7 +215,7 @@
     <string name="reset_terminal">Réinitialiser le terminal</string>
     <string name="keep_screen_on">Garder l\'écran allumé</string>
     <string name="first_run_title">Installez votre premier environnement Linux</string>
-    <string name="first_run_body">Ubuntu 26.04 convient à la plupart des travaux de développement. Taille de téléchargement : environ 375 Mo.</string>
+    <string name="first_run_body">Ubuntu 26.04 convient à la plupart des travaux de développement. Taille du téléchargement : environ 375 Mo.</string>
     <string name="install_ubuntu">Installer Ubuntu</string>
     <string name="other_ways">Autres options</string>
     <string name="enable_termux">Activer Termux natif</string>
@@ -248,14 +248,14 @@
     <string name="plugin_verified">Identité vérifiée</string>
     <string name="plugin_details">Détails du plugin</string>
     <string name="uninstall_confirm">Désinstaller %1$s ?</string>
-    <string name="uninstall_body">Ses paramètres et données seront supprimés. Pour ne plus l\'utiliser pour l\'instant, désactivez « Activé ».</string>
+    <string name="uninstall_body">Ses paramètres et données seront supprimés. Pour ne plus l\'utiliser pour l\'instant, désactivez « Activé ».</string>
     <string name="plugin_no_results">Aucun plugin correspondant</string>
     <string name="all_environments">Tous les environnements</string>
     <string name="plugin_installs">%1$s installations</string>
     <string name="plugin_extra_keys">Éditeur de touches supplémentaires</string>
     <string name="plugin_extra_keys_summary">Modifiez visuellement la rangée de touches supplémentaires sous le terminal.</string>
     <string name="plugin_extra_keys_about">Faites glisser les touches pour les réorganiser et ajoutez des combinaisons de touches ou des extraits de commandes. Les paramètres sont enregistrés par environnement.</string>
-    <string name="plugin_extra_keys_ui">Modifie la rangée de touches supplémentaires de la page terminal</string>
+    <string name="plugin_extra_keys_ui">Modifie la rangée de touches supplémentaires de la page du terminal</string>
     <string name="plugin_colors">Thèmes de couleurs du terminal</string>
     <string name="plugin_colors_summary">40 thèmes de couleurs du terminal, définissables par environnement.</string>
     <string name="plugin_colors_about">Comprend les thèmes sombres et clairs courants. Attribuez un thème différent à chaque environnement pour les distinguer.</string>
@@ -268,7 +268,7 @@
     <string name="plugin_qemu">Machines virtuelles QEMU</string>
     <string name="plugin_qemu_summary">Créez et exécutez des machines virtuelles QEMU dans Termux.</string>
     <string name="plugin_qemu_about">Télécharge des images, crée des disques et définit les options de lancement. Les machines virtuelles apparaissent dans leur propre groupe sur la page des environnements.</string>
-    <string name="plugin_qemu_ui">Ajoute un groupe « Machines virtuelles » à la page des environnements</string>
+    <string name="plugin_qemu_ui">Ajoute un groupe « Machines virtuelles » à la page des environnements</string>
     <string name="plugin_qemu_exec1">Installe les paquets QEMU dans Termux</string>
     <string name="plugin_qemu_exec2">Exécute les processus des machines virtuelles en arrière-plan</string>
     <string name="plugin_backup">Sauvegarde planifiée</string>
@@ -327,7 +327,7 @@
     <string name="key_minus">Moins</string>
     <string name="ssh_auth_key_compact">Clé</string>
     <string name="language">Langue</string>
-    <string name="language_system">Par défaut du système</string>
+    <string name="language_system">Par défaut (système)</string>
     <string name="sync_api_token">Jeton d\'API</string>
     <string name="permissions">Autorisations</string>
     <string name="permission_notifications">Notifications</string>
@@ -348,13 +348,13 @@
     <string name="permission_vendor">Restrictions d\'arrière-plan du fabricant</string>
     <string name="permission_vendor_purpose">Certains téléphones ajoutent leurs propres limites de démarrage automatique et d\'arrière-plan. Autorisez l\'activité en arrière-plan sur la page d\'informations de l\'application.</string>
     <string name="permission_install">Installer des applications inconnues</string>
-    <string name="permission_install_purpose">Sert à installer les mises à jour de l\'application et les plugins fournis sous forme de packages.</string>
+    <string name="permission_install_purpose">Sert à installer les mises à jour de l\'application et les plugins fournis sous forme de paquets.</string>
     <string name="shortcut_continue">Continuer</string>
     <string name="shortcut_new_session_in">Nouvelle session dans %1$s</string>
     <string name="shortcut_ssh">SSH distant</string>
     <string name="shortcut_connect_to">Se connecter à %1$s</string>
     <string name="repair_mode">Mode réparation</string>
-    <string name="repair_notice">Les plugins n\'ont pas été chargés et les scripts de démarrage des environnements ne se sont pas exécutés. Après la réparation, touchez « Quitter le mode réparation » pour utiliser l\'application normalement.</string>
+    <string name="repair_notice">Les plugins n\'ont pas été chargés et les scripts de démarrage des environnements ne se sont pas exécutés. Après la réparation, touchez « Quitter le mode réparation » pour utiliser l\'application normalement.</string>
     <string name="repair_environments">Environnements</string>
     <string name="repair_env_ok">OK</string>
     <string name="repair_env_failed">Échec du dernier démarrage</string>
@@ -364,9 +364,9 @@
     <string name="repair_plugins_none">Aucun plugin activé</string>
     <string name="repair_exit">Quitter le mode réparation</string>
     <string name="repair_action_disable">Tout désactiver</string>
-    <string name="ssh_key_generated">%1$s générée</string>
-    <string name="ssh_key_imported">%1$s importée</string>
-    <string name="ssh_key_registered">%1$s enregistrée</string>
+    <string name="ssh_key_generated">Générée %1$s</string>
+    <string name="ssh_key_imported">Importée %1$s</string>
+    <string name="ssh_key_registered">Enregistrée %1$s</string>
     <string name="ssh_key_has_passphrase">Protégée par une phrase secrète</string>
     <string name="ssh_key_has_pin">PIN requis</string>
     <string name="ssh_key_generate">Générer une nouvelle clé</string>
@@ -377,7 +377,7 @@
     <string name="ssh_key_passphrase_optional">Phrase secrète (facultative)</string>
     <string name="ssh_key_passphrase_purpose">Si définie, la clé la demande à chaque utilisation.</string>
     <string name="ssh_key_generate_action">Générer</string>
-    <string name="ssh_key_register_body">Connectez la clé de sécurité, touchez « Enregistrer », puis touchez le contact lorsque demandé.</string>
+    <string name="ssh_key_register_body">Connectez la clé de sécurité, touchez « Enregistrer », puis touchez le contact lorsque cela vous est demandé.</string>
     <string name="ssh_key_require_pin">Exiger le PIN à l\'utilisation</string>
     <string name="ssh_key_register_action">Enregistrer</string>
     <string name="ssh_keys_empty">Aucune clé SSH pour l\'instant. Générez-en une ou importez-en une pour vous connecter aux hôtes SSH et à la synchronisation SFTP.</string>
@@ -389,9 +389,9 @@
     <string name="ssh_copy_public_key">Copier la clé publique</string>
     <string name="ssh_fingerprint">Empreinte</string>
     <string name="ssh_key_hosts">Hôtes utilisant cette clé</string>
-    <string name="ssh_key_hosts_none">Pas encore utilisée par aucun hôte.</string>
+    <string name="ssh_key_hosts_none">Aucun hôte ne l\'utilise pour l\'instant.</string>
     <string name="ssh_key_delete">Supprimer la clé</string>
-    <string name="ssh_key_delete_title">Supprimer « %1$s » ?</string>
+    <string name="ssh_key_delete_title">Supprimer « %1$s » ?</string>
     <string name="ssh_key_delete_body">Action irréversible. La clé publique reste sur les serveurs jusqu\'à ce que vous la supprimiez.</string>
     <string name="ssh_key_delete_body_hosts">Action irréversible. Une nouvelle méthode d\'authentification sera nécessaire pour %1$s.</string>
     <string name="rename">Renommer</string>
@@ -401,7 +401,7 @@
     <string name="about">À propos</string>
     <string name="version_name">Version %1$s</string>
     <string name="ssh_key_details">Détails de la clé</string>
-    <string name="about_summary">Gérez des environnements Linux sur Android : créez et exécutez des distributions, connectez-vous à des hôtes SSH et étendez-la avec des plugins.</string>
+    <string name="about_summary">Gérez des environnements Linux sur Android : créez et exécutez des distributions, connectez-vous à des hôtes SSH et étendez l\'application avec des plugins.</string>
     <string name="open_source_licenses">Licences open source</string>
     <string name="credit_termux">Terminal et base de paquets</string>
     <string name="credit_zerotermux">L\'application dont celle-ci est issue</string>
@@ -437,7 +437,7 @@
     <string name="ssh_host_key_new_body">Première connexion à cet hôte. Vérifiez l\'empreinte ci-dessous auprès de l\'administrateur de l\'hôte et ne vous connectez que si elle correspond.</string>
     <string name="ssh_host_key_trust">Faire confiance et se connecter</string>
     <string name="ssh_host_key_changed">Clé d\'hôte modifiée</string>
-    <string name="ssh_host_key_changed_body">Cet hôte a présenté une clé différente de la dernière connexion. Le système a pu être réinstallé, ou une autre machine se fait passer pour cet hôte. Ne vous connectez pas tant que vous ne savez pas laquelle.</string>
+    <string name="ssh_host_key_changed_body">Cet hôte a présenté une clé différente de la dernière connexion. Le système a pu être réinstallé, ou une autre machine se fait passer pour cet hôte. Ne vous connectez pas tant que vous n\'en connaissez pas la raison.</string>
     <string name="ssh_host_key_previous">Dernière connexion</string>
     <string name="ssh_host_key_current">Cette connexion</string>
     <string name="ssh_host_key_dont_connect">Ne pas se connecter</string>
@@ -512,27 +512,27 @@
     <string name="ai_done_check_skipped">Non terminé : une étape de vérification du système a été ignorée.</string>
     <plurals name="selection_count">
         <item quantity="one">%d élément sélectionné</item>
-        <item quantity="many">%d éléments sélectionnés</item>
+        <item quantity="many">%d d\'éléments sélectionnés</item>
         <item quantity="other">%d éléments sélectionnés</item>
     </plurals>
     <plurals name="batch_delete_confirmation">
         <item quantity="one">Supprimer %d environnement ?</item>
-        <item quantity="many">Supprimer %d environnements ?</item>
+        <item quantity="many">Supprimer %d d\'environnements ?</item>
         <item quantity="other">Supprimer %d environnements ?</item>
     </plurals>
     <plurals name="batch_delete_sessions">
         <item quantity="one">Cela termine aussi %d session de terminal locale.</item>
-        <item quantity="many">Cela termine aussi %d sessions de terminal locales.</item>
+        <item quantity="many">Cela termine aussi %d de sessions de terminal locales.</item>
         <item quantity="other">Cela termine aussi %d sessions de terminal locales.</item>
     </plurals>
     <plurals name="batch_export_success">
         <item quantity="one">%d environnement exporté.</item>
-        <item quantity="many">%d environnements exportés.</item>
+        <item quantity="many">%d d\'environnements exportés.</item>
         <item quantity="other">%d environnements exportés.</item>
     </plurals>
     <plurals name="session_count">
         <item quantity="one">%d session</item>
-        <item quantity="many">%d sessions</item>
+        <item quantity="many">%d de sessions</item>
         <item quantity="other">%d sessions</item>
     </plurals>
     <plurals name="duration_minutes">
@@ -557,7 +557,7 @@
     </plurals>
     <plurals name="days_ago">
         <item quantity="one">il y a %d jour</item>
-        <item quantity="many">il y a %d jours</item>
+        <item quantity="many">il y a %d de jours</item>
         <item quantity="other">il y a %d jours</item>
     </plurals>
     <plurals name="switch_session">
@@ -572,32 +572,32 @@
     </plurals>
     <plurals name="repair_plugins_on">
         <item quantity="one">%d plugin activé</item>
-        <item quantity="many">%d plugins activés</item>
+        <item quantity="many">%d de plugins activés</item>
         <item quantity="other">%d plugins activés</item>
     </plurals>
     <plurals name="ssh_key_used_by">
         <item quantity="one">Utilisée par %d hôte</item>
-        <item quantity="many">Utilisée par %d hôtes</item>
+        <item quantity="many">Utilisée par %d d\'hôtes</item>
         <item quantity="other">Utilisée par %d hôtes</item>
     </plurals>
     <plurals name="ssh_keys_count">
         <item quantity="one">%d clé</item>
-        <item quantity="many">%d clés</item>
+        <item quantity="many">%d de clés</item>
         <item quantity="other">%d clés</item>
     </plurals>
     <plurals name="runtime_profile_shared">
         <item quantity="one">Cette configuration est utilisée par %1$d environnement ; les modifications s\'y appliquent.</item>
-        <item quantity="many">Cette configuration est utilisée par %1$d environnements ; les modifications s\'appliquent à tous.</item>
+        <item quantity="many">Cette configuration est utilisée par %1$d d\'environnements ; les modifications s\'appliquent à tous.</item>
         <item quantity="other">Cette configuration est utilisée par %1$d environnements ; les modifications s\'appliquent à tous.</item>
     </plurals>
     <plurals name="runtime_profile_used_by">
         <item quantity="one">Utilisée par %1$d environnement</item>
-        <item quantity="many">Utilisée par %1$d environnements</item>
+        <item quantity="many">Utilisée par %1$d d\'environnements</item>
         <item quantity="other">Utilisée par %1$d environnements</item>
     </plurals>
     <plurals name="runtime_profiles_count">
         <item quantity="one">%1$d configuration</item>
-        <item quantity="many">%1$d configurations</item>
+        <item quantity="many">%1$d de configurations</item>
         <item quantity="other">%1$d configurations</item>
     </plurals>
 </resources>
