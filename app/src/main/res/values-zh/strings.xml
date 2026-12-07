@@ -202,6 +202,7 @@
     <string name="update_to">更新到 %1$s</string>
     <string name="plugin_enabled">启用</string>
     <string name="plugin_works_in">适用环境</string>
+    <string name="plugin_runtimes">运行方式：%1$s</string>
     <string name="plugin_changes">会改变什么</string>
     <string name="plugin_changes_note">以下内容由开发者声明。插件安装后以你的身份运行。</string>
     <string name="plugin_changes_ui">界面</string>

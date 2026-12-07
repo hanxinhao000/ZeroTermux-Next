@@ -31,7 +31,12 @@ internal interface EnvironmentBackend {
     fun newSession(id: Long): Long?
     fun closeSession(sessionId: Long)
     fun touchSession(sessionId: Long)
-    fun createEnvironment(distribution: Distribution, name: String, runtime: RuntimeKind): Long
+    fun createEnvironment(
+        distribution: Distribution,
+        name: String,
+        runtime: RuntimeKind,
+        declaredRuntimes: Set<RuntimeKind>?,
+    ): Long
     fun enableTermux(): Long
     fun resetExamples(showExamples: Boolean)
     fun rename(id: Long, name: String)
@@ -161,11 +166,16 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
         )
     }
 
-    override fun createEnvironment(distribution: Distribution, name: String, runtime: RuntimeKind): Long {
+    override fun createEnvironment(
+        distribution: Distribution,
+        name: String,
+        runtime: RuntimeKind,
+        declaredRuntimes: Set<RuntimeKind>?,
+    ): Long {
         val name = name.plainText()
         val current = state.value
         val environment = createMockEnvironment(nextId++, distribution)
-            .copy(customName = name.trim().ifBlank { null }, runtime = runtime)
+            .copy(customName = name.trim().ifBlank { null }, runtime = runtime, declaredRuntimes = declaredRuntimes)
         val environments = current.environments + environment
         state.value = current.copy(environments = environments)
         persistEnvironments(environments)
@@ -284,6 +294,9 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
             environment.copy(
                 customName = record.optString("name").ifBlank { null },
                 runtime = savedRuntime(record.optString("runtime")) ?: environment.runtime,
+                declaredRuntimes = record.optJSONArray("declaredRuntimes")?.let { list ->
+                    (0 until list.length()).mapNotNull { savedRuntime(list.optString(it)) }.toSet()
+                },
             )
         }
     }
@@ -296,7 +309,8 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
                     .put("id", env.id)
                     .put("distribution", env.distribution.name)
                     .put("name", env.customName.orEmpty())
-                    .put("runtime", env.runtime.name),
+                    .put("runtime", env.runtime.name)
+                    .put("declaredRuntimes", env.declaredRuntimes?.let { set -> JSONArray(set.map { it.name }) }),
             )
         }
         preferences.edit {

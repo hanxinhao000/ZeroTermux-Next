@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import io.zerotermux.next.R
 import io.zerotermux.next.environment.Distribution
+import io.zerotermux.next.environment.RuntimeKind
 import io.zerotermux.next.plugins.Plugin
 import io.zerotermux.next.plugins.PluginInstall
 
@@ -40,6 +41,8 @@ internal val PluginCatalog = listOf(
         "github.com/backup-kit/zt-backup", listOf(Distribution.Ubuntu, Distribution.Debian),
         listOf(R.string.plugin_backup_ui), listOf(R.string.plugin_backup_exec1, R.string.plugin_backup_exec2),
         R.string.plugin_backup_whatsnew, R.drawable.ic_history,
+        // Leaves out chroot-ng, so a listed distribution running on it is not a target.
+        runtimes = setOf(RuntimeKind.Avf, RuntimeKind.PRoot),
     ),
 )
 

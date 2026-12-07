@@ -18,4 +18,6 @@ internal data class DistributionPackage(
     val sharedBy: String? = null,
     /** Android ABI names the package runs on. */
     val abis: Set<String>,
+    /** Runtimes the package declares it supports; null when it declares none, meaning all of them. */
+    val runtimes: Set<RuntimeKind>? = null,
 )

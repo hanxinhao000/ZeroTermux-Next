@@ -64,6 +64,8 @@ import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.Distribution
 import io.zerotermux.next.environment.DistributionPackage
 import io.zerotermux.next.environment.PackageOrigin
+import io.zerotermux.next.environment.ROOTFS_RUNTIMES
+import io.zerotermux.next.environment.allows
 import io.zerotermux.next.environment.ChrootNgSupport
 import io.zerotermux.next.environment.RuntimeKind
 
@@ -77,7 +79,8 @@ private enum class CatalogFilter(val label: Int) {
 @Composable
 internal fun CreateEnvironmentScreen(
     onExit: () -> Unit,
-    onCreate: (Distribution, String, RuntimeKind) -> Long,
+    /** Distribution, name, runtime, and the runtimes the package declared (null for all). */
+    onCreate: (Distribution, String, RuntimeKind, Set<RuntimeKind>?) -> Long,
     onEnableTermux: () -> Unit,
     onStart: (Long) -> Unit,
     /** Reads an exported manifest; returns null when the file is not one. */
@@ -108,9 +111,14 @@ internal fun CreateEnvironmentScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var catalogFilter by rememberSaveable { mutableStateOf(CatalogFilter.All) }
     var source by rememberSaveable { mutableStateOf(CreationSource.Cloud) }
+    // An imported backup carries no declaration yet, so every runtime stays open for it.
+    val declaredRuntimes = chosenPackage?.takeIf { source == CreationSource.Cloud }?.runtimes
     var distribution by rememberSaveable { mutableStateOf(initialPackage?.distribution ?: Distribution.Debian) }
     var name by rememberSaveable { mutableStateOf(initialName) }
-    var runtime by rememberSaveable { mutableStateOf(RuntimeKind.PRoot) }
+    // The first runtime the package allows, PRoot unless it declares otherwise.
+    var runtime by rememberSaveable {
+        mutableStateOf(ROOTFS_RUNTIMES.first { initialPackage?.runtimes.allows(it) })
+    }
     var filename by rememberSaveable { mutableStateOf("") }
     var fileError by rememberSaveable { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
@@ -176,7 +184,7 @@ internal fun CreateEnvironmentScreen(
                 failureSimulated = true
                 stage = CreationStage.Failed
             } else {
-                createdId = onCreate(distribution, name, runtime)
+                createdId = onCreate(distribution, name, runtime, declaredRuntimes)
                 stage = CreationStage.Complete
             }
         }
@@ -272,6 +280,7 @@ internal fun CreateEnvironmentScreen(
                         filter = catalogFilter,
                         onPick = { pkg, pkgName ->
                             packageId = pkg.id
+                            runtime = ROOTFS_RUNTIMES.first { pkg.runtimes.allows(it) }
                             distribution = pkg.distribution
                             name = uniqueName(pkgName)
                             failureSimulated = false
@@ -308,7 +317,12 @@ internal fun CreateEnvironmentScreen(
                         )
                         Column {
                             Text(stringResource(R.string.runtime_method), style = MaterialTheme.typography.labelLarge)
-                            RuntimeChoice(selected = runtime, onSelect = { runtime = it }, chrootNgSupport = chrootNgSupport)
+                            RuntimeChoice(
+                                selected = runtime,
+                                onSelect = { runtime = it },
+                                chrootNgSupport = chrootNgSupport,
+                                declared = declaredRuntimes,
+                            )
                         }
                         if (source == CreationSource.Cloud) {
                             val amount = "$downloadMb\u00A0MB"

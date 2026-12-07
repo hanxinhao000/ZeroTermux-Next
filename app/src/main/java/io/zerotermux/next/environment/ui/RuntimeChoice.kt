@@ -12,18 +12,22 @@ import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.ChrootNgSupport
 import io.zerotermux.next.environment.ROOTFS_RUNTIMES
 import io.zerotermux.next.environment.RuntimeKind
+import io.zerotermux.next.environment.allows
 
 /**
  * Picks the runtime of a rootfs environment, when creating it and when editing it. Each option opens
  * with "No root needed" on a line of its own, since both names read like tools that need root, then
- * says what it trades. chroot-ng carries an "Experimental" tag and, where it can't run, stays listed
- * but dimmed with the reason in that first line.
+ * says what it trades. chroot-ng carries an "Experimental" tag. A runtime that can't run here, on
+ * this device or for this environment's package, stays listed but dimmed with the reason in that
+ * first line.
  */
 @Composable
 internal fun RuntimeChoice(
     selected: RuntimeKind,
     onSelect: (RuntimeKind) -> Unit,
     chrootNgSupport: ChrootNgSupport,
+    /** Runtimes the environment's package declared; null allows all of them. */
+    declared: Set<RuntimeKind>?,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -42,10 +46,13 @@ internal fun RuntimeChoice(
             .selectableGroup(),
     ) {
         ROOTFS_RUNTIMES.forEach { runtime ->
-            val available = runtime != RuntimeKind.ChrootNg || chrootNgSupport == ChrootNgSupport.Supported
+            val deviceUnsupported = runtime == RuntimeKind.ChrootNg && chrootNgSupport == ChrootNgSupport.DeviceUnsupported
+            val environmentUnsupported = !declared.allows(runtime) ||
+                (runtime == RuntimeKind.ChrootNg && chrootNgSupport == ChrootNgSupport.EnvironmentUnsupported)
+            val available = !deviceUnsupported && !environmentUnsupported
             val root = when {
                 available -> R.string.runtime_no_root
-                chrootNgSupport == ChrootNgSupport.DeviceUnsupported -> R.string.runtime_no_root_device_unsupported
+                deviceUnsupported -> R.string.runtime_no_root_device_unsupported
                 else -> R.string.runtime_no_root_environment_unsupported
             }
             ChoiceRow(

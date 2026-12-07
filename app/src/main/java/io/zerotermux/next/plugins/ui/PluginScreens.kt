@@ -69,6 +69,7 @@ import io.zerotermux.next.environment.LinuxEnvironment
 import io.zerotermux.next.environment.ui.DistributionIcon
 import io.zerotermux.next.environment.ui.displayName
 import io.zerotermux.next.environment.ui.label
+import io.zerotermux.next.environment.ui.shortLabel
 import io.zerotermux.next.plugins.Plugin
 import io.zerotermux.next.plugins.PluginInstall
 
@@ -78,9 +79,14 @@ private enum class PluginFilter(val label: Int) { All(R.string.filter_all), Inst
 private fun Plugin.developerName(): String = developer ?: stringResource(developerRes!!)
 
 @Composable
-private fun worksInText(plugin: Plugin): String =
-    plugin.worksIn?.map { stringResource(it.label) }?.joinToString(stringResource(R.string.list_separator))
+private fun worksInText(plugin: Plugin): String {
+    val separator = stringResource(R.string.list_separator)
+    val distributions = plugin.worksIn?.map { stringResource(it.label) }?.joinToString(separator)
         ?: stringResource(R.string.all_environments)
+    // A runtime declaration narrows the targets further, so it is named next to the distributions.
+    val runtimes = plugin.runtimes?.map { stringResource(it.shortLabel) }?.joinToString(separator)
+    return facts(distributions, runtimes)
+}
 
 @Composable
 internal fun PluginMarket(
@@ -223,7 +229,7 @@ internal fun PluginDetail(
     var confirmUninstall by rememberSaveable { mutableStateOf(false) }
     var choosingTargets by rememberSaveable { mutableStateOf(false) }
     val targets = environments.filter { plugin.appliesTo(it) }
-    val needsChoice = plugin.worksIn != null
+    val needsChoice = plugin.worksIn != null || plugin.runtimes != null
     fun requestInstall() {
         if (needsChoice) choosingTargets = true else onInstall(null)
     }
@@ -327,6 +333,16 @@ internal fun PluginDetail(
                             }
                         }
                     }
+                }
+                plugin.runtimes?.let { runtimes ->
+                    Text(
+                        stringResource(
+                            R.string.plugin_runtimes,
+                            runtimes.map { stringResource(it.shortLabel) }.joinToString(stringResource(R.string.list_separator)),
+                        ),
+                        modifier = Modifier.padding(top = 8.dp),
+                        color = colors.onSurfaceVariant,
+                    )
                 }
             }
         }

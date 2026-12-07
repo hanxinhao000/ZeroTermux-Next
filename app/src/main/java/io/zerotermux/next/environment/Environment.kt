@@ -13,6 +13,9 @@ internal enum class RuntimeKind {
 /** The runtimes a rootfs environment can use, in the order they are offered. */
 internal val ROOTFS_RUNTIMES = listOf(RuntimeKind.PRoot, RuntimeKind.ChrootNg)
 
+/** Whether [runtime] is allowed by a declaration; a missing declaration allows every runtime. */
+internal fun Set<RuntimeKind>?.allows(runtime: RuntimeKind): Boolean = this == null || runtime in this
+
 /**
  * Whether chroot-ng can run a given environment on this device. PRoot always can. An unsupported
  * chroot-ng stays listed with its reason, so people learn it exists and why it isn't available.
@@ -32,6 +35,8 @@ internal data class LinuxEnvironment(
     val startedAt: Long? = null,
     /** Epoch millis of the last terminal activity in this environment. */
     val lastUsedAt: Long? = null,
+    /** Runtimes its package declared it supports; null means it declared none, so all of them. */
+    val declaredRuntimes: Set<RuntimeKind>? = null,
 ) {
     val canRename: Boolean get() = distribution != Distribution.Termux
     /** Termux native is the base every other environment runs on; it can't be exported or removed. */

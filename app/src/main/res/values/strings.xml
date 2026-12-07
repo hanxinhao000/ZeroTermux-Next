@@ -216,6 +216,7 @@
     <string name="update_to">Update to %1$s</string>
     <string name="plugin_enabled">Enabled</string>
     <string name="plugin_works_in">Works in</string>
+    <string name="plugin_runtimes">Runtimes: %1$s</string>
     <string name="plugin_changes">What it changes</string>
     <string name="plugin_changes_note">Declared by the developer. Installed plugins run with your permissions.</string>
     <string name="plugin_changes_ui">Interface</string>

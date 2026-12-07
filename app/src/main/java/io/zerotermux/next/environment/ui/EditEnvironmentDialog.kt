@@ -74,7 +74,12 @@ internal fun EditEnvironmentDialog(
                 ) {
                     Column {
                         Text(stringResource(R.string.runtime_method), style = MaterialTheme.typography.labelLarge)
-                        RuntimeChoice(selected = runtime, onSelect = { runtime = it }, chrootNgSupport = chrootNgSupport)
+                        RuntimeChoice(
+                            selected = runtime,
+                            onSelect = { runtime = it },
+                            chrootNgSupport = chrootNgSupport,
+                            declared = environment.declaredRuntimes,
+                        )
                     }
                 }
             }

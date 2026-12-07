@@ -2,6 +2,8 @@ package io.zerotermux.next.plugins
 
 import io.zerotermux.next.environment.Distribution
 import io.zerotermux.next.environment.LinuxEnvironment
+import io.zerotermux.next.environment.RuntimeKind
+import io.zerotermux.next.environment.allows
 
 internal data class Plugin(
     val id: String,
@@ -22,8 +24,11 @@ internal data class Plugin(
     val whatsNew: Int,
     /** Icon shipped by the plugin; plugins without one show the first letter of their name. */
     val icon: Int? = null,
+    /** Runtimes the plugin declares it supports; null means all of them. */
+    val runtimes: Set<RuntimeKind>? = null,
 ) {
-    fun appliesTo(environment: LinuxEnvironment) = worksIn == null || environment.distribution in worksIn
+    fun appliesTo(environment: LinuxEnvironment) =
+        (worksIn == null || environment.distribution in worksIn) && runtimes.allows(environment.runtime)
 }
 
 /** [environments] null means the plugin applies everywhere and has no per-environment choice. */
