@@ -1,20 +1,29 @@
-## 改了什么
+## 改了什么 / What changed
 
-<!-- 一两句话说明这个 PR 做了什么。关联的 issue 写在这里，例如 Closes #12。 -->
+<!-- 一两句话说明这个 PR 做了什么。关联的 issue 写在这里，例如 Closes #12。
+     One or two sentences on what this PR does. Link related issues here, e.g. Closes #12. -->
 
-## 为什么
+## 为什么 / Why
 
-<!-- 要解决的问题或需求。改变已有决定时，附上新的决策记录。 -->
+<!-- 要解决的问题或需求。改变已有决定时，附上新的决策记录。
+     The problem or need being solved. When changing an existing decision, attach a new decision record. -->
 
-## 怎么验证的
+## 怎么验证的 / How it was verified
 
-<!-- 在什么设备或模拟器上、做了哪些操作、看到了什么结果。界面改动请附截图。 -->
+<!-- 在什么设备或模拟器上、做了哪些操作、看到了什么结果。界面改动请附截图。
+     On which device or emulator, which operations were performed, and what results were seen. Attach screenshots for interface changes. -->
 
-## 自查
+## 自查 / Checklist
 
 - [ ] 我亲自运行并验证过这些改动，能解释每一处修改，并对它负责
+  I ran and verified these changes myself, can explain each modification, and am responsible for them
 - [ ] `./gradlew :app:checkArchitecture :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` 通过，没有新增 lint 错误
+  Passes with no new lint errors
 - [ ] 界面改动已检查简体中文和英语、浅色和深色；改动布局时也检查了 150% 字号和横屏
+  Interface changes checked in Simplified Chinese and English, light and dark; layout changes also checked at 150% font size and in landscape
 - [ ] 新文案同时写进了中文和英文资源
+  New copy was added to both the Chinese and English resources
 - [ ] 新增的页面或状态已补充示例数据
+  New pages or states have sample data
 - [ ] 相关文档（`doc/`）已同步更新
+  Related documents (`doc/`) are updated

@@ -1,27 +1,27 @@
-name: 设计提案
-description: 界面、交互或架构上的改动，包括改变已有决定
+name: 设计提案 / Design proposal
+description: 界面、交互或架构上的改动，包括改变已有决定 / Changes to the interface, interaction, or architecture, including changing existing decisions
 labels: [design]
 body:
   - type: textarea
     id: background
     attributes:
-      label: 背景
-      description: 现在的做法和它的问题。
+      label: 背景 / Background
+      description: 现在的做法和它的问题。/ The current approach and its problem.
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: 提案
-      description: 具体怎么改。界面改动请附草图或截图。
+      label: 提案 / Proposal
+      description: 具体怎么改。界面改动请附草图或截图。/ What exactly to change. For interface changes, attach sketches or screenshots.
     validations:
       required: true
   - type: textarea
     id: alternatives
     attributes:
-      label: 考虑过的其他方案
+      label: 考虑过的其他方案 / Alternatives considered
   - type: input
     id: decision
     attributes:
-      label: 涉及的已有决定
-      description: doc/decisions/ 中相关记录的编号，没有就留空。
+      label: 涉及的已有决定 / Related existing decisions
+      description: doc/decisions/ 中相关记录的编号，没有就留空。/ The numbers of related records in doc/decisions/; leave empty if none.

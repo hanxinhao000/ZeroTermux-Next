@@ -1,44 +1,47 @@
-name: 问题报告
-description: 应用的行为与预期不符
+name: 问题报告 / Bug report
+description: 应用的行为与预期不符 / The app does not behave as expected
 labels: [bug]
 body:
   - type: textarea
     id: what
     attributes:
-      label: 发生了什么
-      description: 你做了什么操作，看到了什么结果。
+      label: 发生了什么 / What happened
+      description: 你做了什么操作，看到了什么结果。/ What you did and what you saw.
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: 预期结果
+      label: 预期结果 / Expected result
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: 复现步骤
+      label: 复现步骤 / Steps to reproduce
       placeholder: |
         1. 打开……
         2. 点击……
+
+        1. Open the app...
+        2. Tap...
     validations:
       required: true
   - type: input
     id: device
     attributes:
-      label: 设备与系统
-      placeholder: 例如 Pixel 8，Android 15
+      label: 设备与系统 / Device and OS
+      placeholder: 例如 Pixel 8，Android 15 / e.g. Pixel 8, Android 15
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: 应用版本
-      description: 设置 → 关于 中的版本号。
+      label: 应用版本 / App version
+      description: 设置 → 关于 中的版本号。/ The version number in Settings → About.
     validations:
       required: true
   - type: textarea
     id: screenshots
     attributes:
-      label: 截图或录屏
+      label: 截图或录屏 / Screenshots or screen recording
