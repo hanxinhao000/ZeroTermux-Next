@@ -377,7 +377,19 @@ Point `ZT_PLUGIN_DIR` at the plugin directory and `ZT_PLUGIN_DATA` at a writable
 
 ### Installing into a development build
 
-Not available yet. The code for package checks, installation, and script calls exists in the app and is unit tested, but it is not wired to the interface yet: the plugin marketplace in development builds shows sample data and cannot install `.ztplugin` files. Once it is connected this section will cover installing and troubleshooting.
+The top row of the plugin marketplace, "Install from file", opens the system file picker for a `.ztplugin` file. A package that passes every check is unpacked under the app's data directory as `<plugin id>/<version>/` and its detail page opens right away; a bad manifest or package shows the reason it was rejected.
+
+Once installed:
+
+- The detail page enables or disables the plugin, picks the environments it applies to, uninstalls it, and rolls back to the previous version when one is kept.
+- `colorSchemes` and `extraKeys` contributions appear under Settings → Terminal as color scheme and extra-keys choices, taking effect in every terminal at once.
+- `terminalActions` appear in the terminal's More menu; entries with a panel open it as a bottom sheet, and script results show in a dialog.
+- `infoRows` appear on the environment details page and run when the page loads.
+- Panels open from `terminalActions` and are drawn with the app's own form and list components.
+
+Scripts only run in environments whose files are really on the device and whose runtime can host them (Termux, PRoot, chroot-ng); example environments and SSH sessions never run plugin scripts. To debug a script, run the protocol by hand as above first, then read the failure reason shown in the interface (timeout, too much output, exit code, and unreadable response each have their own message).
+
+The `runtimes` and `backgroundTasks` extension points are parsed from the manifest but not wired to the interface yet; the marketplace list itself (catalog.json downloads) is connected by the download feature.
 
 ## Publishing
 
