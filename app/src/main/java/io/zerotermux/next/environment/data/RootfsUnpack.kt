@@ -196,7 +196,10 @@ internal object RootfsUnpack {
     private fun normalizeEntryName(raw: String): String {
         var name = raw
         while (name.startsWith("./")) name = name.substring(2)
-        if (name.isEmpty() || name.startsWith("/") || name.contains('\\')) throw UnsafeArchive()
+        // "./" and "." name the archive root itself; callers skip the empty result like any
+        // member outside the declared subtree.
+        if (name.isEmpty() || name == ".") return ""
+        if (name.startsWith("/") || name.contains('\\')) throw UnsafeArchive()
         return name.trimEnd('/')
     }
 

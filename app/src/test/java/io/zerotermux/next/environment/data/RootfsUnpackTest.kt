@@ -107,6 +107,21 @@ class RootfsUnpackTest {
     }
 
     @Test
+    fun archiveRootEntryIsSkipped() {
+        // Real-world tars open with "./" for the root itself; it must not fail the unpack.
+        val archive = tar(
+            listOf(
+                Entry("./", dir = true),
+                Entry("./bin/", dir = true),
+                Entry("./bin/sh", "#!/bin/sh\n".toByteArray()),
+            ),
+        )
+        val (result, staging) = unpack(archive)
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+        assertEquals("#!/bin/sh\n", File(staging, "bin/sh").readText())
+    }
+
+    @Test
     fun gzipCompressionIsInflated() {
         val archive = tar(
             listOf(Entry("file.txt", "payload".toByteArray())),
