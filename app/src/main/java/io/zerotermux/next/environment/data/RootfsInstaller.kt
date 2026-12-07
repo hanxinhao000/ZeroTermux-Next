@@ -5,7 +5,6 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
-import io.zerotermux.next.BuildConfig
 import io.zerotermux.next.download.DownloadChunks
 import io.zerotermux.next.download.DownloadRequest
 import io.zerotermux.next.download.DownloadResult
@@ -49,7 +48,6 @@ internal class RootfsInstaller(
     private val scope: CoroutineScope,
     private val networkState: StateFlow<NetworkState>?,
     private val sites: List<DownloadSite>,
-    private val allowInsecureHttp: Boolean,
     private val fetch: suspend (RootfsSource, File, (Long, Long) -> Unit) -> DownloadResult,
     private val unpack: suspend (File, File, RootfsSource, (Long) -> Unit) -> RootfsUnpack.Result,
     private val setup: (File) -> Unit,
@@ -284,7 +282,6 @@ internal suspend fun fetchRootfsArchive(
     target: File,
     sites: List<DownloadSite>,
     networkState: StateFlow<NetworkState>?,
-    allowInsecureHttp: Boolean,
     onProgress: (Long, Long) -> Unit,
 ): DownloadResult {
     val (siteList, path) = rootfsRequest(source.url, sites)
@@ -292,7 +289,6 @@ internal suspend fun fetchRootfsArchive(
     if (siteList.isEmpty()) return DownloadResult.IoError("no download sites configured")
     val downloader = SegmentedDownloader(
         sites = siteList,
-        allowInsecureHttp = allowInsecureHttp,
         networkState = networkState,
     )
     val chunks = source.chunkSize?.let { DownloadChunks(chunkSize = it, sha256 = source.chunkSha256) }
@@ -334,11 +330,9 @@ internal object RootfsInstalls {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             networkState = monitor.state,
             sites = DownloadSite.ALL,
-            allowInsecureHttp = BuildConfig.DEBUG,
             fetch = { source, target, onProgress ->
                 fetchRootfsArchive(
-                    source, target, DownloadSite.ALL, monitor.state,
-                    allowInsecureHttp = BuildConfig.DEBUG, onProgress,
+                    source, target, DownloadSite.ALL, monitor.state, onProgress,
                 ).also { result ->
                     if (result !is DownloadResult.Success) Log.w(TAG, "rootfs fetch failed: $result")
                 }

@@ -56,7 +56,6 @@ class RootfsInstallerTest {
             scope = scope,
             networkState = network,
             sites = listOf(DownloadSite("https://downloads.example")),
-            allowInsecureHttp = false,
             fetch = { _, target, onProgress ->
                 fetchCalls++
                 fetchResult?.invoke(target, onProgress) ?: run {
