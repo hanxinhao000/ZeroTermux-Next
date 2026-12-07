@@ -34,6 +34,7 @@
     {
       "kind": "plugin",
       "id": "dev.example.mirror",
+      "origin": "official",
       "version": "1.2.0",
       "url": "plugins/dev.example.mirror-1.2.0.ztplugin",
       "sha256": "…",
@@ -45,6 +46,9 @@
     {
       "kind": "rootfs",
       "id": "debian-12-cli",
+      "origin": "community",
+      "sharedBy": "…",
+      "publishedAt": 1714537800,
       "version": "2024.05.01",
       "name": { "en": "Debian 12", "zh": "Debian 12" },
       "summary": { "en": "Command line only", "zh": "仅命令行" },
@@ -64,6 +68,7 @@
 ```
 
 - `url` 是相对下载站根地址的路径，也可以是完整的 https 地址。下载后都校验 `sha256` 与 `size`。
+- `origin` 区分官方提供（`official`）与社区分享（`community`）。社区分享是原版 ZeroTermux 的传统：用户把包上传到下载站，维护者审核后收录进清单；社区条目带分享者 `sharedBy` 和发布时间 `publishedAt`。界面上不提“下载站”，仍是“下载发行版”和插件市场；每项用标签标明官方或社区，可以像插件市场一样搜索和筛选。
 - rootfs 的 `format`：`zerotermux-backup`（原版格式）、`zerotermux-rootfs`（新版发行版导出包）或 `rootfs-tar`（普通 rootfs 压缩包），各自的导入方式见 [0023](0023-rootfs-export-format.md)。`installedSize` 用于安装前检查剩余空间。
 - 文字字段一律是同时含 `en` 与 `zh` 的对象（[0021](0021-bilingual-text.md)）；插件的文字取自它的清单。
 - 应用不再在运行时解析 images.linuxcontainers.org 的目录页。需要提供的官方 rootfs，由下载站的生成工具按 [0019](0019-upstream-sync.md) 的上游流程取得、校验后写进清单。
