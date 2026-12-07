@@ -1,0 +1,286 @@
+package io.zerotermux.next.ssh.data
+
+import io.zerotermux.next.ssh.IdentityResult
+import io.zerotermux.next.ssh.KeyImportResult
+import io.zerotermux.next.ssh.SshIdentity
+import io.zerotermux.next.ssh.SshKeyOrigin
+import io.zerotermux.next.ssh.SshKeyType
+import java.math.BigInteger
+import java.security.KeyFactory
+import java.security.PublicKey
+import java.security.Signature
+import java.security.spec.RSAPublicKeySpec
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+/**
+ * Exercises the real key store on the JVM: generation, OpenSSH/PEM import and the passphrase
+ * layer all run the same code as the app; only the Keystore seal and preferences are faked.
+ * Signatures are verified with the JDK's own implementations, independent of the code under test.
+ */
+class SshKeyStoreTest {
+
+    private class MemoryStorage : KeyValueStorage {
+        private val values = mutableMapOf<String, String>()
+        override fun getString(key: String): String? = values[key]
+        override fun putString(key: String, value: String) {
+            values[key] = value
+        }
+    }
+
+    private class MemorySealer : PrivateKeySealer {
+        override fun seal(plain: ByteArray): ByteArray = plain.copyOf()
+        override fun open(sealed: ByteArray): ByteArray = sealed.copyOf()
+    }
+
+    private fun newStore(
+        storage: MemoryStorage = MemoryStorage(),
+        sealer: MemorySealer = MemorySealer(),
+        showExamples: Boolean = false,
+    ) = SshKeyStore(storage, sealer, showExamples)
+
+    private fun fixture(name: String): ByteArray =
+        requireNotNull(javaClass.getResourceAsStream("/ssh-keys/$name")) { "missing fixture $name" }
+            .readBytes()
+
+    private fun readyIdentity(store: SshKeyStore, keyId: String, passphrase: String? = null): SshIdentity {
+        val result = runBlocking { store.identity(keyId, passphrase) }
+        assertTrue("expected Ready, got $result", result is IdentityResult.Ready)
+        return (result as IdentityResult.Ready).identity
+    }
+
+    private fun assertSignsVerifiably(identity: SshIdentity, message: ByteArray = "authenticate".toByteArray()) {
+        val signatureBlob = runBlocking { identity.sign(message) }
+        val (algorithm, rawSignature) = parseSignatureBlob(signatureBlob)
+        assertEquals(identity.algorithm, algorithm)
+        val verifier = Signature.getInstance(when (identity.algorithm) {
+            "ssh-ed25519" -> "Ed25519"
+            "rsa-sha2-512" -> "SHA512withRSA"
+            else -> throw AssertionError("unexpected algorithm ${identity.algorithm}")
+        })
+        verifier.initVerify(jdkPublicKey(identity))
+        verifier.update(message)
+        assertTrue("signature did not verify", verifier.verify(rawSignature))
+    }
+
+    @Test
+    fun generatedEd25519KeySignsVerifiably() {
+        val store = newStore()
+        val key = runBlocking { store.generateKey("laptop", SshKeyType.Ed25519, null) }
+        assertEquals(SshKeyType.Ed25519, key.type)
+        assertEquals(SshKeyOrigin.Generated, key.origin)
+        assertFalse(key.passphrase)
+        val identity = readyIdentity(store, key.id)
+        assertEquals("ssh-ed25519", identity.algorithm)
+        assertSignsVerifiably(identity)
+        // The published blob is a well-formed authorized_keys line for the same key.
+        assertEquals("ssh-ed25519 ${key.blob} ${key.name}", key.publicKey)
+    }
+
+    @Test
+    fun generatedRsaKeyIs4096BitsAndSignsVerifiably() {
+        val store = newStore()
+        val key = runBlocking { store.generateKey("server", SshKeyType.Rsa, null) }
+        val identity = readyIdentity(store, key.id)
+        assertEquals("rsa-sha2-512", identity.algorithm)
+        val (_, modulus) = rsaPublicParams(identity.publicKeyBlob)
+        assertTrue("expected a 4096-bit modulus, got ${modulus.bitLength()}", modulus.bitLength() >= 4095)
+        assertSignsVerifiably(identity)
+    }
+
+    @Test
+    fun passphraseProtectsGeneratedKey() {
+        val store = newStore()
+        val key = runBlocking { store.generateKey("laptop", SshKeyType.Ed25519, "s3cret") }
+        assertTrue(key.passphrase)
+        assertEquals(IdentityResult.WrongPassphrase, runBlocking { store.identity(key.id, "wrong") })
+        assertEquals(IdentityResult.WrongPassphrase, runBlocking { store.identity(key.id, null) })
+        val identity = readyIdentity(store, key.id, "s3cret")
+        assertSignsVerifiably(identity)
+        // Once unlocked the identity is cached; the passphrase is not asked again.
+        assertTrue(runBlocking { store.identity(key.id, "wrong") } is IdentityResult.Ready)
+    }
+
+    @Test
+    fun identityReportsDeletedUnsupportedAndUnavailable() {
+        val store = newStore()
+        assertEquals(IdentityResult.Deleted, runBlocking { store.identity("missing", null) })
+
+        val securityKey = store.registerSecurityKey("token", true)
+        assertEquals(IdentityResult.Unsupported, runBlocking { store.identity(securityKey.id, null) })
+
+        // The example entries carry no private material and must never sign.
+        val demo = newStore(showExamples = true)
+        assertEquals(IdentityResult.Unavailable, runBlocking { demo.identity(SshKeyStore.EXAMPLE_KEY, null) })
+
+        val key = runBlocking { store.generateKey("laptop", SshKeyType.Ed25519, null) }
+        store.delete(key.id)
+        assertEquals(IdentityResult.Deleted, runBlocking { store.identity(key.id, null) })
+    }
+
+    @Test
+    fun generateRejectsSecurityKeyType() {
+        val store = newStore()
+        try {
+            runBlocking { store.generateKey("token", SshKeyType.Ed25519Sk, null) }
+            fail("expected IllegalArgumentException")
+        } catch (expected: IllegalArgumentException) {
+        }
+    }
+
+    @Test
+    fun importedKeysMatchSshKeygenAndSign() {
+        val cases = listOf(
+            Triple("id_ed25519", null, SshKeyType.Ed25519),
+            Triple("id_ed25519_enc", "fixture-passphrase", SshKeyType.Ed25519),
+            Triple("id_ed25519_pkcs8", null, SshKeyType.Ed25519),
+            Triple("id_rsa", null, SshKeyType.Rsa),
+            Triple("id_rsa_enc", "fixture-passphrase", SshKeyType.Rsa),
+            Triple("id_rsa_pkcs1", null, SshKeyType.Rsa),
+            Triple("id_rsa_pkcs8_enc.pem", "fixture-passphrase", SshKeyType.Rsa),
+            Triple("id_rsa_pem_enc.pem", "fixture-passphrase", SshKeyType.Rsa),
+        )
+        for ((file, passphrase, type) in cases) {
+            val store = newStore()
+            val result = runBlocking { store.importKey(file, fixture(file), passphrase) }
+            assertTrue("$file: expected Imported, got $result", result is KeyImportResult.Imported)
+            val key = (result as KeyImportResult.Imported).key
+            assertEquals("$file", type, key.type)
+            assertEquals("$file", SshKeyOrigin.Imported, key.origin)
+            assertEquals("$file", passphrase != null, key.passphrase)
+            // The stored public blob must equal what ssh-keygen -y printed for the same key.
+            assertArrayEquals("$file public blob", pubBlobFromSshKeygen(file), Base64.getDecoder().decode(key.blob))
+            assertSignsVerifiably(readyIdentity(store, key.id, passphrase), "imported-$file".toByteArray())
+        }
+    }
+
+    @Test
+    fun encryptedImportRejectsWrongOrMissingPassphrase() {
+        val store = newStore()
+        assertEquals(
+            KeyImportResult.WrongPassphrase,
+            runBlocking { store.importKey("k", fixture("id_ed25519_enc"), null) },
+        )
+        assertEquals(
+            KeyImportResult.WrongPassphrase,
+            runBlocking { store.importKey("k", fixture("id_ed25519_enc"), "wrong") },
+        )
+        val result = runBlocking { store.importKey("k", fixture("id_ed25519_enc"), "fixture-passphrase") }
+        assertTrue(result is KeyImportResult.Imported)
+    }
+
+    @Test
+    fun passphraseOnPlainImportProtectsTheStoredKey() {
+        val store = newStore()
+        val result = runBlocking { store.importKey("k", fixture("id_ed25519"), "extra") }
+        val key = (result as KeyImportResult.Imported).key
+        assertTrue(key.passphrase)
+        assertEquals(IdentityResult.WrongPassphrase, runBlocking { store.identity(key.id, null) })
+        assertSignsVerifiably(readyIdentity(store, key.id, "extra"))
+    }
+
+    @Test
+    fun importRejectsUnsupportedAndUnreadableFiles() {
+        val store = newStore()
+        assertEquals(
+            KeyImportResult.Unsupported,
+            runBlocking { store.importKey("ec", fixture("id_ec.pem"), null) },
+        )
+        assertEquals(
+            KeyImportResult.Unreadable,
+            runBlocking { store.importKey("junk", "this is not a key".toByteArray(), null) },
+        )
+        assertEquals(
+            KeyImportResult.Unreadable,
+            runBlocking { store.importKey("empty", ByteArray(0), null) },
+        )
+    }
+
+    @Test
+    fun storedKeysSurviveARestart() {
+        val storage = MemoryStorage()
+        val sealer = MemorySealer()
+        val first = newStore(storage, sealer)
+        val generated = runBlocking { first.generateKey("laptop", SshKeyType.Ed25519, "s3cret") }
+        val imported = runBlocking { first.importKey("server", fixture("id_rsa"), null) }
+            .let { (it as KeyImportResult.Imported).key }
+
+        val second = newStore(storage, sealer)
+        assertEquals(listOf(generated.id, imported.id).toSet(), second.keys.value.map { it.id }.toSet())
+        assertSignsVerifiably(readyIdentity(second, generated.id, "s3cret"))
+        assertSignsVerifiably(readyIdentity(second, imported.id))
+    }
+
+    /** Reads the base64 public blob out of the ssh-keygen-produced `.pub` line for [file]. */
+    private fun pubBlobFromSshKeygen(file: String): ByteArray {
+        val line = fixture("${file.removeSuffix(".pem")}.pub").toString(Charsets.UTF_8).trim()
+        val encoded = line.split(Regex("\\s+"))[1]
+        return Base64.getMimeDecoder().decode(encoded)
+    }
+
+    /** Parses `string algorithm || string signature` and returns both parts. */
+    private fun parseSignatureBlob(blob: ByteArray): Pair<String, ByteArray> {
+        val cursor = WireCursor(blob)
+        return cursor.string().toString(Charsets.US_ASCII) to cursor.string()
+    }
+
+    /** JDK public key for verification, built from the SSH wire-format blob. */
+    private fun jdkPublicKey(identity: SshIdentity): PublicKey = when (identity.algorithm) {
+        "ssh-ed25519" -> {
+            val cursor = WireCursor(identity.publicKeyBlob)
+            assertEquals("ssh-ed25519", cursor.string().toString(Charsets.US_ASCII))
+            val raw = cursor.string()
+            assertEquals(32, raw.size)
+            // Ed25519 SubjectPublicKeyInfo prefix from RFC 8410.
+            val spki = byteArrayOf(
+                0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+            ) + raw
+            KeyFactory.getInstance("Ed25519").generatePublic(X509EncodedKeySpec(spki))
+        }
+        "rsa-sha2-512" -> {
+            val (e, n) = rsaPublicParams(identity.publicKeyBlob)
+            KeyFactory.getInstance("RSA").generatePublic(RSAPublicKeySpec(n, e))
+        }
+        else -> throw AssertionError("unexpected algorithm ${identity.algorithm}")
+    }
+
+    /** Parses `string "ssh-rsa" || mpint e || mpint n` and returns (e, n). */
+    private fun rsaPublicParams(blob: ByteArray): Pair<BigInteger, BigInteger> {
+        val cursor = WireCursor(blob)
+        assertEquals("ssh-rsa", cursor.string().toString(Charsets.US_ASCII))
+        return cursor.mpint() to cursor.mpint()
+    }
+
+    /** Minimal SSH wire-format reader for the test assertions above. */
+    private class WireCursor(private val data: ByteArray) {
+        private var offset = 0
+
+        fun uint32(): Int {
+            require(offset + 4 <= data.size) { "truncated uint32" }
+            val value = ((data[offset].toInt() and 0xFF) shl 24) or
+                ((data[offset + 1].toInt() and 0xFF) shl 16) or
+                ((data[offset + 2].toInt() and 0xFF) shl 8) or
+                (data[offset + 3].toInt() and 0xFF)
+            offset += 4
+            return value
+        }
+
+        fun bytes(length: Int): ByteArray {
+            require(offset + length <= data.size) { "truncated field" }
+            val value = data.copyOfRange(offset, offset + length)
+            offset += length
+            return value
+        }
+
+        fun string(): ByteArray = bytes(uint32())
+
+        fun mpint(): BigInteger = BigInteger(1, string())
+    }
+}
