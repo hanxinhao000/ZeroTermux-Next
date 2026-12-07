@@ -157,6 +157,10 @@ internal fun TerminalScreen(
     aiSendsContext: Boolean = false,
     /** Whether the assistant is on and has a connection; while false, no mark of the AI stays on screen. */
     aiEnabled: Boolean = false,
+    /** False while a remote session is not connected: the screen stays readable but takes no input. */
+    connected: Boolean = true,
+    /** Shown under the terminal, such as an SSH session's connection state. */
+    statusBar: @Composable () -> Unit = {},
 ) {
     val current = tabs.find { it.key == currentKey } ?: return
     var showAi by rememberSaveable { mutableStateOf(false) }
@@ -193,13 +197,13 @@ internal fun TerminalScreen(
     // With the assistant switched off nothing of it stays on screen: no bar, no ✦, no waiting badges.
     val waitingBadges = if (aiEnabled) aiWaiting else emptySet()
     fun paste() {
-        if (agentActive) return
+        if (agentActive || !connected) return
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
         if (!text.isNullOrEmpty()) input.paste(text)
     }
     fun pressKey(label: String) {
-        if (agentActive && label != "PGUP" && label != "PGDN") return
+        if ((agentActive || !connected) && label != "PGUP" && label != "PGDN") return
         when (label) {
             "PGUP", "PGDN" -> listStates[current.key]?.let { state ->
                 val page = state.layoutInfo.viewportSize.height.toFloat()
@@ -350,7 +354,7 @@ internal fun TerminalScreen(
             value = input.line,
             onValueChange = input::edit,
             // While the AI operates the session, what the person types would interleave with its commands.
-            readOnly = agentActive,
+            readOnly = agentActive || !connected,
             modifier = Modifier.size(1.dp).focusRequester(focus).semantics { contentDescription = inputLabel },
             // Like Termux: an ASCII keyboard without suggestions, so keys go straight to the command line.
             keyboardOptions = KeyboardOptions(
@@ -361,6 +365,14 @@ internal fun TerminalScreen(
             keyboardActions = KeyboardActions(onGo = { input.enter() }),
             singleLine = true,
         )
+
+        AnimatedVisibility(
+            visible = !connected,
+            enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
+            exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
+        ) {
+            statusBar()
+        }
 
         AnimatedVisibility(
             visible = aiEnabled && agentState != AgentState.Idle,

@@ -1,6 +1,16 @@
 package io.zerotermux.next.ssh.ui
 
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.VisualTransformation
+import io.zerotermux.next.ssh.HostKey
+import io.zerotermux.next.ssh.HostQuestions
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.getValue
@@ -151,9 +161,10 @@ internal fun SshAuthenticationFields(
 }
 
 /**
- * The steps of signing in with a key: a passphrase for a protected key, or for a security key
- * waiting for it to be connected, its PIN if it has one, and a touch. Waiting steps move on by
- * themselves when the key responds and time out if it never does.
+ * Connecting to a host, one step at a time: reaching it and checking its host key, signing in
+ * with the chosen method (a passphrase for a protected key; for a security key, connecting it,
+ * its PIN and a touch), then answering any questions the host asks. Waiting steps move on by
+ * themselves and time out if a security key never responds.
  */
 @Composable
 internal fun SshAuthenticationDialog(
@@ -163,31 +174,51 @@ internal fun SshAuthenticationDialog(
     step: AuthStep,
     authenticator: SshAuthenticator,
     onStep: (AuthStep) -> Unit,
+    /** The person accepted the host key presented on this connection. */
+    onTrustHostKey: (HostKey) -> Unit,
     onComplete: () -> Unit,
     onChangeMethod: () -> Unit,
     onClose: () -> Unit,
 ) {
     val finished = step == AuthStep.Canceled || step == AuthStep.TimedOut
+    // The host key and questions come from the host; kept across rotation so a decision is never
+    // shown against a key that was not the one presented.
+    var presentedAlgorithm by rememberSaveable(host.id) { mutableStateOf("") }
+    var presentedFingerprint by rememberSaveable(host.id) { mutableStateOf("") }
+    val presented = HostKey(presentedAlgorithm, presentedFingerprint).takeIf { presentedFingerprint.isNotEmpty() }
+    var questions by remember(host.id) { mutableStateOf<HostQuestions?>(null) }
     val title = when (step) {
-        AuthStep.Passphrase -> R.string.ssh_passphrase_prompt
-        AuthStep.ConnectKey -> R.string.ssh_fido_connect
-        AuthStep.Pin -> R.string.ssh_fido_pin
-        AuthStep.Touch -> R.string.ssh_fido_touch
-        AuthStep.Canceled -> R.string.ssh_auth_canceled
-        AuthStep.TimedOut -> R.string.ssh_auth_timed_out
+        AuthStep.Connecting -> stringResource(R.string.ssh_connecting)
+        AuthStep.HostKeyNew -> stringResource(R.string.ssh_host_key_new)
+        AuthStep.HostKeyChanged -> stringResource(R.string.ssh_host_key_changed)
+        AuthStep.Passphrase -> stringResource(R.string.ssh_passphrase_prompt)
+        AuthStep.ConnectKey -> stringResource(R.string.ssh_fido_connect)
+        AuthStep.Pin -> stringResource(R.string.ssh_fido_pin)
+        AuthStep.Touch -> stringResource(R.string.ssh_fido_touch)
+        AuthStep.SigningIn -> stringResource(R.string.ssh_signing_in)
+        AuthStep.Questions -> questions?.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.ssh_questions_title)
+        AuthStep.Canceled -> stringResource(R.string.ssh_auth_canceled)
+        AuthStep.TimedOut -> stringResource(R.string.ssh_auth_timed_out)
     }
     val keyName = key?.name.orEmpty()
     val body = when (step) {
+        AuthStep.HostKeyNew -> stringResource(R.string.ssh_host_key_new_body)
+        AuthStep.HostKeyChanged -> stringResource(R.string.ssh_host_key_changed_body)
         AuthStep.Passphrase -> stringResource(R.string.ssh_passphrase_body, keepTogether(keyName))
         AuthStep.ConnectKey -> stringResource(R.string.ssh_fido_connect_body, keepTogether(keyName))
         AuthStep.Pin -> stringResource(R.string.ssh_fido_pin_body)
         AuthStep.Touch -> stringResource(R.string.ssh_fido_touch_body)
         AuthStep.Canceled, AuthStep.TimedOut -> stringResource(R.string.ssh_auth_ended_body)
+        // The host's own instruction, shown as it sent it.
+        AuthStep.Questions -> questions?.instruction?.takeIf { it.isNotBlank() }
+        AuthStep.Connecting, AuthStep.SigningIn -> null
     }
     var secret by remember(step) { mutableStateOf("") }
+    val answers = remember(step, questions) { mutableStateListOf(*Array(questions?.prompts?.size ?: 0) { "" }) }
     var checking by remember(step) { mutableStateOf(false) }
     var wrongSecret by remember(step) { mutableStateOf(false) }
     // A waiting step can run for half a minute; always call the latest values.
+    val currentHost by rememberUpdatedState(host)
     val currentKey by rememberUpdatedState(key)
     val currentStep by rememberUpdatedState(step)
     val currentOnStep by rememberUpdatedState(onStep)
@@ -195,8 +226,23 @@ internal fun SshAuthenticationDialog(
     val currentAuthenticator by rememberUpdatedState(authenticator)
     val scope = rememberCoroutineScope()
 
+    /** After the host key is settled: the sign-in method's first step, or straight to signing in. */
+    fun signIn() {
+        currentOnStep(currentHost.authentication.initialStep(currentKey) ?: AuthStep.SigningIn)
+    }
+
     LaunchedEffect(host.id, step) {
         when (step) {
+            AuthStep.Connecting -> {
+                val offered = currentAuthenticator.hostKey(currentHost)
+                presentedAlgorithm = offered.algorithm
+                presentedFingerprint = offered.fingerprint
+                when (currentHost.hostKey) {
+                    null -> currentOnStep(AuthStep.HostKeyNew)
+                    offered -> signIn()
+                    else -> currentOnStep(AuthStep.HostKeyChanged)
+                }
+            }
             AuthStep.ConnectKey -> if (withTimeoutOrNull(SECURITY_KEY_TIMEOUT_MS) { currentAuthenticator.keyConnected() } == null) {
                 currentOnStep(AuthStep.TimedOut)
             } else {
@@ -205,22 +251,35 @@ internal fun SshAuthenticationDialog(
             AuthStep.Touch -> if (withTimeoutOrNull(SECURITY_KEY_TIMEOUT_MS) { currentAuthenticator.keyTouched() } == null) {
                 currentOnStep(AuthStep.TimedOut)
             } else {
-                currentOnComplete()
+                currentOnStep(AuthStep.SigningIn)
             }
+            AuthStep.SigningIn -> {
+                val asked = currentAuthenticator.questions(currentHost)
+                if (asked == null) {
+                    currentOnComplete()
+                } else {
+                    questions = asked
+                    currentOnStep(AuthStep.Questions)
+                }
+            }
+            // Questions are not saved across rotation; ask the host again.
+            AuthStep.Questions -> if (questions == null) currentOnStep(AuthStep.SigningIn)
             else -> Unit
         }
     }
 
-    /** Checks what was typed; a wrong secret is reported under the field and cleared for a retry. */
+    /** Checks what was typed; a wrong entry is reported under the fields and cleared for a retry. */
     fun submitSecret(step: AuthStep, onValid: () -> Unit) {
         val entered = secret
+        val typedAnswers = answers.toList()
         val checkedKey = key
-        if (checkedKey == null || checking) return
+        if (checking || (step != AuthStep.Questions && checkedKey == null)) return
         checking = true
         scope.launch {
             val accepted = when (step) {
-                AuthStep.Passphrase -> currentAuthenticator.checkPassphrase(checkedKey, entered)
-                AuthStep.Pin -> currentAuthenticator.checkPin(checkedKey, entered)
+                AuthStep.Passphrase -> currentAuthenticator.checkPassphrase(checkedKey!!, entered)
+                AuthStep.Pin -> currentAuthenticator.checkPin(checkedKey!!, entered)
+                AuthStep.Questions -> currentAuthenticator.checkAnswers(currentHost, typedAnswers)
                 else -> false
             }
             if (currentStep != step) return@launch
@@ -229,6 +288,7 @@ internal fun SshAuthenticationDialog(
                 onValid()
             } else {
                 secret = ""
+                answers.indices.forEach { answers[it] = "" }
                 wrongSecret = true
             }
         }
@@ -238,62 +298,79 @@ internal fun SshAuthenticationDialog(
     val canSubmit = !checking && when (step) {
         AuthStep.Passphrase -> secret.isNotEmpty()
         AuthStep.Pin -> secret.length >= 4
+        AuthStep.Questions -> answers.isNotEmpty() && answers.all { it.isNotEmpty() }
         else -> false
     }
 
     fun submit() {
         when (step) {
-            AuthStep.Passphrase -> submitSecret(step) { currentOnComplete() }
+            AuthStep.Passphrase -> submitSecret(step) { currentOnStep(AuthStep.SigningIn) }
             AuthStep.Pin -> submitSecret(step) { currentOnStep(AuthStep.Touch) }
+            AuthStep.Questions -> submitSecret(step) { currentOnComplete() }
             else -> Unit
         }
     }
 
-    fun dismiss() {
-        if (finished) onClose() else onStep(AuthStep.Canceled)
+    fun trustAndContinue() {
+        presented?.let(onTrustHostKey)
+        signIn()
     }
 
+    // Declining a changed host key ends the attempt without connecting.
+    fun dismiss() {
+        if (finished || step == AuthStep.HostKeyChanged) onClose() else onStep(AuthStep.Canceled)
+    }
+
+    val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = ::dismiss,
-        title = { Text(stringResource(title)) },
+        title = { Text(title, color = if (step == AuthStep.HostKeyChanged) colors.error else Color.Unspecified) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(host.endpoint(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(body)
-                if (step == AuthStep.Passphrase || step == AuthStep.Pin) {
-                    OutlinedTextField(
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(host.endpoint(), color = colors.onSurfaceVariant)
+                body?.let { Text(it) }
+                when (step) {
+                    AuthStep.HostKeyNew -> presented?.let { HostKeyBox(it) }
+                    AuthStep.HostKeyChanged -> {
+                        host.hostKey?.let { HostKeyBox(it, label = stringResource(R.string.ssh_host_key_previous)) }
+                        presented?.let { HostKeyBox(it, label = stringResource(R.string.ssh_host_key_current)) }
+                    }
+                    AuthStep.Passphrase, AuthStep.Pin -> SecretField(
                         value = secret,
                         onValueChange = {
                             secret = it
                             // The message was about the previous entry, not the one being typed.
                             wrongSecret = false
                         },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = {
-                            Text(stringResource(if (step == AuthStep.Pin) R.string.ssh_pin_label else R.string.ssh_passphrase_label))
-                        },
-                        isError = wrongSecret,
-                        supportingText = if (wrongSecret) {
-                            {
-                                Text(
-                                    stringResource(
-                                        if (step == AuthStep.Pin) R.string.ssh_pin_wrong else R.string.ssh_passphrase_wrong,
-                                    ),
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = if (step == AuthStep.Pin) KeyboardType.NumberPassword else KeyboardType.Password,
-                            imeAction = ImeAction.Done,
-                        ),
-                        keyboardActions = KeyboardActions(onDone = { if (canSubmit) submit() }),
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
+                        label = stringResource(if (step == AuthStep.Pin) R.string.ssh_pin_label else R.string.ssh_passphrase_label),
+                        error = if (wrongSecret) {
+                            stringResource(if (step == AuthStep.Pin) R.string.ssh_pin_wrong else R.string.ssh_passphrase_wrong)
+                        } else null,
+                        numeric = step == AuthStep.Pin,
+                        last = true,
+                        onDone = { if (canSubmit) submit() },
                     )
+                    AuthStep.Questions -> questions?.prompts?.forEachIndexed { index, prompt ->
+                        SecretField(
+                            value = answers.getOrElse(index) { "" },
+                            onValueChange = {
+                                answers[index] = it
+                                wrongSecret = false
+                            },
+                            // Prompts usually end with ": ", which reads oddly as a field label.
+                            label = prompt.text.trim().removeSuffix(":"),
+                            error = if (wrongSecret && index == answers.lastIndex) stringResource(R.string.ssh_answers_wrong) else null,
+                            hidden = !prompt.echo,
+                            last = index == answers.lastIndex,
+                            onDone = { if (canSubmit) submit() },
+                        )
+                    }
+                    else -> Unit
                 }
-                if (step == AuthStep.ConnectKey || step == AuthStep.Touch) {
+                if (step == AuthStep.Connecting || step == AuthStep.ConnectKey || step == AuthStep.Touch || step == AuthStep.SigningIn) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
                 if (finished) {
@@ -302,22 +379,84 @@ internal fun SshAuthenticationDialog(
             }
         },
         dismissButton = {
-            ActionTextButton(onClick = ::dismiss) { Text(stringResource(if (finished) R.string.close else R.string.cancel)) }
+            when (step) {
+                // Connecting anyway is possible but never the default; it sits on the left in the error color.
+                AuthStep.HostKeyChanged -> ActionTextButton(onClick = ::trustAndContinue, contentColor = colors.error) {
+                    Text(stringResource(R.string.ssh_host_key_replace))
+                }
+                else -> ActionTextButton(onClick = ::dismiss) {
+                    Text(stringResource(if (finished) R.string.close else R.string.cancel))
+                }
+            }
         },
         confirmButton = {
             when (step) {
+                AuthStep.HostKeyNew -> ActionTextButton(onClick = ::trustAndContinue) {
+                    Text(stringResource(R.string.ssh_host_key_trust))
+                }
+                AuthStep.HostKeyChanged -> ActionTextButton(onClick = onClose) {
+                    Text(stringResource(R.string.ssh_host_key_dont_connect))
+                }
                 AuthStep.Passphrase -> ActionTextButton(enabled = canSubmit, onClick = ::submit) {
                     SecretSubmitLabel(checking, R.string.ssh_unlock)
                 }
-                AuthStep.Pin -> ActionTextButton(enabled = canSubmit, onClick = ::submit) {
+                AuthStep.Pin, AuthStep.Questions -> ActionTextButton(enabled = canSubmit, onClick = ::submit) {
                     SecretSubmitLabel(checking, R.string.ssh_continue)
                 }
                 AuthStep.Canceled, AuthStep.TimedOut -> ActionTextButton(
-                    onClick = { host.authentication.initialStep(key)?.let(onStep) },
+                    onClick = { onStep(AuthStep.Connecting) },
                 ) { Text(stringResource(R.string.retry)) }
-                AuthStep.ConnectKey, AuthStep.Touch -> Unit
+                AuthStep.Connecting, AuthStep.ConnectKey, AuthStep.Touch, AuthStep.SigningIn -> Unit
             }
         },
+    )
+}
+
+/** A host key as people compare it, in a monospace box so each character can be checked. */
+@Composable
+private fun HostKeyBox(key: HostKey, label: String? = null) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        label?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
+        Text(
+            key.algorithm + "\n" + key.fingerprint,
+            modifier = Modifier.fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(8.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+        )
+    }
+}
+
+/** A field for something typed while connecting: a passphrase, a PIN or an answer to the host. */
+@Composable
+private fun SecretField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    error: String?,
+    last: Boolean,
+    onDone: () -> Unit,
+    numeric: Boolean = false,
+    hidden: Boolean = true,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        isError = error != null,
+        supportingText = error?.let { { Text(it) } },
+        keyboardOptions = KeyboardOptions(
+            keyboardType = when {
+                numeric -> KeyboardType.NumberPassword
+                hidden -> KeyboardType.Password
+                else -> KeyboardType.Text
+            },
+            imeAction = if (last) ImeAction.Done else ImeAction.Next,
+        ),
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        visualTransformation = if (hidden) PasswordVisualTransformation() else VisualTransformation.None,
+        singleLine = true,
     )
 }
 

@@ -47,6 +47,11 @@ internal enum class KeyRequest { Generate, Import, SecurityKey }
  * connected or touched, and checks the passphrase or PIN that was typed.
  */
 internal interface SshAuthenticator {
+    /** Reaches the host and returns the host key it presents. */
+    suspend fun hostKey(host: SshHost): HostKey
+    /** The keyboard-interactive questions the host asks after sign-in, or null when it asks none. */
+    suspend fun questions(host: SshHost): HostQuestions?
+    suspend fun checkAnswers(host: SshHost, answers: List<String>): Boolean
     /** Returns once the security key answers that it is connected. */
     suspend fun keyConnected()
     /** Returns once the person has touched the security key. */

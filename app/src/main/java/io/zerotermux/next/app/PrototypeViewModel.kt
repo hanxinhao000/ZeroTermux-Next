@@ -34,6 +34,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val ssh = MockSshBackend(
         application.getSharedPreferences("mock_ssh", Context.MODE_PRIVATE),
         showExamples = backend.snapshot.value.showExamples,
+        scope = viewModelScope,
     )
     val plugins = PluginStore(showExamples = backend.snapshot.value.showExamples)
     val ai = AiSettingsStore(application.getSharedPreferences("ai", Context.MODE_PRIVATE))
@@ -102,7 +103,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         sshKeys.setExamples(show)
     }
 
-    /** Debug switches for the mock SSH sign-in; they apply until the process ends. */
+    /** Debug switches for the mock SSH connection; they apply until the process ends. */
     val keyNotResponding = MockSshAuthenticator.keyNotResponding.asStateFlow()
     val rejectSecrets = MockSshAuthenticator.rejectSecrets.asStateFlow()
 
@@ -112,6 +113,22 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
     fun setRejectSecrets(on: Boolean) {
         MockSshAuthenticator.rejectSecrets.value = on
+    }
+
+    val hostKeyChanged = MockSshAuthenticator.hostKeyChanged.asStateFlow()
+    val askQuestions = MockSshAuthenticator.askQuestions.asStateFlow()
+    val networkDown = ssh.networkDown.asStateFlow()
+
+    fun setHostKeyChanged(on: Boolean) {
+        MockSshAuthenticator.hostKeyChanged.value = on
+    }
+
+    fun setAskQuestions(on: Boolean) {
+        MockSshAuthenticator.askQuestions.value = on
+    }
+
+    fun setNetworkDown(on: Boolean) {
+        ssh.networkDown.value = on
     }
 
     /** Debug switches for where chroot-ng can't run; they apply until the process ends. */

@@ -22,7 +22,13 @@ internal fun readSshAuthentication(methodName: String?, keyId: String?): SshAuth
         keyId = keyId?.takeIf { it.isNotEmpty() },
     )
 
-internal enum class AuthStep { Passphrase, ConnectKey, Pin, Touch, Canceled, TimedOut }
+/**
+ * The steps of connecting, in order: reaching the host and checking its host key, signing in with
+ * the chosen method, then any questions the host asks before it opens the session.
+ */
+internal enum class AuthStep {
+    Connecting, HostKeyNew, HostKeyChanged, Passphrase, ConnectKey, Pin, Touch, SigningIn, Questions, Canceled, TimedOut,
+}
 
 internal fun SshAuthentication.initialStep(key: SshKey?): AuthStep? = when {
     method == SshAuthMethod.SecurityKey -> AuthStep.ConnectKey

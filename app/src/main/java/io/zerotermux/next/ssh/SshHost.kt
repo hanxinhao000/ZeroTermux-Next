@@ -12,7 +12,30 @@ internal data class SshHost(
     /** Read from the host's /etc/os-release on the first successful connection. */
     val system: RemoteSystem? = null,
     val lastConnectedAt: Long? = null,
+    /** The host key accepted on the first connection; later connections must present the same one. */
+    val hostKey: HostKey? = null,
 )
+
+/** A server's host key as people compare it: the algorithm and the SHA-256 fingerprint. */
+internal data class HostKey(val algorithm: String, val fingerprint: String)
+
+/**
+ * One round of keyboard-interactive sign-in. The server writes [name], [instruction] and the
+ * prompts, usually in English; the app shows them as sent and does not translate them.
+ */
+internal data class HostQuestions(val name: String, val instruction: String, val prompts: List<HostPrompt>)
+
+/** [echo] false means the answer is secret, such as a password or a one-time code. */
+internal data class HostPrompt(val text: String, val echo: Boolean)
+
+/** Where an SSH session's connection stands; only a connected session takes input. */
+internal sealed interface SshConnection {
+    data object Connected : SshConnection
+    /** Retrying on its own after the connection dropped; [attempt] counts from 1. */
+    data class Reconnecting(val attempt: Int) : SshConnection
+    /** Retries ran out or were stopped; the person reconnects or closes the session. */
+    data object Disconnected : SshConnection
+}
 
 /** `ID` and `PRETTY_NAME` from os-release. */
 internal data class RemoteSystem(val id: String, val prettyName: String) {
@@ -38,6 +61,7 @@ internal data class SshPreviewSession(
     val hostId: String,
     val number: Int,
     val openedAt: Long = System.currentTimeMillis(),
+    val connection: SshConnection = SshConnection.Connected,
 )
 
 internal data class SshPreviewState(

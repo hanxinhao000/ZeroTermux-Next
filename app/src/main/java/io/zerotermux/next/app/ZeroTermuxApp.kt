@@ -46,7 +46,6 @@ import io.zerotermux.next.ssh.SshKeyActions
 import io.zerotermux.next.ssh.data.MockSshAuthenticator
 import io.zerotermux.next.environment.data.MockRuntimeProbe
 import io.zerotermux.next.ssh.data.keyFileName
-import io.zerotermux.next.ssh.initialStep
 import io.zerotermux.next.ssh.ui.SshAuthenticationDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -83,6 +82,8 @@ import io.zerotermux.next.settings.NavigationSettings
 import io.zerotermux.next.settings.ui.rememberPermissionRequester
 import io.zerotermux.next.settings.ui.rememberPermissionStates
 import io.zerotermux.next.ssh.AuthStep
+import io.zerotermux.next.ssh.SshConnection
+import io.zerotermux.next.ssh.ui.SshConnectionBar
 import io.zerotermux.next.ssh.SshPreviewState
 import io.zerotermux.next.ssh.ui.SshHostDialog
 import io.zerotermux.next.ssh.ui.SshHostIcon
@@ -110,6 +111,9 @@ internal fun ZeroTermuxApp(
     val ai by model.ai.settings.collectAsStateWithLifecycle()
     val keyNotResponding by model.keyNotResponding.collectAsStateWithLifecycle()
     val rejectSecrets by model.rejectSecrets.collectAsStateWithLifecycle()
+    val hostKeyChanged by model.hostKeyChanged.collectAsStateWithLifecycle()
+    val askQuestions by model.askQuestions.collectAsStateWithLifecycle()
+    val networkDown by model.networkDown.collectAsStateWithLifecycle()
     val deviceNoChrootNg by model.deviceNoChrootNg.collectAsStateWithLifecycle()
     val environmentNoChrootNg by model.environmentNoChrootNg.collectAsStateWithLifecycle()
     val chrootNgSupport = MockRuntimeProbe.chrootNgSupport(deviceNoChrootNg, environmentNoChrootNg)
@@ -210,6 +214,18 @@ internal fun ZeroTermuxApp(
 
     fun openSshSession(id: String) = nav.openSshSession(id)
 
+    /** Closes an SSH session; closing the one on screen moves to the host's next session or leaves. */
+    fun closeSshSession(key: String) {
+        val hostId = ssh.sessions.find { it.id == key }?.hostId
+        val remaining = ssh.sessions.filter { it.hostId == hostId && it.id != key }
+        model.workspace.close(key)
+        model.ssh.close(key)
+        if (key == nav.sshSessionId) {
+            val next = remaining.firstOrNull()
+            if (next == null) closePage() else nav.sshSessionId = next.id
+        }
+    }
+
     fun clearAuthentication() {
         authHostId = null
         authStep = null
@@ -222,13 +238,9 @@ internal fun ZeroTermuxApp(
             editSshId = hostId
             return
         }
-        val requiredStep = host.authentication.initialStep(sshKeys.find { it.id == host.authentication.keyId })
-        if (requiredStep == null) {
-            model.ssh.open(hostId)?.let(::openSshSession)
-        } else {
-            authHostId = hostId
-            authStep = requiredStep
-        }
+        // Every connection checks the host key first, then signs in.
+        authHostId = hostId
+        authStep = AuthStep.Connecting
     }
 
     val screenKey = ScreenKey(
@@ -394,19 +406,20 @@ internal fun ZeroTermuxApp(
                 host = sshHost.address.substringBefore('.'),
                 leading = { SshHostIcon(sshHost) },
                 tabs = hostSessions.map { TerminalTab(it.id, it.number, "~", null, it.openedAt) },
+                connected = sshSession.connection == SshConnection.Connected,
+                statusBar = {
+                    SshConnectionBar(
+                        connection = sshSession.connection,
+                        onStop = { model.ssh.stopReconnecting(sshSession.id) },
+                        onReconnect = { model.ssh.reconnect(sshSession.id) },
+                        onClose = { closeSshSession(sshSession.id) },
+                    )
+                },
                 currentKey = sshSession.id,
                 onBack = ::closePage,
                 onSelect = { nav.sshSessionId = it },
                 onNew = { model.ssh.open(sshHost.id)?.let { nav.sshSessionId = it } },
-                onClose = { key ->
-                    model.workspace.close(key)
-                    val remaining = hostSessions.filterNot { it.id == key }
-                    model.ssh.close(key)
-                    if (key == nav.sshSessionId) {
-                        val next = remaining.firstOrNull()
-                        if (next == null) closePage() else nav.sshSessionId = next.id
-                    }
-                },
+                onClose = ::closeSshSession,
             )
         } else if (key.page == Page.Creation) {
             CreateEnvironmentScreen(
@@ -505,6 +518,9 @@ internal fun ZeroTermuxApp(
                     showExamples = snapshot.showExamples,
                     keyNotResponding = keyNotResponding,
                     rejectSecrets = rejectSecrets,
+                    hostKeyChanged = hostKeyChanged,
+                    askQuestions = askQuestions,
+                    networkDown = networkDown,
                     deviceNoChrootNg = deviceNoChrootNg,
                     environmentNoChrootNg = environmentNoChrootNg,
                     sshKeys = sshKeys,
@@ -650,6 +666,7 @@ internal fun ZeroTermuxApp(
             authenticator = MockSshAuthenticator,
             step = step,
             onStep = { authStep = it },
+            onTrustHostKey = { model.ssh.trustHostKey(authHost.id, it) },
             onComplete = {
                 clearAuthentication()
                 model.ssh.open(authHost.id)?.let(::openSshSession)

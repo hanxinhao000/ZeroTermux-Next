@@ -89,6 +89,17 @@ Permissions (Background: notifications, unrestricted battery use, display over o
 
 Permission groups follow the original ZeroTermux. The home page only reminds about the three that affect basic use; other permissions are requested when they are needed, and feature permissions such as camera, contacts, and SMS are left to the plugins that need them. Asking for every permission in turn at first launch would scare first-time users.
 
+## SSH connection
+
+Connecting takes three steps in one dialog: reach the host and check its host key, sign in with the chosen method, and answer the host's sign-in questions.
+
+- On the first connection, the key the host presents is shown (algorithm and SHA256 fingerprint); after checking it the person chooses "Trust and connect", and the key is saved with the host. Later connections with the same key sign in without asking.
+- When the key differs from the saved one, the title says "Host key changed" in the error color and lists the key from the last connection and this one. The default button is "Don't connect"; "Trust new key" sits on the left in the error color, and closing the dialog also means not connecting. A changed key may mean someone is posing as the host, so it must not be easy to click through.
+- When the host asks keyboard-interactive questions (such as a two-factor code), each prompt gets its own field; the host's instruction and prompts are shown as sent, without translation. Rejected answers are explained under the fields and cleared.
+- A dropped session reconnects on its own, waiting longer between attempts; under the terminal it shows "Connection lost. Reconnecting." and the attempt number, with "Stop". After repeated failures or a stop it shows "Disconnected" with "Reconnect" and "Close session". The screen keeps its contents while disconnected but takes no input.
+
+"Host key changed", "Host asks for a verification code" and "Network down" in the debug tools reproduce these three cases.
+
 ## SSH keys
 
 "SSH keys" in Settings lists two groups, keys and security keys; each row shows the type, passphrase or PIN, and how many hosts use it. "Add" can generate a new key (Ed25519 / RSA 4096, passphrase optional), import from a file, or register a security key (a PIN can be required; touch it when registering). When connecting, a key with a passphrase asks for it first; a security key first waits for insertion, asks for a PIN when needed, then waits for a touch. The waiting steps proceed automatically once the key responds, and timeouts can be retried or the authentication method changed. When a passphrase or PIN is wrong, the input explains and clears so it can be re-entered; waiting for a touch during registration has the same timeout. The details page shows the public key (copy, share, with instructions to add it to authorized_keys), the fingerprint, and the hosts using it; the key can be renamed and deleted. After deletion, the hosts and SFTP sync that used it must choose an authentication method again. SSH hosts and SFTP sync pick their authentication method directly from these keys, and the selection menu can also generate or import one on the spot. The same key is often used for several hosts and sync; managing keys in one place keeps a single copy and shows what is affected when a key changes or is deleted. Keeping a separate copy per host is not adopted.
