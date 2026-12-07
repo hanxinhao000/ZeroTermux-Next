@@ -189,6 +189,12 @@ def check(langs):
         if missing or extra:
             print(f"i18n: {lang}: table is out of date ({len(missing)} missing, {len(extra)} removed rows); run export {lang}", file=sys.stderr)
         print(f"i18n: {lang}: {len(table) - empty} of {len(table)} translated, {stale} to check")
+        # The resources are generated: a hand edit would be lost at the next import.
+        resource = resource_path(lang)
+        if resource.read_text(encoding="utf-8") != render(lang):
+            print(f"i18n: {lang}: {resource.relative_to(ROOT)} does not match the table; "
+                  f"put the change in translations/{lang}.csv and run import {lang}", file=sys.stderr)
+            issues = issues + ["resources differ"]
         # An out-of-date table only means some strings show in English; adding a string must not
         # require touching every table, so only rows that would break the app fail the check.
         failed = failed or bool(issues)
@@ -202,7 +208,20 @@ def import_table(lang):
         for issue in issues:
             print(f"i18n: {lang}: {issue}", file=sys.stderr)
         fail("fix the rows above before importing")
-    qualifier, categories = LANGUAGES[lang]
+    out = resource_path(lang)
+    out.parent.mkdir(exist_ok=True)
+    # Fixed LF line ends, so a table imported on Windows produces the same file as anywhere else.
+    out.write_text(render(lang), encoding="utf-8", newline="\n")
+    print(f"i18n: wrote {out.relative_to(ROOT)}")
+
+
+def resource_path(lang):
+    return RES / f"values-{LANGUAGES[lang][0]}" / "strings.xml"
+
+
+def render(lang):
+    """The resource file import writes for the table as it stands."""
+    _, categories = LANGUAGES[lang]
     table = read_table(lang)
     lines = ['<?xml version="1.0" encoding="utf-8"?>',
              f"<!-- Generated from translations/{lang}.csv by tools/i18n.py import; edit the table instead. -->",
@@ -225,11 +244,7 @@ def import_table(lang):
             lines.append(f'        <item quantity="{category}">{xml_text(escape(items[category]))}</item>')
         lines.append("    </plurals>")
     lines.append("</resources>")
-    out = RES / f"values-{qualifier}" / "strings.xml"
-    out.parent.mkdir(exist_ok=True)
-    # Fixed LF line ends, so a table imported on Windows produces the same file as anywhere else.
-    out.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-    print(f"i18n: wrote {out.relative_to(ROOT)}")
+    return "\n".join(lines) + "\n"
 
 
 def xml_text(text):
