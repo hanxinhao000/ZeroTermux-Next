@@ -1,0 +1,158 @@
+package io.zerotermux.next.plugins.data
+
+import io.zerotermux.next.runtime.LaunchSpec
+
+/**
+ * Adds what a plugin script needs to a runtime engine [LaunchSpec]: the plugin's
+ * files bound read-only at the fixed location inside the environment, its data
+ * directory bound read-write next to it, the `ZT_PLUGIN_*` variables, and the
+ * guest program `sh <script>` fed the request on standard input.
+ *
+ * The base spec comes from the runtime launch builders unmodified; each function
+ * returns a new spec and leaves the base untouched. The Termux environment only
+ * runs on PRoot; rootfs environments run on PRoot or chroot-ng.
+ */
+internal object PluginScriptLaunch {
+
+    /** Host-side locations and identity a plugin script needs inside the environment. */
+    data class PluginFiles(
+        /** The plugin's manifest id; also sent as ZT_PLUGIN_ID. */
+        val id: String,
+        /** Host directory holding the installed plugin files; bound read-only. */
+        val dir: String,
+        /** Host directory the plugin may write; bound read-write. */
+        val dataDir: String,
+    )
+
+    private const val TERMUX_PREFIX = "/data/data/com.termux/files/usr"
+    private const val GUEST_OPT_PLUGINS = "/opt/zerotermux/plugins"
+    private const val GUEST_VAR_PLUGINS = "/var/lib/zerotermux/plugins"
+
+    /** Termux environment: the prefix paths sit under the bound com.termux prefix. */
+    fun termuxProot(base: LaunchSpec, plugin: PluginFiles, script: String): LaunchSpec {
+        val guestPlugin = "$TERMUX_PREFIX$GUEST_OPT_PLUGINS/${plugin.id}"
+        val guestData = "$TERMUX_PREFIX$GUEST_VAR_PLUGINS/${plugin.id}"
+        return base.withPluginProot(
+            envPath = "$TERMUX_PREFIX/bin/env",
+            binds = pluginBinds(plugin, guestPlugin, guestData, readOnly = false),
+            envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData),
+            program = listOf("$TERMUX_PREFIX/bin/sh", guestScriptPath(guestPlugin, script)),
+        )
+    }
+
+    /** Rootfs environment on PRoot. */
+    fun rootfsProot(base: LaunchSpec, plugin: PluginFiles, script: String): LaunchSpec {
+        val guestPlugin = "$GUEST_OPT_PLUGINS/${plugin.id}"
+        val guestData = "$GUEST_VAR_PLUGINS/${plugin.id}"
+        return base.withPluginProot(
+            envPath = "/usr/bin/env",
+            binds = pluginBinds(plugin, guestPlugin, guestData, readOnly = false),
+            envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData),
+            program = listOf("/bin/sh", guestScriptPath(guestPlugin, script)),
+        )
+    }
+
+    /** Rootfs environment on chroot-ng, whose binds take a `:ro` suffix for read-only. */
+    fun rootfsChrootNg(base: LaunchSpec, plugin: PluginFiles, script: String): LaunchSpec {
+        val guestPlugin = "$GUEST_OPT_PLUGINS/${plugin.id}"
+        val guestData = "$GUEST_VAR_PLUGINS/${plugin.id}"
+        return base.withPluginChrootNg(
+            binds = pluginBinds(plugin, guestPlugin, guestData, readOnly = true),
+            envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData)
+                .flatMap { listOf("-E", it) },
+            program = listOf("/bin/sh", guestScriptPath(guestPlugin, script)),
+        )
+    }
+
+    /**
+     * `-b SRC:DST` pairs. PRoot has no read-only bind, so under it the plugin
+     * directory is bound normally even though the protocol calls it read-only;
+     * chroot-ng gets `SRC:DST:ro` and the data directory stays writable.
+     */
+    private fun pluginBinds(plugin: PluginFiles, guestPlugin: String, guestData: String, readOnly: Boolean): List<String> {
+        requireSafeId(plugin.id)
+        val pluginBind = if (readOnly) "${plugin.dir}:$guestPlugin:ro" else "${plugin.dir}:$guestPlugin"
+        return listOf("-b", pluginBind, "-b", "${plugin.dataDir}:$guestData")
+    }
+
+    /** `KEY=VALUE` guest environment pairs; chroot-ng turns them into `-E` args. */
+    private fun pluginEnvPairs(id: String, guestPlugin: String, guestData: String): List<String> = listOf(
+        "ZT_PLUGIN_DIR=$guestPlugin",
+        "ZT_PLUGIN_DATA=$guestData",
+        "ZT_PLUGIN_ID=$id",
+    )
+
+    /**
+     * PRoot specs run `env -i` pairs and then the guest program; everything
+     * before the `env` executable is engine options. Plugin binds join the
+     * options, the ZT_PLUGIN_* pairs join the environment, and the program
+     * becomes `sh <script>`.
+     */
+    private fun LaunchSpec.withPluginProot(
+        envPath: String,
+        binds: List<String>,
+        envPairs: List<String>,
+        program: List<String>,
+    ): LaunchSpec {
+        val envIndex = arguments.indexOf(envPath)
+        require(envIndex >= 0 && arguments.getOrNull(envIndex + 1) == "-i") {
+            "not a PRoot launch spec: $envPath is not followed by -i"
+        }
+        var programStart = envIndex + 2
+        // env -i treats every leading argument containing '=' as an assignment,
+        // so the first argument without one is the guest program.
+        while (programStart < arguments.size && '=' in arguments[programStart]) {
+            programStart++
+        }
+        val args = arguments.subList(0, envIndex) + binds +
+            arguments.subList(envIndex, programStart) + envPairs + program
+        return copy(arguments = args)
+    }
+
+    /**
+     * chroot-ng specs take `-b` binds and `-E` variables as options before
+     * `-w <dir> <rootfs> <program>`; plugin options join the existing ones and
+     * the program becomes `sh <script>`.
+     */
+    private fun LaunchSpec.withPluginChrootNg(
+        binds: List<String>,
+        envPairs: List<String>,
+        program: List<String>,
+    ): LaunchSpec {
+        val wIndex = arguments.indexOf("-w")
+        // A PRoot spec has -w too, but its env executable and -i follow the work
+        // directory where chroot-ng puts <rootfs> <program>; -i there means PRoot.
+        require(
+            wIndex >= 0 && wIndex + 2 < arguments.size &&
+                arguments.getOrNull(wIndex + 3) != "-i",
+        ) {
+            "not a chroot-ng launch spec: -w <dir> <rootfs> <program> is missing"
+        }
+        val programStart = wIndex + 3
+        val args = arguments.subList(0, wIndex) + binds + envPairs +
+            arguments.subList(wIndex, programStart) + program
+        return copy(arguments = args)
+    }
+
+    /**
+     * The script path is relative to the plugin root and stays inside the
+     * read-only bind; the manifest already validates it, and this keeps a bad
+     * value from resolving outside the mount inside the guest.
+     */
+    private fun guestScriptPath(pluginDir: String, script: String): String {
+        require(script.isNotBlank() && script.none { it == '\\' } && !script.startsWith("/")) {
+            "bad plugin script path: $script"
+        }
+        require(script.split('/').none { it.isEmpty() || it == "." || it == ".." }) {
+            "bad plugin script path: $script"
+        }
+        return "$pluginDir/$script"
+    }
+
+    /** The id becomes a path segment and an env value; keep it a plain segment. */
+    private fun requireSafeId(id: String) {
+        require(ID_SEGMENT.matches(id)) { "bad plugin id: $id" }
+    }
+
+    private val ID_SEGMENT = Regex("[A-Za-z0-9][A-Za-z0-9._-]*")
+}
