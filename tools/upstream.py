@@ -164,6 +164,19 @@ def load_registries():
             fail(f"{path.name}: 'name' must match the file name")
         if reg.get("kind") not in KINDS:
             fail(f"{path.name}: unknown kind {reg.get('kind')!r}")
+        for field in ("purpose", "notes"):
+            value = reg.get(field)
+            if value is None:
+                continue
+            if not (
+                isinstance(value, dict)
+                and isinstance(value.get("en"), str)
+                and isinstance(value.get("zh"), str)
+            ):
+                fail(
+                    f"{path.name}: '{field}' must be an object "
+                    "with 'en' and 'zh' strings"
+                )
         registries.append(reg)
     if not registries:
         fail(f"no registries found in {UPSTREAM_DIR}")
@@ -182,21 +195,33 @@ def find_registry(name):
 # list
 
 
+def localized(reg, field, lang):
+    """Text field of [reg] in [lang]; bilingual fields are {"en": ..., "zh": ...}."""
+    value = reg.get(field)
+    if isinstance(value, dict):
+        return value.get(lang) or ""
+    return value or ""
+
+
 def cmd_list(args):
     registries = load_registries()
+    lang = args.lang
     if args.markdown:
-        print("| 上游 | 类型 | 版本 | 用途 |")
+        if lang == "zh":
+            print("| 上游 | 类型 | 版本 | 用途 |")
+        else:
+            print("| Upstream | Kind | Version | Purpose |")
         print("| --- | --- | --- | --- |")
         for reg in registries:
             print(
                 f"| {reg['name']} | {reg['kind']} | {reg.get('version', '')} | "
-                f"{reg.get('purpose', '')} |"
+                f"{localized(reg, 'purpose', lang)} |"
             )
         return
     for reg in registries:
         print(
             f"{reg['name']:<20} {reg['kind']:<16} {reg.get('version', ''):<42} "
-            f"{reg.get('purpose', '')}"
+            f"{localized(reg, 'purpose', lang)}"
         )
 
 
@@ -1097,7 +1122,10 @@ def main():
 
     list_parser = sub.add_parser("list", help="list registered upstreams")
     list_parser.add_argument("--markdown", action="store_true",
-                             help="output a markdown table for doc/upstreams.md")
+                             help="output a markdown table for doc/upstreams.md "
+                                  "or doc/upstreams.en.md")
+    list_parser.add_argument("--lang", choices=("zh", "en"), default="zh",
+                             help="language for purpose and notes text")
     list_parser.set_defaults(func=cmd_list)
 
     check_parser = sub.add_parser("check", help="query upstreams for newer versions")

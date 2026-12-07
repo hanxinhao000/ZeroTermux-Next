@@ -1,6 +1,9 @@
 {
   "name": "rootfs-images",
-  "purpose": "发行版环境的 rootfs 镜像目录：运行时按目录页取最新构建并用 SHA256SUMS 校验",
+  "purpose": {
+    "en": "Rootfs image directory for distribution environments: the latest build is taken from the directory page at runtime and verified with SHA256SUMS",
+    "zh": "发行版环境的 rootfs 镜像目录：运行时按目录页取最新构建并用 SHA256SUMS 校验"
+  },
   "license": "随发行版：Debian、Ubuntu、Alpine 各自许可证",
   "source": "https://images.linuxcontainers.org",
   "homepage": "https://images.linuxcontainers.org",
@@ -33,5 +36,8 @@
     "unittest:io.zerotermux.next.runtime.RootfsCatalogTest",
     "设备实测清单第 4 条（下载 Debian rootfs 并启动）"
   ],
-  "notes": "版本在运行时从目录页取最新构建，不在此锁定；校验方式是构建目录里的 SHA256SUMS 文件，记录 rootfs.tar.xz 的 sha256。"
+  "notes": {
+    "en": "The version is not pinned here: the latest build is taken from the directory page at runtime. Verification uses the SHA256SUMS file in the build directory, which records the sha256 of rootfs.tar.xz.",
+    "zh": "版本在运行时从目录页取最新构建，不在此锁定；校验方式是构建目录里的 SHA256SUMS 文件，记录 rootfs.tar.xz 的 sha256。"
+  }
 }

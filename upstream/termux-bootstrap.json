@@ -1,6 +1,9 @@
 {
   "name": "termux-bootstrap",
-  "purpose": "Termux 官方初始文件包：解压后得到 Termux 前缀",
+  "purpose": {
+    "en": "Official Termux bootstrap archive: extracting it produces the Termux prefix",
+    "zh": "Termux 官方初始文件包：解压后得到 Termux 前缀"
+  },
   "license": "混合（各软件包自带许可证，termux-packages 仓库未声明单一许可证）",
   "source": "https://github.com/termux/termux-packages",
   "homepage": "https://github.com/termux/termux-packages",
@@ -21,5 +24,8 @@
     "unittest:io.zerotermux.next.runtime.TermuxBootstrapTest",
     "设备实测清单第 1 条至第 3 条"
   ],
-  "notes": "version 是 GitHub release 标签，下载地址中的 + 写作 %2B；同一 release 还有 arm 与 i686 包，本项目只用 aarch64 与 x86_64。构建时由 Gradle 把本文件复制进 assets，应用运行时读取。"
+  "notes": {
+    "en": "version is the GitHub release tag; the + in download URLs is written %2B. The same release also has arm and i686 packages; this project uses only aarch64 and x86_64. Gradle copies this file into assets at build time and the app reads it at runtime.",
+    "zh": "version 是 GitHub release 标签，下载地址中的 + 写作 %2B；同一 release 还有 arm 与 i686 包，本项目只用 aarch64 与 x86_64。构建时由 Gradle 把本文件复制进 assets，应用运行时读取。"
+  }
 }

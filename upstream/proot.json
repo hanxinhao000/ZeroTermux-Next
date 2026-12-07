@@ -1,6 +1,9 @@
 {
   "name": "proot",
-  "purpose": "PRoot 运行引擎：libproot.so 与加载器 libproot_loader.so",
+  "purpose": {
+    "en": "PRoot runtime engine: libproot.so and the libproot_loader.so loader",
+    "zh": "PRoot 运行引擎：libproot.so 与加载器 libproot_loader.so"
+  },
   "license": "GPL-2.0-only",
   "source": "https://github.com/termux/proot",
   "homepage": "https://github.com/termux/proot",
@@ -26,5 +29,8 @@
     "unittest:io.zerotermux.next.runtime.RuntimeLaunchTest",
     "设备实测清单第 4 条至第 6 条（PRoot 发行版环境）"
   ],
-  "notes": "Termux 官方源只保留每个包的最新版，锁定版本被移除后 files 里的地址会失效；更新前先把产物存档到本项目发布页并填写 archive 字段，构建优先使用存档地址。"
+  "notes": {
+    "en": "The official Termux repository keeps only the latest version of each package; once a pinned version is removed the URLs in files stop working. Before updating, archive the artifacts on this project's release page and fill in the archive field; builds prefer the archive URLs.",
+    "zh": "Termux 官方源只保留每个包的最新版，锁定版本被移除后 files 里的地址会失效；更新前先把产物存档到本项目发布页并填写 archive 字段，构建优先使用存档地址。"
+  }
 }

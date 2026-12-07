@@ -1,13 +1,16 @@
 # 上游登记与同步
 
+[English](upstreams.en.md)
+
 项目依赖的每个上游都在 `upstream/` 里登记一个 JSON 文件，同步只走 `tools/upstream.py` 一个入口。任何人（包括 AI 工具）按本文档的步骤做一次同步，不需要事先了解项目。决定见 [decisions/0019](decisions/0019-upstream-sync.md)。
 
 ## 上游一览
 
-下表由 `python3 tools/upstream.py list --markdown` 生成；登记文件有改动后重新生成并替换本节。
+下表由 `python3 tools/upstream.py list --markdown --lang zh` 生成；登记文件有改动后重新生成并替换本节。英文版见 [upstreams.en.md](upstreams.en.md)。
 
 | 上游 | 类型 | 版本 | 用途 |
 | --- | --- | --- | --- |
+| chroot-ng | git-source | 1.6.0 | 发行版环境可选的 chroot-ng 运行引擎，打成 arm64 原生库 |
 | libandroid-shmem | termux-package | 0.7 | PRoot 的依赖库：Android 共享内存 |
 | libtalloc | termux-package | 2.5.0 | PRoot 的依赖库：talloc 内存管理 |
 | proot | termux-package | 5.1.107.104 | PRoot 运行引擎：libproot.so 与加载器 libproot_loader.so |
@@ -18,7 +21,7 @@
 
 `upstream/<名称>.json`，一个上游一个文件，文件名与 `name` 字段一致。字段：
 
-- `name`、`purpose`（在本项目中的用途，一句中文）、`license`、`source`（上游源码地址）、`homepage`。
+- `name`、`purpose`（在本项目中的用途，一句说明）、`license`、`source`（上游源码地址）、`homepage`。`purpose` 与 `notes` 是同时含 `en` 与 `zh` 的对象（[decisions/0021](decisions/0021-bilingual-text.md)），`list --lang` 按语言取用。
 - `kind`：`termux-package`（Termux 官方源的 .deb）、`release-asset`（GitHub release 附件）、`git-source`（按提交编译）、`index`（运行时按目录页取最新版并用校验文件核对，例如 rootfs 镜像）。
 - `version`：锁定的版本。`index` 类不固定版本，写 `latest`。
 - 锁定信息按 kind：
@@ -28,7 +31,7 @@
 - `archive`（可选）：本项目发布页上的存档地址，每个 abi 一个。填写后生成产物只用存档地址，sha256 校验不变。见「存档到发行页」。
 - `outputs`：生成到仓库里的产物路径。
 - `verify`：验证条目，写法见下。
-- `notes`：特殊情况。
+- `notes`：特殊情况，同样是 `en`/`zh` 对象。
 
 `verify` 条目三种写法：`unittest:<测试类全名>` 在本机跑对应单元测试；`run:<shell 命令>` 在本机执行该命令；其他文字原样打印为待办，设备实测清单的条目编号写在这里。
 

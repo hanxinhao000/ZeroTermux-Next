@@ -1,6 +1,9 @@
 {
   "name": "libtalloc",
-  "purpose": "PRoot 的依赖库：talloc 内存管理",
+  "purpose": {
+    "en": "PRoot dependency: talloc memory management",
+    "zh": "PRoot 的依赖库：talloc 内存管理"
+  },
   "license": "LGPL-3.0",
   "source": "https://github.com/samba-team/samba/tree/master/lib/talloc",
   "homepage": "https://www.samba.org/",
@@ -23,5 +26,8 @@
   "verify": [
     "设备实测清单第 4 条至第 6 条（随 proot 条目）"
   ],
-  "notes": "deb 内 SONAME 为 libtalloc.so.2，prepare 改写为 libtalloc.so；Termux 官方源只保留最新版，需存档。"
+  "notes": {
+    "en": "The SONAME inside the deb is libtalloc.so.2; prepare rewrites it to libtalloc.so. The official Termux repository keeps only the latest version; archive it.",
+    "zh": "deb 内 SONAME 为 libtalloc.so.2，prepare 改写为 libtalloc.so；Termux 官方源只保留最新版，需存档。"
+  }
 }
