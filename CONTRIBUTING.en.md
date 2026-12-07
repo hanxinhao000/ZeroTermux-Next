@@ -20,6 +20,19 @@ The main app accepts changes to the runtime core, the interface framework and sh
 
 When changing a document, update the other language's version in the same commit; the rules are in "Text and languages" in the design document.
 
+## Translations
+
+The interface already has Chinese and English. Other languages are translated with tables, without writing code:
+
+1. Open your language's table under `translations/` (for example `ja.csv`) in Excel, LibreOffice, or any spreadsheet program, and save it as UTF-8 CSV. If your language has no table yet, ask in an issue and a maintainer will generate one.
+2. Fill in only the `translation` column: `en` is the source, `zh` is a Chinese reference, and `key` and `quantity` must not change. Keep placeholders such as `%1$s` and `%d` as they are, moved to where they fit in the sentence; `
+` is a line break and must appear as many times as in the source. Rows with a `quantity` are the singular and plural forms of one sentence; fill them in as your language needs.
+3. A row whose `status` is `check` had its English changed; update the translation against the new source and clear that cell.
+4. Before submitting, run `python3 tools/i18n.py check <lang>`, which points out rows whose placeholders or line breaks differ; without Python you can submit anyway and CI checks it.
+5. The PR contains only the table. After merging, a maintainer runs `tools/i18n.py import` to generate the app's resources.
+
+AI translation or review is fine, but read it yourself: wording should follow the app's text rules ("Text and languages" in the design document), and one term should be translated the same way throughout the table.
+
 ## About AI tools
 
 You may use AI tools to write code, documents, and designs; you do not need to say which tool you used. But the person submitting the PR must:

@@ -34,6 +34,9 @@ jobs:
       - name: Prepare runtime libraries
         run: python3 tools/upstream.py prepare
 
+      - name: Check translation tables
+        run: python3 tools/i18n.py check
+
       - name: Build and lint
         run: ./gradlew :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkNativeAlignment
 
