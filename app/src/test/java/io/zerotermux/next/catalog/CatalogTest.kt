@@ -15,6 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import io.zerotermux.next.catalog.data.CatalogStore
+import io.zerotermux.next.environment.RuntimeKind
 import io.zerotermux.next.plugins.LocalizedText
 import io.zerotermux.next.plugins.PluginContributions
 import io.zerotermux.next.plugins.PluginManifest
@@ -247,6 +248,22 @@ class CatalogTest {
     }
 
     @Test
+    fun runtimesDefaultToAllAndUnknownBackendsAreIgnored() {
+        val declared = baseRootfsItem().put("id", "declared").put("runtimes", JSONArray(listOf("proot", "future-engine")))
+        val onlyUnknown = baseRootfsItem().put("id", "unknown").put("runtimes", JSONArray(listOf("future-engine")))
+        val empty = baseRootfsItem().put("id", "empty").put("runtimes", JSONArray())
+        val catalog = parse(catalogBytes(baseRootfsItem(), declared, onlyUnknown, empty))
+
+        assertNull(catalog?.items?.get(0)?.runtimes)
+        assertEquals(setOf(RuntimeKind.PRoot), catalog?.items?.get(1)?.runtimes)
+        assertEquals(2, catalog?.items?.size)
+        assertEquals(
+            listOf("no supported runtime", "invalid runtimes"),
+            catalog?.skipped?.map { it.reason },
+        )
+    }
+
+    @Test
     fun parseFailsOnWrongSchemaOrBrokenJson() {
         fun parse(text: String) = CatalogStore.parse(text.toByteArray())
         assertNull(parse("""{"schema":2,"generatedAt":1,"items":[]}"""))
@@ -333,6 +350,7 @@ class CatalogTest {
         chunks = null,
         sharedBy = null,
         publishedAt = null,
+        runtimes = null,
         manifest = manifest(id, version),
         developerVerified = false,
         installs = 0,

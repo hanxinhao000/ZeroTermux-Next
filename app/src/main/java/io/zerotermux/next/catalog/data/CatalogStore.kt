@@ -17,6 +17,7 @@ import io.zerotermux.next.catalog.PluginItem
 import io.zerotermux.next.catalog.RootfsFormat
 import io.zerotermux.next.catalog.RootfsItem
 import io.zerotermux.next.catalog.SkippedItem
+import io.zerotermux.next.environment.RuntimeKind
 import io.zerotermux.next.plugins.LocalizedText
 import io.zerotermux.next.plugins.data.ManifestResult
 import io.zerotermux.next.plugins.data.compareVersions
@@ -44,6 +45,14 @@ internal object CatalogStore {
 
     /** Files larger than this must carry per-block checksums. */
     private const val CHUNK_THRESHOLD = 16L * 1024 * 1024
+
+    /** Catalog names of the runtime backends, as doc/runtime.md lists them. */
+    private val CATALOG_RUNTIMES = mapOf(
+        "avf" to RuntimeKind.Avf,
+        "proot" to RuntimeKind.PRoot,
+        "chroot-ng" to RuntimeKind.ChrootNg,
+        "termux" to RuntimeKind.Termux,
+    )
     private val SHA256_HEX = Regex("[0-9a-fA-F]{64}")
 
     /** ECDSA P-256 / SHA-256 over the raw catalog.json bytes; the signature is DER, Base64 encoded. */
@@ -171,10 +180,18 @@ internal object CatalogStore {
             sharedBy = null
             publishedAt = null
         }
-        return if (kind == "plugin") {
-            parsePluginItem(item, id, origin, version, url, sha256, size, chunks, sharedBy, publishedAt, reject)
+        val runtimes: Set<RuntimeKind>? = if (item.isNull("runtimes")) {
+            null
         } else {
-            parseRootfsItem(item, id, origin, version, url, sha256, size, chunks, sharedBy, publishedAt, reject)
+            val names = readStringList(item, "runtimes") ?: return reject("invalid runtimes")
+            // Backends this version of the app does not have are ignored; an item that names only
+            // such backends cannot run here at all.
+            names.mapNotNull { CATALOG_RUNTIMES[it] }.toSet().ifEmpty { return reject("no supported runtime") }
+        }
+        return if (kind == "plugin") {
+            parsePluginItem(item, id, origin, version, url, sha256, size, chunks, sharedBy, publishedAt, runtimes, reject)
+        } else {
+            parseRootfsItem(item, id, origin, version, url, sha256, size, chunks, sharedBy, publishedAt, runtimes, reject)
         }
     }
 
@@ -189,6 +206,7 @@ internal object CatalogStore {
         chunks: CatalogChunks?,
         sharedBy: String?,
         publishedAt: Long?,
+        runtimes: Set<RuntimeKind>?,
         reject: (String) -> CatalogItem?,
     ): CatalogItem? {
         val manifestJson = item.opt("manifest") as? JSONObject ?: return reject("invalid manifest")
@@ -204,7 +222,7 @@ internal object CatalogStore {
             ?: return reject("invalid installs")
         return PluginItem(
             id = id, origin = origin, version = version, url = url, sha256 = sha256, size = size,
-            chunks = chunks, sharedBy = sharedBy, publishedAt = publishedAt,
+            chunks = chunks, sharedBy = sharedBy, publishedAt = publishedAt, runtimes = runtimes,
             manifest = manifest, developerVerified = developerVerified, installs = installs,
         )
     }
@@ -220,6 +238,7 @@ internal object CatalogStore {
         chunks: CatalogChunks?,
         sharedBy: String?,
         publishedAt: Long?,
+        runtimes: Set<RuntimeKind>?,
         reject: (String) -> CatalogItem?,
     ): CatalogItem? {
         val name = readCatalogText(item, "name") ?: return reject("invalid name")
@@ -238,7 +257,7 @@ internal object CatalogStore {
             ?: return reject("invalid installedSize")
         return RootfsItem(
             id = id, origin = origin, version = version, url = url, sha256 = sha256, size = size,
-            chunks = chunks, sharedBy = sharedBy, publishedAt = publishedAt,
+            chunks = chunks, sharedBy = sharedBy, publishedAt = publishedAt, runtimes = runtimes,
             name = name, summary = summary, distribution = distribution, release = release,
             arch = arch, format = format, compression = compression, installedSize = installedSize,
         )

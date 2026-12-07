@@ -1,5 +1,6 @@
 package io.zerotermux.next.catalog
 
+import io.zerotermux.next.environment.RuntimeKind
 import io.zerotermux.next.plugins.LocalizedText
 import io.zerotermux.next.plugins.PluginManifest
 
@@ -53,6 +54,9 @@ internal sealed interface CatalogItem {
 
     /** Community publication time in epoch seconds; null for official items. */
     val publishedAt: Long?
+
+    /** Runtimes the item declares it supports; null when it declares none, meaning all of them. */
+    val runtimes: Set<RuntimeKind>?
 }
 
 /** A plugin package (.ztplugin) listed in the catalog. */
@@ -66,6 +70,7 @@ internal data class PluginItem(
     override val chunks: CatalogChunks?,
     override val sharedBy: String?,
     override val publishedAt: Long?,
+    override val runtimes: Set<RuntimeKind>?,
     /** The plugin.json the package declares, already validated by the plugin manifest parser. */
     val manifest: PluginManifest,
     /** The maintainers verified the developer's identity; says nothing about safety. */
@@ -85,6 +90,7 @@ internal data class RootfsItem(
     override val chunks: CatalogChunks?,
     override val sharedBy: String?,
     override val publishedAt: Long?,
+    override val runtimes: Set<RuntimeKind>?,
     val name: LocalizedText,
     val summary: LocalizedText,
     /** The Linux distribution the rootfs belongs to, e.g. debian. */
