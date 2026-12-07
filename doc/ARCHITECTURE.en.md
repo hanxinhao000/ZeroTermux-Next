@@ -47,6 +47,7 @@ The source root package is `io.zerotermux.next`, which contains only `MainActivi
 | `ai` | AI settings, confirmation modes, models of AI steps and replies; `data/` settings storage, mock AI and connection test; `ui/` settings page, panel for composing a task in the terminal |
 | `ssh` | Models for hosts, authentication methods, and keys; `data/` mock SSH backend, key store; `ui/` host rows and edit dialog, authentication, key pages |
 | `plugins` | Plugin model, manifest and script protocol types; `data/` plugin catalog and install state, `plugin.json` parsing, `.ztplugin` package checks and installation, script calls; `ui/` marketplace and details |
+| `catalog` | Item types of the `catalog.json` download catalog shared by plugins and rootfs; `data/` signature verification, parsing, skip reasons, and local cache read/write |
 | `sync` | Sync methods and configuration; `data/` local persistence; `ui/` settings page |
 | `settings` | Models for appearance, navigation (including the bottom bar tab `Destination`), permissions, and language; `data/` permission reminders, language storage; `ui/` settings home, permissions, about, debug tools |
 | `repair` | Repair mode page |
