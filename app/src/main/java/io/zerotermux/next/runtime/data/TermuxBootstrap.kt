@@ -1,5 +1,6 @@
 package io.zerotermux.next.runtime.data
 
+import android.content.res.AssetManager
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -16,8 +17,9 @@ import java.util.zip.ZipException
 import java.util.zip.ZipFile
 
 /**
- * The official Termux bootstrap archive: pinned download locations and checksums,
- * integrity verification, and extraction into the Termux prefix.
+ * The official Termux bootstrap archive: the pinned release is read from the
+ * upstream registry bundled as an asset, then integrity verification and
+ * extraction into the Termux prefix work on local files only.
  *
  * The caller downloads the archive, runs [verify], checks the space with
  * [requiredSpace] and then calls [install]. Extraction goes to a staging directory
@@ -26,8 +28,8 @@ import java.util.zip.ZipFile
  */
 internal object TermuxBootstrap {
 
-    /** Release tag of the pinned bootstrap archives on termux/termux-packages. */
-    const val VERSION = "bootstrap-2026.12.06-r1+apt.android-7"
+    /** Asset path of the registry file Gradle copies from upstream/ at build time. */
+    const val REGISTRY_ASSET = "upstream/termux-bootstrap.json"
 
     /**
      * Second-stage script inside the prefix, relative to the prefix root. The runtime
@@ -38,6 +40,7 @@ internal object TermuxBootstrap {
 
     private const val SYMLINKS_ENTRY = "SYMLINKS.txt"
     private const val SYMLINK_SEPARATOR = '←'
+    private val SHA256_HEX = Regex("[0-9a-f]{64}")
 
     /**
      * Programs that must stay executable after extraction, mirroring termux-app's
@@ -47,27 +50,59 @@ internal object TermuxBootstrap {
     private val EXECUTABLE_PREFIXES = listOf("bin/", "libexec/", "lib/apt/apt-helper", "lib/apt/methods/")
     private val EXECUTABLE_PERMISSIONS = PosixFilePermissions.fromString("rwx------")
 
-    /** The bootstrap archives are published per termux-packages build architecture. */
-    enum class Abi(val archiveName: String, val downloadUrl: String, val sha256: String) {
-        AARCH64(
-            archiveName = "aarch64",
-            downloadUrl = "https://github.com/termux/termux-packages/releases/download/" +
-                "bootstrap-2026.12.06-r1%2Bapt.android-7/bootstrap-aarch64.zip",
-            sha256 = "ec8a753279a52b2499a60eaf9845aba34c1e079726ebd5eab0ce6287312b94ba",
-        ),
-        X86_64(
-            archiveName = "x86_64",
-            downloadUrl = "https://github.com/termux/termux-packages/releases/download/" +
-                "bootstrap-2026.12.06-r1%2Bapt.android-7/bootstrap-x86_64.zip",
-            sha256 = "4a4cb1ac0401148587add11d3eb38e94933c846dea750be9e9459f84b1986e21",
-        ),
+    /** One pinned bootstrap archive; [abi] is the termux-packages arch name. */
+    data class Archive(val abi: String, val url: String, val sha256: String)
+
+    /** The pinned bootstrap release: the tag plus one archive per ABI. */
+    data class Release(val version: String, val archives: Map<String, Archive>)
+
+    /**
+     * Reads the bundled registry asset; null when it is missing or malformed.
+     * The asset is produced by the Gradle build from upstream/termux-bootstrap.json.
+     */
+    fun load(assets: AssetManager): Release? = try {
+        assets.open(REGISTRY_ASSET).bufferedReader(Charsets.UTF_8).use {
+            parseRelease(it.readText())
+        }
+    } catch (e: IOException) {
+        null
+    } catch (e: RuntimeException) {
+        null
+    }
+
+    /**
+     * Parses the registry JSON into a [Release]; pure function, null on malformed
+     * input. Only the fields the app needs are read; the rest of the registry
+     * (license, notes, verify) is for the sync tooling.
+     */
+    fun parseRelease(json: String): Release? {
+        val root = try {
+            Json.parse(json) as? JsonValue.Obj
+        } catch (e: JsonException) {
+            return null
+        } ?: return null
+        val version = (root["version"] as? JsonValue.Str)?.value
+            ?.takeIf { it.isNotEmpty() } ?: return null
+        val files = root["files"] as? JsonValue.Obj ?: return null
+        val archives = LinkedHashMap<String, Archive>()
+        for ((abi, value) in files.fields) {
+            val entry = value as? JsonValue.Obj ?: return null
+            val url = (entry["url"] as? JsonValue.Str)?.value
+                ?.takeIf { it.isNotEmpty() } ?: return null
+            val sha256 = (entry["sha256"] as? JsonValue.Str)?.value
+                ?.takeIf { SHA256_HEX.matches(it) } ?: return null
+            if (abi.isEmpty()) return null
+            archives[abi] = Archive(abi = abi, url = url, sha256 = sha256)
+        }
+        if (archives.isEmpty()) return null
+        return Release(version = version, archives = archives)
     }
 
     /** Outcome of [verify] and [install]; failures carry enough detail to report. */
     sealed interface Result {
         data object Success : Result
 
-        /** The file's SHA-256 differs from the pinned value in [Abi.sha256]. */
+        /** The file's SHA-256 differs from the pinned value in [Archive.sha256]. */
         data class ChecksumMismatch(val expected: String, val actual: String) : Result
 
         /** The archive's uncompressed size exceeds the free space at the destination. */
@@ -84,15 +119,15 @@ internal object TermuxBootstrap {
     }
 
     /**
-     * Compares the file's SHA-256 with the pinned checksum of [abi]. The caller runs
-     * this after downloading and before [install]; installation does not re-check.
+     * Compares the file's SHA-256 with the pinned checksum of [archive]. The caller
+     * runs this after downloading and before [install]; installation does not re-check.
      */
-    fun verify(file: File, abi: Abi): Result = try {
+    fun verify(file: File, archive: Archive): Result = try {
         val actual = sha256Hex(file)
-        if (actual.equals(abi.sha256, ignoreCase = true)) {
+        if (actual.equals(archive.sha256, ignoreCase = true)) {
             Result.Success
         } else {
-            Result.ChecksumMismatch(expected = abi.sha256, actual = actual)
+            Result.ChecksumMismatch(expected = archive.sha256, actual = actual)
         }
     } catch (e: IOException) {
         Result.IoError(e.message ?: "cannot read ${file.path}")

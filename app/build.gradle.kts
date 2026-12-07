@@ -3,6 +3,7 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Copy
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.PathSensitive
@@ -60,6 +61,13 @@ android {
         jniLibs {
             // PRoot and its loader must exist as files in the native library directory to run.
             useLegacyPackaging = true
+        }
+    }
+
+    sourceSets {
+        getByName("main") {
+            // generateUpstreamAssets copies the registry files the app reads into this dir.
+            assets.srcDir("build/generated/upstream-assets")
         }
     }
 
@@ -184,7 +192,7 @@ val checkRuntimeLibs = tasks.register("checkRuntimeLibs") {
         val missingRuntime = runtimeLibPaths.filterNot { File(runtimeJniLibsDir, it).isFile }
         if (missingRuntime.isNotEmpty()) {
             problems += "Missing runtime libraries in app/src/main/jniLibs: " +
-                "${missingRuntime.joinToString()}. Run `python3 tools/prepare-runtime.py` first."
+                "${missingRuntime.joinToString()}. Run `python3 tools/upstream.py prepare` first."
         }
         val missingChrootNg = chrootNgLibPaths.filterNot { File(runtimeJniLibsDir, it).isFile }
         if (missingChrootNg.isNotEmpty()) {
@@ -196,6 +204,17 @@ val checkRuntimeLibs = tasks.register("checkRuntimeLibs") {
         }
     }
 }
+
+val generateUpstreamAssets = tasks.register<Copy>("generateUpstreamAssets") {
+    description = "Copies the upstream registry files the app reads into generated assets"
+    from(rootProject.file("upstream/termux-bootstrap.json"))
+    into("build/generated/upstream-assets/upstream")
+}
+
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }
+    .configureEach {
+        dependsOn(generateUpstreamAssets)
+    }
 
 tasks.named("preBuild") {
     dependsOn(checkRuntimeLibs)
