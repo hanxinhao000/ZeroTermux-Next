@@ -7,12 +7,12 @@ Issues, suggestions, and code contributions are welcome. Before you start, read 
 ## Process
 
 1. **Open an issue first.** Bug reports, feature suggestions, and design proposals each have a template. Small typos and obvious defects can go straight to a PR; for new features, interface changes, and architecture-related changes, discuss them in an issue first and start work after the direction is confirmed.
-2. **Check existing decisions.** [doc/decisions/](doc/decisions/README.en.md) records the trade-offs already made. To change one of them, explain your reasoning in an issue; once the discussion is accepted, attach a new decision record with the PR.
+2. **Read the current rules.** The [design document](doc/design.en.md), [architecture](doc/ARCHITECTURE.en.md), and [runtime core](doc/runtime.en.md) hold the rules already set and their reasons. To change one of these rules, explain your reasoning in an issue first; once the discussion is accepted, change the document in the same PR.
 3. **Work on your own branch.** One PR solves one thing; one commit does one thing.
 4. **Verify it yourself.** Build as described in the [development document](doc/development.en.md) and operate it on an emulator or a real device. For interface changes, check Simplified Chinese and English, light and dark, and when the layout changes also check 150% font size and landscape, and attach screenshots to the PR.
 5. **Submit the PR.** Fill in the template: what changed, why, and how it was verified. The PR automatically runs the architecture check, unit tests, build, and lint; failures must be fixed first. Fixes may go in the same commit as the original change or in a separate commit.
 
-When changing a document, update the other language's version in the same commit; see [decision 0021](doc/decisions/0021-bilingual-text.en.md).
+When changing a document, update the other language's version in the same commit; the rules are in "Text and languages" in the design document.
 
 ## About AI tools
 
@@ -26,4 +26,4 @@ Changes that were not verified will be closed.
 
 ## License
 
-Contributions are submitted under [GPL-3.0](LICENSE). Only submit content you have the right to publish under that license; when introducing third-party material or code, state its source and license in the PR.
+Contributions are submitted under [GPL-3.0](LICENSE), the same license as Termux and ZeroTermux, so their code can be reused directly. Only submit content you have the right to publish under that license; when introducing third-party material or code, state its source and license in the PR.

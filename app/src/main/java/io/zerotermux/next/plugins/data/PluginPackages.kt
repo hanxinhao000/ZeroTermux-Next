@@ -15,7 +15,7 @@ import java.util.zip.ZipException
 import java.util.zip.ZipFile
 
 /**
- * `.ztplugin` packages: a zip archive with `plugin.json` at its root (decision 0020). Plugins
+ * `.ztplugin` packages: a zip archive with `plugin.json` at its root (doc/runtime.md, Plugins). Plugins
  * carry no Android code, so installing one means checking the archive, unpacking it under the
  * plugins root and tracking which version is current; running its scripts is the launcher's job.
  *

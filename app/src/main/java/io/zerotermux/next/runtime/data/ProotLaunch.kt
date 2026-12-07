@@ -10,7 +10,7 @@ private const val TERMUX_PREFIX = "/data/data/com.termux/files/usr"
 private const val TERMUX_HOME = "/data/data/com.termux/files/home"
 private const val TERMUX_CACHE = "/data/data/com.termux/cache"
 
-/** Launch arguments for termux/proot, following the tested tx/dx scripts (decision 0016). */
+/** Launch arguments for termux/proot, following the tested tx/dx scripts (doc/runtime.md, Runtime engine). */
 internal object ProotLaunch {
 
     /**

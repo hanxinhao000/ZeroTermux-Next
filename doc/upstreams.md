@@ -2,7 +2,7 @@
 
 [English](upstreams.en.md)
 
-项目依赖的每个上游都在 `upstream/` 里登记一个 JSON 文件，同步只走 `tools/upstream.py` 一个入口。任何人（包括 AI 工具）按本文档的步骤做一次同步，不需要事先了解项目。决定见 [decisions/0019](decisions/0019-upstream-sync.md)。
+项目依赖的每个上游都在 `upstream/` 里登记一个 JSON 文件，同步只走 `tools/upstream.py` 一个入口。任何人（包括 AI 工具）按本文档的步骤做一次同步，不需要事先了解项目。规则与理由见 [runtime.md](runtime.md) 的“上游同步”。
 
 ## 上游一览
 
@@ -21,7 +21,7 @@
 
 `upstream/<名称>.json`，一个上游一个文件，文件名与 `name` 字段一致。字段：
 
-- `name`、`purpose`（在本项目中的用途，一句说明）、`license`、`source`（上游源码地址）、`homepage`。`purpose` 与 `notes` 是同时含 `en` 与 `zh` 的对象（[decisions/0021](decisions/0021-bilingual-text.md)），`list --lang` 按语言取用。
+- `name`、`purpose`（在本项目中的用途，一句说明）、`license`、`source`（上游源码地址）、`homepage`。`purpose` 与 `notes` 是同时含 `en` 与 `zh` 的对象，`list --lang` 按语言取用。
 - `kind`：`termux-package`（Termux 官方源的 .deb）、`release-asset`（GitHub release 附件）、`git-source`（按提交编译）、`index`（运行时按目录页取最新版并用校验文件核对，例如 rootfs 镜像）。
 - `version`：锁定的版本。`index` 类不固定版本，写 `latest`。
 - 锁定信息按 kind：

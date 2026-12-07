@@ -1,5 +1,5 @@
 name: 设计提案 / Design proposal
-description: 界面、交互或架构上的改动，包括改变已有决定 / Changes to the interface, interaction, or architecture, including changing existing decisions
+description: 界面、交互或架构上的改动，包括改变设计文档里的规则 / Changes to the interface, interaction, or architecture, including changing rules in the design documents
 labels: [design]
 body:
   - type: textarea
@@ -23,5 +23,5 @@ body:
   - type: input
     id: decision
     attributes:
-      label: 涉及的已有决定 / Related existing decisions
-      description: doc/decisions/ 中相关记录的编号，没有就留空。/ The numbers of related records in doc/decisions/; leave empty if none.
+      label: 涉及的现有规则 / Related existing rules
+      description: doc/design.md、doc/ARCHITECTURE.md 或 doc/runtime.md 中相关的章节，没有就留空。/ The related sections of doc/design.md, doc/ARCHITECTURE.md, or doc/runtime.md; leave empty if none.

@@ -10,7 +10,7 @@ import io.zerotermux.next.plugins.PluginManifest
 
 /**
  * What [manifest] declares it changes, for the "What it changes" section of the plugin page
- * (decision 0020): [DeclaredChanges.ui] lists the extension points in use and
+ * (doc/runtime.md, Plugins): [DeclaredChanges.ui] lists the extension points in use and
  * [DeclaredChanges.exec] what its scripts may do. The page maps each item to text.
  */
 internal fun declaredChanges(manifest: PluginManifest): DeclaredChanges {

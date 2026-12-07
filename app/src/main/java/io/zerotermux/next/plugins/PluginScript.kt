@@ -1,7 +1,7 @@
 package io.zerotermux.next.plugins
 
 /**
- * The call protocol between the app and plugin scripts (decision 0020). The app
+ * The call protocol between the app and plugin scripts (doc/runtime.md, Plugins). The app
  * writes a [PluginRequest] as one JSON object to the script's standard input and
  * reads a [PluginResponse] back from its standard output; standard error goes to
  * the log. Scripts run inside an environment as the user, launched through the

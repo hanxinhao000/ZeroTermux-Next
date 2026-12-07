@@ -72,7 +72,7 @@ private const val EM_AARCH64 = 183
 /**
  * Architecture of the binaries a package carries, read from the ELF header's e_machine. Anything
  * that is not a recognizable ELF header reports Unknown instead of guessing, so the caller can
- * refuse the import (decision 0017).
+ * refuse the import (doc/runtime.md, Backup import and export).
  */
 internal fun elfArchitecture(header: ByteArray): ElfArchitecture {
     if (header.size < ELF_HEADER_MIN_SIZE) return ElfArchitecture.Unknown

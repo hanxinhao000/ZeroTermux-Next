@@ -16,8 +16,11 @@ doc/
   ARCHITECTURE.md    本文
   design.md          界面规则与各页面设计
   development.md     构建、示例数据、验证方法
-  decisions/         决策记录
+  runtime.md         运行核心、备份格式、下载清单、插件
+  upstreams.md       上游的登记与同步流程
   icon/              应用图标源文件
+upstream/            每个上游一个登记文件（来源、锁定版本、校验值、许可证）
+tools/upstream.py    上游的检查、更新、验证与构建产物生成
 app/                 Android 应用（目前唯一的模块）
   build.gradle.kts   构建类型（debug、demo、release）与 checkArchitecture 任务
   src/main/
@@ -43,11 +46,11 @@ gradle/, gradlew     Gradle Wrapper
 | `terminal` | 终端页、原型命令行、让 AI 操作会话的 `TerminalAgent`、按会话持有输入与 AI 的 `TerminalWorkspace` 与输入区上方的 AI 栏 |
 | `ai` | AI 设置、确认方式、AI 的步骤与回答等模型；`data/` 设置存储、模拟的 AI 与连接测试；`ui/` 设置页、终端里布置任务的面板 |
 | `ssh` | 主机、认证方式、密钥的模型；`data/` 模拟 SSH 后端、密钥存储；`ui/` 主机行与编辑框、认证、密钥页 |
-| `plugins` | 插件模型；`data/` 插件目录与安装状态；`ui/` 市场与详情 |
+| `plugins` | 插件模型、清单与脚本协议的类型；`data/` 插件目录与安装状态、`plugin.json` 解析、`.ztplugin` 安装包的校验与安装、脚本调用；`ui/` 市场与详情 |
 | `sync` | 同步方式与配置；`data/` 本地保存；`ui/` 设置页 |
 | `settings` | 外观、导航（含底栏页签 `Destination`）、权限、语言的设置模型；`data/` 权限提醒、语言存储；`ui/` 设置首页、权限、关于、调试工具 |
 | `repair` | 修复模式页 |
-| `runtime` | 运行引擎的启动描述（`RootfsEngine`、`LaunchSpec`、`RuntimePaths`）；`data/` PRoot 与 chroot-ng 的启动参数、/proc 替代文件的内容与绑定；原版 ZeroTermux 备份包的识别与 ELF 架构判断 |
+| `runtime` | 运行引擎的启动描述（`RootfsEngine`、`LaunchSpec`、`RuntimePaths`）；`data/` PRoot 与 chroot-ng 的启动参数、/proc 替代文件的内容与绑定；原版 ZeroTermux 备份包的识别与 ELF 架构判断、Termux 初始文件包的校验与解包 |
 
 ## 代码如何配合
 
@@ -104,4 +107,9 @@ flowchart TD
 
 ## 将要变化的部分
 
-目前按包划分，包之间的界限由 `checkArchitecture` 守住。运行核心（PRoot、Termux 原生环境、AVF，引擎见[决策 0016](decisions/0016-termux-proot-runtime.md)）、真实终端、SSH 与同步接入时，会把后端接口拆成独立的 Gradle 模块，界限改由模块依赖保证，见[决策 0013](decisions/0013-feature-packages.md)。
+目前只有一个 Gradle 模块，按包划分，界限由 `checkArchitecture` 守住。运行核心（见 [runtime.md](runtime.md)）、真实终端、SSH 与同步接入、需要定义正式的后端接口时，把后端接口拆成独立模块，由模块依赖取代 `ui/` 与 `data/` 的规则。
+
+- 现在不拆：源码不到一万行，编译速度没有差别；后端全是模拟实现，接口没定，现在拆，接入时还要再拆一次。
+- Kotlin 的 `internal` 只在模块之间起作用，分包后跨包仍可见，所以界限靠检查守住。检查只有几条文本规则，不需要新增依赖。
+- 已知要在拆模块时处理的：`environment` 与 `plugins`、`settings`、`ssh` 之间有互相引用，要按依赖方向整理；插件目录的数据里存的是资源 ID，要先拆资源或改模型。
+- 不采用：只拆文件仍然一个包（约束没有东西守住）；现在就拆成 `:core`、`:feature:*`、`:app`（见上）；用 detekt 或 Konsist 写架构规则（要新增依赖和测试源集，而规则只有几条）。

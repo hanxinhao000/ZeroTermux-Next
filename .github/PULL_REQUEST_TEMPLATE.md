@@ -5,8 +5,8 @@
 
 ## 为什么 / Why
 
-<!-- 要解决的问题或需求。改变已有决定时，附上新的决策记录。
-     The problem or need being solved. When changing an existing decision, attach a new decision record. -->
+<!-- 要解决的问题或需求。改变设计文档里的规则时，在同一个 PR 里修改文档。
+     The problem or need being solved. When changing a rule in the design documents, update the document in the same PR. -->
 
 ## 怎么验证的 / How it was verified
 

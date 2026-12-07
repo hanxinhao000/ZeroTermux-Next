@@ -1,7 +1,7 @@
 package io.zerotermux.next.plugins
 
 /**
- * An extension point a plugin contributes to (decision 0020). The "Interface" group of "What
+ * An extension point a plugin contributes to (doc/runtime.md, Plugins). The "Interface" group of "What
  * it changes" lists the kinds a manifest declares; enum order is the display order.
  */
 internal enum class ContributionKind {

@@ -31,7 +31,7 @@ internal sealed interface ManifestResult {
 }
 
 /**
- * Reads the plugin.json text of a `.ztplugin` package into a [PluginManifest] (decision 0020).
+ * Reads the plugin.json text of a `.ztplugin` package into a [PluginManifest] (doc/runtime.md, Plugins).
  * Every rule is checked even after earlier ones fail; the result is [ManifestResult.Failure]
  * with all problems, or [ManifestResult.Success] only when nothing was reported.
  *

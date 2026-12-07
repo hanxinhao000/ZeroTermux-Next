@@ -44,7 +44,7 @@ internal data class EmbeddedRootfs(
 /**
  * What the import screen needs to know about a legacy backup package before offering choices:
  * the recorded system name, the embedded rootfs images and the architecture of the Termux
- * binaries (decision 0017 refuses mismatched architectures).
+ * binaries (mismatched architectures are refused, doc/runtime.md).
  */
 internal data class LegacyBackupInspection(
     /** Default name for the imported Termux environment; null when the info file is unusable. */

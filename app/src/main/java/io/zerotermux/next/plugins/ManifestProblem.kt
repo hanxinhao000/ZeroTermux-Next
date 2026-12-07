@@ -1,7 +1,7 @@
 package io.zerotermux.next.plugins
 
 /**
- * One problem found while reading plugin.json (decision 0020). [path] locates the offending
+ * One problem found while reading plugin.json (doc/runtime.md, Plugins). [path] locates the offending
  * value inside the document, for example `contributes.panels[0].schema`; the empty string is
  * the document itself. The install flow shows these to the developer and logs keep them.
  */

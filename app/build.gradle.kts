@@ -162,8 +162,12 @@ abstract class CheckArchitectureTask : DefaultTask() {
 
 /**
  * Requires every Markdown document in the repository to exist in both Chinese and English, as
- * decided in doc/decisions/0021-bilingual-text.md. Kept as a plain task with declared inputs so it
- * also runs under the configuration cache.
+ * "Text and languages" in doc/design.md requires: either as a pair (name.md and name.en.md) or as
+ * one file carrying both languages. A file counts as bilingual when, outside fenced code, at least
+ * 30% of its prose lines are Chinese (contain a CJK ideograph) and at least 30% are English (no
+ * CJK and at least five Latin words once inline code, link targets and URLs are removed).
+ * Single-language documents measure under 5% for the other language, so the margin is wide.
+ * Kept as a plain task with declared inputs so it also runs under the configuration cache.
  */
 abstract class CheckDocsTask : DefaultTask() {
 
@@ -176,9 +180,9 @@ abstract class CheckDocsTask : DefaultTask() {
 
     @TaskAction
     fun run() {
-        val root = repositoryRoot.get().toPath()
+        val root = repositoryRoot.get()
         val missing = documents.files
-            .map { root.relativize(it.toPath()).toString().replace('\\', '/') }
+            .map { root.toPath().relativize(it.toPath()).toString().replace('\\', '/') }
             .filter { it.endsWith(".md") }
             .sorted()
             .mapNotNull { path ->
@@ -187,16 +191,40 @@ abstract class CheckDocsTask : DefaultTask() {
                 } else {
                     path.removeSuffix(".md") + ".en.md"
                 }
-                counterpart.takeUnless { File(root.toFile(), it).isFile }?.let { "$path -> $it" }
+                val present = File(root, counterpart).isFile || isBilingual(File(root, path))
+                if (present) null else "$path -> $counterpart"
             }
         if (missing.isEmpty()) {
             logger.lifecycle("checkDocs: every document has both language versions")
         } else {
             throw GradleException(
-                "Missing document counterparts (see doc/decisions/0021-bilingual-text.md):\n" +
-                    missing.joinToString("\n") { "  $it" }
+                "Missing document counterparts. Add the other language as a name.md / name.en.md " +
+                    "pair, or write both languages in the one file (see Text and languages in " +
+                    "doc/design.md):\n" + missing.joinToString("\n") { "  $it" }
             )
         }
+    }
+
+    private fun isBilingual(file: File): Boolean {
+        val cjk = Regex("[\u4e00-\u9fff]")
+        val noise = Regex("`[^`]*`|\\]\\([^)]*\\)|https?://\\S+")
+        val word = Regex("[A-Za-z]{2,}")
+        var chinese = 0
+        var english = 0
+        var inFence = false
+        file.forEachLine { line ->
+            if (line.trimStart().startsWith("```")) {
+                inFence = !inFence
+            } else if (!inFence) {
+                val text = noise.replace(line, "")
+                when {
+                    cjk.containsMatchIn(text) -> chinese++
+                    word.findAll(text).count() >= 5 -> english++
+                }
+            }
+        }
+        val total = chinese + english
+        return total > 0 && chinese * 10 >= total * 3 && english * 10 >= total * 3
     }
 }
 
@@ -213,10 +241,8 @@ val checkArchitecture = tasks.register<CheckArchitectureTask>("checkArchitecture
 }
 
 val docsTree = fileTree(rootDir) {
-    // Public documents live at the top level and under doc/. The top-level README carries both
-    // languages in one file, so it has no counterpart.
+    // Public documents live at the top level and under doc/; README.md is one bilingual file.
     include("*.md", "doc/**/*.md")
-    exclude("README.md")
 }
 
 val checkDocs = tasks.register<CheckDocsTask>("checkDocs") {

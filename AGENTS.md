@@ -15,10 +15,10 @@ ZeroTermux‑Next 是 Android 上的 Linux 环境管理工具，由 ZeroTermux �
 | [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md) | 仓库地图：目录、模块关系、不能破坏的约束 |
 | [doc/design.md](doc/design.md) | 界面规则：对齐、状态、动效、各页面的设计 |
 | [doc/development.md](doc/development.md) | 构建、示例数据、验证方法 |
-| [doc/decisions/](doc/decisions/README.md) | 已定的决定和理由 |
+| [doc/runtime.md](doc/runtime.md) | 运行核心：引擎、备份格式、下载清单、插件、上游同步 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 提交流程与 PR 要求 |
 
-改设计或架构前，先在 `doc/decisions/` 里找有没有相关决定。要推翻已有决定，先开 issue 讨论，通过后写一条新的决策记录，不要直接改回去。
+上面几份文档写了现行规则和理由。要改其中的规则部分，先开 issue 讨论，通过后在同一个 PR 里改文档。
 
 ## 构建与验证
 
@@ -52,7 +52,7 @@ python3 tools/upstream.py prepare
 
 ## 提交
 
-- 文档改动时，同一提交里同步另一种语言的版本，见 [0021](doc/decisions/0021-bilingual-text.md)。
+- 文档改动时，同一提交里同步另一种语言的版本，见 [design.md](doc/design.md) 的“文字与语言”。
 - 一个提交只做一件事，提交前检查暂存的文件，只包含这件事需要的改动。
 - 不提交构建产物、`local.properties`、密钥和个人的临时文件。
 - 不修改应用 ID、签名配置和许可证；新增依赖前先在 issue 里说明理由。

@@ -15,10 +15,10 @@ ZeroTermux‑Next is a Linux environment manager for Android, redesigned from Ze
 | [doc/ARCHITECTURE.en.md](doc/ARCHITECTURE.en.md) | Repository map: directories, module relationships, constraints that must not be broken |
 | [doc/design.en.md](doc/design.en.md) | Interface rules: alignment, states, motion, and the design of each page |
 | [doc/development.en.md](doc/development.en.md) | Build, sample data, and verification |
-| [doc/decisions/](doc/decisions/README.en.md) | Decisions made so far and their reasons |
+| [doc/runtime.en.md](doc/runtime.en.md) | Runtime core: engines, backup formats, the download catalog, plugins, upstream sync |
 | [CONTRIBUTING.en.md](CONTRIBUTING.en.md) | Contribution process and PR requirements |
 
-Before changing a design or the architecture, look for related decisions in `doc/decisions/` first. To overturn an existing decision, open an issue to discuss it first; once it is accepted, write a new decision record instead of editing the old one back.
+The documents above hold the current rules and their reasons. To change a rule in them, open an issue to discuss it first; once it is accepted, change the document in the same PR.
 
 ## Build and verification
 
@@ -52,7 +52,7 @@ python3 tools/upstream.py prepare
 
 ## Commits
 
-- When changing a document, update the other language's version in the same commit; see [0021](doc/decisions/0021-bilingual-text.en.md).
+- When changing a document, update the other language's version in the same commit; see "Text and languages" in [design.en.md](doc/design.en.md).
 - One commit does one thing; check the staged files before committing and include only the changes that thing needs.
 - Do not commit build artifacts, `local.properties`, keys, or personal temporary files.
 - Do not change the application ID, signing configuration, or license; explain the reason in an issue before adding dependencies.

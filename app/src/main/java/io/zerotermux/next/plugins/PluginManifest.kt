@@ -1,7 +1,7 @@
 package io.zerotermux.next.plugins
 
 /**
- * A plugin as its plugin.json describes it (decision 0020). Plugins carry no Android code: every
+ * A plugin as its plugin.json describes it (doc/runtime.md, Plugins). Plugins carry no Android code: every
  * behaviour is a script run inside an environment, and the app shows a plugin only through these
  * fixed extension points, so what the manifest declares is all a plugin can change on screen.
  */

@@ -1,0 +1,110 @@
+[中文](runtime.md)
+
+# Runtime core
+
+This document holds the current rules and reasons for the runtime engines, backup and export formats, the download catalog, and plugins. How they appear in the interface is in [design.en.md](design.en.md); where the code lives is in [ARCHITECTURE.en.md](ARCHITECTURE.en.md). To change a rule, open an issue to discuss it first; once it is accepted, change this document in the same PR.
+
+## Runtime engine
+
+- The runtime engine is [termux/proot](https://github.com/termux/proot), shared by Termux environments and distributions. The engine sits behind the backend interface, so the interface and environment management do not depend on PRoot's arguments and engines can be replaced or added later.
+- PRoot, its loader, and its dependency libraries are packed into the APK as native libraries (`lib*.so`) and executed from the native library directory; programs inside an environment are loaded by the loader, never executed directly. Since Android 10, apps with targetSdk 29 or higher cannot execute programs in their data directory, and this project targets 35. Dependency library names are rewritten at packaging time rather than symlinked to the native library directory at run time, because that directory's path changes when the app is updated.
+- Termux environments use the official bootstrap and official package repository unchanged and keep the `/data/data/com.termux/files/usr` prefix: PRoot binds the app directories to `.../files/usr`, `.../files/home`, and `/data/data/com.termux/cache`, clears the host environment variables before entering, and runs the bootstrap's own second-stage script after installation. No rewriting process has to be maintained, and original ZeroTermux backups run directly.
+- Distributions start with the rootfs as root, with arguments following proot-distro (fake root, `--link2symlink`, `--sysvipc`, `--kill-on-exit`, binding `/dev`, `/proc`, `/sys`, `/dev/shm`, and so on); `/proc` files Android does not let apps read are replaced with fake files.
+- Measured on an Android 15 emulator (arm64): in a Termux environment, 33 common packages with their dependencies, 126 packages in total, all run after installation; C, Go, Rust, and Java compile, and npm and pip install over the network. In Debian 13, apt, gcc, HTTPS, and switching users all work. The cost is slower process start: starting 1000 processes in Debian takes 5.7 seconds, configure scripts and large builds slow down noticeably, and pure computation is barely affected.
+
+Not adopted:
+
+- Relaying the upstream repository with the prefix rewritten to a generic path and re-signed: under targetSdk 35 programs in the data directory still cannot be executed, and the rewriting process would need maintenance forever.
+- Lowering targetSdk to 28: the app could not be listed in mainstream app stores and would miss new system behavior.
+- Shipping a prebuilt PRoot in assets and executing it from the data directory: depends on targetSdk 28.
+
+## Runtime for distributions
+
+- Distribution environments can use PRoot or [chroot-ng](https://github.com/sylirre/fake-chroot-ng), with PRoot by default. Both use the same rootfs and handle hard links compatibly, so switching only needs a restart. Termux environments have no such choice: under chroot-ng clang crashed and git and dpkg failed in tests.
+- chroot-ng handles system calls in-process with seccomp instead of ptrace. On the same Debian 13 rootfs, starting 1000 processes took 0.86 seconds (PRoot 5.7) and walking /usr took 0.33 seconds (PRoot 3.8); compiling, apt, and scripts run 7 to 11 times faster. It is still in early development, so PRoot is the default and only people willing to try choose it.
+- chroot-ng needs arm64, must work in an on-device probe (seccomp available, execmem allowed), and the selected rootfs must run under it. Like PRoot it is packed into the APK as a native library, compiled from source at a pinned commit.
+- No automatic fallback: when chroot-ng fails, the error is reported as it is and the user decides whether to switch back to PRoot.
+
+Not adopted:
+
+- burrow: also avoids ptrace and measured slightly faster, but the project is too new and has a single maintainer.
+- Automatically picking the faster engine and falling back on failure: users would not know which engine an environment really uses, and errors would be hard to diagnose.
+
+## Backup import and export
+
+An original ZeroTermux backup package is a tar of `/data/data/com.termux/files` (`.tar.gz`, `.tar.bz2`, `.tar.xz`, and `.tar.Z` in older versions), usually named by time (`2024_05_01_12_30_00.tar.gz`) and stored in `xinhao/data/` on shared storage. It contains `data/data/com.termux/files/usr` and `home`, and its root may hold `xinhao_system.infoJson` recording the system name; a distribution is often embedded in `home` and run by a PRoot launch script inside the package.
+
+- Import recognizes three formats:
+  - Original backup packages: `usr` and `home` are taken out. When an embedded distribution is recognized (from a launch script's `-r` argument, or a directory under `home` containing os-release), by default only the distribution is imported as its own distribution environment, with the Termux environment as an option; without an embedded distribution the package is imported as a Termux environment, with the name prefilled from `systemName`.
+  - Distribution packages exported by this app: imported from the manifest in the package, with name, distribution, and runtime prefilled from the recorded values.
+  - Plain rootfs archives (with `etc` and `usr` directly at the root): imported as a distribution environment, with the distribution read from `etc/os-release`.
+- A package whose programs are built for another architecture is not imported, and both architectures are stated.
+- Exporting a Termux environment writes the original layout, so the original ZeroTermux can restore it and users can move between the old and new apps; the information this app needs goes into `zerotermux-next.json` at the root, which the original ignores when restoring.
+- Exporting a distribution environment contains only the rootfs: `.tar.xz` (`.tar.gz` is also accepted on import) whose root holds only `zerotermux-next.json` (`format` set to `zerotermux-rootfs`, plus `schema`, name, distribution, release, architecture, runtime, creation time, app version) and `rootfs/`. The package is smaller and does not depend on any version of Termux or PRoot.
+- Packing happens inside the environment: the environment's own `tar` runs through the runtime engine as fake root, so owners, permissions, and hard links are as the distribution sees them, and PRoot's helper files on the device are left out; `/proc`, `/sys`, `/dev`, `/tmp`, and `/run` are not packed. Importing with another engine or on another device gives the same result.
+
+Not adopted:
+
+- Keeping the original layout with the distribution inside Termux's home: PRoot would run inside PRoot, which is slow and fragile.
+- Packing the rootfs directory on the device directly: it would carry PRoot's hard-link substitutes and replacement files.
+- Putting the manifest inside the rootfs: it would add a file to the user's system.
+
+To be verified: whether distributions installed with proot-distro by original users import correctly; whether the first `apt upgrade` succeeds after importing a very old backup; interface changes for several Termux environments.
+
+## Download site and catalog
+
+- The app gets downloadable content only from the download site. Plugins and rootfs are listed in one catalog, `catalog.json`, with its signature `catalog.json.sig`: one catalog, one signature, and one set of download and verification code keep both the app and the site simpler.
+- The download site has two addresses with the same content: `https://download.example.org/ZeroTermux-Next/` and `https://mirror.example.org/ZeroTermux-Next/`. A path returns the file itself, and range requests (HTTP 206) are supported; the file name `README.md` is not used on the site (it is rendered as a page). Refreshing the catalog requests both sites and takes the first result with a valid signature; segments of a large file can come from both sites, and a failed segment is retried on the other.
+- Signature: ECDSA P-256 / SHA-256 over the raw bytes of `catalog.json`, DER encoded and then Base64. The app has the public key built in, verifies first, and parses afterwards.
+- Catalog format: top-level `schema`, `generatedAt`, `items`. Each item has `kind` (`plugin` or `rootfs`), `id`, `origin` (`official` or `community`), `version`, `url` (relative to the site root, or a full https address), `sha256`, and `size`; files over 16 MB also have `chunks` (a 4 MB block size and the SHA256 of each block). Plugin items carry the full `manifest`, `developerVerified`, and `installs`; rootfs items carry `name`, `summary`, `distribution`, `release`, `arch`, `format` (`zerotermux-backup`, `zerotermux-rootfs`, `rootfs-tar`), `compression`, and `installedSize`. Community items also have the sharer `sharedBy` and the publication time `publishedAt`. Text fields are objects with both `en` and `zh`.
+- Community sharing continues an original ZeroTermux tradition: users upload packages to the site and maintainers review them before listing. Official rootfs images are fetched and verified by the site's generator through the upstream sync process and written into the catalog; the app does not read images.linuxcontainers.org at run time, so the list cannot break when a third-party page changes.
+- The catalog is cached on the device; when the network fails the user is told plainly that the connection failed, and a cached list shows when it was cached.
+- The downloader is shared by plugins, rootfs, and later features that download: files under 4 MB use one connection; larger files are split into ranges, starting with 8 connections and adding more while the total speed still rises by over 10%, up to 24.
+- For weak signal, frequent drops, network switches, and public networks with sign-in pages:
+  - resume is exact to the byte, and segment progress is saved every 256 KB or 2 seconds;
+  - a segment is dropped and reconnected when connecting takes over 10 seconds or no data arrives for 20 seconds;
+  - temporary errors are retried with growing delays (from 1 second up to 30, with random jitter), alternating between the two sites, and the download stops only after 5 minutes without progress, stating why; the user can continue it;
+  - downloads pause without a network, continue automatically when it returns, and reconnect at once when the network type changes;
+  - near the end, the rest of the slowest segment is split across idle connections;
+  - every response's status code and `Content-Range` must match the request and the content must not be a web page; otherwise it counts as a failure and is never written to the file;
+  - with `chunks`, each block is verified as soon as it completes and only bad blocks are downloaded again; the whole file and `size` are still verified at the end;
+  - large downloads run in a foreground service with a notification, so moving to the background does not interrupt them.
+
+Not adopted: one catalog each for plugins and rootfs (two nearly identical formats and code paths); reading images.linuxcontainers.org directly in the app (depends on a third-party page structure and cannot list the original rootfs packages).
+
+## Plugins
+
+- A plugin is a `.ztplugin` file (zip) with the manifest `plugin.json` at its root; the rest is scripts, data files, and translations. The manifest states the id, name, version, developer, license, source URL, minimum app version, applicable environments, extension points used, execution capabilities needed (network, changing files in the environment, running in the background), and Chinese and English text.
+- Plugins contain no Android code and the app loads no plugin code. Everything a plugin does is done by scripts running in the environment as the user, started through the runtime engine with the same permissions as commands the user runs in the terminal. This avoids the security problems and store policies around dynamic code loading, plugin authors only need shell or Python, and plugins can use the packages in the environment directly.
+- Plugins can only fill fixed extension points, which the app displays with its own components, so plugin content matches the native interface and the terminal does not get crowded:
+
+| Extension point | Plugin provides | How the app shows it |
+| --- | --- | --- |
+| Terminal colors | Color data | A color option in Settings; the user picks one |
+| Extra keys | Key layout data | An extra keys layout option; the user picks one |
+| Terminal action | Name and script, optionally a panel | An item in the "More" menu |
+| Panel | Form or list structure (JSON), data from a script | A bottom panel or page |
+| Environment info row | A script returning one line of text | A row on the environment details page |
+| Runtime | Create, start, stop, and status scripts | A new environment type |
+| Background task | Script and schedule | Status on the plugin page, can be stopped |
+
+- The terminal top bar is not open to plugins.
+- Script protocol: the app writes the request (kind, environment, entered values) as one JSON object to standard input; the script writes JSON with a boolean `ok` to standard output, and standard error goes to the log. Every call has a timeout (info row 10 seconds, panel 30 seconds, terminal action 10 minutes, runtime and background task set by the caller) and a 256 KB output limit; past either, the script is stopped and the failure reported as it is. A failure shows the script's own error text or the last line of its standard error; otherwise the interface shows its own text for the failure kind.
+- Package checks: entry paths must stay inside the package root, symbolic links are refused, entry count and unpacked size have limits, and every file the manifest references must exist. A version is installed at `<plugin>/<version>`, unpacked into a staging directory first and renamed into place; the text files `current` and `previous` name the current and previous versions, and the old version stays until the new one is confirmed, so it can be rolled back.
+- "What it changes" on the plugin page is generated from the manifest and notes that it is declared by the developer and that the plugin runs in the environment as the user: on the interface side a plugin can only act through extension points, so the declaration matches reality; the execution side is not sandboxed, and the page says so.
+- Repair mode disables all plugins.
+
+Not adopted:
+
+- Plugins carrying Android code: they could do anything, but the security and policy risks are large and the declaration could not match reality.
+- WebView pages: style, accessibility, dark mode, and Chinese line breaking would be left to each plugin author.
+- Scripts only, without panels: plugins that need settings would make users edit configuration files.
+
+## Upstream sync
+
+Every upstream the project depends on is registered with one file in `upstream/` (source, pinned version and checksums, license, purpose, sync and verification methods, special cases), and syncing goes through the single entry point `tools/upstream.py`, with the process in [upstreams.en.md](upstreams.en.md). Syncing is repetitive, verifiable work; written down as a process, anyone or any AI tool can complete it without relying on one person's memory.
+
+- A sync must pass the build, the architecture check, the unit tests, and the upstream's registered verification; upstreams of the runtime core also go through the on-device test list.
+- Upstreams delete old versions (the Termux repository usually keeps only the latest), so the sync process archives the pinned artifacts on this project's release page and the build prefers the archive; this also gives the corresponding source required by the GPL a fixed place.
+- A new upstream is added together with its registry file in the same commit.
+- Not adopted: separate scripts per upstream (scattered entry points); Renovate or Dependabot alone (they cannot cover Termux packages, the bootstrap, or rootfs images; they may later run alongside this process for standard dependencies).

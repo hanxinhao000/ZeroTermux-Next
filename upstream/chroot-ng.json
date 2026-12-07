@@ -19,7 +19,7 @@
     "设备实测清单第 7 条至第 9 条（chroot-ng 发行版环境）"
   ],
   "notes": {
-    "en": "arm64 only; the upstream output is a static executable without libc, shipped under a .so name in jniLibs like the proot loader. Cross-compiled with the Android NDK (ANDROID_NDK_HOME, ANDROID_NDK_LATEST_HOME, or the newest version under $ANDROID_HOME/ndk). Upstream calls itself early development and some programs misbehave under Termux; see doc/decisions/0018-rootfs-runtime-choice.en.md for the trade-off.",
-    "zh": "只支持 arm64；上游产物是无 libc 的静态可执行文件，按 proot loader 的做法以 .so 名字打进 jniLibs。需要 Android NDK 交叉编译（ANDROID_NDK_HOME、ANDROID_NDK_LATEST_HOME 或 $ANDROID_HOME/ndk 下的最新版本）。上游自称 early development，Termux 环境下部分程序无法运行，取舍见 doc/decisions/0018-rootfs-runtime-choice.md。"
+    "en": "arm64 only; the upstream output is a static executable without libc, shipped under a .so name in jniLibs like the proot loader. Cross-compiled with the Android NDK (ANDROID_NDK_HOME, ANDROID_NDK_LATEST_HOME, or the newest version under $ANDROID_HOME/ndk). Upstream calls itself early development and some programs misbehave under Termux; see \"Runtime for distributions\" in doc/runtime.en.md for the trade-off.",
+    "zh": "只支持 arm64；上游产物是无 libc 的静态可执行文件，按 proot loader 的做法以 .so 名字打进 jniLibs。需要 Android NDK 交叉编译（ANDROID_NDK_HOME、ANDROID_NDK_LATEST_HOME 或 $ANDROID_HOME/ndk 下的最新版本）。上游自称 early development，Termux 环境下部分程序无法运行，取舍见 doc/runtime.md 的“发行版的运行方式”。"
   }
 }

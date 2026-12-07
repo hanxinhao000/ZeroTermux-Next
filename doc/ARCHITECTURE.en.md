@@ -16,8 +16,11 @@ doc/
   ARCHITECTURE.md    This document
   design.md          Interface rules and per-page design
   development.md     Build, sample data, and verification
-  decisions/         Decision records
+  runtime.md         Runtime core, backup formats, download catalog, plugins
+  upstreams.md       How upstreams are registered and synced
   icon/              App icon source files
+upstream/            One registry file per upstream (source, pinned version, checksums, license)
+tools/upstream.py    Checks, updates, verifies upstreams and generates build artifacts
 app/                 Android app (currently the only module)
   build.gradle.kts   Build types (debug, demo, release) and the checkArchitecture task
   src/main/
@@ -43,11 +46,11 @@ The source root package is `io.zerotermux.next`, which contains only `MainActivi
 | `terminal` | Terminal page, prototype command line, `TerminalAgent` that lets AI operate a session, `TerminalWorkspace` that holds input and AI state per session, and the AI bar above the input area |
 | `ai` | AI settings, confirmation modes, models of AI steps and replies; `data/` settings storage, mock AI and connection test; `ui/` settings page, panel for composing a task in the terminal |
 | `ssh` | Models for hosts, authentication methods, and keys; `data/` mock SSH backend, key store; `ui/` host rows and edit dialog, authentication, key pages |
-| `plugins` | Plugin model; `data/` plugin catalog and install state; `ui/` marketplace and details |
+| `plugins` | Plugin model, manifest and script protocol types; `data/` plugin catalog and install state, `plugin.json` parsing, `.ztplugin` package checks and installation, script calls; `ui/` marketplace and details |
 | `sync` | Sync methods and configuration; `data/` local persistence; `ui/` settings page |
 | `settings` | Models for appearance, navigation (including the bottom bar tab `Destination`), permissions, and language; `data/` permission reminders, language storage; `ui/` settings home, permissions, about, debug tools |
 | `repair` | Repair mode page |
-| `runtime` | Runtime engine launch descriptions (`RootfsEngine`, `LaunchSpec`, `RuntimePaths`); `data/` PRoot and chroot-ng launch arguments, /proc substitute file contents and bindings; recognition of original ZeroTermux backup packages and ELF architecture detection |
+| `runtime` | Runtime engine launch descriptions (`RootfsEngine`, `LaunchSpec`, `RuntimePaths`); `data/` PRoot and chroot-ng launch arguments, /proc substitute file contents and bindings; recognition of original ZeroTermux backup packages and ELF architecture detection, verifying and unpacking the Termux bootstrap |
 
 ## How the code fits together
 
@@ -104,4 +107,9 @@ flowchart TD
 
 ## Parts that will change
 
-Currently split by package, with package boundaries guarded by `checkArchitecture`. When the runtime core (PRoot, Native Termux, AVF; the engines are covered in [decision 0016](decisions/0016-termux-proot-runtime.en.md)), the real terminal, SSH, and sync are connected, the backend interfaces will be split into separate Gradle modules and the boundaries will be enforced by module dependencies instead; see [decision 0013](decisions/0013-feature-packages.en.md).
+There is a single Gradle module for now, split by package, with the boundaries guarded by `checkArchitecture`. When the runtime core (see [runtime.en.md](runtime.en.md)), the real terminal, SSH, and sync are connected and formal backend interfaces are needed, the backend interfaces move into separate modules and module dependencies replace the `ui/` and `data/` rules.
+
+- Not split now: the source is under ten thousand lines and build speed would not change; every backend is a mock and the interfaces are not settled, so splitting now would mean splitting again when the runtime core arrives.
+- Kotlin's `internal` only works between modules and packages remain visible to each other, so the boundaries are kept by the check. The check is a few text rules and needs no new dependency.
+- Known items for the module split: `environment` references `plugins`, `settings`, and `ssh` and back, and must be sorted by dependency direction; the plugin catalog stores resource IDs, so resources must be split or the model changed first.
+- Not adopted: only renaming and splitting files in one package (nothing would guard the constraints); splitting into `:core`, `:feature:*`, `:app` now (see above); detekt or Konsist rules (new dependencies and test source sets for a few rules).
