@@ -61,14 +61,17 @@ internal class PluginRuntime(context: Context) {
         val spec = try {
             withContext(Dispatchers.IO) { scriptSpec(plugin, environment, profile, script) }
         } catch (e: RuntimeException) {
-            return PluginCallResult.Failed(kind = null, message = e.message)
+            // Launch errors are internal; the interface words the failure itself.
+            return PluginCallResult.Failed(kind = null, message = null)
         } ?: return PluginCallResult.Unsupported
         val request = PluginRequest(
             kind = kind,
             environment = PluginEnvironmentInfo(environment.id, environment.distribution.pluginEnvironment),
             values = values,
         )
-        val timeout = PluginScriptProtocol.defaultTimeoutMs(kind) ?: ACTION_TIMEOUT_MS
+        // Only the kinds with a protocol timeout reach this call; runtime and task scripts
+        // set their own and are not wired yet.
+        val timeout = checkNotNull(PluginScriptProtocol.defaultTimeoutMs(kind)) { "no timeout for $kind" }
         return try {
             when (val result = PluginScriptRunner.run(spec, request, timeout)) {
                 is PluginScriptResult.Responded -> PluginCallResult.Responded(result.response)
@@ -78,9 +81,7 @@ internal class PluginRuntime(context: Context) {
                 )
             }
         } catch (e: IOException) {
-            PluginCallResult.Failed(kind = null, message = e.message)
-        } catch (e: RuntimeException) {
-            PluginCallResult.Failed(kind = null, message = e.message)
+            PluginCallResult.Failed(kind = null, message = null)
         }
     }
 
@@ -155,10 +156,5 @@ internal class PluginRuntime(context: Context) {
             RuntimeKind.ChrootNg -> PluginScriptLaunch.rootfsChrootNg(base, files, script)
             else -> null
         }
-    }
-
-    private companion object {
-        /** Fallback for kinds without a protocol default; unreachable for the kinds used here. */
-        const val ACTION_TIMEOUT_MS = 600_000L
     }
 }
