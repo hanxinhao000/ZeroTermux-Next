@@ -227,7 +227,8 @@ def import_table(lang):
     lines.append("</resources>")
     out = RES / f"values-{qualifier}" / "strings.xml"
     out.parent.mkdir(exist_ok=True)
-    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # Fixed LF line ends, so a table imported on Windows produces the same file as anywhere else.
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print(f"i18n: wrote {out.relative_to(ROOT)}")
 
 
