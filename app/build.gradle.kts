@@ -47,6 +47,14 @@ android {
         buildConfigField("String", "DOWNLOAD_SITE_MIRROR", "\"${downloadSiteMirror.get()}\"")
     }
 
+    // libztpty.so: the local pseudo-terminal behind terminal/data/PtyProcess.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
