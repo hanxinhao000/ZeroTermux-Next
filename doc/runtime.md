@@ -24,11 +24,18 @@
 - chroot-ng 在进程内用 seccomp 处理系统调用，不用 ptrace。同一份 Debian 13 实测，启动 1000 个进程 0.86 秒（PRoot 5.7 秒），遍历 /usr 0.33 秒（PRoot 3.8 秒），编译、apt、脚本这类工作快 7 到 11 倍。它还在早期开发，所以默认 PRoot，只让愿意尝试的人选择。
 - chroot-ng 需要 arm64，且设备上实测可用（seccomp 可用、系统允许 execmem），所选 rootfs 也能用它运行。和 PRoot 一样作为原生库打进 APK，按固定提交从源码编译。
 - 不做自动回退：chroot-ng 出错时如实报告，由用户决定是否改回 PRoot。
+- 已 root 的设备还有第三种运行方式“需要 root · chroot”，引擎是 [ruri](https://github.com/RuriOSS/ruri)：经 `su -c` 以 root 身份运行，rootfs 是真正的根目录，不靠 PRoot 的系统调用拦截。和其他引擎一样按固定提交从源码用 Android NDK 交叉编译成静态可执行文件，打进 APK。
+- chroot 的可调项（额外绑定、共享存储、unshare、cgroup 内存与 CPU 限制、DNS 服务器、主机名、只读 rootfs）由环境的运行配置方案提供、随环境保存；本构建没有 libcap 和 libseccomp，能力增删与 seccomp 过滤不可用。
+- chroot 环境停止或删除前必须先让 ruri 卸载干净（`ruri -U`），再确认 /proc/mounts 里 rootfs 下没有残留挂载点；别的项目出现过卸载不干净时递归删除连带删光内部存储的事故，所以有挂载点就拒绝删除。
 
 不采用：
 
 - burrow：同样不用 ptrace，实测更快一些，但项目太新、单人维护。
 - 自动选更快的引擎、失败时回退：用户不知道环境实际用的是哪个，出错时难以判断原因。
+- Droidspaces：需要定制内核。
+- chroot-distro：依赖 Python，增加运行时依赖。
+- Linux Deploy：已停止维护。
+- LXC：需要定制内核。
 
 ## 备份的导入与导出
 

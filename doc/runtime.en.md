@@ -24,11 +24,18 @@ Not adopted:
 - chroot-ng handles system calls in-process with seccomp instead of ptrace. On the same Debian 13 rootfs, starting 1000 processes took 0.86 seconds (PRoot 5.7) and walking /usr took 0.33 seconds (PRoot 3.8); compiling, apt, and scripts run 7 to 11 times faster. It is still in early development, so PRoot is the default and only people willing to try choose it.
 - chroot-ng needs arm64, must work in an on-device probe (seccomp available, execmem allowed), and the selected rootfs must run under it. Like PRoot it is packed into the APK as a native library, compiled from source at a pinned commit.
 - No automatic fallback: when chroot-ng fails, the error is reported as it is and the user decides whether to switch back to PRoot.
+- Rooted devices get a third runtime, "Needs root · chroot", with [ruri](https://github.com/RuriOSS/ruri) as the engine: it runs as root through `su -c`, so the rootfs is a real root directory without PRoot's syscall interception. Like the other engines it is cross-compiled with the Android NDK from a pinned commit into a static executable packed into the APK.
+- The chroot tunables (extra binds, shared storage, unshare, cgroup memory and CPU limits, DNS servers, hostname, read-only rootfs) are provided by the environment's runtime configuration scheme and stored per environment; this build has no libcap or libseccomp, so capability changes and seccomp filters are unavailable.
+- Before a chroot environment is stopped or deleted, ruri must umount it cleanly (`ruri -U`) and /proc/mounts must show no leftover mounts under the rootfs; another project once lost its whole internal storage when an unclean umount let a recursive delete follow a live bind mount, so deletion is refused while any mount remains.
 
 Not adopted:
 
 - burrow: also avoids ptrace and measured slightly faster, but the project is too new and has a single maintainer.
 - Automatically picking the faster engine and falling back on failure: users would not know which engine an environment really uses, and errors would be hard to diagnose.
+- Droidspaces: requires a custom kernel.
+- chroot-distro: depends on Python, adding a runtime dependency.
+- Linux Deploy: no longer maintained.
+- LXC: requires a custom kernel.
 
 ## Backup import and export
 

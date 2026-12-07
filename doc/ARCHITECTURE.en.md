@@ -52,7 +52,7 @@ The source root package is `io.zerotermux.next`, which contains only `MainActivi
 | `sync` | Sync methods and configuration; `data/` local persistence; `ui/` settings page |
 | `settings` | Models for appearance, navigation (including the bottom bar tab `Destination`), permissions, and language; `data/` permission reminders, language storage; `ui/` settings home, permissions, about, debug tools |
 | `repair` | Repair mode page |
-| `runtime` | Runtime engine launch descriptions (`RootfsEngine`, `LaunchSpec`, `RuntimePaths`); `data/` PRoot and chroot-ng launch arguments, /proc substitute file contents and bindings; recognition of original ZeroTermux backup packages and ELF architecture detection, verifying and unpacking the Termux bootstrap |
+| `runtime` | Runtime engine launch descriptions (`RootfsEngine`, `LaunchSpec`, `RuntimePaths`, `ChrootOptions`); `data/` PRoot, chroot-ng and ruri launch arguments (ruri runs through su, with a stop command and a /proc/mounts umount check), /proc substitute file contents and bindings; recognition of original ZeroTermux backup packages and ELF architecture detection, verifying and unpacking the Termux bootstrap |
 
 ## How the code fits together
 

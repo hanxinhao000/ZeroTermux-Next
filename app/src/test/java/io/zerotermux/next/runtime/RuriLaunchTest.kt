@@ -1,0 +1,350 @@
+package io.zerotermux.next.runtime
+
+import io.zerotermux.next.runtime.data.ChrootLaunch
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+class RuriLaunchTest {
+
+    private val nld = "/data/app/~~abc==/io.zerotermux.next-xyz==/lib/arm64"
+    private val filesDir = "/data/user/0/io.zerotermux.next/files"
+    private val rootfs = "/data/user/0/io.zerotermux.next/files/envs/debian/rootfs"
+
+    private fun paths() = RuntimePaths(
+        nativeLibraryDir = nld,
+        filesDir = filesDir,
+        prootTempDir = "$filesDir/tmp",
+        chrootNgTempDir = "$filesDir/cng-tmp",
+        machine = "aarch64",
+    )
+
+    private fun launch(
+        options: ChrootOptions = ChrootOptions(),
+        program: String = "/bin/bash",
+        args: List<String> = emptyList(),
+        extraEnv: Map<String, String> = emptyMap(),
+        rootfsDir: String = rootfs,
+    ) = ChrootLaunch.launch(paths(), rootfsDir, options, program, args, extraEnv)
+
+    private fun argv(
+        options: ChrootOptions = ChrootOptions(),
+        program: String = "/bin/bash",
+        args: List<String> = emptyList(),
+        extraEnv: Map<String, String> = emptyMap(),
+        rootfsDir: String = rootfs,
+    ) = ChrootLaunch.ruriArguments(rootfsDir, options, program, args, extraEnv)
+
+    /** The "-e KEY VALUE" triples before the rootfs, as a map. */
+    private fun envPairs(args: List<String>): Map<String, String> {
+        val env = linkedMapOf<String, String>()
+        var i = 0
+        while (i + 2 < args.size) {
+            if (args[i] == "-e") {
+                env[args[i + 1]] = args[i + 2]
+                i += 3
+            } else {
+                i++
+            }
+        }
+        return env
+    }
+
+    private fun expectIllegalArgument(block: () -> Unit) {
+        try {
+            block()
+            fail("expected IllegalArgumentException")
+        } catch (expected: IllegalArgumentException) {
+        }
+    }
+
+    // region launch
+
+    @Test
+    fun launchWrapsRuriInSuCommand() {
+        val spec = launch()
+        assertEquals("su", spec.executable)
+        assertEquals(filesDir, spec.workingDirectory)
+        assertTrue(spec.environment.isEmpty())
+        assertEquals(
+            listOf(
+                "-c",
+                "'$nld/libruri.so' -u -m BIND:/sdcard /sdcard " +
+                    "-e HOME /root -e USER root " +
+                    "-e PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin " +
+                    "-e TERM xterm-256color -e LANG C.UTF-8 " +
+                    "$rootfs /bin/bash",
+            ),
+            spec.arguments,
+        )
+    }
+
+    @Test
+    fun ruriArgumentsDefault() {
+        assertEquals(
+            listOf(
+                "-u",
+                "-m", "BIND:/sdcard", "/sdcard",
+                "-e", "HOME", "/root",
+                "-e", "USER", "root",
+                "-e", "PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "-e", "TERM", "xterm-256color",
+                "-e", "LANG", "C.UTF-8",
+                rootfs, "/bin/bash",
+            ),
+            argv(),
+        )
+    }
+
+    @Test
+    fun guestEnvMatchesTheOtherRootfsEngines() {
+        val env = envPairs(argv(extraEnv = mapOf("LC_ALL" to "C.UTF-8", "TERM" to "xterm")))
+        assertEquals(
+            mapOf(
+                "HOME" to "/root",
+                "USER" to "root",
+                "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "TERM" to "xterm",
+                "LANG" to "C.UTF-8",
+                "LC_ALL" to "C.UTF-8",
+            ),
+            env,
+        )
+    }
+
+    @Test
+    fun namespaceAndRootfsFlags() {
+        val args = argv(
+            ChrootOptions(unshare = false, readOnlyRootfs = true),
+        )
+        assertFalse(args.contains("-u"))
+        assertTrue(args.contains("-R"))
+        // The guest command still closes the line.
+        assertEquals(rootfs, args[args.size - 2])
+        assertEquals("/bin/bash", args.last())
+    }
+
+    @Test
+    fun hostnameNeedsUnshare() {
+        val args = argv(ChrootOptions(hostname = "debian"))
+        val index = args.indexOf("-t")
+        assertEquals("debian", args[index + 1])
+        expectIllegalArgument {
+            argv(ChrootOptions(unshare = false, hostname = "debian"))
+        }
+        expectIllegalArgument {
+            argv(ChrootOptions(hostname = "  "))
+        }
+    }
+
+    @Test
+    fun cgroupLimits() {
+        val args = argv(ChrootOptions(memoryLimitMb = 512, cpuPercent = 50))
+        val memory = args.indexOf("memory=512M")
+        assertEquals("-l", args[memory - 1])
+        val cpu = args.indexOf("cpupercent=50")
+        assertEquals("-l", args[cpu - 1])
+    }
+
+    @Test
+    fun invalidLimitsAndRootfsThrow() {
+        expectIllegalArgument { argv(ChrootOptions(memoryLimitMb = 0)) }
+        expectIllegalArgument { argv(ChrootOptions(memoryLimitMb = -1)) }
+        expectIllegalArgument { argv(ChrootOptions(cpuPercent = 0)) }
+        expectIllegalArgument { argv(ChrootOptions(cpuPercent = 101)) }
+        expectIllegalArgument { argv(rootfsDir = "relative/rootfs") }
+        expectIllegalArgument { argv(rootfsDir = "/") }
+    }
+
+    @Test
+    fun extraBindsAndSharedStorage() {
+        val args = argv(
+            ChrootOptions(
+                extraBinds = listOf(
+                    ChrootBind("/data/media", "/media", readOnly = true),
+                    ChrootBind("/persist", "/persist"),
+                ),
+                bindSharedStorage = false,
+            ),
+        )
+        val ro = args.indexOf("BIND:/data/media")
+        assertEquals("-M", args[ro - 1])
+        assertEquals("/media", args[ro + 1])
+        val rw = args.indexOf("BIND:/persist")
+        assertEquals("-m", args[rw - 1])
+        assertEquals("/persist", args[rw + 1])
+        assertFalse(args.contains("/sdcard"))
+    }
+
+    @Test
+    fun sharedStorageMountPoint() {
+        val args = argv(
+            ChrootOptions(sharedStorageMountPoint = "/storage/emulated/0"),
+        )
+        val index = args.indexOf("BIND:/sdcard")
+        assertEquals("-m", args[index - 1])
+        assertEquals("/storage/emulated/0", args[index + 1])
+    }
+
+    @Test
+    fun invalidBindsThrow() {
+        expectIllegalArgument {
+            argv(ChrootOptions(extraBinds = listOf(ChrootBind("relative", "/mnt"))))
+        }
+        expectIllegalArgument {
+            argv(ChrootOptions(extraBinds = listOf(ChrootBind("/data", "relative"))))
+        }
+        expectIllegalArgument {
+            argv(ChrootOptions(extraBinds = listOf(ChrootBind("/data", "/"))))
+        }
+        expectIllegalArgument {
+            argv(ChrootOptions(sharedStorageMountPoint = "/"))
+        }
+    }
+
+    @Test
+    fun dnsServersBindResolvConf() {
+        val args = argv(ChrootOptions(dnsServers = listOf("1.1.1.1", "8.8.8.8")))
+        val index = args.indexOf("BIND:${filesDir}/envs/debian/resolv.conf")
+        assertEquals("-m", args[index - 1])
+        assertEquals("/etc/resolv.conf", args[index + 1])
+        assertEquals(
+            "nameserver 1.1.1.1\nnameserver 8.8.8.8\n",
+            ChrootLaunch.resolvConfContent(listOf("1.1.1.1", "8.8.8.8")),
+        )
+    }
+
+    @Test
+    fun invalidDnsServersThrow() {
+        expectIllegalArgument { argv(ChrootOptions(dnsServers = listOf(" "))) }
+        expectIllegalArgument { argv(ChrootOptions(dnsServers = listOf("1.1.1.1 evil"))) }
+        expectIllegalArgument { ChrootLaunch.resolvConfContent(emptyList()) }
+        assertEquals("/resolv.conf", ChrootLaunch.resolvConfPath("/rootfs"))
+    }
+
+    // endregion
+
+    // region escaping
+
+    @Test
+    fun shellQuotePassesSafeArgumentsThrough() {
+        assertEquals("-c", ChrootLaunch.shellQuote("-c"))
+        assertEquals("/data/x", ChrootLaunch.shellQuote("/data/x"))
+        assertEquals("memory=512M", ChrootLaunch.shellQuote("memory=512M"))
+        assertEquals("BIND:/sdcard", ChrootLaunch.shellQuote("BIND:/sdcard"))
+    }
+
+    @Test
+    fun shellQuoteWrapsAndEscapes() {
+        assertEquals("'a b'", ChrootLaunch.shellQuote("a b"))
+        assertEquals("''", ChrootLaunch.shellQuote(""))
+        assertEquals("'it'\\''s'", ChrootLaunch.shellQuote("it's"))
+        assertEquals("'a'\\''b c'", ChrootLaunch.shellQuote("a'b c"))
+        assertEquals("100%", ChrootLaunch.shellQuote("100%"))
+    }
+
+    @Test
+    fun launchQuotesSpacesAndQuotes() {
+        val spec = ChrootLaunch.launch(
+            paths(),
+            "/opt/my rootfs",
+            ChrootOptions(unshare = false, bindSharedStorage = false),
+            "/opt/my bin/tool",
+            listOf("it's", "a b"),
+        )
+        assertEquals(
+            listOf(
+                "-c",
+                "'$nld/libruri.so' " +
+                    "-e HOME /root -e USER root " +
+                    "-e PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin " +
+                    "-e TERM xterm-256color -e LANG C.UTF-8 " +
+                    "'/opt/my rootfs' '/opt/my bin/tool' 'it'\\''s' 'a b'",
+            ),
+            spec.arguments,
+        )
+    }
+
+    // endregion
+
+    // region stop
+
+    @Test
+    fun stopBuildsRuriUmount() {
+        val spec = ChrootLaunch.stop(paths(), rootfs)
+        assertEquals("su", spec.executable)
+        assertEquals(filesDir, spec.workingDirectory)
+        assertEquals(listOf("-c", "'$nld/libruri.so' -U $rootfs"), spec.arguments)
+    }
+
+    @Test
+    fun stopQuotesTheRootfs() {
+        val spec = ChrootLaunch.stop(paths(), "/data/my envs/debian/rootfs")
+        assertEquals(
+            listOf("-c", "'$nld/libruri.so' -U '/data/my envs/debian/rootfs'"),
+            spec.arguments,
+        )
+        expectIllegalArgument { ChrootLaunch.stop(paths(), "relative/rootfs") }
+        expectIllegalArgument { ChrootLaunch.stop(paths(), "/") }
+    }
+
+    // endregion
+
+    // region mountsUnder
+
+    private fun mountsUnder(rootfsDir: String, text: String) =
+        ChrootLaunch.mountsUnder(rootfsDir, text)
+
+    @Test
+    fun mountsUnderFindsTheRootfsAndItsChildren() {
+        val text = """
+            proc ${rootfs}/proc proc rw,relatime 0 0
+            sysfs ${rootfs}/sys sysfs rw,relatime 0 0
+            tmpfs ${rootfs}/dev/shm tmpfs rw,nosuid 0 0
+            /dev/block/dm-4 $rootfs ext4 ro,relatime 0 0
+            tmpfs /dev tmpfs rw,seclabel 0 0
+            /dev/fuse /storage/emulated fuse rw 0 0
+        """.trimIndent()
+        assertEquals(
+            listOf("${rootfs}/proc", "${rootfs}/sys", "${rootfs}/dev/shm", rootfs),
+            mountsUnder(rootfs, text),
+        )
+    }
+
+    @Test
+    fun mountsUnderUnescapesOctalSequences() {
+        val text = """
+            /dev/x ${rootfs}/my\040dir ext4 rw,relatime 0 0
+            /dev/y ${rootfs}/back\134slash ext4 rw,relatime 0 0
+            /dev/z /other/path ext4 rw,relatime 0 0
+        """.trimIndent()
+        assertEquals(
+            listOf("${rootfs}/my dir", "${rootfs}/back\\slash"),
+            mountsUnder(rootfs, text),
+        )
+    }
+
+    @Test
+    fun mountsUnderSkipsSamePrefixSiblings() {
+        val text = """
+            tmpfs ${rootfs}2/data tmpfs rw 0 0
+            tmpfs ${rootfs}-old/x tmpfs rw 0 0
+            tmpfs ${rootfs.substringBeforeLast('/')}/rootfs-x/y tmpfs rw 0 0
+            tmpfs ${rootfs}/proc proc rw 0 0
+        """.trimIndent()
+        assertEquals(listOf("${rootfs}/proc"), mountsUnder(rootfs, text))
+    }
+
+    @Test
+    fun mountsUnderHandlesTrailingSlashAndEmptyInput() {
+        val text = "tmpfs ${rootfs}/dev tmpfs rw 0 0\n"
+        assertEquals(listOf("${rootfs}/dev"), mountsUnder("$rootfs/", text))
+        assertEquals(emptyList<String>(), mountsUnder(rootfs, ""))
+        assertEquals(emptyList<String>(), mountsUnder(rootfs, "not a mounts file\n"))
+        expectIllegalArgument { mountsUnder("relative/rootfs", text) }
+    }
+
+    // endregion
+}

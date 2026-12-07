@@ -52,7 +52,7 @@ gradle/, gradlew     Gradle Wrapper
 | `sync` | 同步方式与配置；`data/` 本地保存；`ui/` 设置页 |
 | `settings` | 外观、导航（含底栏页签 `Destination`）、权限、语言的设置模型；`data/` 权限提醒、语言存储；`ui/` 设置首页、权限、关于、调试工具 |
 | `repair` | 修复模式页 |
-| `runtime` | 运行引擎的启动描述（`RootfsEngine`、`LaunchSpec`、`RuntimePaths`）；`data/` PRoot 与 chroot-ng 的启动参数、/proc 替代文件的内容与绑定；原版 ZeroTermux 备份包的识别与 ELF 架构判断、Termux 初始文件包的校验与解包 |
+| `runtime` | 运行引擎的启动描述（`RootfsEngine`、`LaunchSpec`、`RuntimePaths`、`ChrootOptions`）；`data/` PRoot、chroot-ng 与 ruri 的启动参数（ruri 经 su 调用，另有停止命令与 /proc/mounts 卸载检查）、/proc 替代文件的内容与绑定；原版 ZeroTermux 备份包的识别与 ELF 架构判断、Termux 初始文件包的校验与解包 |
 
 ## 代码如何配合
 
