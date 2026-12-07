@@ -23,6 +23,12 @@ import kotlinx.coroutines.withTimeout
  */
 class PtyShellInstrumentation : Instrumentation() {
 
+    // A bare Instrumentation only reaches onStart once onCreate starts its thread.
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        start()
+    }
+
     override fun onStart() {
         try {
             runCheck()
