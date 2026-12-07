@@ -58,6 +58,7 @@ import io.zerotermux.next.common.AddButton
 import io.zerotermux.next.common.AppIcon
 import io.zerotermux.next.common.AppTopBar
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
+import io.zerotermux.next.common.plainText
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.Distribution
 import io.zerotermux.next.environment.EnvironmentSnapshot
@@ -161,12 +162,14 @@ internal fun ZeroTermuxApp(
     val canBatchDelete = selected.isNotEmpty()
     val canBatchExport = selected.isNotEmpty()
     val scope = rememberCoroutineScope()
+    // Names are read here, in composition, so the folder-picker callback below uses the current language.
+    val exportNames = snapshot.environments.associate { it.id to it.displayName().plainText() }
     val exportFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val requested = snapshot.environments.filter { it.id in exportRequestedIds }
         exportRequestedIds = emptyList()
         if (uri != null && requested.isNotEmpty()) {
             val manifests = requested.map { environment ->
-                val name = environment.customName ?: context.getString(environment.distribution.label)
+                val name = exportNames.getValue(environment.id)
                 PreviewManifest(environment.distribution, name, previewFilename(name))
             }
             exportingBatch = true
