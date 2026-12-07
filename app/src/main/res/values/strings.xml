@@ -12,6 +12,18 @@
     <string name="runtime_avf_short" translatable="false">AVF</string>
     <string name="runtime_proot_short" translatable="false">PRoot</string>
     <string name="runtime_termux">Local runtime</string>
+    <string name="edit_environment">Edit environment</string>
+    <string name="edit_environment_for">Edit %1$s</string>
+    <string name="runtime_method">Runtime</string>
+    <string name="runtime_chroot_ng">Userspace · chroot-ng</string>
+    <string name="runtime_proot_body">Best compatibility; starting programs and file access are slower.</string>
+    <string name="runtime_chroot_ng_body">Starts programs and accesses files much faster; some programs may not run.</string>
+    <string name="runtime_experimental">Experimental</string>
+    <string name="runtime_no_root_environment_unsupported">No root needed, but the selected environment is not supported</string>
+    <string name="runtime_no_root_device_unsupported">No root needed, but your Android device is not supported</string>
+    <string name="runtime_no_root">No root needed</string>
+    <string name="stop_and_save">Stop and save</string>
+    <string name="runtime_chroot_ng_short" translatable="false">chroot-ng</string>
     <string name="running">Running</string>
     <string name="starting">Starting</string>
     <string name="start_failed">Could not start</string>
@@ -52,6 +64,8 @@
     <string name="demo_data">Show sample data</string>
     <string name="debug_key_not_responding">Security key does not respond</string>
     <string name="debug_reject_secrets">Passphrase and PIN checks fail</string>
+    <string name="debug_environment_no_chroot_ng">Environment does not support chroot-ng</string>
+    <string name="debug_device_no_chroot_ng">Device does not support chroot-ng</string>
     <string name="distro_debian" translatable="false">Debian 13</string>
     <string name="distro_ubuntu" translatable="false">Ubuntu 26.04</string>
     <string name="distro_alpine" translatable="false">Alpine Linux</string>
@@ -101,9 +115,7 @@
     <string name="ssh_fido_touch">Waiting for a touch</string>
     <string name="ssh_fido_touch_body">Touch the contact on the security key to confirm this connection.</string>
     <string name="ssh_change_method">Change authentication method</string>
-    <string name="rename_environment">Rename environment</string>
     <string name="environment_name">Environment name</string>
-    <string name="save_environment_name">Save name</string>
     <string name="delete_environment">Delete environment</string>
     <string name="delete_environment_confirmation">Delete %1$s?</string>
     <string name="delete_environment_active">This ends its terminal sessions and deletes all files in the environment. This cannot be undone.</string>
@@ -118,7 +130,6 @@
     <string name="unsupported_import">This file is not an environment backup exported by ZeroTermux. Choose another file.</string>
     <string name="choose_file">Choose file</string>
     <string name="reading_manifest">Reading file information</string>
-    <string name="available_runtime">Available runtime: %1$s</string>
     <string name="preview_download_size">Download size: about %1$s</string>
     <string name="selected_backup_file">Selected file: %1$s</string>
     <string name="start_download">Download and install</string>
@@ -127,7 +138,6 @@
     <string name="local_transfer">Importing environment</string>
     <string name="transfer_failed">Could not get environment</string>
     <string name="environment_created">Environment created</string>
-    <string name="rename_environment_for">Rename %1$s</string>
     <string name="export_environment">Export environment</string>
     <string name="export_in_progress">Exporting environment</string>
     <string name="export_config_saved">Environment exported</string>

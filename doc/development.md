@@ -29,7 +29,7 @@ adb shell am start -n io.zerotermux.next/.MainActivity
 ## 模拟数据与验证
 
 - 首次打开显示首次使用卡片。设置 →「调试工具」可打开示例数据，覆盖各种状态：
-  - 环境：Debian 13（运行中，2 个会话，其中一个在运行 htop）、Ubuntu 26.04（已停止，第一次启动会模拟失败，重试成功）、alpine-ci（启动失败、改过名）、Termux 原生环境。
+  - 环境：Debian 13（运行中，2 个会话，其中一个在运行 htop）、Ubuntu 26.04（已停止，第一次启动会模拟失败，重试成功）、alpine-ci（启动失败、改过名、运行方式为 chroot-ng）、Termux 原生环境。
   - SSH 主机：NAS（SSH 密钥）、pi.local、build.example.com（安全密钥，需要 PIN）、从未连接过的 router。
   - SSH 密钥：普通密钥、有口令的 RSA 密钥、需要 PIN 的安全密钥。
   - 插件：已安装、可更新、已停用等状态。
@@ -37,6 +37,7 @@ adb shell am start -n io.zerotermux.next/.MainActivity
 - 下载 Ubuntu 时第一次会在下载到 40% 时模拟网络中断，“继续下载”从中断处完成。
 - 「打开终端」建立新会话，「继续」回到最近的会话。终端可以输入，回车后命令留在屏幕上但不执行；`clear`、Ctrl+L 和「重置终端」清屏。关闭仍在运行程序的会话前会确认。
 - 连接 SSH 主机时，模拟按地址给出系统信息：含 `pi` 识别为 Raspberry Pi OS，含 `nas` 识别为 Debian，其余在 Ubuntu、Alpine、Fedora 中固定选一个。模拟会话没有网络连接。认证由 `ssh/data/MockSshAuthenticator` 模拟：口令和 PIN（至少 4 位）校验 0.6 秒后通过，等待插入和触碰安全密钥的步骤在 1.5 秒和 2 秒后自动通过，等待超过 30 秒判定超时。调试工具里「安全密钥无响应」让插入和触碰永不返回，「口令和 PIN 校验失败」让校验返回失败；两个开关只在进程内有效。
+- chroot-ng 能否使用由 `environment/data/MockRuntimeProbe` 模拟，默认可用，创建与编辑发行版环境时可选运行方式。调试工具里「设备不支持 chroot-ng」「环境不支持 chroot-ng」让这一选项变为不可选并写明原因，同样只在进程内有效。
 - SSH 密钥的公钥由随机字节按 OpenSSH 格式生成，指纹按公钥计算；导入只读取文件名。
 - 同步设置只保存所选方式的连接参数，Workers 的 API 令牌只记录是否已填写。
 - 导入导出使用 `.ztpreview` 清单，只包含名称和发行版类型，以 `application/octet-stream` 写出以保留扩展名。

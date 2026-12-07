@@ -568,6 +568,7 @@ internal val RuntimeKind.label: Int
     get() = when (this) {
         RuntimeKind.Avf -> R.string.runtime_avf
         RuntimeKind.PRoot -> R.string.runtime_proot
+        RuntimeKind.ChrootNg -> R.string.runtime_chroot_ng
         RuntimeKind.Termux -> R.string.runtime_termux
     }
 
@@ -575,6 +576,7 @@ internal val RuntimeKind.shortLabel: Int
     get() = when (this) {
         RuntimeKind.Avf -> R.string.runtime_avf_short
         RuntimeKind.PRoot -> R.string.runtime_proot_short
+        RuntimeKind.ChrootNg -> R.string.runtime_chroot_ng_short
         RuntimeKind.Termux -> R.string.runtime_termux
     }
 

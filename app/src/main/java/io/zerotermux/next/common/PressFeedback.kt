@@ -111,12 +111,13 @@ internal fun Modifier.actionCheckbox(checked: Boolean, onToggle: () -> Unit): Mo
 }
 
 @Composable
-internal fun Modifier.actionSelection(selected: Boolean, role: Role, onClick: () -> Unit): Modifier {
+internal fun Modifier.actionSelection(selected: Boolean, role: Role, enabled: Boolean = true, onClick: () -> Unit): Modifier {
     val interactions = remember { MutableInteractionSource() }
     return background(pressColor(interactions)).selectable(
         selected = selected,
         interactionSource = interactions,
         indication = LocalIndication.current,
+        enabled = enabled,
         role = role,
         onClick = onClick,
     )

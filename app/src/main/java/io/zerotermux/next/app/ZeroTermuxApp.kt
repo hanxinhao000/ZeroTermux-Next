@@ -42,6 +42,7 @@ import io.zerotermux.next.environment.ui.displayName
 import io.zerotermux.next.settings.Destination
 import io.zerotermux.next.ssh.SshKeyActions
 import io.zerotermux.next.ssh.data.MockSshAuthenticator
+import io.zerotermux.next.environment.data.MockRuntimeProbe
 import io.zerotermux.next.ssh.data.keyFileName
 import io.zerotermux.next.ssh.initialStep
 import io.zerotermux.next.ssh.ui.SshAuthenticationDialog
@@ -68,7 +69,7 @@ import io.zerotermux.next.environment.ui.CreateEnvironmentScreen
 import io.zerotermux.next.environment.ui.EnvironmentBatchBar
 import io.zerotermux.next.environment.ui.EnvironmentDetails
 import io.zerotermux.next.environment.ui.EnvironmentHome
-import io.zerotermux.next.environment.ui.RenameEnvironmentDialog
+import io.zerotermux.next.environment.ui.EditEnvironmentDialog
 import io.zerotermux.next.environment.ui.label
 import io.zerotermux.next.plugins.data.PluginCatalog
 import io.zerotermux.next.plugins.ui.PluginDetail
@@ -107,6 +108,9 @@ internal fun ZeroTermuxApp(
     val ai by model.ai.settings.collectAsStateWithLifecycle()
     val keyNotResponding by model.keyNotResponding.collectAsStateWithLifecycle()
     val rejectSecrets by model.rejectSecrets.collectAsStateWithLifecycle()
+    val deviceNoChrootNg by model.deviceNoChrootNg.collectAsStateWithLifecycle()
+    val environmentNoChrootNg by model.environmentNoChrootNg.collectAsStateWithLifecycle()
+    val chrootNgSupport = MockRuntimeProbe.chrootNgSupport(deviceNoChrootNg, environmentNoChrootNg)
     var showAdd by rememberSaveable { mutableStateOf(false) }
     val installedPlugins by model.plugins.installed.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -124,7 +128,7 @@ internal fun ZeroTermuxApp(
     val missingPermissions = AppPermission.entries.filter { it.checkable && permissionStates[it] == false }
     val remindPermissions = missingPermissions.filter { it.remind && it.name !in dismissedReminders }
     var stopTarget by rememberSaveable { mutableStateOf<Long?>(null) }
-    var renameTarget by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editTarget by rememberSaveable { mutableStateOf<Long?>(null) }
     var deleteTarget by rememberSaveable { mutableStateOf<Long?>(null) }
     var showAddSsh by rememberSaveable { mutableStateOf(false) }
     var editSshId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -140,7 +144,7 @@ internal fun ZeroTermuxApp(
 
     val environment = snapshot.environments.find { it.id == nav.environmentId }
     val stopEnvironment = snapshot.environments.find { it.id == stopTarget }
-    val renameEnvironment = snapshot.environments.find { it.id == renameTarget }
+    val editEnvironment = snapshot.environments.find { it.id == editTarget }
     val deleteEnvironment = snapshot.environments.find { it.id == deleteTarget }
     val sshSession = ssh.sessions.find { it.id == nav.sshSessionId }
     val sshHost = ssh.hosts.find { it.id == sshSession?.hostId }
@@ -408,6 +412,7 @@ internal fun ZeroTermuxApp(
                 existingNames = snapshot.environments.map { it.displayName() },
                 onExit = ::closePage,
                 onCreate = model.backend::createEnvironment,
+                chrootNgSupport = chrootNgSupport,
                 onEnableTermux = { openTerminal(model.backend.enableTermux()) },
                 readManifest = { uri -> withContext(Dispatchers.IO) { readPreviewManifest(context, uri) } },
                 onStart = { id ->
@@ -497,6 +502,8 @@ internal fun ZeroTermuxApp(
                     showExamples = snapshot.showExamples,
                     keyNotResponding = keyNotResponding,
                     rejectSecrets = rejectSecrets,
+                    deviceNoChrootNg = deviceNoChrootNg,
+                    environmentNoChrootNg = environmentNoChrootNg,
                     sshKeys = sshKeys,
                     ai = ai,
                     sshHosts = ssh.hosts,
@@ -535,7 +542,7 @@ internal fun ZeroTermuxApp(
                             nav.page = Page.PluginDetail
                         },
                         onStop = { stopTarget = environment.id },
-                        onRename = { renameTarget = environment.id },
+                        onEdit = { editTarget = environment.id },
                         onDelete = { deleteTarget = environment.id },
                         onExport = { uri, name ->
                             withContext(Dispatchers.IO) { writePreviewManifest(context, uri, environment.distribution, name) }
@@ -662,13 +669,19 @@ internal fun ZeroTermuxApp(
             },
         )
     }
-    if (renameEnvironment != null) {
-        RenameEnvironmentDialog(
-            environment = renameEnvironment,
-            onDismiss = { renameTarget = null },
-            onSave = { name ->
-                model.backend.rename(renameEnvironment.id, name)
-                renameTarget = null
+    if (editEnvironment != null) {
+        EditEnvironmentDialog(
+            environment = editEnvironment,
+            chrootNgSupport = chrootNgSupport,
+            onDismiss = { editTarget = null },
+            onSave = { name, runtime ->
+                name?.let { model.backend.rename(editEnvironment.id, it) }
+                if (runtime != null) {
+                    // The runtime changes only while stopped; the dialog's button said it would stop first.
+                    model.backend.stop(editEnvironment.id)
+                    model.backend.setRuntime(editEnvironment.id, runtime)
+                }
+                editTarget = null
             },
         )
     }

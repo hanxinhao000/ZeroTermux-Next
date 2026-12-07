@@ -3,7 +3,21 @@ package io.zerotermux.next.environment
 /** IDs below this belong to the built-in examples and Termux; people's own environments start here. */
 internal const val FIRST_USER_ENVIRONMENT_ID = 4L
 
-internal enum class RuntimeKind { Avf, PRoot, Termux }
+internal enum class RuntimeKind {
+    Avf, PRoot, ChrootNg, Termux;
+
+    /** Runs a distribution's root filesystem; such environments can move between the rootfs runtimes. */
+    val rootfs: Boolean get() = this == PRoot || this == ChrootNg
+}
+
+/** The runtimes a rootfs environment can use, in the order they are offered. */
+internal val ROOTFS_RUNTIMES = listOf(RuntimeKind.PRoot, RuntimeKind.ChrootNg)
+
+/**
+ * Whether chroot-ng can run a given environment on this device. PRoot always can. An unsupported
+ * chroot-ng stays listed with its reason, so people learn it exists and why it isn't available.
+ */
+internal enum class ChrootNgSupport { Supported, DeviceUnsupported, EnvironmentUnsupported }
 internal enum class EnvironmentStatus { Running, Stopped, Ready, Starting, Failed }
 internal enum class Distribution { Debian, Ubuntu, Alpine, Termux }
 

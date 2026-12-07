@@ -19,12 +19,18 @@ internal fun DebugPage(
     onKeyNotResponding: (Boolean) -> Unit,
     rejectSecrets: Boolean,
     onRejectSecrets: (Boolean) -> Unit,
+    deviceNoChrootNg: Boolean,
+    onDeviceNoChrootNg: (Boolean) -> Unit,
+    environmentNoChrootNg: Boolean,
+    onEnvironmentNoChrootNg: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     CenteredList(modifier) {
         item { DebugSwitch(showExamples, onShowExamples, R.string.demo_data) }
         item { DebugSwitch(keyNotResponding, onKeyNotResponding, R.string.debug_key_not_responding) }
         item { DebugSwitch(rejectSecrets, onRejectSecrets, R.string.debug_reject_secrets) }
+        item { DebugSwitch(deviceNoChrootNg, onDeviceNoChrootNg, R.string.debug_device_no_chroot_ng) }
+        item { DebugSwitch(environmentNoChrootNg, onEnvironmentNoChrootNg, R.string.debug_environment_no_chroot_ng) }
     }
 }
 

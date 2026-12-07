@@ -17,6 +17,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,6 +50,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -328,19 +332,49 @@ internal fun SegmentedChoice(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChoiceRow(
     label: Int,
     selected: Boolean,
     onClick: () -> Unit,
+    /** What this option means, for choices whose names alone don't tell them apart. */
+    supporting: String? = null,
+    /** A short qualifier set beside the name, such as "Experimental". */
+    tag: String? = null,
+    /** An option that can't be picked here stays in the list, dimmed, with its reason in [supporting]. */
+    enabled: Boolean = true,
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
+    val colors = MaterialTheme.colorScheme
     ListItem(
-        headlineContent = { Text(stringResource(label)) },
-        leadingContent = { RadioButton(selected = selected, onClick = null) },
+        headlineContent = {
+            if (tag == null) {
+                Text(stringResource(label))
+            } else {
+                // The tag moves to the next line as a whole when the name and tag don't fit side by side.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(label), modifier = Modifier.align(Alignment.CenterVertically))
+                    InlineTag(
+                        tag,
+                        modifier = Modifier.align(Alignment.CenterVertically).alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA),
+                    )
+                }
+            }
+        },
+        supportingContent = supporting?.let { { Text(it) } },
+        leadingContent = { RadioButton(selected = selected, onClick = null, enabled = enabled) },
         trailingContent = trailingContent,
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.actionSelection(selected = selected, role = Role.RadioButton, onClick = onClick),
+        colors = if (enabled) {
+            ListItemDefaults.colors(containerColor = Color.Transparent)
+        } else {
+            ListItemDefaults.colors(
+                containerColor = Color.Transparent,
+                headlineColor = colors.onSurface.copy(alpha = DISABLED_CONTENT_ALPHA),
+                supportingColor = colors.onSurfaceVariant.copy(alpha = DISABLED_CONTENT_ALPHA),
+            )
+        },
+        modifier = Modifier.actionSelection(selected = selected, role = Role.RadioButton, enabled = enabled, onClick = onClick),
     )
 }
 
@@ -371,3 +405,19 @@ internal fun HomeGroupHeading(title: String) {
 
 /** The color of a healthy state: running, granted, done. */
 internal val StatusGreen = Color(0xFF2E9D5B)
+
+/** A short label beside a name that qualifies it, such as "Experimental"; it is not a button. */
+@Composable
+internal fun InlineTag(text: String, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
+        Text(
+            text,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onTertiaryContainer,
+        )
+    }
+}
+
+/** Material's opacity for content that can't be used, so dimmed rows read the same everywhere. */
+private const val DISABLED_CONTENT_ALPHA = 0.38f

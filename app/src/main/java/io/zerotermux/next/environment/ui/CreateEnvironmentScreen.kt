@@ -50,6 +50,8 @@ import io.zerotermux.next.common.SectionHeading
 import io.zerotermux.next.common.plainText
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.Distribution
+import io.zerotermux.next.environment.ChrootNgSupport
+import io.zerotermux.next.environment.RuntimeKind
 
 private enum class CreationStage { Sources, CloudCatalog, LocalFile, Review, Transfer, Failed, Complete }
 private enum class CreationSource { Cloud, Local }
@@ -57,11 +59,12 @@ private enum class CreationSource { Cloud, Local }
 @Composable
 internal fun CreateEnvironmentScreen(
     onExit: () -> Unit,
-    onCreate: (Distribution, String) -> Long,
+    onCreate: (Distribution, String, RuntimeKind) -> Long,
     onEnableTermux: () -> Unit,
     onStart: (Long) -> Unit,
     /** Reads an exported manifest; returns null when the file is not one. */
     readManifest: suspend (Uri) -> PreviewManifest?,
+    chrootNgSupport: ChrootNgSupport,
     initialDistribution: Distribution? = null,
     existingNames: List<String> = emptyList(),
 ) {
@@ -79,6 +82,7 @@ internal fun CreateEnvironmentScreen(
     var source by rememberSaveable { mutableStateOf(CreationSource.Cloud) }
     var distribution by rememberSaveable { mutableStateOf(initialDistribution ?: Distribution.Debian) }
     var name by rememberSaveable { mutableStateOf(initialName) }
+    var runtime by rememberSaveable { mutableStateOf(RuntimeKind.PRoot) }
     var filename by rememberSaveable { mutableStateOf("") }
     var fileError by rememberSaveable { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
@@ -143,7 +147,7 @@ internal fun CreateEnvironmentScreen(
                 failureSimulated = true
                 stage = CreationStage.Failed
             } else {
-                createdId = onCreate(distribution, name)
+                createdId = onCreate(distribution, name, runtime)
                 stage = CreationStage.Complete
             }
         }
@@ -255,7 +259,10 @@ internal fun CreateEnvironmentScreen(
                             label = { Text(stringResource(R.string.environment_name)) },
                             singleLine = true,
                         )
-                        Text(stringResource(R.string.available_runtime, stringResource(R.string.runtime_proot_short)))
+                        Column {
+                            Text(stringResource(R.string.runtime_method), style = MaterialTheme.typography.labelLarge)
+                            RuntimeChoice(selected = runtime, onSelect = { runtime = it }, chrootNgSupport = chrootNgSupport)
+                        }
                         if (source == CreationSource.Cloud) {
                             val amount = "${downloadSizeMb(distribution)}\u00A0MB"
                             Text(stringResource(R.string.preview_download_size, amount))

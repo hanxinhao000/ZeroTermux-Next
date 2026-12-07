@@ -94,7 +94,7 @@ internal fun EnvironmentDetails(
     onOpenSession: (TerminalSession) -> Unit,
     onOpenPlugin: (String) -> Unit,
     onStop: () -> Unit,
-    onRename: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     /** Writes this environment's manifest to the chosen file; returns whether it succeeded. */
     onExport: suspend (Uri, String) -> Boolean,
@@ -131,8 +131,8 @@ internal fun EnvironmentDetails(
                                 style = MaterialTheme.typography.headlineSmall,
                             )
                             if (environment.canRename) {
-                                ActionIconButton(onClick = onRename) {
-                                    AppIcon(R.drawable.ic_edit, description = stringResource(R.string.rename_environment_for, name))
+                                ActionIconButton(onClick = onEdit) {
+                                    AppIcon(R.drawable.ic_edit, description = stringResource(R.string.edit_environment_for, name))
                                 }
                             }
                         }

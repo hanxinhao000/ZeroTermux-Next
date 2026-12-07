@@ -16,6 +16,7 @@ import io.zerotermux.next.common.ThemeMode
 import io.zerotermux.next.common.supportsSystemColors
 import io.zerotermux.next.environment.data.EnvironmentBackend
 import io.zerotermux.next.environment.data.MockEnvironmentBackend
+import io.zerotermux.next.environment.data.MockRuntimeProbe
 import io.zerotermux.next.plugins.data.PluginStore
 import io.zerotermux.next.settings.AppearanceSettings
 import io.zerotermux.next.settings.HomeDisplaySettings
@@ -111,6 +112,18 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
     fun setRejectSecrets(on: Boolean) {
         MockSshAuthenticator.rejectSecrets.value = on
+    }
+
+    /** Debug switches for where chroot-ng can't run; they apply until the process ends. */
+    val deviceNoChrootNg = MockRuntimeProbe.deviceUnsupported.asStateFlow()
+    val environmentNoChrootNg = MockRuntimeProbe.environmentUnsupported.asStateFlow()
+
+    fun setDeviceNoChrootNg(on: Boolean) {
+        MockRuntimeProbe.deviceUnsupported.value = on
+    }
+
+    fun setEnvironmentNoChrootNg(on: Boolean) {
+        MockRuntimeProbe.environmentUnsupported.value = on
     }
 
     /** Deleting a key also clears it from the hosts and the SFTP sync that used it. */

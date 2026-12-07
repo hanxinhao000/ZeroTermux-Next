@@ -60,6 +60,8 @@ internal fun SettingsRoute(
     showExamples: Boolean,
     keyNotResponding: Boolean,
     rejectSecrets: Boolean,
+    deviceNoChrootNg: Boolean,
+    environmentNoChrootNg: Boolean,
     sshKeys: List<SshKey>,
     ai: AiSettings,
     sshHosts: List<SshHost>,
@@ -152,6 +154,10 @@ internal fun SettingsRoute(
             onKeyNotResponding = model::setKeyNotResponding,
             rejectSecrets = rejectSecrets,
             onRejectSecrets = model::setRejectSecrets,
+            deviceNoChrootNg = deviceNoChrootNg,
+            onDeviceNoChrootNg = model::setDeviceNoChrootNg,
+            environmentNoChrootNg = environmentNoChrootNg,
+            onEnvironmentNoChrootNg = model::setEnvironmentNoChrootNg,
             modifier = modifier,
         )
         Page.Ai -> AiSettingsPage(

@@ -31,10 +31,12 @@ internal interface EnvironmentBackend {
     fun newSession(id: Long): Long?
     fun closeSession(sessionId: Long)
     fun touchSession(sessionId: Long)
-    fun createEnvironment(distribution: Distribution, name: String): Long
+    fun createEnvironment(distribution: Distribution, name: String, runtime: RuntimeKind): Long
     fun enableTermux(): Long
     fun resetExamples(showExamples: Boolean)
     fun rename(id: Long, name: String)
+    /** Moves a stopped rootfs environment to another rootfs runtime; both use the same files. */
+    fun setRuntime(id: Long, runtime: RuntimeKind)
     fun delete(id: Long): Boolean
     fun deleteAll(ids: Set<Long>): Boolean
 }
@@ -50,9 +52,9 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
             2, Distribution.Ubuntu, RuntimeKind.PRoot, "4.8 GB", EnvironmentStatus.Stopped,
             lastUsedAt = loadedAt - 3 * DAY,
         ),
-        // Example of a failed start and of a renamed environment.
+        // Example of a failed start, of a renamed environment and of one that runs on chroot-ng.
         LinuxEnvironment(
-            0, Distribution.Alpine, RuntimeKind.PRoot, "96 MB", EnvironmentStatus.Failed,
+            0, Distribution.Alpine, RuntimeKind.ChrootNg, "96 MB", EnvironmentStatus.Failed,
             customName = "alpine-ci", lastUsedAt = loadedAt - 5 * DAY,
         ),
         LinuxEnvironment(
@@ -159,10 +161,11 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
         )
     }
 
-    override fun createEnvironment(distribution: Distribution, name: String): Long {
+    override fun createEnvironment(distribution: Distribution, name: String, runtime: RuntimeKind): Long {
         val name = name.plainText()
         val current = state.value
-        val environment = createMockEnvironment(nextId++, distribution).copy(customName = name.trim().ifBlank { null })
+        val environment = createMockEnvironment(nextId++, distribution)
+            .copy(customName = name.trim().ifBlank { null }, runtime = runtime)
         val environments = current.environments + environment
         state.value = current.copy(environments = environments)
         persistEnvironments(environments)
@@ -209,6 +212,17 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
         state.value = current.copy(environments = updated)
     }
 
+    override fun setRuntime(id: Long, runtime: RuntimeKind) {
+        val current = state.value
+        val environment = current.environments.find { it.id == id } ?: return
+        if (!runtime.rootfs || !environment.runtime.rootfs || environment.runtime == runtime) return
+        if (environment.status != EnvironmentStatus.Stopped && environment.status != EnvironmentStatus.Failed) return
+        val updated = current.environments.map { if (it.id == id) it.copy(runtime = runtime) else it }
+        if (environment.isUserCreated) persistEnvironments(updated)
+        else preferences.edit { putString("example_runtime_$id", runtime.name) }
+        state.value = current.copy(environments = updated)
+    }
+
     override fun delete(id: Long): Boolean = deleteAll(setOf(id))
 
     override fun deleteAll(ids: Set<Long>): Boolean {
@@ -240,7 +254,10 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
     )
 
     private fun demoEnvironments() = initial.map { env ->
-        env.copy(customName = preferences.getString("example_name_${env.id}", null) ?: env.customName)
+        env.copy(
+            customName = preferences.getString("example_name_${env.id}", null) ?: env.customName,
+            runtime = savedRuntime(preferences.getString("example_runtime_${env.id}", null)) ?: env.runtime,
+        )
     }
 
     private fun visibleBuiltIns(showExamples: Boolean): List<LinuxEnvironment> = when {
@@ -263,7 +280,11 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
             val distribution = Distribution.entries.firstOrNull { it.name == record.optString("distribution") }
                 ?: return@mapNotNull null
             if (id < FIRST_USER_ENVIRONMENT_ID) return@mapNotNull null
-            createMockEnvironment(id, distribution).copy(customName = record.optString("name").ifBlank { null })
+            val environment = createMockEnvironment(id, distribution)
+            environment.copy(
+                customName = record.optString("name").ifBlank { null },
+                runtime = savedRuntime(record.optString("runtime")) ?: environment.runtime,
+            )
         }
     }
 
@@ -274,7 +295,8 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
                 JSONObject()
                     .put("id", env.id)
                     .put("distribution", env.distribution.name)
-                    .put("name", env.customName.orEmpty()),
+                    .put("name", env.customName.orEmpty())
+                    .put("runtime", env.runtime.name),
             )
         }
         preferences.edit {
@@ -284,3 +306,6 @@ internal class MockEnvironmentBackend(private val preferences: SharedPreferences
         }
     }
 }
+
+/** Only rootfs runtimes are stored; anything else leaves the environment's own runtime in place. */
+private fun savedRuntime(name: String?): RuntimeKind? = RuntimeKind.entries.firstOrNull { it.name == name && it.rootfs }

@@ -9,6 +9,17 @@
     <string name="runtime_avf">虚拟机 · AVF</string>
     <string name="runtime_proot">用户空间 · PRoot</string>
     <string name="runtime_termux">本地运行</string>
+    <string name="edit_environment">编辑环境</string>
+    <string name="edit_environment_for">编辑 %1$s</string>
+    <string name="runtime_method">运行方式</string>
+    <string name="runtime_chroot_ng">用户空间 · chroot-ng</string>
+    <string name="runtime_proot_body">兼容性最好，启动程序和读写文件较慢。</string>
+    <string name="runtime_chroot_ng_body">启动程序和读写文件快得多，部分程序可能无法运行。</string>
+    <string name="runtime_experimental">实验性</string>
+    <string name="runtime_no_root_environment_unsupported">无需 root，但你选择的环境不受支持</string>
+    <string name="runtime_no_root_device_unsupported">无需 root，但你的 Android 不受支持</string>
+    <string name="runtime_no_root">无需 root</string>
+    <string name="stop_and_save">停止并保存</string>
     <string name="running">运行中</string>
     <string name="starting">启动中</string>
     <string name="start_failed">启动失败</string>
@@ -49,6 +60,8 @@
     <string name="demo_data">显示示例数据</string>
     <string name="debug_key_not_responding">安全密钥无响应</string>
     <string name="debug_reject_secrets">口令和 PIN 校验失败</string>
+    <string name="debug_environment_no_chroot_ng">环境不支持 chroot-ng</string>
+    <string name="debug_device_no_chroot_ng">设备不支持 chroot-ng</string>
     <string name="native_environment">Termux 原生环境</string>
     <string name="close">关闭</string>
     <string name="my_environments">环境</string>
@@ -92,9 +105,7 @@
     <string name="ssh_fido_touch">等待触碰安全密钥</string>
     <string name="ssh_fido_touch_body">触碰安全密钥上的触点，确认本次连接。</string>
     <string name="ssh_change_method">更换认证方式</string>
-    <string name="rename_environment">重命名环境</string>
     <string name="environment_name">环境名称</string>
-    <string name="save_environment_name">保存名称</string>
     <string name="delete_environment">删除环境</string>
     <string name="delete_environment_confirmation">删除 %1$s？</string>
     <string name="delete_environment_active">将结束此环境的终端会话，并删除环境中的全部文件，无法恢复。</string>
@@ -109,7 +120,6 @@
     <string name="unsupported_import">此文件不是 ZeroTermux 导出的环境备份。请选择其他文件。</string>
     <string name="choose_file">选择文件</string>
     <string name="reading_manifest">正在读取文件信息</string>
-    <string name="available_runtime">可用运行方式：%1$s</string>
     <string name="preview_download_size">下载量：约 %1$s</string>
     <string name="selected_backup_file">所选文件：%1$s</string>
     <string name="start_download">下载并安装</string>
@@ -118,7 +128,6 @@
     <string name="local_transfer">正在导入环境</string>
     <string name="transfer_failed">获取环境失败</string>
     <string name="environment_created">环境已创建</string>
-    <string name="rename_environment_for">重命名 %1$s</string>
     <string name="export_environment">导出环境</string>
     <string name="export_in_progress">正在导出环境</string>
     <string name="export_config_saved">环境已导出</string>
