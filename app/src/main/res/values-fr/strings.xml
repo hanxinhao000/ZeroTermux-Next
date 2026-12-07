@@ -214,6 +214,7 @@
     <string name="hide_keyboard">Masquer le clavier</string>
     <string name="reset_terminal">Réinitialiser le terminal</string>
     <string name="keep_screen_on">Garder l\'écran allumé</string>
+    <string name="ime_composition">Composition de la méthode de saisie</string>
     <string name="first_run_title">Installez votre premier environnement Linux</string>
     <string name="first_run_body">Ubuntu 26.04 convient à la plupart des travaux de développement. Taille du téléchargement : environ 375 Mo.</string>
     <string name="install_ubuntu">Installer Ubuntu</string>

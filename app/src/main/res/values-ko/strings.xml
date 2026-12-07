@@ -214,6 +214,7 @@
     <string name="hide_keyboard">키보드 숨기기</string>
     <string name="reset_terminal">터미널 초기화</string>
     <string name="keep_screen_on">화면 켜짐 유지</string>
+    <string name="ime_composition">입력기 조합 입력</string>
     <string name="first_run_title">첫 Linux 환경 설치</string>
     <string name="first_run_body">Ubuntu 26.04는 대부분의 개발 작업에 적합합니다. 다운로드 크기는 약 375MB입니다.</string>
     <string name="install_ubuntu">Ubuntu 설치</string>

@@ -214,6 +214,7 @@
     <string name="hide_keyboard">Sembunyikan keyboard</string>
     <string name="reset_terminal">Atur ulang terminal</string>
     <string name="keep_screen_on">Biarkan layar menyala</string>
+    <string name="ime_composition">Komposisi metode input</string>
     <string name="first_run_title">Instal lingkungan Linux pertama Anda</string>
     <string name="first_run_body">Ubuntu 26.04 cocok untuk sebagian besar kebutuhan pengembangan. Ukuran unduhan sekitar 375 MB.</string>
     <string name="install_ubuntu">Instal Ubuntu</string>
