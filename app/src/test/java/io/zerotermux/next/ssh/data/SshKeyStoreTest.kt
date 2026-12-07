@@ -18,14 +18,26 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.BeforeClass
 import org.junit.Test
 
 /**
  * Exercises the real key store on the JVM: generation, OpenSSH/PEM import and the passphrase
  * layer all run the same code as the app; only the Keystore seal and preferences are faked.
  * Signatures are verified with the JDK's own implementations, independent of the code under test.
+ * The imported-key fixtures are generated once per run by [SshKeyFixtures].
  */
 class SshKeyStoreTest {
+
+    companion object {
+        private lateinit var fixtures: SshKeyFixtures.Keys
+
+        @JvmStatic
+        @BeforeClass
+        fun generateFixtures() {
+            fixtures = SshKeyFixtures.generate()
+        }
+    }
 
     private class MemoryStorage : KeyValueStorage {
         private val values = mutableMapOf<String, String>()
@@ -46,9 +58,7 @@ class SshKeyStoreTest {
         showExamples: Boolean = false,
     ) = SshKeyStore(storage, sealer, showExamples)
 
-    private fun fixture(name: String): ByteArray =
-        requireNotNull(javaClass.getResourceAsStream("/ssh-keys/$name")) { "missing fixture $name" }
-            .readBytes()
+    private fun fixture(name: String): ByteArray = fixtures.privatePem.getValue(name)
 
     private fun readyIdentity(store: SshKeyStore, keyId: String, passphrase: String? = null): SshIdentity {
         val result = runBlocking { store.identity(keyId, passphrase) }
@@ -136,16 +146,16 @@ class SshKeyStoreTest {
     }
 
     @Test
-    fun importedKeysMatchSshKeygenAndSign() {
+    fun importedKeysPublishExpectedBlobAndSign() {
         val cases = listOf(
             Triple("id_ed25519", null, SshKeyType.Ed25519),
-            Triple("id_ed25519_enc", "fixture-passphrase", SshKeyType.Ed25519),
+            Triple("id_ed25519_enc", SshKeyFixtures.PASSPHRASE, SshKeyType.Ed25519),
             Triple("id_ed25519_pkcs8", null, SshKeyType.Ed25519),
             Triple("id_rsa", null, SshKeyType.Rsa),
-            Triple("id_rsa_enc", "fixture-passphrase", SshKeyType.Rsa),
+            Triple("id_rsa_enc", SshKeyFixtures.PASSPHRASE, SshKeyType.Rsa),
             Triple("id_rsa_pkcs1", null, SshKeyType.Rsa),
-            Triple("id_rsa_pkcs8_enc.pem", "fixture-passphrase", SshKeyType.Rsa),
-            Triple("id_rsa_pem_enc.pem", "fixture-passphrase", SshKeyType.Rsa),
+            Triple("id_rsa_pkcs8_enc.pem", SshKeyFixtures.PASSPHRASE, SshKeyType.Rsa),
+            Triple("id_rsa_pem_enc.pem", SshKeyFixtures.PASSPHRASE, SshKeyType.Rsa),
         )
         for ((file, passphrase, type) in cases) {
             val store = newStore()
@@ -155,8 +165,8 @@ class SshKeyStoreTest {
             assertEquals("$file", type, key.type)
             assertEquals("$file", SshKeyOrigin.Imported, key.origin)
             assertEquals("$file", passphrase != null, key.passphrase)
-            // The stored public blob must equal what ssh-keygen -y printed for the same key.
-            assertArrayEquals("$file public blob", pubBlobFromSshKeygen(file), Base64.getDecoder().decode(key.blob))
+            // The stored public blob must equal the independently built blob for the same key.
+            assertArrayEquals("$file public blob", expectedPublicBlob(file), Base64.getDecoder().decode(key.blob))
             assertSignsVerifiably(readyIdentity(store, key.id, passphrase), "imported-$file".toByteArray())
         }
     }
@@ -172,7 +182,7 @@ class SshKeyStoreTest {
             KeyImportResult.WrongPassphrase,
             runBlocking { store.importKey("k", fixture("id_ed25519_enc"), "wrong") },
         )
-        val result = runBlocking { store.importKey("k", fixture("id_ed25519_enc"), "fixture-passphrase") }
+        val result = runBlocking { store.importKey("k", fixture("id_ed25519_enc"), SshKeyFixtures.PASSPHRASE) }
         assertTrue(result is KeyImportResult.Imported)
     }
 
@@ -218,12 +228,8 @@ class SshKeyStoreTest {
         assertSignsVerifiably(readyIdentity(second, imported.id))
     }
 
-    /** Reads the base64 public blob out of the ssh-keygen-produced `.pub` line for [file]. */
-    private fun pubBlobFromSshKeygen(file: String): ByteArray {
-        val line = fixture("${file.removeSuffix(".pem")}.pub").toString(Charsets.UTF_8).trim()
-        val encoded = line.split(Regex("\\s+"))[1]
-        return Base64.getMimeDecoder().decode(encoded)
-    }
+    /** The public blob the store must publish for [file], built from the fixture's JCA public key. */
+    private fun expectedPublicBlob(file: String): ByteArray = fixtures.publicBlob.getValue(file)
 
     /** Parses `string algorithm || string signature` and returns both parts. */
     private fun parseSignatureBlob(blob: ByteArray): Pair<String, ByteArray> {
