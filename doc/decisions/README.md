@@ -23,3 +23,4 @@
 | [0015](0015-ai-operates-terminal.md) | AI 持续操作终端，按设置决定哪些命令先确认 | 已采纳 |
 | [0016](0016-termux-proot-runtime.md) | 运行引擎用 termux/proot，Termux 环境保留官方前缀 | 已采纳 |
 | [0017](0017-legacy-backup-import.md) | 导入导出兼容原版 ZeroTermux 的备份包 | 已采纳 |
+| [0018](0018-rootfs-runtime-choice.md) | 发行版环境可在 PRoot 与 chroot-ng 之间切换 | 已采纳 |
