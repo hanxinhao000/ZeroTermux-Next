@@ -4,21 +4,14 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
 import io.zerotermux.next.environment.LinuxEnvironment
-import io.zerotermux.next.environment.RuntimeKind
 import io.zerotermux.next.environment.RuntimeProfile
 import io.zerotermux.next.environment.TerminalSession
 import io.zerotermux.next.environment.data.environmentFilesPresent
-import io.zerotermux.next.environment.data.environmentRootfsDir
-import io.zerotermux.next.environment.data.rootfsShell
-import io.zerotermux.next.environment.data.sessionDnsContent
-import io.zerotermux.next.environment.data.sessionLaunch
-import io.zerotermux.next.environment.data.termuxShell
-import io.zerotermux.next.runtime.data.ChrootLaunch
+import io.zerotermux.next.environment.data.environmentLaunchSpec
 import io.zerotermux.next.runtime.data.runtimePaths
 import io.zerotermux.next.runtime.LaunchSpec
 import io.zerotermux.next.runtime.RuntimePaths
 import io.zerotermux.next.terminal.TerminalTransport
-import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -113,31 +106,7 @@ internal class SessionHost(context: Context) {
 
     /** The LaunchSpec for [environment]; null for runtimes that cannot open a session. */
     private fun launchSpec(environment: LinuxEnvironment, profile: RuntimeProfile?): LaunchSpec? =
-        when (environment.runtime) {
-            RuntimeKind.Termux -> sessionLaunch(
-                environment, null, paths,
-                rootfsDir = "", homeDir = "/",
-                shell = termuxShell(appContext.filesDir),
-            )
-            RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> {
-                val rootfs = environmentRootfsDir(appContext.filesDir, environment)
-                // The profile's DNS list must land in resolv.conf before the launch binds it.
-                runCatching {
-                    profile?.let { sessionDnsContent(it) }?.let { content ->
-                        File(ChrootLaunch.resolvConfPath(rootfs.path))
-                            .apply { parentFile?.mkdirs() }
-                            .writeText(content)
-                    }
-                }
-                sessionLaunch(
-                    environment, profile, paths,
-                    rootfsDir = rootfs.path,
-                    homeDir = if (profile?.fakeRoot == false) "/" else "/root",
-                    shell = rootfsShell(rootfs),
-                )
-            }
-            RuntimeKind.Avf -> null
-        }
+        environmentLaunchSpec(appContext.filesDir, paths, environment, profile)
 
     private companion object {
         // The surface reports the real size right after attach; these only cover the gap.

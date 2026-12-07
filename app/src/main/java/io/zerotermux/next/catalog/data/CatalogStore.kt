@@ -20,7 +20,7 @@ import io.zerotermux.next.catalog.SkippedItem
 import io.zerotermux.next.environment.RuntimeKind
 import io.zerotermux.next.plugins.LocalizedText
 import io.zerotermux.next.plugins.data.ManifestResult
-import io.zerotermux.next.plugins.data.compareVersions
+import io.zerotermux.next.plugins.compareVersions
 import io.zerotermux.next.plugins.data.parsePluginManifest
 
 /**

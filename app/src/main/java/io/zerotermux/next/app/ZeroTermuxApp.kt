@@ -1,5 +1,6 @@
 package io.zerotermux.next.app
 
+import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
@@ -74,9 +75,19 @@ import io.zerotermux.next.environment.ui.EnvironmentBatchBar
 import io.zerotermux.next.environment.ui.EnvironmentDetails
 import io.zerotermux.next.environment.ui.EnvironmentHome
 import io.zerotermux.next.environment.ui.EditEnvironmentDialog
+import io.zerotermux.next.plugins.PluginCallResult
+import io.zerotermux.next.plugins.PluginImportResult
+import io.zerotermux.next.plugins.PluginKind
+import io.zerotermux.next.plugins.PluginRejectReason
+import io.zerotermux.next.plugins.TerminalPluginAction
 import io.zerotermux.next.plugins.data.PluginCatalog
+import io.zerotermux.next.plugins.terminalActionsFor
 import io.zerotermux.next.plugins.ui.PluginDetail
+import io.zerotermux.next.plugins.ui.PluginImportErrorDialog
 import io.zerotermux.next.plugins.ui.PluginMarket
+import io.zerotermux.next.plugins.ui.PluginPanelSheet
+import io.zerotermux.next.plugins.ui.pluginResultText
+import io.zerotermux.next.plugins.ui.toEntry
 import io.zerotermux.next.repair.RepairPage
 import io.zerotermux.next.settings.AppPermission
 import io.zerotermux.next.settings.AppearanceSettings
@@ -93,6 +104,7 @@ import io.zerotermux.next.ssh.ui.SshKeyAddButton
 import io.zerotermux.next.sync.SyncConfiguration
 import io.zerotermux.next.terminal.TerminalScreen
 import io.zerotermux.next.terminal.TerminalTab
+import io.zerotermux.next.terminal.ExtraKeyRows
 import io.zerotermux.next.terminal.data.MockShellTransport
 import io.zerotermux.next.terminal.data.RealSessions
 
@@ -125,6 +137,11 @@ internal fun ZeroTermuxApp(
     val runtimeChecks = MockRuntimeProbe.checks(chrootNgDevice, chrootNgEnvironment, rooted, chrootDevice, chrootEnvironment)
     var showAdd by rememberSaveable { mutableStateOf(false) }
     val installedPlugins by model.plugins.installed.collectAsStateWithLifecycle()
+    val realPlugins by model.plugins.plugins.collectAsStateWithLifecycle()
+    val colorSchemes by model.plugins.colorSchemes.collectAsStateWithLifecycle()
+    val keyLayouts by model.plugins.keyLayouts.collectAsStateWithLifecycle()
+    val colorSelection by model.plugins.colorSelection.collectAsStateWithLifecycle()
+    val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val keyActions = remember(model) {
         SshKeyActions(
@@ -166,6 +183,25 @@ internal fun ZeroTermuxApp(
     val canBatchDelete = selected.isNotEmpty()
     val canBatchExport = selected.isNotEmpty()
     val scope = rememberCoroutineScope()
+    // The market lists the catalog examples plus everything installed from a .ztplugin file.
+    val pluginEntries = PluginCatalog.map { it.toEntry() } + realPlugins.map { it.toEntry() }
+    val terminalColors = colorSchemes.firstOrNull { it.key == colorSelection }?.colors
+    val extraKeyRows = keyLayouts.firstOrNull { it.key == keySelection }?.rows ?: ExtraKeyRows
+    var pluginImportError by remember { mutableStateOf<PluginImportResult?>(null) }
+    fun importPlugin(uri: Uri) {
+        scope.launch {
+            val file = withContext(Dispatchers.IO) { copyPluginPackage(context, uri) }
+            val result = file?.let { model.plugins.importPackage(it) }
+                ?: PluginImportResult.Rejected(PluginRejectReason.IoError)
+            when (result) {
+                is PluginImportResult.Installed -> {
+                    nav.pluginId = result.pluginId
+                    nav.page = Page.PluginDetail
+                }
+                else -> pluginImportError = result
+            }
+        }
+    }
 
     // Sessions whose environment files are really on the device run as pty processes; the
     // host starts the foreground service on the first one and it stops itself at the last.
@@ -619,14 +655,18 @@ internal fun ZeroTermuxApp(
                     )
                 }
                 Page.Terminal, Page.SshTerminal -> Unit
-                Page.PluginDetail -> PluginCatalog.find { it.id == key.itemId }?.let { plugin ->
+                Page.PluginDetail -> pluginEntries.find { it.id == key.itemId }?.let { entry ->
                     PluginDetail(
-                        plugin = plugin,
-                        install = installedPlugins[plugin.id],
+                        entry = entry,
+                        install = installedPlugins[entry.id],
                         environments = snapshot.environments,
-                        onInstall = { model.plugins.install(plugin, it) },
-                        onEnabled = { model.plugins.setEnabled(plugin.id, it) },
-                        onUninstall = { model.plugins.uninstall(plugin.id) },
+                        onInstall = { envs ->
+                            PluginCatalog.find { it.id == entry.id }?.let { model.plugins.install(it, envs) }
+                        },
+                        onEnabled = { model.plugins.setEnabled(entry.id, it) },
+                        onUninstall = { model.plugins.uninstall(entry.id) },
+                        onScope = { model.plugins.setScope(entry.id, it) },
+                        onRollback = { scope.launch { model.plugins.rollback(entry.id) } },
                         modifier = modifier,
                     )
                 }
@@ -677,19 +717,22 @@ internal fun ZeroTermuxApp(
                         modifier = modifier,
                     )
                     Destination.Plugins -> PluginMarket(
-                        catalog = PluginCatalog,
+                        catalog = pluginEntries,
                         installed = installedPlugins,
                         environments = snapshot.environments,
                         onOpen = {
                             nav.pluginId = it
                             nav.page = Page.PluginDetail
                         },
+                        onImportFile = ::importPlugin,
                         modifier = modifier,
                     )
                 } }
             }
         }
     }
+
+    pluginImportError?.let { PluginImportErrorDialog(it, onDismiss = { pluginImportError = null }) }
 
     if (showAddSsh || editSshId != null) {
         SshHostDialog(

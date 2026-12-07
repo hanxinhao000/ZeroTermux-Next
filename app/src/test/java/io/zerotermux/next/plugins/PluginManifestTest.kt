@@ -8,10 +8,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import io.zerotermux.next.plugins.data.ManifestResult
-import io.zerotermux.next.plugins.data.capabilityChanges
-import io.zerotermux.next.plugins.data.compareVersions
-import io.zerotermux.next.plugins.data.declaredChanges
-import io.zerotermux.next.plugins.data.isSemanticVersion
 import io.zerotermux.next.plugins.data.parsePluginManifest
 
 private typealias ProblemKind = ManifestProblem.Kind

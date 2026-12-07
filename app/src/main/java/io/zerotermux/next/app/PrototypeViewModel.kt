@@ -24,6 +24,7 @@ import io.zerotermux.next.environment.data.RootfsInstalls
 import io.zerotermux.next.environment.RuntimeProfileActions
 import io.zerotermux.next.environment.data.MockRuntimeProbe
 import io.zerotermux.next.environment.data.RuntimeProfileStore
+import io.zerotermux.next.plugins.data.PluginRuntime
 import io.zerotermux.next.plugins.data.PluginStore
 import io.zerotermux.next.settings.AppearanceSettings
 import io.zerotermux.next.settings.HomeDisplaySettings
@@ -49,7 +50,8 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         showExamples = backend.snapshot.value.showExamples,
         scope = viewModelScope,
     )
-    val plugins = PluginStore(showExamples = backend.snapshot.value.showExamples)
+    val plugins = PluginStore(application, showExamples = backend.snapshot.value.showExamples)
+    val pluginRuntime = PluginRuntime(application)
     val profiles = RuntimeProfileStore(
         application.getSharedPreferences("runtime_profiles", Context.MODE_PRIVATE),
         showExamples = backend.snapshot.value.showExamples,

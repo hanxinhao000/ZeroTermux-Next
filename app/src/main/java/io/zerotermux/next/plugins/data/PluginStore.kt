@@ -1,12 +1,27 @@
 package io.zerotermux.next.plugins.data
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import android.content.Context
+import io.zerotermux.next.BuildConfig
 import io.zerotermux.next.R
 import io.zerotermux.next.environment.Distribution
 import io.zerotermux.next.environment.RuntimeKind
+import io.zerotermux.next.plugins.InstalledPlugin
 import io.zerotermux.next.plugins.Plugin
+import io.zerotermux.next.plugins.PluginColorSchemeEntry
+import io.zerotermux.next.plugins.PluginImportResult
 import io.zerotermux.next.plugins.PluginInstall
+import io.zerotermux.next.plugins.PluginKeyLayoutEntry
+import io.zerotermux.next.plugins.PluginManifest
+import io.zerotermux.next.plugins.PluginRejectReason
+import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal val PluginCatalog = listOf(
     Plugin(
@@ -46,38 +61,327 @@ internal val PluginCatalog = listOf(
     ),
 )
 
-/** Installed plugins for the prototype; kept in memory, two preinstalled to show both states. */
-internal class PluginStore(showExamples: Boolean) {
-    private val state = MutableStateFlow(if (showExamples) ExampleInstalls else emptyMap())
-    val installed = state.asStateFlow()
+/**
+ * The plugin store: real plugins installed from `.ztplugin` files under the plugins root,
+ * plus the catalog's example installs while example data is on. Disk state is rescanned
+ * after every change; user choices (enabled, environment scope, style selections) live in
+ * [PluginStateStore].
+ */
+internal class PluginStore(
+    private val pluginsRoot: File,
+    private val dataRoot: File,
+    private val state: PluginStateStore,
+    showExamples: Boolean,
+) {
+    constructor(context: Context, showExamples: Boolean) : this(
+        File(context.filesDir, PluginDirs.ROOT),
+        File(context.filesDir, PluginDirs.DATA),
+        SharedPluginStateStore(context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)),
+        showExamples,
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** One installed plugin version on disk, with its data files already parsed. */
+    private data class DiskPlugin(
+        val manifest: PluginManifest,
+        val previousVersion: String?,
+        val colorSchemes: List<PluginColorSchemeEntry>,
+        val keyLayouts: List<PluginKeyLayoutEntry>,
+    )
+
+    // Written on the store's IO scope, read when publishing on any thread.
+    @Volatile
+    private var diskPlugins: List<DiskPlugin> = emptyList()
+
+    @Volatile
+    private var savedStates: Map<String, SavedPluginState> = state.readStates()
+    private val mockInstalls = MutableStateFlow(if (showExamples) ExampleInstalls else emptyMap<String, PluginInstall>())
+
+    private val _plugins = MutableStateFlow<List<InstalledPlugin>>(emptyList())
+    private val _installed = MutableStateFlow<Map<String, PluginInstall>>(emptyMap())
+    private val _colorSchemes = MutableStateFlow<List<PluginColorSchemeEntry>>(emptyList())
+    private val _keyLayouts = MutableStateFlow<List<PluginKeyLayoutEntry>>(emptyList())
+
+    /** Real plugins installed from `.ztplugin` files, with their manifests and saved state. */
+    val plugins = _plugins.asStateFlow()
+
+    /** Installed state by plugin id for the market and detail pages: real plugins plus example installs. */
+    val installed = _installed.asStateFlow()
+
+    /** Terminal color schemes contributed by enabled plugins. */
+    val colorSchemes = _colorSchemes.asStateFlow()
+
+    /** Extra-keys layouts contributed by enabled plugins. */
+    val keyLayouts = _keyLayouts.asStateFlow()
+
+    /** The selected color scheme's key ("pluginId/contributionId"); null is the default scheme. */
+    private val _colorSelection = MutableStateFlow(state.readSelection(KEY_COLOR_SCHEME))
+    val colorSelection = _colorSelection.asStateFlow()
+
+    /** The selected extra-keys layout's key; null is the built-in layout. */
+    private val _keySelection = MutableStateFlow(state.readSelection(KEY_KEY_LAYOUT))
+    val keySelection = _keySelection.asStateFlow()
+
+    /** Completed once the first disk scan finished; mutations wait for it so they never race it. */
+    private val ready = CompletableDeferred<Unit>()
+
+    init {
+        scope.launch {
+            // An update that survived until the next start counts as confirmed; the version it
+            // replaced is no longer needed for rollback and its directory is reclaimed.
+            commitPendingUpdates()
+            rescan()
+            ready.complete(Unit)
+        }
+    }
 
     /** Example data covers each state: installed everywhere, update available, scoped to some environments, turned off. */
     fun setExamples(show: Boolean) {
-        state.value = if (show) ExampleInstalls + state.value.filterKeys { it !in ExampleInstalls } else
-            state.value.filterKeys { it !in ExampleInstalls }
+        mockInstalls.value = if (show) {
+            ExampleInstalls + mockInstalls.value.filterKeys { it !in ExampleInstalls }
+        } else {
+            mockInstalls.value.filterKeys { it !in ExampleInstalls }
+        }
+        publish()
     }
 
+    /** Installs a catalog example plugin; real plugins arrive through [importPackage]. */
     fun install(plugin: Plugin, environments: Set<Long>?) {
-        val previous = state.value[plugin.id]
-        state.value = state.value + (
+        val previous = mockInstalls.value[plugin.id]
+        mockInstalls.value = mockInstalls.value + (
             plugin.id to PluginInstall(plugin.version, previous?.enabled ?: true, environments)
         )
+        publish()
     }
 
     fun setEnabled(id: String, enabled: Boolean) {
-        val current = state.value[id] ?: return
-        state.value = state.value + (id to current.copy(enabled = enabled))
+        if (isRealPlugin(id)) {
+            val current = savedStates[id] ?: SavedPluginState(enabled = true, environments = null)
+            savedStates = savedStates + (id to current.copy(enabled = enabled))
+            state.writeStates(savedStates)
+        } else {
+            val current = mockInstalls.value[id] ?: return
+            mockInstalls.value = mockInstalls.value + (id to current.copy(enabled = enabled))
+        }
+        publish()
     }
 
+    /** The environment scope of a real plugin; null applies it everywhere it supports. */
+    fun setScope(id: String, environments: Set<Long>?) {
+        if (!isRealPlugin(id)) return
+        val current = savedStates[id] ?: SavedPluginState(enabled = true, environments = null)
+        savedStates = savedStates + (
+            id to current.copy(environments = environments?.takeIf { it.isNotEmpty() })
+        )
+        state.writeStates(savedStates)
+        publish()
+    }
+
+    /** Repair mode: turns every plugin off for real, including ones installed from files. */
     fun disableAll() {
-        state.value = state.value.mapValues { (_, install) -> install.copy(enabled = false) }
+        if (savedStates.isNotEmpty()) {
+            savedStates = savedStates.mapValues { (_, state) -> state.copy(enabled = false) }
+            state.writeStates(savedStates)
+        }
+        if (mockInstalls.value.isNotEmpty()) {
+            mockInstalls.value = mockInstalls.value.mapValues { (_, install) -> install.copy(enabled = false) }
+        }
+        publish()
     }
 
     fun uninstall(id: String) {
-        state.value = state.value - id
+        scope.launch {
+            ready.await()
+            if (isRealPlugin(id)) {
+                withContext(Dispatchers.IO) {
+                    PluginPackages.uninstall(pluginsRoot, id, dataRoot)
+                    savedStates = savedStates - id
+                    state.writeStates(savedStates)
+                    rescan()
+                }
+            } else {
+                mockInstalls.value = mockInstalls.value - id
+                publish()
+            }
+        }
+    }
+
+    /** Points the plugin's `current` back at the version `previous` names. */
+    suspend fun rollback(id: String): Boolean = withContext(Dispatchers.IO) {
+        ready.await()
+        val ok = PluginPackages.rollback(pluginsRoot, id)
+        if (ok) rescan()
+        ok
+    }
+
+    /**
+     * Checks and installs a `.ztplugin` file picked through the system file picker. An
+     * update keeps the plugin's enabled and scope choices; a new plugin starts enabled
+     * and applying everywhere.
+     */
+    suspend fun importPackage(file: File): PluginImportResult = withContext(Dispatchers.IO) {
+        ready.await()
+        val inspected = PluginPackages.inspect(file, ::parseManifest)
+        if (inspected !is PluginPackages.PackageResult.Success) {
+            return@withContext PluginImportResult.Rejected(inspected.rejectReason)
+        }
+        val manifest = inspected.manifest
+        if (manifest.minAppVersion > BuildConfig.VERSION_CODE) {
+            return@withContext PluginImportResult.NeedsNewerApp(manifest.minAppVersion)
+        }
+        when (val result = PluginPackages.install(file, pluginsRoot, ::parseManifest)) {
+            is PluginPackages.PackageResult.Success -> {
+                if (manifest.id !in savedStates) {
+                    savedStates = savedStates + (manifest.id to SavedPluginState(enabled = true, environments = null))
+                    state.writeStates(savedStates)
+                }
+                rescan()
+                PluginImportResult.Installed(manifest.id)
+            }
+            else -> PluginImportResult.Rejected(result.rejectReason)
+        }
+    }
+
+    fun selectColorScheme(key: String?) {
+        _colorSelection.value = key
+        state.writeSelection(KEY_COLOR_SCHEME, key)
+    }
+
+    fun selectKeyLayout(key: String?) {
+        _keySelection.value = key
+        state.writeSelection(KEY_KEY_LAYOUT, key)
+    }
+
+    /** Re-reads the plugins root; tests call it directly after arranging files on disk. */
+    internal suspend fun refresh() {
+        ready.await()
+        withContext(Dispatchers.IO) { rescan() }
+    }
+
+    private fun rescan() {
+        diskPlugins = scanPlugins()
+        publish()
+    }
+
+    private fun publish() {
+        val plugins = diskPlugins.map { disk ->
+            val saved = savedStates[disk.manifest.id]
+            InstalledPlugin(
+                manifest = disk.manifest,
+                previousVersion = disk.previousVersion,
+                enabled = saved?.enabled ?: true,
+                environments = saved?.environments,
+            )
+        }
+        _plugins.value = plugins
+        _installed.value = plugins.associate { it.id to it.install } + mockInstalls.value
+        val enabledIds = plugins.filter { it.enabled }.mapTo(HashSet()) { it.id }
+        _colorSchemes.value = diskPlugins.filter { it.manifest.id in enabledIds }.flatMap { it.colorSchemes }
+        _keyLayouts.value = diskPlugins.filter { it.manifest.id in enabledIds }.flatMap { it.keyLayouts }
+    }
+
+    private fun isRealPlugin(id: String): Boolean =
+        id in savedStates || diskPlugins.any { it.manifest.id == id } || _plugins.value.any { it.id == id }
+
+    private fun scanPlugins(): List<DiskPlugin> {
+        val dirs = pluginsRoot.listFiles { file -> file.isDirectory } ?: return emptyList()
+        return dirs.mapNotNull { dir ->
+            // A corrupt install must not take the whole scan down with it.
+            runCatching { scanPluginDir(dir) }.getOrNull()
+        }.sortedBy { it.manifest.id }
+    }
+
+    private fun scanPluginDir(dir: File): DiskPlugin? {
+        val id = dir.name
+        if (!SAFE_ID.matches(id)) return null
+        val current = File(dir, CURRENT_FILE).takeIf { it.isFile }
+            ?.readText()?.trim()?.takeIf(::isSafeVersionDir)?.let { File(dir, it) }
+            ?.takeIf { it.isDirectory }
+            ?: return null
+        val versionDir = current
+        val manifest = File(versionDir, MANIFEST_FILE).takeIf { it.isFile }
+            ?.let { runCatching { it.readText() }.getOrNull() }
+            ?.let(::parseManifest)
+            ?.takeIf { it.id == id }
+            ?: return null
+        val previous = File(dir, PREVIOUS_FILE).takeIf { it.isFile }
+            ?.readText()?.trim()?.takeIf(::isSafeVersionDir)
+            ?.takeIf { File(dir, it).isDirectory }
+        return DiskPlugin(
+            manifest = manifest,
+            previousVersion = previous,
+            colorSchemes = colorEntries(versionDir, manifest),
+            keyLayouts = keyEntries(versionDir, manifest),
+        )
+    }
+
+    private fun colorEntries(versionDir: File, manifest: PluginManifest): List<PluginColorSchemeEntry> =
+        manifest.contributions.colorSchemes.mapNotNull { contribution ->
+            val colors = readDataFile(versionDir, contribution.file)
+                ?.let(PluginDataFiles::parseColorScheme)
+                ?: return@mapNotNull null
+            PluginColorSchemeEntry(manifest.id, contribution.id, contribution.name, colors)
+        }
+
+    private fun keyEntries(versionDir: File, manifest: PluginManifest): List<PluginKeyLayoutEntry> =
+        manifest.contributions.extraKeys.mapNotNull { contribution ->
+            val rows = readDataFile(versionDir, contribution.file)
+                ?.let(PluginDataFiles::parseKeyLayout)
+                ?: return@mapNotNull null
+            PluginKeyLayoutEntry(manifest.id, contribution.id, contribution.name, rows)
+        }
+
+    private fun readDataFile(versionDir: File, path: String): String? {
+        // The manifest parser already rejects escaping paths; the check repeats here because
+        // this is the step that reads files.
+        val file = File(versionDir, path)
+        if (!file.toPath().normalize().startsWith(versionDir.toPath())) return null
+        return runCatching { file.takeIf { it.isFile }?.readText() }.getOrNull()
+    }
+
+    /** Updates confirmed by surviving a restart lose their rollback copy here. */
+    private fun commitPendingUpdates() {
+        pluginsRoot.listFiles { file -> file.isDirectory }?.forEach { dir ->
+            if (File(dir, PREVIOUS_FILE).isFile) PluginPackages.commit(pluginsRoot, dir.name)
+        }
+    }
+
+    private fun parseManifest(json: String): PluginManifest? =
+        (parsePluginManifest(json) as? ManifestResult.Success)?.manifest
+
+    /** Version directory names come from the `current`/`previous` pointer files. */
+    private fun isSafeVersionDir(name: String): Boolean =
+        name != "." && name != ".." && SAFE_ID.matches(name)
+
+    /** Package-check failures become the reason enum the interface shows. */
+    private val PluginPackages.PackageResult.rejectReason: PluginRejectReason
+        get() = when (this) {
+            is PluginPackages.PackageResult.NotAZip -> PluginRejectReason.NotAZip
+            is PluginPackages.PackageResult.MissingManifest -> PluginRejectReason.MissingManifest
+            is PluginPackages.PackageResult.InvalidManifest -> PluginRejectReason.InvalidManifest
+            is PluginPackages.PackageResult.UnsafePath -> PluginRejectReason.UnsafePath
+            is PluginPackages.PackageResult.SymbolicLink -> PluginRejectReason.SymbolicLink
+            is PluginPackages.PackageResult.TooManyEntries -> PluginRejectReason.TooManyEntries
+            is PluginPackages.PackageResult.FileTooLarge -> PluginRejectReason.FileTooLarge
+            is PluginPackages.PackageResult.PackageTooLarge -> PluginRejectReason.PackageTooLarge
+            is PluginPackages.PackageResult.MissingFile -> PluginRejectReason.MissingFile
+            is PluginPackages.PackageResult.IoError -> PluginRejectReason.IoError
+            is PluginPackages.PackageResult.Success -> PluginRejectReason.IoError
+        }
+
+    private companion object {
+        const val PREFERENCES = "plugins"
+        const val MANIFEST_FILE = "plugin.json"
+        const val CURRENT_FILE = "current"
+        const val PREVIOUS_FILE = "previous"
+        const val KEY_COLOR_SCHEME = "terminal_color_scheme"
+        const val KEY_KEY_LAYOUT = "extra_keys_layout"
+        val SAFE_ID = Regex("[A-Za-z0-9._+-]+")
     }
 }
 
+/** Installed plugins for the prototype's example data; kept in memory, never on disk. */
 private val ExampleInstalls = mapOf(
     "extra-keys" to PluginInstall("1.2.0", enabled = true),
     "colors" to PluginInstall("2.0.1", enabled = true),

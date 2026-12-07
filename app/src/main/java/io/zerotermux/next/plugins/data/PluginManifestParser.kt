@@ -18,6 +18,7 @@ import io.zerotermux.next.plugins.PluginEnvironment
 import io.zerotermux.next.plugins.PluginManifest
 import io.zerotermux.next.plugins.RuntimeContribution
 import io.zerotermux.next.plugins.TerminalActionContribution
+import io.zerotermux.next.plugins.isSemanticVersion
 
 /**
  * Outcome of [parsePluginManifest]: either the validated manifest or every problem found.

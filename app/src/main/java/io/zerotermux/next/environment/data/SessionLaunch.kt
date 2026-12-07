@@ -94,6 +94,44 @@ internal fun sessionLaunch(
 internal fun sessionDnsContent(profile: RuntimeProfile): String? =
     profile.dns.takeIf { it.isNotEmpty() }?.let(ChrootLaunch::resolvConfContent)
 
+/**
+ * The LaunchSpec that runs a login shell — or, once the caller swaps the program, a plugin
+ * script — in [environment]. Returns null for runtimes with no launch path (AVF). For rootfs
+ * runtimes the profile's DNS servers are written to resolv.conf first, which every engine
+ * binds into the environment. The caller checks [environmentFilesPresent] itself: a missing
+ * rootfs still produces a spec, it just cannot start.
+ */
+internal fun environmentLaunchSpec(
+    filesDir: File,
+    paths: RuntimePaths,
+    environment: LinuxEnvironment,
+    profile: RuntimeProfile?,
+): LaunchSpec? = when (environment.runtime) {
+    RuntimeKind.Termux -> sessionLaunch(
+        environment, null, paths,
+        rootfsDir = "", homeDir = "/",
+        shell = termuxShell(filesDir),
+    )
+    RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> {
+        val rootfs = environmentRootfsDir(filesDir, environment)
+        // The profile's DNS list must land in resolv.conf before the launch binds it.
+        runCatching {
+            profile?.let { sessionDnsContent(it) }?.let { content ->
+                File(ChrootLaunch.resolvConfPath(rootfs.path))
+                    .apply { parentFile?.mkdirs() }
+                    .writeText(content)
+            }
+        }
+        sessionLaunch(
+            environment, profile, paths,
+            rootfsDir = rootfs.path,
+            homeDir = if (profile?.fakeRoot == false) "/" else "/root",
+            shell = rootfsShell(rootfs),
+        )
+    }
+    RuntimeKind.Avf -> null
+}
+
 private fun rootfsSession(
     environment: LinuxEnvironment,
     profile: RuntimeProfile?,

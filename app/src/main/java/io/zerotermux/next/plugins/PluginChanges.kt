@@ -1,5 +1,7 @@
 package io.zerotermux.next.plugins
 
+import io.zerotermux.next.R
+
 /**
  * An extension point a plugin contributes to (doc/runtime.md, Plugins). The "Interface" group of "What
  * it changes" lists the kinds a manifest declares; enum order is the display order.
@@ -59,3 +61,78 @@ internal data class CapabilityChanges(
     val addedCapabilities: List<PluginCapability>,
     val addedContributions: List<ContributionKind>,
 )
+
+/** The "What it changes" text for one contribution kind. */
+internal val ContributionKind.labelRes: Int
+    get() = when (this) {
+        ContributionKind.ColorScheme -> R.string.plugin_kind_color_scheme
+        ContributionKind.ExtraKeys -> R.string.plugin_kind_extra_keys
+        ContributionKind.TerminalAction -> R.string.plugin_kind_terminal_action
+        ContributionKind.Panel -> R.string.plugin_kind_panel
+        ContributionKind.InfoRow -> R.string.plugin_kind_info_row
+        ContributionKind.Runtime -> R.string.plugin_kind_runtime
+        ContributionKind.BackgroundTask -> R.string.plugin_kind_background_task
+    }
+
+/** The "What it changes" text for one declared execution reach. */
+internal val PluginExecChange.labelRes: Int
+    get() = when (this) {
+        PluginExecChange.AccessNetwork -> R.string.plugin_exec_network
+        PluginExecChange.ModifyFiles -> R.string.plugin_exec_modify_files
+        PluginExecChange.RunInBackground -> R.string.plugin_exec_background
+        PluginExecChange.RunScripts -> R.string.plugin_exec_scripts
+    }
+
+/**
+ * What [manifest] declares it changes, for the "What it changes" section of the plugin page
+ * (doc/runtime.md, Plugins): [DeclaredChanges.ui] lists the extension points in use and
+ * [DeclaredChanges.exec] what its scripts may do. The page maps each item to text.
+ */
+internal fun declaredChanges(manifest: PluginManifest): DeclaredChanges {
+    val kinds = contributionKinds(manifest.contributions)
+    return DeclaredChanges(
+        ui = ContributionKind.entries.filter { it in kinds },
+        exec = buildList {
+            if (PluginCapability.Network in manifest.capabilities) add(PluginExecChange.AccessNetwork)
+            if (PluginCapability.ModifyFiles in manifest.capabilities) add(PluginExecChange.ModifyFiles)
+            if (PluginCapability.Background in manifest.capabilities) add(PluginExecChange.RunInBackground)
+            if (runsScripts(manifest.contributions)) add(PluginExecChange.RunScripts)
+        },
+    )
+}
+
+/**
+ * What changed between two manifest versions for the update flow: capabilities and
+ * contribution kinds the new version declares and the old one did not. Items are listed in
+ * enum order so the page can show "new" entries first.
+ */
+internal fun capabilityChanges(old: PluginManifest, new: PluginManifest): CapabilityChanges {
+    val oldKinds = contributionKinds(old.contributions)
+    val newKinds = contributionKinds(new.contributions)
+    return CapabilityChanges(
+        addedCapabilities = PluginCapability.entries.filter {
+            it in new.capabilities && it !in old.capabilities
+        },
+        addedContributions = ContributionKind.entries.filter {
+            it in newKinds && it !in oldKinds
+        },
+    )
+}
+
+private fun contributionKinds(contributions: PluginContributions): Set<ContributionKind> = buildSet {
+    if (contributions.colorSchemes.isNotEmpty()) add(ContributionKind.ColorScheme)
+    if (contributions.extraKeys.isNotEmpty()) add(ContributionKind.ExtraKeys)
+    if (contributions.terminalActions.isNotEmpty()) add(ContributionKind.TerminalAction)
+    if (contributions.panels.isNotEmpty()) add(ContributionKind.Panel)
+    if (contributions.infoRows.isNotEmpty()) add(ContributionKind.InfoRow)
+    if (contributions.runtimes.isNotEmpty()) add(ContributionKind.Runtime)
+    if (contributions.backgroundTasks.isNotEmpty()) add(ContributionKind.BackgroundTask)
+}
+
+/** Color schemes and key layouts are data the app reads; every other contribution runs scripts. */
+private fun runsScripts(contributions: PluginContributions): Boolean =
+    contributions.terminalActions.isNotEmpty() ||
+        contributions.panels.isNotEmpty() ||
+        contributions.infoRows.isNotEmpty() ||
+        contributions.runtimes.isNotEmpty() ||
+        contributions.backgroundTasks.isNotEmpty()

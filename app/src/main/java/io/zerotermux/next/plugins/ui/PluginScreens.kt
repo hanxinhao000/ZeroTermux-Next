@@ -1,5 +1,8 @@
 package io.zerotermux.next.plugins.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.net.toUri
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
@@ -70,51 +73,77 @@ import io.zerotermux.next.environment.label
 import io.zerotermux.next.environment.ui.DistributionIcon
 import io.zerotermux.next.environment.ui.displayName
 import io.zerotermux.next.environment.ui.shortLabel
-import io.zerotermux.next.plugins.Plugin
+import io.zerotermux.next.plugins.PluginEntry
+import io.zerotermux.next.plugins.PluginImportResult
 import io.zerotermux.next.plugins.PluginInstall
+import io.zerotermux.next.plugins.PluginRejectReason
 
 private enum class PluginFilter(val label: Int) { All(R.string.filter_all), Installed(R.string.filter_installed), Updates(R.string.filter_updates) }
 
 @Composable
-private fun Plugin.developerName(): String = developer ?: stringResource(developerRes!!)
-
-@Composable
-private fun worksInText(plugin: Plugin): String {
+private fun worksInText(entry: PluginEntry): String {
     val separator = stringResource(R.string.list_separator)
-    val distributions = plugin.worksIn?.map { stringResource(it.label) }?.joinToString(separator)
+    val distributions = entry.worksIn?.map { stringResource(it.label) }?.joinToString(separator)
         ?: stringResource(R.string.all_environments)
     // A runtime declaration narrows the targets further, so it is named next to the distributions.
-    val runtimes = plugin.runtimes?.map { stringResource(it.shortLabel) }?.joinToString(separator)
+    val runtimes = entry.runtimes?.map { stringResource(it.shortLabel) }?.joinToString(separator)
     return facts(distributions, runtimes)
 }
 
 @Composable
 internal fun PluginMarket(
-    catalog: List<Plugin>,
+    catalog: List<PluginEntry>,
     installed: Map<String, PluginInstall>,
     environments: List<LinuxEnvironment>,
     onOpen: (String) -> Unit,
+    onImportFile: (Uri) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(PluginFilter.All) }
     var mineOnly by rememberSaveable { mutableStateOf(false) }
-    val names = catalog.associate { it.id to stringResource(it.name) + " " + stringResource(it.summary) }
-    val shown = catalog.filter { plugin ->
-        val install = installed[plugin.id]
+    val importPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) onImportFile(uri) }
+    val names = catalog.associate { it.id to it.name.resolve() + " " + it.summary.resolve() }
+    val shown = catalog.filter { entry ->
+        val install = installed[entry.id]
         val matchesFilter = when (filter) {
             PluginFilter.All -> true
             PluginFilter.Installed -> install != null
-            PluginFilter.Updates -> install != null && install.version != plugin.version
+            PluginFilter.Updates -> install != null && install.version != entry.version
         }
-        val matchesMine = !mineOnly || environments.any { plugin.appliesTo(it) }
-        matchesFilter && matchesMine && (query.isBlank() || names.getValue(plugin.id).contains(query.trim(), ignoreCase = true))
+        val matchesMine = !mineOnly || environments.any { entry.appliesTo(it) }
+        matchesFilter && matchesMine && (query.isBlank() || names.getValue(entry.id).contains(query.trim(), ignoreCase = true))
     }
     Box(modifier, contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
             ) {
+            item {
+                ListItem(
+                    modifier = Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(20.dp))
+                        .actionRow(onClickLabel = stringResource(R.string.plugin_install_from_file)) {
+                            importPicker.launch(arrayOf("*/*"))
+                        },
+                    leadingContent = {
+                        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)) {
+                            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    painterResource(R.drawable.ic_file_import),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    },
+                    headlineContent = { Text(stringResource(R.string.plugin_install_from_file)) },
+                    supportingContent = { Text(stringResource(R.string.plugin_install_from_file_body)) },
+                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                )
+            }
             item {
                 SearchField(
                     query = query,
@@ -152,41 +181,41 @@ internal fun PluginMarket(
                     )
                 }
             }
-            items(shown, key = Plugin::id) { plugin ->
-                Box(Modifier.animateItem()) { PluginRow(plugin, installed[plugin.id], onClick = { onOpen(plugin.id) }) }
+            items(shown, key = PluginEntry::id) { entry ->
+                Box(Modifier.animateItem()) { PluginRow(entry, installed[entry.id], onClick = { onOpen(entry.id) }) }
             }
         }
     }
 }
 
 @Composable
-internal fun PluginIcon(plugin: Plugin, size: androidx.compose.ui.unit.Dp = 44.dp) {
+internal fun PluginIcon(entry: PluginEntry, size: androidx.compose.ui.unit.Dp = 44.dp) {
     val accent = MaterialTheme.colorScheme.primary
     Surface(shape = RoundedCornerShape(12.dp), color = accent.copy(alpha = 0.14f)) {
         Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-            if (plugin.icon != null) {
-                Icon(painterResource(plugin.icon), contentDescription = null, tint = accent, modifier = Modifier.size(size * 0.5f))
+            if (entry.icon != null) {
+                Icon(painterResource(entry.icon), contentDescription = null, tint = accent, modifier = Modifier.size(size * 0.5f))
             } else {
-                Text(stringResource(plugin.name).take(1), style = MaterialTheme.typography.titleMedium, color = accent)
+                Text(entry.name.resolve().take(1), style = MaterialTheme.typography.titleMedium, color = accent)
             }
         }
     }
 }
 
 @Composable
-private fun PluginRow(plugin: Plugin, install: PluginInstall?, onClick: () -> Unit) {
+private fun PluginRow(entry: PluginEntry, install: PluginInstall?, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     // Install state sits under the name instead of in a trailing column, so long names keep the full width.
     val status = when {
         install == null -> null
-        install.version != plugin.version -> R.string.plugin_update_available
+        install.version != entry.version -> R.string.plugin_update_available
         !install.enabled -> R.string.plugin_disabled
         else -> R.string.plugin_installed
     }
     ListItem(
         modifier = Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(20.dp)).actionRow(onClick = onClick),
-        leadingContent = { PluginIcon(plugin) },
-        headlineContent = { Text(stringResource(plugin.name)) },
+        leadingContent = { PluginIcon(entry) },
+        headlineContent = { Text(entry.name.resolve()) },
         overlineContent = status?.let { label ->
             {
                 Text(
@@ -197,14 +226,17 @@ private fun PluginRow(plugin: Plugin, install: PluginInstall?, onClick: () -> Un
         },
         supportingContent = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(plugin.summary))
+                Text(entry.summary.resolve())
                 Text(
-                    facts(plugin.developerName(), stringResource(R.string.plugin_installs, plugin.installs)),
+                    facts(
+                        entry.developer,
+                        entry.installs?.let { stringResource(R.string.plugin_installs, it) },
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
                 Text(
-                    worksInText(plugin),
+                    worksInText(entry),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -217,19 +249,24 @@ private fun PluginRow(plugin: Plugin, install: PluginInstall?, onClick: () -> Un
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PluginDetail(
-    plugin: Plugin,
+    entry: PluginEntry,
     install: PluginInstall?,
     environments: List<LinuxEnvironment>,
     onInstall: (Set<Long>?) -> Unit,
     onEnabled: (Boolean) -> Unit,
     onUninstall: () -> Unit,
+    /** Changes which environments a real plugin applies to; null means every supported one. */
+    onScope: (Set<Long>?) -> Unit,
+    /** Restores the plugin's previous version; only offered when one exists on disk. */
+    onRollback: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val name = stringResource(plugin.name)
+    val name = entry.name.resolve()
     var confirmUninstall by rememberSaveable { mutableStateOf(false) }
     var choosingTargets by rememberSaveable { mutableStateOf(false) }
-    val targets = environments.filter { plugin.appliesTo(it) }
-    val needsChoice = plugin.worksIn != null || plugin.runtimes != null
+    val targets = environments.filter { entry.appliesTo(it) }
+    val needsChoice = entry.worksIn != null || entry.runtimes != null
+    val isReal = entry.installed != null
     fun requestInstall() {
         if (needsChoice) choosingTargets = true else onInstall(null)
     }
@@ -237,19 +274,19 @@ internal fun PluginDetail(
     CenteredList(modifier) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                PluginIcon(plugin)
+                PluginIcon(entry)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     SectionHeading(name, style = MaterialTheme.typography.headlineSmall)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(plugin.developerName(), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                        if (plugin.verified) {
+                        Text(entry.developer, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                        if (entry.verified) {
                             AppIcon(R.drawable.ic_verified, modifier = Modifier.size(16.dp), description = stringResource(R.string.plugin_verified))
                         }
                     }
                     Text(
                         facts(
-                            stringResource(R.string.plugin_version, install?.version ?: plugin.version),
-                            stringResource(R.string.plugin_installs, plugin.installs),
+                            stringResource(R.string.plugin_version, install?.version ?: entry.version),
+                            entry.installs?.let { stringResource(R.string.plugin_installs, it) },
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
@@ -261,7 +298,7 @@ internal fun PluginDetail(
             // Install, update and the enabled switch replace each other in place.
             AnimatedContent(
                 targetState = install,
-                contentKey = { it == null to (it?.version == plugin.version) },
+                contentKey = { it == null to (it?.version == entry.version) },
                 transitionSpec = {
                     fadeIn(tween(SHORT_UI_TRANSITION_MS * 2)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) using
                         SizeTransform(clip = false)
@@ -280,28 +317,34 @@ internal fun PluginDetail(
                     }
                     if (needsChoice && targets.isEmpty()) {
                         Text(
-                            stringResource(R.string.plugin_no_target, worksInText(plugin)),
+                            stringResource(R.string.plugin_no_target, worksInText(entry)),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
                     }
                 }
                 else -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (install.version != plugin.version) {
+                    if (install.version != entry.version) {
                         Button(
                             onClick = { onInstall(install.environments) },
                             modifier = Modifier.fillMaxWidth(),
                             elevation = null,
                         ) {
-                            Text(stringResource(R.string.update_to, plugin.version))
+                            Text(stringResource(R.string.update_to, entry.version))
                         }
                     }
-                    val chosen = install.environments
-                    if (chosen != null) {
-                        val names = environments.filter { it.id in chosen }.map { it.displayName() }
+                    // A real plugin can always be narrowed; a catalog example only once it has a scope.
+                    if (isReal || install.environments != null) {
+                        val chosen = install.environments
+                        val names = if (chosen == null) {
+                            stringResource(R.string.all_environments)
+                        } else {
+                            environments.filter { it.id in chosen }.map { it.displayName() }
+                                .joinToString(stringResource(R.string.list_separator))
+                        }
                         AppActionRow(
                             label = stringResource(R.string.plugin_installed_in),
-                            value = names.joinToString(stringResource(R.string.list_separator)),
+                            value = names,
                             onClick = { choosingTargets = true },
                         )
                     }
@@ -318,7 +361,7 @@ internal fun PluginDetail(
         item {
             DetailSection(stringResource(R.string.plugin_works_in)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val targets = plugin.worksIn
+                    val targets = entry.worksIn
                     if (targets == null) {
                         Text(stringResource(R.string.all_environments))
                     } else {
@@ -334,7 +377,7 @@ internal fun PluginDetail(
                         }
                     }
                 }
-                plugin.runtimes?.let { runtimes ->
+                entry.runtimes?.let { runtimes ->
                     Text(
                         stringResource(
                             R.string.plugin_runtimes,
@@ -353,30 +396,40 @@ internal fun PluginDetail(
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
-                if (plugin.uiChanges.isNotEmpty()) ChangeGroup(stringResource(R.string.plugin_changes_ui), plugin.uiChanges)
-                if (plugin.execChanges.isNotEmpty()) ChangeGroup(stringResource(R.string.plugin_changes_exec), plugin.execChanges)
+                if (entry.uiChanges.isNotEmpty()) ChangeGroup(stringResource(R.string.plugin_changes_ui), entry.uiChanges)
+                if (entry.execChanges.isNotEmpty()) ChangeGroup(stringResource(R.string.plugin_changes_exec), entry.execChanges)
             }
         }
         item {
             DetailSection(stringResource(R.string.plugin_about)) {
-                Text(stringResource(plugin.about), style = MaterialTheme.typography.bodyMedium)
+                Text(entry.about.resolve(), style = MaterialTheme.typography.bodyMedium)
             }
         }
-        item {
-            DetailSection(stringResource(R.string.plugin_changelog)) {
-                Text(stringResource(plugin.whatsNew), style = MaterialTheme.typography.bodyMedium)
+        entry.whatsNew?.let { whatsNew ->
+            item {
+                DetailSection(stringResource(R.string.plugin_changelog)) {
+                    Text(whatsNew.resolve(), style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
         item {
             DetailSection(stringResource(R.string.plugin_source)) {
-                InfoLine(stringResource(R.string.source_code), plugin.sourceUrl, link = true)
-                InfoLine(stringResource(R.string.plugin_feedback), plugin.sourceUrl + "/issues", link = true)
-                InfoLine(stringResource(R.string.plugin_license), plugin.license)
+                InfoLine(stringResource(R.string.source_code), entry.sourceUrl, link = true)
+                InfoLine(stringResource(R.string.plugin_feedback), entry.sourceUrl + "/issues", link = true)
+                InfoLine(stringResource(R.string.plugin_license), entry.license)
             }
         }
         if (install != null) {
             item {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                entry.installed?.previousVersion?.let { previous ->
+                    AppActionRow(
+                        stringResource(R.string.plugin_rollback),
+                        value = previous,
+                        onClick = onRollback,
+                        icon = R.drawable.ic_history,
+                    )
+                }
                 AppActionRow(
                     stringResource(R.string.uninstall),
                     onClick = { confirmUninstall = true },
@@ -418,7 +471,8 @@ internal fun PluginDetail(
                     enabled = chosen.isNotEmpty(),
                     onClick = {
                         choosingTargets = false
-                        onInstall(chosen.toSet())
+                        val scope = if (chosen.size == targets.size) null else chosen.toSet()
+                        if (isReal) onScope(scope) else onInstall(chosen.toSet())
                     },
                 ) { Text(stringResource(if (install == null) R.string.install else R.string.save)) }
             },
@@ -443,6 +497,38 @@ internal fun PluginDetail(
             },
         )
     }
+}
+
+/** Why a picked `.ztplugin` file could not be installed, as one sentence for people. */
+@Composable
+internal fun pluginImportErrorText(result: PluginImportResult): String = when (result) {
+    is PluginImportResult.Rejected -> when (result.reason) {
+        PluginRejectReason.NotAZip -> stringResource(R.string.plugin_import_not_zip)
+        PluginRejectReason.MissingManifest -> stringResource(R.string.plugin_import_missing_manifest)
+        PluginRejectReason.InvalidManifest -> stringResource(R.string.plugin_import_invalid_manifest)
+        PluginRejectReason.UnsafePath -> stringResource(R.string.plugin_import_unsafe_path)
+        PluginRejectReason.SymbolicLink -> stringResource(R.string.plugin_import_symlink)
+        PluginRejectReason.TooManyEntries -> stringResource(R.string.plugin_import_too_many)
+        PluginRejectReason.FileTooLarge -> stringResource(R.string.plugin_import_file_too_large)
+        PluginRejectReason.PackageTooLarge -> stringResource(R.string.plugin_import_package_too_large)
+        PluginRejectReason.MissingFile -> stringResource(R.string.plugin_import_missing_file)
+        PluginRejectReason.IoError -> stringResource(R.string.plugin_import_io_error)
+    }
+    is PluginImportResult.NeedsNewerApp -> stringResource(R.string.plugin_import_needs_newer)
+    is PluginImportResult.Installed -> ""
+}
+
+/** The failure half of a `.ztplugin` import; success navigates to the plugin page instead. */
+@Composable
+internal fun PluginImportErrorDialog(result: PluginImportResult, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.plugin_import_failed)) },
+        text = { Text(pluginImportErrorText(result)) },
+        confirmButton = {
+            ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+        },
+    )
 }
 
 @Composable
