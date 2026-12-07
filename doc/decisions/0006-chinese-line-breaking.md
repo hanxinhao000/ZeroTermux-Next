@@ -1,3 +1,5 @@
+[English](0006-chinese-line-breaking.en.md)
+
 # 0006 中文按词换行，信息项整项换行
 
 状态：已采纳

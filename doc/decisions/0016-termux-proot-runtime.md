@@ -1,3 +1,5 @@
+[English](0016-termux-proot-runtime.en.md)
+
 # 0016 运行引擎用 termux/proot，Termux 环境保留官方前缀
 
 状态：已采纳，取代 [0011](0011-termux-prefix.md)

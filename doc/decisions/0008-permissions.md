@@ -1,3 +1,5 @@
+[English](0008-permissions.en.md)
+
 # 0008 权限按原版 ZeroTermux 分组，首页只提醒基础权限
 
 状态：已采纳

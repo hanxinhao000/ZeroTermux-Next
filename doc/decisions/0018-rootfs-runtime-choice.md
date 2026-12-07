@@ -1,3 +1,5 @@
+[English](0018-rootfs-runtime-choice.en.md)
+
 # 0018 发行版环境可在 PRoot 与 chroot-ng 之间切换
 
 状态：已采纳

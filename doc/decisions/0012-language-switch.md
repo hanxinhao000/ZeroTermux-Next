@@ -1,3 +1,5 @@
+[English](0012-language-switch.en.md)
+
 # 0012 应用内切换语言，不重建页面
 
 状态：已采纳

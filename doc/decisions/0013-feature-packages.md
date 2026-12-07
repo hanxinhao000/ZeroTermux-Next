@@ -1,3 +1,5 @@
+[English](0013-feature-packages.en.md)
+
 # 0013 按功能分包，运行核心接入时再拆模块
 
 状态：已采纳

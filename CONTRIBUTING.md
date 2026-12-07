@@ -1,3 +1,5 @@
+[English](CONTRIBUTING.en.md)
+
 # 参与贡献
 
 欢迎提交问题、建议和代码。动手前请先读 [AGENTS.md](AGENTS.md)：其中的规则对人和 AI 工具都适用。用 AI 工具协助时，先让它读这个文件。

@@ -1,3 +1,5 @@
+[English](0002-license-gpl3.en.md)
+
 # 0002 以 GPL-3.0 发布
 
 状态：已采纳

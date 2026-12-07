@@ -1,3 +1,5 @@
+[English](0005-no-hint-patches.en.md)
+
 # 0005 不用提示句弥补设计缺口
 
 状态：已采纳

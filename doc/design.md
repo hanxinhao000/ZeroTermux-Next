@@ -1,3 +1,5 @@
+[English](design.en.md)
+
 # ZeroTermux‑Next 设计文档
 
 ## 产品定位

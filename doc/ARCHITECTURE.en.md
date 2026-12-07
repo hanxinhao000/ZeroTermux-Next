@@ -1,0 +1,107 @@
+[中文](ARCHITECTURE.md)
+
+# Architecture
+
+This document is the repository map of ZeroTermux‑Next: it first explains what each directory and package contains, then how the parts of the code fit together, and finally lists the constraints that changes must not break. For the actual implementation, see the comments in each file.
+
+## Directories
+
+```
+README.md            Project home page
+AGENTS.md            Working rules for AI tools and contributors
+CONTRIBUTING.md      Contribution process
+LICENSE              GPL-3.0
+.github/             CI workflows, issue and PR templates
+doc/
+  ARCHITECTURE.md    This document
+  design.md          Interface rules and per-page design
+  development.md     Build, sample data, and verification
+  decisions/         Decision records
+  icon/              App icon source files
+app/                 Android app (currently the only module)
+  build.gradle.kts   Build types (debug, demo, release) and the checkArchitecture task
+  src/main/
+    AndroidManifest.xml
+    java/io/zerotermux/next/   Kotlin sources, split by feature into packages; see next section
+    res/                       Copy (values, values-zh), icons, shortcuts, locale config
+gradle/, gradlew     Gradle Wrapper
+```
+
+## Packages
+
+The source root package is `io.zerotermux.next`, which contains only `MainActivity`. The rest of the code is split by feature; inside each feature package there are three layers:
+
+- **Package root**: pure data types, such as `LinuxEnvironment` and `SshKey`. Both the interface and the data layer can use them.
+- **`data/`**: storage, backends, and code that reads and writes files, such as `SshKeyStore` and `MockEnvironmentBackend`.
+- **`ui/`**: Composable pages and components. They receive data and callbacks only and do not reference `data/`.
+
+| Package | Contents |
+| --- | --- |
+| `app` | Composition root (top layer): `ZeroTermuxApp` (page switching and the wiring of each page), `Navigation` (page enum, `AppNavigation` navigation state and back rules, page transitions), `PrototypeViewModel` (holds all backends and storage, terminal session state), `SettingsRoute` (settings and its subpages), `SessionsTab`, `BottomNavigation`, `LanguageTransition`, `AppShortcuts` |
+| `common` | Bottom-most shared parts: shared UI components (`CommonUi`), press feedback (`PressFeedback`), Chinese line breaking and text lookup (`TextWrapping`), colors and theme (`Theme`), time constants |
+| `environment` | Models for environments and sessions, export manifest format; `data/` backend interface and mock implementation, manifest read/write; `ui/` environment names and badges, home page, details, creation, install progress, multi-select bar, confirmation dialogs |
+| `terminal` | Terminal page, prototype command line, `TerminalAgent` that lets AI operate a session, `TerminalWorkspace` that holds input and AI state per session, and the AI bar above the input area |
+| `ai` | AI settings, confirmation modes, models of AI steps and replies; `data/` settings storage, mock AI and connection test; `ui/` settings page, panel for composing a task in the terminal |
+| `ssh` | Models for hosts, authentication methods, and keys; `data/` mock SSH backend, key store; `ui/` host rows and edit dialog, authentication, key pages |
+| `plugins` | Plugin model; `data/` plugin catalog and install state; `ui/` marketplace and details |
+| `sync` | Sync methods and configuration; `data/` local persistence; `ui/` settings page |
+| `settings` | Models for appearance, navigation (including the bottom bar tab `Destination`), permissions, and language; `data/` permission reminders, language storage; `ui/` settings home, permissions, about, debug tools |
+| `repair` | Repair mode page |
+| `runtime` | Runtime engine launch descriptions (`RootfsEngine`, `LaunchSpec`, `RuntimePaths`); `data/` PRoot and chroot-ng launch arguments, /proc substitute file contents and bindings; recognition of original ZeroTermux backup packages and ELF architecture detection |
+
+## How the code fits together
+
+```mermaid
+flowchart TD
+    Activity["MainActivity<br/>the only Activity, receives shortcuts"]
+    App["app package<br/>ZeroTermuxApp, AppNavigation, SettingsRoute"]
+    VM["PrototypeViewModel<br/>holds all backends and storage, terminal session state"]
+    UI["ui packages of each feature<br/>pages and components"]
+    Model["package roots of each feature<br/>pure data types"]
+    Data["data packages of each feature<br/>backends, storage, file I/O"]
+    Common["common package<br/>shared components, theme, line breaking"]
+    Prefs[("SharedPreferences and files")]
+
+    Activity --> VM
+    Activity --> App
+    App --> VM
+    App --> UI
+    App --> Data
+    UI --> Model
+    UI --> Common
+    VM --> Data
+    Data --> Model
+    Data --> Prefs
+```
+
+**Entry.** `MainActivity` creates the ViewModel, applies the theme and language transition, and hands the state to `ZeroTermuxApp`. Shortcuts from long-pressing the icon also enter here and become a one-shot request in the ViewModel.
+
+**Navigation.** `AppNavigation` keeps the current bottom-bar tab, the open page, and the object the page shows, saved and restored with the Activity. Every page has a fixed previous page (for example, the previous page of key details is the key list); going back returns to the previous page, and the direction of page transitions is also decided by the depth of this chain. No navigation library is used.
+
+**Wiring.** `ZeroTermuxApp` and `SettingsRoute` take state from the ViewModel and pass it to pages; page actions return here through callbacks and then call backends or storage. Operations that read or write files (importing and exporting manifests, reading key file names) are also connected to `data/` functions at this layer.
+
+**Backends.** `EnvironmentBackend` is an interface with only a mock implementation so far; the real runtime core will implement the same interface. SSH, keys, plugins, and sync are currently concrete classes; interfaces will be extracted when real implementations are connected.
+
+## Constraints
+
+`./gradlew :app:checkArchitecture` checks the first five; CI runs it every time, and failures print the violating location and how to fix it.
+
+1. Only the `app` package, `MainActivity`, and the `data/` packages may reference `data/` packages. Pages, models, and shared code receive the data they need as parameters and expose operations as callbacks; the `app` layer connects to the data layer.
+2. `app` is the top layer: except for `MainActivity`, code outside `app` does not reference the `app` package.
+3. `common` is the bottom layer: it references no feature package, only itself and resources.
+4. Interface text is obtained only through `stringResource` and `pluralStringResource` in `common/TextWrapping.kt`; Compose's same-named functions appear only in that file.
+5. `SharedPreferences` appears only in the `data/` packages and `PrototypeViewModel.kt`.
+6. Sample data is distinguished by the `example-` prefix or fixed IDs, is never written into saved data, and leaves no trace after sample data is turned off.
+7. The app has a single Activity (`singleTask`). Since Android 13, switching languages does not recreate the Activity.
+8. Terminal colors stay dark under both light and dark themes.
+
+## Cross-cutting parts
+
+- **Localization.** Copy lives in `res/values` and `res/values-zh`; language settings are in `settings` and `app/LanguageTransition`. Chinese line breaking relies on the tokenizer and word list in `common/TextWrapping`.
+- **Theme and motion.** Colors are generated from the selected hue (`common/Theme`), and every color role transitions; page transitions are in `app/Navigation`.
+- **Sample data.** Controlled uniformly by the switch in the debug tools; `PrototypeViewModel.setExamples` applies to all backends and storage at once.
+- **Shortcuts.** Dynamic shortcuts are published with state (`app/AppShortcuts`); repair mode is a static shortcut (`res/xml/shortcuts.xml`).
+
+## Parts that will change
+
+Currently split by package, with package boundaries guarded by `checkArchitecture`. When the runtime core (PRoot, Native Termux, AVF; the engines are covered in [decision 0016](decisions/0016-termux-proot-runtime.en.md)), the real terminal, SSH, and sync are connected, the backend interfaces will be split into separate Gradle modules and the boundaries will be enforced by module dependencies instead; see [decision 0013](decisions/0013-feature-packages.en.md).

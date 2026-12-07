@@ -1,3 +1,5 @@
+[English](0001-prototype-first.en.md)
+
 # 0001 先完成界面，运行核心之后接入
 
 状态：已采纳

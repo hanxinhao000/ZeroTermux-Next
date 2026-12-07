@@ -1,3 +1,5 @@
+[English](0020-plugin-architecture.en.md)
+
 # 0020 插件只通过固定的扩展点改变界面和行为
 
 状态：已采纳；“市场”一节已被 [0022](0022-download-catalog.md) 取代

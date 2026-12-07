@@ -1,3 +1,5 @@
+[English](0011-termux-prefix.en.md)
+
 # 0011 Termux 软件包前缀：改写为通用前缀
 
 状态：已被 [0016](0016-termux-proot-runtime.md) 取代

@@ -1,3 +1,5 @@
+[English](0004-attention-states-only.en.md)
+
 # 0004 只显示需要注意的状态
 
 状态：已采纳

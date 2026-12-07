@@ -1,3 +1,5 @@
+[English](0015-ai-operates-terminal.en.md)
+
 # 0015 AI 持续操作终端，按设置决定哪些命令先确认
 
 状态：已采纳，取代 [0014](0014-ai-commands-not-run.md)

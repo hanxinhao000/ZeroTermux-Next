@@ -1,3 +1,5 @@
+[English](0009-launcher-shortcuts.en.md)
+
 # 0009 长按图标：四个动态入口加固定的修复模式
 
 状态：已采纳

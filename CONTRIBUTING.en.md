@@ -1,0 +1,27 @@
+[中文](CONTRIBUTING.md)
+
+# Contributing
+
+Issues, suggestions, and code contributions are welcome. Before you start, read [AGENTS.en.md](AGENTS.en.md): its rules apply to people and AI tools alike. When using an AI tool, have it read that file first.
+
+## Process
+
+1. **Open an issue first.** Bug reports, feature suggestions, and design proposals each have a template. Small typos and obvious defects can go straight to a PR; for new features, interface changes, and architecture-related changes, discuss them in an issue first and start work after the direction is confirmed.
+2. **Check existing decisions.** [doc/decisions/](doc/decisions/README.en.md) records the trade-offs already made. To change one of them, explain your reasoning in an issue; once the discussion is accepted, attach a new decision record with the PR.
+3. **Work on your own branch.** One PR solves one thing; one commit does one thing.
+4. **Verify it yourself.** Build as described in the [development document](doc/development.en.md) and operate it on an emulator or a real device. For interface changes, check Simplified Chinese and English, light and dark, and when the layout changes also check 150% font size and landscape, and attach screenshots to the PR.
+5. **Submit the PR.** Fill in the template: what changed, why, and how it was verified. The PR automatically runs the architecture check, unit tests, build, and lint; failures must be fixed first. Fixes may go in the same commit as the original change or in a separate commit.
+
+## About AI tools
+
+You may use AI tools to write code, documents, and designs; you do not need to say which tool you used. But the person submitting the PR must:
+
+- have run and verified the changes personally, not just read the code the AI produced;
+- be able to explain the reason for every change and respond to review comments;
+- be responsible for the changes, including the problems they cause.
+
+Changes that were not verified will be closed.
+
+## License
+
+Contributions are submitted under [GPL-3.0](LICENSE). Only submit content you have the right to publish under that license; when introducing third-party material or code, state its source and license in the PR.

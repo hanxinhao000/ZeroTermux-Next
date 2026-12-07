@@ -1,3 +1,5 @@
+[English](development.en.md)
+
 # ZeroTermux‑Next 开发文档
 
 ## 本地构建

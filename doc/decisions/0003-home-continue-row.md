@@ -1,3 +1,5 @@
+[English](0003-home-continue-row.en.md)
+
 # 0003 首页用一行“继续使用”，启动不直接进终端
 
 状态：已采纳

@@ -1,3 +1,5 @@
+[English](0021-bilingual-text.en.md)
+
 # 0021 文档与其他文字至少提供中文和英文
 
 状态：已采纳

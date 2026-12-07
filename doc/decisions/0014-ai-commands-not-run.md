@@ -1,3 +1,5 @@
+[English](0014-ai-commands-not-run.en.md)
+
 # 0014 AI 助手的命令只填入命令行，不自动执行
 
 状态：已被 [0015](0015-ai-operates-terminal.md) 取代

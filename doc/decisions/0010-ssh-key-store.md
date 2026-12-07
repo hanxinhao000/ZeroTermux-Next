@@ -1,3 +1,5 @@
+[English](0010-ssh-key-store.en.md)
+
 # 0010 SSH 认证从统一管理的密钥中选择
 
 状态：已采纳

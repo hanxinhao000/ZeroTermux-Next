@@ -1,3 +1,5 @@
+[English](0017-legacy-backup-import.en.md)
+
 # 0017 导入导出兼容原版 ZeroTermux 的备份包
 
 状态：已采纳
