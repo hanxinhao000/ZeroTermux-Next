@@ -47,7 +47,7 @@ gradle/, gradlew     Gradle Wrapper
 | `environment` | 环境与会话的模型、导出清单格式；`data/` 后端接口与模拟实现、清单读写；`ui/` 环境的名称与标志、首页、详情、创建、安装进度、多选栏、确认框 |
 | `terminal` | 终端页与 termlib 终端界面、按会话持有传输与 AI 的 `TerminalWorkspace`、让 AI 操作会话的 `TerminalAgent`、输入区上方的 AI 栏；`data/` 是实现 `TerminalTransport` 的模拟 shell 与本地伪终端 `PtyProcess`（JNI `libztpty.so`） |
 | `ai` | AI 设置、确认方式、AI 的步骤与回答等模型；`data/` 设置存储、模拟的 AI 与连接测试；`ui/` 设置页、终端里布置任务的面板 |
-| `ssh` | 主机、认证方式、密钥的模型；`data/` 模拟 SSH 后端、密钥存储；`ui/` 主机行与编辑框、认证、密钥页 |
+| `ssh` | 主机、认证方式、密钥、连接回调与连接的模型；`data/` 模拟 SSH 后端、密钥存储、cbssh 真实连接（`SshConnector`）；`ui/` 主机行与编辑框、认证、密钥页 |
 | `plugins` | 插件模型、清单与脚本协议的类型；`data/` 插件目录与安装状态、`plugin.json` 解析、`.ztplugin` 安装包的校验与安装、脚本调用；`ui/` 市场与详情 |
 | `catalog` | 下载清单 `catalog.json` 的条目类型（插件与 rootfs 共用）；`data/` 验签、解析、跳过原因、本机缓存读写 |
 | `sync` | 同步方式与配置；`data/` 本地保存；`ui/` 设置页 |
