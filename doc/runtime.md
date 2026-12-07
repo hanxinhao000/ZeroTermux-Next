@@ -8,6 +8,7 @@
 
 - 运行引擎用 [termux/proot](https://github.com/termux/proot)，Termux 环境和发行版共用。引擎放在后端接口之后，界面和环境管理不依赖 PRoot 的参数，以后可以替换或增加引擎。
 - PRoot、它的加载器和依赖库作为原生库打进 APK（`lib*.so`），在原生库目录执行；环境里的程序由加载器载入，不直接执行。从 Android 10 起，targetSdk 29 及以上的应用不能执行数据目录里的程序，本项目是 35。依赖库的名称在打包时改写，不在运行时用符号链接指向原生库目录，因为应用更新后这个目录的路径会变。
+- 原生库用 `useLegacyPackaging` 打包：安装时解压到原生库目录，PRoot 的加载器是按路径执行的静态程序，必须是磁盘上的真实文件。16 KB 页设备和应用商店的要求不因此放宽：包里每个 `.so` 的 LOAD 段都要按 16 KB 对齐，由 `checkNativeAlignment` 在构建时检查。
 - Termux 环境原样使用官方初始文件包和官方软件源，保留 `/data/data/com.termux/files/usr` 前缀：PRoot 把应用目录绑定到 `.../files/usr`、`.../files/home` 和 `/data/data/com.termux/cache`，进入前清空宿主的环境变量，安装后运行初始文件包自带的第二阶段脚本。不必维护改写流程，原版 ZeroTermux 的备份也能直接运行。
 - 发行版以 rootfs 为根启动，参数参照 proot-distro（假 root、`--link2symlink`、`--sysvipc`、`--kill-on-exit`，绑定 `/dev`、`/proc`、`/sys`、`/dev/shm` 等）；Android 不让应用读取的 `/proc` 文件用假文件代替。
 - 实测（Android 15 模拟器，arm64）：Termux 环境 33 个常用包连同依赖共 126 个包安装后都能运行，C、Go、Rust、Java 能编译，npm、pip 能联网安装；Debian 13 中 apt、gcc、HTTPS、切换用户都正常。代价是启动进程慢：Debian 中启动 1000 个进程 5.7 秒，configure 脚本和大型构建明显变慢，纯计算基本不受影响。
