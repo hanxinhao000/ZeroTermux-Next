@@ -346,7 +346,6 @@
     <string name="connect_to">连接 %1$s</string>
     <string name="last_connected">上次连接：%1$s</string>
     <string name="not_connected_yet">尚未连接</string>
-    <string name="terminal_input">终端输入</string>
     <string name="key_up">上方向键</string>
     <string name="key_down">下方向键</string>
     <string name="key_left">左方向键</string>

@@ -1,25 +1,15 @@
 package io.zerotermux.next.terminal
 
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.selected
 import io.zerotermux.next.ai.AgentReply
 import io.zerotermux.next.ai.AgentTurn
 import io.zerotermux.next.ai.AiApproval
 import io.zerotermux.next.ai.ui.AiTaskSheet
 import io.zerotermux.next.common.pluralStringResource
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.lazy.LazyListState
 import android.content.ClipboardManager
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.PlatformTextStyle
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -54,11 +44,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -72,14 +58,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -109,8 +96,8 @@ import io.zerotermux.next.common.stringResource
 /** Terminal colors stay dark in both themes, as in Termux, so output reads the same everywhere. */
 internal val TerminalBackground = Color(0xFF15161B)
 internal val TerminalForeground = Color(0xFFE4E4EA)
+internal val TerminalPrompt = Color(0xFF7FD493)
 internal val TerminalDirectory = Color(0xFF8AB4F8)
-private val TerminalPrompt = Color(0xFF7FD493)
 internal val TerminalMuted = Color(0xFF9A9AA6)
 internal val ExtraKeysBackground = Color(0xFF202128)
 private val TerminalActiveKey = Color(0xFF3A3C48)
@@ -135,8 +122,6 @@ private val ExtraKeyRows = listOf(
 @Composable
 internal fun TerminalScreen(
     title: String,
-    user: String,
-    host: String,
     leading: @Composable () -> Unit,
     tabs: List<TerminalTab>,
     currentKey: String,
@@ -150,8 +135,8 @@ internal fun TerminalScreen(
     aiWaiting: Set<String> = emptySet(),
     /** The assistant's model name and how to ask it; null while AI is off or has no connection. */
     aiModel: String? = null,
-    /** Asks the AI for the next step of a task; null while AI is off or has no connection. */
-    aiNext: (suspend (task: String, history: List<AgentTurn>) -> AgentReply)? = null,
+    /** Asks the AI for the next step of a task, with the session's screen text; null while AI is off or has no connection. */
+    aiNext: (suspend (task: String, history: List<AgentTurn>, screen: String) -> AgentReply)? = null,
     aiApproval: AiApproval = AiApproval.ReadOnly,
     /** Whether requests carry the environment and folder (from the AI settings). */
     aiSendsContext: Boolean = false,
@@ -184,33 +169,28 @@ internal fun TerminalScreen(
         }
     }
     val keyboard = LocalSoftwareKeyboardController.current
-    val focus = remember { FocusRequester() }
+    // Each session's surface gets its own requester; the top-bar toggle focuses the current one.
+    val focusRequests = remember { mutableMapOf<String, FocusRequester>() }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     // Per session, so switching sessions keeps what each one has on its command line and screen.
-    val listStates = remember { mutableMapOf<String, LazyListState>() }
-    val input = workspace.input(current.key)
+    val runtime = workspace.runtime(current.key)
     // One agent per session, created by its first task; before that there is nothing to show.
     val agent = workspace.existingAgent(current.key)
     val agentActive = agent?.active == true
     val agentState = agent?.state ?: AgentState.Idle
     // With the assistant switched off nothing of it stays on screen: no bar, no ✦, no waiting badges.
     val waitingBadges = if (aiEnabled) aiWaiting else emptySet()
-    fun paste() {
-        if (agentActive || !connected) return
+    fun paste(key: String) {
+        if (workspace.agentActive(key) || !connected) return
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-        if (!text.isNullOrEmpty()) input.paste(text)
+        if (!text.isNullOrEmpty()) workspace.runtime(key)?.emulator?.pasteText(text)
     }
     fun pressKey(label: String) {
-        if ((agentActive || !connected) && label != "PGUP" && label != "PGDN") return
-        when (label) {
-            "PGUP", "PGDN" -> listStates[current.key]?.let { state ->
-                val page = state.layoutInfo.viewportSize.height.toFloat()
-                scope.launch { state.animateScrollBy(if (label == "PGUP") -page else page) }
-            }
-            else -> input.key(label)
-        }
+        // Every extra key is input to the session, paging included: while the AI works the line
+        // or the link is down, nothing the person presses may reach the transport.
+        if (agentActive || !connected) return
+        runtime?.pressExtraKey(label)
     }
     val imeVisible = WindowInsets.isImeVisible
     val view = LocalView.current
@@ -224,10 +204,12 @@ internal fun TerminalScreen(
     val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 600.dp
     val keyboardLabel = stringResource(if (imeVisible) R.string.hide_keyboard else R.string.show_keyboard)
     fun toggleKeyboard() {
+        if (agentActive || !connected) return
+        val requester = focusRequests[current.key] ?: return
         if (imeVisible) {
             keyboard?.hide()
         } else {
-            focus.requestFocus()
+            requester.requestFocus()
             keyboard?.show()
         }
     }
@@ -282,7 +264,7 @@ internal fun TerminalScreen(
                         AppIcon(R.drawable.ic_ai, description = stringResource(R.string.ai_assistant))
                     }
                 }
-                ActionIconButton(onClick = ::paste) {
+                ActionIconButton(onClick = { paste(current.key) }) {
                     AppIcon(R.drawable.ic_paste, description = stringResource(R.string.paste))
                 }
                 Box {
@@ -295,7 +277,7 @@ internal fun TerminalScreen(
                                 text = { Text(stringResource(R.string.reset_terminal)) },
                                 onClick = {
                                     showMenu = false
-                                    input.reset()
+                                    runtime?.reset()
                                 },
                             )
                         }
@@ -320,51 +302,42 @@ internal fun TerminalScreen(
             SessionTabStrip(tabs, current.key, waitingBadges, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
         }
 
-        // Terminal area: plain text with native selection; no gestures are taken over here.
+        // Terminal area: the termlib surface draws the session's emulator; it owns gestures,
+        // selection, scrollback and the IME, so no input handling is layered on top here.
         // Switching sessions crossfades the terminal area; the bars around it stay put.
-        // A tap on the terminal brings up the keyboard, as in Termux; long-press still selects text.
         androidx.compose.animation.Crossfade(
             targetState = current.key,
-            modifier = Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
-                detectTapGestures(onTap = {
-                    focus.requestFocus()
-                    keyboard?.show()
-                })
-            },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
             animationSpec = tween(SHORT_UI_TRANSITION_MS * 2),
             label = "session",
         ) { key ->
-        val shown = tabs.find { it.key == key } ?: current
-        val shownInput = workspace.input(key)
-        val lines = transcript(shown, user, host, shownInput, aiEnabled)
-        val listState = listStates.getOrPut(key) { LazyListState() }
-        LaunchedEffect(key, lines.size, shownInput.line.text) { listState.scrollToItem(lines.lastIndex.coerceAtLeast(0)) }
-        SelectionContainer(Modifier.fillMaxSize()) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp),
-            ) {
-                items(lines) { line -> TerminalLine(line) }
+            val shownRuntime = workspace.runtime(key)
+            if (shownRuntime == null) {
+                Box(Modifier.fillMaxSize().background(TerminalBackground))
+            } else {
+                // While this session's AI works it, what the person types is paused; a dropped
+                // connection keeps the screen but takes no input.
+                val shownAgentActive = workspace.agentActive(key)
+                val requester = remember(key) { FocusRequester() }
+                DisposableEffect(key) {
+                    onDispose { focusRequests.remove(key) }
+                }
+                SideEffect {
+                    shownRuntime.userPaused = shownAgentActive
+                    shownRuntime.connected = connected
+                    focusRequests[key] = requester
+                }
+                TerminalSurface(
+                    runtime = shownRuntime,
+                    inputEnabled = connected && !shownAgentActive,
+                    // A hardware keyboard gets no soft keyboard on tap; the top-bar toggle still works.
+                    showSoftKeyboard = !hardwareKeyboard,
+                    focusRequester = requester,
+                    onPasteRequest = { paste(key) },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
-        }
-        val inputLabel = stringResource(R.string.terminal_input)
-        BasicTextField(
-            value = input.line,
-            onValueChange = input::edit,
-            // While the AI operates the session, what the person types would interleave with its commands.
-            readOnly = agentActive || !connected,
-            modifier = Modifier.size(1.dp).focusRequester(focus).semantics { contentDescription = inputLabel },
-            // Like Termux: an ASCII keyboard without suggestions, so keys go straight to the command line.
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Ascii,
-                autoCorrectEnabled = false,
-                imeAction = ImeAction.Go,
-            ),
-            keyboardActions = KeyboardActions(onGo = { input.enter() }),
-            singleLine = true,
-        )
 
         AnimatedVisibility(
             visible = !connected,
@@ -403,7 +376,8 @@ internal fun TerminalScreen(
                         row.forEach { key ->
                             ExtraKey(
                                 key,
-                                active = (key == "CTRL" && input.ctrl) || (key == "ALT" && input.alt),
+                                active = (key == "CTRL" && runtime?.modifierManager?.ctrl == true) ||
+                                    (key == "ALT" && runtime?.modifierManager?.alt == true),
                                 onClick = { pressKey(key) },
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
@@ -545,109 +519,6 @@ private fun CloseSessionDialog(tab: TerminalTab, aiActive: Boolean, onDismiss: (
             }
         },
     )
-}
-
-private sealed interface Line {
-    /** [cursor]: where the cursor sits in [command] on the line being typed; null on finished lines. */
-    data class Prompt(
-        val user: String,
-        val host: String,
-        val directory: String,
-        val command: String,
-        val cursor: Int? = null,
-        val byAi: Boolean = false,
-    ) : Line
-    data class Output(val text: String, val muted: Boolean = false) : Line
-}
-
-@Composable
-private fun TerminalLine(line: Line) {
-    when (line) {
-        is Line.Prompt -> Text(
-            buildAnnotated(line),
-            style = TerminalTextStyle,
-        )
-        is Line.Output -> Text(
-            line.text,
-            style = TerminalTextStyle,
-            color = if (line.muted) TerminalMuted else TerminalForeground,
-        )
-    }
-}
-
-private fun buildAnnotated(line: Line.Prompt) = androidx.compose.ui.text.buildAnnotatedString {
-    pushStyle(androidx.compose.ui.text.SpanStyle(color = TerminalPrompt))
-    append("${line.user}@${line.host}")
-    pop()
-    pushStyle(androidx.compose.ui.text.SpanStyle(color = TerminalForeground))
-    append(":")
-    pop()
-    pushStyle(androidx.compose.ui.text.SpanStyle(color = TerminalDirectory))
-    append(line.directory)
-    pop()
-    pushStyle(androidx.compose.ui.text.SpanStyle(color = TerminalForeground))
-    append("$ ")
-    if (line.byAi) {
-        pushStyle(androidx.compose.ui.text.SpanStyle(color = TerminalAi))
-        append("✦ ")
-        pop()
-    }
-    val cursor = line.cursor
-    if (cursor == null) {
-        append(line.command)
-    } else {
-        append(line.command.substring(0, cursor))
-        if (cursor < line.command.length) {
-            // The character under the cursor is drawn inverted, like a block cursor.
-            pushStyle(androidx.compose.ui.text.SpanStyle(color = TerminalBackground, background = TerminalForeground))
-            append(line.command[cursor])
-            pop()
-            append(line.command.substring(cursor + 1))
-        } else {
-            append("█")
-        }
-    }
-    pop()
-}
-
-/** Sample output for the prototype; the real terminal view replaces this when the runtime core lands. */
-private fun transcript(tab: TerminalTab, user: String, host: String, input: TerminalInput, aiEnabled: Boolean): List<Line> = buildList {
-    if (!input.cleared) addAll(sampleTranscript(tab, user, host))
-    input.entered.forEach { entry ->
-        // The record keeps that the AI ran the command; only the mark follows the switch.
-        add(Line.Prompt(user, host, tab.directory, if (entry.cancelled) "${entry.command}^C" else entry.command, byAi = entry.byAi && aiEnabled))
-        entry.output.forEach { add(Line.Output(it)) }
-    }
-    add(Line.Prompt(user, host, tab.directory, input.line.text, input.line.selection.start))
-}
-
-private fun sampleTranscript(tab: TerminalTab, user: String, host: String): List<Line> = buildList {
-    when (tab.lastCommand) {
-        "./gradlew assembleDebug" -> {
-            add(Line.Prompt(user, host, tab.directory, "git status --short"))
-            add(Line.Output(" M app/src/main/java/io/zerotermux/next/EnvironmentHome.kt"))
-            add(Line.Output("?? app/src/main/java/io/zerotermux/next/TerminalScreen.kt"))
-            add(Line.Prompt(user, host, tab.directory, "./gradlew assembleDebug"))
-            add(Line.Output("> Task :app:compileDebugKotlin", muted = true))
-            add(Line.Output("> Task :app:dexBuilderDebug", muted = true))
-            add(Line.Output("> Task :app:packageDebug", muted = true))
-            add(Line.Output(""))
-            add(Line.Output("BUILD SUCCESSFUL in 41s"))
-            add(Line.Output("34 actionable tasks: 9 executed, 25 up-to-date"))
-        }
-        "htop" -> {
-            add(Line.Prompt(user, host, tab.directory, "htop"))
-            add(Line.Output("  CPU[||||        12.4%]   Tasks: 38, 61 thr; 1 running"))
-            add(Line.Output("  Mem[|||||   1.21G/3.80G]   Load average: 0.31 0.22 0.18"))
-            add(Line.Output("  Swp[          0K/1.00G]   Uptime: 00:42:07"))
-            add(Line.Output(""))
-            add(Line.Output("    PID USER      CPU% MEM%  Command", muted = true))
-            add(Line.Output("   1342 dev        8.1  6.3  java -Xmx2g org.gradle.launcher.daemon"))
-            add(Line.Output("    912 dev        1.2  0.4  htop"))
-        }
-        null -> Unit
-        else -> add(Line.Prompt(user, host, tab.directory, tab.lastCommand))
-    }
 }
 
 @Composable

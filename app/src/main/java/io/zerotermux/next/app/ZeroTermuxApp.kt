@@ -93,6 +93,7 @@ import io.zerotermux.next.ssh.ui.SshKeyAddButton
 import io.zerotermux.next.sync.SyncConfiguration
 import io.zerotermux.next.terminal.TerminalScreen
 import io.zerotermux.next.terminal.TerminalTab
+import io.zerotermux.next.terminal.data.MockShellTransport
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -354,18 +355,28 @@ internal fun ZeroTermuxApp(
 
         if (key.page == Page.Terminal && environment != null && terminalSession != null) {
             val terminalEnvironment = environment
-            val (user, host) = when (terminalEnvironment.distribution) {
-                Distribution.Termux -> "u0_a312" to "localhost"
-                Distribution.Debian -> "dev" to "debian"
-                Distribution.Ubuntu -> "dev" to "ubuntu"
-                Distribution.Alpine -> "root" to "alpine"
+            val envSessions = snapshot.terminalsOf(terminalEnvironment.id)
+            // Each session's mock shell attaches once; a repeated sync keeps the live one.
+            LaunchedEffect(envSessions) {
+                val (user, host) = when (terminalEnvironment.distribution) {
+                    Distribution.Termux -> "u0_a312" to "localhost"
+                    Distribution.Debian -> "dev" to "debian"
+                    Distribution.Ubuntu -> "dev" to "ubuntu"
+                    Distribution.Alpine -> "root" to "alpine"
+                }
+                envSessions.forEach { session ->
+                    model.workspace.attach(
+                        session.id.toString(),
+                        MockShellTransport(user, host, session.directory, session.lastCommand),
+                    )
+                }
             }
             TerminalScreen(
                 aiModel = ai.connection?.model?.takeIf { ai.ready },
                 aiSendsContext = ai.sendContext,
                 aiEnabled = ai.ready,
                 aiNext = if (ai.ready) {
-                    { task, history -> MockAiAgent.next(task, history, terminalEnvironment.distribution) }
+                    { task, history, _ -> MockAiAgent.next(task, history, terminalEnvironment.distribution) }
                 } else {
                     null
                 },
@@ -373,10 +384,8 @@ internal fun ZeroTermuxApp(
                 workspace = model.workspace,
                 aiWaiting = model.workspace.asking,
                 title = terminalEnvironment.displayName(),
-                user = user,
-                host = host,
                 leading = { DistributionIcon(terminalEnvironment.distribution) },
-                tabs = snapshot.terminalsOf(terminalEnvironment.id).sortedBy { it.number }.map {
+                tabs = envSessions.sortedBy { it.number }.map {
                     TerminalTab(it.id.toString(), it.number, it.directory, it.lastCommand, it.lastActiveAt, it.runningProgram)
                 },
                 currentKey = terminalSession.id.toString(),
@@ -398,17 +407,23 @@ internal fun ZeroTermuxApp(
             )
         } else if (key.page == Page.SshTerminal && sshSession != null && sshHost != null) {
             val hostSessions = ssh.sessions.filter { it.hostId == sshHost.id }
+            LaunchedEffect(hostSessions) {
+                hostSessions.forEach { session ->
+                    model.workspace.attach(
+                        session.id,
+                        MockShellTransport(sshHost.username, sshHost.address.substringBefore('.'), "~", null),
+                    )
+                }
+            }
             TerminalScreen(
                 aiModel = ai.connection?.model?.takeIf { ai.ready },
                 aiSendsContext = ai.sendContext,
                 aiEnabled = ai.ready,
-                aiNext = if (ai.ready) { task, history -> MockAiAgent.next(task, history, null) } else null,
+                aiNext = if (ai.ready) { task, history, _ -> MockAiAgent.next(task, history, null) } else null,
                 aiApproval = ai.approval,
                 workspace = model.workspace,
                 aiWaiting = model.workspace.asking,
                 title = sshHost.name,
-                user = sshHost.username,
-                host = sshHost.address.substringBefore('.'),
                 leading = { SshHostIcon(sshHost) },
                 tabs = hostSessions.map { TerminalTab(it.id, it.number, "~", null, it.openedAt) },
                 connected = sshSession.connection == SshConnection.Connected,

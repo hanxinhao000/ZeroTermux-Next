@@ -367,7 +367,6 @@
     <string name="connect_to">Connect to %1$s</string>
     <string name="last_connected">Connected %1$s</string>
     <string name="not_connected_yet">Not connected yet</string>
-    <string name="terminal_input">Terminal input</string>
     <string name="key_up">Up arrow</string>
     <string name="key_down">Down arrow</string>
     <string name="key_left">Left arrow</string>

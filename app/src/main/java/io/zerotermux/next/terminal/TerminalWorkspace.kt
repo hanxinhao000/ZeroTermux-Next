@@ -7,15 +7,29 @@ import io.zerotermux.next.ai.AiApproval
 import kotlinx.coroutines.CoroutineScope
 
 /**
- * What each terminal session keeps while it is open: its command line and its AI. Held by the view
- * model, not the terminal page, so rotating the screen or leaving the page keeps a running task.
- * Agents are created by [start], never while composing, so a session that never ran a task holds none.
+ * What each terminal session keeps while it is open: its transport, the termlib runtime drawing
+ * it, and its AI. Held by the view model, not the terminal page, so rotating the screen or
+ * leaving the page keeps a running task and a live screen. Agents are created by [start], never
+ * while composing, so a session that never ran a task holds none.
  */
 internal class TerminalWorkspace(private val scope: CoroutineScope) {
-    private val inputs = mutableMapOf<String, TerminalInput>()
+    private val transports = mutableStateMapOf<String, TerminalTransport>()
+    private val runtimes = mutableMapOf<String, TerminalRuntime>()
     private val agents = mutableStateMapOf<String, TerminalAgent>()
 
-    fun input(key: String): TerminalInput = inputs.getOrPut(key) { TerminalInput() }
+    /** Gives [key] its byte stream; the first attach wins so a repeated sync keeps the live session. */
+    fun attach(key: String, transport: TerminalTransport) {
+        transports.putIfAbsent(key, transport)
+    }
+
+    /**
+     * The session's runtime for the surface to draw, created on first use; null until [attach]
+     * ran for [key]. Reading it in composition is safe: the maps only change when sessions do.
+     */
+    fun runtime(key: String): TerminalRuntime? {
+        val transport = transports[key] ?: return null
+        return runtimes.getOrPut(key) { TerminalRuntime(transport, scope).also { it.start() } }
+    }
 
     /** The session's agent, or null before its first task; reading it creates nothing. */
     fun existingAgent(key: String): TerminalAgent? = agents[key]
@@ -31,18 +45,20 @@ internal class TerminalWorkspace(private val scope: CoroutineScope) {
     fun start(
         key: String,
         task: String,
-        next: suspend (task: String, history: List<AgentTurn>) -> AgentReply,
+        next: suspend (task: String, history: List<AgentTurn>, screen: String) -> AgentReply,
         approval: AiApproval,
     ) {
-        agent(key).start(task, next, approval)
+        val transport = transports[key] ?: return
+        agents.getOrPut(key) {
+            TerminalAgent(scope, transport) { runtimes[key]?.readScreen().orEmpty() }
+        }.start(task, next, approval)
     }
 
-    private fun agent(key: String): TerminalAgent = agents.getOrPut(key) { TerminalAgent(scope, input(key)) }
-
-    /** Closing a session stops its AI and drops what the session kept. */
+    /** Closing a session stops its AI and releases its runtime and transport. */
     fun close(key: String) {
         agents.remove(key)?.stop()
-        inputs.remove(key)
+        runtimes.remove(key)?.close()
+        transports.remove(key)
     }
 
     /** The assistant was switched off: every task still running or waiting ends without a "stopped" mark. */
@@ -52,6 +68,6 @@ internal class TerminalWorkspace(private val scope: CoroutineScope) {
 
     /** Keeps only the sessions in [keys]; a session that is gone stops its AI and drops what it kept. */
     fun retain(keys: Set<String>) {
-        (agents.keys + inputs.keys).filterNot(keys::contains).forEach(::close)
+        (agents.keys + runtimes.keys + transports.keys).filterNot(keys::contains).forEach(::close)
     }
 }
