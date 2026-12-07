@@ -6,6 +6,9 @@ package io.zerotermux.next.runtime
  */
 internal enum class LegacyCompression { Gzip, Bzip2, Xz, Compress }
 
+/** Architecture of the binaries inside a backup, read from ELF headers; Unknown when unreadable. */
+internal enum class ElfArchitecture { Arm64, Arm, X86_64, X86, Unknown }
+
 internal data class LegacyBackupFile(
     val path: String,
     val compression: LegacyCompression,
