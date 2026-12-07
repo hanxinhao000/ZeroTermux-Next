@@ -26,3 +26,4 @@
 | [0018](0018-rootfs-runtime-choice.md) | 发行版环境可在 PRoot 与 chroot-ng 之间切换 | 已采纳 |
 | [0019](0019-upstream-sync.md) | 所有上游统一登记，同步更新按固定流程完成 | 已采纳 |
 | [0020](0020-plugin-architecture.md) | 插件只通过固定的扩展点改变界面和行为 | 已采纳 |
+| [0021](0021-bilingual-text.md) | 文档与其他文字至少提供中文和英文 | 已采纳 |
