@@ -115,6 +115,10 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     // Installs the baseline profiles that Compose libraries ship, so scrolling is precompiled instead of JIT-warmed.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    // ConnectBot's SSH library reads and writes OpenSSH/PEM private keys and produces SSH wire-format
+    // signatures; its Ed25519 engine runs on API levels below the platform's own Ed25519 (API 33+).
+    implementation("org.connectbot.sshlib:sshlib:0.6.9")
+    implementation("com.google.crypto.tink:tink:1.24.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     // Android ships org.json, but unit tests run on the JVM against empty stubs; this is the real one.
