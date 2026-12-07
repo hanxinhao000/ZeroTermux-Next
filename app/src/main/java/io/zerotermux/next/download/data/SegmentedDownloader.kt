@@ -1555,15 +1555,7 @@ internal class SegmentedDownloader(
         private val STATE_SEGMENT = Regex("""\{"s":(\d+),"e":(\d+),"d":(\d+)\}""")
         private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""")
 
-        private fun defaultAvailableSpace(dir: File): Long =
-            try {
-                Files.getFileStore(dir.toPath()).usableSpace
-            } catch (e: IOException) {
-                0L
-            } catch (e: RuntimeException) {
-                // Android's default FileSystemProvider does not implement getFileStore.
-                dir.usableSpace.coerceAtLeast(0)
-            }
+        private fun defaultAvailableSpace(dir: File): Long = dir.usableSpace
     }
 }
 

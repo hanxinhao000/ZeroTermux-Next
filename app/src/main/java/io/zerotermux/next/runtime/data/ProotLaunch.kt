@@ -6,8 +6,8 @@ import io.zerotermux.next.runtime.FAKE_KERNEL_RELEASE
 import io.zerotermux.next.runtime.FAKE_KERNEL_VERSION
 import io.zerotermux.next.runtime.LaunchSpec
 import io.zerotermux.next.runtime.RuntimePaths
+import io.zerotermux.next.runtime.TERMUX_PREFIX
 
-private const val TERMUX_PREFIX = "/data/data/com.termux/files/usr"
 private const val TERMUX_HOME = "/data/data/com.termux/files/home"
 private const val TERMUX_CACHE = "/data/data/com.termux/cache"
 

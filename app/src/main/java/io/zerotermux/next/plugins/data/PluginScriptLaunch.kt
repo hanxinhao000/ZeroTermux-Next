@@ -1,6 +1,7 @@
 package io.zerotermux.next.plugins.data
 
 import io.zerotermux.next.runtime.LaunchSpec
+import io.zerotermux.next.runtime.TERMUX_PREFIX
 
 /**
  * Adds what a plugin script needs to a runtime engine [LaunchSpec]: the plugin's
@@ -24,7 +25,6 @@ internal object PluginScriptLaunch {
         val dataDir: String,
     )
 
-    private const val TERMUX_PREFIX = "/data/data/com.termux/files/usr"
     private const val GUEST_OPT_PLUGINS = "/opt/zerotermux/plugins"
     private const val GUEST_VAR_PLUGINS = "/var/lib/zerotermux/plugins"
 

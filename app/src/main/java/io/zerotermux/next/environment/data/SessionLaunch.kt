@@ -7,6 +7,7 @@ import io.zerotermux.next.runtime.ChrootBind
 import io.zerotermux.next.runtime.ChrootOptions
 import io.zerotermux.next.runtime.LaunchSpec
 import io.zerotermux.next.runtime.RuntimePaths
+import io.zerotermux.next.runtime.TERMUX_PREFIX
 import io.zerotermux.next.runtime.data.ChrootLaunch
 import io.zerotermux.next.runtime.data.ChrootNgLaunch
 import io.zerotermux.next.runtime.data.ProotLaunch
@@ -41,11 +42,10 @@ internal fun environmentFilesPresent(filesDir: File, environment: LinuxEnvironme
  * sh otherwise. The prefix location inside the guest is fixed by [ProotLaunch.termuxLaunch].
  */
 internal fun termuxShell(filesDir: File): String {
-    val prefix = "/data/data/com.termux/files/usr"
     return if (File(termuxPrefixDir(filesDir), "bin/bash").isFile) {
-        "$prefix/bin/bash"
+        "$TERMUX_PREFIX/bin/bash"
     } else {
-        "$prefix/bin/sh"
+        "$TERMUX_PREFIX/bin/sh"
     }
 }
 

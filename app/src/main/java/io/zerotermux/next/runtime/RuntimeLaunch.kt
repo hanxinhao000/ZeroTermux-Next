@@ -1,5 +1,11 @@
 package io.zerotermux.next.runtime
 
+/**
+ * Where the Termux prefix appears inside a Termux session. Termux packages are built for
+ * this path, so PRoot binds the app's own prefix there.
+ */
+internal const val TERMUX_PREFIX = "/data/data/com.termux/files/usr"
+
 /** Engines a rootfs environment can run under; the Termux environment always uses PRoot. */
 internal enum class RootfsEngine { PRoot, ChrootNg }
 

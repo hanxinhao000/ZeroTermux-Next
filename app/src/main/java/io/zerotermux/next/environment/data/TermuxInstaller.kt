@@ -11,6 +11,7 @@ import io.zerotermux.next.download.data.NetworkMonitor
 import io.zerotermux.next.download.data.SegmentedDownloader
 import io.zerotermux.next.environment.EnvironmentFailure
 import io.zerotermux.next.runtime.RuntimePaths
+import io.zerotermux.next.runtime.TERMUX_PREFIX
 import io.zerotermux.next.runtime.data.ProotLaunch
 import io.zerotermux.next.runtime.data.TermuxBootstrap
 import io.zerotermux.next.runtime.data.runtimePaths
@@ -268,10 +269,8 @@ private fun contentRangeTotal(header: String): Long? =
  * manager noise, and an undrained pipe could stall the script.
  */
 private suspend fun runTermuxSecondStage(paths: RuntimePaths): Boolean {
-    val prefix = "/data/data/com.termux/files/usr"
-    val hostBin = File(paths.filesDir, "usr/bin")
-    val shell = if (File(hostBin, "bash").isFile) "$prefix/bin/bash" else "$prefix/bin/sh"
-    val script = "$prefix/" + TermuxBootstrap.SECOND_STAGE_SCRIPT
+    val shell = termuxShell(File(paths.filesDir))
+    val script = "$TERMUX_PREFIX/" + TermuxBootstrap.SECOND_STAGE_SCRIPT
     val spec = ProotLaunch.termuxLaunch(paths, shell, listOf(script))
     return withContext(Dispatchers.IO) {
         val process = try {
