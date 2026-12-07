@@ -64,6 +64,8 @@ internal object EnvironmentListing {
         instance ?: MockEnvironmentBackend(
             context.applicationContext.getSharedPreferences("mock_environments", Context.MODE_PRIVATE),
             termuxInstaller(context.applicationContext),
+            RootfsInstalls.installer(context.applicationContext),
+            context.applicationContext.filesDir,
         ).also { instance = it }
     }
 }

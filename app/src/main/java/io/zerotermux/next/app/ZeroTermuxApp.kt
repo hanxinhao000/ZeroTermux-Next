@@ -32,7 +32,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.zerotermux.next.ai.data.MockAiAgent
 import io.zerotermux.next.common.pluralStringResource
-import io.zerotermux.next.environment.data.distributionCatalog
 import io.zerotermux.next.environment.profileUsage
 import io.zerotermux.next.environment.data.readPreviewManifest
 import io.zerotermux.next.environment.data.writePreviewManifest
@@ -121,6 +120,8 @@ internal fun ZeroTermuxApp(
     val chrootDevice by MockRuntimeProbe.chrootDeviceUnsupported.collectAsStateWithLifecycle()
     val chrootEnvironment by MockRuntimeProbe.chrootEnvironmentUnsupported.collectAsStateWithLifecycle()
     val downloadInterrupted by MockRuntimeProbe.downloadInterrupted.collectAsStateWithLifecycle()
+    val catalogState by model.catalogRepository.state.collectAsStateWithLifecycle()
+    val rootfsInstallStates by model.rootfsInstalls.states.collectAsStateWithLifecycle()
     val runtimeChecks = MockRuntimeProbe.checks(chrootNgDevice, chrootNgEnvironment, rooted, chrootDevice, chrootEnvironment)
     var showAdd by rememberSaveable { mutableStateOf(false) }
     val installedPlugins by model.plugins.installed.collectAsStateWithLifecycle()
@@ -378,6 +379,7 @@ internal fun ZeroTermuxApp(
                     Distribution.Debian -> "dev" to "debian"
                     Distribution.Ubuntu -> "dev" to "ubuntu"
                     Distribution.Alpine -> "root" to "alpine"
+                    Distribution.Other -> "dev" to (terminalEnvironment.rootfs?.distribution ?: "linux")
                 }
                 envSessions.forEach { session ->
                     val transport = RealSessions.transport(
@@ -470,9 +472,14 @@ internal fun ZeroTermuxApp(
                 profiles = profiles,
                 profileUsage = profileUsage(snapshot.environments),
                 profileActions = model.profileActions,
-                catalog = remember { distributionCatalog(Build.SUPPORTED_ABIS.toList()) },
+                catalog = environmentCatalog(catalogState, snapshot.showExamples),
+                catalogState = catalogState,
+                catalogConfigured = model.catalogRepository.configured,
+                onRefreshCatalog = model.catalogRepository::refresh,
+                installStates = model.rootfsInstalls.states,
                 onEnableTermux = { openTerminal(model.backend.enableTermux()) },
                 readManifest = { uri -> withContext(Dispatchers.IO) { readPreviewManifest(context, uri) } },
+                onResumeInstall = model::start,
                 onStart = { id ->
                     nav.environmentId = id
                     nav.page = Page.Details

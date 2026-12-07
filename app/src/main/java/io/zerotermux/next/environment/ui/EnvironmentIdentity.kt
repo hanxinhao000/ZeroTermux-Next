@@ -51,7 +51,7 @@ internal fun DistributionIcon(distribution: Distribution, size: Dp = 40.dp) {
     val mark = when (distribution) {
         Distribution.Debian -> R.drawable.logo_debian
         Distribution.Ubuntu -> R.drawable.logo_ubuntu
-        Distribution.Alpine, Distribution.Termux -> null
+        Distribution.Alpine, Distribution.Termux, Distribution.Other -> null
     }
     val accent = distribution.accent()
     Surface(
@@ -77,5 +77,5 @@ internal fun Distribution.accent(): Color = when (this) {
     Distribution.Debian -> Color(0xFFC70036)
     Distribution.Ubuntu -> Color(0xFFE95420)
     Distribution.Alpine -> Color(0xFF0D7FB0)
-    Distribution.Termux -> MaterialTheme.colorScheme.primary
+    Distribution.Termux, Distribution.Other -> MaterialTheme.colorScheme.primary
 }

@@ -61,9 +61,12 @@ import io.zerotermux.next.common.facts
 import io.zerotermux.next.common.keepTogether
 import io.zerotermux.next.common.plainText
 import io.zerotermux.next.common.stringResource
+import io.zerotermux.next.catalog.CatalogState
+import io.zerotermux.next.environment.CatalogRootfs
 import io.zerotermux.next.environment.Distribution
-import io.zerotermux.next.environment.DistributionPackage
 import io.zerotermux.next.environment.PackageOrigin
+import io.zerotermux.next.environment.RootfsInstall
+import io.zerotermux.next.environment.RootfsSource
 import io.zerotermux.next.environment.ROOTFS_RUNTIMES
 import io.zerotermux.next.environment.RuntimeProfile
 import io.zerotermux.next.environment.RuntimeProfileActions
@@ -71,6 +74,11 @@ import io.zerotermux.next.environment.allows
 import io.zerotermux.next.environment.RuntimeChecks
 import io.zerotermux.next.environment.RuntimeKind
 import io.zerotermux.next.environment.label
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.text.DateFormat
+import java.util.Date
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.StateFlow
 
 private enum class CreationStage { Sources, CloudCatalog, LocalFile, Review, Transfer, Failed, Complete }
 private enum class CreationSource { Cloud, Local }
@@ -82,10 +90,13 @@ private enum class CatalogFilter(val label: Int) {
 @Composable
 internal fun CreateEnvironmentScreen(
     onExit: () -> Unit,
-    /** Distribution, name, runtime, the runtimes the package declared (null for all), and the profile. */
-    onCreate: (Distribution, String, RuntimeKind, Set<RuntimeKind>?, String?) -> Long,
+    /** Distribution, name, runtime, the runtimes the package declared (null for all), the profile,
+     *  and the catalog entry to download — null for local imports and example packages. */
+    onCreate: (Distribution, String, RuntimeKind, Set<RuntimeKind>?, String?, RootfsSource?) -> Long,
     onEnableTermux: () -> Unit,
     onStart: (Long) -> Unit,
+    /** Resumes a catalog install that failed; the environment card's Start does the same. */
+    onResumeInstall: (Long) -> Unit,
     /** Reads an exported manifest; returns null when the file is not one. */
     readManifest: suspend (Uri) -> PreviewManifest?,
     checks: RuntimeChecks,
@@ -95,7 +106,14 @@ internal fun CreateEnvironmentScreen(
     profileUsage: Map<String, Int>,
     profileActions: RuntimeProfileActions,
     /** Packages offered for download, already limited to ones this device can run. */
-    catalog: List<DistributionPackage>,
+    catalog: List<CatalogRootfs>,
+    /** Where the download-site catalog stands; [CatalogState.Unconfigured] hides the entry. */
+    catalogState: CatalogState,
+    /** False when the build has no download sites: the cloud source is not offered at all. */
+    catalogConfigured: Boolean,
+    onRefreshCatalog: () -> Unit,
+    /** Install progress per environment id, for packages that really download. */
+    installStates: StateFlow<Map<Long, RootfsInstall>>,
     initialDistribution: Distribution? = null,
     existingNames: List<String> = emptyList(),
 ) {
@@ -110,7 +128,7 @@ internal fun CreateEnvironmentScreen(
     val initialPackage = initialDistribution?.let { wanted ->
         catalog.firstOrNull { it.origin == PackageOrigin.Official && it.distribution == wanted }
     }
-    val initialName = initialPackage?.let { uniqueName(stringResource(it.name)) }.orEmpty()
+    val initialName = initialPackage?.let { uniqueName(it.name) }.orEmpty()
     var stage by rememberSaveable {
         mutableStateOf(if (initialPackage != null) CreationStage.Review else CreationStage.Sources)
     }
@@ -134,6 +152,12 @@ internal fun CreateEnvironmentScreen(
     var progress by rememberSaveable { mutableIntStateOf(0) }
     var createdId by rememberSaveable { mutableStateOf<Long?>(null) }
     val scope = rememberCoroutineScope()
+    val selectedName = chosenPackage?.takeIf { source == CreationSource.Cloud }?.name
+        ?: stringResource(distribution.label)
+    /** The package's archive size in MB; example packages carry it in bytes too. */
+    val downloadMb = chosenPackage?.let { sizeMb(it.sizeBytes) } ?: 0
+    /** Packages with a [RootfsSource] download for real; the rest simulate the transfer. */
+    val realInstall = chosenPackage?.takeIf { source == CreationSource.Cloud }?.source != null
 
     fun acceptManifest(manifest: PreviewManifest) {
         source = CreationSource.Local
@@ -164,12 +188,19 @@ internal fun CreateEnvironmentScreen(
             CreationStage.CloudCatalog, CreationStage.LocalFile -> stage = CreationStage.Sources
             CreationStage.Review -> stage = if (source == CreationSource.Cloud) CreationStage.CloudCatalog
                 else CreationStage.LocalFile
-            CreationStage.Transfer, CreationStage.Failed -> stage = CreationStage.Review
+            // A real install already created its environment; leaving means it keeps running.
+            CreationStage.Transfer, CreationStage.Failed ->
+                if (createdId != null && chosenPackage?.source != null) onExit() else stage = CreationStage.Review
         }
     }
 
     fun startTransfer() {
         progress = 0
+        val packageSource = chosenPackage?.takeIf { source == CreationSource.Cloud }?.source
+        if (packageSource != null) {
+            // The environment exists before its install does; the progress below is the install's.
+            createdId = onCreate(distribution, name, runtime, declaredRuntimes, profileId, packageSource)
+        }
         stage = CreationStage.Transfer
     }
 
@@ -180,7 +211,7 @@ internal fun CreateEnvironmentScreen(
 
     BackHandler(onBack = ::goBack)
     LaunchedEffect(stage) {
-        if (stage == CreationStage.Transfer) {
+        if (stage == CreationStage.Transfer && !realInstall) {
             // An interrupted download stops partway through the download phase, or at once when resumed past it.
             val shouldFail = source == CreationSource.Cloud && downloadInterrupted && progress < DOWNLOAD_TICKS
             val finalStep = if (shouldFail) maxOf(progress + 1, DOWNLOAD_TICKS * 2 / 5) else INSTALL_TICKS
@@ -191,7 +222,7 @@ internal fun CreateEnvironmentScreen(
             if (shouldFail) {
                 stage = CreationStage.Failed
             } else {
-                createdId = onCreate(distribution, name, runtime, declaredRuntimes, profileId)
+                createdId = onCreate(distribution, name, runtime, declaredRuntimes, profileId, null)
                 stage = CreationStage.Complete
             }
         }
@@ -206,9 +237,6 @@ internal fun CreateEnvironmentScreen(
         CreationStage.Failed -> R.string.transfer_failed
         CreationStage.Complete -> R.string.environment_created
     }
-    val selectedName = chosenPackage?.takeIf { source == CreationSource.Cloud }?.let { stringResource(it.name) }
-        ?: stringResource(distribution.label)
-    val downloadMb = chosenPackage?.sizeMb ?: 0
 
     Scaffold(
         topBar = {
@@ -236,15 +264,17 @@ internal fun CreateEnvironmentScreen(
         CenteredList(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             when (shownStage) {
                 CreationStage.Sources -> item {
-                    AppActionRow(
-                        stringResource(R.string.from_cloud),
-                        onClick = {
-                            source = CreationSource.Cloud
-                            stage = CreationStage.CloudCatalog
-                        },
-                        icon = R.drawable.ic_cloud_download,
-                        supporting = stringResource(R.string.from_cloud_body),
-                    )
+                    if (catalogConfigured) {
+                        AppActionRow(
+                            stringResource(R.string.from_cloud),
+                            onClick = {
+                                source = CreationSource.Cloud
+                                stage = CreationStage.CloudCatalog
+                            },
+                            icon = R.drawable.ic_cloud_download,
+                            supporting = stringResource(R.string.from_cloud_body),
+                        )
+                    }
                     AppActionRow(
                         stringResource(R.string.from_local),
                         onClick = {
@@ -263,6 +293,36 @@ internal fun CreateEnvironmentScreen(
                     )
                 }
                 CreationStage.CloudCatalog -> {
+                    when (catalogState) {
+                        CatalogState.Loading -> item {
+                            LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
+                        }
+                        CatalogState.Unreachable -> item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    stringResource(R.string.catalog_unreachable),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                                ActionTextButton(onClick = onRefreshCatalog) {
+                                    Text(stringResource(R.string.retry))
+                                }
+                            }
+                        }
+                        else -> Unit
+                    }
+                    (catalogState as? CatalogState.Ready)?.cachedAt?.let { writtenAt ->
+                        item {
+                            Text(
+                                stringResource(
+                                    R.string.catalog_cached,
+                                    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                                        .format(Date(writtenAt)),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     item {
                         SearchField(
                             query = query,
@@ -281,19 +341,29 @@ internal fun CreateEnvironmentScreen(
                             }
                         }
                     }
-                    catalogRows(
-                        catalog = catalog,
-                        query = query,
-                        filter = catalogFilter,
-                        onPick = { pkg, pkgName ->
+                    if (catalog.isEmpty() && catalogState is CatalogState.Ready) {
+                        item {
+                            Text(
+                                stringResource(R.string.catalog_empty),
+                                modifier = Modifier.padding(16.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        catalogRows(
+                            catalog = catalog,
+                            query = query,
+                            filter = catalogFilter,
+                        onPick = { pkg ->
                             packageId = pkg.id
                             runtime = ROOTFS_RUNTIMES.first { pkg.runtimes.allows(it) }
                             profileId = null
                             distribution = pkg.distribution
-                            name = uniqueName(pkgName)
+                            name = uniqueName(pkg.name)
                             stage = CreationStage.Review
                         },
-                    )
+                        )
+                    }
                 }
                 CreationStage.LocalFile -> item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -359,18 +429,48 @@ internal fun CreateEnvironmentScreen(
                     }
                 }
                 CreationStage.Transfer, CreationStage.Failed, CreationStage.Complete -> item {
-                    InstallProgress(
-                        name = name,
-                        distribution = distribution,
-                        fromCloud = source == CreationSource.Cloud,
-                        totalMb = downloadMb,
-                        tick = progress,
-                        failed = stage == CreationStage.Failed,
-                        onRetry = ::resumeTransfer,
-                        onCancel = ::goBack,
-                        onStart = createdId?.let { id -> { onStart(id) } },
-                        onDone = onExit,
-                    )
+                    if (realInstall) {
+                        val installs by installStates.collectAsStateWithLifecycle()
+                        val install = createdId?.let { installs[it] } ?: RootfsInstall.Idle
+                        val failure = install as? RootfsInstall.Failed
+                        InstallProgress(
+                            name = name,
+                            distribution = distribution,
+                            sizeText = installSizeText(sizeMb(chosenPackage?.installedSizeBytes ?: 0)),
+                            phases = rootfsInstallPhases(install),
+                            finished = install == RootfsInstall.Installed,
+                            failureText = failure?.let { stringResource(it.reason.failureLabel) },
+                            onRetry = { createdId?.let(onResumeInstall) },
+                            onCancel = ::goBack,
+                            onStart = createdId?.let { id -> { onStart(id) } },
+                            onDone = onExit,
+                        )
+                    } else {
+                        val failed = stage == CreationStage.Failed
+                        val downloadedMb =
+                            (downloadMb * progress.coerceAtMost(DOWNLOAD_TICKS) / DOWNLOAD_TICKS.toFloat())
+                                .roundToInt()
+                        InstallProgress(
+                            name = name,
+                            distribution = distribution,
+                            sizeText = installSizeText(downloadMb),
+                            phases = simulatedInstallPhases(
+                                progress,
+                                fromCloud = source == CreationSource.Cloud,
+                                totalMb = downloadMb,
+                            ),
+                            finished = progress >= INSTALL_TICKS,
+                            failureText = if (failed) {
+                                stringResource(R.string.install_failed_network, "$downloadedMb MB")
+                            } else {
+                                null
+                            },
+                            onRetry = ::resumeTransfer,
+                            onCancel = ::goBack,
+                            onStart = createdId?.let { id -> { onStart(id) } },
+                            onDone = onExit,
+                        )
+                    }
                 }
             }
         }
@@ -385,15 +485,12 @@ private const val STEP_MS = 260
  * the sharer, so a community package can be found by who shared it.
  */
 private fun LazyListScope.catalogRows(
-    catalog: List<DistributionPackage>,
+    catalog: List<CatalogRootfs>,
     query: String,
     filter: CatalogFilter,
-    onPick: (DistributionPackage, String) -> Unit,
+    onPick: (CatalogRootfs) -> Unit,
 ) {
     item {
-        val texts = catalog.associate { pkg ->
-            pkg.id to Triple(stringResource(pkg.name), stringResource(pkg.summary), pkg.sharedBy)
-        }
         val needle = query.trim()
         val shown = catalog.filter { pkg ->
             val matchesFilter = when (filter) {
@@ -401,8 +498,9 @@ private fun LazyListScope.catalogRows(
                 CatalogFilter.Official -> pkg.origin == PackageOrigin.Official
                 CatalogFilter.Community -> pkg.origin == PackageOrigin.Community
             }
-            val (pkgName, summary, sharer) = texts.getValue(pkg.id)
-            matchesFilter && (needle.isEmpty() || listOfNotNull(pkgName, summary, sharer).any { it.contains(needle, ignoreCase = true) })
+            matchesFilter && (needle.isEmpty() ||
+                listOfNotNull(pkg.name, pkg.summary, pkg.sharedBy)
+                    .any { it.contains(needle, ignoreCase = true) })
         }
         // Every row stays composed and folds in or out, so filtering animates like any list change.
         Column {
@@ -413,19 +511,18 @@ private fun LazyListScope.catalogRows(
                         enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
                         exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
                     ) {
-                        val (pkgName, summary, sharer) = texts.getValue(pkg.id)
                         AppActionRow(
-                            pkgName,
+                            pkg.name,
                             leading = { DistributionIcon(pkg.distribution, size = 32.dp) },
                             tag = stringResource(
                                 if (pkg.origin == PackageOrigin.Official) R.string.origin_official
                                 else R.string.origin_community,
                             ),
-                            supporting = summary + "\n" + facts(
-                                keepTogether("${pkg.sizeMb}\u00A0MB"),
-                                sharer?.let { stringResource(R.string.package_shared_by, keepTogether(it)) },
+                            supporting = pkg.summary + "\n" + facts(
+                                keepTogether("${sizeMb(pkg.sizeBytes)}\u00A0MB"),
+                                pkg.sharedBy?.let { stringResource(R.string.package_shared_by, keepTogether(it)) },
                             ),
-                            onClick = { onPick(pkg, pkgName) },
+                            onClick = { onPick(pkg) },
                         )
                     }
                 }
@@ -444,3 +541,7 @@ private fun LazyListScope.catalogRows(
         }
     }
 }
+
+/** Bytes shown as whole MB, rounded to nearest; catalog sizes are approximate anyway. */
+private fun sizeMb(bytes: Long): Int =
+    ((bytes + 512 * 1024) / (1024 * 1024)).toInt().coerceAtLeast(1)

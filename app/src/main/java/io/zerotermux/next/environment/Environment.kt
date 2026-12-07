@@ -37,7 +37,12 @@ internal data class RuntimeChecks(
     }
 }
 internal enum class EnvironmentStatus { Running, Stopped, Ready, Starting, Failed }
-internal enum class Distribution { Debian, Ubuntu, Alpine, Termux }
+
+/**
+ * The distribution buckets the app has icons and labels for. [Other] covers rootfs packages whose
+ * catalog `distribution` is none of the named ones; their real id stays on [LinuxEnvironment.rootfs].
+ */
+internal enum class Distribution { Debian, Ubuntu, Alpine, Termux, Other }
 
 /**
  * Why an environment's last start or install failed; null while it is healthy or running.
@@ -56,6 +61,7 @@ internal val Distribution.label: Int
         Distribution.Ubuntu -> R.string.distro_ubuntu
         Distribution.Alpine -> R.string.distro_alpine
         Distribution.Termux -> R.string.native_environment
+        Distribution.Other -> R.string.distro_other
     }
 
 internal data class LinuxEnvironment(
@@ -73,6 +79,8 @@ internal data class LinuxEnvironment(
     val declaredRuntimes: Set<RuntimeKind>? = null,
     /** The runtime profile it refers to; null uses its runtime's default profile. */
     val profileId: String? = null,
+    /** The catalog entry this environment downloads and unpacks; null for imported and example ones. */
+    val rootfs: RootfsSource? = null,
     /** Why the last start or install failed; null for any other failure. */
     val failure: EnvironmentFailure? = null,
 ) {

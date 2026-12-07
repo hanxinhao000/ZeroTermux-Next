@@ -166,6 +166,10 @@
     <string name="origin_community">コミュニティ</string>
     <string name="distribution_search">ディストリビューションを検索</string>
     <string name="distribution_no_results">条件に合うディストリビューションがありません</string>
+    <string name="catalog_unreachable">ダウンロードサービスに接続できません。ネットワークを確認してもう一度お試しください。</string>
+    <string name="catalog_cached">%1$s のキャッシュされたリストを表示しています。</string>
+    <string name="catalog_empty">現在利用できるディストリビューションはありません。</string>
+    <string name="distro_other">Linux</string>
     <string name="package_shared_by">%1$s が共有</string>
     <string name="package_command_line">コマンドラインのみ</string>
     <string name="package_debian_xfce">Debian 12（Xfce 付き）</string>
@@ -215,6 +219,7 @@
     <string name="sessions_in">%1$s のセッション</string>
     <string name="session_ended">セッションは終了しました</string>
     <string name="notification_channel_sessions">ターミナルセッション</string>
+    <string name="notification_channel_installs">環境のダウンロード</string>
     <string name="paste">貼り付け</string>
     <string name="more_options">その他のオプション</string>
     <string name="show_keyboard">キーボードを表示</string>

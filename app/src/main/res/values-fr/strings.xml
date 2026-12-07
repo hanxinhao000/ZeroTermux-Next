@@ -166,6 +166,10 @@
     <string name="origin_community">Communauté</string>
     <string name="distribution_search">Rechercher des distributions</string>
     <string name="distribution_no_results">Aucune distribution correspondante</string>
+    <string name="catalog_unreachable">Impossible de joindre le service de téléchargement. Vérifiez la connexion et réessayez.</string>
+    <string name="catalog_cached">Affichage de la liste en cache du %1$s.</string>
+    <string name="catalog_empty">Aucune distribution n\'est disponible pour le moment.</string>
+    <string name="distro_other">Linux</string>
     <string name="package_shared_by">Partagé par %1$s</string>
     <string name="package_command_line">Ligne de commande uniquement</string>
     <string name="package_debian_xfce">Debian 12 avec Xfce</string>
@@ -215,6 +219,7 @@
     <string name="sessions_in">Sessions dans %1$s</string>
     <string name="session_ended">Session terminée</string>
     <string name="notification_channel_sessions">Sessions de terminal</string>
+    <string name="notification_channel_installs">Téléchargements d\'environnements</string>
     <string name="paste">Coller</string>
     <string name="more_options">Plus d\'options</string>
     <string name="show_keyboard">Afficher le clavier</string>

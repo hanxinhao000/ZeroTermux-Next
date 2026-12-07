@@ -166,6 +166,10 @@
     <string name="origin_community">커뮤니티</string>
     <string name="distribution_search">배포판 검색</string>
     <string name="distribution_no_results">일치하는 배포판이 없습니다</string>
+    <string name="catalog_unreachable">다운로드 서비스에 연결할 수 없습니다. 네트워크를 확인하고 다시 시도하세요.</string>
+    <string name="catalog_cached">%1$s의 캐시된 목록을 표시하는 중입니다.</string>
+    <string name="catalog_empty">현재 사용 가능한 배포판이 없습니다.</string>
+    <string name="distro_other">Linux</string>
     <string name="package_shared_by">%1$s 제공</string>
     <string name="package_command_line">명령줄 전용</string>
     <string name="package_debian_xfce">Debian 12 Xfce 데스크톱</string>
@@ -215,6 +219,7 @@
     <string name="sessions_in">%1$s의 세션</string>
     <string name="session_ended">세션이 종료되었습니다</string>
     <string name="notification_channel_sessions">터미널 세션</string>
+    <string name="notification_channel_installs">환경 다운로드</string>
     <string name="paste">붙여넣기</string>
     <string name="more_options">더보기</string>
     <string name="show_keyboard">키보드 표시</string>

@@ -137,7 +137,8 @@ private enum class PackageManager(val refresh: String, val install: String, val 
         fun of(distribution: Distribution?): PackageManager = when (distribution) {
             Distribution.Alpine -> Apk
             Distribution.Termux -> Pkg
-            Distribution.Debian, Distribution.Ubuntu, null -> Apt
+            // apt covers Debian-likes and the generic bucket the catalog's other distros land in.
+            Distribution.Debian, Distribution.Ubuntu, Distribution.Other, null -> Apt
         }
     }
 }

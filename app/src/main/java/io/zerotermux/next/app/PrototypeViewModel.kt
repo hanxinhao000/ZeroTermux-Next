@@ -1,14 +1,17 @@
 package io.zerotermux.next.app
 
 import android.app.Application
+import io.zerotermux.next.BuildConfig
 import io.zerotermux.next.R
 import android.content.Context
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.zerotermux.next.ai.data.AiSettingsStore
+import io.zerotermux.next.catalog.data.CatalogRepository
 import io.zerotermux.next.settings.Destination
 import io.zerotermux.next.settings.data.PermissionReminders
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -17,6 +20,7 @@ import io.zerotermux.next.common.ThemeMode
 import io.zerotermux.next.common.supportsSystemColors
 import io.zerotermux.next.environment.data.EnvironmentBackend
 import io.zerotermux.next.environment.data.EnvironmentListing
+import io.zerotermux.next.environment.data.RootfsInstalls
 import io.zerotermux.next.environment.RuntimeProfileActions
 import io.zerotermux.next.environment.data.MockRuntimeProbe
 import io.zerotermux.next.environment.data.RuntimeProfileStore
@@ -32,6 +36,14 @@ import io.zerotermux.next.terminal.TerminalWorkspace
 
 internal class PrototypeViewModel(application: Application) : AndroidViewModel(application) {
     val backend: EnvironmentBackend = EnvironmentListing.backend(application)
+    /** The download-site catalog for the creation page; empty-site builds report Unconfigured. */
+    val catalogRepository = CatalogRepository(
+        cacheDir = File(application.cacheDir, "catalog"),
+        scope = viewModelScope,
+        allowInsecureHttp = BuildConfig.DEBUG,
+    )
+    /** Rootfs download/install progress per environment id, shared with the environment backend. */
+    val rootfsInstalls = RootfsInstalls.installer(application)
     val ssh = MockSshBackend(
         application.getSharedPreferences("mock_ssh", Context.MODE_PRIVATE),
         showExamples = backend.snapshot.value.showExamples,

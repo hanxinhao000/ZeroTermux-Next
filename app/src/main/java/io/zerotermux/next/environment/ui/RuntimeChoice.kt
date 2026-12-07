@@ -89,14 +89,20 @@ internal fun runtimeSupportText(runtime: RuntimeKind, support: RuntimeSupport): 
     }
 }
 
-/** Why a failed environment did not start or could not be installed: the check or download that stopped it. */
-internal val LinuxEnvironment.failureText: Int
-    get() = when (val failure = failure) {
-        is EnvironmentFailure.RuntimeCheck -> runtimeSupportText(runtime, failure.support)
+/** The message an install failure maps to; shared by the environment card and install progress. */
+internal val EnvironmentFailure.Install.failureLabel: Int
+    get() = when (this) {
         EnvironmentFailure.Install.NoNetwork -> R.string.failure_install_no_network
         EnvironmentFailure.Install.Download -> R.string.failure_install_download
         EnvironmentFailure.Install.Verify -> R.string.failure_install_verify
         EnvironmentFailure.Install.Space -> R.string.failure_install_space
         EnvironmentFailure.Install.Files -> R.string.failure_install_files
+    }
+
+/** Why a failed environment did not start or could not be installed: the check or download that stopped it. */
+internal val LinuxEnvironment.failureText: Int
+    get() = when (val failure = failure) {
+        is EnvironmentFailure.RuntimeCheck -> runtimeSupportText(runtime, failure.support)
+        is EnvironmentFailure.Install -> failure.failureLabel
         null -> R.string.mock_start_failure
     }

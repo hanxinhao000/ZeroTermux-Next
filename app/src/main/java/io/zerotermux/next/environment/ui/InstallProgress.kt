@@ -45,6 +45,7 @@ import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.SectionHeading
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.Distribution
+import io.zerotermux.next.environment.RootfsInstall
 
 /** Ticks of the simulated install: download, then extract, then first-time setup. */
 internal const val DOWNLOAD_TICKS = 20
@@ -53,7 +54,91 @@ internal const val CONFIGURE_TICKS = 4
 internal const val INSTALL_TICKS = DOWNLOAD_TICKS + EXTRACT_TICKS + CONFIGURE_TICKS
 internal const val INSTALL_TICK_MS = 120L
 
-private enum class PhaseState { Pending, Active, Done, Failed }
+internal enum class PhaseState { Pending, Active, Done, Failed }
+
+/** One row of the install progress: its label resource, marker state, fill and detail line. */
+internal data class InstallPhase(
+    val label: Int,
+    val state: PhaseState,
+    val fraction: Float,
+    val detail: String? = null,
+)
+
+/** The simulated transfer's phases at [tick]; example packages and local imports use these. */
+@Composable
+internal fun simulatedInstallPhases(tick: Int, fromCloud: Boolean, totalMb: Int): List<InstallPhase> {
+    val downloadedMb = (totalMb * tick.coerceAtMost(DOWNLOAD_TICKS) / DOWNLOAD_TICKS.toFloat()).roundToInt()
+    val bounds = listOf(0, DOWNLOAD_TICKS, DOWNLOAD_TICKS + EXTRACT_TICKS, INSTALL_TICKS)
+    val labels = listOf(
+        if (fromCloud) R.string.install_phase_download else R.string.install_phase_read,
+        R.string.install_phase_extract,
+        R.string.install_phase_configure,
+    )
+    return labels.mapIndexed { index, label ->
+        val start = bounds[index]
+        val end = bounds[index + 1]
+        val state = when {
+            tick >= end -> PhaseState.Done
+            tick >= start -> PhaseState.Active
+            else -> PhaseState.Pending
+        }
+        InstallPhase(
+            label = label,
+            state = state,
+            fraction = ((tick - start).coerceIn(0, end - start)) / (end - start).toFloat(),
+            detail = if (index == 0 && fromCloud && state != PhaseState.Pending) {
+                stringResource(R.string.install_bytes, "$downloadedMb MB", "$totalMb MB")
+            } else {
+                null
+            },
+        )
+    }
+}
+
+private val ROOTFS_PHASE_LABELS = listOf(
+    R.string.install_phase_download,
+    R.string.install_phase_extract,
+    R.string.install_phase_configure,
+)
+
+/** A real catalog install's phases; [RootfsInstall.Failed] marks the step it stopped in. */
+@Composable
+internal fun rootfsInstallPhases(install: RootfsInstall): List<InstallPhase> {
+    val current = when (install) {
+        is RootfsInstall.Installing -> install.phase.ordinal
+        is RootfsInstall.Failed -> install.phase.ordinal
+        RootfsInstall.Installed -> ROOTFS_PHASE_LABELS.size
+        RootfsInstall.Idle -> 0
+    }
+    return ROOTFS_PHASE_LABELS.mapIndexed { index, label ->
+        val state = when {
+            install is RootfsInstall.Failed && index == install.phase.ordinal -> PhaseState.Failed
+            index < current -> PhaseState.Done
+            index == current && install is RootfsInstall.Installing -> PhaseState.Active
+            index == current && install is RootfsInstall.Idle -> PhaseState.Active
+            else -> PhaseState.Pending
+        }
+        val (fraction, detail) = when {
+            install is RootfsInstall.Installing && index == install.phase.ordinal -> {
+                val (done, total) = when (install.phase) {
+                    RootfsInstall.Phase.Download -> install.downloadedBytes to install.totalBytes
+                    else -> install.unpackedBytes to install.unpackedTotal
+                }
+                (if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f) to
+                    if (total > 0) stringResource(R.string.install_bytes, mbText(done), mbText(total)) else null
+            }
+            install is RootfsInstall.Failed && index == install.phase.ordinal -> 0f to null
+            else -> 0f to null
+        }
+        InstallPhase(label = label, state = state, fraction = fraction, detail = detail)
+    }
+}
+
+/** "About 300 MB" style size for the header; the caller picks archive or installed size. */
+@Composable
+internal fun installSizeText(mb: Int): String = stringResource(R.string.install_size, "$mb MB")
+
+private fun mbText(bytes: Long): String = "${(bytes / (1024 * 1024)).coerceAtLeast(0)} MB"
 
 /**
  * Install shown as the three phases it really has, each with its own state, so people can see where
@@ -64,56 +149,37 @@ private enum class PhaseState { Pending, Active, Done, Failed }
 internal fun InstallProgress(
     name: String,
     distribution: Distribution,
-    fromCloud: Boolean,
-    totalMb: Int,
-    tick: Int,
-    failed: Boolean,
+    sizeText: String?,
+    phases: List<InstallPhase>,
+    finished: Boolean,
+    failureText: String?,
     onRetry: () -> Unit,
     onCancel: () -> Unit,
     onStart: (() -> Unit)?,
     onDone: () -> Unit,
 ) {
-    val finished = tick >= INSTALL_TICKS
-    val downloadedMb = (totalMb * tick.coerceAtMost(DOWNLOAD_TICKS) / DOWNLOAD_TICKS.toFloat()).roundToInt()
-    val phases = listOf(
-        stringResource(if (fromCloud) R.string.install_phase_download else R.string.install_phase_read),
-        stringResource(R.string.install_phase_extract),
-        stringResource(R.string.install_phase_configure),
-    )
-    val bounds = listOf(0, DOWNLOAD_TICKS, DOWNLOAD_TICKS + EXTRACT_TICKS, INSTALL_TICKS)
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             DistributionIcon(distribution, size = 56.dp)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 SectionHeading(name, style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    stringResource(R.string.install_size, "$totalMb MB"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (sizeText != null) {
+                    Text(
+                        sizeText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                phases.forEachIndexed { index, label ->
-                    val start = bounds[index]
-                    val end = bounds[index + 1]
-                    val state = when {
-                        tick >= end -> PhaseState.Done
-                        tick >= start && failed -> PhaseState.Failed
-                        tick >= start -> PhaseState.Active
-                        else -> PhaseState.Pending
-                    }
-                    val fraction = ((tick - start).coerceIn(0, end - start)) / (end - start).toFloat()
+                phases.forEach { phase ->
                     PhaseRow(
-                        label = label,
-                        state = state,
-                        fraction = fraction,
-                        detail = when {
-                            index == 0 && fromCloud && state != PhaseState.Pending ->
-                                stringResource(R.string.install_bytes, "$downloadedMb MB", "$totalMb MB")
-                            else -> null
-                        },
+                        label = stringResource(phase.label),
+                        state = phase.state,
+                        fraction = phase.fraction,
+                        detail = phase.detail,
                     )
                 }
             }
@@ -121,7 +187,7 @@ internal fun InstallProgress(
         AnimatedContent(
             targetState = when {
                 finished -> 2
-                failed -> 1
+                failureText != null -> 1
                 else -> 0
             },
             transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS * 2)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
@@ -140,9 +206,9 @@ internal fun InstallProgress(
                 return@AnimatedContent
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (isFailed) {
+                if (isFailed && failureText != null) {
                     Text(
-                        stringResource(R.string.install_failed_network, "$downloadedMb MB"),
+                        failureText,
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodyMedium,
                     )

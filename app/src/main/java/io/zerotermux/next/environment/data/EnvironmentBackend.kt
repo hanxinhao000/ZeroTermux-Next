@@ -21,9 +21,12 @@ import io.zerotermux.next.common.plainText
 import io.zerotermux.next.environment.EnvironmentSnapshot
 import io.zerotermux.next.environment.EnvironmentStatus
 import io.zerotermux.next.environment.LinuxEnvironment
+import io.zerotermux.next.environment.RootfsInstall
+import io.zerotermux.next.environment.RootfsSource
 import io.zerotermux.next.environment.RuntimeKind
 import io.zerotermux.next.environment.RuntimeSupport
 import io.zerotermux.next.environment.TerminalSession
+import java.io.File
 
 
 internal interface EnvironmentBackend {
@@ -43,6 +46,7 @@ internal interface EnvironmentBackend {
         runtime: RuntimeKind,
         declaredRuntimes: Set<RuntimeKind>?,
         profileId: String?,
+        rootfs: RootfsSource?,
     ): Long
     fun enableTermux(): Long
     fun resetExamples(showExamples: Boolean)
@@ -60,6 +64,8 @@ internal interface EnvironmentBackend {
 internal class MockEnvironmentBackend(
     private val preferences: SharedPreferences,
     private val termux: TermuxInstaller,
+    private val rootfsInstaller: RootfsInstaller,
+    private val filesDir: File,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : EnvironmentBackend {
     private val loadedAt = System.currentTimeMillis()
@@ -111,6 +117,9 @@ internal class MockEnvironmentBackend(
         // mid-install resumes it because the downloader keeps its partial file.
         scope.launch { termux.state.collect(::applyTermuxInstall) }
         if (termuxEnabled) termux.install()
+        // Rootfs environments follow their install the same way; unfinished ones resume.
+        scope.launch { rootfsInstaller.states.collect { applyRootfsInstalls() } }
+        savedEnvironments.filter { it.rootfs != null }.forEach(rootfsInstaller::autoResume)
     }
 
     override suspend fun start(id: Long) {
@@ -119,6 +128,12 @@ internal class MockEnvironmentBackend(
             if (environment.status in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed, EnvironmentStatus.Ready)) {
                 termux.install()
             }
+            return
+        }
+        // A catalog environment without its rootfs on disk is still installing: Start and
+        // Retry both mean "make sure the install runs", which resumes it where it stopped.
+        if (environment.rootfs != null && !rootfsInstaller.installed(environment)) {
+            rootfsInstaller.install(environment)
             return
         }
         if (environment.status !in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed)) return
@@ -204,6 +219,7 @@ internal class MockEnvironmentBackend(
         runtime: RuntimeKind,
         declaredRuntimes: Set<RuntimeKind>?,
         profileId: String?,
+        rootfs: RootfsSource?,
     ): Long {
         val name = name.plainText()
         val current = state.value
@@ -213,10 +229,13 @@ internal class MockEnvironmentBackend(
                 runtime = runtime,
                 declaredRuntimes = declaredRuntimes,
                 profileId = profileId,
+                rootfs = rootfs,
             )
         val environments = current.environments + environment
         state.value = current.copy(environments = environments)
         persistEnvironments(environments)
+        // A catalog package's install starts with its environment; example packages pass null.
+        if (rootfs != null) rootfsInstaller.install(environment)
         return environment.id
     }
 
@@ -302,6 +321,8 @@ internal class MockEnvironmentBackend(
             environments = remaining,
             terminals = current.terminals.filterNot { it.environmentId in ids },
         )
+        // A deleted environment's files — rootfs, home, partial downloads — go with it.
+        ids.forEach { id -> File(filesDir, "environments/$id").deleteRecursively() }
         return true
     }
 
@@ -360,6 +381,32 @@ internal class MockEnvironmentBackend(
         update(3L) { withTermuxInstallState(it) }
     }
 
+    /** The install state drives a rootfs environment's card status, like the Termux one. */
+    private fun withRootfsInstallState(env: LinuxEnvironment): LinuxEnvironment {
+        if (env.rootfs == null) return env
+        return when (val install = rootfsInstaller.stateOf(env.id)) {
+            RootfsInstall.Installed -> env.copy(status = EnvironmentStatus.Ready, failure = null)
+            is RootfsInstall.Failed -> env.copy(status = EnvironmentStatus.Failed, failure = install.reason)
+            is RootfsInstall.Installing -> env.copy(status = EnvironmentStatus.Starting, failure = null)
+            RootfsInstall.Idle ->
+                if (rootfsInstaller.installed(env)) {
+                    env.copy(status = EnvironmentStatus.Ready, failure = null)
+                } else {
+                    env.copy(status = EnvironmentStatus.Stopped, failure = null)
+                }
+        }
+    }
+
+    private fun applyRootfsInstalls() {
+        val current = state.value
+        val updated = current.environments.map { env ->
+            if (env.rootfs != null) withRootfsInstallState(env) else env
+        }
+        if (updated != current.environments) {
+            state.value = current.copy(environments = updated)
+        }
+    }
+
     private fun readSavedEnvironments(): List<LinuxEnvironment> {
         val saved = preferences.getString("environments", null)
         if (saved == null) {
@@ -382,9 +429,46 @@ internal class MockEnvironmentBackend(
                     (0 until list.length()).mapNotNull { savedRuntime(list.optString(it)) }.toSet()
                 },
                 profileId = record.optString("profileId").takeUnless { record.isNull("profileId") || it.isBlank() },
+                rootfs = readRootfs(record),
             )
         }
     }
+
+    /** The catalog entry an environment downloads; records without a valid one keep none. */
+    private fun readRootfs(record: JSONObject): RootfsSource? {
+        val value = record.optJSONObject("rootfs") ?: return null
+        val url = value.optString("url")
+        val sha256 = value.optString("sha256")
+        if (url.isBlank() || sha256.isBlank()) return null
+        val chunks = value.optJSONArray("chunkSha256")
+        return RootfsSource(
+            itemId = value.optString("itemId"),
+            url = url,
+            sha256 = sha256,
+            size = value.optLong("size"),
+            chunkSize = if (value.isNull("chunkSize")) null else value.optLong("chunkSize"),
+            chunkSha256 = chunks?.let { list -> (0 until list.length()).map { list.optString(it) } }
+                ?: emptyList(),
+            format = value.optString("format"),
+            compression = value.optString("compression"),
+            distribution = value.optString("distribution"),
+            release = value.optString("release"),
+            installedSize = value.optLong("installedSize"),
+        )
+    }
+
+    private fun rootfsJson(source: RootfsSource): JSONObject = JSONObject()
+        .put("itemId", source.itemId)
+        .put("url", source.url)
+        .put("sha256", source.sha256)
+        .put("size", source.size)
+        .put("chunkSize", source.chunkSize ?: JSONObject.NULL)
+        .put("chunkSha256", JSONArray(source.chunkSha256))
+        .put("format", source.format)
+        .put("compression", source.compression)
+        .put("distribution", source.distribution)
+        .put("release", source.release)
+        .put("installedSize", source.installedSize)
 
     private fun persistEnvironments(environments: List<LinuxEnvironment>) {
         val records = JSONArray()
@@ -396,7 +480,8 @@ internal class MockEnvironmentBackend(
                     .put("name", env.customName.orEmpty())
                     .put("runtime", env.runtime.name)
                     .put("declaredRuntimes", env.declaredRuntimes?.let { set -> JSONArray(set.map { it.name }) })
-                    .put("profileId", env.profileId ?: JSONObject.NULL),
+                    .put("profileId", env.profileId ?: JSONObject.NULL)
+                    .put("rootfs", env.rootfs?.let(::rootfsJson) ?: JSONObject.NULL),
             )
         }
         preferences.edit {

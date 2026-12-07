@@ -176,6 +176,10 @@
     <string name="origin_community">Community</string>
     <string name="distribution_search">Search distributions</string>
     <string name="distribution_no_results">No matching distributions</string>
+    <string name="catalog_unreachable">Cannot reach the download service. Check the network and try again.</string>
+    <string name="catalog_cached">Showing the cached list from %1$s.</string>
+    <string name="catalog_empty">No distributions are available right now.</string>
+    <string name="distro_other">Linux</string>
     <string name="package_shared_by">Shared by %1$s</string>
     <string name="package_command_line">Command line only</string>
     <string name="package_debian_xfce">Debian 12 with Xfce</string>
@@ -241,6 +245,7 @@
     <string name="sessions_in">Sessions in %1$s</string>
     <string name="session_ended">Session ended</string>
     <string name="notification_channel_sessions">Terminal sessions</string>
+    <string name="notification_channel_installs">Environment downloads</string>
     <plurals name="sessions_running">
         <item quantity="one">%d session running</item>
         <item quantity="other">%d sessions running</item>
