@@ -1,0 +1,119 @@
+# 上游登记与同步
+
+项目依赖的每个上游都在 `upstream/` 里登记一个 JSON 文件，同步只走 `tools/upstream.py` 一个入口。任何人（包括 AI 工具）按本文档的步骤做一次同步，不需要事先了解项目。决定见 [decisions/0019](decisions/0019-upstream-sync.md)。
+
+## 上游一览
+
+下表由 `python3 tools/upstream.py list --markdown` 生成；登记文件有改动后重新生成并替换本节。
+
+| 上游 | 类型 | 版本 | 用途 |
+| --- | --- | --- | --- |
+| libandroid-shmem | termux-package | 0.7 | PRoot 的依赖库：Android 共享内存 |
+| libtalloc | termux-package | 2.5.0 | PRoot 的依赖库：talloc 内存管理 |
+| proot | termux-package | 5.1.107.104 | PRoot 运行引擎：libproot.so 与加载器 libproot_loader.so |
+| rootfs-images | index | latest | 发行版环境的 rootfs 镜像目录：运行时按目录页取最新构建并用 SHA256SUMS 校验 |
+| termux-bootstrap | release-asset | bootstrap-2026.12.06-r1+apt.android-7 | Termux 官方初始文件包：解压后得到 Termux 前缀 |
+
+## 登记格式
+
+`upstream/<名称>.json`，一个上游一个文件，文件名与 `name` 字段一致。字段：
+
+- `name`、`purpose`（在本项目中的用途，一句中文）、`license`、`source`（上游源码地址）、`homepage`。
+- `kind`：`termux-package`（Termux 官方源的 .deb）、`release-asset`（GitHub release 附件）、`git-source`（按提交编译）、`index`（运行时按目录页取最新版并用校验文件核对，例如 rootfs 镜像）。
+- `version`：锁定的版本。`index` 类不固定版本，写 `latest`。
+- 锁定信息按 kind：
+  - `termux-package`、`release-asset` 用 `files`：每个 abi 一个条目，含 `url` 与 `sha256`。abi 用 termux-packages 的架构名（`aarch64`、`x86_64`）。
+  - `git-source` 用 `commit`（完整 40 位提交哈希）与 `tarball_sha256`（该提交源码包的 sha256）。
+  - `index` 不锁定，用 `directories`（发行版目录：`distribution`、`release`、`name`）、`arches`（本项目使用的站点架构）与 `checksum`（校验文件名）登记来源。
+- `archive`（可选）：本项目发布页上的存档地址，每个 abi 一个。填写后生成产物只用存档地址，sha256 校验不变。见「存档到发行页」。
+- `outputs`：生成到仓库里的产物路径。
+- `verify`：验证条目，写法见下。
+- `notes`：特殊情况。
+
+`verify` 条目三种写法：`unittest:<测试类全名>` 在本机跑对应单元测试；`run:<shell 命令>` 在本机执行该命令；其他文字原样打印为待办，设备实测清单的条目编号写在这里。
+
+## 同步步骤
+
+```bash
+python3 tools/upstream.py check              # 列出各上游的可更新项；单个上游用 check <名称>
+python3 tools/upstream.py update <名称>      # 锁定新版本、校验 sha256、重新生成产物
+python3 tools/upstream.py prepare            # 按登记文件生成全部构建产物
+./gradlew :app:checkArchitecture :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+python3 tools/upstream.py verify <名称>      # 跑登记的验证，设备项打印为待办
+```
+
+1. `check` 的输出里出现「可更新」才继续；全是「已是最新」就不用做。
+2. `update` 会改登记文件并重新生成该上游的产物。需要指定版本时用 `--version`：`termux-package` 填版本号，`release-asset` 填 release 标签，`git-source` 填分支、标签或提交。`update` 下载文件并计算 sha256：Termux 包与 GitHub release 资产与官方公布的校验值交叉核对，不一致就中止；没有官方校验值的（git-source）以下载值为准，同一提交重复执行时与登记值核对。
+3. 构建与测试全部通过才算同步完成；lint 不能新增错误。
+4. `verify` 运行登记文件里能在本机跑的验证；其余条目对照下方实测清单逐条执行。
+5. 涉及运行核心的上游（`proot`、`libtalloc`、`libandroid-shmem`、`termux-bootstrap`、`rootfs-images`、`chroot-ng`）必须在设备上跑完实测清单对应条目，不能只看模拟数据。
+6. 提交：每个上游一个提交，只提交该上游的改动，标题格式 `Sync <名称> to <版本>`（英文），例如 `Sync proot to 5.1.108.1`。
+
+## 设备实测清单
+
+在真机或模拟器上用调试版逐条执行，记录结果；任一条失败都不能合入。
+
+1. 安装 Termux 环境并完成第二阶段。期望：安装完成，第二阶段脚本正常结束，Termux 前缀可用。
+2. 在 Termux 环境里运行 `apt update`。期望：软件包列表更新成功，没有报错。
+3. 安装 git 与 python 并运行。期望：`apt install git python` 成功，`git --version` 与 `python --version` 都能输出版本号。
+4. 下载 Debian 13 rootfs 并用 PRoot 引擎启动。期望：进入 Debian shell，`cat /etc/os-release` 显示 Debian 13。
+5. 在该 rootfs 里运行 `apt-get update`。期望：更新成功，没有报错。
+6. 在该 rootfs 里用 gcc 编译并运行一个程序。期望：编译无错误，程序输出预期内容。
+7. 把同一份 Debian 13 rootfs 用 chroot-ng 引擎启动（新建环境选 chroot-ng，或在环境编辑里切换运行方式）。期望：进入 shell，`cat /etc/os-release` 显示 Debian 13。
+8. 在 chroot-ng 环境里运行 `apt-get update`。期望：更新成功，没有报错。
+9. 在 chroot-ng 环境里用 gcc 编译并运行一个程序。期望：编译无错误，程序输出预期内容。
+
+## 存档到发行页
+
+Termux 官方源只保留每个包的最新版，锁定的 termux-package 版本被移除后，`files` 里的官方地址会失效，历史提交将无法构建。同步流程要求把锁定版本的产物存档到本项目的 GitHub 发布页，登记文件用 `archive` 字段记录。
+
+```bash
+# 1. 建一个存档 release（标签自定，建议带日期）
+gh release create runtime-2026-12-07 --title "Runtime archives 2026-12-07" --notes "Pinned runtime packages"
+
+# 2. 上传锁定版本的 .deb（在 build/upstream-cache/ 里，文件名与官方地址一致）
+gh release upload runtime-2026-12-07 \
+  build/upstream-cache/proot_5.1.107.104_aarch64.deb \
+  build/upstream-cache/proot_5.1.107.104_x86_64.deb \
+  build/upstream-cache/libtalloc_2.5.0_aarch64.deb \
+  build/upstream-cache/libtalloc_2.5.0_x86_64.deb \
+  build/upstream-cache/libandroid-shmem_0.7_aarch64.deb \
+  build/upstream-cache/libandroid-shmem_0.7_x86_64.deb
+
+# 3. 把发布页直链写进登记文件的 archive 字段（每个 abi 一个）
+```
+
+`archive` 写法（`files` 保持官方地址不变）：
+
+```json
+"archive": {
+  "aarch64": "https://github.com/<组织>/<仓库>/releases/download/runtime-2026-12-07/proot_5.1.107.104_aarch64.deb",
+  "x86_64": "https://github.com/<组织>/<仓库>/releases/download/runtime-2026-12-07/proot_5.1.107.104_x86_64.deb"
+}
+```
+
+`prepare` 和 `update` 生成产物时优先使用 `archive` 地址，sha256 仍与登记值核对。
+
+## 新增上游的要求
+
+- 同一个提交里必须新增 `upstream/<名称>.json`，否则不合入。
+- `termux-package`：在 `tools/upstream.py` 的 `PACKAGE_LAYOUT` 里补 deb 成员路径到产物名的映射；`files` 的键用 Termux 架构名，`outputs` 列出全部生成路径。
+- `release-asset`：`source` 是 GitHub 仓库地址；release 资产名要包含 abi 名（如 `bootstrap-aarch64.zip`），`update` 按此匹配。
+- `git-source`：`source` 是 GitHub 仓库地址；`commit` 写完整 40 位哈希，`tarball_sha256` 用 `update` 生成；产物由专用构建脚本生成并在 CI 中调用。
+- `index`：`directories` 列出本项目使用的发行版目录，`arches` 列出站点架构，`checksum` 写校验文件名。
+- 涉及运行核心的上游要在上方实测清单里补对应条目，并在 `verify` 里引用条目编号。
+
+## 许可证与对应源码
+
+`app/src/main/jniLibs/` 下的库由 Termux 官方软件包生成，不入库。来源、版本与许可证：
+
+| 生成文件 | 来自软件包 | 版本 | 许可证 | 对应源码 |
+| --- | --- | --- | --- | --- |
+| `libproot.so` | `proot` | 见 `upstream/proot.json` | GPL-2.0-only | <https://github.com/termux/proot> |
+| `libproot_loader.so` | `proot` | 见 `upstream/proot.json` | GPL-2.0-only | <https://github.com/termux/proot> |
+| `libtalloc.so` | `libtalloc` | 见 `upstream/libtalloc.json` | LGPL-3.0 | <https://github.com/samba-team/samba/tree/master/lib/talloc> |
+| `libandroid-shmem.so` | `libandroid-shmem` | 见 `upstream/libandroid-shmem.json` | BSD-3-Clause | <https://github.com/termux/libandroid-shmem> |
+
+许可证以各包内 `usr/share/doc/<包名>/copyright` 为准：proot 的 copyright 链接到 GPL-2.0 文本，libtalloc 上游声明为 LGPL-3.0（包内 copyright 链接到 GPL-3.0 文本，LGPL-3.0 是在 GPL-3.0 上附加条款），libandroid-shmem 的 copyright 为 BSD 三条款。
+
+GPL-2.0-only 与 LGPL-3.0 对随二进制分发有对应义务：发布 APK 时需随包提供上述源码的获取方式或对应源码本身。

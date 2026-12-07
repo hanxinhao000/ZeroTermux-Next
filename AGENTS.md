@@ -21,11 +21,12 @@ ZeroTermux‑Next 是 Android 上的 Linux 环境管理工具，由 ZeroTermux �
 ## 构建与验证
 
 ```bash
-python3 tools/prepare-runtime.py
+python3 tools/upstream.py prepare
 ./gradlew :app:checkArchitecture :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
 - `checkArchitecture` 检查 `doc/ARCHITECTURE.md` 中列出的约束，失败信息会说明怎么改。
+- 同步上游（更新运行核心依赖、Termux 包、rootfs 镜像等）时照 [doc/upstreams.md](doc/upstreams.md) 的流程做。
 - 每次改动都要能编译通过，lint 不能新增错误。
 - 改了界面，要在模拟器或真机上亲自操作一遍：每个选项、保存、出错、取消都走到。检查简体中文和英语、浅色和深色；改动布局时再检查 150% 字号和横屏。只看代码不算验证。
 - 新增页面或状态时，同步补充调试工具里的示例数据，让每种状态都能看到。

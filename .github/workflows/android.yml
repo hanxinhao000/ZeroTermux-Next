@@ -32,7 +32,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Prepare runtime libraries
-        run: python3 tools/prepare-runtime.py
+        run: python3 tools/upstream.py prepare
 
       - name: Build chroot-ng
         run: python3 tools/build-chroot-ng.py
