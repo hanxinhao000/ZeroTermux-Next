@@ -5,7 +5,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
-import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
@@ -404,12 +403,9 @@ internal object PluginPackages {
         }
     }
 
+    // Staging sits next to the target on the same filesystem, so the rename is always atomic.
     private fun moveIntoPlace(staging: Path, target: Path) {
-        try {
-            Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE)
-        } catch (e: AtomicMoveNotSupportedException) {
-            Files.move(staging, target)
-        }
+        Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE)
     }
 
     /**
