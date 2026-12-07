@@ -317,7 +317,6 @@
     <string name="connect_to">%1$s に接続</string>
     <string name="last_connected">前回接続：%1$s</string>
     <string name="not_connected_yet">まだ接続していません</string>
-    <string name="terminal_input">ターミナル入力</string>
     <string name="key_up">上矢印</string>
     <string name="key_down">下矢印</string>
     <string name="key_left">左矢印</string>

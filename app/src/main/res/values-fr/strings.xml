@@ -317,7 +317,6 @@
     <string name="connect_to">Se connecter à %1$s</string>
     <string name="last_connected">Dernière connexion : %1$s</string>
     <string name="not_connected_yet">Pas encore connecté</string>
-    <string name="terminal_input">Saisie du terminal</string>
     <string name="key_up">Flèche haut</string>
     <string name="key_down">Flèche bas</string>
     <string name="key_left">Flèche gauche</string>

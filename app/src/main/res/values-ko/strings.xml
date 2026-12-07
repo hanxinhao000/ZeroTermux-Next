@@ -317,7 +317,6 @@
     <string name="connect_to">%1$s에 연결</string>
     <string name="last_connected">마지막 연결: %1$s</string>
     <string name="not_connected_yet">아직 연결하지 않음</string>
-    <string name="terminal_input">터미널 입력</string>
     <string name="key_up">위쪽 화살표</string>
     <string name="key_down">아래쪽 화살표</string>
     <string name="key_left">왼쪽 화살표</string>
