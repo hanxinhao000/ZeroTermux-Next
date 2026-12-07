@@ -173,7 +173,7 @@ internal fun RuntimeProfilesPage(
         ROOTFS_RUNTIMES.forEach { runtime ->
             item(key = runtime.name) {
                 Column {
-                    HomeGroupHeading(stringResource(runtime.shortLabel))
+                    HomeGroupHeading(stringResource(runtime.label))
                     profiles.filter { it.runtime == runtime }.forEach { profile ->
                         AppActionRow(
                             profileName(profile),
@@ -273,7 +273,7 @@ private fun RuntimeProfileEditor(
             CenteredList(Modifier.fillMaxSize().padding(padding)) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(initial.runtime.shortLabel), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(initial.runtime.label), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (initial.builtIn) {
                             Text(stringResource(R.string.runtime_profile_default), style = MaterialTheme.typography.headlineSmall)
                         } else {

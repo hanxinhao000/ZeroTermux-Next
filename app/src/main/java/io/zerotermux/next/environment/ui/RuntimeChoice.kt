@@ -39,7 +39,7 @@ internal fun RuntimeChoice(
             val available = support == RuntimeSupport.Supported
             val root = runtimeSupportText(runtime, support)
             ChoiceRow(
-                label = stringResource(runtime.shortLabel),
+                label = stringResource(runtime.label),
                 selected = runtime == selected,
                 onClick = { onSelect(runtime) },
                 supporting = stringResource(root) + "\n" + stringResource(runtime.description),
