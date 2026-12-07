@@ -29,13 +29,11 @@ internal class CatalogRepository(
     private val cacheDir: File,
     private val scope: CoroutineScope,
     private val sites: List<DownloadSite> = DownloadSite.ALL,
-    private val allowInsecureHttp: Boolean = false,
     private val publicKey: String = CatalogStore.PUBLIC_KEY,
     /** Test hook: replaces the per-site HTTP pair fetch; null uses [SiteSelector]. */
     private val fetchSite: (suspend (DownloadSite) -> Pair<ByteArray, String>?)? = null,
     private val selector: SiteSelector = SiteSelector(
         sites = sites,
-        allowInsecureHttp = allowInsecureHttp,
         // catalog.json is capped at 4 MiB by CatalogStore; the cap here only bounds the read.
         maxContentBytes = 5 * 1024 * 1024,
     ),

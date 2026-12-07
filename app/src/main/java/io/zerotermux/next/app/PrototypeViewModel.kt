@@ -1,7 +1,6 @@
 package io.zerotermux.next.app
 
 import android.app.Application
-import io.zerotermux.next.BuildConfig
 import io.zerotermux.next.R
 import android.content.Context
 import androidx.core.content.edit
@@ -43,7 +42,6 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val catalogRepository = CatalogRepository(
         cacheDir = File(application.cacheDir, "catalog"),
         scope = viewModelScope,
-        allowInsecureHttp = BuildConfig.DEBUG,
     )
     /** Rootfs download/install progress per environment id, shared with the environment backend. */
     val rootfsInstalls = RootfsInstalls.installer(application)
