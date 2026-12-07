@@ -215,11 +215,6 @@
     <string name="sessions_in">Sessions dans %1$s</string>
     <string name="session_ended">Session terminée</string>
     <string name="notification_channel_sessions">Sessions de terminal</string>
-    <plurals name="sessions_running">
-        <item quantity="one">%d session en cours</item>
-        <item quantity="many">%d sessions en cours</item>
-        <item quantity="other">%d sessions en cours</item>
-    </plurals>
     <string name="paste">Coller</string>
     <string name="more_options">Plus d\'options</string>
     <string name="show_keyboard">Afficher le clavier</string>
@@ -542,6 +537,11 @@
         <item quantity="one">%d environnement exporté.</item>
         <item quantity="many">%d d\'environnements exportés.</item>
         <item quantity="other">%d environnements exportés.</item>
+    </plurals>
+    <plurals name="sessions_running">
+        <item quantity="one">%d session en cours</item>
+        <item quantity="many">%d sessions en cours</item>
+        <item quantity="other">%d sessions en cours</item>
     </plurals>
     <plurals name="session_count">
         <item quantity="one">%d session</item>

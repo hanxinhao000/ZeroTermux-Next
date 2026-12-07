@@ -215,9 +215,6 @@
     <string name="sessions_in">Sesi di %1$s</string>
     <string name="session_ended">Sesi berakhir</string>
     <string name="notification_channel_sessions">Sesi terminal</string>
-    <plurals name="sessions_running">
-        <item quantity="other">%d sesi berjalan</item>
-    </plurals>
     <string name="paste">Tempel</string>
     <string name="more_options">Opsi lainnya</string>
     <string name="show_keyboard">Tampilkan keyboard</string>
@@ -532,6 +529,9 @@
     </plurals>
     <plurals name="batch_export_success">
         <item quantity="other">%d lingkungan diekspor.</item>
+    </plurals>
+    <plurals name="sessions_running">
+        <item quantity="other">%d sesi berjalan</item>
     </plurals>
     <plurals name="session_count">
         <item quantity="other">%d sesi</item>
