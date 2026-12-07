@@ -28,3 +28,4 @@
 | [0020](0020-plugin-architecture.md) | 插件只通过固定的扩展点改变界面和行为 | 已采纳 |
 | [0021](0021-bilingual-text.md) | 文档与其他文字至少提供中文和英文 | 已采纳 |
 | [0022](0022-download-catalog.md) | 插件与 rootfs 共用下载站上的一个清单 | 已采纳 |
+| [0023](0023-rootfs-export-format.md) | 发行版环境的导出包只含 rootfs | 已采纳 |
