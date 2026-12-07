@@ -25,3 +25,4 @@
 | [0017](0017-legacy-backup-import.md) | 导入导出兼容原版 ZeroTermux 的备份包 | 已采纳 |
 | [0018](0018-rootfs-runtime-choice.md) | 发行版环境可在 PRoot 与 chroot-ng 之间切换 | 已采纳 |
 | [0019](0019-upstream-sync.md) | 所有上游统一登记，同步更新按固定流程完成 | 已采纳 |
+| [0020](0020-plugin-architecture.md) | 插件只通过固定的扩展点改变界面和行为 | 提议中 |
