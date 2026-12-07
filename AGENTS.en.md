@@ -36,6 +36,7 @@ python3 tools/upstream.py prepare
 
 ## Code conventions
 
+- When asked for a new feature, first decide whether the plugin extension points can provide it; if so, suggest a plugin instead of changing the main app. If an extension point is missing, add the extension point rather than building the feature into the main app. See [CONTRIBUTING.en.md](CONTRIBUTING.en.md).
 - Reuse existing implementations first. Shared titles, icons, info rows, and action rows are in `common/CommonUi.kt`; press feedback is in `common/PressFeedback.kt`. Elements with the same purpose and interaction call the same implementation; when there is a gap, extend the shared component and migrate the affected call sites.
 - Put new code in the matching feature package, in three layers: pure data types at the package root, storage and backends in `data/`, pages in `ui/`. Only the `app` package and the data layer may reference `data/`; pages receive the data they need as parameters and expose operations as callbacks; `app` is the top layer and `common` is the bottom layer. See [doc/ARCHITECTURE.en.md](doc/ARCHITECTURE.en.md).
 - All text goes through the project's `stringResource` and `pluralStringResource` (`common/TextWrapping.kt`) so Chinese can break lines by word. Join multiple pieces of information with `facts()`; wrap names embedded in sentences with `keepTogether()`.

@@ -9,6 +9,18 @@ body:
       description: 你在做什么时遇到了什么不便。写清楚场景，比直接给方案更有用。/ What inconvenience you ran into while doing what. A clear scenario is more useful than a ready-made solution.
     validations:
       required: true
+  - type: dropdown
+    id: plugin
+    attributes:
+      label: 能否写成插件 / Could it be a plugin
+      description: 能通过插件扩展点完成的功能请写成插件，见 CONTRIBUTING.md。/ Features the plugin extension points can provide should be plugins; see CONTRIBUTING.en.md.
+      options:
+        - 可以写成插件，想确认做法 / It can be a plugin; I want to confirm the approach
+        - 插件缺少需要的扩展点 / Plugins lack an extension point it needs
+        - 只能改主程序 / Only the main app can do it
+        - 不确定 / Not sure
+    validations:
+      required: true
   - type: textarea
     id: idea
     attributes:
