@@ -381,6 +381,6 @@ printf '%s' '{"protocol":1,"kind":"info","environment":{"id":0,"distribution":"d
 
 插件通过社区分享上架：沿用原版 ZeroTermux 的传统，把 `.ztplugin` 文件交给维护者，审核通过后收录进下载站的 `catalog.json` 清单，条目标为 `origin: "community"` 并写明分享者 `sharedBy` 和发布时间 `publishedAt`（Unix 秒）。审核看清单是否完整、能力声明是否属实、脚本是否有明显的安全或隐私问题。
 
-清单条目可以声明 `runtimes`，取值 `avf`、`proot`、`chroot-ng`、`termux`，表示插件测试过哪些运行后端；声明后插件只能装进这些后端上的环境。不写表示都支持，分享者最清楚包在哪些后端上测过。
+清单条目可以声明 `runtimes`，取值 `avf`、`proot`、`chroot-ng`、`chroot`、`termux`，表示插件测试过哪些运行后端；声明后插件只能装进这些后端上的环境。不写表示都支持，分享者最清楚包在哪些后端上测过。
 
 维护者收录时为包生成清单条目：`sha256`、`size` 以及大于 16 MiB 时的 `chunks` 由文件算出，其余字段由维护者补写，包括 `manifest`（完整的 `plugin.json` 内容，其 `id` 与 `version` 必须和条目一致）、`developerVerified`（维护者是否核实过开发者身份，只说明身份，不代表安全）和 `installs`（安装次数，仅供参考）。
