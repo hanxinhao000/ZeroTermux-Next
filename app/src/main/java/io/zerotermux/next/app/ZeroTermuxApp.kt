@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -392,8 +393,8 @@ internal fun ZeroTermuxApp(
         val sshSession = latestNonNull(ssh.sessions.find { it.id == nav.sshSessionId && it.hostId == key.sshHostId })
         val title = when (key.page) {
             Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
-            Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.Ai, Page.RuntimeProfiles ->
-                settingsTitle(key.page)
+            Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.Ai, Page.RuntimeProfiles,
+            Page.TerminalSettings -> settingsTitle(key.page)
             Page.Repair -> stringResource(R.string.repair_mode)
             Page.Creation -> stringResource(R.string.create_environment_title)
             Page.Details -> stringResource(R.string.environment_details)
@@ -424,6 +425,36 @@ internal fun ZeroTermuxApp(
                     model.workspace.attach(session.id.toString(), transport)
                 }
             }
+            // Plugin contributions only reach sessions whose environment can really host scripts.
+            val scriptCapable = remember(terminalEnvironment.id) {
+                model.pluginRuntime.supportsScripts(terminalEnvironment)
+            }
+            val pluginActions = if (scriptCapable) {
+                realPlugins.terminalActionsFor(terminalEnvironment)
+            } else {
+                emptyList()
+            }
+            var openPluginPanel by remember { mutableStateOf<TerminalPluginAction?>(null) }
+            var pluginActionResult by remember { mutableStateOf<PluginCallResult?>(null) }
+            fun runPluginAction(action: TerminalPluginAction) {
+                val panel = action.panel
+                val script = action.action.script
+                when {
+                    panel != null -> openPluginPanel = action
+                    script != null -> scope.launch {
+                        val profile = profiles.profileFor(terminalEnvironment)
+                        val result = model.pluginRuntime.call(
+                            action.plugin, terminalEnvironment, profile, PluginKind.Action, script,
+                        )
+                        val hasText = when (result) {
+                            is PluginCallResult.Responded -> !result.response.ok ||
+                                result.response.message != null || result.response.text != null
+                            else -> true
+                        }
+                        if (hasText) pluginActionResult = result
+                    }
+                }
+            }
             TerminalScreen(
                 aiModel = ai.connection?.model?.takeIf { ai.ready },
                 aiSendsContext = ai.sendContext,
@@ -445,6 +476,10 @@ internal fun ZeroTermuxApp(
                     )
                 },
                 currentKey = terminalSession.id.toString(),
+                extraKeyRows = extraKeyRows,
+                terminalColors = terminalColors,
+                pluginActions = pluginActions,
+                onPluginAction = ::runPluginAction,
                 onBack = ::closePage,
                 onSelect = { key ->
                     model.backend.touchSession(key.toLong())
@@ -461,6 +496,37 @@ internal fun ZeroTermuxApp(
                     }
                 },
             )
+            openPluginPanel?.let { action ->
+                action.panel?.let { panel ->
+                    PluginPanelSheet(
+                        title = panel.title,
+                        load = {
+                            model.pluginRuntime.loadPanel(
+                                action.plugin, panel, terminalEnvironment,
+                                profiles.profileFor(terminalEnvironment),
+                            )
+                        },
+                        submit = { values ->
+                            model.pluginRuntime.submitPanel(
+                                action.plugin, panel, terminalEnvironment,
+                                profiles.profileFor(terminalEnvironment), values,
+                            )
+                        },
+                        onDismiss = { openPluginPanel = null },
+                    )
+                }
+            }
+            pluginActionResult?.let { result ->
+                AlertDialog(
+                    onDismissRequest = { pluginActionResult = null },
+                    text = { Text(pluginResultText(result)) },
+                    confirmButton = {
+                        ActionTextButton(onClick = { pluginActionResult = null }) {
+                            Text(stringResource(R.string.close))
+                        }
+                    },
+                )
+            }
         } else if (key.page == Page.SshTerminal && sshSession != null && sshHost != null) {
             val hostSessions = ssh.sessions.filter { it.hostId == sshHost.id }
             LaunchedEffect(hostSessions) {
@@ -591,7 +657,7 @@ internal fun ZeroTermuxApp(
                 Page.Creation -> Unit
                 Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
                 Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.Ai,
-                Page.RuntimeProfiles -> SettingsRoute(
+                Page.RuntimeProfiles, Page.TerminalSettings -> SettingsRoute(
                     page = key.page,
                     keyId = key.itemId,
                     nav = nav,
@@ -629,11 +695,13 @@ internal fun ZeroTermuxApp(
                     EnvironmentDetails(
                         environment = environment,
                         sessions = snapshot.terminalsOf(environment.id),
-                        plugins = PluginCatalog.mapNotNull { plugin ->
-                            installedPlugins[plugin.id]?.takeIf { install ->
-                                plugin.appliesTo(environment) && (install.environments == null || environment.id in install.environments)
-                            }?.let { plugin to it }
+                        plugins = pluginEntries.mapNotNull { entry ->
+                            installedPlugins[entry.id]?.takeIf { install ->
+                                entry.appliesTo(environment) &&
+                                    (install.environments == null || environment.id in install.environments)
+                            }?.let { entry to it }
                         },
+                        infoRows = rememberPluginInfoRows(environment, realPlugins, model.pluginRuntime, profiles),
                         onPrimary = { primaryAction(environment) },
                         onNewSession = { model.backend.newSession(environment.id)?.let { showTerminal(environment.id, it) } },
                         onOpenSession = ::resume,

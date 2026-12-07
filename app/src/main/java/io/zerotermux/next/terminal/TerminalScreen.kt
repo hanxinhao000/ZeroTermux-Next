@@ -92,6 +92,9 @@ import io.zerotermux.next.common.facts
 import io.zerotermux.next.common.relativeTime
 import io.zerotermux.next.common.rememberNow
 import io.zerotermux.next.common.stringResource
+import io.zerotermux.next.plugins.PluginTerminalColors
+import io.zerotermux.next.plugins.TerminalPluginAction
+import io.zerotermux.next.plugins.ui.resolve
 import org.connectbot.terminal.ImeShortcutInputMode
 
 /** Terminal colors stay dark in both themes, as in Termux, so output reads the same everywhere. */
@@ -115,8 +118,8 @@ internal data class TerminalTab(
     val ended: Boolean = false,
 )
 
-/** Termux's default extra keys, so existing `extra-keys` habits carry over. */
-private val ExtraKeyRows = listOf(
+/** Termux's default extra keys, so existing `extra-keys` habits carry over; a plugin layout replaces them whole when one is selected. */
+internal val ExtraKeyRows = listOf(
     listOf("ESC", "/", "-", "HOME", "↑", "END", "PGUP"),
     listOf("TAB", "CTRL", "ALT", "←", "↓", "→", "PGDN"),
 )
@@ -149,6 +152,14 @@ internal fun TerminalScreen(
     connected: Boolean = true,
     /** Shown under the terminal, such as an SSH session's connection state. */
     statusBar: @Composable () -> Unit = {},
+    /** The extra-keys rows to draw; the built-in layout when the caller passes none. */
+    extraKeyRows: List<List<String>> = ExtraKeyRows,
+    /** A plugin color scheme's colors; null keeps the built-in dark palette. */
+    terminalColors: PluginTerminalColors? = null,
+    /** Plugin "More" menu entries that apply to this session's environment. */
+    pluginActions: List<TerminalPluginAction> = emptyList(),
+    /** Runs a plugin action: a script call or a panel, decided by the app layer. */
+    onPluginAction: (TerminalPluginAction) -> Unit = {},
 ) {
     val current = tabs.find { it.key == currentKey } ?: return
     // An ended session keeps its last screen but is as good as disconnected for input.
@@ -208,6 +219,9 @@ internal fun TerminalScreen(
     // Wide screens have room for a tab strip, so sessions switch in one tap without the sheet.
     val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 600.dp
     val keyboardLabel = stringResource(if (imeVisible) R.string.hide_keyboard else R.string.show_keyboard)
+    // A plugin scheme recolors the terminal area and the keys row; the bars keep the theme's colors.
+    val terminalBg = terminalColor(terminalColors?.background ?: 0xFF15161B.toInt())
+    val terminalFg = terminalColor(terminalColors?.foreground ?: 0xFFE4E4EA.toInt())
     fun toggleKeyboard() {
         if (agentActive || !sessionConnected) return
         val requester = focusRequests[current.key] ?: return
@@ -219,7 +233,7 @@ internal fun TerminalScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().background(TerminalBackground).imePadding()) {
+    Column(Modifier.fillMaxSize().background(terminalBg).imePadding()) {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Row(
                 Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 64.dp).padding(end = 4.dp),
@@ -311,6 +325,15 @@ internal fun TerminalScreen(
                                 }
                             },
                         )
+                        pluginActions.forEach { pluginAction ->
+                            DropdownMenuItem(
+                                text = { Text(pluginAction.action.title.resolve()) },
+                                onClick = {
+                                    showMenu = false
+                                    onPluginAction(pluginAction)
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.close_session), color = MaterialTheme.colorScheme.error) },
                             onClick = {
@@ -338,7 +361,7 @@ internal fun TerminalScreen(
         ) { key ->
             val shownRuntime = workspace.runtime(key)
             if (shownRuntime == null) {
-                Box(Modifier.fillMaxSize().background(TerminalBackground))
+                Box(Modifier.fillMaxSize().background(terminalBg))
             } else {
                 // While this session's AI works it, what the person types is paused; a dropped
                 // connection keeps the screen but takes no input.
@@ -359,6 +382,7 @@ internal fun TerminalScreen(
                     showSoftKeyboard = !hardwareKeyboard,
                     focusRequester = requester,
                     onPasteRequest = { paste(key) },
+                    terminalColors = terminalColors,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -403,7 +427,7 @@ internal fun TerminalScreen(
             exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
         ) {
         // Landscape keeps every key on one row to leave the terminal as much height as possible.
-        val rows = if (landscape) listOf(ExtraKeyRows.flatten()) else ExtraKeyRows
+        val rows = if (landscape) listOf(extraKeyRows.flatten()) else extraKeyRows
         Row(
             Modifier.fillMaxWidth().background(ExtraKeysBackground).navigationBarsPadding().height(46.dp * rows.size),
         ) {
@@ -416,6 +440,7 @@ internal fun TerminalScreen(
                                 active = (key == "CTRL" && runtime?.modifierManager?.ctrl == true) ||
                                     (key == "ALT" && runtime?.modifierManager?.alt == true),
                                 onClick = { pressKey(key) },
+                                color = terminalFg,
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
                         }
@@ -433,7 +458,7 @@ internal fun TerminalScreen(
                         if (imeVisible) R.drawable.ic_keyboard_hide else R.drawable.ic_keyboard,
                     ),
                     contentDescription = null,
-                    tint = TerminalForeground,
+                    tint = terminalFg,
                 )
             }
         }
@@ -568,7 +593,7 @@ private fun CloseSessionDialog(tab: TerminalTab, aiActive: Boolean, onDismiss: (
 }
 
 @Composable
-private fun ExtraKey(label: String, active: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun ExtraKey(label: String, active: Boolean, onClick: () -> Unit, color: Color, modifier: Modifier) {
     // Screen readers get the key's full name; arrows and abbreviations read poorly on their own.
     val spoken = when (label) {
         "↑" -> stringResource(R.string.key_up)
@@ -590,7 +615,7 @@ private fun ExtraKey(label: String, active: Boolean, onClick: () -> Unit, modifi
         },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = TerminalTextStyle.copy(fontSize = 12.sp), color = TerminalForeground, maxLines = 1)
+        Text(label, style = TerminalTextStyle.copy(fontSize = 12.sp), color = color, maxLines = 1)
     }
 }
 

@@ -7,6 +7,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.toArgb
+import io.zerotermux.next.plugins.PluginTerminalColors
 import org.connectbot.terminal.ComposeController
 import org.connectbot.terminal.ModifierManager
 import org.connectbot.terminal.TerminalEmulator
@@ -33,6 +35,18 @@ internal class TerminalRuntime(
             screenText.resize(dimensions.columns, dimensions.rows)
         },
     ).also { it.setAnsiPalette(TerminalAnsiColors) }
+
+    /**
+     * A plugin color scheme's colors, or the built-in palette when [colors] is null. The emulator
+     * keeps per-cell palette indices, so swapping the palette recolors the live screen.
+     */
+    fun applyColors(colors: PluginTerminalColors?) {
+        if (colors == null) {
+            emulator.applyColorScheme(TerminalAnsiColors, TerminalForeground.toArgb(), TerminalBackground.toArgb())
+        } else {
+            emulator.applyColorScheme(colors.ansi.toIntArray(), colors.foreground, colors.background)
+        }
+    }
 
     /** Sticky CTRL/ALT state for the extra keys row; termlib reads it for typed input too. */
     val modifierManager = SessionModifierManager()
@@ -134,7 +148,7 @@ internal class SessionModifierManager : ModifierManager {
         alt = false
     }
 
-    private companion object {
+    internal companion object {
         // libvterm's modifier bits, the same ones KeyboardHandler builds for hardware keys.
         const val MODIFIER_ALT = 2
         const val MODIFIER_CTRL = 4
@@ -142,7 +156,7 @@ internal class SessionModifierManager : ModifierManager {
 }
 
 /** The 16 ANSI colors the mock prompt and dimmed output use, tuned to the dark terminal palette. */
-private val TerminalAnsiColors = intArrayOf(
+internal val TerminalAnsiColors = intArrayOf(
     0xFF1D1F26.toInt(), // black
     0xFFCC6666.toInt(), // red
     0xFF7FD493.toInt(), // green — the prompt's user@host

@@ -75,9 +75,14 @@ import io.zerotermux.next.environment.LinuxEnvironment
 import io.zerotermux.next.environment.RuntimeProfile
 import io.zerotermux.next.environment.RuntimeProfileActions
 import io.zerotermux.next.environment.TerminalSession
-import io.zerotermux.next.plugins.Plugin
+import io.zerotermux.next.plugins.PluginCallResult
+import io.zerotermux.next.plugins.PluginEntry
+import io.zerotermux.next.plugins.PluginInfoRow
 import io.zerotermux.next.plugins.PluginInstall
 import io.zerotermux.next.plugins.ui.PluginIcon
+import io.zerotermux.next.plugins.ui.pluginCallError
+import io.zerotermux.next.plugins.ui.pluginResponseText
+import io.zerotermux.next.plugins.ui.resolve
 import io.zerotermux.next.terminal.TerminalTextStyle
 
 /**
@@ -90,7 +95,8 @@ import io.zerotermux.next.terminal.TerminalTextStyle
 internal fun EnvironmentDetails(
     environment: LinuxEnvironment,
     sessions: List<TerminalSession>,
-    plugins: List<Pair<Plugin, PluginInstall>>,
+    plugins: List<Pair<PluginEntry, PluginInstall>>,
+    infoRows: List<PluginInfoRow> = emptyList(),
     onPrimary: () -> Unit,
     onNewSession: () -> Unit,
     onOpenSession: (TerminalSession) -> Unit,
@@ -231,14 +237,53 @@ internal fun EnvironmentDetails(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
                     Column {
-                        plugins.forEach { (plugin, install) ->
+                        plugins.forEach { (entry, install) ->
                             ListItem(
-                                modifier = Modifier.actionRow { onOpenPlugin(plugin.id) },
-                                leadingContent = { PluginIcon(plugin, size = 40.dp) },
-                                headlineContent = { Text(stringResource(plugin.name)) },
+                                modifier = Modifier.actionRow { onOpenPlugin(entry.id) },
+                                leadingContent = { PluginIcon(entry, size = 40.dp) },
+                                headlineContent = { Text(entry.name.resolve()) },
                                 supportingContent = {
                                     Text(
                                         stringResource(if (install.enabled) R.string.plugin_installed else R.string.plugin_disabled),
+                                    )
+                                },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (infoRows.isNotEmpty()) {
+            item(key = "plugin-info") {
+                Surface(
+                    modifier = Modifier.animateItem().fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    Column {
+                        infoRows.forEach { row ->
+                            val result = row.result
+                            ListItem(
+                                headlineContent = { Text(row.label.resolve()) },
+                                supportingContent = {
+                                    Text(
+                                        when {
+                                            result == null -> stringResource(R.string.plugin_panel_loading)
+                                            result is PluginCallResult.Responded && result.response.ok ->
+                                                pluginResponseText(result.response)
+                                            result is PluginCallResult.Responded ->
+                                                result.response.error ?: stringResource(R.string.plugin_script_failed)
+                                            result is PluginCallResult.Failed -> pluginCallError(result)
+                                            else -> stringResource(R.string.plugin_script_unsupported)
+                                        },
+                                        color = if (result is PluginCallResult.Failed ||
+                                            (result is PluginCallResult.Responded && !result.response.ok)
+                                        ) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                     )
                                 },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),

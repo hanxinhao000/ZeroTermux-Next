@@ -25,6 +25,7 @@ import io.zerotermux.next.settings.Destination
 internal enum class Page {
     Settings, Debug, HomeDisplay, StartPage, Language, Permissions, Repair, Sync, SshKeys, SshKeyDetail,
     About, Licenses, Ai, Details, Terminal, SshTerminal, Creation, PluginDetail, RuntimeProfiles,
+    TerminalSettings,
 }
 
 /** Identifies one screen; a change of key is a page transition, anything else updates in place. */
@@ -60,7 +61,7 @@ internal class AppNavigation(startPage: Destination) {
         Page.SshKeyDetail -> Page.SshKeys
         Page.Licenses -> Page.About
         Page.Debug, Page.StartPage, Page.Language, Page.Sync, Page.SshKeys, Page.About, Page.HomeDisplay, Page.Ai,
-        Page.RuntimeProfiles -> Page.Settings
+        Page.RuntimeProfiles, Page.TerminalSettings -> Page.Settings
         Page.Permissions -> Page.Settings.takeIf { permissionsFromSettings }
         Page.Terminal -> Page.Details.takeIf { terminalFromDetails }
         else -> null

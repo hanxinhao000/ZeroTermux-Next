@@ -76,6 +76,8 @@ internal fun SettingsPage(
     missingPermissions: Int,
     onPermissions: () -> Unit,
     onHomeDisplay: () -> Unit,
+    onTerminal: () -> Unit,
+    terminalSummary: String?,
     sync: SyncConfiguration?,
     onSync: () -> Unit,
     sshKeys: Int,
@@ -124,6 +126,11 @@ internal fun SettingsPage(
                     onClick = onStartPage,
                 )
                 AppActionRow(label = stringResource(R.string.home_display), onClick = onHomeDisplay)
+                AppActionRow(
+                    label = stringResource(R.string.terminal),
+                    value = terminalSummary,
+                    onClick = onTerminal,
+                )
                 AppActionRow(
                     label = stringResource(R.string.sync),
                     value = if (sync == null) stringResource(R.string.sync_not_configured)

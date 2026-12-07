@@ -23,8 +23,10 @@ import io.zerotermux.next.settings.ui.HomeDisplayPage
 import io.zerotermux.next.settings.ui.LanguageSettings
 import io.zerotermux.next.settings.ui.LicensesPage
 import io.zerotermux.next.settings.ui.PermissionsPage
+import io.zerotermux.next.plugins.ui.resolve
 import io.zerotermux.next.settings.ui.SettingsPage
 import io.zerotermux.next.settings.ui.StartPageSettings
+import io.zerotermux.next.settings.ui.TerminalSettingsPage
 import io.zerotermux.next.ssh.SshHost
 import io.zerotermux.next.ssh.SshKey
 import io.zerotermux.next.ssh.SshKeyActions
@@ -49,6 +51,7 @@ internal fun settingsTitle(page: Page): String = when (page) {
         Page.Sync -> stringResource(R.string.sync)
         Page.Ai -> stringResource(R.string.ai_assistant)
         Page.RuntimeProfiles -> stringResource(R.string.runtime_profiles)
+        Page.TerminalSettings -> stringResource(R.string.terminal)
     else -> error("$page is not a settings page")
 }
 
@@ -76,6 +79,13 @@ internal fun SettingsRoute(
     modifier: Modifier,
 ) {
     val context = LocalContext.current
+    val colorSchemes by model.plugins.colorSchemes.collectAsStateWithLifecycle()
+    val keyLayouts by model.plugins.keyLayouts.collectAsStateWithLifecycle()
+    val colorSelection by model.plugins.colorSelection.collectAsStateWithLifecycle()
+    val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
+    val schemeName = colorSchemes.firstOrNull { it.key == colorSelection }?.name?.resolve()
+    val layoutName = keyLayouts.firstOrNull { it.key == keySelection }?.name?.resolve()
+    val terminalSummary = listOfNotNull(schemeName, layoutName).joinToString(" · ").takeIf { it.isNotEmpty() }
     when (page) {
         Page.Settings -> SettingsPage(
             appearance = appearance,
@@ -91,6 +101,8 @@ internal fun SettingsRoute(
                 nav.page = Page.Permissions
             },
             onHomeDisplay = { nav.page = Page.HomeDisplay },
+            onTerminal = { nav.page = Page.TerminalSettings },
+            terminalSummary = terminalSummary,
             sync = sync,
             onSync = { nav.page = Page.Sync },
             sshKeys = sshKeys.size,
@@ -112,6 +124,15 @@ internal fun SettingsRoute(
         Page.HomeDisplay -> HomeDisplayPage(
             settings = navigation.home,
             onChange = { model.setNavigation(navigation.copy(home = it)) },
+            modifier = modifier,
+        )
+        Page.TerminalSettings -> TerminalSettingsPage(
+            colorSchemes = colorSchemes,
+            keyLayouts = keyLayouts,
+            colorSelection = colorSelection,
+            keySelection = keySelection,
+            onColorScheme = model.plugins::selectColorScheme,
+            onKeyLayout = model.plugins::selectKeyLayout,
             modifier = modifier,
         )
         Page.SshKeys -> SshKeysPage(
