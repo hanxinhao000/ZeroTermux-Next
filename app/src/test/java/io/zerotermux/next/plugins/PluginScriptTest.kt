@@ -223,24 +223,15 @@ class PluginScriptTest {
     }
 
     @Test
-    fun failureMessageFallsBackToKind() {
-        assertEquals("the script timed out", PluginScriptProtocol.failureMessage(ScriptFailure(ScriptFailureKind.Timeout)))
-        assertEquals(
-            "the script exited with code 3",
-            PluginScriptProtocol.failureMessage(ScriptFailure(ScriptFailureKind.ExitCode, exitCode = 3)),
+    fun failureMessageIsNullWhenTheScriptSaidNothing() {
+        ScriptFailureKind.entries.forEach { kind ->
+            assertNull(PluginScriptProtocol.failureMessage(ScriptFailure(kind, exitCode = 3)))
+        }
+        assertNull(
+            PluginScriptProtocol.failureMessage(
+                ScriptFailure(ScriptFailureKind.InvalidJson, detail = "field 'values' has the wrong type"),
+            ),
         )
-        assertTrue(PluginScriptProtocol.failureMessage(ScriptFailure(ScriptFailureKind.OutputTooLarge)).isNotBlank())
-        assertTrue(PluginScriptProtocol.failureMessage(ScriptFailure(ScriptFailureKind.InvalidJson)).isNotBlank())
-        assertTrue(PluginScriptProtocol.failureMessage(ScriptFailure(ScriptFailureKind.MissingOk)).isNotBlank())
-    }
-
-    @Test
-    fun failureMessageUsesDetailBeforeKind() {
-        val failure = ScriptFailure(
-            ScriptFailureKind.InvalidJson,
-            detail = "field 'values' has the wrong type",
-        )
-        assertEquals("field 'values' has the wrong type", PluginScriptProtocol.failureMessage(failure))
     }
 
     @Test
@@ -493,7 +484,7 @@ class PluginScriptTest {
         )
         val failed = result as PluginScriptResult.Failed
         assertEquals(ScriptFailureKind.Timeout, failed.failure.kind)
-        assertTrue(PluginScriptProtocol.failureMessage(failed.failure).isNotBlank())
+        assertNull(PluginScriptProtocol.failureMessage(failed.failure))
     }
 
     @Test

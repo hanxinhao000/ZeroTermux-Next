@@ -141,23 +141,13 @@ internal object PluginScriptProtocol {
     }
 
     /**
-     * The sentence shown for a failed call: the response's own error when the
-     * script sent one, else the last line of its standard error, else the
-     * failure kind itself.
+     * What the script itself said about a failed call: the response's error, else the last line
+     * of its standard error. Null when it said nothing; the screen then shows its own text for
+     * the failure kind, since only the screen has the user's language.
      */
-    fun failureMessage(failure: ScriptFailure): String {
-        failure.response?.error?.takeIf { it.isNotBlank() }?.let { return it }
-        failure.stderrTail.lineSequence().lastOrNull { it.isNotBlank() }?.let { return it }
-        failure.detail?.takeIf { it.isNotBlank() }?.let { return it }
-        return when (failure.kind) {
-            ScriptFailureKind.Timeout -> "the script timed out"
-            ScriptFailureKind.OutputTooLarge -> "the script produced too much output"
-            ScriptFailureKind.ExitCode ->
-                failure.exitCode?.let { "the script exited with code $it" } ?: "the script failed"
-            ScriptFailureKind.InvalidJson -> "the script's output was not a valid response"
-            ScriptFailureKind.MissingOk -> "the script's response did not say whether it succeeded"
-        }
-    }
+    fun failureMessage(failure: ScriptFailure): String? =
+        failure.response?.error?.takeIf { it.isNotBlank() }
+            ?: failure.stderrTail.lineSequence().lastOrNull { it.isNotBlank() }
 
     private fun JSONObject.reqText(key: String): String? {
         if (!has(key) || isNull(key)) return null

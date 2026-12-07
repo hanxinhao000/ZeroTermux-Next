@@ -87,9 +87,9 @@ internal data class ScriptFailure(
     val exitCode: Int? = null,
     /** A valid response the script printed anyway, when one could be parsed. */
     val response: PluginResponse? = null,
-    /** The tail of the script's standard error, kept for the log and the error fallback. */
+    /** The tail of the script's standard error, kept for the log and the error message. */
     val stderrTail: String = "",
-    /** Why the output was rejected, when [kind] is [ScriptFailureKind.InvalidJson]. */
+    /** Why the output was rejected, for the log, when [kind] is [ScriptFailureKind.InvalidJson]. */
     val detail: String? = null,
 )
 
