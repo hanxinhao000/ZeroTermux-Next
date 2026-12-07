@@ -17,16 +17,21 @@ import kotlinx.coroutines.flow.receiveAsFlow
  * The prototype's shell: a [TerminalTransport] that behaves like a line editor on a pty. It
  * echoes what is typed with the session's prompt, edits the line (backspace, arrows, history),
  * answers Enter with a fresh prompt — commands are recorded, never executed — and replays the
- * session's sample transcript on start, the way the old fake transcript did.
+ * session's sample transcript once the terminal reports its real size.
  *
  * The AI drives it through [ScriptedTransport]: its commands get the ✦ mark and each step's
  * canned output appears a line at a time, exactly where real program output would land.
+ *
+ * Echoes are computed against [columns], the width the terminal last reported: printable input
+ * goes out as typed and wraps on its own, backspace retreats with `\b \b` (a computed escape
+ * when the character sits at a row's end), and only edits inside the line reprint the tail.
+ * A column change redraws just the input line, like a shell handling SIGWINCH.
  */
 internal class MockShellTransport(
     private val user: String,
     private val host: String,
     private val directory: String,
-    lastCommand: String? = null,
+    private val lastCommand: String? = null,
 ) : TerminalTransport, ScriptedTransport {
 
     private val channel = Channel<ByteArray>(Channel.UNLIMITED)
@@ -52,10 +57,21 @@ internal class MockShellTransport(
     private var skipStringEsc = false
     private var skipNextLf = false
 
-    init {
-        replay(lastCommand)
-        emit(promptText())
-    }
+    // Geometry: nothing is emitted before the first resize reports the real column count —
+    // sample lines written at the emulator's default 80 columns lose their wrapped halves when
+    // the surface shrinks them. [columns] then drives every wrap calculation below.
+    private var sized = false
+    private var columns = 80
+
+    // Where the hardware cursor sits relative to the input area's first cell (the prompt's),
+    // in libvterm terms: [areaRow]/[areaCol] plus [areaPhantom] for the deferred wrap past the
+    // last column. Only meaningful while [inputActive].
+    private var areaRow = 0
+    private var areaCol = 0
+    private var areaPhantom = false
+    // False after program output: the cursor sits on a bare row with no prompt until the next
+    // input or markAiInput prints one.
+    private var inputActive = false
 
     override suspend fun write(bytes: ByteArray) {
         val data = if (utf8Tail.isEmpty()) bytes else utf8Tail + bytes
@@ -97,8 +113,23 @@ internal class MockShellTransport(
         }
     }
 
-    /** The mock has no size of its own; the terminal wraps what it draws. */
-    override fun resize(columns: Int, rows: Int) = Unit
+    /**
+     * The first resize carries the real size and unlocks all output; a later column change
+     * redraws the input line the way a shell handles SIGWINCH. Row changes alone move no cell
+     * of the input area, so they need no redraw.
+     */
+    override fun resize(columns: Int, rows: Int) {
+        if (columns <= 0 || rows <= 0) return
+        if (!sized) {
+            sized = true
+            this.columns = columns
+            beginSession()
+            return
+        }
+        if (columns == this.columns) return
+        this.columns = columns
+        if (inputActive) redrawInputArea()
+    }
 
     override fun close() {
         channel.close()
@@ -106,11 +137,19 @@ internal class MockShellTransport(
 
     override fun markAiInput() {
         aiMark = true
-        emit(ansi(TerminalAi) + "✦ " + ansiReset)
+        if (inputActive) {
+            // A prompt is already on screen; the mark is emitted at the cursor and counted as
+            // part of the prompt, exactly where promptText() would draw it.
+            emit(ansi(TerminalAi) + "✦ " + ansiReset)
+            advanceCells(2)
+        } else {
+            ensureInputArea()
+        }
     }
 
     override fun programOutput(text: String) {
         emit("$text\r\n")
+        inputActive = false
     }
 
     // input handling ---------------------------------------------------------
@@ -200,8 +239,14 @@ internal class MockShellTransport(
     }
 
     private fun enter() {
+        ensureInputArea()
         val command = line.toString()
-        emit("\r\n")
+        // Finish the line where it ends, so the next prompt always lands on a fresh row even
+        // when the cursor sat in the middle of a wrapped line. An end exactly on a row
+        // boundary already sits at the fresh row's column 0 and needs no newline.
+        val endPos = endCells()
+        moveCursorToCell(endPos)
+        if (endPos % columns != 0) emit("\r\n")
         recallPos = -1
         line.clear()
         cursor = 0
@@ -210,51 +255,84 @@ internal class MockShellTransport(
             emit("\u001b[H\u001b[2J\u001b[3J")
         }
         if (command.isNotBlank()) history += command
-        emit(promptText())
+        startInputArea()
     }
 
     private fun interrupt() {
         // ^C shows itself, cancels the line and starts a new prompt, like readline.
+        ensureInputArea()
         aiMark = false
-        emit("^C\r\n" + promptText())
+        moveCursorToCell(endCells())
+        emit("^C\r\n")
         line.clear()
         cursor = 0
         recallPos = -1
         draft = ""
+        startInputArea()
     }
 
     private fun redrawAll() {
-        emit("\u001b[H\u001b[2J\u001b[3J" + promptText() + line)
-        cursorToEditPoint()
+        ensureInputArea()
+        emit("\u001b[H\u001b[2J\u001b[3J")
+        resetAreaTracking()
+        redrawInputArea()
     }
 
     private fun backspace() {
+        ensureInputArea()
         if (cursor == 0) return
-        cursor = previousCodePoint(cursor)
-        line.delete(cursor, cursor + Character.charCount(line.codePointAt(cursor)))
-        redrawLine()
+        val atEnd = cursor == line.length
+        val pos = posCells()
+        val prev = previousCodePoint(cursor)
+        val cp = line.codePointAt(prev)
+        val width = charWidth(cp)
+        val charStart = pos - width
+        // `\b \b` only reaches the character when it is the last one and sits on the cursor's
+        // own row; a tail or a row boundary takes the reprint/explicit-erase paths instead.
+        val simple = atEnd && !areaPhantom && pos % columns != 0
+        cursor = prev
+        line.delete(prev, prev + Character.charCount(cp))
+        when {
+            !atEnd -> repaintFrom(cursor)
+            simple -> {
+                emit("\b".repeat(width) + " \b")
+                repeat(width) { retreatCell() }
+                advanceCellWidth(1)
+                retreatCell()
+            }
+            else -> {
+                moveCursorToCell(charStart)
+                emit("\u001b[${width}X")
+            }
+        }
     }
 
     private fun deleteChar() {
+        ensureInputArea()
         if (cursor >= line.length) return
         line.delete(cursor, cursor + Character.charCount(line.codePointAt(cursor)))
-        redrawLine()
+        repaintFrom(cursor)
     }
 
     private fun clearLine() {
+        ensureInputArea()
         line.clear()
         cursor = 0
-        redrawLine()
+        // The edit point sits right after the prompt; everything below it is stale.
+        moveCursorToCell(posCells())
+        emit("\u001b[J")
     }
 
     private fun killToEnd() {
+        ensureInputArea()
         if (cursor < line.length) {
             line.delete(cursor, line.length)
-            redrawLine()
+            repaintFrom(cursor)
         }
     }
 
     private fun deleteWordBack() {
+        ensureInputArea()
         val end = cursor
         var start = end
         while (start > 0 && line[start - 1] == ' ') start--
@@ -262,33 +340,26 @@ internal class MockShellTransport(
         if (start < end) {
             line.delete(start, end)
             cursor = start
-            redrawLine()
+            repaintFrom(cursor)
         }
     }
 
     private fun insertText(text: String) {
         if (text.isEmpty()) return
+        ensureInputArea()
+        val atEnd = cursor == line.length
+        val editStart = cursor
         line.insert(cursor, text)
         cursor += text.length
         recallPos = -1
-        redrawLine()
-    }
-
-    private fun redrawLine() {
-        // Rewriting the whole line keeps the echo honest no matter where the cursor sits.
-        emit("\r\u001b[K" + promptText() + line)
-        cursorToEditPoint()
-    }
-
-    private fun cursorToEditPoint() {
-        val back = displayWidth(line.substring(cursor))
-        if (back > 0) emit("\u001b[${back}D")
+        if (atEnd) emitText(text) else repaintFrom(editStart)
     }
 
     private fun moveCursor(position: Int) {
+        ensureInputArea()
         cursor = position.coerceIn(0, line.length)
         recallPos = -1
-        redrawLine()
+        moveCursorToCell(posCells())
     }
 
     private fun moveCursorCodePoints(target: Int) {
@@ -306,6 +377,7 @@ internal class MockShellTransport(
     private fun cursorCodePoints(): Int = line.codePointCount(0, cursor)
 
     private fun recall(step: Int) {
+        ensureInputArea()
         if (history.isEmpty()) return
         if (recallPos == -1) {
             draft = line.toString()
@@ -317,13 +389,132 @@ internal class MockShellTransport(
         line.clear()
         line.append(text)
         cursor = line.length
-        redrawLine()
+        redrawInputArea()
     }
 
     private fun previousCodePoint(position: Int): Int {
         var index = position - 1
         if (index > 0 && Character.isLowSurrogate(line[index]) && Character.isHighSurrogate(line[index - 1])) index--
         return index
+    }
+
+    // session start ----------------------------------------------------------
+
+    /** Replays the sample transcript, then opens the live prompt once the real size is known. */
+    private fun beginSession() {
+        replay(lastCommand)
+        startInputArea()
+    }
+
+    /** Prints the prompt at the cursor and starts tracking the input area there. */
+    private fun startInputArea() {
+        inputActive = true
+        resetAreaTracking()
+        emit(promptText())
+        advanceCells(promptCells())
+    }
+
+    /** Prints a prompt when program output left the cursor on a bare row. */
+    private fun ensureInputArea() {
+        if (!sized || inputActive) return
+        startInputArea()
+    }
+
+    // geometry ----------------------------------------------------------------
+
+    /** Reprints the whole input area at the current column count and erases stale cells below. */
+    private fun redrawInputArea() {
+        moveCursorToCell(0)
+        emit(promptText())
+        advanceCells(promptCells())
+        emitText(line.toString())
+        emit("\u001b[J")
+        moveCursorToCell(posCells())
+    }
+
+    /**
+     * Reprints the line from string index [from] to its end, erases the stale tail and
+     * returns the cursor to the edit point. The hardware cursor is first moved onto the
+     * cell where [from] begins, so mid-line edits shift the tail left like a real editor.
+     */
+    private fun repaintFrom(from: Int) {
+        moveCursorToCell(posCellsFor(from))
+        emitText(line.substring(from))
+        emit("\u001b[J")
+        moveCursorToCell(posCells())
+    }
+
+    /** Cell offset of the edit point within the input area. */
+    private fun posCells(): Int = posCellsFor(cursor)
+
+    /** Cell offset of the cell where string index [index] begins. */
+    private fun posCellsFor(index: Int): Int =
+        promptCells() + displayWidth(line.substring(0, index))
+
+    /** Cell offset just past the last line character. */
+    private fun endCells(): Int = promptCells() + displayWidth(line.toString())
+
+    /** Visible width of the prompt as printed by [promptText]. */
+    private fun promptCells(): Int =
+        displayWidth("$user@$host") + 1 + displayWidth(directory) + 2 + if (aiMark) 2 else 0
+
+    /**
+     * Moves the hardware cursor to the cell at offset [pos] within the input area. Column
+     * positions always land non-phantom: a boundary offset reads as the next row's column 0,
+     * which prints and erases identically.
+     */
+    private fun moveCursorToCell(pos: Int) {
+        val targetRow = pos / columns
+        val targetCol = pos % columns
+        val dRow = targetRow - areaRow
+        if (dRow == 0 && targetCol == areaCol && !areaPhantom) return
+        if (dRow > 0) emit("\u001b[${dRow}B") else if (dRow < 0) emit("\u001b[${-dRow}A")
+        if (targetCol != areaCol || areaPhantom) emit("\u001b[${targetCol + 1}G")
+        areaRow = targetRow
+        areaCol = targetCol
+        areaPhantom = false
+    }
+
+    private fun resetAreaTracking() {
+        areaRow = 0
+        areaCol = 0
+        areaPhantom = false
+    }
+
+    /** libvterm's BS: step left one cell; at column 0 nothing moves and the phantom survives. */
+    private fun retreatCell() {
+        if (areaCol > 0) {
+            areaCol--
+            areaPhantom = false
+        }
+    }
+
+    /** Advances the tracked cursor as libvterm would after printing a glyph [width] cells wide. */
+    private fun advanceCellWidth(width: Int) {
+        var w = width
+        if (areaPhantom || areaCol + w > columns) {
+            areaRow++
+            areaCol = 0
+            areaPhantom = false
+            w = minOf(w, columns)
+        }
+        if (areaCol + w >= columns) areaPhantom = true else areaCol += w
+    }
+
+    private fun advanceCells(cells: Int) {
+        repeat(cells) { advanceCellWidth(1) }
+    }
+
+    /** Emits [text] and advances the tracked cursor as if it had been printed. */
+    private fun emitText(text: String) {
+        if (text.isEmpty()) return
+        emit(text)
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            advanceCellWidth(charWidth(cp))
+            i += Character.charCount(cp)
+        }
     }
 
     // output -----------------------------------------------------------------
@@ -380,6 +571,7 @@ internal class MockShellTransport(
     }
 
     private fun emit(text: String) {
+        if (!sized) return
         channel.trySend(text.toByteArray(StandardCharsets.UTF_8))
     }
 
@@ -388,15 +580,17 @@ internal class MockShellTransport(
         var i = 0
         while (i < text.length) {
             val cp = text.codePointAt(i)
-            width += when (cp) {
-                in 0x1100..0x115F, in 0x2E80..0xA4CF, in 0xAC00..0xD7A3, in 0xF900..0xFAFF,
-                in 0xFE30..0xFE6F, in 0xFF00..0xFF60, in 0xFFE0..0xFFE6, in 0x1F300..0x1FAFF,
-                in 0x20000..0x3FFFD -> 2
-                else -> 1
-            }
+            width += charWidth(cp)
             i += Character.charCount(cp)
         }
         return width
+    }
+
+    private fun charWidth(cp: Int): Int = when (cp) {
+        in 0x1100..0x115F, in 0x2E80..0xA4CF, in 0xAC00..0xD7A3, in 0xF900..0xFAFF,
+        in 0xFE30..0xFE6F, in 0xFF00..0xFF60, in 0xFFE0..0xFFE6, in 0x1F300..0x1FAFF,
+        in 0x20000..0x3FFFD -> 2
+        else -> 1
     }
 
     private companion object {
