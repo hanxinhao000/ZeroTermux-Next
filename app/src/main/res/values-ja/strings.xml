@@ -215,7 +215,7 @@
     <string name="reset_terminal">ターミナルをリセット</string>
     <string name="keep_screen_on">画面を常時オンにする</string>
     <string name="first_run_title">最初の Linux 環境をインストール</string>
-    <string name="first_run_body">Ubuntu 26.04 はほとんどの開発作業に適しています。ダウンロード量は約 375 MB です。</string>
+    <string name="first_run_body">Ubuntu 26.04 はほとんどの開発作業に適しています。ダウンロード量は約 375 MB です。</string>
     <string name="install_ubuntu">Ubuntu をインストール</string>
     <string name="other_ways">その他の方法</string>
     <string name="enable_termux">Termux ネイティブ環境を有効にする</string>
@@ -511,7 +511,7 @@
     <string name="ai_done_upgrade_skipped">パッケージはアップグレードされませんでした。アップグレードの手順がスキップされました。</string>
     <string name="ai_done_check_skipped">完了していません。システムを確認する手順がスキップされました。</string>
     <plurals name="selection_count">
-        <item quantity="other">%d 項目を選択中</item>
+        <item quantity="other">%d 項目を選択中</item>
     </plurals>
     <plurals name="batch_delete_confirmation">
         <item quantity="other">%d 個の環境を削除しますか？</item>
@@ -523,22 +523,22 @@
         <item quantity="other">%d 個の環境をエクスポートしました。</item>
     </plurals>
     <plurals name="session_count">
-        <item quantity="other">%d 個のセッション</item>
+        <item quantity="other">%d 個のセッション</item>
     </plurals>
     <plurals name="duration_minutes">
-        <item quantity="other">%d 分</item>
+        <item quantity="other">%d 分</item>
     </plurals>
     <plurals name="duration_hours">
-        <item quantity="other">%d 時間</item>
+        <item quantity="other">%d 時間</item>
     </plurals>
     <plurals name="minutes_ago">
-        <item quantity="other">%d 分前</item>
+        <item quantity="other">%d 分前</item>
     </plurals>
     <plurals name="hours_ago">
-        <item quantity="other">%d 時間前</item>
+        <item quantity="other">%d 時間前</item>
     </plurals>
     <plurals name="days_ago">
-        <item quantity="other">%d 日前</item>
+        <item quantity="other">%d 日前</item>
     </plurals>
     <plurals name="switch_session">
         <item quantity="other">セッションを切り替え、%d 個オープン</item>
