@@ -423,6 +423,27 @@ class SshConnectorTest {
         }
     }
 
+    @Test
+    fun `os-release parsing reads id and pretty name`() {
+        val debian = """
+            PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
+            NAME="Debian GNU/Linux"
+            ID=debian
+            VERSION_ID="12"
+        """.trimIndent()
+        val system = io.zerotermux.next.ssh.data.parseOsRelease(debian)
+        assertEquals("debian", system?.id)
+        assertEquals("Debian GNU/Linux 12 (bookworm)", system?.prettyName)
+    }
+
+    @Test
+    fun `os-release parsing rejects files without both fields`() {
+        assertNull(io.zerotermux.next.ssh.data.parseOsRelease(""))
+        assertNull(io.zerotermux.next.ssh.data.parseOsRelease("ID=debian\n"))
+        assertNull(io.zerotermux.next.ssh.data.parseOsRelease("not a key=value file"))
+        assertNull(io.zerotermux.next.ssh.data.parseOsRelease("PRETTY_NAME=\"x\"\nID=\n"))
+    }
+
     private class EchoShellFactory : ShellFactory {
         var command: EchoCommand? = null
             private set
