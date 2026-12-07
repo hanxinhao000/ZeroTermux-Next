@@ -92,6 +92,7 @@ import io.zerotermux.next.common.facts
 import io.zerotermux.next.common.relativeTime
 import io.zerotermux.next.common.rememberNow
 import io.zerotermux.next.common.stringResource
+import org.connectbot.terminal.ImeShortcutInputMode
 
 /** Terminal colors stay dark in both themes, as in Termux, so output reads the same everywhere. */
 internal val TerminalBackground = Color(0xFF15161B)
@@ -285,6 +286,26 @@ internal fun TerminalScreen(
                             text = { Text(stringResource(R.string.keep_screen_on)) },
                             trailingIcon = { Checkbox(checked = keepScreenOn, onCheckedChange = null) },
                             onClick = { keepScreenOn = !keepScreenOn },
+                        )
+                        // Compose mode buffers IME input at the cursor until Enter; it is the only
+                        // way an IME can compose CJK text for the terminal. termlib calls it
+                        // "compose mode"; the menu names what it does for the user.
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.ime_composition)) },
+                            trailingIcon = {
+                                Checkbox(
+                                    checked = runtime?.composeController?.isComposeModeActive == true,
+                                    onCheckedChange = null,
+                                )
+                            },
+                            enabled = runtime?.composeController != null,
+                            onClick = {
+                                showMenu = false
+                                runtime?.composeController?.let {
+                                    it.toggleComposeMode()
+                                    it.syncImeShortcutInputMode(ImeShortcutInputMode.FORCE_ASCII)
+                                }
+                            },
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.close_session), color = MaterialTheme.colorScheme.error) },

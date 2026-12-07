@@ -225,6 +225,7 @@
     <string name="hide_keyboard">收起键盘</string>
     <string name="reset_terminal">重置终端</string>
     <string name="keep_screen_on">保持屏幕常亮</string>
+    <string name="ime_composition">输入法组字</string>
     <string name="first_run_title">安装第一个 Linux 环境</string>
     <string name="first_run_body">Ubuntu 26.04 适合大多数开发工作，下载量约 375 MB。</string>
     <string name="install_ubuntu">安装 Ubuntu</string>

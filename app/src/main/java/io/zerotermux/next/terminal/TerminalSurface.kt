@@ -2,8 +2,10 @@ package io.zerotermux.next.terminal
 
 import android.graphics.Typeface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import org.connectbot.terminal.ImeShortcutInputMode
 import org.connectbot.terminal.Terminal
 import org.connectbot.terminal.VTermKey
 
@@ -34,7 +36,16 @@ internal fun TerminalSurface(
         focusRequester = focusRequester,
         modifierManager = runtime.modifierManager,
         onPasteRequest = onPasteRequest,
+        onComposeControllerAvailable = { runtime.composeController = it },
     )
+
+    // While compose mode is on, a held CTRL or ALT must still reach the terminal as a shortcut:
+    // ask the IME for ASCII/raw keys until the modifier is released (termlib's ImeShortcutInputMode).
+    val ctrlHeld = runtime.modifierManager.ctrl
+    val altHeld = runtime.modifierManager.alt
+    LaunchedEffect(ctrlHeld, altHeld) {
+        runtime.composeController?.syncImeShortcutInputMode(ImeShortcutInputMode.FORCE_ASCII)
+    }
 }
 
 /**

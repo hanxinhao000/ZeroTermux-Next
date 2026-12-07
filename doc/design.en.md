@@ -80,7 +80,7 @@ In order: identity area (56 dp badge, name with edit, runtime, status) and prima
 
 ## Terminal
 
-- The top bar is always present: back, environment badge and name, "Session N · directory", switch session (the count is shown inside the icon), paste, more (reset terminal, keep screen on, close session).
+- The top bar is always present: back, environment badge and name, "Session N · directory", switch session (the count is shown inside the icon), paste, more (reset terminal, keep screen on, IME composition, close session). With IME composition on, candidate text floats at the cursor and only reaches the terminal on Enter; plain typing is unaffected, and a held Ctrl or Alt still acts as a shortcut.
 - The terminal area keeps native text selection and does not take over gestures; tapping the terminal area brings up the keyboard. Terminal colors stay dark under both light and dark themes.
 - Switch session: in phone portrait, switch, create, and close from a bottom list; at widths of 600 dp and above, a session tab strip is shown below the top bar. Closing a session that still runs programs asks for confirmation first.
 - Extra keys follow the Termux default two rows, merged into one row in landscape; the soft keyboard toggle is fixed at the far right. When a physical keyboard is connected, the extra keys are hidden and the soft keyboard toggle moves to the top bar.

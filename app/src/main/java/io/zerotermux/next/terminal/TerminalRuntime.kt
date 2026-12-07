@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.connectbot.terminal.ComposeController
 import org.connectbot.terminal.ModifierManager
 import org.connectbot.terminal.TerminalEmulator
 import org.connectbot.terminal.TerminalEmulatorFactory
@@ -35,6 +36,14 @@ internal class TerminalRuntime(
 
     /** Sticky CTRL/ALT state for the extra keys row; termlib reads it for typed input too. */
     val modifierManager = SessionModifierManager()
+
+    /**
+     * termlib's handle for IME composition, set by [TerminalSurface]. While compose mode is on,
+     * typed text buffers at the cursor until Enter instead of reaching the session at once —
+     * the only way an IME can compose CJK input for the terminal. Snapshot state so the menu's
+     * checkbox follows the toggle.
+     */
+    var composeController by mutableStateOf<ComposeController?>(null)
 
     private val screenText = TerminalScreenText()
     private var collectJob: Job? = null

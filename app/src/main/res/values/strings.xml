@@ -240,6 +240,7 @@
     <string name="hide_keyboard">Hide keyboard</string>
     <string name="reset_terminal">Reset terminal</string>
     <string name="keep_screen_on">Keep screen on</string>
+    <string name="ime_composition">IME composition</string>
     <string name="first_run_title">Install your first Linux environment</string>
     <string name="first_run_body">Ubuntu 26.04 suits most development work. Download size about 375 MB.</string>
     <string name="install_ubuntu">Install Ubuntu</string>
