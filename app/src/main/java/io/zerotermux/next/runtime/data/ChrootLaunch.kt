@@ -2,6 +2,7 @@ package io.zerotermux.next.runtime.data
 
 import io.zerotermux.next.runtime.ChrootBind
 import io.zerotermux.next.runtime.ChrootOptions
+import io.zerotermux.next.runtime.ChrootTeardownStep
 import io.zerotermux.next.runtime.LaunchSpec
 import io.zerotermux.next.runtime.RuntimePaths
 
@@ -23,6 +24,8 @@ internal object ChrootLaunch {
      * the container environment itself and presets PATH, TMPDIR, SHELL,
      * TERM and LANG; the -e pairs then apply the same guest environment the
      * other rootfs engines get, so the container sees only those variables.
+     * [workDir] is the guest working directory for -W; null leaves ruri's
+     * default (/).
      */
     fun launch(
         paths: RuntimePaths,
@@ -31,8 +34,9 @@ internal object ChrootLaunch {
         program: String,
         args: List<String> = emptyList(),
         extraEnv: Map<String, String> = emptyMap(),
+        workDir: String? = null,
     ): LaunchSpec {
-        val argv = ruriArguments(rootfs, options, program, args, extraEnv)
+        val argv = ruriArguments(rootfs, options, program, args, extraEnv, workDir)
         val command = shellJoin(listOf(ruriPath(paths)) + argv)
         return suSpec(paths, command)
     }
@@ -42,6 +46,20 @@ internal object ChrootLaunch {
         val command = shellJoin(listOf(ruriPath(paths), "-U", normalizeRootfs(rootfs)))
         return suSpec(paths, command)
     }
+
+    /**
+     * The ordered steps that must run before a chroot environment's rootfs may
+     * be deleted: [ChrootTeardownStep.Stop] first undoes the session's mounts,
+     * then [ChrootTeardownStep.VerifyUnmounted] proves nothing is left under
+     * the rootfs — rm -rf follows a live bind mount and has destroyed internal
+     * storage before (doc/runtime.md). The caller runs them in order and must
+     * not delete while the mount check still reports entries.
+     */
+    fun teardownSteps(paths: RuntimePaths, rootfs: String): List<ChrootTeardownStep> =
+        listOf(
+            ChrootTeardownStep.Stop(stop(paths, rootfs)),
+            ChrootTeardownStep.VerifyUnmounted(normalizeRootfs(rootfs)),
+        )
 
     /**
      * The ruri command line as separate words, without the su wrapper and
@@ -55,6 +73,7 @@ internal object ChrootLaunch {
         program: String,
         args: List<String>,
         extraEnv: Map<String, String>,
+        workDir: String? = null,
     ): List<String> {
         val normalized = normalizeRootfs(rootfs)
         val argv = mutableListOf<String>()
@@ -93,6 +112,12 @@ internal object ChrootLaunch {
         }
         for ((key, value) in rootfsGuestEnv(true, extraEnv)) {
             argv += listOf("-e", key, value)
+        }
+        if (workDir != null) {
+            require(workDir.startsWith("/")) {
+                "workDir must be an absolute guest path: $workDir"
+            }
+            argv += listOf("-W", workDir)
         }
         argv += normalized
         argv += program

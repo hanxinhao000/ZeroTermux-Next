@@ -5,6 +5,7 @@ import io.zerotermux.next.runtime.data.FakeProcFiles
 import io.zerotermux.next.runtime.data.ProotLaunch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -202,6 +203,61 @@ class RuntimeLaunchTest {
         assertFalse(env.keys.any { it.startsWith("PROOT_") || it == "LD_LIBRARY_PATH" })
     }
 
+    @Test
+    fun prootRootfsLaunchBindsAndWorkDir() {
+        val spec = ProotLaunch.rootfsLaunch(
+            paths(), rootfs, "/bin/bash", listOf("-l"),
+            fakeRoot = true,
+            binds = listOf(
+                ChrootBind("/sdcard", "/sdcard"),
+                ChrootBind("/data/media", "/media", readOnly = true),
+            ),
+            workDir = "/home/dev",
+        )
+        val args = spec.arguments
+        val binds = bindSpecs(args)
+        assertTrue(binds.contains("/sdcard:/sdcard"))
+        assertTrue(binds.contains("/data/media:/media"))
+        // PRoot has no read-only bind: the readOnly directory mounts read-write.
+        assertFalse(binds.any { it.endsWith(":ro") })
+        assertEquals("/home/dev", args[args.indexOf("-w") + 1])
+        // The binds join the built-in ones before -w.
+        assertTrue(args.indexOf("-r") < args.indexOf("/sdcard:/sdcard"))
+        assertTrue(args.indexOf("/data/media:/media") < args.indexOf("-w"))
+        // HOME stays fakeRoot-derived; the caller overrides it through extraEnv.
+        val envIndex = args.indexOf("-i")
+        val env = envMap(args.subList(envIndex + 1, args.size - 2))
+        assertEquals("/root", env["HOME"])
+    }
+
+    @Test
+    fun prootRootfsLaunchRejectsBadBindsAndWorkDir() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ProotLaunch.rootfsLaunch(
+                paths(), rootfs, "/bin/sh", emptyList(), fakeRoot = true,
+                binds = listOf(ChrootBind("relative", "/mnt")),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ProotLaunch.rootfsLaunch(
+                paths(), rootfs, "/bin/sh", emptyList(), fakeRoot = true,
+                binds = listOf(ChrootBind("/data", "relative")),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ProotLaunch.rootfsLaunch(
+                paths(), rootfs, "/bin/sh", emptyList(), fakeRoot = true,
+                binds = listOf(ChrootBind("/data", "/")),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ProotLaunch.rootfsLaunch(
+                paths(), rootfs, "/bin/sh", emptyList(), fakeRoot = true,
+                workDir = "relative/dir",
+            )
+        }
+    }
+
     // endregion
 
     // region ChrootNgLaunch.rootfsLaunch
@@ -272,6 +328,45 @@ class RuntimeLaunchTest {
         // The guest never sees the host TMPDIR; it is chroot-ng's own variable.
         assertFalse(specs.any { it.startsWith("TMPDIR=") })
         assertEquals(mapOf("TMPDIR" to "$filesDir/cng-tmp"), spec.environment)
+    }
+
+    @Test
+    fun chrootNgLaunchBindsAndWorkDir() {
+        val spec = ChrootNgLaunch.rootfsLaunch(
+            paths(), rootfs, "/bin/bash", listOf("-l"), fakeRoot = true,
+            binds = listOf(
+                ChrootBind("/sdcard", "/sdcard"),
+                ChrootBind("/data/media", "/media", readOnly = true),
+                ChrootBind("/persist", "/persist"),
+            ),
+            workDir = "/home/dev",
+        )
+        val args = spec.arguments
+        // The built-in binds come first; the caller's follow in order.
+        assertEquals(
+            listOf(
+                "/sys:/sys", "/dev/urandom:/dev/random",
+                "/sdcard:/sdcard", "/data/media:/media:ro", "/persist:/persist",
+            ),
+            bindSpecs(args),
+        )
+        assertEquals("/home/dev", args[args.indexOf("-w") + 1])
+    }
+
+    @Test
+    fun chrootNgLaunchRejectsBadBindsAndWorkDir() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ChrootNgLaunch.rootfsLaunch(
+                paths(), rootfs, "/bin/sh", emptyList(), fakeRoot = true,
+                binds = listOf(ChrootBind("/data", "relative")),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ChrootNgLaunch.rootfsLaunch(
+                paths(), rootfs, "/bin/sh", emptyList(), fakeRoot = true,
+                workDir = "relative/dir",
+            )
+        }
     }
 
     // endregion

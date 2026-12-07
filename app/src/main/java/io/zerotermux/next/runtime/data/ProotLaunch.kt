@@ -1,5 +1,6 @@
 package io.zerotermux.next.runtime.data
 
+import io.zerotermux.next.runtime.ChrootBind
 import io.zerotermux.next.runtime.FAKE_KERNEL_HOSTNAME
 import io.zerotermux.next.runtime.FAKE_KERNEL_RELEASE
 import io.zerotermux.next.runtime.FAKE_KERNEL_VERSION
@@ -54,7 +55,10 @@ internal object ProotLaunch {
      * Rootfs environment: the rootfs is the guest root. Fake root, hardlink and
      * SysV IPC emulation follow proot-distro's session command; the /proc files
      * Android denies are covered by [FakeProcFiles] written to its sysdata dir.
-     * [program] is a guest path inside the rootfs.
+     * [program] is a guest path inside the rootfs. [binds] adds host directories
+     * the caller wants visible inside; PRoot has no read-only bind, so
+     * [ChrootBind.readOnly] mounts read-write. [workDir] is the guest working
+     * directory for -w; null keeps the fakeRoot-derived default (/root or /).
      */
     fun rootfsLaunch(
         paths: RuntimePaths,
@@ -63,7 +67,12 @@ internal object ProotLaunch {
         args: List<String>,
         extraEnv: Map<String, String> = emptyMap(),
         fakeRoot: Boolean,
+        binds: List<ChrootBind> = emptyList(),
+        workDir: String? = null,
     ): LaunchSpec {
+        require(workDir == null || workDir.startsWith("/")) {
+            "workDir must be an absolute guest path: $workDir"
+        }
         val argv = mutableListOf(
             "--kill-on-exit",
             "--link2symlink",
@@ -86,8 +95,19 @@ internal object ProotLaunch {
             "-b", "$rootfs/tmp:/dev/shm",
         )
         argv += FakeProcFiles.binds(FakeProcFiles.sysdataDir(rootfs))
+        for (bind in binds) {
+            require(bind.hostPath.startsWith("/")) {
+                "bind host path must be absolute: ${bind.hostPath}"
+            }
+            require(bind.guestPath.startsWith("/") && bind.guestPath != "/") {
+                "bind guest path must be absolute inside the rootfs: ${bind.guestPath}"
+            }
+            // PRoot has no read-only bind; readOnly mounts read-write.
+            argv += "-b"
+            argv += "${bind.hostPath}:${bind.guestPath}"
+        }
         argv += "-w"
-        argv += if (fakeRoot) "/root" else "/"
+        argv += workDir ?: if (fakeRoot) "/root" else "/"
         argv += "/usr/bin/env"
         argv += "-i"
         argv += rootfsGuestEnv(fakeRoot, extraEnv).map { "${it.key}=${it.value}" }

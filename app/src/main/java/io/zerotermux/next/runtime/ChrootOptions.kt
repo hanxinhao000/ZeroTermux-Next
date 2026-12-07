@@ -69,3 +69,20 @@ internal data class ChrootOptions(
      */
     val readOnlyRootfs: Boolean = false,
 )
+
+/**
+ * One step of the ordered teardown a chroot environment needs before its
+ * rootfs may be deleted;
+ * [io.zerotermux.next.runtime.data.ChrootLaunch.teardownSteps] returns them in
+ * execution order.
+ */
+internal sealed interface ChrootTeardownStep {
+    /** Runs this spec to completion: `ruri -U` kills the container and unmounts its mounts. */
+    data class Stop(val spec: LaunchSpec) : ChrootTeardownStep
+    /**
+     * Reads /proc/mounts and passes it to
+     * [io.zerotermux.next.runtime.data.ChrootLaunch.mountsUnder] with [rootfs];
+     * a non-empty result means mounts remain and the deletion must not proceed.
+     */
+    data class VerifyUnmounted(val rootfs: String) : ChrootTeardownStep
+}

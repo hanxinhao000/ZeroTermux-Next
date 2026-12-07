@@ -26,16 +26,18 @@ class RuriLaunchTest {
         program: String = "/bin/bash",
         args: List<String> = emptyList(),
         extraEnv: Map<String, String> = emptyMap(),
+        workDir: String? = null,
         rootfsDir: String = rootfs,
-    ) = ChrootLaunch.launch(paths(), rootfsDir, options, program, args, extraEnv)
+    ) = ChrootLaunch.launch(paths(), rootfsDir, options, program, args, extraEnv, workDir)
 
     private fun argv(
         options: ChrootOptions = ChrootOptions(),
         program: String = "/bin/bash",
         args: List<String> = emptyList(),
         extraEnv: Map<String, String> = emptyMap(),
+        workDir: String? = null,
         rootfsDir: String = rootfs,
-    ) = ChrootLaunch.ruriArguments(rootfsDir, options, program, args, extraEnv)
+    ) = ChrootLaunch.ruriArguments(rootfsDir, options, program, args, extraEnv, workDir)
 
     /** The "-e KEY VALUE" triples before the rootfs, as a map. */
     private fun envPairs(args: List<String>): Map<String, String> {
@@ -224,6 +226,25 @@ class RuriLaunchTest {
         assertEquals("/resolv.conf", ChrootLaunch.resolvConfPath("/rootfs"))
     }
 
+    @Test
+    fun workDirBecomesDashW() {
+        val args = argv(workDir = "/home/dev")
+        val index = args.indexOf("-W")
+        assertEquals("/home/dev", args[index + 1])
+        // -W is an option: it precedes the rootfs, the guest command still closes the line.
+        assertTrue(index < args.indexOf(rootfs))
+        assertEquals(rootfs, args[args.size - 2])
+        assertEquals("/bin/bash", args.last())
+    }
+
+    @Test
+    fun workDirIsOptionalAndValidated() {
+        // Null keeps ruri's own default (/): no -W is emitted.
+        assertFalse(argv().contains("-W"))
+        expectIllegalArgument { argv(workDir = "relative/dir") }
+        expectIllegalArgument { launch(workDir = "home") }
+    }
+
     // endregion
 
     // region escaping
@@ -344,6 +365,32 @@ class RuriLaunchTest {
         assertEquals(emptyList<String>(), mountsUnder(rootfs, ""))
         assertEquals(emptyList<String>(), mountsUnder(rootfs, "not a mounts file\n"))
         expectIllegalArgument { mountsUnder("relative/rootfs", text) }
+    }
+
+    // endregion
+
+    // region teardownSteps
+
+    @Test
+    fun teardownStepsStopThenVerifyMounts() {
+        val steps = ChrootLaunch.teardownSteps(paths(), rootfs)
+        assertEquals(2, steps.size)
+        // Step 1 is the ruri -U spec; step 2 is the mounts check on the same rootfs.
+        val stop = steps[0] as ChrootTeardownStep.Stop
+        assertEquals(ChrootLaunch.stop(paths(), rootfs), stop.spec)
+        val verify = steps[1] as ChrootTeardownStep.VerifyUnmounted
+        assertEquals(rootfs, verify.rootfs)
+    }
+
+    @Test
+    fun teardownStepsNormalizeTheRootfs() {
+        val steps = ChrootLaunch.teardownSteps(paths(), "$rootfs/")
+        val stop = steps[0] as ChrootTeardownStep.Stop
+        assertEquals(ChrootLaunch.stop(paths(), rootfs), stop.spec)
+        val verify = steps[1] as ChrootTeardownStep.VerifyUnmounted
+        assertEquals(rootfs, verify.rootfs)
+        expectIllegalArgument { ChrootLaunch.teardownSteps(paths(), "relative/rootfs") }
+        expectIllegalArgument { ChrootLaunch.teardownSteps(paths(), "/") }
     }
 
     // endregion
