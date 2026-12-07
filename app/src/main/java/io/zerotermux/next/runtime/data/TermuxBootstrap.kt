@@ -15,6 +15,8 @@ import java.util.Collections
 import java.util.zip.ZipEntry
 import java.util.zip.ZipException
 import java.util.zip.ZipFile
+import org.json.JSONException
+import org.json.JSONObject
 
 /**
  * The official Termux bootstrap archive: the pinned release is read from the
@@ -77,19 +79,21 @@ internal object TermuxBootstrap {
      */
     fun parseRelease(json: String): Release? {
         val root = try {
-            Json.parse(json) as? JsonValue.Obj
-        } catch (e: JsonException) {
+            JSONObject(json)
+        } catch (e: JSONException) {
             return null
-        } ?: return null
-        val version = (root["version"] as? JsonValue.Str)?.value
+        }
+        val version = (root.opt("version") as? String)
             ?.takeIf { it.isNotEmpty() } ?: return null
-        val files = root["files"] as? JsonValue.Obj ?: return null
+        val files = root.opt("files") as? JSONObject ?: return null
         val archives = LinkedHashMap<String, Archive>()
-        for ((abi, value) in files.fields) {
-            val entry = value as? JsonValue.Obj ?: return null
-            val url = (entry["url"] as? JsonValue.Str)?.value
+        val abis = files.keys()
+        while (abis.hasNext()) {
+            val abi = abis.next()
+            val entry = files.opt(abi) as? JSONObject ?: return null
+            val url = (entry.opt("url") as? String)
                 ?.takeIf { it.isNotEmpty() } ?: return null
-            val sha256 = (entry["sha256"] as? JsonValue.Str)?.value
+            val sha256 = (entry.opt("sha256") as? String)
                 ?.takeIf { SHA256_HEX.matches(it) } ?: return null
             if (abi.isEmpty()) return null
             archives[abi] = Archive(abi = abi, url = url, sha256 = sha256)
