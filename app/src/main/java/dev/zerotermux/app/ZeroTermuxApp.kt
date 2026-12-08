@@ -34,6 +34,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zerotermux.ai.AgentContext
 import dev.zerotermux.ai.AgentTurn
+import dev.zerotermux.catalog.CatalogState
+import dev.zerotermux.catalog.PluginItem
 import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.environment.profileUsage
 import dev.zerotermux.environment.data.readPreviewManifest
@@ -81,6 +83,8 @@ import dev.zerotermux.environment.ui.EnvironmentDetails
 import dev.zerotermux.environment.ui.EnvironmentHome
 import dev.zerotermux.environment.ui.EditEnvironmentDialog
 import dev.zerotermux.plugins.PluginCallResult
+import dev.zerotermux.plugins.PluginCatalogState
+import dev.zerotermux.plugins.PluginDownloadState
 import dev.zerotermux.plugins.PluginImportResult
 import dev.zerotermux.plugins.PluginInspection
 import dev.zerotermux.plugins.PluginKind
@@ -153,6 +157,7 @@ internal fun ZeroTermuxApp(
     var showAdd by rememberSaveable { mutableStateOf(false) }
     val installedPlugins by model.plugins.installed.collectAsStateWithLifecycle()
     val realPlugins by model.plugins.plugins.collectAsStateWithLifecycle()
+    val pluginDownloadStates by model.pluginDownloads.states.collectAsStateWithLifecycle()
     val colorSchemes by model.plugins.colorSchemes.collectAsStateWithLifecycle()
     val keyLayouts by model.plugins.keyLayouts.collectAsStateWithLifecycle()
     val colorSelection by model.plugins.colorSelection.collectAsStateWithLifecycle()
@@ -208,18 +213,30 @@ internal fun ZeroTermuxApp(
     val canBatchDelete = selected.isNotEmpty()
     val canBatchExport = selected.isNotEmpty()
     val scope = rememberCoroutineScope()
-    // The market lists the catalog examples plus everything installed from a .ztplugin file;
-    // the catalog is example data, so the master switch decides whether it shows at all.
-    val pluginEntries = (if (snapshot.showExamples) PluginCatalog.map { it.toEntry() } else emptyList()) +
-        realPlugins.map { it.toEntry() }
+    // The market lists catalog plugins first, then installed plugins the catalog does not
+    // list, then the mock examples while the master switch is on.
+    val catalogPluginItems = (catalogState as? CatalogState.Ready)
+        ?.catalog?.items?.filterIsInstance<PluginItem>().orEmpty()
+    val pluginEntries = pluginMarketEntries(
+        catalogPluginItems,
+        realPlugins,
+        if (snapshot.showExamples) PluginCatalog.map { it.toEntry() } else emptyList(),
+    )
+    val pluginCatalogState = when (val state = catalogState) {
+        CatalogState.Loading -> PluginCatalogState.Loading
+        is CatalogState.Ready -> PluginCatalogState.Ready(state.cachedAt)
+        CatalogState.Unreachable -> PluginCatalogState.Unreachable
+        CatalogState.Unconfigured -> PluginCatalogState.Unconfigured
+    }
     val terminalColors = colorSchemes.firstOrNull { it.key == colorSelection }?.colors
     val extraKeyRows = keyLayouts.firstOrNull { it.key == keySelection }?.rows ?: ExtraKeyRows
     var pluginImportError by remember { mutableStateOf<PluginImportResult?>(null) }
-    val pluginImport by model.pluginImportResult.collectAsStateWithLifecycle()
     val sshConnect by model.sshConnectResult.collectAsStateWithLifecycle()
-    // The picked package waits in the cache until the confirm page installs or discards it;
-    // the path is saveable so a restored confirm page re-reads the same file.
+    // The picked or downloaded package waits for the confirm page; the path is saveable so a
+    // restored confirm page re-reads the same file. pendingPluginScope is the environment set
+    // the user picked for a catalog install, applied once the package lands.
     var pendingPluginImport by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingPluginScope by rememberSaveable { mutableStateOf<List<Long>?>(null) }
     var pluginInspection by remember { mutableStateOf<PluginInspection?>(null) }
     var pluginImportBusy by remember { mutableStateOf(false) }
     LaunchedEffect(pendingPluginImport) {
@@ -233,9 +250,21 @@ internal fun ZeroTermuxApp(
                 .getOrNull() ?: PluginInspection.Rejected(PluginRejectReason.IoError)
         }
     }
+    // A verified catalog package hands off to the same confirm page a picked file uses.
+    val readyPluginDownload = pluginDownloadStates.entries
+        .firstOrNull { it.value is PluginDownloadState.Ready }
+    LaunchedEffect(readyPluginDownload?.key) {
+        val ready = readyPluginDownload ?: return@LaunchedEffect
+        val state = ready.value as PluginDownloadState.Ready
+        model.pluginDownloads.consume(ready.key)
+        pendingPluginScope = state.installScope?.toList()
+        pendingPluginImport = state.file.absolutePath
+        nav.page = Page.PluginImport
+    }
     fun clearPendingPluginImport() {
         pendingPluginImport?.let { path -> runCatching { File(path).delete() } }
         pendingPluginImport = null
+        pendingPluginScope = null
         pluginInspection = null
         pluginImportBusy = false
     }
@@ -267,10 +296,13 @@ internal fun ZeroTermuxApp(
                 file.delete()
             }
             pluginImportBusy = false
+            val installScope = pendingPluginScope
+            pendingPluginScope = null
             pendingPluginImport = null
             pluginInspection = null
             when (result) {
                 is PluginImportResult.Installed -> {
+                    installScope?.let { model.plugins.setScope(result.pluginId, it.toSet()) }
                     nav.pluginId = result.pluginId
                     nav.pluginFromDetails = false
                     nav.page = Page.PluginDetail
@@ -481,22 +513,6 @@ internal fun ZeroTermuxApp(
         }
     }
 
-    LaunchedEffect(pluginImport) {
-        when (val result = pluginImport) {
-            is PluginImportResult.Installed -> {
-                model.pluginImportResult.value = null
-                nav.pluginId = result.pluginId
-                nav.pluginFromDetails = false
-                nav.page = Page.PluginDetail
-            }
-            null -> Unit
-            else -> {
-                model.pluginImportResult.value = null
-                pluginImportError = result
-            }
-        }
-    }
-
     LaunchedEffect(sshConnect) {
         when (val result = sshConnect) {
             is SshConnectResult.Opened -> {
@@ -543,8 +559,9 @@ internal fun ZeroTermuxApp(
     LaunchedEffect(nav.page, environment) {
         if (nav.page == Page.Details && environment == null) closePage()
     }
-    LaunchedEffect(nav.page, nav.pluginId, realPlugins) {
+    LaunchedEffect(nav.page, nav.pluginId, realPlugins, catalogPluginItems) {
         if (nav.page == Page.PluginDetail &&
+            catalogPluginItems.none { it.id == nav.pluginId } &&
             PluginCatalog.none { it.id == nav.pluginId } && realPlugins.none { it.id == nav.pluginId }
         ) {
             closePage()
@@ -1023,10 +1040,23 @@ internal fun ZeroTermuxApp(
                     PluginDetail(
                         entry = entry,
                         install = installedPlugins[entry.id],
+                        download = pluginDownloadStates[entry.id]
+                            ?.takeIf { it !is PluginDownloadState.Ready },
                         environments = snapshot.environments,
                         onInstall = { envs ->
-                            PluginCatalog.find { it.id == entry.id }?.let { model.plugins.install(it, envs) }
+                            if (catalogPluginItems.any { it.id == entry.id }) {
+                                // The target dialog submits every picked environment; picking
+                                // all of them means no scope restriction at all.
+                                val applicable = snapshot.environments
+                                    .filter { entry.appliesTo(it) }
+                                    .mapTo(HashSet()) { it.id }
+                                model.installCatalogPlugin(entry.id, envs?.takeIf { it != applicable })
+                            } else {
+                                PluginCatalog.find { it.id == entry.id }
+                                    ?.let { model.plugins.install(it, envs) }
+                            }
                         },
+                        onCancelDownload = { model.pluginDownloads.cancel(entry.id) },
                         onEnabled = { model.plugins.setEnabled(entry.id, it) },
                         onUninstall = { model.plugins.uninstall(entry.id) },
                         onScope = { model.plugins.setScope(entry.id, it) },
@@ -1090,6 +1120,7 @@ internal fun ZeroTermuxApp(
                     )
                     Destination.Plugins -> PluginMarket(
                         catalog = pluginEntries,
+                        catalogState = pluginCatalogState,
                         installed = installedPlugins,
                         environments = snapshot.environments,
                         onOpen = {
@@ -1097,7 +1128,8 @@ internal fun ZeroTermuxApp(
                             nav.pluginFromDetails = false
                             nav.page = Page.PluginDetail
                         },
-                        onImportFile = model::importPlugin,
+                        onImportFile = { importPlugin(it) },
+                        onRefreshCatalog = model.catalogRepository::refresh,
                         modifier = modifier,
                     )
                 } }

@@ -330,6 +330,7 @@
     <string name="plugin_no_results">Tidak ada plugin yang cocok</string>
     <string name="all_environments">Semua lingkungan</string>
     <string name="plugin_installs">%1$s kali instalasi</string>
+    <string name="plugin_download_stalled">Unduhan terhenti. Periksa koneksi dan coba lagi.</string>
     <string name="plugin_extra_keys">Editor tombol ekstra</string>
     <string name="plugin_extra_keys_summary">Edit baris tombol ekstra di bawah terminal secara visual.</string>
     <string name="plugin_extra_keys_about">Seret tombol untuk mengubah urutan dan tambahkan kombinasi tombol atau cuplikan perintah. Setelan disimpan per lingkungan.</string>

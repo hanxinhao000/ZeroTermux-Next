@@ -347,6 +347,7 @@
     <string name="plugin_no_results">没有符合条件的插件</string>
     <string name="all_environments">所有环境</string>
     <string name="plugin_installs">%1$s 次安装</string>
+    <string name="plugin_download_stalled">下载停滞。请检查网络后重试。</string>
     <string name="plugin_extra_keys">扩展按键编辑</string>
     <string name="plugin_extra_keys_summary">用可视化方式编辑终端底部的扩展按键。</string>
     <string name="plugin_extra_keys_about">拖动即可调整按键顺序，可添加组合键和常用命令片段。设置按环境分别保存。</string>

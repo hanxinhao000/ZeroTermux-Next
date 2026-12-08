@@ -2,13 +2,15 @@ package dev.zerotermux.plugins
 
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.PackageOrigin
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.allows
 
 /**
- * One plugin as the market and detail pages show it, built either from a catalog
- * example ([Plugin]) or from an installed plugin's manifest ([InstalledPlugin]).
- * Fields the source cannot provide are null and the page hides them.
+ * One plugin as the market and detail pages show it, built from a catalog entry
+ * ([PluginItem] mapped in the app layer), a catalog example ([Plugin]) or an installed
+ * plugin's manifest ([InstalledPlugin]). Fields the source cannot provide are null and the
+ * page hides them.
  */
 internal data class PluginEntry(
     val id: String,
@@ -35,13 +37,26 @@ internal data class PluginEntry(
     val execChanges: List<Int>,
     /** Changelog entries; null hides the section (installed plugins have no catalog entry). */
     val whatsNew: LocalizedText?,
-    /** The installed plugin behind this entry; null for catalog examples. */
+    /** The installed plugin behind this entry; null for catalog entries not yet installed. */
     val installed: InstalledPlugin?,
+    /** Official or community, as the download catalog declares; null shows no tag. */
+    val origin: PackageOrigin?,
+    /** The person who shared a community package; null for official and local entries. */
+    val sharedBy: String?,
+    /**
+     * True when every contribution is a data file the app reads itself: such a plugin needs
+     * no script host, so it applies to every runtime its other declarations allow.
+     */
+    val dataOnly: Boolean,
 ) {
     fun appliesTo(environment: LinuxEnvironment): Boolean {
         val applies = (worksIn == null || environment.distribution in worksIn) &&
             runtimes.allows(environment.runtime)
-        // A real plugin's scripts need an engine that can host them.
-        return applies && (installed == null || environment.runtime in SCRIPT_HOST_RUNTIMES)
+        // Script-running plugins need an engine that can host them; data-only ones do not.
+        return applies && (dataOnly || environment.runtime in SCRIPT_HOST_RUNTIMES)
     }
+
+    /** True when [install] is older than the version this entry advertises. */
+    fun updateAvailable(install: PluginInstall): Boolean =
+        compareVersions(install.version, version) < 0
 }

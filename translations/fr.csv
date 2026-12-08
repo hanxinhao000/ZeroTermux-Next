@@ -346,6 +346,7 @@ uninstall_body,,"Its settings and data will be removed. To stop using it for now
 plugin_no_results,,No matching plugins,没有符合条件的插件,Aucun plugin correspondant,
 all_environments,,All environments,所有环境,Tous les environnements,
 plugin_installs,,%1$s installs,%1$s 次安装,%1$s installations,
+plugin_download_stalled,,The download stopped making progress. Check the connection and try again.,下载停滞。请检查网络后重试。,Le téléchargement s'est arrêté. Vérifiez la connexion et réessayez.,
 plugin_extra_keys,,Extra keys editor,扩展按键编辑,Éditeur de touches supplémentaires,
 plugin_extra_keys_summary,,Edit the extra keys row under the terminal visually.,用可视化方式编辑终端底部的扩展按键。,Modifiez visuellement la rangée de touches supplémentaires sous le terminal.,
 plugin_extra_keys_about,,Drag keys to reorder them and add key combinations or command snippets. Settings are saved per environment.,拖动即可调整按键顺序，可添加组合键和常用命令片段。设置按环境分别保存。,Faites glisser les touches pour les réorganiser et ajoutez des combinaisons de touches ou des extraits de commandes. Les paramètres sont enregistrés par environnement.,

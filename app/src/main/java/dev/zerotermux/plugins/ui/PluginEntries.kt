@@ -6,6 +6,7 @@ import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.Plugin
 import dev.zerotermux.plugins.PluginEntry
+import dev.zerotermux.plugins.dataOnly
 import dev.zerotermux.plugins.declaredChanges
 import dev.zerotermux.plugins.distribution
 import dev.zerotermux.plugins.labelRes
@@ -34,6 +35,9 @@ internal fun Plugin.toEntry(): PluginEntry = PluginEntry(
     execChanges = execChanges,
     whatsNew = LocalizedText(stringResource(whatsNew), null),
     installed = null,
+    origin = null,
+    sharedBy = null,
+    dataOnly = execChanges.isEmpty(),
 )
 
 /** An installed plugin's manifest as a [PluginEntry]; what the manifest cannot say stays null. */
@@ -58,5 +62,8 @@ internal fun InstalledPlugin.toEntry(): PluginEntry {
         execChanges = changes.exec.map { it.labelRes },
         whatsNew = null,
         installed = this,
+        origin = null,
+        sharedBy = null,
+        dataOnly = manifest.dataOnly,
     )
 }

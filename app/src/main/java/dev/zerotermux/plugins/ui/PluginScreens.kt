@@ -39,6 +39,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +60,7 @@ import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.InlineTag
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SearchField
 import dev.zerotermux.common.SectionHeading
@@ -66,12 +68,18 @@ import dev.zerotermux.common.actionCheckbox
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.facts
+import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.PackageOrigin
+import dev.zerotermux.environment.formatBytes
 import dev.zerotermux.environment.label
 import dev.zerotermux.environment.ui.DistributionIcon
 import dev.zerotermux.environment.ui.displayName
 import dev.zerotermux.environment.ui.shortLabel
+import dev.zerotermux.plugins.PluginCatalogState
+import dev.zerotermux.plugins.PluginDownloadFailure
+import dev.zerotermux.plugins.PluginDownloadState
 import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.PluginImportResult
 import dev.zerotermux.plugins.PluginInspection
@@ -79,10 +87,11 @@ import dev.zerotermux.plugins.PluginInstall
 import dev.zerotermux.plugins.PluginRejectReason
 import dev.zerotermux.plugins.capabilityChanges
 import dev.zerotermux.plugins.compareVersions
-import dev.zerotermux.plugins.dataOnly
 import dev.zerotermux.plugins.declaredChanges
 import dev.zerotermux.plugins.distribution
 import dev.zerotermux.plugins.labelRes
+import java.text.DateFormat
+import java.util.Date
 
 private enum class PluginFilter(val label: Int) { All(R.string.filter_all), Installed(R.string.filter_installed), Updates(R.string.filter_updates) }
 
@@ -99,10 +108,12 @@ private fun worksInText(entry: PluginEntry): String {
 @Composable
 internal fun PluginMarket(
     catalog: List<PluginEntry>,
+    catalogState: PluginCatalogState,
     installed: Map<String, PluginInstall>,
     environments: List<LinuxEnvironment>,
     onOpen: (String) -> Unit,
     onImportFile: (Uri) -> Unit,
+    onRefreshCatalog: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -117,7 +128,7 @@ internal fun PluginMarket(
         val matchesFilter = when (filter) {
             PluginFilter.All -> true
             PluginFilter.Installed -> install != null
-            PluginFilter.Updates -> install != null && install.version != entry.version
+            PluginFilter.Updates -> install != null && entry.updateAvailable(install)
         }
         val matchesMine = !mineOnly || environments.any { entry.appliesTo(it) }
         matchesFilter && matchesMine && (query.isBlank() || names.getValue(entry.id).contains(query.trim(), ignoreCase = true))
@@ -149,6 +160,37 @@ internal fun PluginMarket(
                     supportingContent = { Text(stringResource(R.string.plugin_install_from_file_body)) },
                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 )
+            }
+            when (catalogState) {
+                PluginCatalogState.Unreachable -> item {
+                    Column(
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.catalog_unreachable),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        ActionTextButton(onClick = onRefreshCatalog) {
+                            Text(stringResource(R.string.retry))
+                        }
+                    }
+                }
+                is PluginCatalogState.Ready -> catalogState.cachedAt?.let { writtenAt ->
+                    item {
+                        Text(
+                            stringResource(
+                                R.string.catalog_cached,
+                                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                                    .format(Date(writtenAt)),
+                            ),
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                else -> Unit
             }
             item {
                 SearchField(
@@ -208,20 +250,32 @@ internal fun PluginIcon(entry: PluginEntry, size: androidx.compose.ui.unit.Dp = 
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PluginRow(entry: PluginEntry, install: PluginInstall?, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     // Install state sits under the name instead of in a trailing column, so long names keep the full width.
     val status = when {
         install == null -> null
-        install.version != entry.version -> R.string.plugin_update_available
+        entry.updateAvailable(install) -> R.string.plugin_update_available
         !install.enabled -> R.string.plugin_disabled
         else -> R.string.plugin_installed
     }
     ListItem(
         modifier = Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(20.dp)).actionRow(onClick = onClick),
         leadingContent = { PluginIcon(entry) },
-        headlineContent = { Text(entry.name.resolve()) },
+        headlineContent = {
+            // The official/community tag moves to the next line as a whole when the name is long.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(entry.name.resolve(), Modifier.align(Alignment.CenterVertically))
+                entry.origin?.let { origin ->
+                    InlineTag(
+                        stringResource(originTagRes(origin)),
+                        Modifier.align(Alignment.CenterVertically),
+                    )
+                }
+            }
+        },
         overlineContent = status?.let { label ->
             {
                 Text(
@@ -237,6 +291,9 @@ private fun PluginRow(entry: PluginEntry, install: PluginInstall?, onClick: () -
                     facts(
                         entry.developer,
                         entry.installs?.let { stringResource(R.string.plugin_installs, it) },
+                        entry.sharedBy?.let {
+                            stringResource(R.string.package_shared_by, keepTogether(it))
+                        },
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
@@ -252,13 +309,22 @@ private fun PluginRow(entry: PluginEntry, install: PluginInstall?, onClick: () -
     )
 }
 
+/** The market tag for a catalog item's origin, the same wording the distribution list uses. */
+private fun originTagRes(origin: PackageOrigin): Int = when (origin) {
+    PackageOrigin.Official -> R.string.origin_official
+    PackageOrigin.Community -> R.string.origin_community
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PluginDetail(
     entry: PluginEntry,
     install: PluginInstall?,
+    /** The running or failed package download for a catalog entry; null when none. */
+    download: PluginDownloadState?,
     environments: List<LinuxEnvironment>,
     onInstall: (Set<Long>?) -> Unit,
+    onCancelDownload: () -> Unit,
     onEnabled: (Boolean) -> Unit,
     onUninstall: () -> Unit,
     /** Changes which environments a real plugin applies to; null means every supported one. */
@@ -271,9 +337,9 @@ internal fun PluginDetail(
     var confirmUninstall by rememberSaveable { mutableStateOf(false) }
     var choosingTargets by rememberSaveable { mutableStateOf(false) }
     val targets = environments.filter { entry.appliesTo(it) }
-    // A real plugin that only contributes data files ignores environment scope, so offering
+    // A plugin that only contributes data files ignores environment scope, so offering
     // "installed in" would promise a choice that changes nothing.
-    val scopeMatters = entry.installed?.manifest?.dataOnly != true
+    val scopeMatters = !entry.dataOnly
     val needsChoice = scopeMatters && (entry.worksIn != null || entry.runtimes != null)
     val isReal = entry.installed != null
     fun requestInstall() {
@@ -304,66 +370,105 @@ internal fun PluginDetail(
             }
         }
         item {
-            // Install, update and the enabled switch replace each other in place.
-            AnimatedContent(
-                targetState = install,
-                contentKey = { it == null to (it?.version == entry.version) },
-                transitionSpec = {
-                    fadeIn(tween(SHORT_UI_TRANSITION_MS * 2)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) using
-                        SizeTransform(clip = false)
-                },
-                label = "plugin install state",
-            ) { install ->
-            when {
-                install == null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = ::requestInstall,
-                        enabled = !needsChoice || targets.isNotEmpty(),
+            when (download) {
+                is PluginDownloadState.Downloading -> Column(
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    LinearProgressIndicator(
+                        progress = {
+                            if (download.totalBytes > 0) {
+                                (download.downloadedBytes.toFloat() / download.totalBytes).coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
-                        elevation = null,
-                    ) {
-                        Text(stringResource(R.string.install))
-                    }
-                    if (needsChoice && targets.isEmpty()) {
-                        Text(
-                            stringResource(R.string.plugin_no_target, worksInText(entry)),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                }
-                else -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (install.version != entry.version) {
-                        Button(
-                            onClick = { onInstall(install.environments) },
-                            modifier = Modifier.fillMaxWidth(),
-                            elevation = null,
-                        ) {
-                            Text(stringResource(R.string.update_to, entry.version))
-                        }
-                    }
-                    // A real plugin can always be narrowed; a catalog example only once it has a scope.
-                    if (scopeMatters && (isReal || install.environments != null)) {
-                        val chosen = install.environments
-                        val names = if (chosen == null) {
-                            stringResource(R.string.all_environments)
-                        } else {
-                            environments.filter { it.id in chosen }.map { it.displayName() }
-                                .joinToString(stringResource(R.string.list_separator))
-                        }
-                        AppActionRow(
-                            label = stringResource(R.string.plugin_installed_in),
-                            value = names,
-                            onClick = { choosingTargets = true },
-                        )
-                    }
-                    SwitchRow(
-                        label = stringResource(R.string.plugin_enabled),
-                        checked = install.enabled,
-                        onChecked = onEnabled,
                     )
+                    Text(
+                        stringResource(
+                            R.string.install_bytes,
+                            formatBytes(download.downloadedBytes),
+                            formatBytes(download.totalBytes),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    ActionTextButton(onClick = onCancelDownload) {
+                        Text(stringResource(R.string.cancel))
+                    }
                 }
-            }
+                else -> Column {
+                    (download as? PluginDownloadState.Failed)?.let { failed ->
+                        Text(
+                            pluginDownloadFailureText(failed.kind),
+                            modifier = Modifier.padding(bottom = 8.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.error,
+                        )
+                    }
+                    // Install, update and the enabled switch replace each other in place.
+                    AnimatedContent(
+                        targetState = install,
+                        contentKey = { it == null to (it?.version == entry.version) },
+                        transitionSpec = {
+                            fadeIn(tween(SHORT_UI_TRANSITION_MS * 2)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) using
+                                SizeTransform(clip = false)
+                        },
+                        label = "plugin install state",
+                    ) { shown ->
+                        when {
+                            shown == null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = ::requestInstall,
+                                    enabled = !needsChoice || targets.isNotEmpty(),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    elevation = null,
+                                ) {
+                                    Text(stringResource(R.string.install))
+                                }
+                                if (needsChoice && targets.isEmpty()) {
+                                    Text(
+                                        stringResource(R.string.plugin_no_target, worksInText(entry)),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            else -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (entry.updateAvailable(shown)) {
+                                    Button(
+                                        onClick = { onInstall(shown.environments) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        elevation = null,
+                                    ) {
+                                        Text(stringResource(R.string.update_to, entry.version))
+                                    }
+                                }
+                                // A real plugin can always be narrowed; a catalog example only once it has a scope.
+                                if (scopeMatters && (isReal || shown.environments != null)) {
+                                    val chosen = shown.environments
+                                    val names = if (chosen == null) {
+                                        stringResource(R.string.all_environments)
+                                    } else {
+                                        environments.filter { it.id in chosen }.map { it.displayName() }
+                                            .joinToString(stringResource(R.string.list_separator))
+                                    }
+                                    AppActionRow(
+                                        label = stringResource(R.string.plugin_installed_in),
+                                        value = names,
+                                        onClick = { choosingTargets = true },
+                                    )
+                                }
+                                SwitchRow(
+                                    label = stringResource(R.string.plugin_enabled),
+                                    checked = shown.enabled,
+                                    onChecked = onEnabled,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
         item {
@@ -511,6 +616,16 @@ internal fun PluginDetail(
             },
         )
     }
+}
+
+/** Why a catalog plugin package could not be downloaded, as one sentence for people. */
+@Composable
+private fun pluginDownloadFailureText(kind: PluginDownloadFailure): String = when (kind) {
+    PluginDownloadFailure.Unreachable -> stringResource(R.string.catalog_unreachable)
+    PluginDownloadFailure.Failed -> stringResource(R.string.failure_install_download)
+    PluginDownloadFailure.NoProgress -> stringResource(R.string.plugin_download_stalled)
+    PluginDownloadFailure.Verify -> stringResource(R.string.failure_install_verify)
+    PluginDownloadFailure.Space -> stringResource(R.string.failure_install_space)
 }
 
 /** Why a picked `.ztplugin` file could not be installed, as one sentence for people. */

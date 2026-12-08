@@ -330,6 +330,7 @@
     <string name="plugin_no_results">条件に合うプラグインがありません</string>
     <string name="all_environments">すべての環境</string>
     <string name="plugin_installs">%1$s 回インストール</string>
+    <string name="plugin_download_stalled">ダウンロードが停滞しました。接続を確認してもう一度お試しください。</string>
     <string name="plugin_extra_keys">エクストラキーエディター</string>
     <string name="plugin_extra_keys_summary">ターミナル下部のエクストラキー行を視覚的に編集できます。</string>
     <string name="plugin_extra_keys_about">キーをドラッグして並べ替え、キーの組み合わせやコマンドスニペットを追加できます。設定は環境ごとに保存されます。</string>

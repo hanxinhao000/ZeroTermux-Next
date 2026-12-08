@@ -330,6 +330,7 @@
     <string name="plugin_no_results">Aucun plugin correspondant</string>
     <string name="all_environments">Tous les environnements</string>
     <string name="plugin_installs">%1$s installations</string>
+    <string name="plugin_download_stalled">Le téléchargement s\'est arrêté. Vérifiez la connexion et réessayez.</string>
     <string name="plugin_extra_keys">Éditeur de touches supplémentaires</string>
     <string name="plugin_extra_keys_summary">Modifiez visuellement la rangée de touches supplémentaires sous le terminal.</string>
     <string name="plugin_extra_keys_about">Faites glisser les touches pour les réorganiser et ajoutez des combinaisons de touches ou des extraits de commandes. Les paramètres sont enregistrés par environnement.</string>

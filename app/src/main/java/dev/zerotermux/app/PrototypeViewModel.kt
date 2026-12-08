@@ -11,7 +11,11 @@ import dev.zerotermux.ai.data.AiBackends
 import dev.zerotermux.ai.data.AiKeyStore
 import dev.zerotermux.ai.data.AiSettingsStore
 import dev.zerotermux.ai.data.RealAi
+import dev.zerotermux.catalog.CatalogState
+import dev.zerotermux.catalog.PluginItem
 import dev.zerotermux.catalog.data.CatalogRepository
+import dev.zerotermux.download.DownloadSite
+import dev.zerotermux.download.data.NetworkMonitor
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.ManifestExport
@@ -21,9 +25,7 @@ import dev.zerotermux.environment.data.writePreviewManifest
 import dev.zerotermux.environment.data.writePreviewManifests
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.PluginCallResult
-import dev.zerotermux.plugins.PluginImportResult
 import dev.zerotermux.plugins.PluginKind
-import dev.zerotermux.plugins.PluginRejectReason
 import dev.zerotermux.settings.Destination
 import dev.zerotermux.settings.data.AppLanguages
 import dev.zerotermux.settings.data.PermissionReminders
@@ -53,6 +55,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import dev.zerotermux.plugins.data.PluginPackageDownloads
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.plugins.data.PluginStore
 import dev.zerotermux.report.ProblemReportDraft
@@ -107,6 +110,14 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         application,
         showExamples = backend.snapshot.value.showExamples,
         repairMode = RepairMode.requested,
+    )
+    private val pluginDownloadMonitor = NetworkMonitor(application)
+    /** Catalog plugin package downloads; a verified file waits for the install confirm page. */
+    val pluginDownloads = PluginPackageDownloads(
+        downloadDir = File(application.filesDir, "plugin-downloads"),
+        scope = viewModelScope,
+        sites = DownloadSite.ALL,
+        networkState = pluginDownloadMonitor.state,
     )
     val pluginRuntime = PluginRuntime(application)
     val profiles = RuntimeProfiles.store(
@@ -335,24 +346,21 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
      * results are published as state the pages collect, since composition state dies on rotation.
      */
 
-    /** A finished .ztplugin import; the page opens the plugin or shows the rejection. */
-    val pluginImportResult = MutableStateFlow<PluginImportResult?>(null)
-
-    fun importPlugin(uri: Uri) {
-        viewModelScope.launch {
-            val file = copyPluginPackage(getApplication(), uri)
-            val result = try {
-                file?.let { plugins.importPackage(it) }
-            } finally {
-                // The cache copy is single-use; the sweep in copyPluginPackage covers crashes.
-                file?.delete()
-            } ?: PluginImportResult.Rejected(PluginRejectReason.IoError)
-            pluginImportResult.value = result
-        }
-    }
-
     fun rollbackPlugin(id: String) {
         viewModelScope.launch { plugins.rollback(id) }
+    }
+
+    /**
+     * Starts downloading the catalog package for [pluginId]; a verified file goes to the
+     * install confirm page with [installScope] — the environments picked on the detail page,
+     * or null for every applicable one.
+     */
+    fun installCatalogPlugin(pluginId: String, installScope: Set<Long>?) {
+        val item = (catalogRepository.state.value as? CatalogState.Ready)
+            ?.catalog?.items?.filterIsInstance<PluginItem>()
+            ?.firstOrNull { it.id == pluginId }
+            ?: return
+        pluginDownloads.start(item.toPackageRequest(installScope))
     }
 
     /** A terminal plugin action's outcome; the terminal page shows it once and clears it. */

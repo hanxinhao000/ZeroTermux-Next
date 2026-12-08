@@ -334,6 +334,7 @@ uninstall_body,,"Its settings and data will be removed. To stop using it for now
 plugin_no_results,,No matching plugins,没有符合条件的插件,条件に合うプラグインがありません,
 all_environments,,All environments,所有环境,すべての環境,
 plugin_installs,,%1$s installs,%1$s 次安装,%1$s 回インストール,
+plugin_download_stalled,,The download stopped making progress. Check the connection and try again.,下载停滞。请检查网络后重试。,ダウンロードが停滞しました。接続を確認してもう一度お試しください。,
 plugin_extra_keys,,Extra keys editor,扩展按键编辑,エクストラキーエディター,
 plugin_extra_keys_summary,,Edit the extra keys row under the terminal visually.,用可视化方式编辑终端底部的扩展按键。,ターミナル下部のエクストラキー行を視覚的に編集できます。,
 plugin_extra_keys_about,,Drag keys to reorder them and add key combinations or command snippets. Settings are saved per environment.,拖动即可调整按键顺序，可添加组合键和常用命令片段。设置按环境分别保存。,キーをドラッグして並べ替え、キーの組み合わせやコマンドスニペットを追加できます。設定は環境ごとに保存されます。,

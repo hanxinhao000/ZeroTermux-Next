@@ -364,6 +364,7 @@
     <string name="plugin_no_results">No matching plugins</string>
     <string name="all_environments">All environments</string>
     <string name="plugin_installs">%1$s installs</string>
+    <string name="plugin_download_stalled">The download stopped making progress. Check the connection and try again.</string>
     <string name="plugin_extra_keys">Extra keys editor</string>
     <string name="plugin_extra_keys_summary">Edit the extra keys row under the terminal visually.</string>
     <string name="plugin_extra_keys_about">Drag keys to reorder them and add key combinations or command snippets. Settings are saved per environment.</string>
