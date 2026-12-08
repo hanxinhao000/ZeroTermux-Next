@@ -2,6 +2,7 @@ package dev.zerotermux.plugins
 
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RuntimeKind
 
 /**
@@ -111,3 +112,25 @@ internal fun List<InstalledPlugin>.infoRowsFor(environment: LinuxEnvironment): L
         .flatMap { plugin ->
             plugin.manifest.contributions.infoRows.map { InfoRowSpec(plugin, it) }
         }
+
+/** A runtime a plugin provides, before its names are resolved for the current language. */
+internal data class PluginRuntimeContribution(
+    val ref: PluginRuntimeRef,
+    val name: LocalizedText,
+    val pluginName: LocalizedText,
+)
+
+/**
+ * The runtimes [plugins] provide to the creation flow and environment labels;
+ * [enabledOnly] limits the picker to enabled plugins while names resolve for all.
+ */
+internal fun List<InstalledPlugin>.runtimeContributions(enabledOnly: Boolean): List<PluginRuntimeContribution> =
+    filter { !enabledOnly || it.enabled }.flatMap { plugin ->
+        plugin.manifest.contributions.runtimes.map { runtime ->
+            PluginRuntimeContribution(
+                ref = PluginRuntimeRef(plugin.id, runtime.id),
+                name = runtime.name,
+                pluginName = plugin.manifest.name,
+            )
+        }
+    }

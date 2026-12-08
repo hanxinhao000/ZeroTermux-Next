@@ -70,7 +70,6 @@ import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
-import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.PreviewManifest
 import dev.zerotermux.environment.previewFilename
@@ -91,6 +90,8 @@ import dev.zerotermux.plugins.PluginRejectReason
 import dev.zerotermux.plugins.TerminalPluginAction
 import dev.zerotermux.plugins.data.PluginCatalog
 import dev.zerotermux.plugins.data.PluginTasks
+import dev.zerotermux.plugins.pluginsInstalledFor
+import dev.zerotermux.plugins.runtimeContributions
 import dev.zerotermux.plugins.terminalActionsFor
 import dev.zerotermux.plugins.ui.PluginDetail
 import dev.zerotermux.plugins.ui.PluginImportConfirm
@@ -226,20 +227,11 @@ internal fun ZeroTermuxApp(
     // Enabled plugins offer their runtimes in the creation flow; every installed plugin's
     // runtime names resolve wherever a plugin environment is shown, so a disabled plugin's
     // environments still read by name.
-    val pluginRuntimeOptions = realPlugins.filter { it.enabled }.flatMap { plugin ->
-        plugin.manifest.contributions.runtimes.map { runtime ->
-            PluginRuntimeOption(
-                ref = PluginRuntimeRef(plugin.id, runtime.id),
-                name = runtime.name.resolve(),
-                pluginName = plugin.manifest.name.resolve(),
-            )
-        }
+    val pluginRuntimeOptions = realPlugins.runtimeContributions(enabledOnly = true).map {
+        PluginRuntimeOption(ref = it.ref, name = it.name.resolve(), pluginName = it.pluginName.resolve())
     }
-    val pluginRuntimeNames = realPlugins.flatMap { plugin ->
-        plugin.manifest.contributions.runtimes.map {
-            PluginRuntimeRef(plugin.id, it.id) to it.name.resolve()
-        }
-    }.toMap()
+    val pluginRuntimeNames = realPlugins.runtimeContributions(enabledOnly = false)
+        .associate { it.ref to it.name.resolve() }
     val pluginTaskStates by model.pluginTasks.collectAsStateWithLifecycle()
     val pluginCatalogState = when (val state = catalogState) {
         CatalogState.Loading -> PluginCatalogState.Loading
@@ -960,12 +952,7 @@ internal fun ZeroTermuxApp(
                     EnvironmentDetails(
                         environment = environment,
                         sessions = snapshot.terminalsOf(environment.id),
-                        plugins = pluginEntries.mapNotNull { entry ->
-                            installedPlugins[entry.id]?.takeIf { install ->
-                                entry.appliesTo(environment) &&
-                                    (install.environments == null || environment.id in install.environments)
-                            }?.let { entry to it }
-                        },
+                        plugins = pluginsInstalledFor(pluginEntries, installedPlugins, environment),
                         infoRows = rememberPluginInfoRows(environment, realPlugins, model.pluginRuntime, profiles),
                         onPrimary = { primaryAction(environment) },
                         onNewSession = { model.backend.newSession(environment.id)?.let { showTerminal(environment.id, it) } },
@@ -1027,19 +1014,7 @@ internal fun ZeroTermuxApp(
                         download = pluginDownloadStates[entry.id]
                             ?.takeIf { it !is PluginDownloadState.Ready },
                         environments = snapshot.environments,
-                        onInstall = { envs ->
-                            if (catalogPluginItems.any { it.id == entry.id }) {
-                                // The target dialog submits every picked environment; picking
-                                // all of them means no scope restriction at all.
-                                val applicable = snapshot.environments
-                                    .filter { entry.appliesTo(it) }
-                                    .mapTo(HashSet()) { it.id }
-                                model.installCatalogPlugin(entry.id, envs?.takeIf { it != applicable })
-                            } else {
-                                PluginCatalog.find { it.id == entry.id }
-                                    ?.let { model.plugins.install(it, envs) }
-                            }
-                        },
+                        onInstall = { envs -> model.installPlugin(entry, envs) },
                         onCancelDownload = { model.pluginDownloads.cancel(entry.id) },
                         onEnabled = { model.plugins.setEnabled(entry.id, it) },
                         onUninstall = { model.plugins.uninstall(entry.id) },

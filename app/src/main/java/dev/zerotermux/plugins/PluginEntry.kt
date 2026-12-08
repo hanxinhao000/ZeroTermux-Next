@@ -56,7 +56,30 @@ internal data class PluginEntry(
         return applies && (dataOnly || environment.runtime in SCRIPT_HOST_RUNTIMES)
     }
 
+    /** The environments this entry may be installed into, by id. */
+    fun applicableEnvironmentIds(environments: List<LinuxEnvironment>): Set<Long> =
+        environments.filter { appliesTo(it) }.mapTo(HashSet()) { it.id }
+
     /** True when [install] is older than the version this entry advertises. */
     fun updateAvailable(install: PluginInstall): Boolean =
         compareVersions(install.version, version) < 0
 }
+
+/** Whether the user's scope choice lets the plugin touch [environment]; null scope is everywhere. */
+internal fun PluginInstall.appliesTo(environment: LinuxEnvironment): Boolean =
+    environments == null || environment.id in environments
+
+/**
+ * The plugins the environment details page lists for [environment]: entries whose
+ * declarations cover it and whose install scope includes it, paired with that install state.
+ */
+internal fun pluginsInstalledFor(
+    entries: List<PluginEntry>,
+    installed: Map<String, PluginInstall>,
+    environment: LinuxEnvironment,
+): List<Pair<PluginEntry, PluginInstall>> =
+    entries.mapNotNull { entry ->
+        installed[entry.id]
+            ?.takeIf { entry.appliesTo(environment) && it.appliesTo(environment) }
+            ?.let { entry to it }
+    }

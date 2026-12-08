@@ -16,12 +16,13 @@ import org.junit.Test
 class PluginEntryTest {
 
     private fun entry(
+        id: String = "dev.example.test",
         version: String = "2.0.0",
         dataOnly: Boolean = false,
         worksIn: List<Distribution>? = null,
         runtimes: Set<RuntimeKind>? = null,
     ) = PluginEntry(
-        id = "dev.example.test",
+        id = id,
         name = LocalizedText("Test", null),
         summary = LocalizedText("Test", null),
         about = LocalizedText("Test", null),
@@ -44,11 +45,18 @@ class PluginEntryTest {
         dataOnly = dataOnly,
     )
 
-    private fun install(version: String) = PluginInstall(version, enabled = true)
+    private fun install(
+        version: String = "1.0.0",
+        environments: Set<Long>? = null,
+    ) = PluginInstall(version, enabled = true, environments = environments)
 
-    private fun environment(runtime: RuntimeKind) = LinuxEnvironment(
-        id = 1,
-        distribution = Distribution.Debian,
+    private fun environment(
+        runtime: RuntimeKind,
+        id: Long = 1,
+        distribution: Distribution = Distribution.Debian,
+    ) = LinuxEnvironment(
+        id = id,
+        distribution = distribution,
         runtime = runtime,
         storage = "1 GB",
         status = EnvironmentStatus.Stopped,
@@ -94,5 +102,59 @@ class PluginEntryTest {
         )
         assertTrue(entry.appliesTo(ubuntu))
         assertFalse(entry.appliesTo(environment(RuntimeKind.Chroot)))
+    }
+
+    @Test
+    fun applicableEnvironmentIdsListsOnlyCoveredEnvironments() {
+        val ubuntuOnly = entry(worksIn = listOf(Distribution.Ubuntu))
+        val environments = listOf(
+            environment(RuntimeKind.PRoot, id = 1, distribution = Distribution.Ubuntu),
+            environment(RuntimeKind.PRoot, id = 2, distribution = Distribution.Debian),
+            // chroot cannot host the scripted plugin, so it is not applicable either.
+            environment(RuntimeKind.Chroot, id = 3, distribution = Distribution.Ubuntu),
+        )
+        assertEquals(setOf(1L), ubuntuOnly.applicableEnvironmentIds(environments))
+        assertEquals(setOf(1L, 2L), entry().applicableEnvironmentIds(environments.take(2)))
+    }
+
+    @Test
+    fun installScopeOnlyAdmitsListedEnvironments() {
+        val scoped = install(environments = setOf(1L, 2L))
+        assertTrue(scoped.appliesTo(environment(RuntimeKind.PRoot, id = 1)))
+        assertFalse(scoped.appliesTo(environment(RuntimeKind.PRoot, id = 3)))
+        assertTrue(install().appliesTo(environment(RuntimeKind.PRoot, id = 99)))
+    }
+
+    @Test
+    fun detailsPageListsOnlyInstalledPluginsCoveringTheEnvironment() {
+        val everywhere = entry(id = "dev.example.all")
+        val ubuntuOnly = entry(id = "dev.example.ubuntu", worksIn = listOf(Distribution.Ubuntu))
+        val scoped = entry(id = "dev.example.scoped")
+        val entries = listOf(everywhere, ubuntuOnly, scoped, entry(id = "dev.example.absent"))
+        val installed = mapOf(
+            "dev.example.all" to install(),
+            "dev.example.ubuntu" to install(environments = setOf(7L)),
+            "dev.example.scoped" to install(environments = setOf(1L, 7L)),
+        )
+
+        // On Debian id=1: "all" applies with no scope; "ubuntu" fails worksIn;
+        // "scoped" applies and its scope names this environment; "absent" is not installed.
+        val debian = environment(RuntimeKind.PRoot, id = 1)
+        assertEquals(
+            listOf("dev.example.all", "dev.example.scoped"),
+            pluginsInstalledFor(entries, installed, debian).map { it.first.id },
+        )
+
+        // On Ubuntu id=7 every installed entry covers it: worksIn passes for "ubuntu" and
+        // its scope names 7; "scoped" names 7 too.
+        val ubuntu = environment(RuntimeKind.PRoot, id = 7, distribution = Distribution.Ubuntu)
+        assertEquals(
+            listOf("dev.example.all", "dev.example.ubuntu", "dev.example.scoped"),
+            pluginsInstalledFor(entries, installed, ubuntu).map { it.first.id },
+        )
+
+        // The pairs carry the install state the page edits.
+        val pairs = pluginsInstalledFor(entries, installed, debian)
+        assertEquals(installed.getValue("dev.example.all"), pairs[0].second)
     }
 }

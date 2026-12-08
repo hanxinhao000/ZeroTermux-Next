@@ -25,6 +25,7 @@ import dev.zerotermux.environment.data.writePreviewManifest
 import dev.zerotermux.environment.data.writePreviewManifests
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.PluginCallResult
+import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.settings.Destination
 import dev.zerotermux.settings.data.AppLanguages
@@ -57,6 +58,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import dev.zerotermux.plugins.data.PluginCatalog
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginPackageDownloads
 import dev.zerotermux.plugins.data.PluginRuntime
@@ -396,6 +398,23 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
             ?.firstOrNull { it.id == pluginId }
             ?: return
         pluginDownloads.start(item.toPackageRequest(installScope))
+    }
+
+    /**
+     * A market install routes by source: a catalog plugin downloads and verifies its package
+     * first — a scope covering every environment the entry applies to means no restriction —
+     * while an example plugin installs directly.
+     */
+    fun installPlugin(entry: PluginEntry, environments: Set<Long>?) {
+        val catalogEntry = (catalogRepository.state.value as? CatalogState.Ready)
+            ?.catalog?.items?.filterIsInstance<PluginItem>()
+            ?.any { it.id == entry.id } == true
+        if (catalogEntry) {
+            val applicable = entry.applicableEnvironmentIds(backend.snapshot.value.environments)
+            installCatalogPlugin(entry.id, environments?.takeIf { it != applicable })
+        } else {
+            PluginCatalog.find { it.id == entry.id }?.let { plugins.install(it, environments) }
+        }
     }
 
     /** A terminal plugin action's outcome; the terminal page shows it once and clears it. */
