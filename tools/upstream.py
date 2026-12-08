@@ -48,7 +48,7 @@ ARCH_TO_ABI = {"aarch64": "arm64-v8a", "x86_64": "x86_64"}
 MACHINE = {"aarch64": 183, "x86_64": 62}  # EM_AARCH64, EM_X86_64
 ET_NAMES = {0: "ET_NONE", 1: "ET_REL", 2: "ET_EXEC", 3: "ET_DYN", 4: "ET_CORE"}
 
-KINDS = ("termux-package", "release-asset", "git-source", "index")
+KINDS = ("termux-package", "release-asset", "git-source")
 
 # Deb package -> (path pattern below the Termux prefix inside data.tar, output name).
 # The loader is a static ET_EXEC bootstrap without a dynamic section, so it is
@@ -86,9 +86,6 @@ DT_RPATH = 15
 DT_RUNPATH = 29
 DT_NULL = 0
 
-INDEX_BASE_URL = "https://images.linuxcontainers.org/images"
-INDEX_BUILD_NAME = re.compile(r"\d{8}_\d{2}:\d{2}")
-INDEX_HREF = re.compile(r'href="([^"]*)"')
 SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
 
@@ -357,62 +354,6 @@ def check_git_source(reg):
     return {sha}, lines
 
 
-def decode_index_path(value):
-    """%XX escapes in an href; build names are ASCII so bytes map to chars."""
-    if "%" not in value:
-        return value
-    out = []
-    i = 0
-    while i < len(value):
-        char = value[i]
-        if char == "%" and i + 2 < len(value):
-            try:
-                out.append(chr(int(value[i + 1 : i + 3], 16)))
-                i += 3
-                continue
-            except ValueError:
-                pass
-        out.append(char)
-        i += 1
-    return "".join(out)
-
-
-def index_builds(html):
-    """Build directory names (like 20261206_05:24) from an index page, newest last."""
-    builds = []
-    for match in INDEX_HREF.finditer(html):
-        path = decode_index_path(match.group(1))
-        if path.endswith("/"):
-            name = path[:-1]
-            if INDEX_BUILD_NAME.fullmatch(name):
-                builds.append(name)
-    return sorted(set(builds))
-
-
-def check_index(reg):
-    lines = []
-    versions = set()
-    base = (reg.get("homepage") or reg.get("source") or INDEX_BASE_URL).rstrip("/")
-    if base.endswith("/images"):
-        base = base[: -len("/images")]
-    for directory in reg.get("directories", []):
-        dist, release, label = (
-            directory["distribution"],
-            directory["release"],
-            directory.get("name", directory["release"]),
-        )
-        per_arch = []
-        for arch in reg.get("arches", []):
-            url = f"{base}/images/{dist}/{release}/{arch}/default/"
-            builds = index_builds(http_get(url).decode("utf-8", errors="replace"))
-            latest = builds[-1] if builds else "无构建"
-            per_arch.append(f"{arch} {latest}")
-            if builds:
-                versions.add(builds[-1])
-        lines.append(f"  {label} ({dist}/{release}): " + ", ".join(per_arch))
-    return versions, lines
-
-
 def check_one(reg):
     kind = reg["kind"]
     if kind == "termux-package":
@@ -421,8 +362,6 @@ def check_one(reg):
         return check_release_asset(reg)
     if kind == "git-source":
         return check_git_source(reg)
-    if kind == "index":
-        return check_index(reg)
     fail(f"{reg['name']}: unsupported kind {kind!r}")
 
 
@@ -440,9 +379,7 @@ def cmd_check(args):
             print(f"  检查失败: {error}")
             continue
         current = reg.get("version", "")
-        if reg["kind"] == "index":
-            verdict = "运行时取最新构建，无需锁定"
-        elif reg["kind"] == "git-source":
+        if reg["kind"] == "git-source":
             pinned = reg.get("commit", "")
             verdict = (
                 "已是最新"
@@ -1147,13 +1084,6 @@ def update_git_source(reg, ref, explicit_ref):
         prepare_git_source(reg)
 
 
-def update_index(reg, version):
-    print(
-        f"{reg['name']}: index 类上游的版本在运行时从目录页取最新构建，"
-        "登记文件无需更新"
-    )
-
-
 def cmd_update(args):
     reg = find_registry(args.name)
     version = args.version
@@ -1164,10 +1094,6 @@ def cmd_update(args):
         update_release_asset(reg, version)
     elif kind == "git-source":
         update_git_source(reg, version, explicit_ref=version is not None)
-    elif kind == "index":
-        if version:
-            fail("index 类上游不支持 --version")
-        update_index(reg, version)
 
 
 # ---------------------------------------------------------------------------

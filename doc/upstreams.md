@@ -14,7 +14,6 @@
 | libandroid-shmem | termux-package | 0.7 | PRoot 的依赖库：Android 共享内存 |
 | libtalloc | termux-package | 2.5.0 | PRoot 的依赖库：talloc 内存管理 |
 | proot | termux-package | 5.1.107.104 | PRoot 运行引擎：libproot.so 与加载器 libproot_loader.so |
-| rootfs-images | index | latest | 官方 rootfs 镜像目录：应用不再在运行时读取，由下载站清单的生成工具按目录页取最新构建并用 SHA256SUMS 校验 |
 | ruri | git-source | 3.9.5 | 已 root 设备上发行版环境可选的 ruri chroot 运行引擎，打成 arm64 与 x86_64 原生库 |
 | termux-bootstrap | release-asset | bootstrap-2026.12.06-r1+apt.android-7 | Termux 官方初始文件包：解压后得到 Termux 前缀 |
 
@@ -23,12 +22,11 @@
 `upstream/<名称>.json`，一个上游一个文件，文件名与 `name` 字段一致。字段：
 
 - `name`、`purpose`（在本项目中的用途，一句说明）、`license`、`source`（上游源码地址）、`homepage`。`purpose` 与 `notes` 是同时含 `en` 与 `zh` 的对象，`list --lang` 按语言取用。
-- `kind`：`termux-package`（Termux 官方源的 .deb）、`release-asset`（GitHub release 附件）、`git-source`（按提交编译）、`index`（运行时按目录页取最新版并用校验文件核对，例如 rootfs 镜像）。
-- `version`：锁定的版本。`index` 类不固定版本，写 `latest`。
+- `kind`：`termux-package`（Termux 官方源的 .deb）、`release-asset`（GitHub release 附件）、`git-source`（按提交编译）。
+- `version`：锁定的版本。
 - 锁定信息按 kind：
   - `termux-package`、`release-asset` 用 `files`：每个 abi 一个条目，含 `url` 与 `sha256`。abi 用 termux-packages 的架构名（`aarch64`、`x86_64`）。
   - `git-source` 用 `commit`（完整 40 位提交哈希）与 `tarball_sha256`（该提交源码包的 sha256）。
-  - `index` 不锁定，用 `directories`（发行版目录：`distribution`、`release`、`name`）、`arches`（本项目使用的站点架构）与 `checksum`（校验文件名）登记来源。
 - `archive`（可选）：本项目发布页上的存档地址，每个 abi 一个。填写后生成产物只用存档地址，sha256 校验不变。见「存档到发行页」。
 - `outputs`：生成到仓库里的产物路径。
 - `verify`：验证条目，写法见下。
@@ -52,7 +50,7 @@ python3 tools/upstream.py verify <名称>      # 跑登记的验证，设备项�
 2. `update` 会改登记文件并重新生成该上游的产物。需要指定版本时用 `--version`：`termux-package` 填版本号，`release-asset` 填 release 标签，`git-source` 填分支、标签或提交。`update` 下载文件并计算 sha256：Termux 包与 GitHub release 资产与官方公布的校验值交叉核对，不一致就中止；没有官方校验值的（git-source）以下载值为准，同一提交重复执行时与登记值核对。
 3. 构建与测试全部通过才算同步完成；lint 不能新增错误。
 4. `verify` 运行登记文件里能在本机跑的验证；其余条目对照下方实测清单逐条执行。
-5. 涉及运行核心的上游（`proot`、`libtalloc`、`libandroid-shmem`、`termux-bootstrap`、`rootfs-images`、`chroot-ng`、`ruri`）必须在设备上跑完实测清单对应条目，不能只看模拟数据。
+5. 涉及运行核心的上游（`proot`、`libtalloc`、`libandroid-shmem`、`termux-bootstrap`、`chroot-ng`、`ruri`）必须在设备上跑完实测清单对应条目，不能只看模拟数据。
 6. 提交：每个上游一个提交，只提交该上游的改动，标题格式 `Sync <名称> to <版本>`（英文），例如 `Sync proot to 5.1.108.1`。
 
 ## 设备实测清单
@@ -109,7 +107,6 @@ gh release upload runtime-2026-12-07 \
 - `termux-package`：在 `tools/upstream.py` 的 `PACKAGE_LAYOUT` 里补 deb 成员路径到产物名的映射；`files` 的键用 Termux 架构名，`outputs` 列出全部生成路径。
 - `release-asset`：`source` 是 GitHub 仓库地址；release 资产名要包含 abi 名（如 `bootstrap-aarch64.zip`），`update` 按此匹配。
 - `git-source`：`source` 是 GitHub 仓库地址；`commit` 写完整 40 位哈希，`tarball_sha256` 用 `update` 生成；产物由 `prepare` 用 Android NDK 交叉编译，在 `GIT_SOURCE_BUILD` 里登记构建方式（`make` 走上游 Makefile，`clang` 用 NDK clang 直接编译 `sources` 匹配的源文件）、架构列表、编译定义与产物文件名，`outputs` 按 `jniLibs/<abi>/` 路径决定每个架构装哪个产物。
-- `index`：`directories` 列出本项目使用的发行版目录，`arches` 列出站点架构，`checksum` 写校验文件名。
 - 涉及运行核心的上游要在上方实测清单里补对应条目，并在 `verify` 里引用条目编号。
 
 ## 许可证与对应源码
