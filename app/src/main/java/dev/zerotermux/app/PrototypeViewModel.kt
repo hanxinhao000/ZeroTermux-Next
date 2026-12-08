@@ -39,16 +39,19 @@ import dev.zerotermux.common.ThemeColor
 import dev.zerotermux.common.ThemeMode
 import dev.zerotermux.common.supportsSystemColors
 import dev.zerotermux.environment.RuntimeSupport
+import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.data.EnvironmentBackend
 import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.environment.data.MockData
 import dev.zerotermux.environment.data.RootfsInstalls
+import dev.zerotermux.environment.data.SwitchingEnvironmentBackend
 import dev.zerotermux.environment.RuntimeProfileActions
 import dev.zerotermux.environment.data.MockRuntimeProbe
 import dev.zerotermux.environment.RuntimeChecks
 import dev.zerotermux.environment.data.RuntimeProfiles
 import dev.zerotermux.environment.data.RuntimeProbes
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -79,6 +82,7 @@ import dev.zerotermux.sync.data.AndroidSyncSecrets
 import dev.zerotermux.sync.data.LocalSyncSettings
 import dev.zerotermux.sync.data.SyncService
 import dev.zerotermux.terminal.TerminalWorkspace
+import dev.zerotermux.terminal.workspaceSessionKeys
 
 internal class PrototypeViewModel(application: Application) : AndroidViewModel(application) {
     val backend: EnvironmentBackend = EnvironmentListing.backend(application)
@@ -162,6 +166,13 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
             session == null || session.connection == SshConnection.Connected
         }
     }
+    /**
+     * The inactive backend's open sessions: the visible snapshot only lists the active side,
+     * but a dormant session's workspace entry must survive a mock-data switch with its process.
+     */
+    private val dormantTerminals: StateFlow<List<TerminalSession>> =
+        (backend as? SwitchingEnvironmentBackend)?.dormantTerminals
+            ?: MutableStateFlow(emptyList())
     /** Problem reports: crash capture, the pending-report file and the upload (doc/runtime.md). */
     val problemReports = ProblemReportService(application) { reportSensitiveValues() }
 
@@ -171,6 +182,19 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         // The shared store always builds without examples; the market's example installs
         // follow the mock-data switch exactly as the old per-view-model store did.
         plugins.setExamples(backend.snapshot.value.showExamples)
+        // Sessions can leave the lists without the terminal's close action: stopping or
+        // deleting an environment, switching example data, an SSH session going away.
+        // Whatever they kept goes too; dormant sessions keep theirs.
+        viewModelScope.launch {
+            combine(
+                backend.snapshot.map { it.terminals },
+                dormantTerminals,
+                ssh.snapshot.map { it.sessions },
+            ) { terminals, dormant, sshSessions ->
+                workspaceSessionKeys(terminals, dormant, sshSessions)
+            }.distinctUntilChanged()
+                .collect { workspace.retain(it) }
+        }
     }
 
     private val reportSessionState = MutableStateFlow<ProblemReportSession?>(null)

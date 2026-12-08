@@ -4,6 +4,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import dev.zerotermux.ai.AgentReply
 import dev.zerotermux.ai.AgentTurn
 import dev.zerotermux.ai.AiApproval
+import dev.zerotermux.environment.TerminalSession
+import dev.zerotermux.ssh.SshPreviewSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -121,3 +123,17 @@ internal class TerminalWorkspace(
         ended.clear()
     }
 }
+
+/**
+ * Every key a live session answers to in the workspace: local terminal sessions by id, the
+ * inactive backend's dormant sessions — their processes outlive a mock-data switch, so their
+ * entries must too — and SSH sessions by their own id space.
+ */
+internal fun workspaceSessionKeys(
+    terminals: List<TerminalSession>,
+    dormant: List<TerminalSession>,
+    sshSessions: List<SshPreviewSession>,
+): Set<String> =
+    terminals.mapTo(mutableSetOf()) { it.id.toString() } +
+        dormant.mapTo(mutableSetOf()) { it.id.toString() } +
+        sshSessions.mapTo(mutableSetOf()) { it.id }

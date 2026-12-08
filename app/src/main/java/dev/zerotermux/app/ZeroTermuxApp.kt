@@ -51,7 +51,6 @@ import dev.zerotermux.ssh.SshKeyActions
 import dev.zerotermux.ssh.data.MockSshAuthenticator
 import dev.zerotermux.environment.data.MockRuntimeProbe
 import dev.zerotermux.environment.data.RuntimeProfileStore
-import dev.zerotermux.environment.data.SwitchingEnvironmentBackend
 import dev.zerotermux.ssh.data.SshKeyStore
 import dev.zerotermux.ssh.data.keyFileName
 import dev.zerotermux.ssh.ui.SshAuthenticationDialog
@@ -585,19 +584,6 @@ internal fun ZeroTermuxApp(
     LaunchedEffect(nav.page, nav.licenseId) {
         val component = nav.licenseId?.let { licenseCatalog?.component(it) }
         if (nav.page == Page.LicenseDetail && component == null) closePage()
-    }
-
-    // Sessions can leave the lists without the terminal's close action: stopping or deleting an
-    // environment, switching example data, an SSH session going away. Whatever they kept goes too.
-    // Sessions the inactive backend still holds stay: their processes outlive the switch.
-    val dormantTerminalIds = (model.backend as? SwitchingEnvironmentBackend)
-        ?.dormantTerminals?.collectAsStateWithLifecycle()?.value
-        .orEmpty().mapTo(mutableSetOf()) { it.id.toString() }
-    val terminalSessionKeys = snapshot.terminals.mapTo(mutableSetOf<String>()) { it.id.toString() } +
-        dormantTerminalIds
-    val sshSessionKeys = ssh.sessions.mapTo(mutableSetOf()) { it.id }
-    LaunchedEffect(terminalSessionKeys, sshSessionKeys) {
-        model.workspace.retain(terminalSessionKeys + sshSessionKeys)
     }
 
     // A crash saved its report for this launch: ask before anything is sent (doc/runtime.md).

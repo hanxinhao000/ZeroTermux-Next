@@ -1,5 +1,7 @@
 package dev.zerotermux.terminal
 
+import dev.zerotermux.environment.TerminalSession
+import dev.zerotermux.ssh.SshPreviewSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -7,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -67,5 +70,31 @@ class TerminalWorkspaceTest {
         workspace.attach("1", FakeTransport(MutableStateFlow(0)))
         // The first transport never exits, so the session must not read as ended.
         assertFalse(workspace.isEnded("1"))
+    }
+
+    private fun terminal(id: Long) = TerminalSession(
+        id = id,
+        environmentId = 1,
+        number = id.toInt(),
+        directory = "/",
+        lastCommand = null,
+        lastActiveAt = 0,
+    )
+
+    private fun sshSession(id: String) = SshPreviewSession(id, "host", 1)
+
+    @Test
+    fun workspaceKeysCoverActiveDormantAndSshSessions() {
+        val keys = workspaceSessionKeys(
+            terminals = listOf(terminal(1), terminal(2)),
+            dormant = listOf(terminal(9)),
+            sshSessions = listOf(sshSession("ssh-a"), sshSession("ssh-b")),
+        )
+        assertEquals(setOf("1", "2", "9", "ssh-a", "ssh-b"), keys)
+    }
+
+    @Test
+    fun workspaceKeysAreEmptyWhenNoSessionIsOpen() {
+        assertEquals(emptySet<String>(), workspaceSessionKeys(emptyList(), emptyList(), emptyList()))
     }
 }
