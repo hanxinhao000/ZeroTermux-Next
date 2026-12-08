@@ -106,7 +106,21 @@ internal class TerminalRuntime(
     /** termlib parsing runs on the main thread, once per merged chunk; the text model only while the assistant is on. */
     private fun feedOutput(bytes: ByteArray) {
         emulator.writeInput(bytes)
-        if (screenTextEnabled()) screenText.feed(bytes)
+        if (screenTextLive()) screenText.feed(bytes)
+    }
+
+    private var screenTextFed = false
+
+    /**
+     * Whether the text model takes this output. Output skipped while the assistant was off is
+     * gone, so when it comes back on the model starts over from a full reset instead of
+     * splicing new output onto a screen that no longer matches.
+     */
+    private fun screenTextLive(): Boolean {
+        val on = screenTextEnabled()
+        if (on && !screenTextFed) screenText.feed(FULL_RESET)
+        screenTextFed = on
+        return on
     }
 
     /**
@@ -141,9 +155,8 @@ internal class TerminalRuntime(
      * together. It never reaches the transport — a shell has no use for it.
      */
     fun reset() {
-        val ris = "\u001bc".toByteArray()
-        emulator.writeInput(ris)
-        if (screenTextEnabled()) screenText.feed(ris)
+        emulator.writeInput(FULL_RESET)
+        if (screenTextLive()) screenText.feed(FULL_RESET)
     }
 
     override fun close() {
@@ -177,6 +190,8 @@ internal class TerminalRuntime(
         const val OUTPUT_FLUSH_MS = 16L
         const val OUTPUT_BACKPRESSURE_MS = 4L
         const val OUTPUT_PENDING_CAPACITY = 256 * 1024
+        /** RIS, the terminal's full reset. */
+        val FULL_RESET = "\u001bc".toByteArray()
     }
 }
 
