@@ -100,19 +100,36 @@ Hosts that live as long as the process — longer than the ViewModel — are pro
 
 ## Constraints
 
-`./gradlew :app:checkArchitecture` checks the first six; CI runs it every time, and failures print the violating location and how to fix it.
+`./gradlew :app:checkArchitecture` checks the first seven; CI runs it every time, and failures print the violating location and how to fix it.
 
 1. Only the `app` package, `MainActivity`, and the `data/` packages may reference `data/` packages. Pages, models, and shared code receive the data they need as parameters and expose operations as callbacks; the `app` layer connects to the data layer.
 2. `app` is the top layer: except for `MainActivity`, code outside `app` does not reference the `app` package.
 3. `common` is the bottom layer: it references no feature package, only itself and resources.
-4. Interface text is obtained only through `stringResource` and `pluralStringResource` in `common/TextWrapping.kt`; Compose's same-named functions appear only in that file.
-5. `SharedPreferences` appears only in the `data/` packages and `PrototypeViewModel.kt`.
-6. JDK process-query APIs (`ProcessHandle`, `Process.toHandle()`) are not used: they are not in the Android SDK — Kotlin compiles them only because the host JDK provides them, and the first call crashes with `NoClassDefFoundError` on older devices. Process-tree cleanup goes through the process table plus kill, as in `plugins/data/PluginScriptRunner.kt`.
-7. Sample data is distinguished by the `example-` prefix or fixed IDs, appears only while the debug tools' "Mock data" master switch is on — off by default and impossible to enable in release builds — is never written into saved data, and leaves no trace after it is turned off.
-8. The app has a single Activity (`singleTask`). Since Android 13, switching languages does not recreate the Activity.
-9. Terminal colors stay dark under both light and dark themes.
-10. Terminal sessions split on whether the environment's files really sit on the device: an environment with files (a Termux environment whose bootstrap package finished installing, an installed rootfs environment) gets a real pty process hosted by the `terminal/data/TerminalSessionService` foreground service; an environment without files has no process to start — the real backend keeps it stopped and reports the environment unsupported on start, and only the mock shell behind sample data pretends otherwise.
-11. SSH sessions are hosted by `ssh/data/SshSessionHost`: each session owns one `SshClientSession` and one `SshSessionTransport`, the latter swapping in a new channel on reconnect while staying the same `TerminalTransport` to the interface, so the screen survives; the foreground service's keep-alive count adds local ptys and SSH sessions together.
+4. Feature packages may reference each other only along the edges in the table below: each row is the referencing package and lists the feature packages it may depend on. `app` (including `MainActivity`) sits on top and may reference everything; `common` sits at the bottom and references no feature package. Any other edge fails the check, and the error names the edge and the table to update. Edges marked † are cyclic dependencies that already exist and must be sorted by direction before a module split; `download` and `runtime` currently have no outgoing edges.
+
+   | Referencing package | Packages it may depend on |
+   | --- | --- |
+   | `ai` | `environment`, `ssh` |
+   | `catalog` | `download`, `environment`†, `plugins` |
+   | `download` | — |
+   | `environment` | `catalog`†, `download`, `plugins`†, `report`†, `runtime`, `settings`†, `ssh`†, `terminal`† |
+   | `plugins` | `download`, `environment`†, `runtime`, `sync` |
+   | `repair` | `environment` |
+   | `report` | `environment`†, `ssh` |
+   | `runtime` | — |
+   | `settings` | `ai`, `plugins`, `sync`†, `terminal`† |
+   | `ssh` | `environment`†, `terminal`† |
+   | `sync` | `settings`†, `ssh` |
+   | `terminal` | `ai`, `environment`†, `plugins`, `runtime`, `ssh`† |
+
+5. Interface text is obtained only through `stringResource` and `pluralStringResource` in `common/TextWrapping.kt`; Compose's same-named functions appear only in that file.
+6. `SharedPreferences` appears only in the `data/` packages and `PrototypeViewModel.kt`.
+7. JDK process-query APIs (`ProcessHandle`, `Process.toHandle()`) are not used: they are not in the Android SDK — Kotlin compiles them only because the host JDK provides them, and the first call crashes with `NoClassDefFoundError` on older devices. Process-tree cleanup goes through the process table plus kill, as in `plugins/data/PluginScriptRunner.kt`.
+8. Sample data is distinguished by the `example-` prefix or fixed IDs, appears only while the debug tools' "Mock data" master switch is on — off by default and impossible to enable in release builds — is never written into saved data, and leaves no trace after it is turned off.
+9. The app has a single Activity (`singleTask`). Since Android 13, switching languages does not recreate the Activity.
+10. Terminal colors stay dark under both light and dark themes.
+11. Terminal sessions split on whether the environment's files really sit on the device: an environment with files (a Termux environment whose bootstrap package finished installing, an installed rootfs environment) gets a real pty process hosted by the `terminal/data/TerminalSessionService` foreground service; an environment without files has no process to start — the real backend keeps it stopped and reports the environment unsupported on start, and only the mock shell behind sample data pretends otherwise.
+12. SSH sessions are hosted by `ssh/data/SshSessionHost`: each session owns one `SshClientSession` and one `SshSessionTransport`, the latter swapping in a new channel on reconnect while staying the same `TerminalTransport` to the interface, so the screen survives; the foreground service's keep-alive count adds local ptys and SSH sessions together.
 
 ## Cross-cutting parts
 
@@ -126,6 +143,6 @@ Hosts that live as long as the process — longer than the ViewModel — are pro
 There is a single Gradle module for now, split by package, with the boundaries guarded by `checkArchitecture`. Whether to split into several modules is an open question to be settled in an issue; until then the `ui/` and `data/` layering rules stay.
 
 - Current state: the main sources total about 37,000 lines (`git ls-files` over `app/src/main`), with about 17,000 more in tests. Every part of the runtime core — PRoot, chroot-ng, ruri chroot, the native Termux environment, SSH, the download site with its signed catalog, plugins, sync, AI, and problem reports — has a real implementation; mock implementations appear only while the "mock data" switch is on.
-- Kotlin's `internal` only works between modules and packages remain visible to each other, so the boundaries are kept by the check. The check is a few text rules and needs no new dependency.
-- Known items for a module split: `environment` references `plugins`, `terminal`, `ssh`, `report`, and `catalog` and is referenced back by them; `terminal` and `ssh` reference each other; `settings` and `sync` reference each other. These must be sorted by dependency direction. The plugin catalog stores resource IDs, so resources must be split or the model changed first.
+- Kotlin's `internal` only works between modules and packages remain visible to each other, so the boundaries are kept by the check. The check is `dev.zerotermux.verify.ArchitectureCheck` in the test source set (the `checkArchitecture` task runs it on the unit-test classpath, and it has unit tests of its own); it is still a few text rules and needs no new dependency.
+- Known items for a module split: the edges marked † in the constraint 4 table are cyclic dependencies that exist today and must be sorted by direction. The plugin catalog stores resource IDs, so resources must be split or the model changed first.
 - Not adopted: only renaming and splitting files in one package (nothing would guard the constraints); detekt or Konsist rules (new dependencies and test source sets for a few rules).

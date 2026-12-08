@@ -189,74 +189,6 @@ dependencies {
 }
 
 /**
- * Enforces the boundaries listed in doc/ARCHITECTURE.md on every .kt file under src/main/java.
- * Kept as a plain task with declared inputs so it also runs under the configuration cache.
- */
-abstract class CheckArchitectureTask : DefaultTask() {
-
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val sources: ConfigurableFileCollection
-
-    @get:Internal
-    abstract val repositoryRoot: Property<File>
-
-    @TaskAction
-    fun run() {
-        val root = repositoryRoot.get().toPath()
-        val violations = mutableListOf<String>()
-        sources.files.sortedBy { it.path }.forEach { file ->
-            val path = root.relativize(file.toPath()).toString().replace('\\', '/')
-            file.readLines().forEachIndexed { index, line -> checkLine(path, index + 1, line, violations) }
-        }
-        if (violations.isEmpty()) {
-            logger.lifecycle("checkArchitecture: all rules passed")
-        } else {
-            throw GradleException(violations.joinToString("\n"))
-        }
-    }
-
-    private fun checkLine(path: String, line: Int, text: String, violations: MutableList<String>) {
-        val at = "$path:$line"
-        val projectImport = text.trimStart().startsWith("import dev.zerotermux.")
-        val inApp = "/dev/zerotermux/app/" in path || path.endsWith("/dev/zerotermux/MainActivity.kt")
-        if (projectImport && ".data." in text && !inApp && "/data/" !in path) {
-            violations += "$at 违反 R1：只有 app 层和数据层可以引用 data 包，界面、模型和公共代码都不行\n" +
-                "  改法：把需要的数据作为参数传入，操作改为回调，由 app 层连接到 data"
-        }
-        if (projectImport && "import dev.zerotermux.app." in text && !inApp) {
-            violations += "$at 违反 R5：app 层在最上层，功能包不能引用它\n" +
-                "  改法：把被引用的类型移到所属功能包或 common，由 app 层引用它"
-        }
-        val ownOrResources = "import dev.zerotermux.common." in text ||
-            text.trim() == "import dev.zerotermux.R" || text.trim() == "import dev.zerotermux.BuildConfig"
-        if ("/dev/zerotermux/common/" in path && projectImport && !ownOrResources) {
-            violations += "$at 违反 R6：common 在最下层，不能引用功能包\n" +
-                "  改法：把只属于某个功能的代码移到那个功能包"
-        }
-        val wrapsText = path.endsWith("/common/TextWrapping.kt")
-        if (!wrapsText && "androidx.compose.ui.res.stringResource" in text) {
-            violations += "$at 违反 R2：文字只经项目的取词函数，不能直接使用 Compose 的 stringResource\n" +
-                "  改法：改为 import dev.zerotermux.common.stringResource"
-        }
-        if (!wrapsText && "androidx.compose.ui.res.pluralStringResource" in text) {
-            violations += "$at 违反 R3：复数只经项目的取词函数，不能直接使用 Compose 的 pluralStringResource\n" +
-                "  改法：改为 import dev.zerotermux.common.pluralStringResource"
-        }
-        val allowedPrefs = "/data/" in path || path.endsWith("/app/PrototypeViewModel.kt")
-        if (!allowedPrefs && "SharedPreferences" in text) {
-            violations += "$at 违反 R4：本地存储只在数据层，SharedPreferences 只能由 data/ 包和 PrototypeViewModel 使用\n" +
-                "  改法：把读写移到该功能的 data/ 包，由 PrototypeViewModel 创建"
-        }
-        if ("ProcessHandle" in text || ".toHandle(" in text) {
-            violations += "$at 违反 R7：JDK 的进程查询 API 不在 Android SDK 中，Kotlin 能编译只是因为本机 JDK 提供了它，" +
-                "API 26–33 的设备上第一次调用就会 NoClassDefFoundError\n" +
-                "  改法：进程树清理走进程表加 kill 命令，参考 plugins/data/PluginScriptRunner.kt"
-        }
-    }
-}
-
-/**
  * Requires every Markdown document in the repository to exist in both Chinese and English, as
  * "Text and languages" in doc/design.md requires: either as a pair (name.md and name.en.md) or as
  * one file carrying both languages. A file counts as bilingual when, outside fenced code, at least
@@ -447,16 +379,17 @@ abstract class CheckMinifiedMappingTask : DefaultTask() {
     }
 }
 
-val architectureSources = fileTree("src/main/java") {
-    include("**/*.kt")
-}
 val repositoryRootDir = rootDir
 
-val checkArchitecture = tasks.register<CheckArchitectureTask>("checkArchitecture") {
+// The checker is a unit-test-source class so it stays out of the APK and is unit
+// tested; the task runs its main on the unit-test classpath, like checkNativeAlignment.
+val checkArchitecture = tasks.register<JavaExec>("checkArchitecture") {
     group = "verification"
     description = "Checks the package and resource rules listed in doc/ARCHITECTURE.md"
-    sources.from(architectureSources)
-    repositoryRoot.set(repositoryRootDir)
+    dependsOn("compileDebugUnitTestKotlin")
+    classpath = project.tasks.named<Test>("testDebugUnitTest").get().classpath
+    mainClass.set("dev.zerotermux.verify.ArchitectureCheckKt")
+    args(repositoryRootDir.absolutePath)
 }
 
 val docsTree = fileTree(rootDir) {

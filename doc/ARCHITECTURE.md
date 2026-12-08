@@ -100,19 +100,36 @@ flowchart TD
 
 ## 约束
 
-`./gradlew :app:checkArchitecture` 检查前六条，CI 每次都运行，失败时会写出违反的位置和改法。
+`./gradlew :app:checkArchitecture` 检查前七条，CI 每次都运行，失败时会写出违反的位置和改法。
 
 1. 只有 `app` 包、`MainActivity` 和各 `data/` 包可以引用 `data/` 包。页面、模型和公共代码需要的数据作为参数传入，操作改为回调，由 `app` 层连接到数据层。
 2. `app` 在最上层：除 `MainActivity` 外，`app` 以外的代码不引用 `app` 包。
 3. `common` 在最下层：不引用任何功能包，只引用自身和资源。
-4. 界面文字只通过 `common/TextWrapping.kt` 的 `stringResource` 和 `pluralStringResource` 取得，Compose 自带的同名函数只在该文件中出现。
-5. `SharedPreferences` 只出现在各 `data/` 包和 `PrototypeViewModel.kt`。
-6. 不用 JDK 的进程查询 API（`ProcessHandle`、`Process.toHandle()`）：这些类不在 Android SDK 中，Kotlin 能编译只是因为本机 JDK 提供了它们，低版本设备上第一次调用就会 `NoClassDefFoundError`；进程树清理走进程表加 kill 命令（参考 `plugins/data/PluginScriptRunner.kt`）。
-7. 示例数据以 `example-` 前缀或固定 ID 区分，只在调试工具的「模拟数据」总开关打开时出现，永远不写入保存的数据，关掉后不留痕迹；该开关默认关闭，发布版无法打开。
-8. 应用只有一个 Activity（`singleTask`）。Android 13 起切换语言不重建 Activity。
-9. 终端配色在深浅两种主题下都保持深色。
-10. 终端会话按“环境的文件是否真的在设备上”分界：文件在的环境（装完 Termux 基础包的 Termux 环境、已安装的 rootfs 环境）接真实 pty 进程，由前台服务 `terminal/data/TerminalSessionService` 托管；没有文件的环境没有可启动的进程——真实后端里它们保持停止并在启动时报环境不支持，示例数据打开时才接模拟 shell。
-11. SSH 会话由 `ssh/data/SshSessionHost` 托管：每个会话一个 `SshClientSession` 和一个 `SshSessionTransport`，后者在重连时换入新通道、对界面保持同一个 `TerminalTransport`，屏幕内容不丢；前台服务的存活计数把本地 pty 与 SSH 会话相加。
+4. 功能包之间的依赖方向如下表：每行是引用方，列出它允许依赖的其他功能包。`app`（含 `MainActivity`）在最上层可依赖一切，`common` 在最下层不依赖功能包；表外的依赖一律报错，报错会指出是哪条边、要改哪里。† 标记的边是现状中已有的循环依赖，拆模块前要按方向整理；`download` 与 `runtime` 当前没有指向其他功能包的依赖。
+
+   | 引用方 | 允许依赖的功能包 |
+   | --- | --- |
+   | `ai` | `environment`、`ssh` |
+   | `catalog` | `download`、`environment`†、`plugins` |
+   | `download` | — |
+   | `environment` | `catalog`†、`download`、`plugins`†、`report`†、`runtime`、`settings`†、`ssh`†、`terminal`† |
+   | `plugins` | `download`、`environment`†、`runtime`、`sync` |
+   | `repair` | `environment` |
+   | `report` | `environment`†、`ssh` |
+   | `runtime` | — |
+   | `settings` | `ai`、`plugins`、`sync`†、`terminal`† |
+   | `ssh` | `environment`†、`terminal`† |
+   | `sync` | `settings`†、`ssh` |
+   | `terminal` | `ai`、`environment`†、`plugins`、`runtime`、`ssh`† |
+
+5. 界面文字只通过 `common/TextWrapping.kt` 的 `stringResource` 和 `pluralStringResource` 取得，Compose 自带的同名函数只在该文件中出现。
+6. `SharedPreferences` 只出现在各 `data/` 包和 `PrototypeViewModel.kt`。
+7. 不用 JDK 的进程查询 API（`ProcessHandle`、`Process.toHandle()`）：这些类不在 Android SDK 中，Kotlin 能编译只是因为本机 JDK 提供了它们，低版本设备上第一次调用就会 `NoClassDefFoundError`；进程树清理走进程表加 kill 命令（参考 `plugins/data/PluginScriptRunner.kt`）。
+8. 示例数据以 `example-` 前缀或固定 ID 区分，只在调试工具的「模拟数据」总开关打开时出现，永远不写入保存的数据，关掉后不留痕迹；该开关默认关闭，发布版无法打开。
+9. 应用只有一个 Activity（`singleTask`）。Android 13 起切换语言不重建 Activity。
+10. 终端配色在深浅两种主题下都保持深色。
+11. 终端会话按“环境的文件是否真的在设备上”分界：文件在的环境（装完 Termux 基础包的 Termux 环境、已安装的 rootfs 环境）接真实 pty 进程，由前台服务 `terminal/data/TerminalSessionService` 托管；没有文件的环境没有可启动的进程——真实后端里它们保持停止并在启动时报环境不支持，示例数据打开时才接模拟 shell。
+12. SSH 会话由 `ssh/data/SshSessionHost` 托管：每个会话一个 `SshClientSession` 和一个 `SshSessionTransport`，后者在重连时换入新通道、对界面保持同一个 `TerminalTransport`，屏幕内容不丢；前台服务的存活计数把本地 pty 与 SSH 会话相加。
 
 ## 跨功能的部分
 
@@ -126,6 +143,6 @@ flowchart TD
 目前只有一个 Gradle 模块，按包划分，界限由 `checkArchitecture` 守住。是否拆成多个模块待讨论，结论开 issue 定；在那之前 `ui/` 与 `data/` 的分层规则不变。
 
 - 现状：主源码约 3.7 万行（`git ls-files` 统计 `app/src/main`），测试另有约 1.7 万行。运行核心各部分——PRoot、chroot-ng、ruri chroot、Termux 原生环境、SSH、下载站与签名清单、插件、同步、AI、问题报告——都已有真实实现；模拟实现只在「模拟数据」开关打开时出现。
-- Kotlin 的 `internal` 只在模块之间起作用，分包后跨包仍可见，所以界限靠检查守住。检查只有几条文本规则，不需要新增依赖。
-- 已知要在拆模块时处理的：`environment` 与 `plugins`、`terminal`、`ssh`、`report`、`catalog` 之间、`terminal` 与 `ssh` 之间、`settings` 与 `sync` 之间有互相引用，要按依赖方向整理；插件目录的数据里存的是资源 ID，要先拆资源或改模型。
+- Kotlin 的 `internal` 只在模块之间起作用，分包后跨包仍可见，所以界限靠检查守住。检查是测试源码集里的 `dev.zerotermux.verify.ArchitectureCheck`（`checkArchitecture` 任务在单元测试的类路径上运行它，自身也有单元测试），仍是文本规则，不需要新增依赖。
+- 已知要在拆模块时处理的：约束 4 表中带 † 的边是现状的循环依赖，要按依赖方向整理；插件目录的数据里存的是资源 ID，要先拆资源或改模型。
 - 不采用：只拆文件仍然一个包（约束没有东西守住）；用 detekt 或 Konsist 写架构规则（要新增依赖和测试源集，而规则只有几条）。
