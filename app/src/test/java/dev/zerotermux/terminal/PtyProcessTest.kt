@@ -4,7 +4,14 @@ import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.terminal.data.execField
 import dev.zerotermux.terminal.data.ptyArgv
 import dev.zerotermux.terminal.data.ptyEnv
+import dev.zerotermux.terminal.data.pumpPtyOutput
 import dev.zerotermux.terminal.data.waitStatusExitCode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -114,6 +121,92 @@ class PtyProcessTest {
         assertNull(waitStatusExitCode(-1))
         // Job-control stop status: low byte 0x7F means stopped, not terminated.
         assertNull(waitStatusExitCode(0x7F or (19 shl 8)))
+    }
+
+    // endregion
+
+    // region pumpPtyOutput
+
+    @Test
+    fun idleReaderParksInAwaitWithoutDraining() = runBlocking {
+        var awaits = 0
+        var drains = 0
+        var closed = false
+        val entered = CompletableDeferred<Unit>()
+        val wakes = Channel<Unit>(Channel.UNLIMITED)
+        val done = CompletableDeferred<Unit>()
+        val job = launch {
+            pumpPtyOutput(
+                isClosed = { closed },
+                awaitReadable = {
+                    awaits++
+                    entered.complete(Unit)
+                    wakes.receive()
+                },
+                drain = { drains++; true },
+            )
+            done.complete(Unit)
+        }
+        entered.await()
+        // A polling reader would come back dozens of times a second; a parked
+        // poll(2) never returns while the session is idle.
+        delay(100)
+        assertEquals(1, awaits)
+        assertEquals(0, drains)
+        closed = true
+        wakes.trySend(Unit)
+        withTimeout(1_000) { done.await() }
+        job.join()
+    }
+
+    @Test
+    fun closeWhileParkedEndsTheReaderPromptly() = runBlocking {
+        var awaits = 0
+        var drains = 0
+        var closed = false
+        val entered = CompletableDeferred<Unit>()
+        val wakes = Channel<Unit>(Channel.UNLIMITED)
+        val done = CompletableDeferred<Unit>()
+        val job = launch {
+            pumpPtyOutput(
+                isClosed = { closed },
+                awaitReadable = {
+                    awaits++
+                    entered.complete(Unit)
+                    wakes.receive()
+                },
+                drain = { drains++; true },
+            )
+            done.complete(Unit)
+        }
+        entered.await()
+        // close(): the flag flips and the wake pipe rings; the parked poll returns.
+        closed = true
+        wakes.trySend(Unit)
+        withTimeout(1_000) { done.await() }
+        job.join()
+        assertEquals(1, awaits)
+        assertEquals(0, drains)
+    }
+
+    @Test
+    fun readerKeepsDrainingUntilTheFdEnds() = runBlocking {
+        var awaits = 0
+        var drains = 0
+        val done = CompletableDeferred<Unit>()
+        val job = launch {
+            pumpPtyOutput(
+                isClosed = { false },
+                awaitReadable = { awaits++ },
+                drain = { drains++; drains < 3 },
+            )
+            done.complete(Unit)
+        }
+        withTimeout(1_000) { done.await() }
+        job.join()
+        // The hangup path ends the loop through drain() == false, not isClosed.
+        assertEquals(3, awaits)
+        assertEquals(3, drains)
     }
 
     // endregion

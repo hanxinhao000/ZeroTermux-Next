@@ -4,6 +4,7 @@ import android.os.ParcelFileDescriptor
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
+import android.system.StructPollfd
 import android.util.Log
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.terminal.TerminalTransport
@@ -69,14 +70,32 @@ internal fun waitStatusExitCode(status: Int): Int? = when {
 }
 
 /**
+ * The reader's park/drain cycle with the OS edges injected, so tests can count how
+ * often an idle session wakes: [awaitReadable] must block until the master may have
+ * output or the wake fires (poll(2) in production), and [drain] performs one
+ * nonblocking pass, returning false once the fd is gone or the pty has hung up.
+ */
+internal suspend fun pumpPtyOutput(
+    isClosed: () -> Boolean,
+    awaitReadable: suspend () -> Unit,
+    drain: suspend () -> Boolean,
+) {
+    while (!isClosed()) {
+        awaitReadable()
+        if (isClosed() || !drain()) break
+    }
+}
+
+/**
  * A [TerminalTransport] backed by a local pseudo-terminal. [PtyProcess.start]
  * execve()s the [LaunchSpec] in a child that leads its own session, so job
  * control, Ctrl+C and SIGWINCH behave like a real terminal; PRoot and the
  * other engines sit behind the same LaunchSpec and need no special casing.
  *
- * Output is read on an IO dispatcher thread and forwarded in chunks; the flow
- * completes when the pty hangs up. [exitStatus] reports the exit code, or
- * 128 + signal when the process was killed by one.
+ * Output is read on a dedicated pty-pool thread that parks in poll(2) — an idle
+ * session wakes zero times — and forwarded in chunks; the flow completes when the
+ * pty hangs up. [exitStatus] reports the exit code, or 128 + signal when the
+ * process was killed by one.
  */
 internal class PtyProcess private constructor(
     fd: Int,
@@ -89,6 +108,7 @@ internal class PtyProcess private constructor(
     // would otherwise close the fd out from under the reader and writer.
     private val masterPfd: ParcelFileDescriptor = ParcelFileDescriptor.adoptFd(fd)
     private val masterFileDescriptor: FileDescriptor = masterPfd.fileDescriptor
+    private val poller = PtyPoller(masterFileDescriptor)
     private val scope = CoroutineScope(SupervisorJob() + ptyDispatcher)
     private val outputChannel = Channel<ByteArray>(OUTPUT_CHANNEL_CAPACITY)
     private val exitStatusFlow = MutableStateFlow<Int?>(null)
@@ -125,7 +145,6 @@ internal class PtyProcess private constructor(
         private const val OUTPUT_READ_SIZE = 16 * 1024
         private const val OUTPUT_CHANNEL_CAPACITY = 64
         private const val WRITE_RETRY_DELAY_MS = 10L
-        private const val READ_RETRY_DELAY_MS = 20L
         private const val FORCE_KILL_DELAY_MS = 2_000L
         private const val READ_CLOSED = -1
         private const val READ_AGAIN = -2
@@ -190,35 +209,17 @@ internal class PtyProcess private constructor(
 
     /**
      * Drains the master fd until hangup or [close]; always releases the fd. The master is
-     * O_NONBLOCK (writes rely on EAGAIN), so an empty read parks the coroutine on
-     * [delay] instead of a thread; [close] still shuts the fd so the loop ends at once.
+     * O_NONBLOCK (writes rely on EAGAIN), so the reader parks in poll(2) — zero wakeups
+     * while the session is idle — and [close] rings the wake pipe to end the wait at once.
      */
     private suspend fun readOutput() {
         val buffer = ByteArray(OUTPUT_READ_SIZE)
         try {
-            while (!closing) {
-                val n = synchronized(inputLock) {
-                    if (!fdOpen) {
-                        READ_CLOSED
-                    } else {
-                        try {
-                            Os.read(masterFileDescriptor, buffer, 0, buffer.size)
-                        } catch (e: InterruptedIOException) {
-                            READ_INTERRUPTED
-                        } catch (e: ErrnoException) {
-                            // EAGAIN means the nonblocking fd has no data yet; EIO once the
-                            // slave side is gone and EBADF once close() shut the fd both end it.
-                            if (e.errno == OsConstants.EAGAIN) READ_AGAIN else READ_CLOSED
-                        }
-                    }
-                }
-                when (n) {
-                    READ_INTERRUPTED -> continue
-                    READ_AGAIN -> delay(READ_RETRY_DELAY_MS)
-                    READ_CLOSED, 0 -> break
-                    else -> outputChannel.send(buffer.copyOf(n))
-                }
-            }
+            pumpPtyOutput(
+                isClosed = { closing },
+                awaitReadable = { poller.await() },
+                drain = { drainMaster(buffer) },
+            )
         } catch (e: ClosedSendChannelException) {
             // close() ended the channel while a send was parked.
         } catch (e: CancellationException) {
@@ -234,7 +235,39 @@ internal class PtyProcess private constructor(
                     fdOpen = false
                 }
             }
+            runCatching { poller.close() }
             outputChannel.close()
+        }
+    }
+
+    /**
+     * One nonblocking pass over the master: emits every chunk readable right now.
+     * True when the fd hit EAGAIN and should be polled again; false once it is
+     * closed or the pty has hung up.
+     */
+    private suspend fun drainMaster(buffer: ByteArray): Boolean {
+        while (true) {
+            val n = synchronized(inputLock) {
+                if (!fdOpen) {
+                    READ_CLOSED
+                } else {
+                    try {
+                        Os.read(masterFileDescriptor, buffer, 0, buffer.size)
+                    } catch (e: InterruptedIOException) {
+                        READ_INTERRUPTED
+                    } catch (e: ErrnoException) {
+                        // EAGAIN means the nonblocking fd has no data yet; EIO once the
+                        // slave side is gone and EBADF once close() shut the fd both end it.
+                        if (e.errno == OsConstants.EAGAIN) READ_AGAIN else READ_CLOSED
+                    }
+                }
+            }
+            when {
+                n == READ_INTERRUPTED -> continue
+                n == READ_AGAIN -> return true
+                n == READ_CLOSED || n == 0 -> return false
+                else -> outputChannel.send(buffer.copyOf(n))
+            }
         }
     }
 
@@ -287,8 +320,6 @@ internal class PtyProcess private constructor(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         closing = true
-        // Closing the channel releases a send parked on a full buffer; closing the fd
-        // releases the blocking read parked on it. Either way the reader winds down.
         outputChannel.close()
         synchronized(inputLock) {
             if (fdOpen) {
@@ -296,6 +327,9 @@ internal class PtyProcess private constructor(
                 runCatching { masterPfd.close() }
             }
         }
+        // A poll(2) parked on the master does not notice the close above; ring the
+        // wake pipe so the reader winds down now instead of sitting out the hangup.
+        poller.ring()
         if (exitStatusFlow.value == null) {
             nativeKill(pid, OsConstants.SIGHUP)
             scope.launch {
@@ -303,5 +337,59 @@ internal class PtyProcess private constructor(
                 if (exitStatusFlow.value == null) nativeKill(pid, OsConstants.SIGKILL)
             }
         }
+    }
+}
+
+/**
+ * Parks the pty reader on poll(2) over the master fd and a wake pipe, so an idle
+ * session wakes zero times; [ring] lets close() cut the wait short — closing the
+ * master fd alone would not wake a poll(2) already parked on it.
+ */
+private class PtyPoller(master: FileDescriptor) {
+    // pipe()[0] is the read end the reader parks on; pipe()[1] is the write end close() rings.
+    private val pipe = Os.pipe()
+    private val fds = arrayOf(
+        StructPollfd().apply {
+            fd = master
+            events = OsConstants.POLLIN.toShort()
+        },
+        StructPollfd().apply {
+            fd = pipe[0]
+            events = OsConstants.POLLIN.toShort()
+        },
+    )
+    private val wakeBuffer = ByteArray(64)
+
+    /** Blocks until the master may have output or [ring] fired; retries on EINTR. */
+    fun await() {
+        while (true) {
+            try {
+                Os.poll(fds, -1)
+            } catch (e: InterruptedIOException) {
+                continue
+            } catch (e: ErrnoException) {
+                if (e.errno == OsConstants.EINTR) continue
+                return
+            }
+            if (fds[1].revents.toInt() and OsConstants.POLLIN != 0) {
+                // A pipe read returns every byte it is holding, so one call drains the wake end.
+                runCatching { Os.read(pipe[0], wakeBuffer, 0, wakeBuffer.size) }
+            }
+            return
+        }
+    }
+
+    /** Wakes a parked [await]; the reader then sees the closed fd and winds down. */
+    fun ring() {
+        runCatching { Os.write(pipe[1], WAKE_BYTE, 0, 1) }
+    }
+
+    fun close() {
+        runCatching { Os.close(pipe[0]) }
+        runCatching { Os.close(pipe[1]) }
+    }
+
+    private companion object {
+        val WAKE_BYTE = byteArrayOf(1)
     }
 }
