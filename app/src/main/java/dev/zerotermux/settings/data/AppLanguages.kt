@@ -3,7 +3,6 @@ package dev.zerotermux.settings.data
 import android.app.Activity
 import android.app.LocaleManager
 import android.content.Context
-import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
@@ -33,16 +32,14 @@ internal object AppLanguages {
 
     fun set(activity: Activity, language: AppLanguage) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            // The system recreates the activity with the new language.
+            // configChanges keeps the activity and its ViewModel; LanguageTransition covers the swap.
             activity.getSystemService(LocaleManager::class.java).applicationLocales =
                 language.tag?.let { LocaleList.forLanguageTags(it) } ?: LocaleList.getEmptyLocaleList()
         } else {
-            // Before Android 13 the locale only applies to a new activity; open it with a crossfade.
+            // Before Android 13 the language only applies to a new context. recreate() keeps the
+            // activity's ViewModel; finish()+startActivity would drop it with the activity.
             activity.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit { putString(KEY, language.tag) }
-            activity.finish()
-            activity.startActivity(Intent(activity, activity.javaClass))
-            @Suppress("DEPRECATION")
-            activity.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            activity.recreate()
         }
     }
 
