@@ -167,6 +167,39 @@ internal class SshKeyStore(
         update(state.value.filterNot { it.id == id })
     }
 
+    /**
+     * The sealed-inner private material of [keyId], exported for sync: a key passphrase's
+     * protection layer stays inside these bytes, so they remain protected by it. Null when the
+     * key is missing or has no stored material, as with security keys whose key half lives on
+     * the token.
+     */
+    suspend fun exportMaterial(keyId: String): ByteArray? = withContext(Dispatchers.Default) {
+        val sealed = sealedKeys[keyId] ?: return@withContext null
+        runCatching { sealer.open(sealed) }.getOrNull()
+    }
+
+    /**
+     * Replaces every locally held software key with the synced [entries] — key metadata plus
+     * its sealed-inner material — keeping the ids so SSH hosts keep resolving them. Security
+     * keys stay: their material never leaves the token, so they cannot come from a sync file.
+     */
+    suspend fun replaceSyncedKeys(entries: List<Pair<SshKey, ByteArray>>) =
+        withContext(Dispatchers.Default) {
+            val keep = state.value.filter { it.type.securityKey }
+            val keepIds = keep.mapTo(HashSet()) { it.id }
+            sealedKeys.keys.toList().forEach { id ->
+                if (id !in keepIds) {
+                    sealedKeys.remove(id)
+                    unlocked.remove(id)
+                }
+            }
+            entries.filter { !it.first.type.securityKey }.forEach { (key, material) ->
+                unlocked.remove(key.id)
+                sealedKeys[key.id] = sealer.seal(material)
+            }
+            update((keep + entries.map { it.first }.filter { !it.type.securityKey }).distinctBy { it.id })
+        }
+
     private fun storeKey(
         name: String,
         type: SshKeyType,

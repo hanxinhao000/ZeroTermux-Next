@@ -55,6 +55,7 @@ class SshConnectFlowTest {
         override suspend fun openTerminal(columns: Int, rows: Int): TerminalTransport =
             throw UnsupportedOperationException()
         override suspend fun readOsRelease() = null
+        override suspend fun openSftp(): SshFileStore = throw UnsupportedOperationException()
         override suspend fun disconnect() = Unit
     }
 

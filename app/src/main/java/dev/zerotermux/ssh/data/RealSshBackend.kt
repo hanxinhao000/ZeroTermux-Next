@@ -157,6 +157,18 @@ internal class RealSshBackend(
         }
     }
 
+    /** The persisted hosts as the sync file's `sshHosts` array; example hosts never leave. */
+    fun exportHosts(): String = SshHostJson.encode(hosts.value.filterNot { it.id.startsWith(EXAMPLE_PREFIX) })
+
+    /**
+     * Replaces the host list with the synced [json]; the remote list wins wholesale, including
+     * each host's trusted host key — the same server presents the same key on every device.
+     */
+    fun importHosts(json: String) {
+        val imported = SshHostJson.decode(json).filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
+        updateHosts { imported }
+    }
+
     /** The host's /etc/os-release, read on connect; the first answer wins for the icon. */
     private fun recordSystem(hostId: String, system: RemoteSystem) {
         updateHost(hostId) { it.copy(system = system) }

@@ -29,6 +29,12 @@ internal interface SshClientSession {
      */
     suspend fun readOsRelease(): RemoteSystem?
 
+    /**
+     * Opens an SFTP channel on this connection for file transfer, e.g. configuration sync.
+     * Throws [SshConnectException] when the server refuses the subsystem.
+     */
+    suspend fun openSftp(): SshFileStore
+
     /** Hangs up the connection and releases its resources. */
     suspend fun disconnect()
 }

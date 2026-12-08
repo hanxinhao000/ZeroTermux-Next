@@ -105,6 +105,11 @@ internal class SshBackends(
         real.forgetKey(keyId)
     }
 
+    /** Sync export/import covers only real hosts; example hosts stay on this device. */
+    fun exportHosts(): String = real.exportHosts()
+
+    fun importHosts(json: String) = real.importHosts(json)
+
     private companion object {
         const val EXAMPLE_PREFIX = "example-"
     }

@@ -19,6 +19,7 @@ import org.connectbot.sshlib.ConnectResult
 import org.connectbot.sshlib.HostKeyVerifier
 import org.connectbot.sshlib.KeyboardInteractiveCallback
 import org.connectbot.sshlib.PublicKey
+import org.connectbot.sshlib.SftpResult
 import org.connectbot.sshlib.SshClient
 import org.connectbot.sshlib.SshClientConfig
 import dev.zerotermux.ssh.HostKey
@@ -264,6 +265,24 @@ internal class SshConnector(
                 session.close()
             }
         }
+
+        override suspend fun openSftp(): SshFileStore =
+            when (val result = client.openSftp()) {
+                is SftpResult.Success -> SftpClientStore(result.value)
+                is SftpResult.ServerError -> throw SshConnectException(
+                    SshConnectException.Kind.Session,
+                    "the server refused SFTP: ${result.message}",
+                )
+                is SftpResult.ProtocolError -> throw SshConnectException(
+                    SshConnectException.Kind.Connect,
+                    result.message,
+                )
+                is SftpResult.IoError -> throw SshConnectException(
+                    SshConnectException.Kind.Connect,
+                    result.cause.message ?: "the SFTP connection failed",
+                    result.cause,
+                )
+            }
 
         override suspend fun disconnect() {
             try {
