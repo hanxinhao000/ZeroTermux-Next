@@ -138,7 +138,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         importConfig = { applySyncConfig(it) },
     )
     /** Each terminal session's command line and AI, kept here so they survive the terminal page. */
-    val workspace = TerminalWorkspace(viewModelScope).also { workspace ->
+    val workspace = TerminalWorkspace(viewModelScope, screenTextEnabled = { ai.settings.value.ready }).also { workspace ->
         // An SSH session only takes the AI's input while its link is up; a dropped link means
         // the remote shell and whatever it ran are gone. Local sessions report through exitStatus.
         workspace.linkAlive = { key ->

@@ -7,7 +7,8 @@ package dev.zerotermux.terminal
  * scroll regions, the alternate screen and the private modes shells use — and ignores everything
  * else (colors, hyperlinks, images).
  *
- * [TerminalRuntime] feeds it the same output bytes as the emulator; [text] returns the scrollback
+ * [TerminalRuntime] feeds it the same output bytes as the emulator while the assistant is on —
+ * it is the only reader, so an off switch means no second parse; [text] returns the scrollback
  * followed by the visible rows, which is what a person would scroll back to read.
  */
 internal class TerminalScreenText {
@@ -74,15 +75,23 @@ internal class TerminalScreenText {
                     cp = (cp shl 6) or (bb and 0x3F)
                 }
             }
-            accept(if (valid) cp else 0xFFFD)
-            i += if (valid) need else 1
+            // Overlong forms, surrogates and values past U+10FFFF are not scalar values;
+            // Character.toChars would throw on them and take the app down with the parse.
+            val scalar = valid && when (need) {
+                1 -> true
+                2 -> cp >= 0x80
+                3 -> cp >= 0x800 && cp !in 0xD800..0xDFFF
+                else -> cp in 0x10000..0x10FFFF
+            }
+            accept(if (scalar) cp else 0xFFFD)
+            i += if (scalar) need else 1
         }
     }
 
     /** The terminal's new cell size; lines are cropped or padded, never reflowed, like libvterm. */
     fun resize(newCols: Int, newRows: Int) {
-        cols = newCols
-        rows = newRows
+        cols = newCols.coerceAtLeast(1)
+        rows = newRows.coerceAtLeast(1)
         screen = rescale(screen)
         alternate = alternate?.let(::rescale)
         scrollTop = 0
@@ -105,6 +114,13 @@ internal class TerminalScreenText {
     private fun active(): Array<Array<String>> = alternate?.takeIf { usingAlternate } ?: screen
 
     private fun row(index: Int): Array<String> = active()[index]
+
+    /**
+     * The cursor column as a valid cell index. Filling the last column leaves [cx] one past
+     * the edge with [pendingWrap] set — real terminals keep cursor position and the wrap
+     * flag separate the same way — so cell indexing goes through this instead.
+     */
+    private val cursorCol: Int get() = cx.coerceAtMost(cols - 1)
 
     private fun blankRow(): Array<String> = Array(cols) { " " }
 
@@ -229,7 +245,7 @@ internal class TerminalScreenText {
             lineFeed()
             cx = 0
         }
-        if (width == 2) {
+        if (width == 2 && cols >= 2) {
             if (cx >= cols - 1) {
                 lineFeed()
                 cx = 0
@@ -348,7 +364,15 @@ internal class TerminalScreenText {
     private fun csiParamByte(b: Int) {
         when {
             b == '?'.code -> csiPrivate = true
-            b in '0'.code..'9'.code || b == ';'.code || b == ':'.code -> csiParams.append(b.toChar())
+            b in '0'.code..'9'.code || b == ';'.code || b == ':'.code -> {
+                // The list is bounded: past the cap the whole sequence is ignored, so a
+                // runaway parameter string cannot grow the buffer without limit.
+                if (csiParams.length >= CSI_PARAMS_LIMIT) {
+                    state = State.CsiIgnore
+                } else {
+                    csiParams.append(b.toChar())
+                }
+            }
             b == ' '.code || b == '>'.code || b == '!'.code -> state = State.CsiIgnore
             b in 0x20..0x2F -> state = State.CsiIgnore
             b in 0x40..0x7E -> {
@@ -363,7 +387,13 @@ internal class TerminalScreenText {
             csiMode(final == 'h', params)
             return
         }
-        val args = params.split(';').map { it.substringBefore(':').toIntOrNull() ?: 0 }
+        // A count saturates at the screen's size: cursor motion clamps to the edges anyway,
+        // and repeat, insert, delete and scroll loops stay bounded however large a program
+        // makes the parameter. Modes never reach this far ('h' and 'l' return above).
+        val limit = maxOf(rows, cols)
+        val args = params.split(';').map {
+            (it.substringBefore(':').toIntOrNull() ?: 0).coerceAtMost(limit)
+        }
         val p1 = args.getOrElse(0) { 0 }
         val p2 = args.getOrElse(1) { 0 }
         when (final) {
@@ -457,12 +487,12 @@ internal class TerminalScreenText {
     private fun eraseDisplay(mode: Int) {
         when (mode) {
             0 -> {
-                for (c in cx until cols) row(cy)[c] = " "
+                for (c in cursorCol until cols) row(cy)[c] = " "
                 for (r in cy + 1 until rows) row(r).fill(" ")
             }
             1 -> {
                 for (r in 0 until cy) row(r).fill(" ")
-                for (c in 0..cx) row(cy)[c] = " "
+                for (c in 0..cursorCol) row(cy)[c] = " "
             }
             2 -> active().forEach { it.fill(" ") }
             3 -> {
@@ -474,8 +504,8 @@ internal class TerminalScreenText {
 
     private fun eraseLine(mode: Int) {
         when (mode) {
-            0 -> for (c in cx until cols) row(cy)[c] = " "
-            1 -> for (c in 0..cx) row(cy)[c] = " "
+            0 -> for (c in cursorCol until cols) row(cy)[c] = " "
+            1 -> for (c in 0..cursorCol) row(cy)[c] = " "
             2 -> row(cy).fill(" ")
         }
     }
@@ -498,7 +528,7 @@ internal class TerminalScreenText {
 
     private fun deleteChars(count: Int) {
         val line = row(cy)
-        for (c in cx until cols) {
+        for (c in cursorCol until cols) {
             val src = c + count
             line[c] = if (src < cols) line[src] else " "
         }
@@ -506,12 +536,12 @@ internal class TerminalScreenText {
 
     private fun insertChars(count: Int) {
         val line = row(cy)
-        for (c in cols - 1 downTo cx + count) line[c] = line[c - count]
-        for (c in cx until (cx + count).coerceAtMost(cols)) line[c] = " "
+        for (c in cols - 1 downTo cursorCol + count) line[c] = line[c - count]
+        for (c in cursorCol until (cursorCol + count).coerceAtMost(cols)) line[c] = " "
     }
 
     private fun eraseChars(count: Int) {
-        for (c in cx until (cx + count).coerceAtMost(cols)) row(cy)[c] = " "
+        for (c in cursorCol until (cursorCol + count).coerceAtMost(cols)) row(cy)[c] = " "
     }
 
     private enum class State { Ground, Escape, CsiParam, CsiIgnore, SkipString, Ss3, ConsumeOne }
@@ -519,6 +549,8 @@ internal class TerminalScreenText {
     private companion object {
         const val TAB_STOP = 8
         const val SCROLLBACK_LIMIT = 1000
+        /** CSI parameter strings longer than this are not real sequences; the rest is ignored. */
+        const val CSI_PARAMS_LIMIT = 128
 
         /** wcwidth-lite: 0 for combining/zero-width, 2 for wide CJK and emoji, else 1. */
         fun cellWidth(cp: Int): Int = when (cp) {

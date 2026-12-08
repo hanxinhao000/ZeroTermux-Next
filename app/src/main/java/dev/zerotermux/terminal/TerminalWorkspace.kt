@@ -15,7 +15,11 @@ import kotlinx.coroutines.launch
  * leaving the page keeps a running task and a live screen. Agents are created by [start], never
  * while composing, so a session that never ran a task holds none.
  */
-internal class TerminalWorkspace(private val scope: CoroutineScope) {
+internal class TerminalWorkspace(
+    private val scope: CoroutineScope,
+    /** Forwarded to each runtime: the screen text model is only parsed while the assistant is on. */
+    private val screenTextEnabled: () -> Boolean,
+) {
     private val transports = mutableStateMapOf<String, TerminalTransport>()
     private val runtimes = mutableMapOf<String, TerminalRuntime>()
     private val agents = mutableStateMapOf<String, TerminalAgent>()
@@ -42,7 +46,9 @@ internal class TerminalWorkspace(private val scope: CoroutineScope) {
      */
     fun runtime(key: String): TerminalRuntime? {
         val transport = transports[key] ?: return null
-        return runtimes.getOrPut(key) { TerminalRuntime(transport, scope).also { it.start() } }
+        return runtimes.getOrPut(key) {
+            TerminalRuntime(transport, scope, screenTextEnabled).also { it.start() }
+        }
     }
 
     /** The session's agent, or null before its first task; reading it creates nothing. */

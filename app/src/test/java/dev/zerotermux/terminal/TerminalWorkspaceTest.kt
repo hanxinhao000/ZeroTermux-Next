@@ -24,6 +24,7 @@ class TerminalWorkspaceTest {
 
     private fun workspace() = TerminalWorkspace(
         CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        screenTextEnabled = { true },
     )
 
     @Test

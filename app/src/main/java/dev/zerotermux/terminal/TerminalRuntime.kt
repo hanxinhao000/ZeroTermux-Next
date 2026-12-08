@@ -26,6 +26,11 @@ import org.connectbot.terminal.TerminalEmulatorFactory
 internal class TerminalRuntime(
     val transport: TerminalTransport,
     private val scope: CoroutineScope,
+    /**
+     * Whether the assistant can read the screen right now. The text model exists only for
+     * it, so while the answer is false the output bytes are not parsed a second time.
+     */
+    private val screenTextEnabled: () -> Boolean,
 ) : AutoCloseable {
 
     /** The emulator [TerminalSurface] draws. Created on the main thread, like the transports that own it. */
@@ -98,10 +103,10 @@ internal class TerminalRuntime(
         }
     }
 
-    /** termlib parsing and the AI's text model both run on the main thread, once per merged chunk. */
+    /** termlib parsing runs on the main thread, once per merged chunk; the text model only while the assistant is on. */
     private fun feedOutput(bytes: ByteArray) {
         emulator.writeInput(bytes)
-        screenText.feed(bytes)
+        if (screenTextEnabled()) screenText.feed(bytes)
     }
 
     /**
@@ -138,7 +143,7 @@ internal class TerminalRuntime(
     fun reset() {
         val ris = "\u001bc".toByteArray()
         emulator.writeInput(ris)
-        screenText.feed(ris)
+        if (screenTextEnabled()) screenText.feed(ris)
     }
 
     override fun close() {
