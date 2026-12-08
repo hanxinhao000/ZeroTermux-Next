@@ -55,7 +55,6 @@ internal class RootfsInstaller(
     private val filesDir: File,
     private val scope: CoroutineScope,
     private val networkState: StateFlow<NetworkState>?,
-    private val sites: List<DownloadSite>,
     private val fetch: suspend (RootfsSource, File, (Long, Long) -> Unit) -> DownloadResult,
     private val unpack: suspend (File, File, RootfsSource, (Long) -> Unit) -> RootfsUnpack.Result,
     private val setup: (File) -> Unit,
@@ -418,7 +417,6 @@ internal object RootfsInstalls {
             filesDir = app.filesDir,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             networkState = monitor.state,
-            sites = DownloadSite.ALL,
             fetch = { source, target, onProgress ->
                 fetchRootfsArchive(
                     source, target, DownloadSite.ALL, monitor.state, onProgress,

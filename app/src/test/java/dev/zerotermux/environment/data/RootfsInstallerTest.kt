@@ -59,7 +59,6 @@ class RootfsInstallerTest {
             filesDir = filesDir,
             scope = scope,
             networkState = network,
-            sites = listOf(DownloadSite("https://downloads.example")),
             offlinePauseLimitMs = offlinePauseLimitMs,
             fetch = { _, target, onProgress ->
                 fetchCalls++

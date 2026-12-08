@@ -177,6 +177,8 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
         requireSameEnvironment(source, targetParent)
         if (source.path.isEmpty()) throw FileNotFoundException(sourceDocumentId)
         if (!targetParent.file.isDirectory) throw FileNotFoundException(targetParentDocumentId)
+        // Copying a directory into its own subtree would recurse into the copy it just made.
+        if (isInsideRoot(source.file, targetParent.file)) throw FileNotFoundException(targetParentDocumentId)
         val target = uniqueChild(targetParent.file, source.file.name)
         try {
             copyTree(source.file, target)

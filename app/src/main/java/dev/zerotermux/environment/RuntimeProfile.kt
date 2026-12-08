@@ -19,7 +19,7 @@ internal data class RuntimeProfile(
     /** The phone's shared storage at /sdcard inside the environment. */
     val sharedStorage: Boolean = true,
     val binds: List<DirectoryBind> = emptyList(),
-    /** DNS servers written into the environment; empty follows the device's network. */
+    /** DNS servers written into the environment's resolv.conf; empty keeps the servers the rootfs setup wrote. */
     val dns: List<String> = emptyList(),
     /** PRoot: programs see themselves as root, which package managers expect. */
     val fakeRoot: Boolean = true,
