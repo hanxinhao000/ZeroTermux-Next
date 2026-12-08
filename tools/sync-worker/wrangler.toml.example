@@ -1,0 +1,11 @@
+name = "zerotermux-sync"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+
+# One-time setup:
+#   wrangler kv namespace create SYNC_KV
+# then paste the printed id below and set the bearer token:
+#   wrangler secret put SYNC_TOKEN
+kv_namespaces = [
+  { binding = "SYNC_KV", id = "REPLACE_WITH_KV_NAMESPACE_ID" }
+]

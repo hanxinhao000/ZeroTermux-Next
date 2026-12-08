@@ -59,6 +59,34 @@ Not adopted:
 
 To be verified: whether distributions installed with proot-distro by original users import correctly; whether the first `apt upgrade` succeeds after importing a very old backup; interface changes for several Termux environments.
 
+## App sync
+
+App configuration and SSH private keys can sync to the user's own storage, triggered manually with no automatic sync. What syncs:
+
+- App configuration: SSH hosts, runtime profiles, the manifest of installed plugins (plugin id, version and enabled flag, not the plugin files), and settings such as appearance and language.
+- SSH private keys: stored separately, and only when the user sets a sync passphrase and turns key sync on.
+
+Not synced: environments themselves (rootfs and backups have their own flows), AI keys, and sync's own credentials (the WebDAV password and the Workers token).
+
+The sync payload is two objects; the three transports are only different places to keep them:
+
+- `config.json`: plain JSON. The top level carries `format` (`zerotermux-sync`), `schema` (format version) and `modifiedAt` (the writer's local time, Unix milliseconds); the `config` section is organized by category (`sshHosts`, `runtimeProfiles`, `plugins`, `appearance`, `navigation`, `language`), and an absent section means that category is not synced. An unrecognized `format` or `schema` is refused outright; unrecognized sections are ignored, so later versions can add content without breaking older ones.
+- `keys.ztenc`: the JSON list of private keys, encrypted with AES-GCM under a key derived from the sync passphrase, wrapped in a JSON envelope that likewise carries `format`, `schema`, `kdf`, `iterations`, `salt`, `iv`, `modifiedAt` and `data`. The KDF is PBKDF2-HMAC-SHA256 (currently 210,000 iterations, 16-byte salt), the same JDK built-ins the SSH key passphrase protection uses, so no new dependency; the parameters live in the envelope header so iterations can rise later without stranding written files. GCM also provides integrity: a wrong passphrase and a tampered file fail the same way. The sync passphrase itself is never stored or uploaded; it exists in memory only for one sync run. The WebDAV password and the Workers token are sealed with Android Keystore (the same mechanism as private-key material, under different aliases) and the interface only shows "set".
+
+Transports:
+
+- **WebDAV**: standard MKCOL/PROPFIND/GET/PUT with HTTP basic authentication, https only; http is allowed solely for the local test server through an internal switch — user configurations reject it.
+- **SFTP**: reuses the SSH connection and host-key confirmation flow (the `ssh/` package); files live in the user-chosen directory, created level by level when missing.
+- **Workers**: the minimal Cloudflare Worker in `tools/sync-worker/`, authenticated by a bearer token, offering GET/HEAD/PUT on the two objects with version and modification time in response headers; deployment steps are in that directory. The app depends only on this interface contract, not on Cloudflare — any service speaking the same protocol works.
+
+Conflict rule: both sides use the `modifiedAt` inside the file as the modification time. This device counts changes since the last sync as "now", a clean device reuses the timestamp of the last exchange, and a device that never synced counts as oldest so the remote wins the first comparison. The direction comes from the action on the page: sync now lets the side with the newer modification time overwrite the other (upload when local is newer, download when remote is), restore from remote always lets the remote overwrite this device; before either side overwrites the other, the confirmation lists the categories that would be overwritten. Interface rules are in design.en.md.
+
+Not adopted:
+
+- One file for keys and configuration: the configuration is plaintext while keys must be encrypted; separate files let the passphrase protect only what needs it and let configuration sync without a passphrase.
+- Encrypting the sync file directly with Android Keystore: Keystore keys cannot be exported, so files written on one device could not be opened after a reinstall; the sync passphrase is a secret the user remembers, which is what makes it the cross-device key.
+- Automatic background sync: syncing overwrites local configuration, so its timing must stay under the user's control; manual sync covers the main scenario first, and whether automatic sync is wanted is a separate decision.
+
 ## Download site and catalog
 
 - The app gets downloadable content only from the download site. Plugins and rootfs are listed in one catalog, `catalog.json`, with its signature `catalog.json.sig`: one catalog, one signature, and one set of download and verification code keep both the app and the site simpler.
