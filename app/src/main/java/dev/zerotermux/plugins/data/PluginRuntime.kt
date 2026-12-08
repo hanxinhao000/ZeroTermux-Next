@@ -1,6 +1,7 @@
 package dev.zerotermux.plugins.data
 
 import android.content.Context
+import android.util.Log
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
@@ -18,6 +19,7 @@ import dev.zerotermux.plugins.panelItems
 import dev.zerotermux.plugins.PluginRequest
 import dev.zerotermux.plugins.PluginScriptResult
 import dev.zerotermux.plugins.SCRIPT_HOST_RUNTIMES
+import dev.zerotermux.plugins.ScriptFailure
 import dev.zerotermux.plugins.pluginEnvironment
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.data.runtimePaths
@@ -77,10 +79,16 @@ internal class PluginRuntime(context: Context) {
             val timeout = checkNotNull(PluginScriptProtocol.defaultTimeoutMs(kind)) { "no timeout for $kind" }
             when (val result = PluginScriptRunner.run(spec, request, timeout)) {
                 is PluginScriptResult.Responded -> PluginCallResult.Responded(result.response)
-                is PluginScriptResult.Failed -> PluginCallResult.Failed(
-                    result.failure.kind,
-                    PluginScriptProtocol.failureMessage(result.failure),
-                )
+                is PluginScriptResult.Failed -> {
+                    logScriptFailure(plugin, kind, result.failure)
+                    // The interface words failures itself per ScriptFailureKind; the
+                    // message carries only the script's declared error, never raw
+                    // engine stderr — that stays in the log.
+                    PluginCallResult.Failed(
+                        result.failure.kind,
+                        result.failure.response?.error?.takeIf { it.isNotBlank() },
+                    )
+                }
             }
         } catch (e: IOException) {
             PluginCallResult.Failed(kind = null, message = null)
@@ -126,6 +134,15 @@ internal class PluginRuntime(context: Context) {
         values: Map<String, Any?>,
     ): PluginCallResult = call(plugin, environment, profile, PluginKind.PanelSubmit, panel.script, values)
 
+    /** Writes the failure's diagnostics — kind, exit status, stderr tail — to logcat. */
+    private fun logScriptFailure(plugin: InstalledPlugin, kind: PluginKind, failure: ScriptFailure) {
+        val head = "plugin=${plugin.id} kind=${kind.wireName} failure=${failure.kind}" +
+            (failure.exitCode?.let { " exit=$it" } ?: "") +
+            (failure.detail?.let { " detail=$it" } ?: "")
+        val stderr = failure.stderrTail.takeLast(LOGGED_STDERR_CHARS)
+        Log.w(TAG, if (stderr.isBlank()) head else "$head\nstderr (tail):\n$stderr")
+    }
+
     private suspend fun readSchema(plugin: InstalledPlugin, panel: PanelContribution): PanelSchema? =
         withContext(Dispatchers.IO) {
             val versionDir = File(pluginsRoot, plugin.id).resolve(plugin.manifest.version)
@@ -160,5 +177,10 @@ internal class PluginRuntime(context: Context) {
             RuntimeKind.ChrootNg -> PluginScriptLaunch.rootfsChrootNg(base, files, script)
             else -> null
         }
+    }
+
+    private companion object {
+        const val TAG = "PluginRuntime"
+        const val LOGGED_STDERR_CHARS = 3_000
     }
 }

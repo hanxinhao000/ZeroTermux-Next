@@ -9,7 +9,11 @@ internal sealed interface PluginCallResult {
     /** The script answered with a valid protocol response; [PluginResponse.ok] says whether it succeeded. */
     data class Responded(val response: PluginResponse) : PluginCallResult
 
-    /** The call failed; [kind] is null when the launch itself failed (bad spec, spawn error). */
+    /**
+     * The call failed; [kind] is null when the launch itself failed (bad spec, spawn
+     * error). [message] is only the script's declared error; the interface words the
+     * failure itself per [kind], and raw stderr stays in the log.
+     */
     data class Failed(val kind: ScriptFailureKind?, val message: String?) : PluginCallResult
 
     /** The environment has no files or a runtime that cannot host plugin scripts. */

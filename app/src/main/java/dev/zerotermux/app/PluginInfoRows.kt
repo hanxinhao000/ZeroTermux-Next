@@ -15,9 +15,7 @@ import dev.zerotermux.plugins.PluginInfoRow
 import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.plugins.infoRowsFor
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * The environment details page's plugin info rows: every enabled plugin's info contribution runs
@@ -38,13 +36,14 @@ internal fun rememberPluginInfoRows(
     var results by remember { mutableStateOf<Map<String, PluginCallResult>>(emptyMap()) }
     LaunchedEffect(specs) {
         val profile = profiles.profileFor(environment)
-        coroutineScope {
-            specs.map { spec ->
-                async {
-                    spec.plugin.id + "/" + spec.row.id to
-                        runtime.call(spec.plugin, environment, profile, PluginKind.Info, spec.row.script)
-                }
-            }.awaitAll().forEach { (key, result) -> results = results + (key to result) }
+        // Each row publishes its own answer: a slow script must not hold back the others.
+        specs.forEach { spec ->
+            launch {
+                val result = runtime.call(
+                    spec.plugin, environment, profile, PluginKind.Info, spec.row.script,
+                )
+                results = results + (spec.plugin.id + "/" + spec.row.id to result)
+            }
         }
     }
     return specs.map { spec ->

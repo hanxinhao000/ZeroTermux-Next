@@ -220,39 +220,6 @@ class PluginScriptTest {
     }
 
     @Test
-    fun failureMessagePrefersResponseError() {
-        val failure = ScriptFailure(
-            ScriptFailureKind.ExitCode,
-            exitCode = 1,
-            response = PluginResponse(ok = false, error = "denied"),
-            stderrTail = "a stderr line",
-        )
-        assertEquals("denied", PluginScriptProtocol.failureMessage(failure))
-    }
-
-    @Test
-    fun failureMessageFallsBackToLastStderrLine() {
-        val failure = ScriptFailure(
-            ScriptFailureKind.ExitCode,
-            exitCode = 1,
-            stderrTail = "first line\nsecond line\n\n",
-        )
-        assertEquals("second line", PluginScriptProtocol.failureMessage(failure))
-    }
-
-    @Test
-    fun failureMessageIsNullWhenTheScriptSaidNothing() {
-        ScriptFailureKind.entries.forEach { kind ->
-            assertNull(PluginScriptProtocol.failureMessage(ScriptFailure(kind, exitCode = 3)))
-        }
-        assertNull(
-            PluginScriptProtocol.failureMessage(
-                ScriptFailure(ScriptFailureKind.InvalidJson, detail = "field 'values' has the wrong type"),
-            ),
-        )
-    }
-
-    @Test
     fun interpretMapsOutcomesToResults() {
         val responded = PluginScriptProtocol.interpret(
             exitCode = 0, timedOut = false, stdoutOverflowed = false,
@@ -279,7 +246,6 @@ class PluginScriptTest {
         assertEquals(ScriptFailureKind.ExitCode, exited.failure.kind)
         assertEquals(3, exited.failure.exitCode)
         assertEquals("denied", exited.failure.response?.error)
-        assertEquals("denied", PluginScriptProtocol.failureMessage(exited.failure))
 
         val invalid = PluginScriptProtocol.interpret(
             exitCode = 0, timedOut = false, stdoutOverflowed = false,
@@ -506,7 +472,6 @@ class PluginScriptTest {
         )
         val failed = result as PluginScriptResult.Failed
         assertEquals(ScriptFailureKind.Timeout, failed.failure.kind)
-        assertNull(PluginScriptProtocol.failureMessage(failed.failure))
     }
 
     @Test
@@ -532,7 +497,7 @@ class PluginScriptTest {
         assertEquals(ScriptFailureKind.ExitCode, failed.failure.kind)
         assertEquals(3, failed.failure.exitCode)
         assertTrue(failed.failure.stderrTail.contains("boom"))
-        assertEquals("boom", PluginScriptProtocol.failureMessage(failed.failure))
+        assertNull(failed.failure.response)
     }
 
     @Test
@@ -544,7 +509,7 @@ class PluginScriptTest {
         )
         val failed = result as PluginScriptResult.Failed
         assertEquals(ScriptFailureKind.ExitCode, failed.failure.kind)
-        assertEquals("denied", PluginScriptProtocol.failureMessage(failed.failure))
+        assertEquals("denied", failed.failure.response?.error)
     }
 
     @Test
@@ -569,7 +534,7 @@ class PluginScriptTest {
         assertTrue(tail.length <= PluginScriptProtocol.STDERR_TAIL_BYTES)
         assertTrue(tail.contains("stderrline9000"))
         assertFalse(tail.contains("stderrline1\n"))
-        assertEquals("stderrline9000", PluginScriptProtocol.failureMessage(failed.failure))
+        assertNull(failed.failure.response)
     }
 
     // endregion

@@ -143,15 +143,6 @@ internal object PluginScriptProtocol {
         }
     }
 
-    /**
-     * What the script itself said about a failed call: the response's error, else the last line
-     * of its standard error. Null when it said nothing; the screen then shows its own text for
-     * the failure kind, since only the screen has the user's language.
-     */
-    fun failureMessage(failure: ScriptFailure): String? =
-        failure.response?.error?.takeIf { it.isNotBlank() }
-            ?: failure.stderrTail.lineSequence().lastOrNull { it.isNotBlank() }
-
     private fun JSONObject.reqText(key: String): String? {
         if (!has(key) || isNull(key)) return null
         return get(key) as? String ?: throw BadResponseField(key)

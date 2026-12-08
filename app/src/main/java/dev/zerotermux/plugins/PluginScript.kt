@@ -79,7 +79,7 @@ internal enum class ScriptFailureKind {
 /**
  * A failed script call. [response] and [stderrTail] keep whatever the script
  * produced anyway: a non-zero exit may still carry a JSON error reply, and the
- * stderr tail both feeds the log and backs the error fallback.
+ * stderr tail feeds the log.
  */
 internal data class ScriptFailure(
     val kind: ScriptFailureKind,
@@ -87,7 +87,7 @@ internal data class ScriptFailure(
     val exitCode: Int? = null,
     /** A valid response the script printed anyway, when one could be parsed. */
     val response: PluginResponse? = null,
-    /** The tail of the script's standard error, kept for the log and the error message. */
+    /** The tail of the script's standard error, kept for the log only. */
     val stderrTail: String = "",
     /** Why the output was rejected, for the log, when [kind] is [ScriptFailureKind.InvalidJson]. */
     val detail: String? = null,
