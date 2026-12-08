@@ -32,6 +32,7 @@
     <string name="runtime_profile_default">Par défaut</string>
     <string name="runtime_profile_new">Nouvelle configuration</string>
     <string name="runtime_profile_edit">Modifier la configuration</string>
+    <string name="runtime_profile_edit_named">Modifier %1$s</string>
     <string name="runtime_profile_name">Nom</string>
     <string name="runtime_profile_copy">Copier comme nouvelle configuration</string>
     <string name="runtime_profile_copy_name">%1$s (copie)</string>

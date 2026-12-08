@@ -32,6 +32,7 @@
     <string name="runtime_profile_default">Default</string>
     <string name="runtime_profile_new">Konfigurasi baru</string>
     <string name="runtime_profile_edit">Edit konfigurasi</string>
+    <string name="runtime_profile_edit_named">Edit %1$s</string>
     <string name="runtime_profile_name">Nama</string>
     <string name="runtime_profile_copy">Salin sebagai konfigurasi baru</string>
     <string name="runtime_profile_copy_name">%1$s (salinan)</string>

@@ -47,6 +47,7 @@ import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.actionCheckbox
+import dev.zerotermux.common.facts
 import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.pluralStringResource
@@ -110,7 +111,7 @@ internal fun RuntimeProfileField(
                                 ActionIconButton(onClick = { editing = profile }) {
                                     AppIcon(
                                         R.drawable.ic_edit,
-                                        description = stringResource(R.string.runtime_profile_edit) + " " + profileName(profile),
+                                        description = stringResource(R.string.runtime_profile_edit_named, profileName(profile)),
                                     )
                                 }
                             },
@@ -333,10 +334,10 @@ private fun RuntimeProfileEditor(
                                 headlineContent = { Text(keepTogether(bind.guest)) },
                                 supportingContent = {
                                     Text(
-                                        listOfNotNull(
+                                        facts(
                                             bind.host,
                                             stringResource(R.string.profile_bind_read_only).takeIf { bind.readOnly },
-                                        ).joinToString(" · "),
+                                        ),
                                     )
                                 },
                                 trailingContent = {

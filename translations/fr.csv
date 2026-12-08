@@ -30,6 +30,7 @@ runtime_profiles,,Runtime configurations,运行配置,Configurations d'exécutio
 runtime_profile_default,,Default,默认,Par défaut,
 runtime_profile_new,,New configuration,新建方案,Nouvelle configuration,
 runtime_profile_edit,,Edit configuration,编辑方案,Modifier la configuration,
+runtime_profile_edit_named,,Edit %1$s,编辑 %1$s,Modifier %1$s,
 runtime_profile_name,,Name,名称,Nom,
 runtime_profile_copy,,Copy as new configuration,复制为新方案,Copier comme nouvelle configuration,
 runtime_profile_copy_name,,%1$s (copy),%1$s 副本,%1$s (copie),

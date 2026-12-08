@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalContext
 import dev.zerotermux.R
 import dev.zerotermux.ai.AiSettings
 import dev.zerotermux.ai.ui.AiSettingsPage
+import dev.zerotermux.common.facts
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.ui.RuntimeProfilesPage
@@ -92,7 +93,7 @@ internal fun SettingsRoute(
     val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
     val schemeName = colorSchemes.firstOrNull { it.key == colorSelection }?.name?.resolve()
     val layoutName = keyLayouts.firstOrNull { it.key == keySelection }?.name?.resolve()
-    val terminalSummary = listOfNotNull(schemeName, layoutName).joinToString(" · ").takeIf { it.isNotEmpty() }
+    val terminalSummary = facts(schemeName, layoutName).takeIf { it.isNotEmpty() }
     when (page) {
         Page.Settings -> SettingsPage(
             appearance = appearance,
