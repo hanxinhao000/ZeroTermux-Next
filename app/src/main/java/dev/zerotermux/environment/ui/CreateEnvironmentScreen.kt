@@ -71,6 +71,7 @@ import dev.zerotermux.environment.ROOTFS_RUNTIMES
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.RuntimeProfileActions
 import dev.zerotermux.environment.allows
+import dev.zerotermux.environment.defaultRuntime
 import dev.zerotermux.environment.RuntimeChecks
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.label
@@ -154,9 +155,9 @@ internal fun CreateEnvironmentScreen(
     var distribution by rememberSaveable { mutableStateOf(initialPackage?.distribution ?: Distribution.Debian) }
     var name by rememberSaveable { mutableStateOf(initialName) }
     var profileId by rememberSaveable { mutableStateOf<String?>(null) }
-    // The first runtime the package allows, PRoot unless it declares otherwise.
+    // The first runtime the package allows that this device can run.
     var runtime by rememberSaveable {
-        mutableStateOf(ROOTFS_RUNTIMES.first { initialPackage?.runtimes.allows(it) })
+        mutableStateOf(defaultRuntime(checks, initialPackage?.runtimes))
     }
     var filename by rememberSaveable { mutableStateOf("") }
     var fileError by rememberSaveable { mutableStateOf(false) }
@@ -397,7 +398,7 @@ internal fun CreateEnvironmentScreen(
                             packageId = pkg.id
                             packageSizeMb = sizeMb(pkg.sizeBytes)
                             installedSizeMb = sizeMb(pkg.installedSizeBytes)
-                            runtime = ROOTFS_RUNTIMES.first { pkg.runtimes.allows(it) }
+                            runtime = defaultRuntime(checks, pkg.runtimes)
                             profileId = null
                             distribution = pkg.distribution
                             name = uniqueName(pkg.name)

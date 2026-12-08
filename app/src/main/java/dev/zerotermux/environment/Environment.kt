@@ -18,6 +18,22 @@ internal val ROOTFS_RUNTIMES = listOf(RuntimeKind.PRoot, RuntimeKind.ChrootNg, R
 /** Whether [runtime] is allowed by a declaration; a missing declaration allows every runtime. */
 internal fun Set<RuntimeKind>?.allows(runtime: RuntimeKind): Boolean = this == null || runtime in this
 
+/** Whether the person can pick this runtime now: it runs, or a tap would ask for root. */
+internal val RuntimeSupport.userSelectable: Boolean
+    get() = this == RuntimeSupport.Supported ||
+        this == RuntimeSupport.Unasked ||
+        this == RuntimeSupport.RootRefused ||
+        this == RuntimeSupport.RootFailed
+
+/**
+ * The runtime a new environment starts on: the first declared one this device can actually
+ * run; when none can, the first declared one so the choice row still shows its reason.
+ */
+internal fun defaultRuntime(checks: RuntimeChecks, declared: Set<RuntimeKind>?): RuntimeKind {
+    val allowed = ROOTFS_RUNTIMES.filter { declared.allows(it) }
+    return allowed.firstOrNull { checks.of(it).userSelectable } ?: allowed.first()
+}
+
 /**
  * Whether a runtime can run a given environment on this device. An unsupported runtime stays listed
  * with its reason, so people learn it exists and why it isn't available; starting an environment on
