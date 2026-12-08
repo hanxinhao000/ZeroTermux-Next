@@ -231,7 +231,8 @@ private fun defaultKeyName(): String = Build.MODEL.lowercase().replace(' ', '-')
 private fun GenerateKeyDialog(onDismiss: () -> Unit, onGenerate: (String, SshKeyType, String?) -> Unit) {
     var name by rememberSaveable { mutableStateOf(defaultKeyName()) }
     var type by rememberSaveable { mutableStateOf(SshKeyType.Ed25519) }
-    var passphrase by rememberSaveable { mutableStateOf("") }
+    // The passphrase must not end up in saved instance state, so it uses remember rather than rememberSaveable.
+    var passphrase by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ssh_key_generate)) },

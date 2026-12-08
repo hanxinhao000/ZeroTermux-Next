@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -91,7 +92,8 @@ private fun sectionLabel(section: SyncSection): String = stringResource(
  */
 @Composable
 internal fun SyncPassphraseDialog(request: SyncPassphraseRequest, onAnswer: (String) -> Unit, onCancel: () -> Unit) {
-    var passphrase by rememberSaveable { mutableStateOf("") }
+    // The passphrase must not end up in saved instance state, so it uses remember rather than rememberSaveable.
+    var passphrase by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.sync_passphrase_title)) },
@@ -135,8 +137,9 @@ internal fun SyncPassphraseDialog(request: SyncPassphraseRequest, onAnswer: (Str
  */
 @Composable
 internal fun SyncPassphraseSetupDialog(onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    var passphrase by rememberSaveable { mutableStateOf("") }
-    var confirm by rememberSaveable { mutableStateOf("") }
+    // The passphrases must not end up in saved instance state, so they use remember rather than rememberSaveable.
+    var passphrase by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
     val mismatch = confirm.isNotEmpty() && passphrase != confirm
     AlertDialog(
         onDismissRequest = onDismiss,

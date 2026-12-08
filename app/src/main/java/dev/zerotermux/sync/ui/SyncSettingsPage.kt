@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -110,8 +111,9 @@ internal fun SyncSettingsPage(
         mutableStateOf(prior?.authentication?.method ?: SshAuthMethod.Password)
     }
     var keyId by rememberSaveable(method) { mutableStateOf(prior?.authentication?.keyId) }
-    var apiToken by rememberSaveable(method) { mutableStateOf("") }
-    var webdavPassword by rememberSaveable(method) { mutableStateOf("") }
+    // Secrets must not end up in saved instance state, so they use remember rather than rememberSaveable.
+    var apiToken by remember(method) { mutableStateOf("") }
+    var webdavPassword by remember(method) { mutableStateOf("") }
     var setupPassphrase by rememberSaveable { mutableStateOf(false) }
     val authentication = SshAuthentication(authMethod, keyId)
     val tokenSet = apiToken.isNotBlank() || workersTokenSet
