@@ -70,6 +70,8 @@ internal class RealEnvironmentBackend(
     private val runningSince = mutableMapOf<Long, Long>()
     /** env id → why its last start was refused; install failures live on the installers instead. */
     private val startFailures = mutableMapOf<Long, EnvironmentFailure?>()
+    /** env ids whose chroot start is waiting on the su request; they read Starting meanwhile. */
+    private val startingIds = mutableSetOf<Long>()
     private val storageBytes = mutableMapOf<Long, Long>()
     private val activityState = mutableMapOf<Long, ActivitySample>()
     private val sampler = ProcSampler()
@@ -111,12 +113,23 @@ internal class RealEnvironmentBackend(
             failStart(id, EnvironmentFailure.RuntimeCheck(RuntimeSupport.EnvironmentUnsupported))
             return
         }
+        // chroot asks for root here — the one place besides picking the runtime in the UI —
+        // and the environment reads Starting while the request is in flight.
+        if (env.runtime == RuntimeKind.Chroot) {
+            synchronized(lock) { startingIds += id }
+            refresh()
+            probe.requestRoot()
+        }
         val support = probe.environmentSupport(env)
         if (support != RuntimeSupport.Supported) {
+            synchronized(lock) { startingIds -= id }
             failStart(id, EnvironmentFailure.RuntimeCheck(support))
             return
         }
-        synchronized(lock) { startFailures.remove(id) }
+        synchronized(lock) {
+            startFailures.remove(id)
+            startingIds -= id
+        }
         val session = sessionForStart(env)
         val profile = profiles.profiles.value.profileFor(env)
         val spawned = withContext(Dispatchers.IO) { sessions.ensure(session, env, profile) }
@@ -148,6 +161,7 @@ internal class RealEnvironmentBackend(
         synchronized(lock) {
             runningSince.remove(id)
             startFailures.remove(id)
+            startingIds.remove(id)
             activityState.remove(id)
         }
         refresh()
@@ -278,6 +292,7 @@ internal class RealEnvironmentBackend(
             ids.forEach { id ->
                 runningSince.remove(id)
                 startFailures.remove(id)
+                startingIds.remove(id)
                 activityState.remove(id)
                 storageBytes.remove(id)
             }
@@ -390,9 +405,10 @@ internal class RealEnvironmentBackend(
             idleStatus(env)
         }
         val startFailure = synchronized(lock) { startFailures[env.id] }
+        val starting = synchronized(lock) { env.id in startingIds }
         val (status, failure) = when {
             running -> EnvironmentStatus.Running to null
-            installStatus == EnvironmentStatus.Starting -> EnvironmentStatus.Starting to null
+            starting || installStatus == EnvironmentStatus.Starting -> EnvironmentStatus.Starting to null
             installStatus == EnvironmentStatus.Failed -> EnvironmentStatus.Failed to installFailure
             startFailures.containsKey(env.id) ->
                 EnvironmentStatus.Failed to synchronized(lock) { startFailures[env.id] }

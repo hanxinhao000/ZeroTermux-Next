@@ -22,6 +22,10 @@
     <string name="runtime_root_missing">root が必要ですが、このデバイスは root 化されていません</string>
     <string name="runtime_root_device_unsupported">root が必要ですが、この Android デバイスはサポート対象外です</string>
     <string name="runtime_root_environment_unsupported">root が必要ですが、選択した環境はサポート対象外です</string>
+    <string name="runtime_root_request">root が必要。タップして許可をリクエスト</string>
+    <string name="runtime_root_checking">root の許可をリクエスト中</string>
+    <string name="runtime_root_refused">root の許可が得られませんでした</string>
+    <string name="runtime_checking">確認中</string>
     <string name="runtime_profile">構成</string>
     <string name="runtime_profiles">実行方式の構成</string>
     <string name="runtime_profile_default">デフォルト</string>

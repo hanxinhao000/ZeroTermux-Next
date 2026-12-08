@@ -100,6 +100,8 @@ internal fun CreateEnvironmentScreen(
     /** Reads an exported manifest; returns null when the file is not one. */
     readManifest: suspend (Uri) -> PreviewManifest?,
     checks: RuntimeChecks,
+    /** Asks for root when the chroot option is picked while unasked or refused. */
+    onRequestRoot: () -> Unit = {},
     /** Debug switch: downloads stop partway, so the failure and resume states can be seen. */
     downloadInterrupted: Boolean,
     profiles: List<RuntimeProfile>,
@@ -403,6 +405,7 @@ internal fun CreateEnvironmentScreen(
                                 },
                                 checks = checks,
                                 declared = declaredRuntimes,
+                                onRequestRoot = onRequestRoot,
                             )
                         }
                         RuntimeProfileField(

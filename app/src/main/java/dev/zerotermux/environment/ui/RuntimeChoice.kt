@@ -31,18 +31,29 @@ internal fun RuntimeChoice(
     checks: RuntimeChecks,
     /** Runtimes the environment's package declared; null allows all of them. */
     declared: Set<RuntimeKind>?,
+    /** Asks the device for root when the chroot option is tapped while unasked or refused. */
+    onRequestRoot: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.rowBleed().selectableGroup()) {
         ROOTFS_RUNTIMES.forEach { runtime ->
             // A package that leaves the runtime out reads the same as an environment the check rejects.
             val support = checks.of(runtime).takeIf { declared.allows(runtime) } ?: RuntimeSupport.EnvironmentUnsupported
-            val available = support == RuntimeSupport.Supported
+            // Unasked and refused chroot stay tappable: the tap itself is the root request.
+            val available = support == RuntimeSupport.Supported ||
+                support == RuntimeSupport.Unasked || support == RuntimeSupport.RootRefused
             val root = runtimeSupportText(runtime, support)
             ChoiceRow(
                 label = stringResource(runtime.label),
                 selected = runtime == selected,
-                onClick = { onSelect(runtime) },
+                onClick = {
+                    onSelect(runtime)
+                    if (runtime == RuntimeKind.Chroot &&
+                        (support == RuntimeSupport.Unasked || support == RuntimeSupport.RootRefused)
+                    ) {
+                        onRequestRoot()
+                    }
+                },
                 supporting = stringResource(root) + "\n" + stringResource(runtime.description),
                 tag = if (runtime == RuntimeKind.ChrootNg) stringResource(R.string.runtime_experimental) else null,
                 enabled = available,
@@ -81,6 +92,10 @@ internal fun runtimeSupportText(runtime: RuntimeKind, support: RuntimeSupport): 
     val needsRoot = runtime == RuntimeKind.Chroot
     return when (support) {
         RuntimeSupport.Supported -> if (needsRoot) R.string.runtime_root else R.string.runtime_no_root
+        RuntimeSupport.Checking ->
+            if (needsRoot) R.string.runtime_root_checking else R.string.runtime_checking
+        RuntimeSupport.Unasked -> R.string.runtime_root_request
+        RuntimeSupport.RootRefused -> R.string.runtime_root_refused
         RuntimeSupport.NotRooted -> R.string.runtime_root_missing
         RuntimeSupport.DeviceUnsupported ->
             if (needsRoot) R.string.runtime_root_device_unsupported else R.string.runtime_no_root_device_unsupported

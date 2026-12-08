@@ -674,6 +674,7 @@ internal fun ZeroTermuxApp(
                 onExit = ::closePage,
                 onCreate = model.backend::createEnvironment,
                 checks = runtimeChecks,
+                onRequestRoot = model::requestRoot,
                 downloadInterrupted = downloadInterrupted,
                 profiles = profiles,
                 profileUsage = profileUsage(snapshot.environments),
@@ -964,6 +965,7 @@ internal fun ZeroTermuxApp(
         EditEnvironmentDialog(
             environment = editEnvironment,
             checks = runtimeChecks,
+            onRequestRoot = model::requestRoot,
             onDismiss = { editTarget = null },
             onSave = { name, runtime ->
                 name?.let { model.backend.rename(editEnvironment.id, it) }

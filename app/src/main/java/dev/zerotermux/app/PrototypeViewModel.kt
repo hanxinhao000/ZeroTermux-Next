@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import dev.zerotermux.common.ThemeColor
 import dev.zerotermux.common.ThemeMode
 import dev.zerotermux.common.supportsSystemColors
+import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.data.EnvironmentBackend
 import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.environment.data.MockData
@@ -259,5 +260,15 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                 RuntimeProbes.probe(application).checks
             }
         }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, RuntimeChecks())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, RuntimeChecks(chrootNg = RuntimeSupport.Checking, chroot = RuntimeSupport.Checking))
+
+    /**
+     * Asks the device for root on behalf of the chroot runtime — the creation and edit screens
+     * call it when the option is picked while unasked or refused. Example data never reaches the
+     * real probe: its checks come from the mock switches.
+     */
+    fun requestRoot() {
+        if (backend.snapshot.value.showExamples) return
+        viewModelScope.launch { RuntimeProbes.probe(getApplication()).requestRoot() }
+    }
 }

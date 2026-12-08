@@ -23,7 +23,18 @@ internal fun Set<RuntimeKind>?.allows(runtime: RuntimeKind): Boolean = this == n
  * with its reason, so people learn it exists and why it isn't available; starting an environment on
  * it fails with the same reason.
  */
-internal enum class RuntimeSupport { Supported, NotRooted, DeviceUnsupported, EnvironmentUnsupported }
+internal enum class RuntimeSupport {
+    Supported,
+    /** A probe or a root request is still running; the option shows progress, not a verdict. */
+    Checking,
+    /** chroot only: su exists but nobody asked for root yet; tapping the option asks. */
+    Unasked,
+    /** chroot only: the last root request was denied or timed out; asking again is allowed. */
+    RootRefused,
+    NotRooted,
+    DeviceUnsupported,
+    EnvironmentUnsupported,
+}
 
 /**
  * The checks of the runtimes that have them; PRoot and Termux have none and always pass here.

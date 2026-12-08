@@ -22,6 +22,10 @@
     <string name="runtime_root_missing">Perlu root, tetapi perangkat ini tidak di-root</string>
     <string name="runtime_root_device_unsupported">Perlu root, tetapi perangkat Android Anda tidak didukung</string>
     <string name="runtime_root_environment_unsupported">Perlu root, tetapi lingkungan yang dipilih tidak didukung</string>
+    <string name="runtime_root_request">Perlu root, ketuk untuk meminta otorisasi</string>
+    <string name="runtime_root_checking">Meminta otorisasi root</string>
+    <string name="runtime_root_refused">Otorisasi root tidak diberikan</string>
+    <string name="runtime_checking">Memeriksa</string>
     <string name="runtime_profile">Konfigurasi</string>
     <string name="runtime_profiles">Konfigurasi runtime</string>
     <string name="runtime_profile_default">Default</string>

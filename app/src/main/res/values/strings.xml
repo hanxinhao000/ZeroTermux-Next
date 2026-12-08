@@ -24,6 +24,10 @@
     <string name="runtime_root_missing">Root required, but this device is not rooted</string>
     <string name="runtime_root_device_unsupported">Root required, but your Android device is not supported</string>
     <string name="runtime_root_environment_unsupported">Root required, but the selected environment is not supported</string>
+    <string name="runtime_root_request">Root required, tap to request authorization</string>
+    <string name="runtime_root_checking">Requesting root authorization</string>
+    <string name="runtime_root_refused">Root authorization was not granted</string>
+    <string name="runtime_checking">Checking</string>
     <string name="runtime_profile">Configuration</string>
     <string name="runtime_profiles">Runtime configurations</string>
     <string name="runtime_profile_default">Default</string>

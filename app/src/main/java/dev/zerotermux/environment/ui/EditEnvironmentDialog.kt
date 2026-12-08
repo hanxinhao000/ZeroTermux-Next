@@ -42,6 +42,7 @@ import dev.zerotermux.environment.RuntimeKind
 internal fun EditEnvironmentDialog(
     environment: LinuxEnvironment,
     checks: RuntimeChecks,
+    onRequestRoot: () -> Unit = {},
     onDismiss: () -> Unit,
     /** Each argument is null when it was left as it was. */
     onSave: (name: String?, runtime: RuntimeKind?) -> Unit,
@@ -79,6 +80,7 @@ internal fun EditEnvironmentDialog(
                             onSelect = { runtime = it },
                             checks = checks,
                             declared = environment.declaredRuntimes,
+                            onRequestRoot = onRequestRoot,
                         )
                     }
                 }

@@ -8,11 +8,13 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.runtime.ElfArchitecture
 import dev.zerotermux.runtime.data.elfArchitecture
+import dev.zerotermux.runtime.data.findOnPath
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,40 +23,108 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** Where the chroot runtime stands on this device, independent of any single environment. */
+internal enum class RootAccess { Unasked, Checking, Allowed, Refused }
+
 /**
- * The real runtime checks, replacing [MockRuntimeProbe] while mock data is off. Device-level
- * results are probed once and cached for the process — root can be revoked and a system update
- * can change support, but a process restart is frequent enough that re-probing every launch is
- * not worth the su and --probe subprocess cost; [verify] re-checks on demand for start().
+ * The su request as a state machine, kept free of Android so unit tests can drive it with a
+ * fake [ask]. Every [request] runs one fresh check: a grant is remembered only as the current
+ * state, never as a permanent verdict, so a revoked grant fails the next request.
+ */
+internal class RootAccessController(
+    /** False when the device cannot ask at all (no su on PATH, no ruri); [ask] never runs then. */
+    private val askable: Boolean,
+    private val ask: suspend () -> Boolean,
+) {
+    private val _state = MutableStateFlow(RootAccess.Unasked)
+    val state: StateFlow<RootAccess> = _state.asStateFlow()
+    private val mutex = Mutex()
+
+    /** Asks for root now; concurrent callers serialize, each getting a fresh answer. */
+    suspend fun request(): RootAccess {
+        if (!askable) return RootAccess.Unasked
+        return mutex.withLock {
+            _state.value = RootAccess.Checking
+            _state.value = if (runCatching { ask() }.getOrDefault(false)) {
+                RootAccess.Allowed
+            } else {
+                RootAccess.Refused
+            }
+            _state.value
+        }
+    }
+}
+
+/**
+ * The real runtime checks, replacing [MockRuntimeProbe] while mock data is off.
  *
  * - chroot-ng: the packaged `libchrootng.so --probe` reports kernel, seccomp-filter and execmem
- *   support; it only exists for arm64, so its absence already means DeviceUnsupported.
- * - chroot (ruri): `su -c id` must answer uid=0 within a timeout; the packaged `libruri.so`
- *   must exist. Rootfs-side checks (matching CPU architecture) run per environment.
+ *   support; it only exists for arm64, so its absence already means DeviceUnsupported. This probe
+ *   runs once at startup because it never needs root.
+ * - chroot (ruri): the packaged `libruri.so` must exist and su must resolve on the app's PATH —
+ *   the same resolution [dev.zerotermux.runtime.data.runtimePaths] uses for launches, so a
+ *   Magisk su outside the default PATH is found the same way. su itself is never executed here:
+ *   root is requested only when [requestRoot] runs, which the UI calls when chroot is picked and
+ *   the backend calls when a chroot environment starts. Until then the option reads Unasked, a
+ *   denial reads RootRefused, and both stay tappable so asking again is always possible.
+ * - Nothing is assumed: before the chroot-ng probe finishes the option reads Checking, and a
+ *   rootfs whose binaries cannot be read reports EnvironmentUnsupported instead of passing.
  */
 internal class RuntimeProbe(context: Context) {
 
     private val app = context.applicationContext
     private val nativeLibraryDir = app.applicationInfo.nativeLibraryDir
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val mutex = Mutex()
 
-    /** Optimistic until the probe finishes; screens may briefly offer what the device then refuses. */
-    private val _checks = MutableStateFlow(RuntimeChecks())
+    /** The same su the launch path resolves; null means the device has no root to ask for. */
+    private val suPath = findOnPath("su", System.getenv("PATH").orEmpty()) { it.canExecute() }
+
+    /** File checks only — no process is spawned, so this is safe to run during construction. */
+    private val chrootBase = when {
+        !File(nativeLibraryDir, "libruri.so").isFile -> ChrootBase.DeviceUnsupported
+        suPath == null -> ChrootBase.NotRooted
+        else -> ChrootBase.Askable
+    }
+
+    private val rootAccessController = RootAccessController(
+        askable = chrootBase == ChrootBase.Askable,
+    ) {
+        val su = suPath ?: return@RootAccessController false
+        val result = withContext(Dispatchers.IO) {
+            runProcess(listOf(su, "-c", "id"), timeoutMs = REQUEST_TIMEOUT_MS)
+        }
+        result != null && result.exitCode == 0 &&
+            result.output.lineSequence().any { it.startsWith("uid=0") }
+    }
+    val rootAccess: StateFlow<RootAccess> = rootAccessController.state
+
+    private val _checks = MutableStateFlow(
+        RuntimeChecks(chrootNg = RuntimeSupport.Checking, chroot = chrootSupport()),
+    )
     val checks: StateFlow<RuntimeChecks> = _checks.asStateFlow()
 
     @Volatile
-    private var probed = false
+    private var deviceProbed = false
+    private var chrootNgSupport = RuntimeSupport.Checking
+
+    private val probeDeferred = scope.async { probeChrootNgDevice() }
 
     init {
-        scope.launch { probeDevice() }
+        scope.launch { rootAccessController.state.collect { updateChecks() } }
     }
 
-    /** The cached device checks; runs the probe first when it has not finished yet. */
+    /** The cached device checks; waits for the one-time chroot-ng probe when it is still running. */
     suspend fun checksNow(): RuntimeChecks {
-        if (!probed) probeDevice()
+        probeDeferred.await()
         return _checks.value
     }
+
+    /**
+     * Asks the device for root on behalf of the chroot runtime. Safe to call repeatedly: every
+     * call re-verifies, so a revoked grant comes back Refused. Does nothing when the device
+     * cannot ask at all (no su on PATH, no ruri) — the checks already say why.
+     */
+    suspend fun requestRoot(): RootAccess = rootAccessController.request()
 
     /**
      * The support verdict for [environment]'s runtime on this device and rootfs. Device checks
@@ -68,13 +138,27 @@ internal class RuntimeProbe(context: Context) {
         return rootfsArchSupport(environment)
     }
 
-    private suspend fun probeDevice() {
-        mutex.withLock {
-            if (probed) return
-            val chrootNg = probeChrootNg()
-            val chroot = probeChroot()
-            _checks.value = RuntimeChecks(chrootNg = chrootNg, chroot = chroot)
-            probed = true
+    private suspend fun probeChrootNgDevice() {
+        chrootNgSupport = probeChrootNg()
+        deviceProbed = true
+        updateChecks()
+    }
+
+    private fun updateChecks() {
+        _checks.value = RuntimeChecks(
+            chrootNg = if (deviceProbed) chrootNgSupport else RuntimeSupport.Checking,
+            chroot = chrootSupport(),
+        )
+    }
+
+    private fun chrootSupport(): RuntimeSupport = when (chrootBase) {
+        ChrootBase.DeviceUnsupported -> RuntimeSupport.DeviceUnsupported
+        ChrootBase.NotRooted -> RuntimeSupport.NotRooted
+        ChrootBase.Askable -> when (rootAccessController.state.value) {
+            RootAccess.Unasked -> RuntimeSupport.Unasked
+            RootAccess.Checking -> RuntimeSupport.Checking
+            RootAccess.Allowed -> RuntimeSupport.Supported
+            RootAccess.Refused -> RuntimeSupport.RootRefused
         }
     }
 
@@ -95,29 +179,18 @@ internal class RuntimeProbe(context: Context) {
         }
     }
 
-    /** chroot needs su answering as root plus the packaged ruri binary. */
-    private suspend fun probeChroot(): RuntimeSupport {
-        if (!File(nativeLibraryDir, "libruri.so").isFile) {
-            return RuntimeSupport.DeviceUnsupported
-        }
-        val result = withContext(Dispatchers.IO) {
-            runProcess(listOf("su", "-c", "id"), timeoutMs = SU_TIMEOUT_MS)
-        }
-        val rooted = result?.output?.lineSequence()?.any { it.startsWith("uid=0") } == true
-        return if (rooted) RuntimeSupport.Supported else RuntimeSupport.NotRooted
-    }
-
     /**
      * Whether the environment's rootfs binaries could run under its runtime: chroot-ng executes
-     * AArch64 guests only; chroot executes the device's own architecture. Unreadable or missing
-     * binaries stay Supported — the launch itself reports what cannot run.
+     * AArch64 guests only; chroot executes the device's own architecture. A rootfs whose
+     * binaries cannot be read reports EnvironmentUnsupported — an unverifiable environment is
+     * not an offered one.
      */
     private fun rootfsArchSupport(environment: LinuxEnvironment): RuntimeSupport {
         val runtime = environment.runtime
         if (runtime != RuntimeKind.ChrootNg && runtime != RuntimeKind.Chroot) {
             return RuntimeSupport.Supported
         }
-        val arch = rootfsArchitecture(environment) ?: return RuntimeSupport.Supported
+        val arch = rootfsArchitecture(environment) ?: return RuntimeSupport.EnvironmentUnsupported
         val required = when (runtime) {
             RuntimeKind.ChrootNg -> ElfArchitecture.Arm64
             else -> deviceArchitecture()
@@ -155,6 +228,8 @@ internal class RuntimeProbe(context: Context) {
         else -> ElfArchitecture.Unknown
     }
 
+    private enum class ChrootBase { Askable, DeviceUnsupported, NotRooted }
+
     private data class ProcessResult(val exitCode: Int, val output: String)
 
     /** Runs [argv] with no inherited environment, discarding nothing the caller needs. */
@@ -191,7 +266,8 @@ internal class RuntimeProbe(context: Context) {
 
     private companion object {
         const val PROBE_TIMEOUT_MS = 20_000L
-        const val SU_TIMEOUT_MS = 8_000L
+        /** Long enough for a person to read and answer a Magisk dialog; su itself may give up sooner. */
+        const val REQUEST_TIMEOUT_MS = 60_000L
         const val ELF_HEADER_BYTES = 20
         const val OUTPUT_LIMIT = 64 * 1024
         val ROOTFS_BINARIES = listOf(
