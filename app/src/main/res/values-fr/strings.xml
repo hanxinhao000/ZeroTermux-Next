@@ -155,6 +155,7 @@
     <string name="sync_result_restored">Restauré depuis le distant</string>
     <string name="sync_result_up_to_date">À jour</string>
     <string name="sync_result_canceled">Annulé</string>
+    <string name="sync_result_remote_newer">Le distant contient des mises à jour</string>
     <string name="sync_fail_network">Impossible de joindre le service de synchronisation</string>
     <string name="sync_fail_auth">Échec de l\'authentification</string>
     <string name="sync_fail_passphrase">Phrase de synchronisation incorrecte ou données modifiées</string>
@@ -165,6 +166,7 @@
     <string name="sync_fail_worker_no_storage">Le Worker n\'a aucun stockage lié</string>
     <string name="sync_fail_worker_no_token">Le Worker n\'a aucun jeton configuré</string>
     <string name="sync_fail_worker_bad_token">Jeton incorrect</string>
+    <string name="sync_fail_needs_input">La synchronisation automatique nécessite votre saisie</string>
     <string name="sync_key_sync">Synchronisation des clés privées</string>
     <string name="sync_key_sync_hint">Les clés SSH privées sont synchronisées chiffrées avec la phrase de synchronisation</string>
     <string name="sync_key_sync_set">Définie</string>
@@ -196,6 +198,8 @@
     <string name="sync_webdav_password">Mot de passe</string>
     <string name="sync_secret_clear">Effacer</string>
     <string name="sync_secret_unreadable">Le mot de passe ou le jeton enregistré est illisible. Saisissez-le à nouveau.</string>
+    <string name="sync_auto">Synchronisation automatique de la configuration</string>
+    <string name="sync_auto_hint">Au retour dans l\'application : envoie les modifications de configuration au plus une fois toutes les 24 heures, ne télécharge jamais de données distantes plus récentes et ne synchronise jamais les clés privées.</string>
     <string name="ssh_authentication">Authentification</string>
     <string name="ssh_auth_password">Mot de passe</string>
     <string name="ssh_auth_key">Clé SSH</string>

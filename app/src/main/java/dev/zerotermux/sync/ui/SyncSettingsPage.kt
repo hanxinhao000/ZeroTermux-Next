@@ -14,11 +14,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,6 +30,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -75,6 +81,7 @@ internal fun SyncSettingsPage(
     webdavPasswordSet: Boolean,
     webdavPasswordUnreadable: Boolean,
     keySyncEnabled: Boolean,
+    autoSyncEnabled: Boolean,
     onSave: (SyncConfiguration) -> Unit,
     onSaveWorkersToken: (String) -> Unit,
     onClearWorkersToken: () -> Unit,
@@ -88,6 +95,7 @@ internal fun SyncSettingsPage(
     onCancelPassphrase: () -> Unit,
     onSetSyncPassphrase: (String) -> Unit,
     onRemoveSyncPassphrase: () -> Unit,
+    onAutoSyncChanged: (Boolean) -> Unit,
     onAuthComplete: () -> Unit,
     onAuthClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -236,26 +244,44 @@ internal fun SyncSettingsPage(
         item {
             // Syncing needs a saved configuration; until then the section does not exist.
             AnimatedVisibility(visible = saved != null, enter = reveal, exit = hide) {
-                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (status.running) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Text(stringResource(R.string.sync_running), style = MaterialTheme.typography.bodyMedium)
-                    } else {
-                        Text(
-                            syncStatusText(status),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    // Restoring overwrites this device and is the rarer choice, so it stays secondary.
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = !status.running, onClick = onSyncNow, elevation = null) {
-                            Text(stringResource(R.string.sync_now))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        Modifier.padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (status.running) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Text(stringResource(R.string.sync_running), style = MaterialTheme.typography.bodyMedium)
+                        } else {
+                            Text(
+                                syncStatusText(status),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        ActionTextButton(onClick = onRestoreRemote, enabled = !status.running) {
-                            Text(stringResource(R.string.sync_restore))
+                        // Restoring overwrites this device and is the rarer choice, so it stays secondary.
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(enabled = !status.running, onClick = onSyncNow, elevation = null) {
+                                Text(stringResource(R.string.sync_now))
+                            }
+                            ActionTextButton(onClick = onRestoreRemote, enabled = !status.running) {
+                                Text(stringResource(R.string.sync_restore))
+                            }
                         }
                     }
+                    // ListItem's own padding lines the row up with the fields above; nesting it in
+                    // the padded column would inset the text twice.
+                    ListItem(
+                        modifier = Modifier.toggleable(
+                            value = autoSyncEnabled,
+                            role = Role.Switch,
+                            onValueChange = onAutoSyncChanged,
+                        ),
+                        headlineContent = { Text(stringResource(R.string.sync_auto)) },
+                        supportingContent = { Text(stringResource(R.string.sync_auto_hint)) },
+                        trailingContent = { Switch(checked = autoSyncEnabled, onCheckedChange = null) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
                 }
             }
         }
@@ -323,6 +349,7 @@ private fun syncStatusText(status: SyncStatus): String {
         SyncOutcome.Restored -> stringResource(R.string.sync_result_restored)
         SyncOutcome.UpToDate -> stringResource(R.string.sync_result_up_to_date)
         SyncOutcome.Canceled -> stringResource(R.string.sync_result_canceled)
+        SyncOutcome.RemoteNewer -> stringResource(R.string.sync_result_remote_newer)
         is SyncOutcome.Failed -> stringResource(outcome.kind.label)
     }
     return if (at != null && at > 0) {
@@ -345,6 +372,7 @@ private val SyncFailure.label: Int
         SyncFailure.WorkerNoStorage -> R.string.sync_fail_worker_no_storage
         SyncFailure.WorkerNoToken -> R.string.sync_fail_worker_no_token
         SyncFailure.WorkerBadToken -> R.string.sync_fail_worker_bad_token
+        SyncFailure.NeedsInput -> R.string.sync_fail_needs_input
     }
 
 private fun buildSyncConfiguration(

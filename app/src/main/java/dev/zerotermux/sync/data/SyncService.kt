@@ -2,13 +2,19 @@ package dev.zerotermux.sync.data
 
 import dev.zerotermux.ssh.AuthStep
 import dev.zerotermux.ssh.HostKey
+import dev.zerotermux.ssh.HostQuestions
+import dev.zerotermux.ssh.IdentityResult
+import dev.zerotermux.ssh.SshConnectCallbacks
 import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.SshHost
+import dev.zerotermux.ssh.SshIdentity
 import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.data.SshClientSession
 import dev.zerotermux.ssh.data.SshConnectFlow
+import dev.zerotermux.ssh.data.SshConnector
 import dev.zerotermux.ssh.data.SshFileStore
 import dev.zerotermux.ssh.data.SshKeyStore
+import dev.zerotermux.sync.AutoSync
 import dev.zerotermux.sync.SyncAppConfig
 import dev.zerotermux.sync.SyncAuthRequest
 import dev.zerotermux.sync.SyncConfiguration
@@ -50,6 +56,7 @@ internal class SyncService(
         },
         requestPassphrase = { purpose -> requestPassphrase(purpose) },
         openStore = { config -> openStore(config) },
+        openAutoStore = { config -> openAutoStore(config) },
     )
 
     val status: StateFlow<SyncStatus> = engine.status
@@ -62,6 +69,14 @@ internal class SyncService(
 
     fun syncNow() {
         scope.launch { engine.syncNow() }
+    }
+
+    /**
+     * The app returned to the foreground: the engine decides whether the automatic check's
+     * conditions hold. Nothing is scheduled for the background.
+     */
+    fun onForegrounded() {
+        scope.launch { engine.autoSync() }
     }
 
     fun restoreRemote() {
@@ -132,7 +147,22 @@ internal class SyncService(
             .filter { !it.type.securityKey }
             .mapNotNull { key -> keyStore.exportMaterial(key.id)?.let { SyncKeyMaterial(key, it) } }
 
-    private suspend fun openStore(config: SyncConfiguration): SyncFileStore = try {
+    private suspend fun openStore(config: SyncConfiguration): SyncFileStore =
+        guardedStore(config, { openSftpStore(it) }, SshConnectException.Kind.HostKeyRefused.toSyncFailure())
+
+    /**
+     * The automatic run's opener: the HTTP transports are identical, but SFTP must never ask —
+     * a configuration that would need a prompt ends as [SyncFailure.NeedsInput], and a refused
+     * host key means the same because every answer is declined.
+     */
+    private suspend fun openAutoStore(config: SyncConfiguration): SyncFileStore =
+        guardedStore(config, { openAutoSftpStore(it) }, SyncFailure.NeedsInput)
+
+    private suspend fun guardedStore(
+        config: SyncConfiguration,
+        openSftp: suspend (SyncConfiguration) -> SyncFileStore,
+        hostKeyRefused: SyncFailure,
+    ): SyncFileStore = try {
         when (config.method) {
             SyncMethod.WebDav -> WebDavStore(
                 baseUrl = config.address,
@@ -144,12 +174,17 @@ internal class SyncService(
                 token = secrets.read(SyncSecrets.WORKERS_TOKEN)
                     ?: throw SyncException(SyncFailure.Auth, "no Workers token is saved"),
             )
-            SyncMethod.Sftp -> openSftpStore(config)
+            SyncMethod.Sftp -> openSftp(config)
         }
     } catch (e: SyncException) {
         throw e
     } catch (e: SshConnectException) {
-        throw SyncException(e.kind.toSyncFailure(), e.message ?: "the sync connection failed", e)
+        val failure = if (e.kind == SshConnectException.Kind.HostKeyRefused) {
+            hostKeyRefused
+        } else {
+            e.kind.toSyncFailure()
+        }
+        throw SyncException(failure, e.message ?: "the sync connection failed", e)
     } catch (e: SyncSecretUnreadable) {
         throw SyncException(SyncFailure.SecretUnreadable, "a saved sync secret cannot be read", e)
     } catch (e: CancellationException) {
@@ -166,6 +201,23 @@ internal class SyncService(
         val host = syncHost(config)
         val key = keyStore.find(config.authentication.keyId)
         val session = authenticate(host, key)
+        val files = session.openSftp()
+        val base = resolveBaseDirectory(files, config.directory)
+        return SftpSyncStore(files, base, onClose = { session.disconnect() })
+    }
+
+    /**
+     * Connects for an automatic run without the sign-in dialog: configurations that would need
+     * a prompt are refused up front, and [AutoSyncCallbacks] declines whatever the server still
+     * asks, so the attempt fails instead of waiting for a person.
+     */
+    private suspend fun openAutoSftpStore(config: SyncConfiguration): SyncFileStore {
+        val key = keyStore.find(config.authentication.keyId)
+        if (AutoSync.sftpNeedsInput(config, key)) {
+            throw SyncException(SyncFailure.NeedsInput, "the sync needs a person to answer a prompt")
+        }
+        val host = syncHost(config)
+        val session = SshConnector().connect(host, AutoSyncCallbacks(keyStore, config.authentication.keyId))
         val files = session.openSftp()
         val base = resolveBaseDirectory(files, config.directory)
         return SftpSyncStore(files, base, onClose = { session.disconnect() })
@@ -245,4 +297,24 @@ internal class SyncService(
     private companion object {
         const val SYNC_HOST_ID = "sync"
     }
+}
+
+/**
+ * The answers an automatic SFTP sync gives the connector: every prompt is declined, so the
+ * attempt fails rather than waits. A stored key without a passphrase still signs.
+ */
+private class AutoSyncCallbacks(
+    private val keyStore: SshKeyStore,
+    private val keyId: String?,
+) : SshConnectCallbacks {
+    override suspend fun confirmHostKey(presented: HostKey, known: HostKey?) = false
+
+    override suspend fun password(): String? = null
+
+    override suspend fun identity(): SshIdentity? {
+        val id = keyId ?: return null
+        return (keyStore.identity(id, null) as? IdentityResult.Ready)?.identity
+    }
+
+    override suspend fun questions(questions: HostQuestions): List<String>? = null
 }

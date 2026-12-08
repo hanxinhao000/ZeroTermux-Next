@@ -22,6 +22,9 @@ internal class LocalSyncSettings(private val preferences: SharedPreferences) {
     private val keySync = MutableStateFlow(preferences.getBoolean("key_sync", false))
     val keySyncEnabled = keySync.asStateFlow()
 
+    private val autoSync = MutableStateFlow(preferences.getBoolean("auto_sync", false))
+    val autoSyncEnabled = autoSync.asStateFlow()
+
     /** Content fingerprints and timestamp of the last completed exchange. */
     data class AppliedSync(val configFingerprint: String, val keysFingerprint: String?, val modifiedAt: Long)
 
@@ -45,23 +48,39 @@ internal class LocalSyncSettings(private val preferences: SharedPreferences) {
     val lastSyncAt: Long get() = preferences.getLong("last_sync_at", 0L)
     val lastOutcome: String? get() = preferences.getString("last_outcome", null)
 
+    /**
+     * When the last run that answered definitively finished — synced, restored, up to date or
+     * "remote has updates". Failed and canceled runs do not count, so the automatic check's
+     * 24-hour gate keeps looking at the last real answer.
+     */
+    val lastSuccessAt: Long get() = preferences.getLong("last_success_at", 0L)
+
     fun recordSync(at: Long, outcome: SyncOutcome) {
         val name = when (outcome) {
             SyncOutcome.Synced -> "synced"
             SyncOutcome.Restored -> "restored"
             SyncOutcome.UpToDate -> "up_to_date"
             SyncOutcome.Canceled -> "canceled"
+            SyncOutcome.RemoteNewer -> "remote_newer"
             is SyncOutcome.Failed -> "failed:${outcome.kind.name}"
         }
+        val answered = outcome == SyncOutcome.Synced || outcome == SyncOutcome.Restored ||
+            outcome == SyncOutcome.UpToDate || outcome == SyncOutcome.RemoteNewer
         preferences.edit {
             putLong("last_sync_at", at)
             putString("last_outcome", name)
+            if (answered) putLong("last_success_at", at)
         }
     }
 
     fun setKeySyncEnabled(enabled: Boolean) {
         preferences.edit { putBoolean("key_sync", enabled) }
         keySync.value = enabled
+    }
+
+    fun setAutoSyncEnabled(enabled: Boolean) {
+        preferences.edit { putBoolean("auto_sync", enabled) }
+        autoSync.value = enabled
     }
 
     fun save(config: SyncConfiguration) {

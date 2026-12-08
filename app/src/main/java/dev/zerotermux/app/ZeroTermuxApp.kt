@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zerotermux.ai.AgentContext
 import dev.zerotermux.ai.AgentTurn
@@ -127,6 +128,11 @@ internal fun ZeroTermuxApp(
     // Returning from the background restores the exact page through saved state; a fresh launch
     // opens the start page, where the home offers a one-line way back to the last session.
     val nav = rememberAppNavigation(navigation.startPage)
+    // Automatic sync gets one check per return to the foreground; the engine applies its own gates.
+    LifecycleResumeEffect(Unit) {
+        model.syncService.onForegrounded()
+        onPauseOrDispose { }
+    }
     val sshKeys by model.sshKeys.keys.collectAsStateWithLifecycle()
     val ai by model.ai.settings.collectAsStateWithLifecycle()
     val profiles by model.profiles.profiles.collectAsStateWithLifecycle()

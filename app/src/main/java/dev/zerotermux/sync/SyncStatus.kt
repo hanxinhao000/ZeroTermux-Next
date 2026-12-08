@@ -38,6 +38,9 @@ internal enum class SyncFailure {
 
     /** The Workers endpoint rejected the bearer token. */
     WorkerBadToken,
+
+    /** The run would have asked for something — a host key, password, passphrase or token — so it stopped instead of opening a dialog. */
+    NeedsInput,
 }
 
 internal sealed interface SyncOutcome {
@@ -45,6 +48,8 @@ internal sealed interface SyncOutcome {
     data object Restored : SyncOutcome
     data object UpToDate : SyncOutcome
     data object Canceled : SyncOutcome
+    /** An automatic check found newer content on the remote and left it for the person to decide. */
+    data object RemoteNewer : SyncOutcome
     data class Failed(val kind: SyncFailure) : SyncOutcome
 }
 

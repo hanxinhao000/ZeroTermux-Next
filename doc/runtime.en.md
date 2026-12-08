@@ -62,7 +62,7 @@ To be verified: whether distributions installed with proot-distro by original us
 
 ## App sync
 
-App configuration and SSH private keys can sync to the user's own storage, triggered manually with no automatic sync. What syncs:
+App configuration and SSH private keys can sync to the user's own storage. Syncing is triggered manually from the interface; configuration can also be uploaded automatically under the "Automatic sync" rules below when the app returns to the foreground. What syncs:
 
 - App configuration: SSH hosts, runtime profiles, the manifest of installed plugins (plugin id, version and enabled flag, not the plugin files), and settings such as appearance and language.
 - SSH private keys: stored separately, and only when the user sets a sync passphrase and turns key sync on.
@@ -90,11 +90,18 @@ Transports:
 
 Conflict rule: both sides use the `modifiedAt` inside the file as the modification time. This device counts changes since the last sync as "now", a clean device reuses the timestamp of the last exchange, and a device that never synced counts as oldest so the remote wins the first comparison. The direction comes from the action on the page: sync now lets the side with the newer modification time overwrite the other (upload when local is newer, download when remote is), restore from remote always lets the remote overwrite this device; before either side overwrites the other, the confirmation lists the categories that would be overwritten. Interface rules are in design.en.md.
 
+Automatic sync is controlled by the "Automatic configuration sync" switch on the settings page and is off by default; while off, behavior is exactly as with manual sync only. The rules:
+
+- Only `config.json` syncs; private keys (`keys.ztenc`) always stay manual.
+- It runs when the app returns to the foreground, the last successful sync is over 24 hours old and the local configuration changed since it — all three at once, never on a background timer. Failed and canceled runs do not count as successful.
+- A run only uploads when the local side is newer, without an overwrite confirmation; a newer remote is not downloaded, only recorded as "remote has updates" for the person to decide on.
+- When the run would need interaction (an SFTP first fingerprint, a password, a key passphrase or security key, an unreadable Workers token, and the like) no dialog opens; the run is abandoned and its failure kind recorded as the result.
+
 Not adopted:
 
 - One file for keys and configuration: the configuration is plaintext while keys must be encrypted; separate files let the passphrase protect only what needs it and let configuration sync without a passphrase.
 - Encrypting the sync file directly with Android Keystore: Keystore keys cannot be exported, so files written on one device could not be opened after a reinstall; the sync passphrase is a secret the user remembers, which is what makes it the cross-device key.
-- Automatic background sync: syncing overwrites local configuration, so its timing must stay under the user's control; manual sync covers the main scenario first, and whether automatic sync is wanted is a separate decision.
+- Fully automatic background sync: no timed wakeups and no automatic download of newer remote content; automatic sync covers only the "upload when local is newer" case, see above.
 
 ## Download site and catalog
 

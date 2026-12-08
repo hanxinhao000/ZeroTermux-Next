@@ -165,6 +165,7 @@
     <string name="sync_result_restored">Restored from remote</string>
     <string name="sync_result_up_to_date">Up to date</string>
     <string name="sync_result_canceled">Canceled</string>
+    <string name="sync_result_remote_newer">Remote has updates</string>
     <string name="sync_fail_network">Cannot reach the sync service</string>
     <string name="sync_fail_auth">Authentication failed</string>
     <string name="sync_fail_passphrase">Wrong sync passphrase or changed data</string>
@@ -175,6 +176,7 @@
     <string name="sync_fail_worker_no_storage">The Worker has no storage bound</string>
     <string name="sync_fail_worker_no_token">The Worker has no token set</string>
     <string name="sync_fail_worker_bad_token">The Worker rejected the token</string>
+    <string name="sync_fail_needs_input">Automatic sync needs your input</string>
     <string name="sync_key_sync">Private key sync</string>
     <string name="sync_key_sync_hint">SSH private keys sync encrypted with the sync passphrase</string>
     <string name="sync_key_sync_set">Set</string>
@@ -206,6 +208,8 @@
     <string name="sync_webdav_password">Password</string>
     <string name="sync_secret_clear">Clear</string>
     <string name="sync_secret_unreadable">A saved password or token cannot be read. Enter it again.</string>
+    <string name="sync_auto">Automatic configuration sync</string>
+    <string name="sync_auto_hint">On return to the app: uploads configuration changes at most once every 24 hours, never downloads newer remote data, and never syncs private keys.</string>
     <plurals name="sync_keys_upload">
         <item quantity="one">Will upload %1$d private key</item>
         <item quantity="other">Will upload %1$d private keys</item>

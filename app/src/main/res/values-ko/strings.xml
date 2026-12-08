@@ -155,6 +155,7 @@
     <string name="sync_result_restored">원격에서 복원됨</string>
     <string name="sync_result_up_to_date">최신 상태</string>
     <string name="sync_result_canceled">취소됨</string>
+    <string name="sync_result_remote_newer">원격에 업데이트가 있습니다</string>
     <string name="sync_fail_network">동기화 서비스에 연결할 수 없음</string>
     <string name="sync_fail_auth">인증 실패</string>
     <string name="sync_fail_passphrase">동기화 암호문이 잘못되었거나 데이터가 변경됨</string>
@@ -165,6 +166,7 @@
     <string name="sync_fail_worker_no_storage">Worker에 스토리지가 바인딩되지 않았습니다</string>
     <string name="sync_fail_worker_no_token">Worker에 토큰이 설정되지 않았습니다</string>
     <string name="sync_fail_worker_bad_token">토큰이 올바르지 않습니다</string>
+    <string name="sync_fail_needs_input">자동 동기화에 입력이 필요합니다</string>
     <string name="sync_key_sync">개인 키 동기화</string>
     <string name="sync_key_sync_hint">SSH 개인 키는 동기화 암호문으로 암호화되어 함께 동기화됩니다</string>
     <string name="sync_key_sync_set">설정됨</string>
@@ -196,6 +198,8 @@
     <string name="sync_webdav_password">비밀번호</string>
     <string name="sync_secret_clear">지우기</string>
     <string name="sync_secret_unreadable">저장된 비밀번호 또는 토큰을 읽을 수 없습니다. 다시 입력하세요.</string>
+    <string name="sync_auto">구성 자동 동기화</string>
+    <string name="sync_auto_hint">앱으로 돌아오면 확인합니다: 구성 변경 사항을 24시간에 최대 한 번 업로드하고, 원격의 최신 데이터를 다운로드하지 않으며, 개인 키도 동기화하지 않습니다.</string>
     <string name="ssh_authentication">인증 방식</string>
     <string name="ssh_auth_password">비밀번호</string>
     <string name="ssh_auth_key">SSH 키</string>

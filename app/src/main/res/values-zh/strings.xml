@@ -154,6 +154,7 @@
     <string name="sync_result_restored">已从远端恢复</string>
     <string name="sync_result_up_to_date">已是最新</string>
     <string name="sync_result_canceled">已取消</string>
+    <string name="sync_result_remote_newer">远端有更新</string>
     <string name="sync_fail_network">无法连接同步服务</string>
     <string name="sync_fail_auth">认证失败</string>
     <string name="sync_fail_passphrase">同步口令不正确或数据已被改动</string>
@@ -164,6 +165,7 @@
     <string name="sync_fail_worker_no_storage">Worker 没有绑定存储</string>
     <string name="sync_fail_worker_no_token">Worker 没有设置令牌</string>
     <string name="sync_fail_worker_bad_token">令牌不对</string>
+    <string name="sync_fail_needs_input">自动同步需要你的输入</string>
     <string name="sync_key_sync">私钥同步</string>
     <string name="sync_key_sync_hint">SSH 私钥用同步口令加密后一起同步</string>
     <string name="sync_key_sync_set">已设置</string>
@@ -195,6 +197,8 @@
     <string name="sync_webdav_password">密码</string>
     <string name="sync_secret_clear">清除</string>
     <string name="sync_secret_unreadable">保存的密码或令牌无法读取，请重新填写</string>
+    <string name="sync_auto">自动同步配置</string>
+    <string name="sync_auto_hint">应用回到前台时检查：配置改动每 24 小时最多上传一次，不下载远端较新的内容，也不同步私钥。</string>
     <plurals name="sync_keys_upload">
         <item quantity="other">将上传 %1$d 把私钥</item>
     </plurals>

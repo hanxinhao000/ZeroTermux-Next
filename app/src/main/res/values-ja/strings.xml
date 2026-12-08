@@ -155,6 +155,7 @@
     <string name="sync_result_restored">リモートから復元しました</string>
     <string name="sync_result_up_to_date">最新です</string>
     <string name="sync_result_canceled">キャンセルしました</string>
+    <string name="sync_result_remote_newer">リモートに更新があります</string>
     <string name="sync_fail_network">同期サービスに接続できません</string>
     <string name="sync_fail_auth">認証に失敗しました</string>
     <string name="sync_fail_passphrase">同期パスフレーズが違うか、データが変更されています</string>
@@ -165,6 +166,7 @@
     <string name="sync_fail_worker_no_storage">Worker にストレージがバインドされていません</string>
     <string name="sync_fail_worker_no_token">Worker にトークンが設定されていません</string>
     <string name="sync_fail_worker_bad_token">トークンが正しくありません</string>
+    <string name="sync_fail_needs_input">自動同期には入力が必要です</string>
     <string name="sync_key_sync">秘密鍵の同期</string>
     <string name="sync_key_sync_hint">SSH 秘密鍵は同期パスフレーズで暗号化して一緒に同期します</string>
     <string name="sync_key_sync_set">設定済み</string>
@@ -196,6 +198,8 @@
     <string name="sync_webdav_password">パスワード</string>
     <string name="sync_secret_clear">消去</string>
     <string name="sync_secret_unreadable">保存したパスワードまたはトークンを読み取れません。もう一度入力してください。</string>
+    <string name="sync_auto">設定の自動同期</string>
+    <string name="sync_auto_hint">アプリに戻ったとき：設定の変更を 24 時間に最大 1 回アップロードし、リモートの新しいデータはダウンロードせず、秘密鍵も同期しません。</string>
     <string name="ssh_authentication">認証方式</string>
     <string name="ssh_auth_password">パスワード</string>
     <string name="ssh_auth_key">SSH 鍵</string>

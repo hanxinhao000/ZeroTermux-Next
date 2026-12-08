@@ -1,5 +1,6 @@
 package dev.zerotermux.sync.data
 
+import dev.zerotermux.sync.AutoSync
 import dev.zerotermux.sync.SyncAppConfig
 import dev.zerotermux.sync.SyncConfiguration
 import dev.zerotermux.sync.SyncDirection
@@ -30,6 +31,11 @@ import kotlinx.coroutines.withContext
  * passphrase-sealed `keys.ztenc`; an empty local key set never overwrites a remote keys file
  * (a fresh device must not wipe keys it never had), except to propagate a deliberate delete-all
  * after keys were previously synced.
+ *
+ * [autoSync] is the settings toggle's run: [AutoSync.due] gates it, it only uploads
+ * `config.json` (keys always stay manual), a newer remote is reported instead of downloaded,
+ * and anything that would need a person ends as [SyncFailure.NeedsInput] without a dialog.
+ * [openAutoStore] is its destination opener — unlike [openStore] it must never ask anything.
  */
 internal class SyncEngine(
     private val settings: LocalSyncSettings,
@@ -39,6 +45,7 @@ internal class SyncEngine(
     private val importKeys: suspend (List<SyncKeyMaterial>) -> Unit,
     private val requestPassphrase: suspend (SyncPassphrasePurpose) -> String?,
     private val openStore: suspend (SyncConfiguration) -> SyncFileStore,
+    private val openAutoStore: suspend (SyncConfiguration) -> SyncFileStore,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val _status = MutableStateFlow(initialStatus())
@@ -63,6 +70,79 @@ internal class SyncEngine(
     /** The person dismissed the pending [SyncPlan]; the run ends as canceled. */
     fun dismissPlan() {
         confirmation?.complete(false)
+    }
+
+    /**
+     * The automatic run, invoked only when the app returns to the foreground. [AutoSync.due]
+     * applies the toggle, the 24-hour gate and the local-change check before anything runs;
+     * a run that fails any of them returns silently and leaves the status untouched.
+     */
+    suspend fun autoSync() {
+        withContext(Dispatchers.IO) {
+            // A manual run may still be in flight — with its confirmation dialog waiting —
+            // when the app returns; two runs must never overlap.
+            if (_status.value.running) return@withContext
+            val config = settings.configuration.value ?: return@withContext
+            if (!settings.autoSyncEnabled.value) return@withContext
+            val localConfig = exportConfig()
+            val configFp = SyncFileCodec.configFingerprint(localConfig)
+            val applied = settings.appliedSync()
+            val changed = applied == null || applied.configFingerprint != configFp
+            if (!AutoSync.due(
+                    enabled = settings.autoSyncEnabled.value,
+                    configured = true,
+                    returnedToForeground = true,
+                    now = now(),
+                    lastSuccessAt = settings.lastSuccessAt,
+                    configChanged = changed,
+                )
+            ) {
+                return@withContext
+            }
+            _status.value = SyncStatus(running = true)
+            try {
+                autoExecute(config, localConfig, configFp, applied)
+            } catch (e: CancellationException) {
+                finish(SyncOutcome.Canceled)
+                throw e
+            } catch (e: SyncException) {
+                finish(SyncOutcome.Failed(e.failure))
+            } catch (e: Exception) {
+                finish(SyncOutcome.Failed(SyncFailure.Local))
+            }
+        }
+    }
+
+    private suspend fun autoExecute(
+        config: SyncConfiguration,
+        localConfig: SyncAppConfig,
+        configFp: String,
+        applied: LocalSyncSettings.AppliedSync?,
+    ) {
+        val store = openAutoStore(config)
+        try {
+            val remote = store.read(SyncObject.Config)?.let { SyncFileCodec.decodeConfig(it) }
+            // The same timestamp rule as a manual run, restricted to the config fingerprint:
+            // edits count as now, a clean device reuses the last exchanged value, and a device
+            // that never synced counts as oldest so any remote content wins.
+            val localModifiedAt = when {
+                remote == null -> now()
+                applied == null -> 0L
+                applied.configFingerprint != configFp -> now()
+                else -> applied.modifiedAt
+            }
+            if (AutoSync.action(localModifiedAt, remote?.modifiedAt) == AutoSync.Action.RemoteNewer) {
+                finish(SyncOutcome.RemoteNewer)
+                return
+            }
+            store.makeDirectories()
+            store.write(SyncObject.Config, SyncFileCodec.encodeConfig(localConfig, localModifiedAt))
+            // Keys bookkeeping carries over untouched: automatic runs never read or write keys.
+            settings.markApplied(configFp, applied?.keysFingerprint, localModifiedAt)
+            finish(SyncOutcome.Synced)
+        } finally {
+            store.close()
+        }
     }
 
     private suspend fun run(requested: SyncDirection?) {
@@ -257,6 +337,7 @@ internal class SyncEngine(
             "restored" -> SyncOutcome.Restored
             "up_to_date" -> SyncOutcome.UpToDate
             "canceled" -> SyncOutcome.Canceled
+            "remote_newer" -> SyncOutcome.RemoteNewer
             else -> name?.removePrefix("failed:")
                 ?.let { runCatching { SyncFailure.valueOf(it) }.getOrNull() }
                 ?.let { SyncOutcome.Failed(it) }

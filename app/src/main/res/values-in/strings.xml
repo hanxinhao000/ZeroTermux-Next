@@ -155,6 +155,7 @@
     <string name="sync_result_restored">Dipulihkan dari jarak jauh</string>
     <string name="sync_result_up_to_date">Sudah terbaru</string>
     <string name="sync_result_canceled">Dibatalkan</string>
+    <string name="sync_result_remote_newer">Ada pembaruan di jarak jauh</string>
     <string name="sync_fail_network">Tidak dapat menjangkau layanan sinkronisasi</string>
     <string name="sync_fail_auth">Autentikasi gagal</string>
     <string name="sync_fail_passphrase">Frasa sinkronisasi salah atau data berubah</string>
@@ -165,6 +166,7 @@
     <string name="sync_fail_worker_no_storage">Worker tidak memiliki penyimpanan terikat</string>
     <string name="sync_fail_worker_no_token">Worker belum mengatur token</string>
     <string name="sync_fail_worker_bad_token">Token salah</string>
+    <string name="sync_fail_needs_input">Sinkronisasi otomatis memerlukan masukan Anda</string>
     <string name="sync_key_sync">Sinkronisasi kunci privat</string>
     <string name="sync_key_sync_hint">Kunci privat SSH disinkronkan terenkripsi dengan frasa sinkronisasi</string>
     <string name="sync_key_sync_set">Diatur</string>
@@ -196,6 +198,8 @@
     <string name="sync_webdav_password">Kata sandi</string>
     <string name="sync_secret_clear">Hapus</string>
     <string name="sync_secret_unreadable">Kata sandi atau token tersimpan tidak dapat dibaca. Masukkan kembali.</string>
+    <string name="sync_auto">Sinkronisasi konfigurasi otomatis</string>
+    <string name="sync_auto_hint">Saat kembali ke aplikasi: mengunggah perubahan konfigurasi paling banyak sekali setiap 24 jam, tidak pernah mengunduh data jarak jauh yang lebih baru, dan tidak pernah menyinkronkan kunci privat.</string>
     <string name="ssh_authentication">Autentikasi</string>
     <string name="ssh_auth_password">Kata sandi</string>
     <string name="ssh_auth_key">Kunci SSH</string>
