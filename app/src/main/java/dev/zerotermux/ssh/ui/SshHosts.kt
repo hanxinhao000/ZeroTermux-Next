@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +62,7 @@ import dev.zerotermux.ssh.SshKeyActions
 internal fun LazyListScope.sshHostItems(
     hosts: List<SshHost>,
     now: Long,
+    connectingId: String?,
     onOpenSsh: (String) -> Unit,
     onEditSsh: (String) -> Unit,
 ) {
@@ -71,6 +73,7 @@ internal fun LazyListScope.sshHostItems(
         SshHostRow(
             host = host,
             now = now,
+            connecting = host.id == connectingId,
             first = index == 0,
             last = index == hosts.lastIndex,
             onConnect = { onOpenSsh(host.id) },
@@ -180,6 +183,7 @@ internal fun SshHostIcon(host: SshHost, size: androidx.compose.ui.unit.Dp = 40.d
 private fun SshHostRow(
     host: SshHost,
     now: Long,
+    connecting: Boolean,
     first: Boolean,
     last: Boolean,
     onConnect: () -> Unit,
@@ -221,9 +225,16 @@ private fun SshHostRow(
                 val connectLabel = stringResource(R.string.connect_to, host.name)
                 ActionTextButton(
                     onClick = onConnect,
+                    enabled = !connecting,
                     modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = connectLabel },
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                ) { Text(stringResource(R.string.connect), Modifier.clearAndSetSemantics {}) }
+                ) {
+                    if (connecting) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text(stringResource(R.string.connect), Modifier.clearAndSetSemantics {})
+                    }
+                }
             }
             if (!last) {
                 HorizontalDivider(

@@ -5,6 +5,7 @@ import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshHostDraft
 import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.SshPreviewState
+import dev.zerotermux.ssh.SshReauthRequest
 import dev.zerotermux.terminal.TerminalTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +39,16 @@ internal class SshBackends(
     /** The running sign-in attempt, if the dialog is open; survives rotation via the view model. */
     val authFlow = MutableStateFlow<SshAuthFlow?>(null)
 
+    /** A session waiting for the person to sign in again; the app turns it into [authFlow]. */
+    val reauthRequest = MutableStateFlow<SshReauthRequest?>(null)
+    private var reauthSeq = 0L
+
+    init {
+        real.onReauthNeeded = { sessionId, hostId ->
+            reauthRequest.value = SshReauthRequest(sessionId, hostId, ++reauthSeq)
+        }
+    }
+
     fun setExamples(show: Boolean) = mock.setExamples(show)
 
     /** Starts sign-in for [host]; the flow drives the dialog's steps. */
@@ -50,6 +61,22 @@ internal class SshBackends(
             real.beginAuth(host, key)
         }
     }
+
+    /**
+     * The interactive half of a reconnect: sign in again for [host] and swap the connection
+     * into [sessionId] when it succeeds, keeping the session's screen and history.
+     */
+    fun beginReauth(host: SshHost, key: SshKey?, sessionId: String) {
+        authFlow.value?.cancel()
+        authFlow.value = if (host.id.startsWith(EXAMPLE_PREFIX)) {
+            mock.authFlow(host, key)
+        } else {
+            real.beginAuth(host, key, sessionId)
+        }
+    }
+
+    /** The view model is going away: pending sign-in connections are dropped, sessions stay. */
+    fun dispose() = real.dispose()
 
     /** Ends the attempt and drops the flow; safe to call when nothing is running. */
     fun clearAuth() {

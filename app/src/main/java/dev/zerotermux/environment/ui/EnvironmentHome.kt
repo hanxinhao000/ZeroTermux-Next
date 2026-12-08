@@ -89,6 +89,7 @@ import dev.zerotermux.ssh.ui.sshHostItems
 internal fun EnvironmentHome(
     snapshot: EnvironmentSnapshot,
     sshHosts: List<SshHost>,
+    sshConnectingId: String?,
     display: HomeDisplaySettings,
     showAdd: Boolean,
     onShowAdd: (Boolean) -> Unit,
@@ -150,11 +151,11 @@ internal fun EnvironmentHome(
                     ) }
                 }
             }
-            if (showSsh && display.sshFirst) sshHostItems(sshHosts, now, onOpenSsh, onEditSsh)
+            if (showSsh && display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh)
             if (showLocal) {
                 localEnvironmentItems(snapshot, now, stackedRows, onDetails, onPrimary, selectedIds, onSelect)
             }
-            if (showSsh && !display.sshFirst) sshHostItems(sshHosts, now, onOpenSsh, onEditSsh)
+            if (showSsh && !display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh)
         }
     }
 

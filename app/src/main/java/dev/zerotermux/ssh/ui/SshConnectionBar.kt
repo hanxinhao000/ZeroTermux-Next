@@ -50,7 +50,8 @@ internal fun SshConnectionBar(
         label = "ssh connection",
     ) { shown ->
         when (shown) {
-            SshConnection.Connected -> Unit
+            // An ended session's own screen already says so where this bar would sit.
+            SshConnection.Connected, SshConnection.Ended -> Unit
             is SshConnection.Reconnecting -> Column(Modifier.fillMaxWidth()) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Row(

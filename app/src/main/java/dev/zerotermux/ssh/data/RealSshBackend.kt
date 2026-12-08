@@ -43,9 +43,16 @@ internal class RealSshBackend(
     /** hostId -> the password its last sign-in used; memory only, like the sessions. */
     private val passwords = mutableMapOf<String, String?>()
 
+    /** A reconnect that needs the person; the app turns it into the sign-in dialog. */
+    var onReauthNeeded: (sessionId: String, hostId: String) -> Unit = { _, _ -> }
+
     init {
         sessions.resolveHost = { id -> hosts.value.find { it.id == id } }
         sessions.onSystem = { hostId, system -> recordSystem(hostId, system) }
+        sessions.onAuthNeeded = { sessionId ->
+            sessions.records.value.find { it.id == sessionId }?.hostId
+                ?.let { onReauthNeeded(sessionId, it) }
+        }
     }
 
     val snapshot: StateFlow<SshPreviewState> =
@@ -58,8 +65,12 @@ internal class RealSshBackend(
         val password: String?,
     )
 
-    /** Starts a sign-in attempt for [host]; the returned flow drives the dialog's steps. */
-    fun beginAuth(host: SshHost, key: SshKey?): SshAuthFlow {
+    /**
+     * Starts a sign-in attempt for [host]; the returned flow drives the dialog's steps. With
+     * [reauthSessionId] the finished connection is swapped into that live session instead of
+     * waiting for a new one — the interactive half of a reconnect.
+     */
+    fun beginAuth(host: SshHost, key: SshKey?, reauthSessionId: String? = null): SshAuthFlow {
         // A previous attempt that connected but was never opened would leak its connection.
         pendingConnections.remove(host.id)?.session?.let { stale ->
             scope.launch { stale.disconnect() }
@@ -71,11 +82,34 @@ internal class RealSshBackend(
             scope = scope,
             onTrustHostKey = { trustHostKey(host.id, it) },
             onConnected = { session, password ->
-                pendingConnections[host.id] = PendingConnection(session, password)
                 password?.let { passwords[host.id] = it }
+                val target = reauthSessionId
+                if (target == null) {
+                    pendingConnections[host.id] = PendingConnection(session, password)
+                } else if (!sessions.adoptClient(target, session, password, keyStore)) {
+                    // The session was closed while the dialog was up; the connection is useless.
+                    scope.launch { session.disconnect() }
+                }
             },
             currentHost = { hosts.value.find { it.id == host.id } ?: host },
         )
+    }
+
+    /**
+     * The backend is going away with the view model: connections a finished sign-in produced but
+     * no session ever adopted have nothing left to belong to, so they are dropped here. Live
+     * sessions are process-level and deliberately untouched.
+     */
+    fun dispose() {
+        pendingConnections.values.forEach { pending ->
+            scope.launch {
+                try {
+                    pending.session.disconnect()
+                } catch (_: Exception) {
+                }
+            }
+        }
+        pendingConnections.clear()
     }
 
     /**

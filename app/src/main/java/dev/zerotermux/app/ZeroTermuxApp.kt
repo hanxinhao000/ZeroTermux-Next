@@ -167,7 +167,14 @@ internal fun ZeroTermuxApp(
     var showAddSsh by rememberSaveable { mutableStateOf(false) }
     var editSshId by rememberSaveable { mutableStateOf<String?>(null) }
     var authHostId by rememberSaveable { mutableStateOf<String?>(null) }
+    /** Set when the open dialog is re-authenticating a live session rather than starting one. */
+    var reauthSessionId by rememberSaveable { mutableStateOf<String?>(null) }
+    /** The last re-auth request already turned into a flow; survives rotation like the flow does. */
+    var handledReauthSeq by rememberSaveable { mutableStateOf(-1L) }
+    /** The host whose silent connect is in flight; its row shows it and swallows repeat taps. */
+    var sshConnectingId by rememberSaveable { mutableStateOf<String?>(null) }
     val authFlow by model.ssh.authFlow.collectAsStateWithLifecycle()
+    val reauthRequest by model.ssh.reauthRequest.collectAsStateWithLifecycle()
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selectedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     var showBatchDelete by rememberSaveable { mutableStateOf(false) }
@@ -294,33 +301,61 @@ internal fun ZeroTermuxApp(
 
     fun clearAuthentication() {
         authHostId = null
+        reauthSessionId = null
         model.ssh.clearAuth()
     }
 
-    fun connectToSshHost(hostId: String) {
+    /** The sign-in dialog for [hostId]; shared by first connect, retry and re-auth. */
+    fun signInToSshHost(hostId: String) {
         val host = ssh.hosts.find { it.id == hostId } ?: return
         // A host whose key was deleted asks for a sign-in method again before connecting.
         if (!host.authentication.isReady) {
             editSshId = hostId
             return
         }
+        authHostId = hostId
+        model.ssh.beginAuth(host, sshKeys.find { it.id == host.authentication.keyId })
+    }
+
+    fun connectToSshHost(hostId: String) {
+        val host = ssh.hosts.find { it.id == hostId } ?: return
         // Example hosts always run the scripted sign-in so the debug switches stay reachable.
-        if (model.ssh.isExampleHost(hostId)) {
-            authHostId = hostId
-            model.ssh.beginAuth(host, sshKeys.find { it.id == host.authentication.keyId })
+        // A real host with no trusted key can only end at the same dialog — connecting
+        // silently first would just burn a handshake before it appears.
+        if (model.ssh.isExampleHost(hostId) || host.hostKey == null) {
+            signInToSshHost(hostId)
             return
         }
+        if (!host.authentication.isReady) {
+            editSshId = hostId
+            return
+        }
+        // One silent connect per host at a time; the row shows it and swallows repeat taps.
+        if (sshConnectingId == hostId) return
+        sshConnectingId = hostId
         scope.launch {
-            // A host connected before reuses its remembered credentials silently; anything
-            // else — first contact, a changed key, a locked passphrase — lands on the dialog.
-            val id = model.ssh.open(hostId)
-            if (id != null) {
-                openSshSession(id)
-            } else {
-                authHostId = hostId
-                model.ssh.beginAuth(host, sshKeys.find { it.id == host.authentication.keyId })
+            try {
+                // A host connected before reuses its remembered credentials silently; anything
+                // else — a changed key, a locked passphrase — lands on the dialog.
+                val id = model.ssh.open(hostId)
+                if (id != null) openSshSession(id) else signInToSshHost(hostId)
+            } finally {
+                if (sshConnectingId == hostId) sshConnectingId = null
             }
         }
+    }
+
+    // A reconnect that hit a sign-in wall asks for the dialog; the flow it starts swaps the
+    // new connection into the waiting session, so the screen and history survive.
+    LaunchedEffect(reauthRequest) {
+        val request = reauthRequest ?: return@LaunchedEffect
+        if (request.seq == handledReauthSeq) return@LaunchedEffect
+        handledReauthSeq = request.seq
+        val host = ssh.hosts.find { it.id == request.hostId } ?: return@LaunchedEffect
+        reauthSessionId = request.sessionId
+        authHostId = request.hostId
+        // Only one sign-in can run at a time; a stale attempt for something else is abandoned.
+        model.ssh.beginReauth(host, sshKeys.find { it.id == host.authentication.keyId }, request.sessionId)
     }
 
     val screenKey = ScreenKey(
@@ -594,7 +629,9 @@ internal fun ZeroTermuxApp(
                 aiWaiting = model.workspace.asking,
                 title = sshHost.name,
                 leading = { SshHostIcon(sshHost) },
-                tabs = hostSessions.map { TerminalTab(it.id, it.number, "~", null, it.openedAt) },
+                tabs = hostSessions.map {
+                    TerminalTab(it.id, it.number, "~", null, it.openedAt, ended = model.workspace.isEnded(it.id))
+                },
                 connected = sshSession.connection == SshConnection.Connected,
                 statusBar = {
                     SshConnectionBar(
@@ -608,10 +645,23 @@ internal fun ZeroTermuxApp(
                 onBack = ::closePage,
                 onSelect = { nav.sshSessionId = it },
                 onNew = {
-                    scope.launch {
-                        // A real host that cannot connect silently falls back to sign-in.
-                        val id = model.ssh.open(sshHost.id)
-                        if (id != null) nav.sshSessionId = id else connectToSshHost(sshHost.id)
+                    // Same dedupe as tapping the host: one silent connect per host at a time.
+                    if (sshConnectingId != sshHost.id) {
+                        sshConnectingId = sshHost.id
+                        scope.launch {
+                            try {
+                                // A real host that cannot connect silently falls back to sign-in.
+                                val id = model.ssh.open(sshHost.id)
+                                if (id != null) {
+                                    nav.sshSessionId = id
+                                } else {
+                                    sshConnectingId = null
+                                    signInToSshHost(sshHost.id)
+                                }
+                            } finally {
+                                if (sshConnectingId == sshHost.id) sshConnectingId = null
+                            }
+                        }
                     }
                 },
                 onClose = ::closeSshSession,
@@ -801,6 +851,7 @@ internal fun ZeroTermuxApp(
                     Destination.Environments -> EnvironmentHome(
                         snapshot = snapshot,
                         sshHosts = ssh.hosts,
+                        sshConnectingId = sshConnectingId,
                         display = navigation.home,
                         showAdd = showAdd,
                         onShowAdd = { showAdd = it },
@@ -882,8 +933,13 @@ internal fun ZeroTermuxApp(
             flow = flow,
             onComplete = {
                 val hostId = authHost.id
+                val reauth = reauthSessionId
                 clearAuthentication()
-                scope.launch { model.ssh.open(hostId)?.let(::openSshSession) }
+                // A re-auth swapped its connection into the session inside the backend already;
+                // a first sign-in still has to open the session the connection waits for.
+                if (reauth == null) {
+                    scope.launch { model.ssh.open(hostId)?.let(::openSshSession) }
+                }
             },
             onChangeMethod = {
                 clearAuthentication()
