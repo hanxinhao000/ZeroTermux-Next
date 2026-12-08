@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import dev.zerotermux.plugins.PluginRequest
 import dev.zerotermux.plugins.PluginScriptResult
 import dev.zerotermux.runtime.LaunchSpec
@@ -65,10 +66,18 @@ internal object PluginScriptRunner {
                     }
                 }
                 process.waitFor()
-                // A script can leave grandchildren holding the pipes open; closing
-                // our ends releases the readers instead of waiting on them.
-                runCatching { process.inputStream.close() }
-                runCatching { process.errorStream.close() }
+                // The readers still drain what the script wrote before exiting; closing
+                // the pipes now would cut that off. Only a grandchild still holding them
+                // open keeps a reader waiting past the grace period, and then closing our
+                // ends releases it.
+                val drained = withTimeoutOrNull(PluginScriptProtocol.KILL_GRACE_MS) {
+                    stdout.join()
+                    stderr.join()
+                }
+                if (drained == null) {
+                    runCatching { process.inputStream.close() }
+                    runCatching { process.errorStream.close() }
+                }
                 stdin.await()
                 val out = stdout.await()
                 val err = stderr.await()

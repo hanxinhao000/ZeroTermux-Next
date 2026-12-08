@@ -11,6 +11,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import dev.zerotermux.plugins.data.DecodedResponse
 import dev.zerotermux.plugins.data.PluginScriptLaunch
 import dev.zerotermux.plugins.data.PluginScriptProtocol
@@ -495,6 +496,22 @@ class PluginScriptTest {
         val responded = result as PluginScriptResult.Responded
         assertFalse(responded.response.ok)
         assertEquals("offline", responded.response.error)
+    }
+
+    @Test
+    fun runnerReturnsWhenAGrandchildKeepsThePipesOpen() = runBlocking {
+        // The background sleep inherits both pipes and outlives the script; the answer
+        // written before the script exited must still arrive, after the drain grace period
+        // rather than after the grandchild.
+        val result = withTimeout(15_000) {
+            PluginScriptRunner.run(
+                shSpec("""cat >/dev/null; printf '%s' '{"ok":true,"text":"done"}'; (sleep 60) &"""),
+                request(),
+                timeoutMs = 10_000,
+            )
+        }
+        val responded = result as PluginScriptResult.Responded
+        assertEquals("done", responded.response.text)
     }
 
     @Test
