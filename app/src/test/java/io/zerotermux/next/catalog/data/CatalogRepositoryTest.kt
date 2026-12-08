@@ -97,11 +97,15 @@ class CatalogRepositoryTest {
         dispatcher = Dispatchers.Default,
     )
 
-    private fun awaitState(repository: CatalogRepository, timeoutMs: Long = 10_000): CatalogState {
+    private fun awaitState(
+        repository: CatalogRepository,
+        timeoutMs: Long = 10_000,
+        until: (CatalogState) -> Boolean = { it !is CatalogState.Loading },
+    ): CatalogState {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             val state = repository.state.value
-            if (state !is CatalogState.Loading) return state
+            if (until(state)) return state
             Thread.sleep(10)
         }
         return repository.state.value
@@ -218,7 +222,8 @@ class CatalogRepositoryTest {
         assertTrue(CatalogStore.writeCache(cacheDir, oldBytes, sign(oldBytes), publicKey))
         val newBytes = catalogBytes("new")
         val repository = repository(listOf(siteA)) { newBytes to sign(newBytes) }
-        val state = awaitState(repository)
+        // The verified cache shows first; wait for the network answer that replaces it.
+        val state = awaitState(repository) { it is CatalogState.Ready && it.cachedAt == null }
         assertEquals(listOf("new"), rootfsIds(state))
         assertNull((state as CatalogState.Ready).cachedAt)
         // The cache on disk now holds the fresh catalog too.
