@@ -44,13 +44,13 @@ class CatalogRepositoryTest {
     fun setUp() {
         cacheDir = temporaryFolder.newFolder("catalog-cache")
         val generator = KeyPairGenerator.getInstance("EC")
-        generator.initialize(ECGenParameterSpec("secp256r1"))
+        generator.initialize(ECGenParameterSpec("secp384r1"))
         keyPair = generator.generateKeyPair()
         publicKey = Base64.getEncoder().encodeToString(keyPair.public.encoded)
     }
 
     private fun sign(bytes: ByteArray): String {
-        val signature = Signature.getInstance("SHA256withECDSA")
+        val signature = Signature.getInstance("SHA384withECDSA")
         signature.initSign(keyPair.private)
         signature.update(bytes)
         return Base64.getEncoder().encodeToString(signature.sign())

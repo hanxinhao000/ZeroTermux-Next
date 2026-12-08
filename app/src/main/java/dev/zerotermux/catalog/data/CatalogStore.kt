@@ -1,10 +1,13 @@
 package dev.zerotermux.catalog.data
 
 import java.io.File
+import java.math.BigInteger
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.KeyFactory
 import java.security.Signature
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECFieldFp
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import org.json.JSONArray
@@ -62,18 +65,74 @@ internal object CatalogStore {
     )
     private val SHA256_HEX = Regex("[0-9a-fA-F]{64}")
 
-    /** ECDSA P-256 / SHA-256 over the raw catalog.json bytes; the signature is DER, Base64 encoded. */
+    /**
+     * ECDSA P-384 / SHA-384 over the raw catalog.json bytes; the signature is DER, Base64
+     * encoded. Only a key on the secp384r1 curve verifies: the curve parameters are compared
+     * by value, so a P-256 key or any other curve is refused before the signature is checked.
+     */
     fun verifySignature(catalogBytes: ByteArray, signatureBase64: String, publicKeyBase64: String): Boolean =
         runCatching {
             val key = KeyFactory.getInstance("EC").generatePublic(
                 X509EncodedKeySpec(Base64.getMimeDecoder().decode(publicKeyBase64.trim())),
-            )
-            Signature.getInstance("SHA256withECDSA").run {
-                initVerify(key)
-                update(catalogBytes)
-                verify(Base64.getMimeDecoder().decode(signatureBase64.trim()))
+            ) as? ECPublicKey
+            if (key == null || !isSecp384r1(key)) {
+                false
+            } else {
+                Signature.getInstance("SHA384withECDSA").run {
+                    initVerify(key)
+                    update(catalogBytes)
+                    verify(Base64.getMimeDecoder().decode(signatureBase64.trim()))
+                }
             }
         }.getOrDefault(false)
+
+    /** secp384r1 (NIST P-384) domain parameters; a catalog key must match all of them. */
+    private val P384_FIELD_P = BigInteger(
+        "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE" +
+            "FFFFFFFF0000000000000000FFFFFFFF",
+        16,
+    )
+    private val P384_A = BigInteger(
+        "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE" +
+            "FFFFFFFF0000000000000000FFFFFFFC",
+        16,
+    )
+    private val P384_B = BigInteger(
+        "B3312FA7E23EE7E4988E056BE3F82D19181D9C6EFE814112" +
+            "0314088F5013875AC656398D8A2ED19D2A85C8EDD3EC2AEF",
+        16,
+    )
+    private val P384_GX = BigInteger(
+        "AA87CA22BE8B05378EB1C71EF320AD746E1D3B628BA79B98" +
+            "59F741E082542A385502F25DBF55296C3A545E3872760AB7",
+        16,
+    )
+    private val P384_GY = BigInteger(
+        "3617DE4A96262C6F5D9E98BF9292DC29F8F41DBD289A147C" +
+            "E9DA3113B5F0B8C00A60B1CE1D7E819D7A431D7C90EA0E5F",
+        16,
+    )
+    private val P384_ORDER = BigInteger(
+        "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF" +
+            "C7634D81F4372DDF581A0DB248B0A77AECEC196ACCC52973",
+        16,
+    )
+
+    private fun isSecp384r1(key: ECPublicKey): Boolean {
+        val params = key.params ?: return false
+        val field = params.curve.field as? ECFieldFp ?: return false
+        val generator = params.generator
+        // The cofactor is left out: the curve order equals the base-point order on
+        // secp384r1, so it is fixed once p, a, b, order and the generator match. It is
+        // also typed differently on Android (int) and the JDK (BigInteger).
+        return field.fieldSize == 384 &&
+            field.p == P384_FIELD_P &&
+            params.curve.a == P384_A &&
+            params.curve.b == P384_B &&
+            params.order == P384_ORDER &&
+            generator.affineX == P384_GX &&
+            generator.affineY == P384_GY
+    }
 
     /**
      * Parses catalog.json. Entries that fail validation are skipped and listed in

@@ -99,7 +99,7 @@
 
 - 应用只从下载站获取可下载的内容。插件和 rootfs 列在同一个清单 `catalog.json` 里，附签名 `catalog.json.sig`：一个清单、一个签名、一套下载与校验代码，应用和下载站都更简单。
 - 下载站有两个内容一致的地址。地址不写进仓库，构建时由维护者通过 Gradle 属性或环境变量提供；没有配置的构建不能下载，也不显示下载入口。路径即文件，支持按范围请求（HTTP 206）；下载站上不使用 `README.md` 这个文件名（站点会把它当作页面）。刷新清单时同时请求两个站，采用先得到且签名有效的结果；大文件的分段可同时从两个站取，失败的段换站重试。
-- 签名：对 `catalog.json` 原始字节做 ECDSA P-256 / SHA-256 签名，DER 编码后 Base64。验签公钥与下载站地址一样不写进仓库，构建时经 Gradle 属性 `catalogPublicKey` 或环境变量 `ZT_CATALOG_PUBLIC_KEY` 注入；配了下载站而没配公钥的构建直接失败。应用先验签再解析。
+- 签名：对 `catalog.json` 原始字节做 ECDSA P-384 / SHA-384 签名，DER 编码后 Base64。验签公钥必须位于 secp384r1 曲线，按曲线参数核对而不只看算法名；不再兼容 P-256。验签公钥与下载站地址一样不写进仓库，构建时经 Gradle 属性 `catalogPublicKey` 或环境变量 `ZT_CATALOG_PUBLIC_KEY` 注入；配了下载站而没配公钥的构建直接失败。应用先验签再解析。
 - 清单格式：顶层 `schema`、`generatedAt`（Unix 秒，必填）、`items`。每项有 `kind`（`plugin` 或 `rootfs`）、`id`、`origin`（`official` 或 `community`）、`version`、`url`（站内相对路径，不以 `/` 开头；或完整的 https 地址）、`sha256`、`size`，大于 16 MiB 的文件另有 `chunks`（`chunkSize` 为块字节数，`sha256` 按顺序列出每块的 SHA256）。插件项带完整的 `manifest`、`developerVerified`、`installs`；rootfs 项带 `name`、`summary`、`distribution`、`release`、`arch`、`format`（`zerotermux-backup`、`zerotermux-rootfs`、`rootfs-tar`）、`compression`（`xz`、`gz`、`none`）、`installedSize`。社区项另有分享者 `sharedBy` 和发布时间 `publishedAt`（Unix 秒）。任一项可用 `runtimes` 声明支持的运行后端（`proot`、`chroot-ng` 等），没有声明就是都支持：rootfs 项创建和更改运行方式时只能选声明过的后端，插件项只能装进声明过的后端上的环境。分享者最清楚自己的包在哪些后端上测过，不写则不加限制。rootfs 项的 `name`、`summary` 是同时含 `en` 与 `zh` 的对象；插件的 `manifest` 按 plugin.json 的规则，`en` 必填、`zh` 可选。
 - 回滚保护：只采用 `generatedAt` 不早于本机已接受过的最新值的清单；这个基准随缓存记录保存在本机，缓存本身丢失也不丢。缺 `generatedAt`、或它不是非负整数的清单整体拒绝，较旧的清单在竞速中按失败处理。
 - 社区分享沿用原版 ZeroTermux 的传统：用户把包上传到下载站，维护者审核后收录。官方 rootfs 由下载站的生成工具按上游同步流程取得、校验后写进清单；应用不在运行时读取 images.linuxcontainers.org，列表不会因为第三方页面改版而出错。

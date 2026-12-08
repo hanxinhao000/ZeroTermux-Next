@@ -26,13 +26,13 @@ class CatalogTest {
     val temporaryFolder = TemporaryFolder()
 
     private val keyPair = KeyPairGenerator.getInstance("EC").apply {
-        initialize(ECGenParameterSpec("secp256r1"))
+        initialize(ECGenParameterSpec("secp384r1"))
     }.generateKeyPair()
 
     private val publicKeyBase64 = Base64.getEncoder().encodeToString(keyPair.public.encoded)
 
     private fun sign(data: ByteArray): String {
-        val signature = Signature.getInstance("SHA256withECDSA")
+        val signature = Signature.getInstance("SHA384withECDSA")
         signature.initSign(keyPair.private)
         signature.update(data)
         return Base64.getEncoder().encodeToString(signature.sign())
@@ -105,7 +105,7 @@ class CatalogTest {
         val catalog = "catalog".toByteArray()
         val signature = sign(catalog)
         val otherKeyPair = KeyPairGenerator.getInstance("EC").apply {
-            initialize(ECGenParameterSpec("secp256r1"))
+            initialize(ECGenParameterSpec("secp384r1"))
         }.generateKeyPair()
         val otherPublicKey = Base64.getEncoder().encodeToString(otherKeyPair.public.encoded)
 
@@ -113,6 +113,31 @@ class CatalogTest {
         assertFalse(CatalogStore.verifySignature(catalog, "not base64!!!", publicKeyBase64))
         assertFalse(CatalogStore.verifySignature(catalog, "", publicKeyBase64))
         assertFalse(CatalogStore.verifySignature(catalog, signature, "not a key"))
+    }
+
+    @Test
+    fun signatureRejectsP256KeysAndSha256Signatures() {
+        val catalog = "catalog".toByteArray()
+
+        fun signWith(keyPair: java.security.KeyPair, algorithm: String): String =
+            Signature.getInstance(algorithm).run {
+                initSign(keyPair.private)
+                update(catalog)
+                Base64.getEncoder().encodeToString(sign())
+            }
+
+        // The retired P-256 scheme end to end: its own key and signature verify nowhere.
+        val p256 = KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec("secp256r1"))
+        }.generateKeyPair()
+        val p256Public = Base64.getEncoder().encodeToString(p256.public.encoded)
+        val p256Signature = signWith(p256, "SHA256withECDSA")
+        assertFalse(CatalogStore.verifySignature(catalog, p256Signature, p256Public))
+        assertFalse(CatalogStore.verifySignature(catalog, p256Signature, publicKeyBase64))
+
+        // A P-384 key with the old SHA-256 signature algorithm is refused too.
+        val sha256Signature = signWith(keyPair, "SHA256withECDSA")
+        assertFalse(CatalogStore.verifySignature(catalog, sha256Signature, publicKeyBase64))
     }
 
     @Test
@@ -382,9 +407,9 @@ class CatalogTest {
         val dir = temporaryFolder.newFolder("cache2")
         val bytes = catalogBytes(basePluginItem())
         val otherKeyPair = KeyPairGenerator.getInstance("EC").apply {
-            initialize(ECGenParameterSpec("secp256r1"))
+            initialize(ECGenParameterSpec("secp384r1"))
         }.generateKeyPair()
-        val signature = Signature.getInstance("SHA256withECDSA").run {
+        val signature = Signature.getInstance("SHA384withECDSA").run {
             initSign(otherKeyPair.private)
             update(bytes)
             Base64.getEncoder().encodeToString(sign())
