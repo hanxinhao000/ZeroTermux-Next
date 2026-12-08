@@ -66,7 +66,9 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences, s
      */
     fun importJson(json: String) {
         val data = runCatching { JSONArray(json) }.getOrNull() ?: return
+        // Example profiles are in-memory only; a synced or hand-edited list must not mint them.
         val imported = (0 until data.length()).mapNotNull { data.optJSONObject(it)?.toProfile() }
+            .filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
         state.value = withDefaults(imported)
         persist()
     }

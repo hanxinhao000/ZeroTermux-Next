@@ -80,7 +80,11 @@ internal fun decodeEnvironmentRecords(saved: String?, created: String?): Environ
                 declaredRuntimes = record.optJSONArray("declaredRuntimes")?.let { list ->
                     (0 until list.length()).mapNotNull { savedRuntime(list.optString(it)) }.toSet()
                 },
-                profileId = record.optString("profileId").takeUnless { record.isNull("profileId") || it.isBlank() },
+                // An example- profile id is a dead reference once examples are off.
+                profileId = record.optString("profileId").takeUnless {
+                    record.isNull("profileId") || it.isBlank() ||
+                        it.startsWith(RuntimeProfileStore.EXAMPLE_PREFIX)
+                },
                 rootfs = readRootfs(record),
             )
         },

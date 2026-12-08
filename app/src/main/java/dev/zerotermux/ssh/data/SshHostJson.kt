@@ -53,7 +53,11 @@ internal object SshHostJson {
                 address,
                 username,
                 port,
-                readSshAuthentication(entry.optString("authentication"), entry.optString("keyId")),
+                readSshAuthentication(
+                    entry.optString("authentication"),
+                    // Example keys exist only while mock data is on; a saved reference is dead.
+                    entry.optString("keyId").takeUnless { it.startsWith(RealSshBackend.EXAMPLE_PREFIX) },
+                ),
                 system = entry.optString("systemId").takeIf { it.isNotBlank() }
                     ?.let { RemoteSystem(it, entry.optString("systemName", it)) },
                 lastConnectedAt = entry.optLong("lastConnectedAt", 0L).takeIf { it > 0L },

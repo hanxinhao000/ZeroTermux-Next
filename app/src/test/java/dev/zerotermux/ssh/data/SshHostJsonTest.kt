@@ -68,4 +68,16 @@ class SshHostJsonTest {
         assertEquals(SshAuthMethod.Key, decoded.authentication.method)
         assertEquals("key-1", decoded.authentication.keyId)
     }
+
+    @Test
+    fun `an example key id decodes as no key`() {
+        // Example SSH keys only exist while mock data is on; a saved reference to one is dead.
+        val json = """
+            [{"id":"h1","name":"n","address":"a","username":"u","port":22,
+              "authentication":"Key","keyId":"example-key-1","systemId":"","systemName":"",
+              "lastConnectedAt":0,"hostKeyAlgorithm":"","hostKeyFingerprint":""}]
+        """.trimIndent()
+        val decoded = SshHostJson.decode(json).single()
+        assertNull(decoded.authentication.keyId)
+    }
 }

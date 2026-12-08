@@ -219,7 +219,9 @@ internal class RealSshBackend(
         hostStore.update { list -> list.map { if (it.id == hostId) change(it) else it } }
     }
 
-    private companion object {
+    companion object {
         const val EXAMPLE_PREFIX = "example-"
+        private const val PREFERENCES_NAME = "ssh_hosts"
+        private const val LEGACY_PREFERENCES = "mock_ssh"
     }
 }
