@@ -323,6 +323,10 @@ internal class SegmentedDownloader(
             val epoch = control.epoch.get()
             val site = control.pickSite(lastSite, ranged = true)
             if (site == null) {
+                if (control.allSitesRefused()) {
+                    control.fail(DownloadResult.IoError(control.allRefusedMessage()))
+                    return
+                }
                 // Every site answered a Range request with a plain 200.
                 control.streamFallback.set(true)
                 return
@@ -340,6 +344,9 @@ internal class SegmentedDownloader(
             } catch (e: PermanentFailure) {
                 control.fail(e.result)
                 return
+            } catch (e: SiteRefused) {
+                control.noteRefused(site, e.code)
+                lastSite = site
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -377,7 +384,13 @@ internal class SegmentedDownloader(
             control.failed.get()?.let { return it }
             val epoch = control.epoch.get()
             val site = control.pickSite(lastSite, ranged = false)
-                ?: return DownloadResult.IoError("no download site available")
+                ?: return DownloadResult.IoError(
+                    if (control.allSitesRefused()) {
+                        control.allRefusedMessage()
+                    } else {
+                        "no download site available"
+                    },
+                )
             try {
                 streamAttempt(control, ctx, site)
                 return null
@@ -386,6 +399,9 @@ internal class SegmentedDownloader(
             } catch (e: PermanentFailure) {
                 control.fail(e.result)
                 return e.result
+            } catch (e: SiteRefused) {
+                control.noteRefused(site, e.code)
+                lastSite = site
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

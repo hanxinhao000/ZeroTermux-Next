@@ -23,6 +23,9 @@ internal class TransientHttp(message: String) : IOException(message)
 /** A failure that ends the download; [result] is the terminal outcome. */
 internal class PermanentFailure(val result: DownloadResult) : Exception()
 
+/** The site answered a definitive client error; it cannot serve this file at all. */
+internal class SiteRefused(val code: Int) : Exception()
+
 /** One HTTP Range request for the segment's remaining bytes; throws on any problem. */
 internal suspend fun fetchRange(
     control: DownloadControl,
@@ -46,6 +49,7 @@ internal suspend fun fetchRange(
             }
             200 -> throw RangeNotHonored()
             429 -> throw TransientHttp("HTTP 429")
+            in 400..499 -> throw SiteRefused(conn.responseCode)
             in 500..599 -> throw TransientHttp("HTTP ${conn.responseCode}")
             else -> throw PermanentFailure(DownloadResult.IoError("HTTP ${conn.responseCode}"))
         }
@@ -156,6 +160,7 @@ internal suspend fun streamAttempt(control: DownloadControl, ctx: DownloadContex
                 copyStream(control, ctx, conn)
             }
             429 -> throw TransientHttp("HTTP 429")
+            in 400..499 -> throw SiteRefused(conn.responseCode)
             in 500..599 -> throw TransientHttp("HTTP ${conn.responseCode}")
             else -> throw PermanentFailure(
                 DownloadResult.IoError("HTTP ${conn.responseCode}"),

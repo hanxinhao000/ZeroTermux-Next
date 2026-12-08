@@ -43,6 +43,7 @@ class DownloaderTest {
         val data: ByteArray,
         var ignoreRange: Boolean = false,
         var alwaysFail: Boolean = false,
+        var status: Int = 0,
         var failAfterBytesSent: Long = Long.MAX_VALUE,
         var responseDelayMs: Long = 0,
         var bytesPerSecond: Long = 0,
@@ -59,7 +60,7 @@ class DownloaderTest {
 
         fun start(): FakeSite {
             server.ignoreRange = ignoreRange
-            server.forcedStatus = if (alwaysFail) 500 else 0
+            server.forcedStatus = status.takeIf { it > 0 } ?: if (alwaysFail) 500 else 0
             server.failAfterBytesSent = failAfterBytesSent
             server.responseDelayMs = responseDelayMs
             server.bytesPerSecond = bytesPerSecond
@@ -237,6 +238,45 @@ class DownloaderTest {
             "site B should have covered the failure",
             siteB.bytesSent.get() > data.size / 2L,
         )
+    }
+
+    @Test
+    fun aClientErrorFromOneSiteSwitchesToTheOther() = runBlocking {
+        val data = content(4 * 1024 * 1024, seed = 53)
+        // Site A answers every request with 404: it cannot serve this file, so
+        // the download must move to site B instead of failing outright.
+        val refusing = fakeSite(data) { status = 404 }
+        val working = fakeSite(data)
+        val downloader = downloaderOf(listOf(refusing, working))
+        val target = targetFile()
+
+        val result = withTimeout(30_000) {
+            downloader.download(requestFor(data), target).await()
+        }
+
+        assertTrue(result is DownloadResult.Success)
+        assertArrayEquals(data, target.readBytes())
+        assertTrue("the refusing site must have been tried", refusing.requests.get() > 0)
+        assertTrue(
+            "the working site must have served the file",
+            working.bytesSent.get() >= data.size.toLong(),
+        )
+    }
+
+    @Test
+    fun clientErrorsFromEverySiteFailTheDownload() = runBlocking {
+        val data = content(2 * 1024 * 1024, seed = 59)
+        val refusingA = fakeSite(data) { status = 404 }
+        val refusingB = fakeSite(data) { status = 403 }
+        val downloader = downloaderOf(listOf(refusingA, refusingB))
+        val target = targetFile()
+
+        val result = withTimeout(30_000) {
+            downloader.download(requestFor(data), target).await()
+        }
+
+        assertTrue(result is DownloadResult.IoError)
+        assertFalse(target.exists())
     }
 
     @Test

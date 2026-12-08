@@ -33,6 +33,7 @@ internal class DownloadControl(
     /** Live connections tagged with the epoch that opened them. */
     private val connections = ConcurrentHashMap<HttpURLConnection, Long>()
     private val noRangeSites = ConcurrentHashMap.newKeySet<DownloadSite>()
+    private val refusedSites = ConcurrentHashMap<DownloadSite, Int>()
 
     /** Stop everything, in either phase. */
     fun stopped() = cancelled.get() || failed.get() != null
@@ -84,6 +85,26 @@ internal class DownloadControl(
     }
 
     fun siteNoRange(site: DownloadSite) = site in noRangeSites
+
+    /** A 4xx answer means the site cannot serve this file; never pick it again. */
+    fun noteRefused(site: DownloadSite, code: Int) {
+        refusedSites[site] = code
+        lastError.set("$site: HTTP $code")
+    }
+
+    fun siteRefused(site: DownloadSite) = refusedSites.containsKey(site)
+
+    fun allSitesRefused() = sites.all { siteRefused(it) }
+
+    /** Failure text for the all-refused case, naming the status codes seen. */
+    fun allRefusedMessage(): String {
+        val codes = sites.mapNotNull { refusedSites[it] }.distinct().sorted().joinToString(", ")
+        return if (codes.isEmpty()) {
+            "every download site refused the file"
+        } else {
+            "every download site refused the file ($codes)"
+        }
+    }
 
     fun noteTransientError(site: DownloadSite, error: Exception) {
         lastError.set("$site: ${error.message ?: error.javaClass.simpleName}")
@@ -140,7 +161,7 @@ internal class DownloadControl(
     /** Round-robin site pick; retries pass the failed site as [exclude] to switch sites. */
     fun pickSite(exclude: DownloadSite?, ranged: Boolean): DownloadSite? {
         val candidates = sites.filter { site ->
-            !(ranged && siteNoRange(site))
+            !siteRefused(site) && !(ranged && siteNoRange(site))
         }
         if (candidates.isEmpty()) return null
         val start = siteCursor.getAndIncrement()
