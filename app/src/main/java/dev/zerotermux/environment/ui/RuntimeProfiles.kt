@@ -23,7 +23,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -48,7 +46,8 @@ import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
-import dev.zerotermux.common.actionSelection
+import dev.zerotermux.common.actionCheckbox
+import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
@@ -296,21 +295,33 @@ private fun RuntimeProfileEditor(
                 }
                 item {
                     Column {
-                        ProfileSwitch(R.string.profile_storage, R.string.profile_storage_body, draft.sharedStorage) {
-                            draft = draft.copy(sharedStorage = it)
-                        }
+                        SwitchRow(
+                            label = stringResource(R.string.profile_storage),
+                            supporting = stringResource(R.string.profile_storage_body),
+                            checked = draft.sharedStorage,
+                            onChecked = { draft = draft.copy(sharedStorage = it) },
+                        )
                         if (initial.runtime == RuntimeKind.PRoot) {
-                            ProfileSwitch(R.string.profile_fake_root, R.string.profile_fake_root_body, draft.fakeRoot) {
-                                draft = draft.copy(fakeRoot = it)
-                            }
+                            SwitchRow(
+                                label = stringResource(R.string.profile_fake_root),
+                                supporting = stringResource(R.string.profile_fake_root_body),
+                                checked = draft.fakeRoot,
+                                onChecked = { draft = draft.copy(fakeRoot = it) },
+                            )
                         }
                         if (chroot) {
-                            ProfileSwitch(R.string.profile_isolate, R.string.profile_isolate_body, draft.isolate) {
-                                draft = draft.copy(isolate = it)
-                            }
-                            ProfileSwitch(R.string.profile_read_only_root, R.string.profile_read_only_root_body, draft.readOnlyRoot) {
-                                draft = draft.copy(readOnlyRoot = it)
-                            }
+                            SwitchRow(
+                                label = stringResource(R.string.profile_isolate),
+                                supporting = stringResource(R.string.profile_isolate_body),
+                                checked = draft.isolate,
+                                onChecked = { draft = draft.copy(isolate = it) },
+                            )
+                            SwitchRow(
+                                label = stringResource(R.string.profile_read_only_root),
+                                supporting = stringResource(R.string.profile_read_only_root_body),
+                                checked = draft.readOnlyRoot,
+                                onChecked = { draft = draft.copy(readOnlyRoot = it) },
+                            )
                         }
                     }
                 }
@@ -424,17 +435,6 @@ private fun RuntimeProfileEditor(
 }
 
 @Composable
-private fun ProfileSwitch(label: Int, body: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
-    ListItem(
-        modifier = Modifier.actionSelection(checked, Role.Switch) { onChange(!checked) },
-        headlineContent = { Text(stringResource(label)) },
-        supportingContent = { Text(stringResource(body)) },
-        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-    )
-}
-
-@Composable
 private fun NumberField(value: String, onChange: (String) -> Unit, label: Int) {
     OutlinedTextField(
         value = value,
@@ -476,7 +476,7 @@ private fun BindDialog(onDismiss: () -> Unit, onAdd: (DirectoryBind) -> Unit) {
                     singleLine = true,
                 )
                 Row(
-                    Modifier.fillMaxWidth().actionSelection(readOnly, Role.Checkbox) { readOnly = !readOnly },
+                    Modifier.fillMaxWidth().actionCheckbox(readOnly) { readOnly = !readOnly },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Checkbox(checked = readOnly, onCheckedChange = null)

@@ -19,13 +19,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -51,6 +48,7 @@ import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
+import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.ThemeColor
 import dev.zerotermux.common.ThemeMode
 import dev.zerotermux.common.actionSelection
@@ -203,10 +201,10 @@ internal fun HomeDisplayPage(
     CenteredList(modifier) {
         item {
             // One group always stays on: turning off the only one left switches the other on.
-            DisplayToggle(R.string.show_local_environments, settings.showLocal) {
+            SwitchRow(stringResource(R.string.show_local_environments), settings.showLocal) {
                 onChange(settings.copy(showLocal = it, showSsh = settings.showSsh || !it))
             }
-            DisplayToggle(R.string.show_ssh_hosts, settings.showSsh) {
+            SwitchRow(stringResource(R.string.show_ssh_hosts), settings.showSsh) {
                 onChange(settings.copy(showSsh = it, showLocal = settings.showLocal || !it))
             }
         }
@@ -238,15 +236,6 @@ internal fun HomeDisplayPage(
             }
         }
     }
-}
-
-@Composable
-private fun DisplayToggle(label: Int, checked: Boolean, onChecked: (Boolean) -> Unit) {
-    ListItem(
-        modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChecked),
-        headlineContent = { Text(stringResource(label)) },
-        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
-    )
 }
 
 @Composable

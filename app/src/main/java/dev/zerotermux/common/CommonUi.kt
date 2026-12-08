@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -381,6 +382,25 @@ internal fun ChoiceRow(
             )
         },
         modifier = Modifier.actionSelection(selected = selected, role = Role.RadioButton, enabled = enabled, onClick = onClick),
+    )
+}
+
+/** A list row that toggles a switch; the whole row is the click target, the switch only shows state. */
+@Composable
+internal fun SwitchRow(
+    label: String,
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    enabled: Boolean = true,
+    onChecked: (Boolean) -> Unit,
+) {
+    ListItem(
+        headlineContent = { Text(label) },
+        supportingContent = supporting?.let { { Text(it) } },
+        trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = modifier.actionSwitch(checked = checked, enabled = enabled, onValueChange = onChecked),
     )
 }
 

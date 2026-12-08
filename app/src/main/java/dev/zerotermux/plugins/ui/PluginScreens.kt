@@ -43,7 +43,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,7 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.CenteredList
@@ -65,7 +64,7 @@ import dev.zerotermux.common.SearchField
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.actionCheckbox
 import dev.zerotermux.common.actionRow
-import dev.zerotermux.common.actionSelection
+import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.LinuxEnvironment
@@ -348,11 +347,10 @@ internal fun PluginDetail(
                             onClick = { choosingTargets = true },
                         )
                     }
-                    ListItem(
-                        modifier = Modifier.actionSelection(install.enabled, Role.Switch) { onEnabled(!install.enabled) },
-                        headlineContent = { Text(stringResource(R.string.plugin_enabled)) },
-                        trailingContent = { Switch(checked = install.enabled, onCheckedChange = null) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    SwitchRow(
+                        label = stringResource(R.string.plugin_enabled),
+                        checked = install.enabled,
+                        onChecked = onEnabled,
                     )
                 }
             }

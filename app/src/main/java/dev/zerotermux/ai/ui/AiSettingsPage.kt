@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -28,12 +27,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,8 +40,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -67,6 +61,7 @@ import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
 import dev.zerotermux.common.StatusGreen
+import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.stringResource
 import kotlinx.coroutines.launch
 
@@ -94,7 +89,12 @@ internal fun AiSettingsPage(
     CenteredList(modifier) {
         item(key = "switch") {
             Card {
-                ToggleRow(R.string.ai_enable, R.string.ai_enable_body, settings.enabled, onEnabled)
+                SwitchRow(
+                    label = stringResource(R.string.ai_enable),
+                    supporting = stringResource(R.string.ai_enable_body),
+                    checked = settings.enabled,
+                    onChecked = onEnabled,
+                )
             }
         }
         item(key = "connection") {
@@ -145,7 +145,12 @@ internal fun AiSettingsPage(
                     }
                     HomeGroupHeading(stringResource(R.string.ai_in_terminal))
                     Card {
-                        ToggleRow(R.string.ai_send_context, R.string.ai_send_context_body, settings.sendContext, onSendContext)
+                        SwitchRow(
+                            label = stringResource(R.string.ai_send_context),
+                            supporting = stringResource(R.string.ai_send_context_body),
+                            checked = settings.sendContext,
+                            onChecked = onSendContext,
+                        )
                     }
                 }
             }
@@ -160,17 +165,6 @@ private fun Card(content: @Composable () -> Unit) {
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) { content() }
-}
-
-@Composable
-private fun ToggleRow(title: Int, body: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
-    ListItem(
-        modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
-        headlineContent = { Text(stringResource(title)) },
-        supportingContent = { Text(stringResource(body)) },
-        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-    )
 }
 
 /** The saved connection at a glance, with its test result once it has been tried. */
