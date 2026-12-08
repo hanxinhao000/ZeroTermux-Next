@@ -77,7 +77,15 @@ Transports:
 
 - **WebDAV**: standard MKCOL/PROPFIND/GET/PUT with HTTP basic authentication, https only; http is allowed solely for the local test server through an internal switch — user configurations reject it.
 - **SFTP**: reuses the SSH connection and host-key confirmation flow (the `ssh/` package); files live in the user-chosen directory, created level by level when missing.
-- **Workers**: the minimal Cloudflare Worker in `tools/sync-worker/`, authenticated by a bearer token, offering GET/HEAD/PUT on the two objects with version and modification time in response headers; deployment steps are in that directory. The app depends only on this interface contract, not on Cloudflare — any service speaking the same protocol works.
+- **Workers**: the minimal Cloudflare Worker in `tools/sync-worker/`, authenticated by a bearer token, offering GET/HEAD/PUT on the two objects with version and modification time in response headers. A missing KV binding, a missing token and a wrong token answer `missing_kv_binding`, `missing_token` and 401 `unauthorized` respectively (every error also carries an `X-Sync-Error` header so HEAD replies, which have no body, report the same kind); the app maps each to its own failure message. The app depends only on this interface contract, not on Cloudflare — any service speaking the same protocol works. Deploying takes only the dashboard, no wrangler, npm or build step:
+  1. In the Cloudflare dashboard open Workers & Pages, press Create, pick the Hello World template and deploy it;
+  2. Open the new Worker, open its code editor, delete the default code, paste the whole `worker.js` and press Deploy;
+  3. Under Storage & Databases → KV, create a namespace (any name, e.g. SYNC_KV);
+  4. Back on the Worker, open Settings → Bindings and add a KV namespace binding: the variable name must be exactly `SYNC_KV`, bound to the namespace just created;
+  5. In the Worker's Settings → Variables and Secrets, add a Secret named `SYNC_TOKEN` whose value is a long random string (e.g. from `openssl rand -hex 32`) — keep it for the app;
+  6. Copy the Worker's address (`https://<name>.<subdomain>.workers.dev`), choose Workers in the app's sync settings and fill in the address and the same token.
+
+  Those who prefer the command line can deploy with `tools/sync-worker/wrangler.toml.example` instead; the result is the same.
 
 Conflict rule: both sides use the `modifiedAt` inside the file as the modification time. This device counts changes since the last sync as "now", a clean device reuses the timestamp of the last exchange, and a device that never synced counts as oldest so the remote wins the first comparison. The direction comes from the action on the page: sync now lets the side with the newer modification time overwrite the other (upload when local is newer, download when remote is), restore from remote always lets the remote overwrite this device; before either side overwrites the other, the confirmation lists the categories that would be overwritten. Interface rules are in design.en.md.
 
