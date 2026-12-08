@@ -74,6 +74,9 @@ import dev.zerotermux.environment.allows
 import dev.zerotermux.environment.RuntimeChecks
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.label
+import dev.zerotermux.report.ProblemReportDraft
+import dev.zerotermux.report.installReportDraft
+import dev.zerotermux.report.interruptedDownloadDraft
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.DateFormat
 import java.util.Date
@@ -116,6 +119,8 @@ internal fun CreateEnvironmentScreen(
     onRefreshCatalog: () -> Unit,
     /** Install progress per environment id, for packages that really download. */
     installStates: StateFlow<Map<Long, RootfsInstall>>,
+    /** Receives the failure's report draft when a transfer fails; null hides the report entry. */
+    onSendReport: ((ProblemReportDraft) -> Unit)? = null,
     initialDistribution: Distribution? = null,
     existingNames: List<String> = emptyList(),
 ) {
@@ -161,6 +166,8 @@ internal fun CreateEnvironmentScreen(
     val downloadMb = chosenPackage?.let { sizeMb(it.sizeBytes) } ?: 0
     /** Packages with a [RootfsSource] download for real; the rest simulate the transfer. */
     val realInstall = chosenPackage?.takeIf { source == CreationSource.Cloud }?.source != null
+    /** The distribution id a report carries: the catalog's when there is one. */
+    val reportDistribution = chosenPackage?.source?.distribution ?: distribution.name.lowercase()
 
     fun acceptManifest(manifest: PreviewManifest) {
         source = CreationSource.Local
@@ -448,6 +455,9 @@ internal fun CreateEnvironmentScreen(
                             onCancel = ::goBack,
                             onStart = createdId?.let { id -> { onStart(id) } },
                             onDone = onExit,
+                            onReport = onSendReport?.let { send ->
+                                failure?.let { f -> { send(installReportDraft(f.reason, f.phase, runtime, reportDistribution)) } }
+                            },
                         )
                     } else {
                         val failed = stage == CreationStage.Failed
@@ -473,6 +483,9 @@ internal fun CreateEnvironmentScreen(
                             onCancel = ::goBack,
                             onStart = createdId?.let { id -> { onStart(id) } },
                             onDone = onExit,
+                            onReport = onSendReport?.let { send ->
+                                { send(interruptedDownloadDraft(runtime, reportDistribution)) }
+                            },
                         )
                     }
                 }

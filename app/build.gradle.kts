@@ -51,6 +51,11 @@ val downloadSiteMirror = providers.gradleProperty("downloadSiteMirror")
 val catalogPublicKey = providers.gradleProperty("catalogPublicKey")
     .orElse(providers.environmentVariable("ZT_CATALOG_PUBLIC_KEY"))
     .orElse("")
+// The problem-report endpoint stays out of the repository the same way (doc/runtime.md):
+// a build without it hides every "Send report" entry and saves no crash reports.
+val problemReportUrl = providers.gradleProperty("problemReportUrl")
+    .orElse(providers.environmentVariable("ZT_PROBLEM_REPORT_URL"))
+    .orElse("")
 
 // Sites without the key would ship a build whose catalogs can never verify; fail at
 // configuration time so the missing piece is named instead of breaking downloads later.
@@ -84,6 +89,7 @@ android {
         buildConfigField("String", "DOWNLOAD_SITE_PRIMARY", javaStringLiteral(downloadSitePrimary.get()))
         buildConfigField("String", "DOWNLOAD_SITE_MIRROR", javaStringLiteral(downloadSiteMirror.get()))
         buildConfigField("String", "CATALOG_PUBLIC_KEY", javaStringLiteral(catalogPublicKey.get()))
+        buildConfigField("String", "PROBLEM_REPORT_URL", javaStringLiteral(problemReportUrl.get()))
         // The pty check is a bare Instrumentation; no androidx.test dependency is added for it.
         testInstrumentationRunner = "dev.zerotermux.terminal.PtyShellInstrumentation"
     }

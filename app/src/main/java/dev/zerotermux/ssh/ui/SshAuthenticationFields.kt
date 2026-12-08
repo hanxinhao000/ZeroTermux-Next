@@ -165,6 +165,8 @@ internal fun SshAuthenticationDialog(
     onComplete: () -> Unit,
     onChangeMethod: () -> Unit,
     onClose: () -> Unit,
+    /** Shown on the failure step only; null when the build has no report endpoint. */
+    onSendReport: ((SshConnectException.Kind?) -> Unit)? = null,
 ) {
     val auth by flow.state.collectAsStateWithLifecycle()
     val step = auth.step
@@ -292,6 +294,13 @@ internal fun SshAuthenticationDialog(
                 }
                 if (finished) {
                     ActionTextButton(onClick = onChangeMethod) { Text(stringResource(R.string.ssh_change_method)) }
+                    if (step == AuthStep.Failed) {
+                        onSendReport?.let { report ->
+                            ActionTextButton(onClick = { report(auth.failure) }) {
+                                Text(stringResource(R.string.problem_report_entry))
+                            }
+                        }
+                    }
                 }
             }
         },

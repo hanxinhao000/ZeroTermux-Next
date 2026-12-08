@@ -94,6 +94,10 @@ import dev.zerotermux.plugins.ui.PluginPanelSheet
 import dev.zerotermux.plugins.ui.pluginResultText
 import dev.zerotermux.plugins.ui.toEntry
 import dev.zerotermux.repair.RepairPage
+import dev.zerotermux.report.ProblemReportDraft
+import dev.zerotermux.report.environmentReportDraft
+import dev.zerotermux.report.sshReportDraft
+import dev.zerotermux.report.ui.ProblemReportScreen
 import dev.zerotermux.settings.AppPermission
 import dev.zerotermux.settings.AppearanceSettings
 import dev.zerotermux.settings.NavigationSettings
@@ -187,6 +191,9 @@ internal fun ZeroTermuxApp(
     var exportingBatch by remember { mutableStateOf(false) }
     var batchExported by rememberSaveable { mutableStateOf<Int?>(null) }
     var batchRequestedCount by rememberSaveable { mutableIntStateOf(0) }
+    val reportSession by model.reportSession.collectAsStateWithLifecycle()
+    val reportConfigured = model.problemReports.configured
+    var crashReportJson by remember { mutableStateOf<String?>(null) }
 
     val environment = snapshot.environments.find { it.id == nav.environmentId }
     val stopEnvironment = snapshot.environments.find { it.id == stopTarget }
@@ -262,6 +269,20 @@ internal fun ZeroTermuxApp(
         Destination.Plugins -> R.string.plugin_market
     }
     fun closePage() = nav.back(environmentExists = environment != null)
+
+    /** A failure surface's report draft becomes the preview page; back returns to this page. */
+    fun openReport(draft: ProblemReportDraft) {
+        model.openReport(draft)
+        nav.reportOrigin = nav.page
+        nav.page = Page.ProblemReport
+    }
+
+    /** The crash report saved for this launch, after the person chose to review it. */
+    fun openCrashReport(json: String) {
+        model.openCrashReport(json)
+        nav.reportOrigin = nav.page
+        nav.page = Page.ProblemReport
+    }
 
     fun stopSelecting() {
         selectedIds = emptyList()
@@ -437,6 +458,15 @@ internal fun ZeroTermuxApp(
         model.workspace.retain(terminalSessionKeys + sshSessionKeys)
     }
 
+    // A crash saved its report for this launch: ask before anything is sent (doc/runtime.md).
+    LaunchedEffect(Unit) {
+        if (reportConfigured) crashReportJson = model.pendingCrashReport()
+    }
+    // Leaving the report page ends its session; the leaving page keeps drawing through latestNonNull.
+    LaunchedEffect(nav.page) {
+        if (nav.page != Page.ProblemReport) model.closeReport()
+    }
+
     // Switching the assistant off or removing its connection ends every running or waiting task at once, without a "stopped" mark.
     LaunchedEffect(ai.ready) {
         if (!ai.ready) model.workspace.stopAll()
@@ -466,6 +496,7 @@ internal fun ZeroTermuxApp(
             Page.Creation -> stringResource(R.string.create_environment_title)
             Page.Details -> stringResource(R.string.environment_details)
             Page.PluginDetail -> stringResource(R.string.plugin_details)
+            Page.ProblemReport -> stringResource(R.string.problem_report)
             Page.Terminal -> environment?.displayName()
                 ?: stringResource(parentTitle)
             Page.SshTerminal -> sshHost?.name ?: stringResource(R.string.ssh_terminal)
@@ -649,6 +680,11 @@ internal fun ZeroTermuxApp(
                         onStop = { model.ssh.stopReconnecting(sshSession.id) },
                         onReconnect = { model.ssh.reconnect(sshSession.id) },
                         onClose = { closeSshSession(sshSession.id) },
+                        onSendReport = if (reportConfigured) {
+                            { openReport(sshReportDraft(null, sshHost.system)) }
+                        } else {
+                            null
+                        },
                     )
                 },
                 currentKey = sshSession.id,
@@ -693,6 +729,7 @@ internal fun ZeroTermuxApp(
                 catalogConfigured = model.catalogRepository.configured,
                 onRefreshCatalog = model.catalogRepository::refresh,
                 installStates = model.rootfsInstalls.states,
+                onSendReport = if (reportConfigured) { draft -> openReport(draft) } else null,
                 onEnableTermux = { openTerminal(model.backend.enableTermux()) },
                 readManifest = { uri -> withContext(Dispatchers.IO) { readPreviewManifest(context, uri) } },
                 onResumeInstall = model::start,
@@ -835,10 +872,24 @@ internal fun ZeroTermuxApp(
                         onExport = { uri, name ->
                             withContext(Dispatchers.IO) { writePreviewManifest(context, uri, environment.distribution, name) }
                         },
+                        onSendReport = if (reportConfigured) {
+                            { openReport(environmentReportDraft(environment)) }
+                        } else {
+                            null
+                        },
                         modifier = modifier,
                     )
                 }
                 Page.Terminal, Page.SshTerminal -> Unit
+                Page.ProblemReport -> latestNonNull(reportSession)?.let { session ->
+                    ProblemReportScreen(
+                        report = session.report,
+                        state = session.state,
+                        onSend = model::sendReport,
+                        onClose = ::closePage,
+                        modifier = modifier,
+                    )
+                }
                 Page.PluginDetail -> pluginEntries.find { it.id == key.itemId }?.let { entry ->
                     PluginDetail(
                         entry = entry,
@@ -892,6 +943,11 @@ internal fun ZeroTermuxApp(
                         onEditSsh = { editSshId = it },
                         selectedIds = if (selectionVisible) selectedIds.toSet() else null,
                         onSelect = ::toggleSelection,
+                        onSendReport = if (reportConfigured) { env ->
+                            openReport(environmentReportDraft(env))
+                        } else {
+                            null
+                        },
                         modifier = modifier,
                     )
                     Destination.Sessions -> SessionList(
@@ -920,6 +976,26 @@ internal fun ZeroTermuxApp(
     }
 
     pluginImportError?.let { PluginImportErrorDialog(it, onDismiss = { pluginImportError = null }) }
+
+    crashReportJson?.let { json ->
+        AlertDialog(
+            onDismissRequest = { crashReportJson = null },
+            title = { Text(stringResource(R.string.problem_report_crash_title)) },
+            text = { Text(stringResource(R.string.problem_report_crash_body)) },
+            confirmButton = {
+                ActionTextButton(onClick = {
+                    crashReportJson = null
+                    openCrashReport(json)
+                }) { Text(stringResource(R.string.problem_report_crash_send)) }
+            },
+            dismissButton = {
+                ActionTextButton(onClick = {
+                    crashReportJson = null
+                    model.discardPendingCrashReport()
+                }) { Text(stringResource(R.string.problem_report_crash_decline)) }
+            },
+        )
+    }
 
     if (showAddSsh || editSshId != null) {
         SshHostDialog(
@@ -959,6 +1035,12 @@ internal fun ZeroTermuxApp(
                 editSshId = authHost.id
             },
             onClose = ::clearAuthentication,
+            onSendReport = if (reportConfigured) { kind ->
+                clearAuthentication()
+                openReport(sshReportDraft(kind, authHost.system))
+            } else {
+                null
+            },
         )
     }
     if (stopEnvironment != null) {

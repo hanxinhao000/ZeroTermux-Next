@@ -41,6 +41,8 @@ internal fun SshConnectionBar(
     onStop: () -> Unit,
     onReconnect: () -> Unit,
     onClose: () -> Unit,
+    /** Shown on the disconnected state only; null when the build has no report endpoint. */
+    onSendReport: (() -> Unit)? = null,
 ) {
     AnimatedContent(
         targetState = connection,
@@ -86,6 +88,11 @@ internal fun SshConnectionBar(
                     style = MaterialTheme.typography.bodyMedium,
                     color = TerminalForeground,
                 )
+                if (onSendReport != null) {
+                    ActionTextButton(onClick = onSendReport, contentColor = TerminalMuted) {
+                        Text(stringResource(R.string.problem_report_entry))
+                    }
+                }
                 ActionTextButton(onClick = onClose, contentColor = TerminalMuted) {
                     Text(stringResource(R.string.close_session))
                 }

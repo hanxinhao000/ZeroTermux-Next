@@ -25,7 +25,7 @@ import dev.zerotermux.settings.Destination
 internal enum class Page {
     Settings, Debug, HomeDisplay, StartPage, Language, Permissions, Repair, Sync, SshKeys, SshKeyDetail,
     About, Licenses, LicenseDetail, Ai, Details, Terminal, SshTerminal, Creation, PluginDetail, RuntimeProfiles,
-    TerminalSettings,
+    TerminalSettings, ProblemReport,
 }
 
 /** Identifies one screen; a change of key is a page transition, anything else updates in place. */
@@ -59,6 +59,8 @@ internal class AppNavigation(startPage: Destination) {
     var terminalFromDetails by mutableStateOf(false)
     /** A plugin opened from environment details goes back to the details. */
     var pluginFromDetails by mutableStateOf(false)
+    /** The page a problem report was opened from; back returns there. */
+    var reportOrigin by mutableStateOf<Page?>(null)
 
     private fun Page.parent(): Page? = when (this) {
         Page.SshKeyDetail -> Page.SshKeys
@@ -69,6 +71,7 @@ internal class AppNavigation(startPage: Destination) {
         Page.Permissions -> Page.Settings.takeIf { permissionsFromSettings }
         Page.Terminal -> Page.Details.takeIf { terminalFromDetails }
         Page.PluginDetail -> Page.Details.takeIf { pluginFromDetails }
+        Page.ProblemReport -> reportOrigin?.takeIf { it != Page.ProblemReport }
         else -> null
     }
 
@@ -87,6 +90,7 @@ internal class AppNavigation(startPage: Destination) {
         if (parent != null && (current != Page.Terminal || environmentExists)) {
             if (current == Page.Terminal) terminalFromDetails = false
             if (current == Page.PluginDetail) pluginFromDetails = false
+            if (current == Page.ProblemReport) reportOrigin = null
             page = parent
             return
         }
@@ -102,6 +106,7 @@ internal class AppNavigation(startPage: Destination) {
                 sshSessionId = null
                 licenseId = null
                 createFor = null
+                reportOrigin = null
             }
         }
     }
@@ -127,6 +132,7 @@ internal class AppNavigation(startPage: Destination) {
         pluginId = null
         licenseId = null
         pluginFromDetails = false
+        reportOrigin = null
     }
 
     companion object {
@@ -135,7 +141,7 @@ internal class AppNavigation(startPage: Destination) {
                 listOf(
                     it.destination.name, it.page?.name, it.environmentId, it.terminalSessionId, it.sshSessionId,
                     it.pluginId, it.sshKeyId, it.licenseId, it.createFor?.name, it.permissionsFromSettings, it.terminalFromDetails,
-                    it.pluginFromDetails,
+                    it.pluginFromDetails, it.reportOrigin?.name,
                 )
             },
             restore = { saved ->
@@ -151,6 +157,7 @@ internal class AppNavigation(startPage: Destination) {
                     permissionsFromSettings = saved[9] as Boolean
                     terminalFromDetails = saved[10] as Boolean
                     pluginFromDetails = saved[11] as Boolean
+                    reportOrigin = (saved[12] as String?)?.let(Page::valueOf)
                 }
             },
         )

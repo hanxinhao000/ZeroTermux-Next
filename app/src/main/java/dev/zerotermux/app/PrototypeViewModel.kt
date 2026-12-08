@@ -39,6 +39,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.plugins.data.PluginStore
+import dev.zerotermux.report.ProblemReportDraft
+import dev.zerotermux.report.ProblemReportSession
+import dev.zerotermux.report.SendState
+import dev.zerotermux.report.data.ProblemReportService
+import dev.zerotermux.report.data.SendResult
+import dev.zerotermux.report.parseProblemReport
+import dev.zerotermux.report.toJson
 import dev.zerotermux.settings.AppearanceSettings
 import dev.zerotermux.settings.HomeDisplaySettings
 import dev.zerotermux.settings.NavigationSettings
@@ -117,6 +124,15 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
             session == null || session.connection == SshConnection.Connected
         }
     }
+    /** Problem reports: crash capture, the pending-report file and the upload (doc/runtime.md). */
+    val problemReports = ProblemReportService(application) { reportSensitiveValues() }
+
+    init {
+        problemReports.installCrashHandler()
+    }
+
+    private val reportSessionState = MutableStateFlow<ProblemReportSession?>(null)
+    val reportSession = reportSessionState.asStateFlow()
 
     private val preferences = application.getSharedPreferences("appearance", Context.MODE_PRIVATE)
     private val savedMode = preferences.getString("mode", null)
@@ -219,6 +235,68 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         config.appearance?.let(::setAppearance)
         config.navigation?.let(::setNavigation)
         config.language?.let { AppLanguages.apply(getApplication(), it) }
+    }
+
+    /** Values a stack trace must never carry, read live so a crash sees the current stores. */
+    private fun reportSensitiveValues(): List<String> = buildList {
+        ssh.snapshot.value.hosts.forEach { host ->
+            add(host.address)
+            add(host.username)
+            add(host.name)
+        }
+        backend.snapshot.value.environments.forEach { environment ->
+            environment.customName?.let { add(it) }
+        }
+        sshKeys.keys.value.forEach { add(it.name) }
+        sync.configuration.value?.let { config ->
+            add(config.address)
+            add(config.username)
+            add(config.directory)
+        }
+    }
+
+    /** Opens a failure surface's report on the preview page; navigation is the caller's. */
+    fun openReport(draft: ProblemReportDraft) {
+        if (!problemReports.configured) return
+        val report = problemReports.assemble(draft)
+        reportSessionState.value = ProblemReportSession(report, report.toJson(), SendState.Idle)
+    }
+
+    /** The crash report saved at crash time; a stored file that is not a report is dropped. */
+    fun openCrashReport(json: String) {
+        val report = parseProblemReport(json)
+        if (report == null) {
+            problemReports.discardPendingCrash()
+            return
+        }
+        reportSessionState.value = ProblemReportSession(report, json, SendState.Idle, pendingCrash = true)
+    }
+
+    fun pendingCrashReport(): String? = problemReports.pendingCrashJson()
+
+    fun discardPendingCrashReport() = problemReports.discardPendingCrash()
+
+    fun sendReport() {
+        val session = reportSessionState.value ?: return
+        if (session.state == SendState.Sending || session.state == SendState.Sent) return
+        reportSessionState.value = session.copy(state = SendState.Sending)
+        viewModelScope.launch {
+            val result = problemReports.send(session.json)
+            val current = reportSessionState.value ?: return@launch
+            // A newer report may have replaced this one while the send was in flight.
+            if (current.json != session.json) return@launch
+            reportSessionState.value = when (result) {
+                SendResult.Sent -> {
+                    if (session.pendingCrash) problemReports.discardPendingCrash()
+                    current.copy(state = SendState.Sent)
+                }
+                SendResult.Failed -> current.copy(state = SendState.Failed)
+            }
+        }
+    }
+
+    fun closeReport() {
+        reportSessionState.value = null
     }
 
     fun start(id: Long) {

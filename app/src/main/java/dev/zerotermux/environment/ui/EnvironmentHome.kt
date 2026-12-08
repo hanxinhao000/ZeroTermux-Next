@@ -111,6 +111,8 @@ internal fun EnvironmentHome(
     onEditSsh: (String) -> Unit,
     selectedIds: Set<Long>?,
     onSelect: (Long) -> Unit,
+    /** Null when the build has no report endpoint: failed rows then show no report entry. */
+    onSendReport: ((LinuxEnvironment) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val environments = snapshot.environments
@@ -165,7 +167,7 @@ internal fun EnvironmentHome(
             }
             if (showSsh && display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh)
             if (showLocal) {
-                localEnvironmentItems(snapshot, now, stackedRows, onDetails, onPrimary, selectedIds, onSelect)
+                localEnvironmentItems(snapshot, now, stackedRows, onDetails, onPrimary, selectedIds, onSelect, onSendReport)
             }
             if (showSsh && !display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh)
         }
@@ -313,6 +315,7 @@ private fun LazyListScope.localEnvironmentItems(
     onPrimary: (LinuxEnvironment) -> Unit,
     selectedIds: Set<Long>?,
     onSelect: (Long) -> Unit,
+    onSendReport: ((LinuxEnvironment) -> Unit)?,
 ) {
     val environments = snapshot.environments
     item(key = "local-environments-title") {
@@ -329,6 +332,7 @@ private fun LazyListScope.localEnvironmentItems(
             onPrimary = { onPrimary(environment) },
             selected = selectedIds?.contains(environment.id),
             onSelect = { onSelect(environment.id) },
+            onSendReport = onSendReport?.let { send -> { send(environment) } },
             first = index == 0,
             last = index == environments.lastIndex,
         )
@@ -364,6 +368,7 @@ private fun EnvironmentRow(
     onPrimary: () -> Unit,
     selected: Boolean?,
     onSelect: () -> Unit,
+    onSendReport: (() -> Unit)?,
     first: Boolean,
     last: Boolean,
 ) {
@@ -444,12 +449,24 @@ private fun EnvironmentRow(
                     }
                 }
                 if (environment.status == EnvironmentStatus.Failed) {
-                    Text(
-                        stringResource(environment.failureText),
-                        modifier = Modifier.padding(start = 72.dp, end = 16.dp, bottom = 12.dp),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    Column(
+                        Modifier.padding(start = 72.dp, end = 16.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            stringResource(environment.failureText),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        onSendReport?.let { report ->
+                            ActionTextButton(onClick = report) {
+                                Text(
+                                    stringResource(R.string.problem_report_entry),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
                 }
                 if (!last) {
                     HorizontalDivider(

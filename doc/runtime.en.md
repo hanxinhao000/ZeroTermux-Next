@@ -154,6 +154,28 @@ Not adopted:
 - WebView pages: style, accessibility, dark mode, and Chinese line breaking would be left to each plugin author.
 - Scripts only, without panels: plugins that need settings would make users edit configuration files.
 
+## Problem reports
+
+When something goes wrong the app offers "Send report"; the upload happens only after the person confirms on the preview page. A crash report is likewise saved on the device first and the next launch asks whether to send it. Nothing is ever sent automatically, and there is no analytics or telemetry.
+
+- The upload is `POST {base}/v1/reports` with `Content-Type: application/json; charset=utf-8` and one JSON report as the body. A 2xx answer counts as delivered; any other status or a network error shows as a failed send that stays on the page for the person to retry.
+- The address is not in the repository: it is injected as the Gradle property `problemReportUrl` or the environment variable `ZT_PROBLEM_REPORT_URL`, the same way as the download site addresses. A build without it shows no entry points and installs no crash handler. Only https is accepted; http is allowed only in debug builds for a local test server.
+- Report format: `format` is `zerotermux-problem-report` and `schema` is the format version (currently 1). A receiver rejects an unknown `format` or a higher `schema`.
+  - `kind`: `crash` (the app crashed), `start` (an environment could not start), `install` (an environment could not be installed), `ssh` (an SSH connection failed).
+  - `code`: the app's own stable error code (such as `install.download`, `ssh.auth_failed`, or the exception class name for a crash); never the raw error message.
+  - `occurredAt`: Unix milliseconds.
+  - `app`: `versionName`, `versionCode`, `buildType`.
+  - `device`: `manufacturer`, `model`, `android` (the system version name), `sdk`.
+  - `environment` (optional): `runtime` (`proot`, `chroot-ng`, `chroot`, `termux`, `avf`), `distribution`, `system` (the remote system id for SSH).
+  - `phase` (optional): the failed install step, `download`, `unpack` or `setup`.
+  - `stack` (optional): the crash call stack, sanitized during assembly and limited to 120 lines and 48 KB.
+- Never collected: terminal content, commands, file names, host addresses, user names, keys, tokens, or anything the person typed. Before assembly the call stack is sanitized by rule: configured sensitive values (host addresses, user names, environment names, key names) are replaced first, then URLs, `Bearer` and `key=value` credentials, absolute paths, IP addresses and long opaque tokens; code locations and exception class names survive. The rules live in `report/ProblemReport.kt` and have tests.
+- The crash report is one JSON file in the app's private directory, deleted once the report is sent or the person declines; a corrupt file reads as absent.
+
+Not adopted:
+
+- Automatic upload, analytics, telemetry: when a report is sent must stay in the person's hands.
+
 ## Upstream sync
 
 Every upstream the project depends on is registered with one file in `upstream/` (source, pinned version and checksums, license, purpose, sync and verification methods, special cases), and syncing goes through the single entry point `tools/upstream.py`, with the process in [upstreams.en.md](upstreams.en.md). Syncing is repetitive, verifiable work; written down as a process, anyone or any AI tool can complete it without relying on one person's memory.

@@ -739,4 +739,29 @@
         <item quantity="one">%1$d configuration</item>
         <item quantity="other">%1$d configurations</item>
     </plurals>
+    <string name="problem_report">Problem report</string>
+    <string name="problem_report_entry">Send report</string>
+    <string name="problem_report_preview">Everything the report contains is listed below. Check it before sending.</string>
+    <string name="problem_report_field_problem">What happened</string>
+    <string name="problem_report_field_time">Time</string>
+    <string name="problem_report_field_device">Device</string>
+    <string name="problem_report_field_android">Android version</string>
+    <string name="problem_report_field_app">App version</string>
+    <string name="problem_report_field_runtime">Runtime and distribution</string>
+    <string name="problem_report_field_phase">Failed step</string>
+    <string name="problem_report_field_stack">Call stack</string>
+    <string name="problem_report_kind_crash">The app crashed</string>
+    <string name="problem_report_kind_start">An environment could not start</string>
+    <string name="problem_report_kind_install">An environment could not be installed</string>
+    <string name="problem_report_kind_ssh">An SSH connection failed</string>
+    <string name="problem_report_confirm">Send</string>
+    <string name="problem_report_sending">Sending…</string>
+    <string name="problem_report_sent">The report was sent.</string>
+    <string name="problem_report_failed">The report could not be sent. Check the network and try again.</string>
+    <string name="problem_report_done">Done</string>
+    <string name="problem_report_privacy">The report never contains terminal content, commands, file names, host addresses, user names, keys or anything you typed.</string>
+    <string name="problem_report_crash_title">The app crashed last time</string>
+    <string name="problem_report_crash_body">A report was saved. You can review what it contains and send it to help fix the problem.</string>
+    <string name="problem_report_crash_send">Review and send</string>
+    <string name="problem_report_crash_decline">Don\'t send</string>
 </resources>

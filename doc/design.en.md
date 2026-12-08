@@ -168,6 +168,13 @@ The About page shows the icon, version and build type, a summary, a link to this
 
 The app icon is three stacked session cards plus a prompt; the source file is `doc/icon/zerotermux-next-icon.svg`. The background is currently the light background #F9FBFD of the default theme and is planned to change together with the app background. There is also a monochrome layer (`ic_launcher_monochrome`) for the themed icons introduced in Android 13: the back two cards keep only their edges, and the prompt is cut out of the front card.
 
+## Problem reports
+
+- Failure surfaces (an environment that could not start, an install that failed, an SSH connection that failed, an app crash) offer "Send report". When the build has no configured endpoint the entry does not appear and no crash report is saved (the protocol is in runtime.md).
+- Tapping it opens the report preview, which lists every field that will be sent: the kind of problem and error code, the time, the device model, the Android and app versions, the runtime and distribution, the failed install step, and the crash call stack. Nothing is sent before confirmation, and cancelling leaves nothing behind.
+- A crash report is saved on the device when the crash happens and the next launch asks whether to review and send it; it is never uploaded automatically. A failed send stays on the page with a retry, and a successful one says so.
+- A report never contains terminal content, commands, file names, host addresses, user names, keys, or anything the person typed; the call stack is sanitized during assembly. The rules and field format are in runtime.md.
+
 ## Prototype acceptance
 
 On an Android emulator, check light, dark, Chinese, English, 150% font size, and landscape; confirm every tappable element has an accessibility name.

@@ -111,6 +111,8 @@ internal fun EnvironmentDetails(
     onProfile: (String) -> Unit,
     /** Writes this environment's manifest to the chosen file; returns whether it succeeded. */
     onExport: suspend (Uri, String) -> Boolean,
+    /** Null when the build has no report endpoint: the failure then shows no report entry. */
+    onSendReport: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -154,11 +156,18 @@ internal fun EnvironmentDetails(
                     }
                 }
                 if (environment.status == EnvironmentStatus.Failed) {
-                    Text(
-                        stringResource(environment.failureText),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            stringResource(environment.failureText),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        onSendReport?.let { report ->
+                            ActionTextButton(onClick = report) {
+                                Text(stringResource(R.string.problem_report_entry))
+                            }
+                        }
+                    }
                 }
                 AnimatedContent(
                     targetState = environment.status,

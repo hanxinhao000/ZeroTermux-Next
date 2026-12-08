@@ -157,6 +157,8 @@ internal fun InstallProgress(
     onCancel: () -> Unit,
     onStart: (() -> Unit)?,
     onDone: () -> Unit,
+    /** Shown beside the failure only; null when the build has no report endpoint. */
+    onReport: (() -> Unit)? = null,
 ) {
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -215,6 +217,11 @@ internal fun InstallProgress(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     ActionTextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+                    if (isFailed && onReport != null) {
+                        ActionTextButton(onClick = onReport, modifier = Modifier.padding(start = 8.dp)) {
+                            Text(stringResource(R.string.problem_report_entry))
+                        }
+                    }
                     if (isFailed) {
                         Button(onClick = onRetry, elevation = null, modifier = Modifier.padding(start = 8.dp)) {
                             Text(stringResource(R.string.install_resume))

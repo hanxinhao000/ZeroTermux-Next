@@ -154,6 +154,28 @@
 - WebView 页面：样式、无障碍、深色模式、中文断行都要插件作者自己处理。
 - 只有脚本、没有面板：需要设置项的插件只能让用户改配置文件。
 
+## 问题报告
+
+出问题时应用提供“发送问题报告”，用户在预览页确认后才上传；崩溃报告同样先存本机、下次打开询问，绝不自动发送，也没有统计和遥测。
+
+- 上传是 `POST {地址}/v1/reports`，`Content-Type: application/json; charset=utf-8`，body 是一份 JSON 报告。接收端回 2xx 即视为送达；其他状态码与网络错误都显示为发送失败，停在原页由用户重试。
+- 地址不写进仓库：Gradle 属性 `problemReportUrl` 或环境变量 `ZT_PROBLEM_REPORT_URL` 注入，规则同下载站地址；没配置的构建不出现入口、不安装崩溃处理。只接受 https，http 只在调试构建里用于本地测试服务。
+- 报告格式：`format` 为 `zerotermux-problem-report`，`schema` 为格式版本号（当前 1）。接收端拒绝不认识的 `format` 或更高的 `schema`。
+  - `kind`：`crash`（应用崩溃）、`start`（环境启动失败）、`install`（环境安装失败）、`ssh`（SSH 连接失败）。
+  - `code`：应用自己的稳定错误码（如 `install.download`、`ssh.auth_failed`，崩溃时为异常类名），不含错误消息原文。
+  - `occurredAt`：Unix 毫秒。
+  - `app`：`versionName`、`versionCode`、`buildType`。
+  - `device`：`manufacturer`、`model`、`android`（系统版本名）、`sdk`。
+  - `environment`（可选）：`runtime`（`proot`、`chroot-ng`、`chroot`、`termux`、`avf`）、`distribution`、`system`（SSH 远端系统 id）。
+  - `phase`（可选）：安装失败的步骤，`download`、`unpack` 或 `setup`。
+  - `stack`（可选）：崩溃调用栈，组装时脱敏并限制在 120 行、48 KB 内。
+- 不收集：终端内容、命令、文件名、主机地址、用户名、密钥、令牌与任何用户输入。调用栈组装前先按规则脱敏：配置的敏感值（主机地址、用户名、环境名、密钥名）先替换，再去网址、`Bearer` 与 `键=值` 形式的凭据、绝对路径、IP 地址与长令牌；代码位置与异常类名保留。规则在 `report/ProblemReport.kt`，有测试。
+- 崩溃报告存在应用私有目录的一个 JSON 文件里，发送成功或用户拒绝后删除；文件损坏按没有处理。
+
+不采用：
+
+- 自动上传、统计、遥测：发送时机必须由用户掌握。
+
 ## 上游同步
 
 项目依赖的每个上游在 `upstream/` 里登记一个文件（来源、锁定版本与校验值、许可证、用途、同步与验证方法、特殊情况），同步只走 `tools/upstream.py` 一个入口，流程写在 [upstreams.md](upstreams.md)。同步是重复的、可验证的工作，写成流程后任何人或 AI 照着做都能完成，不依赖某个人的记忆。

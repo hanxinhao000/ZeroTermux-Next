@@ -1,0 +1,115 @@
+package dev.zerotermux.report
+
+import dev.zerotermux.environment.EnvironmentFailure
+import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RootfsInstall
+import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.RuntimeSupport
+import dev.zerotermux.ssh.RemoteSystem
+import dev.zerotermux.ssh.SshConnectException
+
+/**
+ * What a failure surface knows at the moment it offers "Send report". The data layer adds the
+ * device and app facts and sanitizes [stack]; nothing here may carry terminal content, host
+ * addresses, user names, keys or anything the person typed — the [code] stays a stable app
+ * error code, never a message.
+ */
+internal data class ProblemReportDraft(
+    val kind: ProblemKind,
+    val code: String,
+    val occurredAt: Long = System.currentTimeMillis(),
+    /** Raw stack trace for crashes; sanitized when the report is assembled. */
+    val stack: String? = null,
+    /** The install step that failed: download, unpack or setup. */
+    val phase: String? = null,
+    val runtime: String? = null,
+    val distribution: String? = null,
+    /** The remote operating system id for SSH reports. */
+    val system: String? = null,
+)
+
+/** The wire id of a runtime method, matching doc/runtime.md's problem report format. */
+internal fun runtimeReportId(runtime: RuntimeKind): String = when (runtime) {
+    RuntimeKind.PRoot -> "proot"
+    RuntimeKind.ChrootNg -> "chroot-ng"
+    RuntimeKind.Chroot -> "chroot"
+    RuntimeKind.Termux -> "termux"
+    RuntimeKind.Avf -> "avf"
+}
+
+/** An environment that failed to start or whose install failed, as its card or page shows it. */
+internal fun environmentReportDraft(environment: LinuxEnvironment): ProblemReportDraft {
+    val failure = environment.failure
+    val (kind, code) = when (failure) {
+        is EnvironmentFailure.Install -> ProblemKind.Install to installReportCode(failure)
+        is EnvironmentFailure.RuntimeCheck ->
+            ProblemKind.Start to "start.check." + supportReportCode(failure.support)
+        null -> ProblemKind.Start to "start.no_response"
+    }
+    return ProblemReportDraft(
+        kind = kind,
+        code = code,
+        runtime = runtimeReportId(environment.runtime),
+        distribution = environment.rootfs?.distribution ?: environment.distribution.name.lowercase(),
+    )
+}
+
+/** A catalog rootfs install that failed; [phase] is the step it stopped in. */
+internal fun installReportDraft(
+    reason: EnvironmentFailure.Install,
+    phase: RootfsInstall.Phase?,
+    runtime: RuntimeKind,
+    distribution: String?,
+): ProblemReportDraft = ProblemReportDraft(
+    kind = ProblemKind.Install,
+    code = installReportCode(reason),
+    phase = phase?.name?.lowercase(),
+    runtime = runtimeReportId(runtime),
+    distribution = distribution,
+)
+
+/** The creation page's simulated download dropping out; same shape as a real download failure. */
+internal fun interruptedDownloadDraft(runtime: RuntimeKind, distribution: String?): ProblemReportDraft =
+    ProblemReportDraft(
+        kind = ProblemKind.Install,
+        code = "install.download",
+        phase = "download",
+        runtime = runtimeReportId(runtime),
+        distribution = distribution,
+    )
+
+/** An SSH sign-in that failed ([kind] null when a live session's reconnects gave up). */
+internal fun sshReportDraft(kind: SshConnectException.Kind?, system: RemoteSystem?): ProblemReportDraft =
+    ProblemReportDraft(
+        kind = ProblemKind.Ssh,
+        code = when (kind) {
+            SshConnectException.Kind.Connect -> "ssh.connect"
+            SshConnectException.Kind.HostKeyRefused -> "ssh.host_key_refused"
+            SshConnectException.Kind.AuthFailed -> "ssh.auth_failed"
+            SshConnectException.Kind.Session -> "ssh.session"
+            null -> "ssh.disconnect"
+        },
+        system = system?.id,
+    )
+
+/** The crash handler's draft: the exception's class name is the code, its trace the stack. */
+internal fun crashReportDraft(throwable: Throwable): ProblemReportDraft = ProblemReportDraft(
+    kind = ProblemKind.Crash,
+    code = throwable.javaClass.name,
+    stack = throwable.stackTraceToString(),
+)
+
+private fun installReportCode(reason: EnvironmentFailure.Install): String = when (reason) {
+    EnvironmentFailure.Install.NoNetwork -> "install.no_network"
+    EnvironmentFailure.Install.Download -> "install.download"
+    EnvironmentFailure.Install.Verify -> "install.verify"
+    EnvironmentFailure.Install.Space -> "install.space"
+    EnvironmentFailure.Install.Files -> "install.files"
+}
+
+private fun supportReportCode(support: RuntimeSupport): String = when (support) {
+    RuntimeSupport.NotRooted -> "not_rooted"
+    RuntimeSupport.DeviceUnsupported -> "device_unsupported"
+    RuntimeSupport.EnvironmentUnsupported -> "environment_unsupported"
+    RuntimeSupport.Supported -> "supported"
+}

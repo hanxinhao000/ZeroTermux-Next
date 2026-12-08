@@ -702,4 +702,29 @@
     <plurals name="runtime_profiles_count">
         <item quantity="other">%1$d 个方案</item>
     </plurals>
+    <string name="problem_report">问题报告</string>
+    <string name="problem_report_entry">发送问题报告</string>
+    <string name="problem_report_preview">报告包含以下内容，发送前可以核对。</string>
+    <string name="problem_report_field_problem">出了什么问题</string>
+    <string name="problem_report_field_time">时间</string>
+    <string name="problem_report_field_device">设备</string>
+    <string name="problem_report_field_android">Android 版本</string>
+    <string name="problem_report_field_app">应用版本</string>
+    <string name="problem_report_field_runtime">运行方式与发行版</string>
+    <string name="problem_report_field_phase">失败的步骤</string>
+    <string name="problem_report_field_stack">调用栈</string>
+    <string name="problem_report_kind_crash">应用崩溃</string>
+    <string name="problem_report_kind_start">环境启动失败</string>
+    <string name="problem_report_kind_install">环境安装失败</string>
+    <string name="problem_report_kind_ssh">SSH 连接失败</string>
+    <string name="problem_report_confirm">发送</string>
+    <string name="problem_report_sending">正在发送…</string>
+    <string name="problem_report_sent">问题报告已发送。</string>
+    <string name="problem_report_failed">问题报告发送失败。请检查网络后重试。</string>
+    <string name="problem_report_done">完成</string>
+    <string name="problem_report_privacy">报告不包含终端内容、命令、文件名、主机地址、用户名、密钥和任何输入的内容。</string>
+    <string name="problem_report_crash_title">上次运行时应用崩溃了</string>
+    <string name="problem_report_crash_body">已保存一份崩溃报告。可以查看报告内容并发送，帮助定位问题。</string>
+    <string name="problem_report_crash_send">查看并发送</string>
+    <string name="problem_report_crash_decline">不发送</string>
 </resources>
