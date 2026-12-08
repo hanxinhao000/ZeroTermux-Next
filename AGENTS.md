@@ -1,5 +1,3 @@
-[English](AGENTS.en.md)
-
 # AGENTS.md
 
 本文件写给参与 ZeroTermux‑Next 的 AI 编程工具，人类贡献者也适用。开始任何工作前先读完本文件和下面列出的文档。

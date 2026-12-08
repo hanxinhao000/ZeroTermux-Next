@@ -362,6 +362,8 @@ val checkArchitecture = tasks.register<CheckArchitectureTask>("checkArchitecture
 val docsTree = fileTree(rootDir) {
     // Public documents live at the top level and under doc/; README.md is one bilingual file.
     include("*.md", "doc/**/*.md")
+    // AGENTS.md is written for AI tools and kept in Chinese only (doc/design.md, Text and languages).
+    exclude("AGENTS.md")
 }
 
 val checkDocs = tasks.register<CheckDocsTask>("checkDocs") {

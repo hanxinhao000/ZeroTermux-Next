@@ -2,7 +2,7 @@
 
 # Contributing
 
-Issues, suggestions, and code contributions are welcome. Before you start, read [AGENTS.en.md](AGENTS.en.md): its rules apply to people and AI tools alike. When using an AI tool, have it read that file first.
+Issues, suggestions, and code contributions are welcome. Before you start, read [AGENTS.md](AGENTS.md) (in Chinese): its rules apply to people and AI tools alike. When using an AI tool, have it read that file first.
 
 ## If it can be a plugin, make it a plugin
 
