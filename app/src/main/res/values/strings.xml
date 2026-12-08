@@ -652,7 +652,7 @@
     <string name="ssh_key_register_timed_out">No touch was detected. Check that the security key is connected and retry.</string>
     <string name="ai_format_openai_body">For OpenAI, and other services and local model servers that use the same format.</string>
     <string name="ai_format_anthropic_body">For Anthropic\'s Claude models, and other services that use the same format.</string>
-    <string name="ai_address_invalid">The address must start with https:// or http://.</string>
+    <string name="ai_address_invalid">Use https://, or http:// only for localhost, 127.0.0.1 or ::1.</string>
     <string name="ai_key_saved">Saved</string>
     <string name="ai_show_key">Show key</string>
     <string name="ai_hide_key">Hide key</string>

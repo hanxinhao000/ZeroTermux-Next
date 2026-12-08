@@ -84,6 +84,8 @@ internal class RealAi(
     suspend fun next(task: String, history: List<AgentTurn>, context: AgentContext): AgentReply {
         val current = settings.value
         val connection = current.connection ?: return AgentReply.Failed(AiFailure.NoConnection)
+        // A connection saved before the address rules tightened still gets checked here.
+        if (!isValidAiAddress(connection.address)) return AgentReply.Failed(AiFailure.Unreachable)
         if (history.size >= MAX_STEPS) {
             return AgentReply.Finished(
                 AgentText.Res(R.string.ai_done_step_limit, listOf(MAX_STEPS.toString())),

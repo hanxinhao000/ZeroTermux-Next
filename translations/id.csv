@@ -583,7 +583,7 @@ ssh_key_register_touch_body,,Touch the contact on the security key to finish reg
 ssh_key_register_timed_out,,No touch was detected. Check that the security key is connected and retry.,没有检测到触碰。确认安全密钥已连接后重试。,Tidak ada sentuhan yang terdeteksi. Pastikan kunci keamanan terhubung lalu coba lagi.,
 ai_format_openai_body,,"For OpenAI, and other services and local model servers that use the same format.",适用于 OpenAI，以及采用同一格式的其他服务和本地模型服务。,"Untuk OpenAI, serta layanan lain dan server model lokal yang menggunakan format sama.",
 ai_format_anthropic_body,,"For Anthropic's Claude models, and other services that use the same format.",适用于 Anthropic 的 Claude 模型，以及采用同一格式的其他服务。,"Untuk model Claude dari Anthropic, serta layanan lain yang menggunakan format sama.",
-ai_address_invalid,,The address must start with https:// or http://.,地址需以 https:// 或 http:// 开头。,Alamat harus diawali https:// atau http://.,
+ai_address_invalid,,"Use https://, or http:// only for localhost, 127.0.0.1 or ::1.",请使用 https://；http:// 仅允许 localhost、127.0.0.1 或 ::1.,"Gunakan https://, atau http:// hanya untuk localhost, 127.0.0.1, atau ::1.",
 ai_key_saved,,Saved,已保存,Disimpan,
 ai_show_key,,Show key,显示密钥,Tampilkan kunci,
 ai_hide_key,,Hide key,隐藏密钥,Sembunyikan kunci,

@@ -568,7 +568,7 @@
     <string name="ssh_key_register_timed_out">Tidak ada sentuhan yang terdeteksi. Pastikan kunci keamanan terhubung lalu coba lagi.</string>
     <string name="ai_format_openai_body">Untuk OpenAI, serta layanan lain dan server model lokal yang menggunakan format sama.</string>
     <string name="ai_format_anthropic_body">Untuk model Claude dari Anthropic, serta layanan lain yang menggunakan format sama.</string>
-    <string name="ai_address_invalid">Alamat harus diawali https:// atau http://.</string>
+    <string name="ai_address_invalid">Gunakan https://, atau http:// hanya untuk localhost, 127.0.0.1, atau ::1.</string>
     <string name="ai_key_saved">Disimpan</string>
     <string name="ai_show_key">Tampilkan kunci</string>
     <string name="ai_hide_key">Sembunyikan kunci</string>

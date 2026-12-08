@@ -617,7 +617,7 @@ ssh_key_register_touch_body,,Touch the contact on the security key to finish reg
 ssh_key_register_timed_out,,No touch was detected. Check that the security key is connected and retry.,没有检测到触碰。确认安全密钥已连接后重试。,Aucun contact détecté. Vérifiez que la clé de sécurité est connectée et réessayez.,
 ai_format_openai_body,,"For OpenAI, and other services and local model servers that use the same format.",适用于 OpenAI，以及采用同一格式的其他服务和本地模型服务。,Pour OpenAI et les autres services et serveurs de modèles locaux utilisant le même format.,
 ai_format_anthropic_body,,"For Anthropic's Claude models, and other services that use the same format.",适用于 Anthropic 的 Claude 模型，以及采用同一格式的其他服务。,Pour les modèles Claude d'Anthropic et les autres services utilisant le même format.,
-ai_address_invalid,,The address must start with https:// or http://.,地址需以 https:// 或 http:// 开头。,L'adresse doit commencer par https:// ou http://.,
+ai_address_invalid,,"Use https://, or http:// only for localhost, 127.0.0.1 or ::1.",请使用 https://；http:// 仅允许 localhost、127.0.0.1 或 ::1.,"Utilisez https://, ou http:// uniquement pour localhost, 127.0.0.1 ou ::1.",
 ai_key_saved,,Saved,已保存,Enregistrée,
 ai_show_key,,Show key,显示密钥,Afficher la clé,
 ai_hide_key,,Hide key,隐藏密钥,Masquer la clé,

@@ -129,9 +129,21 @@ internal sealed interface AiCheck {
     data class Failed(val failure: AiFailure) : AiCheck
 }
 
-/** An http(s) base address with a host; plain http is allowed for model servers on the local network. */
+/** Loopback hosts may speak plain http: a local model server commonly listens there. */
+private val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1", "::1")
+
+/**
+ * An https base address with a host; plain http stays allowed only for the device's own loopback
+ * addresses, where a local model server commonly listens — anywhere else the API key and the
+ * terminal output would cross the network in cleartext.
+ */
 internal fun isValidAiAddress(address: String): Boolean {
     val uri = runCatching { URI(address) }.getOrNull() ?: return false
-    val scheme = uri.scheme?.lowercase()
-    return (scheme == "https" || scheme == "http") && !uri.host.isNullOrEmpty()
+    val host = uri.host?.lowercase()?.removePrefix("[")?.removeSuffix("]")?.removeSuffix(".")
+    if (host.isNullOrEmpty()) return false
+    return when (uri.scheme?.lowercase()) {
+        "https" -> true
+        "http" -> host in LOOPBACK_HOSTS
+        else -> false
+    }
 }

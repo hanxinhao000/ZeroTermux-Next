@@ -568,7 +568,7 @@
     <string name="ssh_key_register_timed_out">Aucun contact détecté. Vérifiez que la clé de sécurité est connectée et réessayez.</string>
     <string name="ai_format_openai_body">Pour OpenAI et les autres services et serveurs de modèles locaux utilisant le même format.</string>
     <string name="ai_format_anthropic_body">Pour les modèles Claude d\'Anthropic et les autres services utilisant le même format.</string>
-    <string name="ai_address_invalid">L\'adresse doit commencer par https:// ou http://.</string>
+    <string name="ai_address_invalid">Utilisez https://, ou http:// uniquement pour localhost, 127.0.0.1 ou ::1.</string>
     <string name="ai_key_saved">Enregistrée</string>
     <string name="ai_show_key">Afficher la clé</string>
     <string name="ai_hide_key">Masquer la clé</string>

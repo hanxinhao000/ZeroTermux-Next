@@ -568,7 +568,7 @@
     <string name="ssh_key_register_timed_out">タッチが検出されませんでした。セキュリティキーが接続されていることを確認して再試行してください。</string>
     <string name="ai_format_openai_body">OpenAI と、同じ形式を使う他のサービスやローカルモデルサーバーに対応しています。</string>
     <string name="ai_format_anthropic_body">Anthropic の Claude モデルと、同じ形式を使う他のサービスに対応しています。</string>
-    <string name="ai_address_invalid">アドレスは https:// または http:// で始まる必要があります。</string>
+    <string name="ai_address_invalid">https:// を使用してください。http:// は localhost、127.0.0.1、::1 のみ利用できます。</string>
     <string name="ai_key_saved">保存しました</string>
     <string name="ai_show_key">キーを表示</string>
     <string name="ai_hide_key">キーを非表示</string>

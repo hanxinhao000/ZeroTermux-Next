@@ -618,7 +618,7 @@
     <string name="ssh_key_register_timed_out">没有检测到触碰。确认安全密钥已连接后重试。</string>
     <string name="ai_format_openai_body">适用于 OpenAI，以及采用同一格式的其他服务和本地模型服务。</string>
     <string name="ai_format_anthropic_body">适用于 Anthropic 的 Claude 模型，以及采用同一格式的其他服务。</string>
-    <string name="ai_address_invalid">地址需以 https:// 或 http:// 开头。</string>
+    <string name="ai_address_invalid">请使用 https://；http:// 仅允许 localhost、127.0.0.1 或 ::1。</string>
     <string name="ai_key_saved">已保存</string>
     <string name="ai_show_key">显示密钥</string>
     <string name="ai_hide_key">隐藏密钥</string>
