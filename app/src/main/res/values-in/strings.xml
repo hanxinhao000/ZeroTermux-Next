@@ -188,6 +188,7 @@
     <string name="sync_list_separator">, </string>
     <string name="sync_webdav_password">Kata sandi</string>
     <string name="sync_secret_clear">Hapus</string>
+    <string name="sync_secret_unreadable">Kata sandi atau token tersimpan tidak dapat dibaca. Masukkan kembali.</string>
     <string name="ssh_authentication">Autentikasi</string>
     <string name="ssh_auth_password">Kata sandi</string>
     <string name="ssh_auth_key">Kunci SSH</string>

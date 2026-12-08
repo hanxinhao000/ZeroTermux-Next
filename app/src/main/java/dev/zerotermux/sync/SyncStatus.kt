@@ -27,6 +27,9 @@ internal enum class SyncFailure {
     /** A local step failed — reading stores, applying the payload or saving state. */
     Local,
 
+    /** A saved secret (Workers token, WebDAV password) can no longer be opened and must be entered again. */
+    SecretUnreadable,
+
     /** The Workers endpoint reported it has no KV storage bound. */
     WorkerNoStorage,
 

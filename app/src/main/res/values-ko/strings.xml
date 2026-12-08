@@ -188,6 +188,7 @@
     <string name="sync_list_separator">, </string>
     <string name="sync_webdav_password">비밀번호</string>
     <string name="sync_secret_clear">지우기</string>
+    <string name="sync_secret_unreadable">저장된 비밀번호 또는 토큰을 읽을 수 없습니다. 다시 입력하세요.</string>
     <string name="ssh_authentication">인증 방식</string>
     <string name="ssh_auth_password">비밀번호</string>
     <string name="ssh_auth_key">SSH 키</string>

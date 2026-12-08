@@ -1,6 +1,7 @@
 package dev.zerotermux.sync.data
 
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import dev.zerotermux.ssh.data.AndroidKeyStoreSealer
 import dev.zerotermux.ssh.data.PrivateKeySealer
 import java.util.Base64
@@ -15,10 +16,23 @@ import kotlinx.coroutines.flow.asStateFlow
  * that needs them, and they never enter `SyncConfiguration` or the sync file.
  */
 internal interface SyncSecrets {
-    /** Names of the secrets currently stored, for "already set" placeholders. */
+    /**
+     * Names of the secrets whose stored value opens, for "already set" placeholders. A secret
+     * that is stored but can no longer be opened is reported through [unreadable] instead.
+     */
     val present: StateFlow<Set<String>>
 
+    /** Names of the secrets that are stored but cannot be opened; the UI asks for them again. */
+    val unreadable: StateFlow<Set<String>>
+
     fun has(name: String): Boolean
+
+    /**
+     * The secret's value, or null when none is stored.
+     *
+     * @throws SyncSecretUnreadable when a value is stored but cannot be opened — the Keystore
+     * key was lost or the stored copy is damaged. Callers must not treat that as "not set".
+     */
     fun read(name: String): String?
 
     /** Stores [value] under [name]; null or blank removes it. */
@@ -30,41 +44,101 @@ internal interface SyncSecrets {
     }
 }
 
-internal class AndroidSyncSecrets(
-    private val preferences: SharedPreferences,
-    private val sealer: PrivateKeySealer = AndroidKeyStoreSealer(ALIAS),
-) : SyncSecrets {
-    private val state = MutableStateFlow(readPresent())
-    override val present = state.asStateFlow()
+/** A stored sync secret cannot be opened; it has to be entered again before sync can use it. */
+internal class SyncSecretUnreadable(name: String, cause: Throwable) :
+    Exception("sync secret '$name' cannot be opened", cause)
 
-    override fun has(name: String): Boolean = name in state.value
+/** String storage [AndroidSyncSecrets] persists through, so tests can substitute memory. */
+internal interface SyncSecretStorage {
+    /** Every entry; the backing file holds only the `secret_`-prefixed strings this class wrote. */
+    fun all(): Map<String, String>
+    fun get(key: String): String?
+    fun put(key: String, value: String)
+    fun remove(key: String)
+}
+
+internal class PreferencesSyncSecretStorage(private val preferences: SharedPreferences) : SyncSecretStorage {
+    override fun all(): Map<String, String> =
+        preferences.all.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap()
+
+    override fun get(key: String): String? = preferences.getString(key, null)
+
+    override fun put(key: String, value: String) {
+        preferences.edit { putString(key, value) }
+    }
+
+    override fun remove(key: String) {
+        preferences.edit { remove(key) }
+    }
+}
+
+internal class AndroidSyncSecrets(
+    private val storage: SyncSecretStorage,
+    private val sealer: PrivateKeySealer,
+) : SyncSecrets {
+    constructor(preferences: SharedPreferences) : this(
+        PreferencesSyncSecretStorage(preferences),
+        AndroidKeyStoreSealer(ALIAS),
+    )
+
+    private val readable = MutableStateFlow<Set<String>>(emptySet())
+    private val broken = MutableStateFlow<Set<String>>(emptySet())
+    override val present = readable.asStateFlow()
+    override val unreadable = broken.asStateFlow()
+
+    init {
+        refresh()
+    }
+
+    override fun has(name: String): Boolean = name in readable.value
 
     override fun read(name: String): String? {
-        val encoded = preferences.getString(key(name), null) ?: return null
-        return runCatching {
-            String(sealer.open(Base64.getDecoder().decode(encoded)), Charsets.UTF_8)
-        }.getOrNull()
+        val encoded = storage.get(key(name)) ?: return null
+        val sealed = try {
+            Base64.getDecoder().decode(encoded)
+        } catch (e: IllegalArgumentException) {
+            throw SyncSecretUnreadable(name, e)
+        }
+        val plain = try {
+            sealer.open(sealed)
+        } catch (e: Exception) {
+            throw SyncSecretUnreadable(name, e)
+        }
+        return String(plain, Charsets.UTF_8)
     }
 
     override fun write(name: String, value: String?) {
         val trimmed = value?.takeIf { it.isNotEmpty() }
         if (trimmed == null) {
-            preferences.edit().remove(key(name)).apply()
+            storage.remove(key(name))
         } else {
             val sealed = Base64.getEncoder().encodeToString(
                 sealer.seal(trimmed.toByteArray(Charsets.UTF_8)),
             )
-            preferences.edit().putString(key(name), sealed).apply()
+            storage.put(key(name), sealed)
         }
-        state.value = readPresent()
+        refresh()
+    }
+
+    /** Re-splits the stored names into those that open and those that do not. */
+    private fun refresh() {
+        val opens = HashSet<String>()
+        val fails = HashSet<String>()
+        storage.all().keys
+            .filter { it.startsWith("secret_") }
+            .forEach { prefKey ->
+                val name = prefKey.removePrefix("secret_")
+                val encoded = storage.get(prefKey)
+                val ok = encoded != null && runCatching {
+                    sealer.open(Base64.getDecoder().decode(encoded))
+                }.isSuccess
+                (if (ok) opens else fails).add(name)
+            }
+        readable.value = opens
+        broken.value = fails
     }
 
     private fun key(name: String) = "secret_$name"
-
-    private fun readPresent(): Set<String> =
-        preferences.all.keys
-            .filter { it.startsWith("secret_") }
-            .mapTo(HashSet()) { it.removePrefix("secret_") }
 
     private companion object {
         const val ALIAS = "dev.zerotermux.sync.secrets"

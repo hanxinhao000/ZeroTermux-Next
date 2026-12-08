@@ -150,6 +150,8 @@ internal class SyncService(
         throw e
     } catch (e: SshConnectException) {
         throw SyncException(e.kind.toSyncFailure(), e.message ?: "the sync connection failed", e)
+    } catch (e: SyncSecretUnreadable) {
+        throw SyncException(SyncFailure.SecretUnreadable, "a saved sync secret cannot be read", e)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

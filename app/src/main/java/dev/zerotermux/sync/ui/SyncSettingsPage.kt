@@ -61,7 +61,9 @@ internal fun SyncSettingsPage(
     passphraseRequest: SyncPassphraseRequest?,
     authRequest: SyncAuthRequest?,
     workersTokenSet: Boolean,
+    workersTokenUnreadable: Boolean,
     webdavPasswordSet: Boolean,
+    webdavPasswordUnreadable: Boolean,
     keySyncEnabled: Boolean,
     onSave: (SyncConfiguration) -> Unit,
     onSaveWorkersToken: (String) -> Unit,
@@ -130,11 +132,16 @@ internal fun SyncSettingsPage(
                         modifier = input,
                         label = { Text(stringResource(R.string.sync_api_token)) },
                         placeholder = if (workersTokenSet) { { Text("••••••••••••") } } else null,
+                        supportingText = if (workersTokenUnreadable) {
+                            { Text(stringResource(R.string.sync_secret_unreadable)) }
+                        } else {
+                            null
+                        },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                     )
-                    if (workersTokenSet) {
+                    if (workersTokenSet || workersTokenUnreadable) {
                         ActionTextButton(onClick = onClearWorkersToken) {
                             Text(stringResource(R.string.sync_secret_clear))
                         }
@@ -178,11 +185,16 @@ internal fun SyncSettingsPage(
                         modifier = input,
                         label = { Text(stringResource(R.string.sync_webdav_password)) },
                         placeholder = if (webdavPasswordSet) { { Text("••••••••••••") } } else null,
+                        supportingText = if (webdavPasswordUnreadable) {
+                            { Text(stringResource(R.string.sync_secret_unreadable)) }
+                        } else {
+                            null
+                        },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                     )
-                    if (webdavPasswordSet) {
+                    if (webdavPasswordSet || webdavPasswordUnreadable) {
                         ActionTextButton(onClick = onClearWebdavPassword) {
                             Text(stringResource(R.string.sync_secret_clear))
                         }
@@ -314,6 +326,7 @@ private val SyncFailure.label: Int
         SyncFailure.Remote -> R.string.sync_fail_remote
         SyncFailure.Missing -> R.string.sync_fail_missing
         SyncFailure.Local -> R.string.sync_fail_local
+        SyncFailure.SecretUnreadable -> R.string.sync_secret_unreadable
         SyncFailure.WorkerNoStorage -> R.string.sync_fail_worker_no_storage
         SyncFailure.WorkerNoToken -> R.string.sync_fail_worker_no_token
         SyncFailure.WorkerBadToken -> R.string.sync_fail_worker_bad_token

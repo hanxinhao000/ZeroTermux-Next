@@ -203,6 +203,7 @@ internal fun SettingsRoute(
             val passphraseRequest by model.syncService.passphraseRequest.collectAsStateWithLifecycle()
             val authRequest by model.syncService.authRequest.collectAsStateWithLifecycle()
             val secretNames by model.syncSecrets.present.collectAsStateWithLifecycle()
+            val unreadableSecrets by model.syncSecrets.unreadable.collectAsStateWithLifecycle()
             val keySyncEnabled by model.sync.keySyncEnabled.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
             SyncSettingsPage(
@@ -214,7 +215,9 @@ internal fun SettingsRoute(
                 passphraseRequest = passphraseRequest,
                 authRequest = authRequest,
                 workersTokenSet = SyncSecrets.WORKERS_TOKEN in secretNames,
+                workersTokenUnreadable = SyncSecrets.WORKERS_TOKEN in unreadableSecrets,
                 webdavPasswordSet = SyncSecrets.WEB_DAV_PASSWORD in secretNames,
+                webdavPasswordUnreadable = SyncSecrets.WEB_DAV_PASSWORD in unreadableSecrets,
                 keySyncEnabled = keySyncEnabled,
                 onSave = model.sync::save,
                 onSaveWorkersToken = model.syncService::setWorkersToken,

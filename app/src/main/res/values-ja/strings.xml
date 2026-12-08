@@ -188,6 +188,7 @@
     <string name="sync_list_separator">、</string>
     <string name="sync_webdav_password">パスワード</string>
     <string name="sync_secret_clear">消去</string>
+    <string name="sync_secret_unreadable">保存したパスワードまたはトークンを読み取れません。もう一度入力してください。</string>
     <string name="ssh_authentication">認証方式</string>
     <string name="ssh_auth_password">パスワード</string>
     <string name="ssh_auth_key">SSH 鍵</string>
