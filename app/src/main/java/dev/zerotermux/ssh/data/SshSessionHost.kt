@@ -9,6 +9,7 @@ import dev.zerotermux.ssh.IdentityResult
 import dev.zerotermux.ssh.RemoteSystem
 import dev.zerotermux.ssh.SshAuthMethod
 import dev.zerotermux.ssh.SshConnectCallbacks
+import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshIdentity
@@ -41,17 +42,31 @@ import kotlinx.coroutines.launch
  * lands on [SshConnection.Disconnected], where the person reconnects through the sign-in
  * dialog instead.
  */
-internal class SshSessionHost(context: Context) {
+internal class SshSessionHost(
+    private val startService: () -> Unit,
+    private val connect: suspend (SshHost, SshConnectCallbacks) -> SshClientSession =
+        { host, callbacks ->
+            SshConnector().connect(host, callbacks, SILENT_HANDSHAKE_TIMEOUT_MS)
+        },
+) {
 
-    private val appContext = context.applicationContext
+    constructor(context: Context) : this(
+        startService = {
+            val app = context.applicationContext
+            ContextCompat.startForegroundService(app, Intent(app, TerminalSessionService::class.java))
+        },
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val connector = SshConnector()
 
     /** Set by the backend so reconnects resolve the host as it is stored now, not as it was. */
     var resolveHost: (String) -> SshHost? = { null }
 
     /** Called with the os-release result of a fresh connection; the backend stores it on the host. */
     var onSystem: (hostId: String, system: RemoteSystem) -> Unit = { _, _ -> }
+
+    /** A reconnect that needs the person — credentials refused or the host key changed. */
+    var onAuthNeeded: (sessionId: String) -> Unit = {}
 
     private val entries = linkedMapOf<String, Entry>()
     private val _records = MutableStateFlow<List<SshPreviewSession>>(emptyList())
@@ -64,7 +79,8 @@ internal class SshSessionHost(context: Context) {
     /** Sessions with connection work in flight; the service's foreground lifetime mirrors it. */
     val runningCount: StateFlow<Int> = _runningCount
 
-    private var serviceStarted = false
+    /** The count [publishLocked] last reported; the service starts on every return from zero. */
+    private var publishedRunning = 0
 
     private class Entry(
         val id: String,
@@ -78,9 +94,12 @@ internal class SshSessionHost(context: Context) {
         val openedAt: Long,
     ) {
         var connection: SshConnection = SshConnection.Connected
+        /** Set by [close] and by a remote exit: no client may be adopted or reconnected into it. */
+        var finished = false
         var watchJob: Job? = null
         var reconnectJob: Job? = null
         var channelJob: Job? = null
+        var exitJob: Job? = null
     }
 
     /** The transport the workspace attaches; the shell channel inside opens asynchronously. */
@@ -93,7 +112,7 @@ internal class SshSessionHost(context: Context) {
      */
     suspend fun open(host: SshHost, password: String?, keyStore: SshKeyStore): String? {
         val client = try {
-            connector.connect(host, silentCallbacks(host, password, keyStore))
+            connect(host, silentCallbacks(host, password, keyStore))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -117,97 +136,176 @@ internal class SshSessionHost(context: Context) {
             openedAt = System.currentTimeMillis(),
         )
         synchronized(this) {
-            entry.number = entries.values.count { it.hostId == host.id } + 1
+            // Numbers are per host and never reused, even after a session closes.
+            entry.number = (entries.values.filter { it.hostId == host.id }
+                .maxOfOrNull { it.number } ?: 0) + 1
             entries[id] = entry
+            // The watchers start under the lock so a close() either cancels them or misses
+            // the entry entirely; nothing can close an id that was never returned.
+            watch(entry)
+            openChannel(entry)
+            fetchSystem(entry)
+            watchExit(entry)
             publishLocked()
         }
-        watch(entry)
-        openChannel(entry)
-        fetchSystem(entry)
         return id
+    }
+
+    /**
+     * Swaps [client] in as [sessionId]'s connection — the interactive re-login path — and
+     * restarts its watchers under the same lock [close] uses, so a session closed mid-handshake
+     * drops the new client instead of leaking it. Returns false when the session is gone,
+     * closed or ended.
+     */
+    fun adoptClient(
+        sessionId: String,
+        client: SshClientSession,
+        password: String?,
+        keyStore: SshKeyStore,
+    ): Boolean {
+        val entry = synchronized(this) { entries[sessionId] } ?: return false
+        return swapClient(entry, client, password, keyStore)
     }
 
     /** The reconnect button: retries with the host as it is stored now. */
     fun reconnect(sessionId: String, host: SshHost, keyStore: SshKeyStore) {
-        val entry = synchronized(this) { entries[sessionId] } ?: return
-        if (entry.connection == SshConnection.Connected) return
-        entry.host = host
-        entry.keyStore = keyStore
-        launchReconnect(entry)
+        val entry = synchronized(this) {
+            entries[sessionId]
+                ?.takeIf {
+                    it.connection != SshConnection.Connected &&
+                        it.connection != SshConnection.Ended && !it.finished
+                }?.also {
+                    it.host = host
+                    it.keyStore = keyStore
+                }
+        } ?: return
+        launchReconnect(entry, interactive = true)
     }
 
     /** Stops retrying; the session stays open, disconnected, until reconnected or closed. */
     fun stopReconnecting(sessionId: String) {
         val entry = synchronized(this) { entries[sessionId] } ?: return
+        if (entry.finished || entry.connection == SshConnection.Ended) return
         entry.reconnectJob?.cancel()
         setConnection(entry, SshConnection.Disconnected)
     }
 
     /** Ends the session: disconnects, releases the channel and drops the record. */
     fun close(sessionId: String) {
-        val entry = synchronized(this) {
-            entries.remove(sessionId) ?: return
+        val client = synchronized(this) {
+            val entry = entries.remove(sessionId) ?: return
+            entry.finished = true
+            entry.reconnectJob?.cancel()
+            entry.watchJob?.cancel()
+            entry.channelJob?.cancel()
+            entry.exitJob?.cancel()
+            entry.transport.close()
+            entry.client
         }
-        entry.reconnectJob?.cancel()
-        entry.watchJob?.cancel()
-        entry.channelJob?.cancel()
-        entry.transport.close()
         scope.launch {
             try {
-                entry.client.disconnect()
+                client.disconnect()
             } catch (_: Exception) {
             }
         }
         synchronized(this) { publishLocked() }
     }
 
-    /** Drops every session — the service calls this only if it is being torn down. */
-    fun closeAll() {
-        val ids = synchronized(this) { entries.keys.toList() }
-        ids.forEach(::close)
+    /** Whether [entry] can still take a client or reconnect: present in the map and unfinished. */
+    private fun live(entry: Entry): Boolean = synchronized(this) {
+        !entry.finished && entries[entry.id] === entry
     }
 
     private fun watch(entry: Entry) {
         entry.watchJob?.cancel()
+        val client = entry.client
         entry.watchJob = scope.launch {
-            entry.client.disconnected.collect { launchReconnect(entry) }
+            client.disconnected.collect { launchReconnect(entry, interactive = false) }
         }
     }
 
-    private fun launchReconnect(entry: Entry) {
+    private fun launchReconnect(entry: Entry, interactive: Boolean) {
+        if (!live(entry)) return
         entry.reconnectJob?.cancel()
-        entry.reconnectJob = scope.launch { reconnectLoop(entry) }
+        entry.reconnectJob = scope.launch { reconnectLoop(entry, interactive) }
+    }
+
+    /**
+     * Swaps [client] in for [entry]'s dead one under the host lock — the same lock [close]
+     * holds — and restarts the watchers. Returns false when the entry finished meanwhile;
+     * the caller then drops [client] itself.
+     */
+    private fun swapClient(
+        entry: Entry,
+        client: SshClientSession,
+        password: String?,
+        keyStore: SshKeyStore,
+    ): Boolean {
+        val old = synchronized(this) {
+            if (!live(entry)) return false
+            entry.host = resolveHost(entry.hostId) ?: entry.host
+            entry.password = password
+            entry.keyStore = keyStore
+            val replaced = entry.client
+            entry.client = client
+            // Restarted inside the lock so close() either cancels these jobs or rejects the swap.
+            watch(entry)
+            openChannel(entry)
+            fetchSystem(entry)
+            replaced
+        }
+        scope.launch {
+            try {
+                old.disconnect()
+            } catch (_: Exception) {
+            }
+        }
+        return true
     }
 
     /**
      * Retries a dropped session with growing pauses, the way a client does after a network
      * change; it gives up after [RECONNECT_ATTEMPTS] and lands on [SshConnection.Disconnected].
+     * A sign-in wall — refused credentials or a changed host key — cannot succeed again
+     * unchanged, so it stops at once; an interactive reconnect hands the session to the
+     * sign-in dialog through [onAuthNeeded].
      */
-    private suspend fun reconnectLoop(entry: Entry) {
+    private suspend fun reconnectLoop(entry: Entry, interactive: Boolean) {
         for (attempt in 1..RECONNECT_ATTEMPTS) {
+            if (!live(entry)) return
             setConnection(entry, SshConnection.Reconnecting(attempt))
             delay(RECONNECT_PAUSE_MS * attempt)
+            if (!live(entry)) return
             val host = resolveHost(entry.hostId) ?: entry.host
+            val password = entry.password
+            val keyStore = entry.keyStore
             val client = try {
-                connector.connect(host, silentCallbacks(host, entry.password, entry.keyStore))
+                connect(host, silentCallbacks(host, password, keyStore))
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: SshConnectException) {
+                if (e.kind == SshConnectException.Kind.AuthFailed ||
+                    e.kind == SshConnectException.Kind.HostKeyRefused
+                ) {
+                    setConnection(entry, SshConnection.Disconnected)
+                    if (interactive) onAuthNeeded(entry.id)
+                    return
+                }
+                null
+            } catch (_: Exception) {
                 null
             } ?: continue
             // Connected again: the dead client and channel give way to the live ones; the
             // transport swaps underneath and the screen keeps its content.
-            scope.launch {
-                try {
-                    entry.client.disconnect()
-                } catch (_: Exception) {
+            if (!swapClient(entry, client, password, keyStore)) {
+                scope.launch {
+                    try {
+                        client.disconnect()
+                    } catch (_: Exception) {
+                    }
                 }
+                return
             }
-            entry.client = client
-            entry.host = host
-            watch(entry)
-            openChannel(entry)
-            fetchSystem(entry)
             return
         }
         setConnection(entry, SshConnection.Disconnected)
@@ -249,6 +347,45 @@ internal class SshSessionHost(context: Context) {
     }
 
     /**
+     * The channel's exit status is the remote shell ending; the session follows it and never
+     * reconnects — the same end a local pty's exit produces.
+     */
+    private fun watchExit(entry: Entry) {
+        entry.exitJob?.cancel()
+        entry.exitJob = scope.launch {
+            entry.transport.exitStatus.collect { status ->
+                if (status != null) onChannelExit(entry)
+            }
+        }
+    }
+
+    /**
+     * The remote shell exited: the session is over for good. It keeps its screen — the tab
+     * shows it ended — but takes no input, never reconnects and does not count as running.
+     */
+    private fun onChannelExit(entry: Entry) {
+        // A reconnect's fresh channel resets the status; only a live one ends the session.
+        if (entry.transport.exitStatus.value == null) return
+        val client = synchronized(this) {
+            if (!live(entry) || entry.transport.exitStatus.value == null) return
+            entry.finished = true
+            entry.connection = SshConnection.Ended
+            entry.reconnectJob?.cancel()
+            entry.watchJob?.cancel()
+            entry.channelJob?.cancel()
+            entry.transport.close()
+            entry.client
+        }
+        scope.launch {
+            try {
+                client.disconnect()
+            } catch (_: Exception) {
+            }
+        }
+        synchronized(this) { publishLocked() }
+    }
+
+    /**
      * Answers sign-in without asking: the stored host key is the only one accepted (anything
      * else refuses the attempt), [password] covers password sign-in, and the key store's
      * unlocked identities cover key sign-in. Questions cannot be answered mid-session, so a
@@ -256,6 +393,9 @@ internal class SshSessionHost(context: Context) {
      */
     private fun silentCallbacks(host: SshHost, password: String?, keyStore: SshKeyStore) =
         object : SshConnectCallbacks {
+            // Nothing new can be supplied mid-attempt, so a rejection must not be retried.
+            override val allowsAuthRetry: Boolean = false
+
             override suspend fun confirmHostKey(presented: HostKey, known: HostKey?): Boolean = false
 
             override suspend fun password(): String? = password
@@ -283,15 +423,13 @@ internal class SshSessionHost(context: Context) {
         _records.value = entries.values.sortedBy { it.openedAt }.map { entry ->
             SshPreviewSession(entry.id, entry.hostId, entry.number, entry.openedAt, entry.connection)
         }
-        val running = entries.values.count { it.connection != SshConnection.Disconnected }
-        _runningCount.value = running
-        if (running > 0 && !serviceStarted) {
-            serviceStarted = true
-            ContextCompat.startForegroundService(
-                appContext,
-                Intent(appContext, TerminalSessionService::class.java),
-            )
+        val running = entries.values.count {
+            it.connection == SshConnection.Connected || it.connection is SshConnection.Reconnecting
         }
+        _runningCount.value = running
+        // The service stops itself at zero; every return to a positive count starts it again.
+        if (running > 0 && publishedRunning == 0) startService()
+        publishedRunning = running
     }
 
     private companion object {
@@ -302,6 +440,9 @@ internal class SshSessionHost(context: Context) {
         const val RECONNECT_PAUSE_MS = 1_500L
         const val CHANNEL_ATTEMPTS = 3
         const val CHANNEL_RETRY_PAUSE_MS = 1_000L
+        // Unattended connects must not hang on a peer that accepts TCP but never answers;
+        // only the interactive path may wait as long as the person needs.
+        const val SILENT_HANDSHAKE_TIMEOUT_MS = 15_000L
     }
 }
 

@@ -35,6 +35,8 @@ internal sealed interface SshConnection {
     data class Reconnecting(val attempt: Int) : SshConnection
     /** Retries ran out or were stopped; the person reconnects or closes the session. */
     data object Disconnected : SshConnection
+    /** The remote shell exited; the session keeps its screen but is over for good. */
+    data object Ended : SshConnection
 }
 
 /** `ID` and `PRETTY_NAME` from os-release. */
@@ -67,4 +69,15 @@ internal data class SshPreviewSession(
 internal data class SshPreviewState(
     val hosts: List<SshHost>,
     val sessions: List<SshPreviewSession> = emptyList(),
+)
+
+/**
+ * A live session whose reconnect hit a sign-in wall — refused credentials or a changed host
+ * key — and is waiting for the person. [seq] makes every request distinct so repeated asks
+ * for the same session still emit.
+ */
+internal data class SshReauthRequest(
+    val sessionId: String,
+    val hostId: String,
+    val seq: Long,
 )
