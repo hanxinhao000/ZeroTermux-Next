@@ -13,6 +13,9 @@ import dev.zerotermux.runtime.data.ChrootNgLaunch
 import dev.zerotermux.runtime.data.FakeProcFiles
 import dev.zerotermux.runtime.data.ProotLaunch
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** Turns the selected shell into a login shell: bash and dash both accept -l. */
 private val LOGIN_SHELL_ARGS = listOf("-l")
@@ -117,9 +120,10 @@ internal fun environmentLaunchSpec(
         val rootfs = environmentRootfsDir(filesDir, environment)
         // The profile's DNS list must land in resolv.conf before the launch binds it.
         profile?.let { sessionDnsContent(it) }?.let { content ->
-            File(ChrootLaunch.resolvConfPath(rootfs.path))
-                .apply { parentFile?.mkdirs() }
-                .writeText(content)
+            writeIfChanged(
+                File(ChrootLaunch.resolvConfPath(rootfs.path)).apply { parentFile?.mkdirs() },
+                content,
+            )
         }
         if (environment.runtime == RuntimeKind.PRoot) writeFakeProcFiles(rootfs)
         sessionLaunch(
@@ -134,13 +138,35 @@ internal fun environmentLaunchSpec(
 
 /**
  * The stand-ins for the /proc files Android denies, which every PRoot rootfs launch binds.
- * They are rewritten on each launch because the binds are writable from inside the guest.
+ * They are rewritten on each launch because the binds are writable from inside the guest —
+ * a file the guest left alone keeps its content and is not touched again.
  */
 private fun writeFakeProcFiles(rootfs: File) {
     val dir = File(FakeProcFiles.sysdataDir(rootfs.path))
     File(dir, "sys_empty").mkdirs()
     val cpus = (0 until Runtime.getRuntime().availableProcessors()).toList()
-    FakeProcFiles.contents(cpus).forEach { (name, text) -> File(dir, name).writeText(text) }
+    FakeProcFiles.contents(cpus).forEach { (name, text) -> writeIfChanged(File(dir, name), text) }
+}
+
+/**
+ * Writes [content] to [file] only when it differs, through a temporary file and an atomic
+ * rename: the file a launch binds must never be observed empty or half-written, and a
+ * launch that changes nothing must not rewrite what the previous session left behind.
+ */
+private fun writeIfChanged(file: File, content: String) {
+    if (file.isFile && runCatching { file.readText() }.getOrNull() == content) return
+    file.parentFile?.mkdirs()
+    val temp = File(file.parentFile, ".${file.name}.tmp")
+    temp.writeText(content)
+    try {
+        try {
+            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (e: AtomicMoveNotSupportedException) {
+            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    } finally {
+        if (temp.exists()) temp.delete()
+    }
 }
 
 private fun rootfsSession(
