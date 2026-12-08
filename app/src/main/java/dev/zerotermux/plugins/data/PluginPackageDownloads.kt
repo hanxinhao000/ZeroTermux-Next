@@ -84,9 +84,16 @@ internal class PluginPackageDownloads(
         jobs[id] = job
     }
 
-    /** Stops the running download; its partial file stays for a later resume. */
+    /**
+     * Stops the running download; its partial file stays for a later resume. The slot is
+     * freed here too: a coroutine cancelled before its first dispatch never runs the body,
+     * so the in-body cleanup cannot be relied on.
+     */
     fun cancel(pluginId: String) {
         jobs.remove(pluginId)?.cancel()
+        _states.update { states ->
+            if (states[pluginId] is PluginDownloadState.Downloading) states - pluginId else states
+        }
     }
 
     /** Drops the state once the confirm page took the file or the failure was dismissed. */
