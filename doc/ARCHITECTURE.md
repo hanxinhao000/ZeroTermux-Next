@@ -38,14 +38,14 @@ gradle/, gradlew     Gradle Wrapper
 源码根包是 `dev.zerotermux`，其中只有 `MainActivity`。其余代码按功能分包，每个功能包内分三层：
 
 - **包根目录**：纯数据类型，例如 `LinuxEnvironment`、`SshKey`。界面和数据层都可以用。
-- **`data/`**：存储、后端和读写文件的代码，例如 `SshKeyStore`、`MockEnvironmentBackend`。
+- **`data/`**：存储、后端和读写文件的代码，例如 `SshKeyStore`、`SwitchingEnvironmentBackend`（真实与模拟环境后端的总开关）。
 - **`ui/`**：Composable 页面和组件。只接收数据和回调，不引用 `data/`。
 
 | 包 | 内容 |
 | --- | --- |
 | `app` | 组合根（最上层）：`ZeroTermuxApp`（页面切换和各页的连接）、`Navigation`（页面枚举、`AppNavigation` 导航状态与返回规则、页面过渡）、`PrototypeViewModel`（持有全部后端与存储、终端会话状态）、`SettingsRoute`（设置及其子页）、`SessionsTab`、`BottomNavigation`、`LanguageTransition`、`AppShortcuts` |
 | `common` | 最下层的公共部分：公共界面组件（`CommonUi`）、按压反馈（`PressFeedback`）、中文断行与取词（`TextWrapping`）、配色与主题（`Theme`）、时间常量 |
-| `environment` | 环境与会话的模型、导出清单格式；`data/` 后端接口与模拟实现、清单读写；`ui/` 环境的名称与标志、首页、详情、创建、安装进度、多选栏、确认框 |
+| `environment` | 环境与会话的模型、导出清单格式；`data/` 后端接口、真实与模拟实现、运行方式探测、清单读写；`ui/` 环境的名称与标志、首页、详情、创建、安装进度、多选栏、确认框 |
 | `terminal` | 终端页与 termlib 终端界面、按会话持有传输与 AI 的 `TerminalWorkspace`、让 AI 操作会话的 `TerminalAgent`、输入区上方的 AI 栏；`data/` 是实现 `TerminalTransport` 的模拟 shell 与本地伪终端 `PtyProcess`（JNI `libztpty.so`） |
 | `ai` | AI 设置、确认方式、AI 的步骤与回答等模型；`data/` 设置存储、API 密钥封存、真实后端（`RealAi`/`AiApi`/`AiHttp`）与模拟的 AI、连接测试；`ui/` 设置页、终端里布置任务的面板 |
 | `ssh` | 主机、认证方式、密钥、连接回调与连接的模型；`data/` 示例主机的模拟后端、真实主机的后端与会话托管（cbssh 连接、事件驱动的认证流、断线重连）、密钥存储；`ui/` 主机行与编辑框、认证、密钥页 |
@@ -87,7 +87,7 @@ flowchart TD
 
 **连接。** `ZeroTermuxApp` 和 `SettingsRoute` 从 ViewModel 取状态，交给页面；页面的操作通过回调回到这里，再调用后端或存储。需要读写文件的操作（导入导出清单、读取密钥文件名）也在这一层接到 `data/` 的函数上。
 
-**后端。** `EnvironmentBackend` 是接口，目前只有模拟实现；正式的运行核心将实现同一接口。SSH、密钥、插件、同步目前是具体类，接入真实实现时再抽出接口。
+**后端。** `EnvironmentBackend` 有真实与模拟两个实现，由 `SwitchingEnvironmentBackend` 按调试工具的「模拟数据」开关（默认关）统一转发；两者共用同一份环境记录。SSH 主机的真实连接已接入（示例主机仍走模拟），AI 助手由 `AiBackends` 按同一开关在真实与模拟后端间选择，同步仍是模拟实现。
 
 ## 约束
 
@@ -98,24 +98,24 @@ flowchart TD
 3. `common` 在最下层：不引用任何功能包，只引用自身和资源。
 4. 界面文字只通过 `common/TextWrapping.kt` 的 `stringResource` 和 `pluralStringResource` 取得，Compose 自带的同名函数只在该文件中出现。
 5. `SharedPreferences` 只出现在各 `data/` 包和 `PrototypeViewModel.kt`。
-6. 示例数据以 `example-` 前缀或固定 ID 区分，永远不写入保存的数据，关掉示例后不留痕迹。
+6. 示例数据以 `example-` 前缀或固定 ID 区分，只在调试工具的「模拟数据」总开关打开时出现，永远不写入保存的数据，关掉后不留痕迹；该开关默认关闭，发布版无法打开。
 7. 应用只有一个 Activity（`singleTask`）。Android 13 起切换语言不重建 Activity。
 8. 终端配色在深浅两种主题下都保持深色。
-9. 终端会话按“环境的文件是否真的在设备上”分界：文件在的环境（目前只有装完 Termux 基础包的 Termux 环境）接真实 pty 进程，由前台服务 `terminal/data/TerminalSessionService` 托管；没有文件的环境仍接模拟 shell，界面走查不受影响。
+9. 终端会话按“环境的文件是否真的在设备上”分界：文件在的环境（装完 Termux 基础包的 Termux 环境、已安装的 rootfs 环境）接真实 pty 进程，由前台服务 `terminal/data/TerminalSessionService` 托管；没有文件的环境没有可启动的进程——真实后端里它们保持停止并在启动时报环境不支持，示例数据打开时才接模拟 shell。
 10. SSH 会话由 `ssh/data/SshSessionHost` 托管：每个会话一个 `SshClientSession` 和一个 `SshSessionTransport`，后者在重连时换入新通道、对界面保持同一个 `TerminalTransport`，屏幕内容不丢；前台服务的存活计数把本地 pty 与 SSH 会话相加。
 
 ## 跨功能的部分
 
 - **本地化。** 文案在 `res/values` 与 `res/values-zh`，语言设置见 `settings` 与 `app/LanguageTransition`。中文断行依赖 `common/TextWrapping` 的分词和词表。
 - **主题与动效。** 配色由所选色相生成（`common/Theme`），所有颜色角色带过渡；页面过渡在 `app/Navigation`。
-- **示例数据。** 由调试工具中的开关统一控制，`PrototypeViewModel.setExamples` 同时作用于全部后端与存储。
+- **示例数据。** 由调试工具中的「模拟数据」总开关统一控制，默认关闭；`PrototypeViewModel.setExamples` 同时作用于全部后端与存储，故障开关只在它打开时显示。
 - **快捷方式。** 动态快捷方式随状态发布（`app/AppShortcuts`），修复模式是静态快捷方式（`res/xml/shortcuts.xml`）。
 
 ## 将要变化的部分
 
-目前只有一个 Gradle 模块，按包划分，界限由 `checkArchitecture` 守住。运行核心（见 [runtime.md](runtime.md)）的其余部分（rootfs 环境的下载安装等）、同步接入、需要定义正式的后端接口时，把后端接口拆成独立模块，由模块依赖取代 `ui/` 与 `data/` 的规则。
+目前只有一个 Gradle 模块，按包划分，界限由 `checkArchitecture` 守住。运行核心（见 [runtime.md](runtime.md)）还剩同步接入；需要定义正式的后端接口时，把后端接口拆成独立模块，由模块依赖取代 `ui/` 与 `data/` 的规则。
 
-- 现在不拆：源码不到一万行，编译速度没有差别；除 SSH 外后端仍是模拟实现，接口没定，现在拆，接入时还要再拆一次。
+- 现在不拆：源码不到一万行，编译速度没有差别；同步的接口还没定，现在拆，接入时还要再拆一次。
 - Kotlin 的 `internal` 只在模块之间起作用，分包后跨包仍可见，所以界限靠检查守住。检查只有几条文本规则，不需要新增依赖。
 - 已知要在拆模块时处理的：`environment` 与 `plugins`、`settings`、`ssh` 之间有互相引用，要按依赖方向整理；插件目录的数据里存的是资源 ID，要先拆资源或改模型。
 - 不采用：只拆文件仍然一个包（约束没有东西守住）；现在就拆成 `:core`、`:feature:*`、`:app`（见上）；用 detekt 或 Konsist 写架构规则（要新增依赖和测试源集，而规则只有几条）。
