@@ -33,7 +33,7 @@
 - `verify`：验证条目，写法见下。
 - `notes`：特殊情况，同样是 `en`/`zh` 对象。
 
-`verify` 条目三种写法：`unittest:<测试类全名>` 在本机跑对应单元测试；`run:<shell 命令>` 在本机执行该命令；其他文字原样打印为待办，设备实测清单的条目编号写在这里。
+`verify` 条目三种写法：`unittest:<测试类全名>` 在本机跑对应单元测试；`run:<命令>` 在本机执行该命令（按空白分词、不经 shell，所以登记文件里的条目仍是可执行内容，评审时按脚本审查）；其他文字原样打印为待办，设备实测清单的条目编号写在这里。
 
 ## 同步步骤
 
@@ -41,7 +41,7 @@
 python3 tools/upstream.py check              # 列出各上游的可更新项；单个上游用 check <名称>
 python3 tools/upstream.py update <名称>      # 锁定新版本、校验 sha256、重新生成产物
 python3 tools/upstream.py prepare            # 按登记文件生成全部构建产物
-./gradlew :app:checkArchitecture :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkNativeAlignment
+./gradlew :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkNativeAlignment
 python3 tools/upstream.py verify <名称>      # 跑登记的验证，设备项打印为待办
 ```
 
@@ -100,7 +100,7 @@ gh release upload runtime-2026-12-07 \
 }
 ```
 
-`prepare` 和 `update` 生成产物时优先使用 `archive` 地址，sha256 仍与登记值核对。 `update` 锁定新版本且版本号变化时，旧 `archive` 地址随版本作废会被自动清除并提示，需按上面的流程把新版本产物存档后重新登记。
+`prepare` 和 `update` 生成产物时优先使用 `archive` 地址，sha256 仍与登记值核对。`update` 锁定新版本且版本号变化时，旧 `archive` 地址随版本作废会被自动清除并提示，需按上面的流程把新版本产物存档后重新登记。
 
 ## 新增上游的要求
 

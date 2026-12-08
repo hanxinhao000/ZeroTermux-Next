@@ -27,6 +27,7 @@ import json
 import os
 import posixpath
 import re
+import shlex
 import shutil
 import struct
 import subprocess
@@ -1141,7 +1142,9 @@ def run_verify_item(item):
         if not command:
             return item
         print(f"  运行 {command}")
-        result = subprocess.run(command, shell=True, cwd=ROOT)
+        # Registry files are executable content: split into argv instead of a shell so
+        # metacharacters in an entry cannot escape into the caller's environment.
+        result = subprocess.run(shlex.split(command), cwd=ROOT)
         if result.returncode != 0:
             fail(f"命令失败（退出码 {result.returncode}）: {command}")
         return None

@@ -24,6 +24,26 @@ plugins {
 // The two download-site addresses stay out of the repository (doc/runtime.md): the build
 // reads them from a Gradle property or an environment variable, and a build without them
 // ships no sites and hides download entries.
+// Download-site addresses arrive as plain text; BuildConfig fields are Java string
+// literals, so quotes and backslashes must be escaped before interpolation.
+fun javaStringLiteral(value: String) = buildString {
+    append('"')
+    value.forEach { c ->
+        when (c) {
+            '\\' -> append("\\\\")
+            '"' -> append("\\\"")
+            '\n' -> append("\\n")
+            '\r' -> append("\\r")
+            '\t' -> append("\\t")
+            else -> append(c)
+        }
+    }
+    append('"')
+}
+
+// The two download-site addresses stay out of the repository (doc/runtime.md): the build
+// reads them from a Gradle property or an environment variable, and a build without them
+// ships no sites and hides download entries.
 val downloadSitePrimary = providers.gradleProperty("downloadSitePrimary")
     .orElse(providers.environmentVariable("ZT_DOWNLOAD_SITE_PRIMARY"))
     .orElse("")
@@ -45,8 +65,8 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
-        buildConfigField("String", "DOWNLOAD_SITE_PRIMARY", "\"${downloadSitePrimary.get()}\"")
-        buildConfigField("String", "DOWNLOAD_SITE_MIRROR", "\"${downloadSiteMirror.get()}\"")
+        buildConfigField("String", "DOWNLOAD_SITE_PRIMARY", javaStringLiteral(downloadSitePrimary.get()))
+        buildConfigField("String", "DOWNLOAD_SITE_MIRROR", javaStringLiteral(downloadSiteMirror.get()))
         // The pty check is a bare Instrumentation; no androidx.test dependency is added for it.
         testInstrumentationRunner = "dev.zerotermux.terminal.PtyShellInstrumentation"
     }
