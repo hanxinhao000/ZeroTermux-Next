@@ -119,6 +119,8 @@
     <string name="native_environment">네이티브 Termux</string>
     <string name="close">닫기</string>
     <string name="my_environments">환경</string>
+    <string name="environments_unreadable_title">환경 목록을 읽을 수 없습니다</string>
+    <string name="environments_unreadable_body">저장된 환경 레코드를 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.</string>
     <string name="ssh_hosts">SSH 호스트</string>
     <string name="add">추가</string>
     <string name="add_ssh_host">SSH 호스트 추가</string>

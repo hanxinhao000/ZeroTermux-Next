@@ -135,6 +135,11 @@ internal data class EnvironmentSnapshot(
     val environments: List<LinuxEnvironment>,
     val terminals: List<TerminalSession> = emptyList(),
     val showExamples: Boolean = false,
+    /**
+     * Set when the saved environment records could not be read; writes are frozen and the
+     * page says so instead of showing an empty list. Null while records load fine.
+     */
+    val recordsFailure: EnvironmentRecordsFailure? = null,
 ) {
     /** Environment IDs that have at least one open terminal session. */
     val sessions: List<Long> get() = terminals.map { it.environmentId }.distinct()
@@ -145,6 +150,9 @@ internal data class EnvironmentSnapshot(
     /** The most recently used session; the app reopens it on launch. */
     val latest: TerminalSession? get() = terminals.maxByOrNull { it.lastActiveAt }
 }
+
+/** Why the saved user-environment list could not be read; the page picks copy per kind. */
+internal enum class EnvironmentRecordsFailure { Unreadable }
 
 private const val KIB = 1024L
 private const val MIB = 1024L * KIB

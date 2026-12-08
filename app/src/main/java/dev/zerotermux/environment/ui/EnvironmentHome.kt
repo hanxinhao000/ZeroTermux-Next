@@ -74,6 +74,7 @@ import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.rememberNow
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.CatalogRootfs
+import dev.zerotermux.environment.EnvironmentRecordsFailure
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
@@ -116,7 +117,9 @@ internal fun EnvironmentHome(
     val selecting = selectedIds != null
     val showLocal = display.showLocal && environments.isNotEmpty()
     val showSsh = display.showSsh && sshHosts.isNotEmpty() && !selecting
-    val firstRun = !selecting && environments.isEmpty() && sshHosts.isEmpty()
+    // Unreadable records are not a first run: the error card explains the empty list instead.
+    val firstRun = !selecting && environments.isEmpty() && sshHosts.isEmpty() &&
+        snapshot.recordsFailure == null
     val now = rememberNow()
     // Measured once for the page: a per-row BoxWithConstraints would subcompose every row while scrolling.
     val density = LocalDensity.current
@@ -142,6 +145,11 @@ internal fun EnvironmentHome(
                     Box(Modifier.animateItem()) {
                         ContinueRow(latestEnvironment, relativeTime(latest.lastActiveAt, now)) { onResume(latest) }
                     }
+                }
+            }
+            snapshot.recordsFailure?.let { failure ->
+                item(key = "records-failure") {
+                    Box(Modifier.animateItem()) { RecordsFailureNotice(failure) }
                 }
             }
             if (firstRun) {
@@ -220,6 +228,35 @@ private fun ContinueRow(environment: LinuxEnvironment, time: String, onClick: ()
             )
             Text(time, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             AppIcon(R.drawable.ic_chevron, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+/** The saved environment records failed to decode; the list below may be incomplete. */
+@Composable
+private fun RecordsFailureNotice(failure: EnvironmentRecordsFailure) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        shape = RoundedCornerShape(20.dp),
+        color = colors.errorContainer,
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp)) {
+            Text(
+                when (failure) {
+                    EnvironmentRecordsFailure.Unreadable -> stringResource(R.string.environments_unreadable_title)
+                },
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.onErrorContainer,
+            )
+            Text(
+                when (failure) {
+                    EnvironmentRecordsFailure.Unreadable -> stringResource(R.string.environments_unreadable_body)
+                },
+                modifier = Modifier.padding(top = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onErrorContainer,
+            )
         }
     }
 }

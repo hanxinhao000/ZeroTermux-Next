@@ -126,6 +126,8 @@
     <string name="native_environment">Native Termux</string>
     <string name="close">Close</string>
     <string name="my_environments">Environments</string>
+    <string name="environments_unreadable_title">Environment list could not be read</string>
+    <string name="environments_unreadable_body">The saved environment records could not be read. Nothing has been changed or deleted.</string>
     <string name="ssh_hosts">SSH hosts</string>
     <string name="add">Add</string>
     <string name="add_ssh_host">Add SSH host</string>

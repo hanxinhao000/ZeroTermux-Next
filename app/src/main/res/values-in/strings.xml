@@ -119,6 +119,8 @@
     <string name="native_environment">Termux native</string>
     <string name="close">Tutup</string>
     <string name="my_environments">Lingkungan</string>
+    <string name="environments_unreadable_title">Daftar lingkungan tidak dapat dibaca</string>
+    <string name="environments_unreadable_body">Catatan lingkungan tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.</string>
     <string name="ssh_hosts">Host SSH</string>
     <string name="add">Tambah</string>
     <string name="add_ssh_host">Tambah host SSH</string>

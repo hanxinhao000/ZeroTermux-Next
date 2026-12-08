@@ -117,6 +117,8 @@ debug_device_no_chroot_ng,,Device does not support chroot-ng,设备不支持 chr
 native_environment,,Native Termux,Termux 原生环境,네이티브 Termux,
 close,,Close,关闭,닫기,
 my_environments,,Environments,环境,환경,
+environments_unreadable_title,,Environment list could not be read,环境列表无法读取,환경 목록을 읽을 수 없습니다,
+environments_unreadable_body,,The saved environment records could not be read. Nothing has been changed or deleted.,无法读取已保存的环境记录，数据未做任何更改。,저장된 환경 레코드를 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.,
 ssh_hosts,,SSH hosts,SSH 主机,SSH 호스트,
 add,,Add,添加,추가,
 add_ssh_host,,Add SSH host,添加 SSH 主机,SSH 호스트 추가,

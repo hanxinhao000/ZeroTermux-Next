@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import dev.zerotermux.common.plainText
 import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentRecordsFailure
 import dev.zerotermux.environment.FIRST_USER_ENVIRONMENT_ID
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
@@ -32,8 +33,19 @@ internal fun newEnvironmentRecord(id: Long, distribution: Distribution): LinuxEn
 internal fun savedRuntime(name: String?): RuntimeKind? =
     RuntimeKind.entries.firstOrNull { it.name == name && it.rootfs }
 
-/** Reads the saved user environments; records that no longer parse are skipped, not fatal. */
-internal fun readEnvironmentRecords(preferences: SharedPreferences): List<LinuxEnvironment> =
+/** What the saved "environments" value decoded to. */
+internal sealed interface EnvironmentRecords {
+    data class Loaded(val environments: List<LinuxEnvironment>) : EnvironmentRecords
+
+    /**
+     * The stored value is not a readable record list. It must be reported, never answered
+     * with an empty list: the next save would write "[]" over the user's environments.
+     */
+    data object Unreadable : EnvironmentRecords
+}
+
+/** Reads the saved user environments; an unreadable store reports [EnvironmentRecords.Unreadable]. */
+internal fun readEnvironmentRecords(preferences: SharedPreferences): EnvironmentRecords =
     decodeEnvironmentRecords(
         saved = preferences.getString("environments", null),
         created = preferences.getString("created", ""),
@@ -43,39 +55,50 @@ internal fun readEnvironmentRecords(preferences: SharedPreferences): List<LinuxE
  * The pure half of [readEnvironmentRecords]: [saved] is the JSON array, [created] the legacy
  * comma-separated distribution list used before records existed.
  */
-internal fun decodeEnvironmentRecords(saved: String?, created: String?): List<LinuxEnvironment> {
+internal fun decodeEnvironmentRecords(saved: String?, created: String?): EnvironmentRecords {
     if (saved == null) {
-        return created.orEmpty().split(",")
-            .mapNotNull { value -> Distribution.entries.firstOrNull { it.name == value } }
-            .mapIndexed { index, distribution ->
-                newEnvironmentRecord(FIRST_USER_ENVIRONMENT_ID + index, distribution)
-            }
-    }
-    val records = runCatching { JSONArray(saved) }.getOrNull() ?: return emptyList()
-    return (0 until records.length()).mapNotNull { index ->
-        val record = records.optJSONObject(index) ?: return@mapNotNull null
-        val id = record.optLong("id")
-        val distribution = Distribution.entries.firstOrNull { it.name == record.optString("distribution") }
-            ?: return@mapNotNull null
-        if (id < FIRST_USER_ENVIRONMENT_ID) return@mapNotNull null
-        newEnvironmentRecord(id, distribution).copy(
-            customName = record.optString("name").ifBlank { null },
-            runtime = savedRuntime(record.optString("runtime")) ?: RuntimeKind.PRoot,
-            declaredRuntimes = record.optJSONArray("declaredRuntimes")?.let { list ->
-                (0 until list.length()).mapNotNull { savedRuntime(list.optString(it)) }.toSet()
-            },
-            profileId = record.optString("profileId").takeUnless { record.isNull("profileId") || it.isBlank() },
-            rootfs = readRootfs(record),
+        return EnvironmentRecords.Loaded(
+            created.orEmpty().split(",")
+                .mapNotNull { value -> Distribution.entries.firstOrNull { it.name == value } }
+                .mapIndexed { index, distribution ->
+                    newEnvironmentRecord(FIRST_USER_ENVIRONMENT_ID + index, distribution)
+                },
         )
     }
+    val records = runCatching { JSONArray(saved) }.getOrNull()
+        ?: return EnvironmentRecords.Unreadable
+    return EnvironmentRecords.Loaded(
+        (0 until records.length()).mapNotNull { index ->
+            val record = records.optJSONObject(index) ?: return@mapNotNull null
+            val id = record.optLong("id")
+            val distribution = Distribution.entries.firstOrNull { it.name == record.optString("distribution") }
+                ?: return@mapNotNull null
+            if (id < FIRST_USER_ENVIRONMENT_ID) return@mapNotNull null
+            newEnvironmentRecord(id, distribution).copy(
+                customName = record.optString("name").ifBlank { null },
+                runtime = savedRuntime(record.optString("runtime")) ?: RuntimeKind.PRoot,
+                declaredRuntimes = record.optJSONArray("declaredRuntimes")?.let { list ->
+                    (0 until list.length()).mapNotNull { savedRuntime(list.optString(it)) }.toSet()
+                },
+                profileId = record.optString("profileId").takeUnless { record.isNull("profileId") || it.isBlank() },
+                rootfs = readRootfs(record),
+            )
+        },
+    )
 }
 
-/** Writes every user-created environment back; [nextId] is the id the next creation takes. */
+/**
+ * Writes every user-created environment back; [nextId] is the id the next creation takes.
+ * [failure] freezes the write: while the stored records are unreadable, saving the in-memory
+ * list would overwrite the user's data with whatever happens to be loaded — nothing.
+ */
 internal fun persistEnvironmentRecords(
     preferences: SharedPreferences,
     environments: List<LinuxEnvironment>,
     nextId: Long,
+    failure: EnvironmentRecordsFailure?,
 ) {
+    if (failure != null) return
     preferences.edit {
         putString("environments", encodeEnvironmentRecords(environments))
         putLong("next_environment_id", nextId)

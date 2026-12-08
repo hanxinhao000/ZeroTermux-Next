@@ -119,6 +119,8 @@
     <string name="native_environment">Termux ネイティブ環境</string>
     <string name="close">閉じる</string>
     <string name="my_environments">環境</string>
+    <string name="environments_unreadable_title">環境リストを読み込めませんでした</string>
+    <string name="environments_unreadable_body">保存された環境レコードを読み込めませんでした。データは変更も削除もされていません。</string>
     <string name="ssh_hosts">SSH ホスト</string>
     <string name="add">追加</string>
     <string name="add_ssh_host">SSH ホストを追加</string>

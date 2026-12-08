@@ -118,6 +118,8 @@
     <string name="native_environment">Termux 原生环境</string>
     <string name="close">关闭</string>
     <string name="my_environments">环境</string>
+    <string name="environments_unreadable_title">环境列表无法读取</string>
+    <string name="environments_unreadable_body">无法读取已保存的环境记录，数据未做任何更改。</string>
     <string name="ssh_hosts">SSH 主机</string>
     <string name="add">添加</string>
     <string name="add_ssh_host">添加 SSH 主机</string>

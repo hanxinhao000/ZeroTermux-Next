@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentActivity
 import dev.zerotermux.environment.EnvironmentFailure
+import dev.zerotermux.environment.EnvironmentRecordsFailure
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.FIRST_USER_ENVIRONMENT_ID
@@ -56,7 +57,12 @@ internal class RealEnvironmentBackend(
 ) : EnvironmentBackend {
 
     private val filesDir = File(paths.filesDir)
-    private val records = CopyOnWriteArrayList(readEnvironmentRecords(preferences))
+    private val loadedRecords = readEnvironmentRecords(preferences)
+    private val recordsFailure = (loadedRecords as? EnvironmentRecords.Unreadable)
+        ?.let { EnvironmentRecordsFailure.Unreadable }
+    private val records = CopyOnWriteArrayList(
+        (loadedRecords as? EnvironmentRecords.Loaded)?.environments.orEmpty(),
+    )
     private val terminals = CopyOnWriteArrayList<TerminalSession>()
     private var termuxEnabled = preferences.getBoolean("termux_enabled", false)
     private var termuxLastUsedAt: Long? = null
@@ -329,7 +335,7 @@ internal class RealEnvironmentBackend(
         }
     }
 
-    private fun persist() = persistEnvironmentRecords(preferences, records, nextId)
+    private fun persist() = persistEnvironmentRecords(preferences, records, nextId, recordsFailure)
 
     private fun failStart(id: Long, failure: EnvironmentFailure?) {
         synchronized(lock) { startFailures[id] = failure }
@@ -366,7 +372,12 @@ internal class RealEnvironmentBackend(
 
     private fun computeSnapshot(): EnvironmentSnapshot {
         val now = System.currentTimeMillis()
-        return EnvironmentSnapshot(buildEnvironments(now), terminals.toList(), showExamples = false)
+        return EnvironmentSnapshot(
+            buildEnvironments(now),
+            terminals.toList(),
+            showExamples = false,
+            recordsFailure = recordsFailure,
+        )
     }
 
     private fun refresh() {

@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import dev.zerotermux.environment.FIRST_USER_ENVIRONMENT_ID
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentFailure
+import dev.zerotermux.environment.EnvironmentRecordsFailure
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -94,7 +95,10 @@ internal class MockEnvironmentBackend(
     )
     private var nextSessionId = 100L
 
-    private val savedEnvironments = readEnvironmentRecords(preferences)
+    private val loadedRecords = readEnvironmentRecords(preferences)
+    private val recordsFailure = (loadedRecords as? EnvironmentRecords.Unreadable)
+        ?.let { EnvironmentRecordsFailure.Unreadable }
+    private val savedEnvironments = (loadedRecords as? EnvironmentRecords.Loaded)?.environments.orEmpty()
     private val examplesEnabled = preferences.getBoolean("examples", false)
     private var termuxEnabled = preferences.getBoolean("termux_enabled", false)
     private val state = MutableStateFlow(
@@ -102,6 +106,7 @@ internal class MockEnvironmentBackend(
             environments = visibleBuiltIns(examplesEnabled) + savedEnvironments,
             terminals = if (examplesEnabled) exampleTerminals else emptyList(),
             showExamples = examplesEnabled,
+            recordsFailure = recordsFailure,
         ),
     )
     override val snapshot: StateFlow<EnvironmentSnapshot> = state
@@ -232,7 +237,7 @@ internal class MockEnvironmentBackend(
             )
         val environments = current.environments + environment
         state.value = current.copy(environments = environments)
-        persistEnvironmentRecords(preferences, environments, nextId)
+        persistEnvironmentRecords(preferences, environments, nextId, recordsFailure)
         // A catalog package's install starts with its environment; example packages pass null.
         if (rootfs != null) rootfsInstaller.install(environment)
         return environment.id
@@ -274,7 +279,7 @@ internal class MockEnvironmentBackend(
         val current = state.value
         val environment = current.environments.find { it.id == id && it.canRename } ?: return
         val updated = current.environments.map { if (it.id == id) it.copy(customName = normalized) else it }
-        if (environment.isUserCreated) persistEnvironmentRecords(preferences, updated, nextId)
+        if (environment.isUserCreated) persistEnvironmentRecords(preferences, updated, nextId, recordsFailure)
         else preferences.edit { putString("example_name_$id", normalized) }
         state.value = current.copy(environments = updated)
     }
@@ -286,7 +291,7 @@ internal class MockEnvironmentBackend(
         if (environment.status != EnvironmentStatus.Stopped && environment.status != EnvironmentStatus.Failed) return
         // A profile belongs to one runtime, so a new runtime starts from its default profile.
         val updated = current.environments.map { if (it.id == id) it.copy(runtime = runtime, profileId = null) else it }
-        if (environment.isUserCreated) persistEnvironmentRecords(preferences, updated, nextId)
+        if (environment.isUserCreated) persistEnvironmentRecords(preferences, updated, nextId, recordsFailure)
         else preferences.edit {
             putString("example_runtime_$id", runtime.name)
             putString("example_profile_$id", "")
@@ -298,7 +303,7 @@ internal class MockEnvironmentBackend(
         val current = state.value
         val environment = current.environments.find { it.id == id } ?: return
         val updated = current.environments.map { if (it.id == id) it.copy(profileId = profileId) else it }
-        if (environment.isUserCreated) persistEnvironmentRecords(preferences, updated, nextId)
+        if (environment.isUserCreated) persistEnvironmentRecords(preferences, updated, nextId, recordsFailure)
         else preferences.edit { putString("example_profile_$id", profileId.orEmpty()) }
         state.value = current.copy(environments = updated)
     }
@@ -314,7 +319,7 @@ internal class MockEnvironmentBackend(
         val eligible = current.environments.filter { it.id in ids && it.canDelete }
         if (ids.isEmpty() || eligible.size != ids.size) return false
         val remaining = current.environments.filterNot { it.id in ids }
-        persistEnvironmentRecords(preferences, remaining, nextId)
+        persistEnvironmentRecords(preferences, remaining, nextId, recordsFailure)
         state.value = current.copy(
             environments = remaining,
             terminals = current.terminals.filterNot { it.environmentId in ids },

@@ -119,6 +119,8 @@
     <string name="native_environment">Termux natif</string>
     <string name="close">Fermer</string>
     <string name="my_environments">Environnements</string>
+    <string name="environments_unreadable_title">La liste des environnements n\'a pas pu être lue</string>
+    <string name="environments_unreadable_body">Les environnements enregistrés n\'ont pas pu être lus. Rien n\'a été modifié ni supprimé.</string>
     <string name="ssh_hosts">Hôtes SSH</string>
     <string name="add">Ajouter</string>
     <string name="add_ssh_host">Ajouter un hôte SSH</string>

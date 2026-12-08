@@ -117,6 +117,8 @@ debug_device_no_chroot_ng,,Device does not support chroot-ng,设备不支持 chr
 native_environment,,Native Termux,Termux 原生环境,Termux natif,
 close,,Close,关闭,Fermer,
 my_environments,,Environments,环境,Environnements,
+environments_unreadable_title,,Environment list could not be read,环境列表无法读取,La liste des environnements n'a pas pu être lue,
+environments_unreadable_body,,The saved environment records could not be read. Nothing has been changed or deleted.,无法读取已保存的环境记录，数据未做任何更改。,Les environnements enregistrés n'ont pas pu être lus. Rien n'a été modifié ni supprimé.,
 ssh_hosts,,SSH hosts,SSH 主机,Hôtes SSH,
 add,,Add,添加,Ajouter,
 add_ssh_host,,Add SSH host,添加 SSH 主机,Ajouter un hôte SSH,
