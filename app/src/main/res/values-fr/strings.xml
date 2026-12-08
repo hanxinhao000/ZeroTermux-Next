@@ -355,7 +355,7 @@
     <string name="plugin_backup_exec2">Écrit à un emplacement de stockage choisi</string>
     <string name="zerotermux_team">Équipe ZeroTermux</string>
     <string name="list_separator">, </string>
-    <string name="just_now">À l\'instant</string>
+    <string name="just_now">à l\'instant</string>
     <string name="plugin_install_to">Installer dans</string>
     <string name="plugin_install_to_body">Choisissez les environnements qui utiliseront ce plugin.</string>
     <string name="plugin_installed_in">Installé dans</string>

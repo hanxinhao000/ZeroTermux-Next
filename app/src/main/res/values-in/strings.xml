@@ -355,7 +355,7 @@
     <string name="plugin_backup_exec2">Menulis ke lokasi penyimpanan yang Anda pilih</string>
     <string name="zerotermux_team">Tim ZeroTermux</string>
     <string name="list_separator">, </string>
-    <string name="just_now">Baru saja</string>
+    <string name="just_now">baru saja</string>
     <string name="plugin_install_to">Instal ke</string>
     <string name="plugin_install_to_body">Pilih lingkungan yang menggunakan plugin ini.</string>
     <string name="plugin_installed_in">Terinstal di</string>
