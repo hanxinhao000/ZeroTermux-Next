@@ -124,9 +124,13 @@ class FileTreeTest {
         val sentinel = File(outside, "keep.txt").apply { writeText("not ours") }
         File(root, "sub").mkdirs()
         File(root, "sub/inner.txt").writeText("x")
-        // Sealed before the link exists, so chmod never reaches the link's target.
+        // Sealed before the link exists, so chmod never reaches the link's target; sub is
+        // reopened only for the link's creation and sealed again right after.
         sealTree(root)
+        val sub = File(root, "sub").toPath()
+        Files.setPosixFilePermissions(sub, PosixFilePermissions.fromString("rwxr-xr-x"))
         Files.createSymbolicLink(File(root, "sub/escape").toPath(), outside.toPath())
+        Files.setPosixFilePermissions(sub, PosixFilePermissions.fromString("r-xr-xr-x"))
         try {
             assertTrue(deleteTree(root.toPath()))
             assertFalse(root.exists())
