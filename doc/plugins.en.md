@@ -17,8 +17,8 @@ On screen a plugin can only fill seven fixed extension points, drawn with the ap
 | Terminal action | `terminalActions` | A name and a script, or a panel | An item in the terminal's "More" menu |
 | Panel | `panels` | Form or list structure (JSON) and a data script | A bottom panel or page |
 | Environment info row | `infoRows` | A script returning one line of text | A row on the environment details page |
-| Runtime | `runtimes` | Create, start, stop, and status scripts | Reserved; the manifest is validated only |
-| Background task | `backgroundTasks` | A script and an interval | Reserved; the manifest is validated only |
+| Runtime | `runtimes` | Create, start, stop, and status scripts | A new runtime on the creation page, driven by plugin scripts |
+| Background task | `backgroundTasks` | A script and an interval | Status on the plugin page, stoppable one by one |
 
 Each is described below; every `contributes` entry uses this plugin as the example: `dev.example.mirror`, a mirror switcher.
 
@@ -126,7 +126,13 @@ One line of text on the environment details page. `script` answers `info`, and `
 
 ### Runtimes `runtimes`
 
-A reserved extension point: the current version validates the manifest only and does not wire it to the interface. The intended design is a new kind of environment whose four scripts `create`, `start`, `stop`, and `status` map to the calls `runtime.create`, `runtime.start`, `runtime.stop`, and `runtime.status`, triggered by the app through the environment's lifecycle.
+A new runtime a plugin provides. Once the plugin is enabled it appears among the runtime options on the environment creation page, labelled with its provider; an environment created with it downloads and unpacks files like any rootfs package, but starting, stopping and status queries are driven by the plugin's four scripts: `create`, `start`, `stop` and `status` map to `runtime.create`, `runtime.start`, `runtime.stop` and `runtime.status`.
+
+- After the environment's files land the app calls `runtime.create` once (the result is recorded in the environment's directory, so it runs only once per environment); every later start calls `runtime.start`, and the script keeps running after answering as the runtime's supervisor — the environment reads Running while that process lives. A `runtime.start` response may carry `command`: sessions opened in the environment afterwards run that command (through `/bin/sh -c` inside the environment's rootfs) instead of a login shell.
+- Stopping an environment first calls `runtime.stop` so the script can clean up, then ends the supervisor's process tree. When the supervisor exits on its own the environment returns to stopped.
+- At app start the app calls `runtime.status` once per created plugin environment to adopt a runtime that outlived the app (without restarting it), then polls every minute. The script reports `running`, `stopped` or `failed` in the `state` field and the app follows it; a `running` answer may carry `command` too.
+- When the plugin is disabled, uninstalled or updated to no longer declare that runtime, the environment keeps its record and shows the runtime as unavailable instead of disappearing; it can start again once the plugin is re-enabled. A plugin-runtime environment cannot switch runtimes in the editor.
+- Repair mode runs no plugin scripts: runtimes do not start and background tasks are not scheduled; plugin environments stay stopped.
 
 ```json
 "runtimes": [
@@ -137,7 +143,7 @@ A reserved extension point: the current version validates the manifest only and 
 
 ### Background tasks `backgroundTasks`
 
-A reserved extension point: the current version validates the manifest only and does not wire it to the interface. The intended design is a script run on an interval, with its status shown on the plugin page where the user can stop it. `everyMinutes` is the interval in minutes, minimum 15.
+A script run on an interval. The app uses the system job scheduler to run `task.run` once in every environment the plugin applies to that can host scripts; `everyMinutes` is the interval in minutes, minimum 15, matching the scheduler's floor. The plugin page lists each task's schedule, last run time and result, with a switch to stop tasks one by one; disabling the plugin stops all of them. A single environment's script call has a 5-minute timeout, and the first environment to report an error decides the run's result; repair mode neither schedules nor runs tasks.
 
 ```json
 "backgroundTasks": [
@@ -299,8 +305,10 @@ Standard output must be exactly one JSON object:
 - `message`: string; an extra note; terminal actions may use it to report completion.
 - `values`: object; the form's current values returned by `panel.load`.
 - `items`: array; entries of a list panel.
+- `command`: string; a `runtime.start` or `runtime.status` response may carry it — sessions opened in that environment afterwards run this command.
+- `state`: string; the runtime's state word in a `runtime.status` response; the app recognises `running`, `stopped` and `failed`.
 
-Use the fields the call needs; a `null` value counts as absent, and a wrongly typed field invalidates the whole response. Print nothing else to standard output: logs and debug output go to standard error, or the response fails to parse.
+Use the fields the call needs; a `null` value counts as absent, and a wrongly typed field invalidates the whole response. Print nothing else to standard output: logs and debug output go to standard error, or the response fails to parse. One exception is `runtime.start`: its answer is the first complete JSON object, after which the script keeps running as the supervisor and anything it prints later stays out of the protocol.
 
 ### Timeouts and output limits per call
 
@@ -316,7 +324,7 @@ Standard output is capped at 256 KB and the process is killed past it; standard 
 ### What the interface shows on failure
 
 - A non-blank `error` in the response is shown.
-- Otherwise the interface shows its own text for the failure kind, in the user's language; the script's standard error never reaches the interface. Failure kinds: timeout, output too large, non-zero exit code, standard output not valid JSON, or a response without `ok`.
+- Otherwise the interface shows its own text for the failure kind, in the user's language; the script's standard error never reaches the interface. Failure kinds: timeout, output too large, non-zero exit code, standard output not valid JSON, or a response without `ok`; in a persistent call (`runtime.start`) a process that exits after answering counts as an early exit, not invalid JSON.
 - Standard error keeps only the last 64 KB and goes to the app log (logcat, tag `PluginRuntime`) together with the failure kind and exit code, for troubleshooting.
 - A non-zero exit code always fails the call even when the script printed valid JSON: the response is still read and `error` is preferred for display. End normally with exit code 0 and a `{"ok": ...}` object.
 
@@ -438,11 +446,11 @@ Once installed:
 - `colorSchemes` and `extraKeys` contributions appear under Settings → Terminal as color scheme and extra-keys choices, taking effect in every terminal at once.
 - `terminalActions` appear in the terminal's More menu; entries with a panel open it as a bottom sheet, and script results show in a dialog.
 - `infoRows` appear on the environment details page and run when the page loads.
+- Runtimes contributed through `runtimes` appear on the environment creation page; once the plugin is disabled or uninstalled their environments show the runtime as unavailable.
+- `backgroundTasks` appear on the plugin page: each task's schedule, last run time and result, with a switch to stop them one by one.
 - Panels open from `terminalActions` and are drawn with the app's own form and list components.
 
-Scripts only run in environments whose files are really on the device and whose runtime can host them (Termux, PRoot, chroot-ng); example environments and SSH sessions never run plugin scripts. To debug a script, run the protocol by hand as above first, then read the failure reason shown in the interface (timeout, too much output, exit code, and unreadable response each have their own message).
-
-The `runtimes` (plugin-provided runtimes) and `backgroundTasks` extension points are parsed from the manifest but not wired to the interface yet.
+Scripts only run in environments whose files are really on the device and whose runtime can host them (Termux, PRoot, chroot-ng, and plugin-provided runtimes — their sessions and scripts launch through the same PRoot); example environments and SSH sessions never run plugin scripts. To debug a script, run the protocol by hand as above first, then read the failure reason shown in the interface (timeout, too much output, exit code, and unreadable response each have their own message).
 
 ## Publishing
 

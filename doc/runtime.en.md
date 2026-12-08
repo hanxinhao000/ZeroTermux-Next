@@ -173,7 +173,7 @@ When something goes wrong the app offers "Send report"; the upload happens only 
   - `occurredAt`: Unix milliseconds.
   - `app`: `versionName`, `versionCode`, `buildType`.
   - `device`: `manufacturer`, `model`, `android` (the system version name), `sdk`.
-  - `environment` (optional): `runtime` (`proot`, `chroot-ng`, `chroot`, `termux`, `avf`), `distribution`, `system` (the remote system id for SSH).
+  - `environment` (optional): `runtime` (`proot`, `chroot-ng`, `chroot`, `termux`, `avf`, `plugin`), `distribution`, `system` (the remote system id for SSH).
   - `phase` (optional): the failed install step, `download`, `unpack` or `setup`.
   - `stack` (optional): the crash call stack, sanitized during assembly and limited to 120 lines and 48 KB.
 - Never collected: terminal content, commands, file names, host addresses, user names, keys, tokens, or anything the person typed. Before assembly the call stack is sanitized by rule: configured sensitive values (host addresses, user names, environment names, key names) are replaced first, then URLs, `Bearer` and `key=value` credentials, absolute paths, IP addresses and long opaque tokens; code locations and exception class names survive. The rules live in `report/ProblemReport.kt` and have tests.

@@ -173,7 +173,7 @@
   - `occurredAt`：Unix 毫秒。
   - `app`：`versionName`、`versionCode`、`buildType`。
   - `device`：`manufacturer`、`model`、`android`（系统版本名）、`sdk`。
-  - `environment`（可选）：`runtime`（`proot`、`chroot-ng`、`chroot`、`termux`、`avf`）、`distribution`、`system`（SSH 远端系统 id）。
+  - `environment`（可选）：`runtime`（`proot`、`chroot-ng`、`chroot`、`termux`、`avf`、`plugin`）、`distribution`、`system`（SSH 远端系统 id）。
   - `phase`（可选）：安装失败的步骤，`download`、`unpack` 或 `setup`。
   - `stack`（可选）：崩溃调用栈，组装时脱敏并限制在 120 行、48 KB 内。
 - 不收集：终端内容、命令、文件名、主机地址、用户名、密钥、令牌与任何用户输入。调用栈组装前先按规则脱敏：配置的敏感值（主机地址、用户名、环境名、密钥名）先替换，再去网址、`Bearer` 与 `键=值` 形式的凭据、绝对路径、IP 地址与长令牌；代码位置与异常类名保留。规则在 `report/ProblemReport.kt`，有测试。
