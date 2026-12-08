@@ -35,7 +35,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import dev.zerotermux.common.RepairMode
 import dev.zerotermux.common.ThemeColor
 import dev.zerotermux.common.ThemeMode
 import dev.zerotermux.common.supportsSystemColors
@@ -55,9 +54,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginPackageDownloads
 import dev.zerotermux.plugins.data.PluginRuntime
-import dev.zerotermux.plugins.data.PluginStore
 import dev.zerotermux.report.ProblemReportDraft
 import dev.zerotermux.report.ProblemReportSession
 import dev.zerotermux.report.SendState
@@ -106,11 +105,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         real = RealSshBackend(application, sshKeys, viewModelScope),
         scope = viewModelScope,
     )
-    val plugins = PluginStore(
-        application,
-        showExamples = backend.snapshot.value.showExamples,
-        repairMode = RepairMode.requested,
-    )
+    // The process-wide store: parts of the app outside the view model read the same
+    // instance, so enable/disable/scope changes reach them without a second source of truth.
+    val plugins = PluginHosts.store(application)
     private val pluginDownloadMonitor = NetworkMonitor(application)
     /** Catalog plugin package downloads; a verified file waits for the install confirm page. */
     val pluginDownloads = PluginPackageDownloads(
@@ -167,6 +164,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
     init {
         problemReports.installCrashHandler()
+        // The shared store always builds without examples; the market's example installs
+        // follow the mock-data switch exactly as the old per-view-model store did.
+        plugins.setExamples(backend.snapshot.value.showExamples)
     }
 
     private val reportSessionState = MutableStateFlow<ProblemReportSession?>(null)
