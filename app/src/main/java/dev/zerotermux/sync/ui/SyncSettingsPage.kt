@@ -1,7 +1,15 @@
 package dev.zerotermux.sync.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -25,6 +33,7 @@ import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
+import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.rememberNow
@@ -52,6 +61,7 @@ import java.net.URI
  * callbacks into [dev.zerotermux.sync.data.SyncService].
  */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun SyncSettingsPage(
     saved: SyncConfiguration?,
     keys: List<SshKey>,
@@ -98,7 +108,8 @@ internal fun SyncSettingsPage(
     val authentication = SshAuthentication(authMethod, keyId)
     val tokenSet = apiToken.isNotBlank() || workersTokenSet
     val config = buildSyncConfiguration(method, address, username, directory, port, authentication, tokenSet)
-    val canSync = saved != null && !status.running
+    val reveal = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS))
+    val hide = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS))
 
     CenteredList(modifier) {
         item {
@@ -223,23 +234,27 @@ internal fun SyncSettingsPage(
             }
         }
         item {
-            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (status.running) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(stringResource(R.string.sync_running), style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    Text(
-                        syncStatusText(status),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = canSync, onClick = onSyncNow, modifier = Modifier.weight(1f), elevation = null) {
-                        Text(stringResource(R.string.sync_now))
+            // Syncing needs a saved configuration; until then the section does not exist.
+            AnimatedVisibility(visible = saved != null, enter = reveal, exit = hide) {
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (status.running) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text(stringResource(R.string.sync_running), style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        Text(
+                            syncStatusText(status),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    Button(enabled = canSync, onClick = onRestoreRemote, modifier = Modifier.weight(1f), elevation = null) {
-                        Text(stringResource(R.string.sync_restore))
+                    // Restoring overwrites this device and is the rarer choice, so it stays secondary.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = !status.running, onClick = onSyncNow, elevation = null) {
+                            Text(stringResource(R.string.sync_now))
+                        }
+                        ActionTextButton(onClick = onRestoreRemote, enabled = !status.running) {
+                            Text(stringResource(R.string.sync_restore))
+                        }
                     }
                 }
             }
