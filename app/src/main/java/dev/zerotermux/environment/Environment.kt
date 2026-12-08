@@ -173,3 +173,6 @@ internal fun formatBytes(bytes: Long): String {
         else -> "0 KB"
     }
 }
+
+/** The result of exporting one environment's preview manifest; the id tells which environment it was for. */
+internal data class ManifestExport(val environmentId: Long, val succeeded: Boolean)

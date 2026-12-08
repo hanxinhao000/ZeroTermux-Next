@@ -33,10 +33,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,10 +51,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.environment.ManifestExport
 import dev.zerotermux.environment.PREVIEW_MIME
 import dev.zerotermux.environment.previewFilename
-import kotlinx.coroutines.launch
 import kotlin.math.sin
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import dev.zerotermux.R
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ActionIconButton
@@ -109,26 +111,33 @@ internal fun EnvironmentDetails(
     profileUsage: Map<String, Int>,
     profileActions: RuntimeProfileActions,
     onProfile: (String) -> Unit,
-    /** Writes this environment's manifest to the chosen file; returns whether it succeeded. */
-    onExport: suspend (Uri, String) -> Boolean,
+    /** Starts writing this environment's manifest to the chosen file; the result arrives via [manifestExport]. */
+    onExport: (Uri, String) -> Unit,
+    /** Latest manifest-export result; survives rotation because the write runs above the page. */
+    manifestExport: StateFlow<ManifestExport?>,
     /** Null when the build has no report endpoint: the failure then shows no report entry. */
     onSendReport: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val scope = rememberCoroutineScope()
     val name = environment.displayName()
     val now = rememberNow()
-    var exporting by remember { mutableStateOf(false) }
+    // Not saveable: a process death mid-export would restore "running" with no result coming.
+    var exporting by remember(environment.id) { mutableStateOf(false) }
     var exportSucceeded by rememberSaveable(environment.id) { mutableStateOf<Boolean?>(null) }
+    val exportResult by manifestExport.collectAsStateWithLifecycle()
+    LaunchedEffect(exportResult, environment.id) {
+        val result = exportResult
+        if (result != null && result.environmentId == environment.id) {
+            exporting = false
+            exportSucceeded = result.succeeded
+        }
+    }
     val exportPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(PREVIEW_MIME),
     ) { uri ->
         if (uri != null && !exporting) {
             exporting = true
-            scope.launch {
-                exportSucceeded = onExport(uri, name)
-                exporting = false
-            }
+            onExport(uri, name)
         }
     }
     val running = environment.status == EnvironmentStatus.Running || environment.status == EnvironmentStatus.Ready

@@ -1,7 +1,9 @@
 package dev.zerotermux.environment
 
+import java.io.Serializable
+
 /** A host directory made visible inside the environment. */
-internal data class DirectoryBind(val host: String, val guest: String, val readOnly: Boolean = false)
+internal data class DirectoryBind(val host: String, val guest: String, val readOnly: Boolean = false) : Serializable
 
 /**
  * A named set of runtime settings for one rootfs runtime. Environments refer to a profile, so
@@ -31,7 +33,7 @@ internal data class RuntimeProfile(
     val hostname: String? = null,
     /** chroot: mount the root filesystem read-only, so only bound directories can be written. */
     val readOnlyRoot: Boolean = false,
-) {
+) : Serializable {
     val builtIn: Boolean get() = id == defaultProfileId(runtime)
 }
 

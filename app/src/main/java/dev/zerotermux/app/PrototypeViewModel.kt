@@ -1,6 +1,7 @@
 package dev.zerotermux.app
 
 import android.app.Application
+import android.net.Uri
 import dev.zerotermux.R
 import android.content.Context
 import androidx.core.content.edit
@@ -11,13 +12,27 @@ import dev.zerotermux.ai.data.AiKeyStore
 import dev.zerotermux.ai.data.AiSettingsStore
 import dev.zerotermux.ai.data.RealAi
 import dev.zerotermux.catalog.data.CatalogRepository
+import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.ManifestExport
+import dev.zerotermux.environment.PreviewManifest
+import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.environment.data.writePreviewManifest
+import dev.zerotermux.environment.data.writePreviewManifests
+import dev.zerotermux.plugins.InstalledPlugin
+import dev.zerotermux.plugins.PluginCallResult
+import dev.zerotermux.plugins.PluginImportResult
+import dev.zerotermux.plugins.PluginKind
+import dev.zerotermux.plugins.PluginRejectReason
 import dev.zerotermux.settings.Destination
 import dev.zerotermux.settings.data.AppLanguages
 import dev.zerotermux.settings.data.PermissionReminders
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import dev.zerotermux.common.ThemeColor
 import dev.zerotermux.common.ThemeMode
 import dev.zerotermux.common.supportsSystemColors
@@ -310,6 +325,110 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         viewModelScope.launch { backend.start(id) }
     }
 
+    /**
+     * Long operations run on the view model's scope so a rotation cannot cancel them; their
+     * results are published as state the pages collect, since composition state dies on rotation.
+     */
+
+    /** A finished .ztplugin import; the page opens the plugin or shows the rejection. */
+    val pluginImportResult = MutableStateFlow<PluginImportResult?>(null)
+
+    fun importPlugin(uri: Uri) {
+        viewModelScope.launch {
+            val file = copyPluginPackage(getApplication(), uri)
+            val result = try {
+                file?.let { plugins.importPackage(it) }
+            } finally {
+                // The cache copy is single-use; the sweep in copyPluginPackage covers crashes.
+                file?.delete()
+            } ?: PluginImportResult.Rejected(PluginRejectReason.IoError)
+            pluginImportResult.value = result
+        }
+    }
+
+    fun rollbackPlugin(id: String) {
+        viewModelScope.launch { plugins.rollback(id) }
+    }
+
+    /** A terminal plugin action's outcome; the terminal page shows it once and clears it. */
+    val pluginActionResult = MutableStateFlow<PluginCallResult?>(null)
+
+    fun runPluginAction(plugin: InstalledPlugin, environment: LinuxEnvironment, profile: RuntimeProfile?, script: String) {
+        viewModelScope.launch {
+            pluginActionResult.value = pluginRuntime.call(plugin, environment, profile, PluginKind.Action, script)
+        }
+    }
+
+    /** A batch manifest export in flight or finished; [BatchExport.exported] stays null while it runs. */
+    val batchExport = MutableStateFlow<BatchExport?>(null)
+
+    fun exportManifests(uri: Uri, manifests: List<PreviewManifest>) {
+        batchExport.value = BatchExport(manifests.size)
+        viewModelScope.launch {
+            val written = withContext(Dispatchers.IO) {
+                writePreviewManifests(getApplication(), uri, manifests)
+            }
+            batchExport.value = BatchExport(manifests.size, written)
+        }
+    }
+
+    /** The details page's single-manifest export result, keyed by environment id. */
+    val manifestExport = MutableStateFlow<ManifestExport?>(null)
+
+    fun exportManifest(environmentId: Long, uri: Uri, distribution: Distribution, name: String) {
+        viewModelScope.launch {
+            val succeeded = withContext(Dispatchers.IO) {
+                writePreviewManifest(getApplication(), uri, distribution, name)
+            }
+            manifestExport.value = ManifestExport(environmentId, succeeded)
+        }
+    }
+
+    /** The host whose silent connect is in flight; its row shows it and swallows repeat taps. */
+    val sshConnectingId = MutableStateFlow<String?>(null)
+
+    /** What a connect attempt produced; the page opens the session or shows the sign-in dialog. */
+    val sshConnectResult = MutableStateFlow<SshConnectResult?>(null)
+
+    /**
+     * The entry point for connecting from a host row or a shortcut: example hosts and hosts
+     * without a trusted key can only end at the sign-in dialog, and a host whose sign-in
+     * method is incomplete goes back to the editor first.
+     */
+    fun connectSsh(hostId: String) {
+        val host = ssh.snapshot.value.hosts.find { it.id == hostId } ?: return
+        when {
+            !host.authentication.isReady ->
+                sshConnectResult.value = SshConnectResult.EditHost(hostId)
+            ssh.isExampleHost(hostId) || host.hostKey == null ->
+                sshConnectResult.value = SshConnectResult.SignIn(hostId)
+            else -> openSsh(hostId, fallbackToSignIn = true)
+        }
+    }
+
+    /**
+     * A silent connect on the view model's scope so rotation cannot cancel it; the result
+     * arrives through [sshConnectResult]. [fallbackToSignIn] is for first connects and new
+     * sessions, where a failed silent connect should surface the dialog; after sign-in it
+     * only reports success.
+     */
+    fun openSsh(hostId: String, fallbackToSignIn: Boolean) {
+        if (sshConnectingId.value == hostId) return
+        sshConnectingId.value = hostId
+        viewModelScope.launch {
+            try {
+                val sessionId = ssh.open(hostId)
+                sshConnectResult.value = when {
+                    sessionId != null -> SshConnectResult.Opened(sessionId)
+                    fallbackToSignIn -> SshConnectResult.SignIn(hostId)
+                    else -> null
+                }
+            } finally {
+                if (sshConnectingId.value == hostId) sshConnectingId.value = null
+            }
+        }
+    }
+
     /** Set from a launcher shortcut's intent; the app performs it once and clears it. */
     val shortcutRequest = MutableStateFlow<ShortcutAction?>(null)
 
@@ -356,4 +475,14 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         if (backend.snapshot.value.showExamples) return
         viewModelScope.launch { RuntimeProbes.probe(getApplication()).requestRoot() }
     }
+}
+
+/** A batch manifest export in flight or finished; [exported] stays null while it runs. */
+internal data class BatchExport(val requested: Int, val exported: Int? = null)
+
+/** What a connect attempt produced; the page opens the session, signs in, or edits the host. */
+internal sealed interface SshConnectResult {
+    data class Opened(val sessionId: String) : SshConnectResult
+    data class SignIn(val hostId: String) : SshConnectResult
+    data class EditHost(val hostId: String) : SshConnectResult
 }

@@ -28,7 +28,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,7 +84,7 @@ internal fun RuntimeProfileField(
     val options = profiles.filter { it.runtime == runtime }
     val selected = options.firstOrNull { it.id == selectedId } ?: options.firstOrNull { it.builtIn } ?: return
     var picking by rememberSaveable { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<RuntimeProfile?>(null) }
+    var editing by rememberSaveable { mutableStateOf<RuntimeProfile?>(null) }
     AppActionRow(
         label = stringResource(R.string.runtime_profile),
         value = profileName(selected),
@@ -168,7 +167,7 @@ internal fun RuntimeProfilesPage(
     actions: RuntimeProfileActions,
     modifier: Modifier = Modifier,
 ) {
-    var editing by remember { mutableStateOf<RuntimeProfile?>(null) }
+    var editing by rememberSaveable { mutableStateOf<RuntimeProfile?>(null) }
     CenteredList(modifier) {
         ROOTFS_RUNTIMES.forEach { runtime ->
             item(key = runtime.name) {
@@ -224,12 +223,12 @@ private fun RuntimeProfileEditor(
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var draft by remember(initial.id) { mutableStateOf(initial) }
-    var dnsText by remember(initial.id) { mutableStateOf(initial.dns.joinToString(", ")) }
-    var memoryText by remember(initial.id) { mutableStateOf(initial.memoryLimitMb?.toString().orEmpty()) }
-    var cpuText by remember(initial.id) { mutableStateOf(initial.cpuLimitPercent?.toString().orEmpty()) }
-    var addingBind by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf(false) }
+    var draft by rememberSaveable(initial.id) { mutableStateOf(initial) }
+    var dnsText by rememberSaveable(initial.id) { mutableStateOf(initial.dns.joinToString(", ")) }
+    var memoryText by rememberSaveable(initial.id) { mutableStateOf(initial.memoryLimitMb?.toString().orEmpty()) }
+    var cpuText by rememberSaveable(initial.id) { mutableStateOf(initial.cpuLimitPercent?.toString().orEmpty()) }
+    var addingBind by rememberSaveable { mutableStateOf(false) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val memory = memoryText.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
     val cpu = cpuText.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
     val numbersValid = (memoryText.isBlank() || (memory != null && memory > 0)) &&

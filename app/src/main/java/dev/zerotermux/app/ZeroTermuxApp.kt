@@ -1,6 +1,5 @@
 package dev.zerotermux.app
 
-import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
@@ -25,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -38,7 +36,6 @@ import dev.zerotermux.ai.AgentTurn
 import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.environment.profileUsage
 import dev.zerotermux.environment.data.readPreviewManifest
-import dev.zerotermux.environment.data.writePreviewManifest
 import dev.zerotermux.environment.ui.BatchDeleteDialog
 import dev.zerotermux.environment.ui.BatchExportResultDialog
 import dev.zerotermux.environment.ui.DeleteEnvironmentDialog
@@ -74,7 +71,6 @@ import dev.zerotermux.environment.PreviewManifest
 import dev.zerotermux.environment.data.environmentFilesPresent
 import dev.zerotermux.environment.previewFilename
 import dev.zerotermux.environment.profileFor
-import dev.zerotermux.environment.data.writePreviewManifests
 import dev.zerotermux.environment.ui.CreateEnvironmentScreen
 import dev.zerotermux.environment.ui.EnvironmentBatchBar
 import dev.zerotermux.environment.ui.EnvironmentDetails
@@ -82,8 +78,6 @@ import dev.zerotermux.environment.ui.EnvironmentHome
 import dev.zerotermux.environment.ui.EditEnvironmentDialog
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginImportResult
-import dev.zerotermux.plugins.PluginKind
-import dev.zerotermux.plugins.PluginRejectReason
 import dev.zerotermux.plugins.TerminalPluginAction
 import dev.zerotermux.plugins.data.PluginCatalog
 import dev.zerotermux.plugins.terminalActionsFor
@@ -181,16 +175,15 @@ internal fun ZeroTermuxApp(
     /** The last re-auth request already turned into a flow; survives rotation like the flow does. */
     var handledReauthSeq by rememberSaveable { mutableStateOf(-1L) }
     /** The host whose silent connect is in flight; its row shows it and swallows repeat taps. */
-    var sshConnectingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val sshConnectingId by model.sshConnectingId.collectAsStateWithLifecycle()
     val authFlow by model.ssh.authFlow.collectAsStateWithLifecycle()
     val reauthRequest by model.ssh.reauthRequest.collectAsStateWithLifecycle()
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selectedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     var showBatchDelete by rememberSaveable { mutableStateOf(false) }
     var exportRequestedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
-    var exportingBatch by remember { mutableStateOf(false) }
-    var batchExported by rememberSaveable { mutableStateOf<Int?>(null) }
-    var batchRequestedCount by rememberSaveable { mutableIntStateOf(0) }
+    val batchExport by model.batchExport.collectAsStateWithLifecycle()
+    val batchExportRunning = batchExport?.let { it.exported == null } == true
     val reportSession by model.reportSession.collectAsStateWithLifecycle()
     val reportConfigured = model.problemReports.configured
     var crashReportJson by remember { mutableStateOf<String?>(null) }
@@ -214,25 +207,8 @@ internal fun ZeroTermuxApp(
     val terminalColors = colorSchemes.firstOrNull { it.key == colorSelection }?.colors
     val extraKeyRows = keyLayouts.firstOrNull { it.key == keySelection }?.rows ?: ExtraKeyRows
     var pluginImportError by remember { mutableStateOf<PluginImportResult?>(null) }
-    fun importPlugin(uri: Uri) {
-        scope.launch {
-            val file = withContext(Dispatchers.IO) { copyPluginPackage(context, uri) }
-            val result = try {
-                file?.let { model.plugins.importPackage(it) }
-            } finally {
-                // The cache copy is single-use; the sweep in copyPluginPackage covers crashes.
-                file?.delete()
-            } ?: PluginImportResult.Rejected(PluginRejectReason.IoError)
-            when (result) {
-                is PluginImportResult.Installed -> {
-                    nav.pluginId = result.pluginId
-                    nav.pluginFromDetails = false
-                    nav.page = Page.PluginDetail
-                }
-                else -> pluginImportError = result
-            }
-        }
-    }
+    val pluginImport by model.pluginImportResult.collectAsStateWithLifecycle()
+    val sshConnect by model.sshConnectResult.collectAsStateWithLifecycle()
 
     // Sessions whose environment files are really on the device run as pty processes; the
     // host starts the foreground service on the first one and it stops itself at the last.
@@ -255,12 +231,7 @@ internal fun ZeroTermuxApp(
                 val name = exportNames.getValue(environment.id)
                 PreviewManifest(environment.distribution, name, previewFilename(name))
             }
-            exportingBatch = true
-            scope.launch {
-                batchRequestedCount = manifests.size
-                batchExported = withContext(Dispatchers.IO) { writePreviewManifests(context, uri, manifests) }
-                exportingBatch = false
-            }
+            model.exportManifests(uri, manifests)
         }
     }
     val parentTitle = when (nav.destination) {
@@ -346,31 +317,9 @@ internal fun ZeroTermuxApp(
     }
 
     fun connectToSshHost(hostId: String) {
-        val host = ssh.hosts.find { it.id == hostId } ?: return
-        // Example hosts always run the scripted sign-in so the debug switches stay reachable.
-        // A real host with no trusted key can only end at the same dialog — connecting
-        // silently first would just burn a handshake before it appears.
-        if (model.ssh.isExampleHost(hostId) || host.hostKey == null) {
-            signInToSshHost(hostId)
-            return
-        }
-        if (!host.authentication.isReady) {
-            editSshId = hostId
-            return
-        }
-        // One silent connect per host at a time; the row shows it and swallows repeat taps.
-        if (sshConnectingId == hostId) return
-        sshConnectingId = hostId
-        scope.launch {
-            try {
-                // A host connected before reuses its remembered credentials silently; anything
-                // else — a changed key, a locked passphrase — lands on the dialog.
-                val id = model.ssh.open(hostId)
-                if (id != null) openSshSession(id) else signInToSshHost(hostId)
-            } finally {
-                if (sshConnectingId == hostId) sshConnectingId = null
-            }
-        }
+        // The connect runs on the view model's scope so rotation cannot cancel it; the result
+        // arrives through sshConnectResult.
+        model.connectSsh(hostId)
     }
 
     // A reconnect that hit a sign-in wall asks for the dialog; the flow it starts swaps the
@@ -427,6 +376,41 @@ internal fun ZeroTermuxApp(
             }
         }
     }
+
+    LaunchedEffect(pluginImport) {
+        when (val result = pluginImport) {
+            is PluginImportResult.Installed -> {
+                model.pluginImportResult.value = null
+                nav.pluginId = result.pluginId
+                nav.pluginFromDetails = false
+                nav.page = Page.PluginDetail
+            }
+            null -> Unit
+            else -> {
+                model.pluginImportResult.value = null
+                pluginImportError = result
+            }
+        }
+    }
+
+    LaunchedEffect(sshConnect) {
+        when (val result = sshConnect) {
+            is SshConnectResult.Opened -> {
+                model.sshConnectResult.value = null
+                openSshSession(result.sessionId)
+            }
+            is SshConnectResult.SignIn -> {
+                model.sshConnectResult.value = null
+                signInToSshHost(result.hostId)
+            }
+            is SshConnectResult.EditHost -> {
+                model.sshConnectResult.value = null
+                editSshId = result.hostId
+            }
+            null -> Unit
+        }
+    }
+
     val configuration = LocalConfiguration.current
     LaunchedEffect(snapshot.latest?.environmentId, snapshot.environments, ssh.hosts, configuration) {
         publishAppShortcuts(context, snapshot, ssh.hosts)
@@ -539,23 +523,25 @@ internal fun ZeroTermuxApp(
             }
             var openPluginPanel by remember { mutableStateOf<TerminalPluginAction?>(null) }
             var pluginActionResult by remember { mutableStateOf<PluginCallResult?>(null) }
+            val pluginAction by model.pluginActionResult.collectAsStateWithLifecycle()
+            LaunchedEffect(pluginAction) {
+                val result = pluginAction ?: return@LaunchedEffect
+                model.pluginActionResult.value = null
+                val hasText = when (result) {
+                    is PluginCallResult.Responded -> !result.response.ok ||
+                        result.response.message != null || result.response.text != null
+                    else -> true
+                }
+                if (hasText) pluginActionResult = result
+            }
             fun runPluginAction(action: TerminalPluginAction) {
                 val panel = action.panel
                 val script = action.action.script
                 when {
                     panel != null -> openPluginPanel = action
-                    script != null -> scope.launch {
-                        val profile = profiles.profileFor(terminalEnvironment)
-                        val result = model.pluginRuntime.call(
-                            action.plugin, terminalEnvironment, profile, PluginKind.Action, script,
-                        )
-                        val hasText = when (result) {
-                            is PluginCallResult.Responded -> !result.response.ok ||
-                                result.response.message != null || result.response.text != null
-                            else -> true
-                        }
-                        if (hasText) pluginActionResult = result
-                    }
+                    script != null -> model.runPluginAction(
+                        action.plugin, terminalEnvironment, profiles.profileFor(terminalEnvironment), script,
+                    )
                 }
             }
             TerminalScreen(
@@ -690,26 +676,7 @@ internal fun ZeroTermuxApp(
                 currentKey = sshSession.id,
                 onBack = ::closePage,
                 onSelect = { nav.sshSessionId = it },
-                onNew = {
-                    // Same dedupe as tapping the host: one silent connect per host at a time.
-                    if (sshConnectingId != sshHost.id) {
-                        sshConnectingId = sshHost.id
-                        scope.launch {
-                            try {
-                                // A real host that cannot connect silently falls back to sign-in.
-                                val id = model.ssh.open(sshHost.id)
-                                if (id != null) {
-                                    nav.sshSessionId = id
-                                } else {
-                                    sshConnectingId = null
-                                    signInToSshHost(sshHost.id)
-                                }
-                            } finally {
-                                if (sshConnectingId == sshHost.id) sshConnectingId = null
-                            }
-                        }
-                    }
-                },
+                onNew = { model.openSsh(sshHost.id, fallbackToSignIn = true) },
                 onClose = ::closeSshSession,
             )
         } else if (key.page == Page.Creation) {
@@ -789,8 +756,8 @@ internal fun ZeroTermuxApp(
                     label = "bottom bar",
                 ) { batch -> if (batch) {
                     EnvironmentBatchBar(
-                        canExport = canBatchExport && !exportingBatch && exportRequestedIds.isEmpty(),
-                        canDelete = canBatchDelete && !exportingBatch,
+                        canExport = canBatchExport && !batchExportRunning && exportRequestedIds.isEmpty(),
+                        canDelete = canBatchDelete && !batchExportRunning,
                         onExport = {
                             if (exportRequestedIds.isEmpty()) {
                                 exportRequestedIds = selected.map { it.id }
@@ -871,8 +838,9 @@ internal fun ZeroTermuxApp(
                         profileActions = model.profileActions,
                         onProfile = { model.backend.setProfile(environment.id, it) },
                         onExport = { uri, name ->
-                            withContext(Dispatchers.IO) { writePreviewManifest(context, uri, environment.distribution, name) }
+                            model.exportManifest(environment.id, uri, environment.distribution, name)
                         },
+                        manifestExport = model.manifestExport,
                         onSendReport = if (reportConfigured) {
                             { openReport(environmentReportDraft(environment)) }
                         } else {
@@ -902,7 +870,7 @@ internal fun ZeroTermuxApp(
                         onEnabled = { model.plugins.setEnabled(entry.id, it) },
                         onUninstall = { model.plugins.uninstall(entry.id) },
                         onScope = { model.plugins.setScope(entry.id, it) },
-                        onRollback = { scope.launch { model.plugins.rollback(entry.id) } },
+                        onRollback = { model.rollbackPlugin(entry.id) },
                         modifier = modifier,
                     )
                 }
@@ -968,7 +936,7 @@ internal fun ZeroTermuxApp(
                             nav.pluginFromDetails = false
                             nav.page = Page.PluginDetail
                         },
-                        onImportFile = ::importPlugin,
+                        onImportFile = model::importPlugin,
                         modifier = modifier,
                     )
                 } }
@@ -1027,9 +995,7 @@ internal fun ZeroTermuxApp(
                 clearAuthentication()
                 // A re-auth swapped its connection into the session inside the backend already;
                 // a first sign-in still has to open the session the connection waits for.
-                if (reauth == null) {
-                    scope.launch { model.ssh.open(hostId)?.let(::openSshSession) }
-                }
+                if (reauth == null) model.openSsh(hostId, fallbackToSignIn = false)
             },
             onChangeMethod = {
                 clearAuthentication()
@@ -1099,9 +1065,14 @@ internal fun ZeroTermuxApp(
             },
         )
     }
-    val exported = batchExported
-    if (exported != null) {
-        BatchExportResultDialog(exported = exported, requested = batchRequestedCount, onDismiss = { batchExported = null })
+    batchExport?.let { result ->
+        result.exported?.let { exported ->
+            BatchExportResultDialog(
+                exported = exported,
+                requested = result.requested,
+                onDismiss = { model.batchExport.value = null },
+            )
+        }
     }
 }
 
