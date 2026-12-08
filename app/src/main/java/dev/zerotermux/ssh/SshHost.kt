@@ -58,6 +58,24 @@ internal data class SshHostDraft(
     val authentication: SshAuthentication,
 )
 
+/**
+ * Whether the list already holds a different host — [editedId] names the one being edited,
+ * null for a new one — with this address, username and port. The address compares
+ * case-insensitively, as host names do; the triple is what makes two entries the same server
+ * account, so saving a duplicate would only confuse the list.
+ */
+internal fun List<SshHost>.hasSameEndpoint(
+    editedId: String?,
+    address: String,
+    username: String,
+    port: Int,
+): Boolean = any {
+    it.id != editedId &&
+        it.address.equals(address, ignoreCase = true) &&
+        it.username == username &&
+        it.port == port
+}
+
 internal data class SshPreviewSession(
     val id: String,
     val hostId: String,

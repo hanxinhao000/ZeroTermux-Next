@@ -1,8 +1,6 @@
 package dev.zerotermux.ssh.data
 
 import android.content.Context
-import android.content.SharedPreferences
-import androidx.core.content.edit
 import dev.zerotermux.ssh.HostKey
 import dev.zerotermux.ssh.RemoteSystem
 import dev.zerotermux.ssh.SshAuthFlow
@@ -10,9 +8,9 @@ import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshHostDraft
 import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.SshPreviewState
+import dev.zerotermux.ssh.hasSameEndpoint
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -34,11 +32,17 @@ internal class RealSshBackend(
     private val scope: CoroutineScope,
 ) {
     private val appContext = context.applicationContext
-    private val preferences: SharedPreferences =
-        appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    private val hostStore = SshHostStore(
+        PreferencesKeyValueStorage(
+            appContext.getSharedPreferences(SshHostStore.PREFERENCES_NAME, Context.MODE_PRIVATE),
+        ),
+        PreferencesKeyValueStorage(
+            appContext.getSharedPreferences(SshHostStore.LEGACY_PREFERENCES, Context.MODE_PRIVATE),
+        ),
+    )
     private val sessions = SshSessions.host(appContext)
 
-    private val hosts = MutableStateFlow(readHosts())
+    private val hosts = hostStore.hosts
     private val pendingConnections = mutableMapOf<String, PendingConnection>()
     /** hostId -> the password its last sign-in used; memory only, like the sessions. */
     private val passwords = mutableMapOf<String, String?>()
@@ -152,7 +156,7 @@ internal class RealSshBackend(
 
     /** After a key is deleted, hosts that used it ask for a sign-in method again. */
     fun forgetKey(keyId: String) {
-        updateHosts { list ->
+        hostStore.update { list ->
             list.map {
                 if (it.authentication.keyId == keyId) {
                     it.copy(authentication = it.authentication.copy(keyId = null))
@@ -164,30 +168,29 @@ internal class RealSshBackend(
     }
 
     fun save(editedHost: String?, draft: SshHostDraft) {
-        val current = hosts.value
-        if (current.any {
-                it.id != editedHost && it.address.equals(draft.address, ignoreCase = true) &&
-                    it.username == draft.username && it.port == draft.port
+        hostStore.update { current ->
+            // A host is identified by its endpoint triple; a duplicate is refused inside the
+            // same atomic update so two saves cannot both pass the check.
+            if (current.hasSameEndpoint(editedHost, draft.address, draft.username, draft.port)) {
+                current
+            } else {
+                val previous = current.find { it.id == editedHost }
+                val sameTarget =
+                    previous != null && previous.address == draft.address && previous.port == draft.port
+                val host = SshHost(
+                    id = editedHost ?: UUID.randomUUID().toString(),
+                    name = draft.name.ifBlank { draft.address },
+                    address = draft.address,
+                    username = draft.username,
+                    port = draft.port,
+                    authentication = draft.authentication,
+                    system = previous?.system.takeIf { sameTarget },
+                    lastConnectedAt = previous?.lastConnectedAt.takeIf { sameTarget },
+                    hostKey = previous?.hostKey.takeIf { sameTarget },
+                )
+                if (editedHost == null) current + host
+                else current.map { if (it.id == editedHost) host else it }
             }
-        ) {
-            return
-        }
-
-        val previous = current.find { it.id == editedHost }
-        val sameTarget = previous != null && previous.address == draft.address && previous.port == draft.port
-        val host = SshHost(
-            id = editedHost ?: UUID.randomUUID().toString(),
-            name = draft.name.ifBlank { draft.address },
-            address = draft.address,
-            username = draft.username,
-            port = draft.port,
-            authentication = draft.authentication,
-            system = previous?.system.takeIf { sameTarget },
-            lastConnectedAt = previous?.lastConnectedAt.takeIf { sameTarget },
-            hostKey = previous?.hostKey.takeIf { sameTarget },
-        )
-        updateHosts { list ->
-            if (editedHost == null) list + host else list.map { if (it.id == editedHost) host else it }
         }
     }
 
@@ -200,7 +203,7 @@ internal class RealSshBackend(
      */
     fun importHosts(json: String) {
         val imported = SshHostJson.decode(json).filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
-        updateHosts { imported }
+        hostStore.update { imported }
     }
 
     /** The host's /etc/os-release, read on connect; the first answer wins for the icon. */
@@ -213,37 +216,10 @@ internal class RealSshBackend(
     }
 
     private fun updateHost(hostId: String, change: (SshHost) -> SshHost) {
-        updateHosts { list -> list.map { if (it.id == hostId) change(it) else it } }
-    }
-
-    private fun updateHosts(change: (List<SshHost>) -> List<SshHost>) {
-        val updated = change(hosts.value)
-        hosts.value = updated
-        preferences.edit { putString("hosts", SshHostJson.encode(updated)) }
-    }
-
-    private fun readHosts(): List<SshHost> {
-        val saved = preferences.getString("hosts", null)
-        if (!saved.isNullOrBlank()) return SshHostJson.decode(saved)
-        return migrateLegacyHosts()
-    }
-
-    /**
-     * Hosts the prototype's mock backend persisted under its own preferences file become real
-     * hosts here, once; afterwards the mock keeps only its in-memory example hosts.
-     */
-    private fun migrateLegacyHosts(): List<SshHost> {
-        val legacy = appContext.getSharedPreferences(LEGACY_PREFERENCES, Context.MODE_PRIVATE)
-            .getString("hosts", null)
-        val hosts = SshHostJson.decode(legacy).filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
-        if (hosts.isEmpty()) return emptyList()
-        preferences.edit { putString("hosts", SshHostJson.encode(hosts)) }
-        return hosts
+        hostStore.update { list -> list.map { if (it.id == hostId) change(it) else it } }
     }
 
     private companion object {
-        const val PREFERENCES_NAME = "ssh_hosts"
-        const val LEGACY_PREFERENCES = "mock_ssh"
         const val EXAMPLE_PREFIX = "example-"
     }
 }

@@ -54,12 +54,14 @@ internal class SshConnectFlow(
 
     private var job: Job? = null
     /** Bumped by every restart so a cancelled attempt cannot overwrite the new one's state. */
-    private var attempt = 0
-    private var canceled = false
+    @Volatile private var attempt = 0
+    @Volatile private var canceled = false
 
-    private var hostKeyDecision: CompletableDeferred<Boolean>? = null
-    private var secretDecision: CompletableDeferred<String?>? = null
-    private var answersDecision: CompletableDeferred<List<String>?>? = null
+    // The connector's callbacks run on its IO dispatcher while the submit functions are called
+    // from the UI thread; without volatile the waiting side can read a stale null and hang.
+    @Volatile private var hostKeyDecision: CompletableDeferred<Boolean>? = null
+    @Volatile private var secretDecision: CompletableDeferred<String?>? = null
+    @Volatile private var answersDecision: CompletableDeferred<List<String>?>? = null
 
     private var lastQuestions: HostQuestions? = null
     private var passwordRounds = 0

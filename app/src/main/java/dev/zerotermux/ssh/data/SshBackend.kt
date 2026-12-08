@@ -13,6 +13,7 @@ import dev.zerotermux.ssh.SshHostDraft
 import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.SshPreviewSession
 import dev.zerotermux.ssh.SshPreviewState
+import dev.zerotermux.ssh.hasSameEndpoint
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -138,11 +139,7 @@ internal class MockSshBackend(
 
     fun save(editedHost: String?, draft: SshHostDraft) {
         val current = state.value
-        if (current.hosts.any {
-                it.id != editedHost && it.address.equals(draft.address, ignoreCase = true) &&
-                    it.username == draft.username && it.port == draft.port
-            }
-        ) return
+        if (current.hosts.hasSameEndpoint(editedHost, draft.address, draft.username, draft.port)) return
 
         val previous = current.hosts.find { it.id == editedHost }
         val sameTarget = previous != null && previous.address == draft.address && previous.port == draft.port
