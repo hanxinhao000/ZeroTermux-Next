@@ -20,4 +20,6 @@ internal data class DistributionPackage(
     val abis: Set<String>,
     /** Runtimes the package declares it supports; null when it declares none, meaning all of them. */
     val runtimes: Set<RuntimeKind>? = null,
+    /** The entry the first-run card recommends; at most one package should carry it. */
+    val recommended: Boolean = false,
 )

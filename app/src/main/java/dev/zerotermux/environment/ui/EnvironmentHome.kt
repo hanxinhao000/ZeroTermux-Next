@@ -73,12 +73,13 @@ import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.rememberNow
 import dev.zerotermux.common.stringResource
-import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.CatalogRootfs
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.TerminalSession
+import dev.zerotermux.environment.formatBytes
 import dev.zerotermux.settings.AppPermission
 import dev.zerotermux.settings.HomeDisplaySettings
 import dev.zerotermux.settings.ui.PermissionReminder
@@ -94,7 +95,9 @@ internal fun EnvironmentHome(
     showAdd: Boolean,
     onShowAdd: (Boolean) -> Unit,
     onCreate: () -> Unit,
-    onInstallUbuntu: () -> Unit,
+    /** The catalog's recommended package for the first-run card; null offers no install button. */
+    recommended: CatalogRootfs?,
+    onInstallRecommended: (CatalogRootfs) -> Unit,
     onEnableTermux: () -> Unit,
     onResume: (TerminalSession) -> Unit,
     missingPermissions: List<AppPermission>,
@@ -144,7 +147,8 @@ internal fun EnvironmentHome(
             if (firstRun) {
                 item(key = "first-run") {
                     Box(Modifier.animateItem()) { FirstRunCard(
-                        onInstallUbuntu = onInstallUbuntu,
+                        recommended = recommended,
+                        onInstallRecommended = onInstallRecommended,
                         onOtherDistribution = onCreate,
                         onEnableTermux = onEnableTermux,
                         onAddSsh = onAddSsh,
@@ -220,32 +224,39 @@ private fun ContinueRow(environment: LinuxEnvironment, time: String, onClick: ()
     }
 }
 
-/** First launch: one recommended step, other ways listed below it. */
+/** First launch: the catalog's recommended package when there is one, other ways listed below. */
 @Composable
 private fun FirstRunCard(
-    onInstallUbuntu: () -> Unit,
+    recommended: CatalogRootfs?,
+    onInstallRecommended: (CatalogRootfs) -> Unit,
     onOtherDistribution: () -> Unit,
     onEnableTermux: () -> Unit,
     onAddSsh: () -> Unit,
 ) {
     Column(Modifier.padding(top = 8.dp)) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                DistributionIcon(Distribution.Ubuntu)
-                SectionHeading(stringResource(R.string.first_run_title), style = MaterialTheme.typography.titleLarge)
-                Text(
-                    stringResource(R.string.first_run_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                    Button(onClick = onInstallUbuntu, elevation = null) {
-                        AppIcon(R.drawable.ic_cloud_download, modifier = Modifier.padding(end = 8.dp).size(18.dp))
-                        Text(stringResource(R.string.install_ubuntu))
+        if (recommended != null) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DistributionIcon(recommended.distribution)
+                    SectionHeading(stringResource(R.string.first_run_title), style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        stringResource(
+                            R.string.first_run_body,
+                            recommended.name,
+                            formatBytes(recommended.sizeBytes),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                        Button(onClick = { onInstallRecommended(recommended) }, elevation = null) {
+                            AppIcon(R.drawable.ic_cloud_download, modifier = Modifier.padding(end = 8.dp).size(18.dp))
+                            Text(stringResource(R.string.install_distro, recommended.name))
+                        }
                     }
                 }
             }

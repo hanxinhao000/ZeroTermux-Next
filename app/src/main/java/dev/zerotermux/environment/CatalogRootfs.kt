@@ -25,6 +25,8 @@ internal data class CatalogRootfs(
     val runtimes: Set<RuntimeKind>? = null,
     /** The distribution bucket the icon and accent come from. */
     val distribution: Distribution,
+    /** The entry the first-run card recommends; at most one item should carry it. */
+    val recommended: Boolean = false,
     /** What the installer downloads; null for example packages. */
     val source: RootfsSource? = null,
 )

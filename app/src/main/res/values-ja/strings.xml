@@ -282,8 +282,8 @@
     <string name="keep_screen_on">画面を常時オンにする</string>
     <string name="ime_composition">IME の変換入力</string>
     <string name="first_run_title">最初の Linux 環境をインストール</string>
-    <string name="first_run_body">Ubuntu 26.04 はほとんどの開発作業に適しています。ダウンロードサイズは約 375 MB です。</string>
-    <string name="install_ubuntu">Ubuntu をインストール</string>
+    <string name="first_run_body">%1$s はほとんどの開発作業に適しています。ダウンロードサイズは約 %2$s です。</string>
+    <string name="install_distro">%1$s をインストール</string>
     <string name="other_ways">その他の方法</string>
     <string name="enable_termux">Termux ネイティブ環境を有効にする</string>
     <string name="other_distributions">別のディストリビューションをダウンロード</string>

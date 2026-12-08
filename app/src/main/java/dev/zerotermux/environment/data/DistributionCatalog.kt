@@ -19,7 +19,7 @@ private val PrototypeCatalog = listOf(
     ),
     DistributionPackage(
         "ubuntu", Distribution.Ubuntu, R.string.distro_ubuntu, R.string.package_command_line,
-        375, PackageOrigin.Official, abis = ALL_64_BIT,
+        375, PackageOrigin.Official, abis = ALL_64_BIT, recommended = true,
     ),
     DistributionPackage(
         "alpine", Distribution.Alpine, R.string.distro_alpine, R.string.package_command_line,

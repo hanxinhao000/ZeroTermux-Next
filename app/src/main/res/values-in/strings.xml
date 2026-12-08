@@ -282,8 +282,8 @@
     <string name="keep_screen_on">Biarkan layar menyala</string>
     <string name="ime_composition">Komposisi metode input</string>
     <string name="first_run_title">Instal lingkungan Linux pertama Anda</string>
-    <string name="first_run_body">Ubuntu 26.04 cocok untuk sebagian besar kebutuhan pengembangan. Ukuran unduhan sekitar 375 MB.</string>
-    <string name="install_ubuntu">Instal Ubuntu</string>
+    <string name="first_run_body">%1$s cocok untuk sebagian besar kebutuhan pengembangan. Ukuran unduhan sekitar %2$s.</string>
+    <string name="install_distro">Instal %1$s</string>
     <string name="other_ways">Opsi lain</string>
     <string name="enable_termux">Aktifkan Termux native</string>
     <string name="other_distributions">Unduh distro lain</string>

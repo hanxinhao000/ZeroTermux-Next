@@ -316,8 +316,8 @@
     <string name="keep_screen_on">Keep screen on</string>
     <string name="ime_composition">IME composition</string>
     <string name="first_run_title">Install your first Linux environment</string>
-    <string name="first_run_body">Ubuntu 26.04 suits most development work. Download size about 375 MB.</string>
-    <string name="install_ubuntu">Install Ubuntu</string>
+    <string name="first_run_body">%1$s suits most development work. Download size about %2$s.</string>
+    <string name="install_distro">Install %1$s</string>
     <string name="other_ways">Other options</string>
     <string name="enable_termux">Enable Native Termux</string>
     <string name="other_distributions">Download another distribution</string>

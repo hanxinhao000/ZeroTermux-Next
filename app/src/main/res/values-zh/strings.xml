@@ -299,8 +299,8 @@
     <string name="keep_screen_on">保持屏幕常亮</string>
     <string name="ime_composition">输入法组字</string>
     <string name="first_run_title">安装第一个 Linux 环境</string>
-    <string name="first_run_body">Ubuntu 26.04 适合大多数开发工作，下载量约 375 MB。</string>
-    <string name="install_ubuntu">安装 Ubuntu</string>
+    <string name="first_run_body">%1$s 适合大多数开发工作，下载量约 %2$s。</string>
+    <string name="install_distro">安装 %1$s</string>
     <string name="other_ways">其他方式</string>
     <string name="enable_termux">启用 Termux 原生环境</string>
     <string name="other_distributions">下载其他发行版</string>

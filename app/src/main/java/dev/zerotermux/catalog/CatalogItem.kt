@@ -104,6 +104,8 @@ internal data class RootfsItem(
     val compression: String,
     /** Size of the unpacked rootfs in bytes. */
     val installedSize: Long,
+    /** The entry the first-run card recommends; at most one item should carry it. */
+    val recommended: Boolean,
 ) : CatalogItem
 
 /**

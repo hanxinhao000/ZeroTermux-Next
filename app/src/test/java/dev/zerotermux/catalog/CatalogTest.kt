@@ -146,7 +146,7 @@ class CatalogTest {
             .put("origin", "community")
             .put("sharedBy", "alice")
             .put("publishedAt", 1700000000L)
-        val catalog = parse(catalogBytes(communityPlugin, baseRootfsItem()))
+        val catalog = parse(catalogBytes(communityPlugin, baseRootfsItem().put("recommended", true)))
 
         assertEquals(1, catalog?.schema)
         assertEquals(1700000000L, catalog?.generatedAt)
@@ -179,6 +179,7 @@ class CatalogTest {
         assertEquals(RootfsFormat.ZerotermuxRootfs, rootfs.format)
         assertEquals("xz", rootfs.compression)
         assertEquals(800_000_000L, rootfs.installedSize)
+        assertTrue(rootfs.recommended)
         val chunks = rootfs.chunks
         assertEquals(4L * 1024 * 1024, chunks?.chunkSize)
         assertEquals(5, chunks?.sha256?.size)

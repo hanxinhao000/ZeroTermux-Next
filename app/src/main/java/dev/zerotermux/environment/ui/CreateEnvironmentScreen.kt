@@ -126,9 +126,10 @@ internal fun CreateEnvironmentScreen(
         if (base !in taken) return base
         return generateSequence(2) { it + 1 }.map { "$base ($it)" }.first { it !in taken }
     }
-    // A distribution chosen elsewhere starts from its official package.
+    // A distribution chosen elsewhere starts from its recommended package, else its official one.
     val initialPackage = initialDistribution?.let { wanted ->
-        catalog.firstOrNull { it.origin == PackageOrigin.Official && it.distribution == wanted }
+        catalog.firstOrNull { it.recommended && it.distribution == wanted }
+            ?: catalog.firstOrNull { it.origin == PackageOrigin.Official && it.distribution == wanted }
     }
     val initialName = initialPackage?.let { uniqueName(it.name) }.orEmpty()
     var stage by rememberSaveable {

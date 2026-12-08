@@ -374,6 +374,7 @@ internal object CatalogStore {
             chunks = chunks, sharedBy = sharedBy, publishedAt = publishedAt, runtimes = runtimes,
             name = name, summary = summary, distribution = distribution, release = release,
             arch = arch, format = format, compression = compression, installedSize = installedSize,
+            recommended = item.optBoolean("recommended", false),
         )
     }
 

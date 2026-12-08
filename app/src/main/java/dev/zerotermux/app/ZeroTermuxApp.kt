@@ -133,6 +133,9 @@ internal fun ZeroTermuxApp(
     val catalogState by model.catalogRepository.state.collectAsStateWithLifecycle()
     val rootfsInstallStates by model.rootfsInstalls.states.collectAsStateWithLifecycle()
     val runtimeChecks by model.runtimeChecks.collectAsStateWithLifecycle()
+    // The package list both the first-run card and the creation page read; examples only while mock data is on.
+    val catalogItems = environmentCatalog(catalogState, snapshot.showExamples)
+    val recommendedPackage = firstRunRecommendation(catalogItems)
     // The download-interrupt fault switch only exists while mock data is on.
     val downloadInterrupted by MockRuntimeProbe.downloadInterrupted.collectAsStateWithLifecycle()
     var showAdd by rememberSaveable { mutableStateOf(false) }
@@ -679,7 +682,7 @@ internal fun ZeroTermuxApp(
                 profiles = profiles,
                 profileUsage = profileUsage(snapshot.environments),
                 profileActions = model.profileActions,
-                catalog = environmentCatalog(catalogState, snapshot.showExamples),
+                catalog = catalogItems,
                 catalogState = catalogState,
                 catalogConfigured = model.catalogRepository.configured,
                 onRefreshCatalog = model.catalogRepository::refresh,
@@ -858,8 +861,9 @@ internal fun ZeroTermuxApp(
                         showAdd = showAdd,
                         onShowAdd = { showAdd = it },
                         onCreate = { nav.page = Page.Creation },
-                        onInstallUbuntu = {
-                            nav.createFor = Distribution.Ubuntu
+                        recommended = recommendedPackage,
+                        onInstallRecommended = { pkg ->
+                            nav.createFor = pkg.distribution
                             nav.page = Page.Creation
                         },
                         onEnableTermux = { openTerminal(model.backend.enableTermux()) },

@@ -92,6 +92,7 @@ internal fun RootfsItem.toCatalogRootfs(deviceArches: Set<String>): CatalogRootf
         arch = arch.toSet(),
         runtimes = runtimes,
         distribution = catalogBucket(distribution),
+        recommended = recommended,
         source = toSource(),
     )
 }
@@ -112,7 +113,16 @@ internal fun DistributionPackage.toCatalogRootfs(): CatalogRootfs = CatalogRootf
     arch = abis,
     runtimes = runtimes,
     distribution = distribution,
+    recommended = recommended,
 )
+
+/**
+ * The package the first-run card recommends: the first entry the catalog flags, already limited
+ * to ones this device can run. Null when nothing is flagged — the card then offers no install
+ * button rather than a dead one.
+ */
+internal fun firstRunRecommendation(catalog: List<CatalogRootfs>): CatalogRootfs? =
+    catalog.firstOrNull { it.recommended }
 
 /**
  * The creation page's package list: real catalog rootfs items this device can run, plus the
