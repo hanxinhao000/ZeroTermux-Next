@@ -42,15 +42,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -497,8 +499,18 @@ internal fun EnvironmentState(status: EnvironmentStatus, detail: String? = null)
         label = "status text",
     )
     val dotColor by animateColorAsState(dot, tween(SHORT_UI_TRANSITION_MS), label = "status dot")
+    // A live region re-announced every detail tick ("up N minutes"); only a status change is
+    // worth interrupting the screen reader for, so the first composition stays silent too.
+    val statusAnnouncement = label?.let { stringResource(it) }
+    val view = LocalView.current
+    var announced by remember { mutableStateOf(false) }
+    LaunchedEffect(status) {
+        if (announced && statusAnnouncement != null) {
+            view.announceForAccessibility(statusAnnouncement)
+        }
+        announced = true
+    }
     Row(
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.Top,
     ) {

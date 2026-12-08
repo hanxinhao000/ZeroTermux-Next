@@ -483,6 +483,9 @@
     <string name="install_phase_read">Read backup</string>
     <string name="install_phase_extract">Extract files</string>
     <string name="install_phase_configure">First-time setup</string>
+    <string name="install_state_active">In progress</string>
+    <string name="install_state_done">Done</string>
+    <string name="install_state_failed">Failed</string>
     <string name="install_bytes">%1$s / %2$s</string>
     <string name="install_size">About %1$s</string>
     <string name="install_failed_network">The network connection dropped. The %1$s already downloaded is kept and the download continues from there.</string>

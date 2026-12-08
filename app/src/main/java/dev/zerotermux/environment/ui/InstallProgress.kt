@@ -29,13 +29,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.common.StatusGreen
 import kotlin.math.roundToInt
@@ -43,6 +45,7 @@ import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
+import dev.zerotermux.common.facts
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.RootfsInstall
@@ -246,8 +249,25 @@ private fun PhaseRow(label: String, state: PhaseState, fraction: Float, detail: 
         tween(SHORT_UI_TRANSITION_MS),
         label = "phase text",
     )
+    // The byte counter under the phase name updates constantly; a live region would read every
+    // tick aloud. Only a phase state change is announced, and not on first composition.
+    val stateAnnouncement = when (state) {
+        PhaseState.Active -> stringResource(R.string.install_state_active)
+        PhaseState.Done -> stringResource(R.string.install_state_done)
+        PhaseState.Failed -> stringResource(R.string.install_state_failed)
+        PhaseState.Pending -> null
+    }
+    val view = LocalView.current
+    val announcementText = facts(label, stateAnnouncement)
+    var announced by remember { mutableStateOf(false) }
+    LaunchedEffect(state) {
+        if (announced && stateAnnouncement != null) {
+            view.announceForAccessibility(announcementText)
+        }
+        announced = true
+    }
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {

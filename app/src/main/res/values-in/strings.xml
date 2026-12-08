@@ -425,6 +425,9 @@
     <string name="install_phase_read">Baca cadangan</string>
     <string name="install_phase_extract">Ekstrak file</string>
     <string name="install_phase_configure">Penyiapan awal</string>
+    <string name="install_state_active">Dalam proses</string>
+    <string name="install_state_done">Selesai</string>
+    <string name="install_state_failed">Gagal</string>
     <string name="install_bytes">%1$s / %2$s</string>
     <string name="install_size">Sekitar %1$s</string>
     <string name="install_failed_network">Koneksi jaringan terputus. %1$s yang sudah diunduh tetap disimpan dan pengunduhan berlanjut dari sana.</string>

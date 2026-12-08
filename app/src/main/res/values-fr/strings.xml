@@ -425,6 +425,9 @@
     <string name="install_phase_read">Lecture de la sauvegarde</string>
     <string name="install_phase_extract">Extraction des fichiers</string>
     <string name="install_phase_configure">Configuration initiale</string>
+    <string name="install_state_active">En cours</string>
+    <string name="install_state_done">Terminé</string>
+    <string name="install_state_failed">Échec</string>
     <string name="install_bytes">%1$s / %2$s</string>
     <string name="install_size">Environ %1$s</string>
     <string name="install_failed_network">La connexion réseau a été interrompue. Les %1$s déjà téléchargés sont conservés ; le téléchargement reprend à cet endroit.</string>

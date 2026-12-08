@@ -425,6 +425,9 @@
     <string name="install_phase_read">백업 읽기</string>
     <string name="install_phase_extract">파일 압축 해제</string>
     <string name="install_phase_configure">최초 설정</string>
+    <string name="install_state_active">진행 중</string>
+    <string name="install_state_done">완료</string>
+    <string name="install_state_failed">실패</string>
     <string name="install_bytes">%1$s / %2$s</string>
     <string name="install_size">크기 약 %1$s</string>
     <string name="install_failed_network">네트워크 연결이 끊어졌습니다. 이미 다운로드한 %1$s 분량은 유지되며 다운로드는 중단된 지점부터 계속됩니다.</string>
