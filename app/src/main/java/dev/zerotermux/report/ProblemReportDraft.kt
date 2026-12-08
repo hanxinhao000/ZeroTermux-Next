@@ -108,6 +108,10 @@ private fun installReportCode(reason: EnvironmentFailure.Install): String = when
 }
 
 private fun supportReportCode(support: RuntimeSupport): String = when (support) {
+    RuntimeSupport.Checking -> "checking"
+    RuntimeSupport.Unasked -> "root_unasked"
+    RuntimeSupport.RootRefused -> "root_refused"
+    RuntimeSupport.RootFailed -> "root_failed"
     RuntimeSupport.NotRooted -> "not_rooted"
     RuntimeSupport.DeviceUnsupported -> "device_unsupported"
     RuntimeSupport.EnvironmentUnsupported -> "environment_unsupported"
