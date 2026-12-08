@@ -59,6 +59,18 @@ internal object AppLanguages {
         }
     }
 
+    /** The language [tag] resolves to; empty when there is no tag to read. */
+    fun languageOf(tag: String?): String =
+        tag?.let { Locale.forLanguageTag(it).language }.orEmpty()
+
+    /**
+     * The language the interface will show after [set] with [language]: the pick's own language,
+     * or for System the device's. Picks that resolve to the same language change no text, so the
+     * language-switch cover is only needed when this differs from the current display language.
+     */
+    fun displayLanguage(language: AppLanguage, deviceLanguageTag: String?): String =
+        languageOf(language.tag ?: deviceLanguageTag)
+
     /** Before Android 13: wraps the base context with the stored language. */
     fun wrap(base: Context): Context {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return base

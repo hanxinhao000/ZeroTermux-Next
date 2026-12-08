@@ -30,10 +30,23 @@ internal fun LanguageTransition(content: @androidx.compose.runtime.Composable ()
     }
     val coverAlpha = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
     val switch: (AppLanguage) -> Unit = { language ->
-        scope.launch {
-            cover = layer.toImageBitmap()
-            coverAlpha.snapTo(1f)
-            AppLanguages.set(activity, language)
+        // Picking the language already shown would leave a cover that nothing ever fades out.
+        if (language != AppLanguages.current(activity)) {
+            // The cover only earns its keep when the displayed language changes; when it does
+            // not, configuration.locales may stay equal, LaunchedEffect(locales) never runs and
+            // the cover would stay up forever.
+            val deviceTag = android.os.LocaleList.getDefault().get(0)?.toLanguageTag()
+            val changesDisplay = AppLanguages.displayLanguage(language, deviceTag) !=
+                AppLanguages.languageOf(locales.get(0)?.toLanguageTag())
+            if (changesDisplay) {
+                scope.launch {
+                    cover = layer.toImageBitmap()
+                    coverAlpha.snapTo(1f)
+                    AppLanguages.set(activity, language)
+                }
+            } else {
+                AppLanguages.set(activity, language)
+            }
         }
     }
     androidx.compose.runtime.LaunchedEffect(locales) {
