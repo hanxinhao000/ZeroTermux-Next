@@ -298,6 +298,8 @@ first_run_title,,Install your first Linux environment,安装第一个 Linux 环�
 first_run_body,,%1$s suits most development work. Download size about %2$s.,%1$s 适合大多数开发工作，下载量约 %2$s。,%1$s는 대부분의 개발 작업에 적합합니다. 다운로드 크기는 약 %2$s입니다.,
 install_distro,,Install %1$s,安装 %1$s,%1$s 설치,
 other_ways,,Other options,其他方式,다른 방법,
+home_empty_title,,Nothing to show,没有可显示的内容,표시할 항목이 없습니다,
+home_empty_body,,"Local environments and SSH hosts are hidden in display settings, or there are none yet.","本地环境和 SSH 主机在显示设置中被隐藏，或者还没有添加。","로컬 환경과 SSH 호스트가 표시 설정에서 숨겨져 있거나 아직 없습니다.",
 enable_termux,,Enable Native Termux,启用 Termux 原生环境,네이티브 Termux 사용,
 other_distributions,,Download another distribution,下载其他发行版,다른 배포판 다운로드,
 from_cloud_body,,"Download Ubuntu, Debian, or another distribution. Requires internet.",下载 Ubuntu、Debian 等发行版。需要联网。,"Ubuntu, Debian 등의 배포판을 다운로드합니다. 인터넷 연결이 필요합니다.",

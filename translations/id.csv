@@ -298,6 +298,8 @@ first_run_title,,Install your first Linux environment,安装第一个 Linux 环�
 first_run_body,,%1$s suits most development work. Download size about %2$s.,%1$s 适合大多数开发工作，下载量约 %2$s。,%1$s cocok untuk sebagian besar kebutuhan pengembangan. Ukuran unduhan sekitar %2$s.,
 install_distro,,Install %1$s,安装 %1$s,Instal %1$s,
 other_ways,,Other options,其他方式,Opsi lain,
+home_empty_title,,Nothing to show,没有可显示的内容,Tidak ada yang ditampilkan,
+home_empty_body,,"Local environments and SSH hosts are hidden in display settings, or there are none yet.","本地环境和 SSH 主机在显示设置中被隐藏，或者还没有添加。","Lingkungan lokal dan host SSH disembunyikan di pengaturan tampilan, atau belum ada.",
 enable_termux,,Enable Native Termux,启用 Termux 原生环境,Aktifkan Termux native,
 other_distributions,,Download another distribution,下载其他发行版,Unduh distro lain,
 from_cloud_body,,"Download Ubuntu, Debian, or another distribution. Requires internet.",下载 Ubuntu、Debian 等发行版。需要联网。,"Unduh Ubuntu, Debian, atau distro lain. Memerlukan internet.",

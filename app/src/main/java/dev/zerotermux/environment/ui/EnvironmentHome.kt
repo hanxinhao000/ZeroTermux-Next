@@ -101,6 +101,8 @@ internal fun EnvironmentHome(
     /** The catalog's recommended package for the first-run card; null offers no install button. */
     recommended: CatalogRootfs?,
     onInstallRecommended: (CatalogRootfs) -> Unit,
+    /** False when the build has no download sites: the first-run card offers no download entry. */
+    catalogConfigured: Boolean,
     onEnableTermux: () -> Unit,
     onResume: (TerminalSession) -> Unit,
     missingPermissions: List<AppPermission>,
@@ -164,6 +166,7 @@ internal fun EnvironmentHome(
                         onOtherDistribution = onCreate,
                         onEnableTermux = onEnableTermux,
                         onAddSsh = onAddSsh,
+                        catalogConfigured = catalogConfigured,
                     ) }
                 }
             }
@@ -172,6 +175,23 @@ internal fun EnvironmentHome(
                 localEnvironmentItems(snapshot, now, stackedRows, onDetails, onPrimary, selectedIds, onSelect, onSendReport)
             }
             if (showSsh && !display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh)
+            // Hidden or empty lists used to leave a blank page; say why and offer an entry.
+            if (!selecting && !firstRun && !showLocal && !showSsh) {
+                item(key = "empty") {
+                    Box(Modifier.animateItem().fillMaxWidth().padding(top = 48.dp)) {
+                        EmptyPanel(
+                            icon = R.drawable.ic_layers,
+                            title = stringResource(R.string.home_empty_title),
+                            message = stringResource(R.string.home_empty_body),
+                            action = {
+                                Button(onClick = { onShowAdd(true) }, elevation = null) {
+                                    Text(stringResource(R.string.add))
+                                }
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -273,6 +293,7 @@ private fun FirstRunCard(
     onOtherDistribution: () -> Unit,
     onEnableTermux: () -> Unit,
     onAddSsh: () -> Unit,
+    catalogConfigured: Boolean,
 ) {
     Column(Modifier.padding(top = 8.dp)) {
         if (recommended != null) {
@@ -303,7 +324,9 @@ private fun FirstRunCard(
             }
         }
         HomeGroupHeading(stringResource(R.string.other_ways))
-        AppActionRow(stringResource(R.string.other_distributions), onOtherDistribution, icon = R.drawable.ic_layers)
+        if (catalogConfigured) {
+            AppActionRow(stringResource(R.string.other_distributions), onOtherDistribution, icon = R.drawable.ic_layers)
+        }
         AppActionRow(stringResource(R.string.enable_termux), onEnableTermux, icon = R.drawable.ic_terminal)
         AppActionRow(stringResource(R.string.add_ssh_host), onAddSsh, icon = R.drawable.ic_add)
     }

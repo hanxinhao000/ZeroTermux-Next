@@ -48,6 +48,8 @@ import dev.zerotermux.ssh.KeyImportResult
 import dev.zerotermux.ssh.SshKeyActions
 import dev.zerotermux.ssh.data.MockSshAuthenticator
 import dev.zerotermux.environment.data.MockRuntimeProbe
+import dev.zerotermux.environment.data.RuntimeProfileStore
+import dev.zerotermux.environment.data.SwitchingEnvironmentBackend
 import dev.zerotermux.ssh.data.SshKeyStore
 import dev.zerotermux.ssh.data.keyFileName
 import dev.zerotermux.ssh.ui.SshAuthenticationDialog
@@ -290,7 +292,10 @@ internal fun ZeroTermuxApp(
                 ?.takeIf { environmentFilesPresent(context.filesDir, it) }
                 ?.let { session.id }
         }.toSet()
-        RealSessions.retain(context, realIds)
+        // Sessions the inactive backend still holds are not abandoned: switching mock data
+        // must not reap their processes.
+        val dormantIds = (model.backend as? SwitchingEnvironmentBackend)?.dormantSessionIds().orEmpty()
+        RealSessions.retain(context, realIds + dormantIds)
     }
     // Names are read here, in composition, so the folder-picker callback below uses the current language.
     val exportNames = snapshot.environments.associate { it.id to it.displayName().plainText() }
@@ -816,7 +821,8 @@ internal fun ZeroTermuxApp(
                 checks = runtimeChecks,
                 onRequestRoot = model::requestRoot,
                 downloadInterrupted = downloadInterrupted,
-                profiles = profiles,
+                // A new environment is always user-created; example profiles stay out of its picker.
+                profiles = profiles.filterNot { it.id.startsWith(RuntimeProfileStore.EXAMPLE_PREFIX) },
                 profileUsage = profileUsage(snapshot.environments),
                 profileActions = model.profileActions,
                 catalog = catalogItems,
@@ -969,7 +975,10 @@ internal fun ZeroTermuxApp(
                         onStop = { stopTarget = environment.id },
                         onEdit = { editTarget = environment.id },
                         onDelete = { deleteTarget = environment.id },
-                        profiles = profiles,
+                        // Example profiles pair only with the example environments that use them.
+                        profiles = profiles.filterNot {
+                            environment.isUserCreated && it.id.startsWith(RuntimeProfileStore.EXAMPLE_PREFIX)
+                        },
                         profileUsage = profileUsage(snapshot.environments),
                         profileActions = model.profileActions,
                         onProfile = { model.backend.setProfile(environment.id, it) },
@@ -1038,6 +1047,7 @@ internal fun ZeroTermuxApp(
                             nav.createFor = pkg.distribution
                             nav.page = Page.Creation
                         },
+                        catalogConfigured = model.catalogRepository.configured,
                         onEnableTermux = { openTerminal(model.backend.enableTermux()) },
                         onResume = ::resume,
                         missingPermissions = remindPermissions,
@@ -1113,10 +1123,17 @@ internal fun ZeroTermuxApp(
     }
 
     if (showAddSsh || editSshId != null) {
+        val editingHost = ssh.hosts.find { it.id == editSshId }
+        // Example keys pair only with example hosts; a real host's picker never lists them.
+        val pickerKeys = if (editingHost?.id?.startsWith(SshKeyStore.EXAMPLE_PREFIX) == true) {
+            sshKeys
+        } else {
+            sshKeys.filterNot { it.id.startsWith(SshKeyStore.EXAMPLE_PREFIX) }
+        }
         SshHostDialog(
-            host = ssh.hosts.find { it.id == editSshId },
+            host = editingHost,
             hosts = ssh.hosts,
-            keys = sshKeys,
+            keys = pickerKeys,
             keyActions = keyActions,
             // Only the mock's example hosts can run security-key sign-in; new and real hosts cannot.
             securityKeyAuth = editSshId?.let { model.ssh.isExampleHost(it) } == true,
@@ -1177,12 +1194,11 @@ internal fun ZeroTermuxApp(
             onDismiss = { editTarget = null },
             onSave = { name, runtime ->
                 name?.let { model.backend.rename(editEnvironment.id, it) }
-                if (runtime != null) {
-                    // The runtime changes only while stopped; the dialog's button said it would stop first.
-                    model.backend.stop(editEnvironment.id)
-                    model.backend.setRuntime(editEnvironment.id, runtime)
+                // The backend stops a running environment before switching runtimes — the
+                // dialog's button already said it would. A refused switch keeps it open.
+                if (runtime == null || model.backend.setRuntime(editEnvironment.id, runtime)) {
+                    editTarget = null
                 }
-                editTarget = null
             },
         )
     }

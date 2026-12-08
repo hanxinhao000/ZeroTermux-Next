@@ -294,6 +294,8 @@
     <string name="first_run_body">%1$s convient à la plupart des travaux de développement. Taille du téléchargement : environ %2$s.</string>
     <string name="install_distro">Installer %1$s</string>
     <string name="other_ways">Autres options</string>
+    <string name="home_empty_title">Aucun élément à afficher</string>
+    <string name="home_empty_body">Les environnements locaux et les hôtes SSH sont masqués dans les paramètres d\'affichage, ou il n\'y en a pas encore.</string>
     <string name="enable_termux">Activer Termux natif</string>
     <string name="other_distributions">Télécharger une autre distribution</string>
     <string name="from_cloud_body">Téléchargez Ubuntu, Debian ou une autre distribution. Connexion Internet requise.</string>

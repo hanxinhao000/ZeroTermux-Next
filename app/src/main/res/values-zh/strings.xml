@@ -311,6 +311,8 @@
     <string name="first_run_body">%1$s 适合大多数开发工作，下载量约 %2$s。</string>
     <string name="install_distro">安装 %1$s</string>
     <string name="other_ways">其他方式</string>
+    <string name="home_empty_title">没有可显示的内容</string>
+    <string name="home_empty_body">本地环境和 SSH 主机在显示设置中被隐藏，或者还没有添加。</string>
     <string name="enable_termux">启用 Termux 原生环境</string>
     <string name="other_distributions">下载其他发行版</string>
     <string name="from_cloud_body">下载 Ubuntu、Debian 等发行版。需要联网。</string>

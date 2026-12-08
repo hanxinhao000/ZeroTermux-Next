@@ -328,6 +328,8 @@
     <string name="first_run_body">%1$s suits most development work. Download size about %2$s.</string>
     <string name="install_distro">Install %1$s</string>
     <string name="other_ways">Other options</string>
+    <string name="home_empty_title">Nothing to show</string>
+    <string name="home_empty_body">Local environments and SSH hosts are hidden in display settings, or there are none yet.</string>
     <string name="enable_termux">Enable Native Termux</string>
     <string name="other_distributions">Download another distribution</string>
     <string name="from_cloud_body">Download Ubuntu, Debian, or another distribution. Requires internet.</string>

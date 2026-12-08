@@ -294,6 +294,8 @@
     <string name="first_run_body">%1$s cocok untuk sebagian besar kebutuhan pengembangan. Ukuran unduhan sekitar %2$s.</string>
     <string name="install_distro">Instal %1$s</string>
     <string name="other_ways">Opsi lain</string>
+    <string name="home_empty_title">Tidak ada yang ditampilkan</string>
+    <string name="home_empty_body">Lingkungan lokal dan host SSH disembunyikan di pengaturan tampilan, atau belum ada.</string>
     <string name="enable_termux">Aktifkan Termux native</string>
     <string name="other_distributions">Unduh distro lain</string>
     <string name="from_cloud_body">Unduh Ubuntu, Debian, atau distro lain. Memerlukan internet.</string>
