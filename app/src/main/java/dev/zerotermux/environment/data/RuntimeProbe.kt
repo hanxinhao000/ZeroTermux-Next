@@ -169,9 +169,7 @@ internal class RuntimeProbe(context: Context) {
         val result = withContext(Dispatchers.IO) {
             runProcess(listOf(binary.path, "--probe"), timeoutMs = PROBE_TIMEOUT_MS)
         }
-        val works = result?.output?.lineSequence()?.any {
-            it.startsWith("filter") && it.contains("WORKS")
-        } == true
+        val works = result?.output?.let(::chrootNgProbeWorks) == true
         return if (result != null && result.exitCode == 0 && works) {
             RuntimeSupport.Supported
         } else {
@@ -276,6 +274,17 @@ internal class RuntimeProbe(context: Context) {
         )
     }
 }
+
+/**
+ * Whether `libchrootng.so --probe` output reports a working seccomp filter. The verdict lines
+ * are indented ("  filter RET_ERRNO    WORKS"), so each line is trimmed of leading whitespace
+ * before the `filter` prefix and `WORKS` marker are checked.
+ */
+internal fun chrootNgProbeWorks(output: String): Boolean =
+    output.lineSequence().any { line ->
+        val trimmed = line.trimStart()
+        trimmed.startsWith("filter") && trimmed.contains("WORKS")
+    }
 
 /** The process-wide [RuntimeProbe]; the backend and the creation screens share it. */
 internal object RuntimeProbes {
