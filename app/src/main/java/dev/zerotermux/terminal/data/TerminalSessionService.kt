@@ -89,6 +89,8 @@ internal class TerminalSessionService : Service() {
     }
 
     override fun onDestroy() {
+        // The service only dies with its sessions already gone, or when the system takes it;
+        // sessions themselves are process-level and outlive it either way.
         scope.cancel()
         super.onDestroy()
     }

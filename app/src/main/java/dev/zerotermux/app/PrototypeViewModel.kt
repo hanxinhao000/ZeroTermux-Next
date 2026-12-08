@@ -213,4 +213,13 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
     /** Set from a launcher shortcut's intent; the app performs it once and clears it. */
     val shortcutRequest = MutableStateFlow<ShortcutAction?>(null)
+
+    override fun onCleared() {
+        // The workspace's runtimes and agents die with the view model; sessions themselves are
+        // process-level and keep running, so their transports are released, not closed.
+        workspace.releaseAll()
+        // A sign-in that connected but was never opened would leak its connection otherwise.
+        ssh.dispose()
+        super.onCleared()
+    }
 }

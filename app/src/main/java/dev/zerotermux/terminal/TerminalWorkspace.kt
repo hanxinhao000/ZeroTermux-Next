@@ -98,4 +98,20 @@ internal class TerminalWorkspace(private val scope: CoroutineScope) {
     fun retain(keys: Set<String>) {
         (agents.keys + runtimes.keys + transports.keys).filterNot(keys::contains).forEach(::close)
     }
+
+    /**
+     * The view model is going away for good: agents and runtimes release what they held, but the
+     * transports stay open — sessions live in process-level hosts and a new workspace re-attaches
+     * them, so nothing here may end a session that is still supposed to run.
+     */
+    fun releaseAll() {
+        agents.values.forEach { it.stopQuietly() }
+        agents.clear()
+        runtimes.values.forEach { it.release() }
+        runtimes.clear()
+        transports.clear()
+        exitJobs.values.forEach { it.cancel() }
+        exitJobs.clear()
+        ended.clear()
+    }
 }

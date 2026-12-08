@@ -110,6 +110,18 @@ internal class TerminalRuntime(
         }
     }
 
+    /**
+     * Lets go of what the workspace owned — the output collector and the emulator — while the
+     * session's transport stays open: sessions are process-level and outlive the view model,
+     * so a later workspace re-attaches the same transport instead of finding a closed one.
+     */
+    fun release() {
+        collectJob?.cancel()
+        collectJob = null
+        // No surface is fading here; the emulator can close at once.
+        emulator.close()
+    }
+
     private companion object {
         // Longer than the session crossfade (2 × SHORT_UI_TRANSITION_MS).
         const val EMULATOR_RELEASE_MS = 500L

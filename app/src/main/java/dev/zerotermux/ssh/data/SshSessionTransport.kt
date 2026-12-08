@@ -2,6 +2,8 @@ package dev.zerotermux.ssh.data
 
 import dev.zerotermux.terminal.TerminalTransport
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,7 +22,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * [output] never completes on a channel swap: a channel whose output ends is either a remote
  * exit (the transport is over, [exitStatus] says how) or a drop whose replacement is on its
- * way, and only [close] ends the collection for good.
+ * way. Only [close] ends the collection for good.
  */
 internal class SshSessionTransport(
     private val scope: CoroutineScope,
@@ -28,42 +30,66 @@ internal class SshSessionTransport(
 
     private class Channel(val transport: TerminalTransport)
 
-    private val _channel = MutableStateFlow<Channel?>(null)
+    /** What the transport points at: a live shell channel, or closed for good. */
+    private sealed interface Slot {
+        data class Live(val channel: Channel) : Slot
+        data object Closed : Slot
+    }
+
+    private val _slot = MutableStateFlow<Slot?>(null)
     private val _exitStatus = MutableStateFlow<Int?>(null)
     override val exitStatus: StateFlow<Int?> = _exitStatus
 
-    private var closed = false
+    /** Mirrors the live channel's exit status; cancelled by [close] so it cannot outlive it. */
+    private var exitMirror: Job? = null
+
     private var pendingResize: Pair<Int, Int>? = null
 
     /** The shell channel; the first call attaches, later calls replace the dead one. */
+    @Synchronized
     fun swapChannel(transport: TerminalTransport) {
-        if (closed) {
-            transport.close()
-            return
+        when (val slot = _slot.value) {
+            is Slot.Closed -> transport.close()
+            else -> {
+                (slot as? Slot.Live)?.channel?.transport?.close()
+                _slot.value = Slot.Live(Channel(transport))
+                _exitStatus.value = null
+                pendingResize?.let { (columns, rows) -> transport.resize(columns, rows) }
+            }
         }
-        _channel.value?.transport?.close()
-        _channel.value = Channel(transport)
-        _exitStatus.value = null
-        pendingResize?.let { (columns, rows) -> transport.resize(columns, rows) }
     }
 
     override val output: Flow<ByteArray> = channelFlow {
         var seen: Channel? = null
         while (true) {
-            val channel = _channel.filterNotNull().first { it !== seen }
-            seen = channel
-            channel.transport.output.collect { chunk -> send(chunk) }
-            // The channel ended; its replacement, if any, is a different Channel instance.
-            _channel.filterNotNull().first { it !== channel }
+            when (val slot = _slot.filterNotNull().first {
+                it !is Slot.Live || it.channel !== seen
+            }) {
+                Slot.Closed -> return@channelFlow
+                is Slot.Live -> {
+                    seen = slot.channel
+                    coroutineScope {
+                        val collector = launch {
+                            slot.channel.transport.output.collect { chunk -> send(chunk) }
+                        }
+                        // The channel's output ended or the slot moved on — a swap or a close.
+                        _slot.first { it !is Slot.Live || it.channel !== slot.channel }
+                        collector.cancel()
+                    }
+                }
+            }
         }
     }
 
     init {
-        scope.launch {
-            _channel.filterNotNull().collectLatest { channel ->
-                _exitStatus.value = null
-                channel.transport.exitStatus.collect { status ->
-                    if (status != null) _exitStatus.value = status
+        exitMirror = scope.launch {
+            _slot.filterNotNull().collectLatest { slot ->
+                // A close keeps the last reported status: the ended session still shows it.
+                if (slot is Slot.Live) {
+                    _exitStatus.value = null
+                    slot.channel.transport.exitStatus.collect { status ->
+                        if (status != null) _exitStatus.value = status
+                    }
                 }
             }
         }
@@ -71,10 +97,12 @@ internal class SshSessionTransport(
 
     override suspend fun write(bytes: ByteArray) {
         // The channel opens asynchronously after the session appears; a short grace keeps
-        // early keystrokes instead of dropping them into the gap.
-        val channel = withTimeoutOrNull(CHANNEL_GRACE_MS) {
-            _channel.filterNotNull().first()
+        // early keystrokes instead of dropping them into the gap. A closed transport ends
+        // the wait at once instead of sitting out the grace.
+        val slot = withTimeoutOrNull(CHANNEL_GRACE_MS) {
+            _slot.filterNotNull().first { it is Slot.Live || it is Slot.Closed }
         } ?: return
+        val channel = (slot as? Slot.Live)?.channel ?: return
         try {
             channel.transport.write(bytes)
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -86,12 +114,15 @@ internal class SshSessionTransport(
 
     override fun resize(columns: Int, rows: Int) {
         pendingResize = columns to rows
-        _channel.value?.transport?.resize(columns, rows)
+        (_slot.value as? Slot.Live)?.channel?.transport?.resize(columns, rows)
     }
 
+    @Synchronized
     override fun close() {
-        closed = true
-        _channel.value?.transport?.close()
+        exitMirror?.cancel()
+        val slot = _slot.value
+        _slot.value = Slot.Closed
+        (slot as? Slot.Live)?.channel?.transport?.close()
     }
 
     private companion object {
