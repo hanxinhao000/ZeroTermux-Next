@@ -1,6 +1,8 @@
 package dev.zerotermux.report.data
 
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * The crash report waiting for the person's decision on next launch: one JSON file under the
@@ -17,11 +19,14 @@ internal class ProblemReportStore(private val dir: File) {
 
     fun save(json: String) {
         dir.mkdirs()
-        val tmp = File(dir, "pending.json.tmp")
-        tmp.writeText(json)
-        if (!tmp.renameTo(pendingFile)) {
-            pendingFile.writeText(json)
-            tmp.delete()
+        // The crash handler and the app can both save; a unique temporary file and an atomic
+        // rename keep each save whole.
+        val tmp = File.createTempFile("pending.", ".tmp", dir)
+        try {
+            tmp.writeText(json)
+            Files.move(tmp.toPath(), pendingFile.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            if (tmp.exists()) tmp.delete()
         }
     }
 

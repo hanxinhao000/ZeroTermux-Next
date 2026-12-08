@@ -154,10 +154,12 @@ private fun writeFakeProcFiles(rootfs: File) {
  * rename: the file a launch binds must never be observed empty or half-written, and a
  * launch that changes nothing must not rewrite what the previous session left behind.
  */
-private fun writeIfChanged(file: File, content: String) {
+internal fun writeIfChanged(file: File, content: String) {
     if (file.isFile && runCatching { file.readText() }.getOrNull() == content) return
     file.parentFile?.mkdirs()
-    val temp = File(file.parentFile, ".${file.name}.tmp")
+    // A unique name per write: launches run concurrently (plugin info rows start together),
+    // and a shared temporary name let one launch rename away the file another was writing.
+    val temp = File.createTempFile(".${file.name}.", ".tmp", file.parentFile)
     temp.writeText(content)
     // The temporary file sits beside the target, so the rename never crosses filesystems.
     try {

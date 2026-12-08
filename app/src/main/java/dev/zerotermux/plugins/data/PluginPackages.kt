@@ -571,7 +571,8 @@ internal object PluginPackages {
     }
 
     private fun writePointer(file: File, content: String) {
-        val temp = File(file.parentFile, ".${file.name}.tmp")
+        // Unique per write, so two writers can never rename each other's half-written file.
+        val temp = File.createTempFile(".${file.name}.", ".tmp", file.parentFile)
         temp.writeText(content)
         // The temporary file sits beside the pointer, so the rename never crosses filesystems.
         try {
