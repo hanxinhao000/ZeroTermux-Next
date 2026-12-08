@@ -356,9 +356,12 @@ internal class RealEnvironmentBackend(
         // Files go first: the records drop only when every directory is really gone, so a
         // failed delete leaves the environment listed and retryable instead of orphaned.
         val deleted = withContext(Dispatchers.IO) {
+            // One mounts snapshot guards every su delete below: sessions are closed and
+            // installs drained by now, so nothing can still be mounting under these trees.
+            val mounts = procMounts()
             var ok = true
             for (id in ids) {
-                if (!deleteEnvironmentDir(envById.getValue(id))) ok = false
+                if (!deleteEnvironmentDir(envById.getValue(id), mounts)) ok = false
             }
             ok
         }
@@ -382,18 +385,21 @@ internal class RealEnvironmentBackend(
      * Removes one environment's directory. A chroot environment — or one that ran the
      * ownership restore before switching runtimes — can hold root-owned files the app
      * cannot remove, so those go through su's `rm -rf`; everything else uses the shared
-     * link-safe delete. The result is honest: false keeps the environment's record.
+     * link-safe delete. Every su delete first proves [mounts] has nothing under the whole
+     * directory — not only under rootfs/, since the delete removes all of it and rm -rf
+     * through a leftover bind mount deletes the mounted filesystem's contents. An
+     * already-gone directory counts as deleted so a retry after a partial batch converges.
+     * The result is honest: false keeps the environment's record.
      */
-    private suspend fun deleteEnvironmentDir(env: LinuxEnvironment): Boolean {
+    private suspend fun deleteEnvironmentDir(env: LinuxEnvironment, mounts: String?): Boolean {
         val dir = environmentDir(env)
+        if (!dir.exists()) return true
         val mayHoldRootFiles = env.runtime == RuntimeKind.Chroot ||
             File(dir, ChrootOwnership.RESTORED_NAME).exists()
-        val spec = if (mayHoldRootFiles) ChrootOwnership.deleteSpec(paths, dir.absolutePath) else null
-        return if (spec != null) {
+        if (!mayHoldRootFiles) return deleteTree(dir.toPath())
+        val spec = ChrootOwnership.deleteSpec(paths, dir.absolutePath) ?: return false
+        return mountsAllowDelete(dir.path, mounts) &&
             runLaunchSpec(spec, DELETE_TIMEOUT_MS) && !dir.exists()
-        } else {
-            deleteTree(dir.toPath())
-        }
     }
 
     /**

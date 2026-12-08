@@ -38,6 +38,22 @@ class ChrootTeardownTest {
     }
 
     @Test
+    fun `mounts under the whole environment directory refuse the su delete`() {
+        // A switched-runtime environment deletes through su rm -rf; the check covers the
+        // entire directory, not only rootfs/, because rm -rf reaches everything inside it.
+        val envDir = "/data/data/dev.zerotermux/files/environments/4"
+        val atEnvDir = "tmpfs $envDir tmpfs rw,relatime 0 0"
+        val underEnvDir = "tmpfs $envDir/download tmpfs rw,relatime 0 0"
+        val otherEnv = "tmpfs /data/data/dev.zerotermux/files/environments/5/rootfs/proc tmpfs rw,relatime 0 0"
+        assertFalse(mountsAllowDelete(envDir, atEnvDir))
+        assertFalse(mountsAllowDelete(envDir, underEnvDir))
+        assertTrue(mountsAllowDelete(envDir, otherEnv))
+        // The old rootfs-scoped check missed exactly this: a mount beside rootfs/ but
+        // still inside the directory su rm -rf removes.
+        assertTrue(mountsAllowDelete("$envDir/rootfs", underEnvDir))
+    }
+
+    @Test
     fun `missing mounts file reads as null not empty`() {
         assertNull(procMounts(File("/definitely/missing/proc-mounts")))
     }
