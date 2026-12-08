@@ -35,7 +35,7 @@ export default {
     if (!name) return error("not_found", 404);
     if (!env.SYNC_KV) return error("missing_kv_binding", 500);
     if (!env.SYNC_TOKEN) return error("missing_token", 500);
-    if (request.headers.get("Authorization") !== `Bearer ${env.SYNC_TOKEN}`) {
+    if (!tokenMatches(request.headers.get("Authorization"), `Bearer ${env.SYNC_TOKEN}`)) {
       return error("unauthorized", 401);
     }
 
@@ -76,4 +76,13 @@ function json(body, status, headers = {}) {
 
 function error(kind, status) {
   return json({ error: kind }, status, { "X-Sync-Error": kind });
+}
+
+// Compares in constant time so response timing does not reveal how much of the token matched.
+function tokenMatches(presented, expected) {
+  const encoder = new TextEncoder();
+  const a = encoder.encode(presented ?? "");
+  const b = encoder.encode(expected);
+  if (a.byteLength !== b.byteLength) return false;
+  return crypto.subtle.timingSafeEqual(a, b);
 }
