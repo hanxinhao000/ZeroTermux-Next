@@ -1,7 +1,6 @@
 package dev.zerotermux.catalog.data
 
 import java.io.File
-import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.KeyFactory
@@ -185,21 +184,14 @@ internal object CatalogStore {
         val temporary = File(dir, "$name.tmp")
         try {
             temporary.writeBytes(bytes)
-            try {
-                Files.move(
-                    temporary.toPath(),
-                    File(dir, name).toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE,
-                )
-            } catch (e: AtomicMoveNotSupportedException) {
-                // Same-directory rename is atomic on Android's filesystems anyway.
-                Files.move(
-                    temporary.toPath(),
-                    File(dir, name).toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                )
-            }
+            // A same-directory rename is atomic on Android's filesystems; a filesystem that
+            // cannot do it fails the write rather than risking a torn cache.
+            Files.move(
+                temporary.toPath(),
+                File(dir, name).toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
         } finally {
             temporary.delete()
         }
