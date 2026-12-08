@@ -21,12 +21,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -53,7 +51,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.CenteredList
@@ -95,14 +92,10 @@ import java.util.Date
 private enum class PluginFilter(val label: Int) { All(R.string.filter_all), Installed(R.string.filter_installed), Updates(R.string.filter_updates) }
 
 @Composable
-private fun worksInText(entry: PluginEntry): String {
-    val separator = stringResource(R.string.list_separator)
-    val distributions = entry.worksIn?.map { stringResource(it.label) }?.joinToString(separator)
-        ?: stringResource(R.string.all_environments)
-    // A runtime declaration narrows the targets further, so it is named next to the distributions.
-    val runtimes = entry.runtimes?.map { stringResource(it.shortLabel) }?.joinToString(separator)
-    return facts(distributions, runtimes)
-}
+private fun worksInText(entry: PluginEntry): String = pluginScopeText(
+    environments = entry.worksIn?.map { stringResource(it.label) },
+    runtimes = entry.runtimes?.map { stringResource(it.shortLabel) },
+)
 
 @Composable
 internal fun PluginMarket(
@@ -300,7 +293,6 @@ private fun originTagRes(origin: PackageOrigin): Int = when (origin) {
     PackageOrigin.Community -> R.string.origin_community
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PluginDetail(
     entry: PluginEntry,
@@ -458,33 +450,7 @@ internal fun PluginDetail(
         }
         item {
             DetailSection(stringResource(R.string.plugin_works_in)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val targets = entry.worksIn
-                    if (targets == null) {
-                        Text(stringResource(R.string.all_environments))
-                    } else {
-                        targets.forEach { distribution ->
-                            Row(
-                                Modifier.background(colors.surfaceContainerLow, CircleShape).padding(start = 12.dp, end = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                DistributionIcon(distribution, size = 24.dp)
-                                Text(stringResource(distribution.label), Modifier.heightIn(min = 32.dp).padding(vertical = 6.dp))
-                            }
-                        }
-                    }
-                }
-                entry.runtimes?.let { runtimes ->
-                    Text(
-                        stringResource(
-                            R.string.plugin_runtimes,
-                            runtimes.map { stringResource(it.shortLabel) }.joinToString(stringResource(R.string.list_separator)),
-                        ),
-                        modifier = Modifier.padding(top = 8.dp),
-                        color = colors.onSurfaceVariant,
-                    )
-                }
+                Text(worksInText(entry), style = MaterialTheme.typography.bodyMedium)
             }
         }
         item {
@@ -783,10 +749,10 @@ internal fun PluginImportConfirm(
                 item {
                     DetailSection(stringResource(R.string.plugin_works_in)) {
                         Text(
-                            manifest.environments
-                                ?.map { stringResource(it.distribution.label) }
-                                ?.joinToString(stringResource(R.string.list_separator))
-                                ?: stringResource(R.string.all_environments),
+                            pluginScopeText(
+                                environments = manifest.environments?.map { stringResource(it.distribution.label) },
+                                runtimes = null,
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }

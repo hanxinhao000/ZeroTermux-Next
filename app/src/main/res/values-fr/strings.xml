@@ -314,7 +314,6 @@
     <string name="update_to">Mettre à jour vers %1$s</string>
     <string name="plugin_enabled">Activé</string>
     <string name="plugin_works_in">Fonctionne dans</string>
-    <string name="plugin_runtimes">Modes d\'exécution : %1$s</string>
     <string name="plugin_changes">Ce qu\'il modifie</string>
     <string name="plugin_changes_note">Déclaré par le développeur. Les plugins installés s\'exécutent avec vos autorisations.</string>
     <string name="plugin_changes_ui">Interface</string>
@@ -357,6 +356,10 @@
     <string name="plugin_backup_ui">Affiche l\'heure de la dernière sauvegarde dans les détails de l\'environnement</string>
     <string name="plugin_backup_exec1">Lit les fichiers de l\'environnement</string>
     <string name="plugin_backup_exec2">Écrit à un emplacement de stockage choisi</string>
+    <string name="plugin_prootkit">Boîte à outils PRoot</string>
+    <string name="plugin_prootkit_summary">Outils système testés uniquement dans les environnements PRoot.</string>
+    <string name="plugin_prootkit_about">Un ensemble d\'outils système qui dépendent de la gestion des chemins de PRoot ; il déclare ne prendre en charge que le mode d\'exécution PRoot.</string>
+    <string name="plugin_prootkit_exec1">Lit et écrit les chemins système dans les environnements PRoot</string>
     <string name="zerotermux_team">Équipe ZeroTermux</string>
     <string name="list_separator">, </string>
     <string name="just_now">à l\'instant</string>
@@ -419,6 +422,7 @@
     <string name="plugin_mirror_whatsnew">0.9.4 : les miroirs sont mesurés en parallèle et triés par latence.</string>
     <string name="plugin_qemu_whatsnew">3.0.2 : corrige la perte réseau lors de la reprise d\'une machine en pause.</string>
     <string name="plugin_backup_whatsnew">1.0.1 : affiche la taille de la sauvegarde dans la notification de fin.</string>
+    <string name="plugin_prootkit_whatsnew">0.3.0 : Première version.</string>
     <string name="save">Enregistrer</string>
     <string name="continue_using">Continuer dans %1$s</string>
     <string name="ssh_auth_security_key">Clé de sécurité</string>

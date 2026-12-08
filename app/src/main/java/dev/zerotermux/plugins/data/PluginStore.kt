@@ -66,6 +66,14 @@ internal val PluginCatalog = listOf(
         // Leaves out chroot-ng, so a listed distribution running on it is not a target.
         runtimes = setOf(RuntimeKind.PRoot, RuntimeKind.Chroot),
     ),
+    Plugin(
+        "prootkit", R.string.plugin_prootkit, R.string.plugin_prootkit_summary, R.string.plugin_prootkit_about,
+        "prootkit-dev", null, false, "0.3.0", "1.2k", "MIT",
+        "https://github.com/prootkit/zt-prootkit", "https://github.com/prootkit/zt-prootkit/issues", null,
+        emptyList(), listOf(R.string.plugin_prootkit_exec1), R.string.plugin_prootkit_whatsnew,
+        // No distribution list: the scope line must show the runtime alone, not "all environments".
+        runtimes = setOf(RuntimeKind.PRoot),
+    ),
 )
 
 /**
@@ -505,4 +513,5 @@ private val ExampleInstalls = mapOf(
     "colors" to PluginInstall("2.0.1", enabled = true),
     "mirror" to PluginInstall("0.9.4", enabled = true, environments = setOf(1L, 2L)),
     "backup" to PluginInstall("1.0.1", enabled = false, environments = setOf(1L)),
+    "prootkit" to PluginInstall("0.3.0", enabled = true),
 )

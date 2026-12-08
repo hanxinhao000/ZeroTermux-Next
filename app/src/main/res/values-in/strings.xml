@@ -314,7 +314,6 @@
     <string name="update_to">Perbarui ke %1$s</string>
     <string name="plugin_enabled">Aktif</string>
     <string name="plugin_works_in">Berfungsi di</string>
-    <string name="plugin_runtimes">Runtime: %1$s</string>
     <string name="plugin_changes">Yang diubah</string>
     <string name="plugin_changes_note">Dinyatakan oleh pengembang. Plugin terinstal berjalan dengan izin Anda.</string>
     <string name="plugin_changes_ui">Antarmuka</string>
@@ -357,6 +356,10 @@
     <string name="plugin_backup_ui">Menampilkan waktu cadangan terakhir di detail lingkungan</string>
     <string name="plugin_backup_exec1">Membaca file di lingkungan</string>
     <string name="plugin_backup_exec2">Menulis ke lokasi penyimpanan yang Anda pilih</string>
+    <string name="plugin_prootkit">Kotak Perkakas PRoot</string>
+    <string name="plugin_prootkit_summary">Perkakas sistem yang hanya diuji di dalam lingkungan PRoot.</string>
+    <string name="plugin_prootkit_about">Sekumpulan perkakas sistem yang bergantung pada penanganan jalur PRoot; hanya menyatakan dukungan untuk runtime PRoot.</string>
+    <string name="plugin_prootkit_exec1">Membaca dan menulis jalur sistem di dalam lingkungan PRoot</string>
     <string name="zerotermux_team">Tim ZeroTermux</string>
     <string name="list_separator">, </string>
     <string name="just_now">baru saja</string>
@@ -419,6 +422,7 @@
     <string name="plugin_mirror_whatsnew">0.9.4: Mirror diukur secara paralel dan diurutkan menurut latensi.</string>
     <string name="plugin_qemu_whatsnew">3.0.2: Memperbaiki hilangnya jaringan saat melanjutkan mesin yang dijeda.</string>
     <string name="plugin_backup_whatsnew">1.0.1: Menampilkan ukuran cadangan di notifikasi penyelesaian.</string>
+    <string name="plugin_prootkit_whatsnew">0.3.0: Rilis pertama.</string>
     <string name="save">Simpan</string>
     <string name="continue_using">Lanjutkan di %1$s</string>
     <string name="ssh_auth_security_key">Kunci keamanan</string>

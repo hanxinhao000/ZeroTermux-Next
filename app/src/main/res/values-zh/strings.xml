@@ -331,7 +331,6 @@
     <string name="update_to">更新到 %1$s</string>
     <string name="plugin_enabled">启用</string>
     <string name="plugin_works_in">适用环境</string>
-    <string name="plugin_runtimes">运行方式：%1$s</string>
     <string name="plugin_changes">会改变什么</string>
     <string name="plugin_changes_note">以下内容由开发者声明。插件安装后以你的身份运行。</string>
     <string name="plugin_changes_ui">界面</string>
@@ -374,6 +373,10 @@
     <string name="plugin_backup_ui">在环境详情中显示上次备份时间</string>
     <string name="plugin_backup_exec1">读取环境中的文件</string>
     <string name="plugin_backup_exec2">写入你选择的存储位置</string>
+    <string name="plugin_prootkit">PRoot 工具箱</string>
+    <string name="plugin_prootkit_summary">只在 PRoot 环境中测试过的系统工具。</string>
+    <string name="plugin_prootkit_about">一组依赖 PRoot 路径处理的系统工具，仅声明支持 PRoot 运行方式。</string>
+    <string name="plugin_prootkit_exec1">在 PRoot 环境内读写系统路径</string>
     <string name="zerotermux_team">ZeroTermux 团队</string>
     <plurals name="session_count">
         <item quantity="other">%d 个会话</item>
@@ -454,6 +457,7 @@
     <string name="plugin_mirror_whatsnew">0.9.4：测速改为并行进行，结果按延迟排序。</string>
     <string name="plugin_qemu_whatsnew">3.0.2：修正暂停后恢复时网络断开的问题。</string>
     <string name="plugin_backup_whatsnew">1.0.1：备份完成后在通知中显示文件大小。</string>
+    <string name="plugin_prootkit_whatsnew">0.3.0：首个版本。</string>
     <string name="save">保存</string>
     <string name="continue_using">继续使用 %1$s</string>
     <string name="ssh_auth_security_key">安全密钥</string>

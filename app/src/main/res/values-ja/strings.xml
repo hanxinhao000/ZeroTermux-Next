@@ -314,7 +314,6 @@
     <string name="update_to">%1$s に更新</string>
     <string name="plugin_enabled">有効</string>
     <string name="plugin_works_in">対応環境</string>
-    <string name="plugin_runtimes">実行方式：%1$s</string>
     <string name="plugin_changes">変更内容</string>
     <string name="plugin_changes_note">開発者による申告です。インストールしたプラグインはユーザーの権限で実行されます。</string>
     <string name="plugin_changes_ui">インターフェース</string>
@@ -357,6 +356,10 @@
     <string name="plugin_backup_ui">環境の詳細に前回のバックアップ時刻を表示します</string>
     <string name="plugin_backup_exec1">環境内のファイルを読み取ります</string>
     <string name="plugin_backup_exec2">選択したストレージ位置に書き込みます</string>
+    <string name="plugin_prootkit">PRoot ツールボックス</string>
+    <string name="plugin_prootkit_summary">PRoot 環境内でのみテストされたシステムツール。</string>
+    <string name="plugin_prootkit_about">PRoot のパス処理に依存するシステムツール群。PRoot ランタイムのみをサポートすると宣言しています。</string>
+    <string name="plugin_prootkit_exec1">PRoot 環境内でシステムパスを読み書きします</string>
     <string name="zerotermux_team">ZeroTermux チーム</string>
     <string name="list_separator">、</string>
     <string name="just_now">たった今</string>
@@ -419,6 +422,7 @@
     <string name="plugin_mirror_whatsnew">0.9.4：ミラーの計測を並列化し、レイテンシー順に並べ替えました。</string>
     <string name="plugin_qemu_whatsnew">3.0.2：一時停止したマシンの再開時にネットワークが切断される問題を修正しました。</string>
     <string name="plugin_backup_whatsnew">1.0.1：バックアップ完了通知にファイルサイズを表示するようになりました。</string>
+    <string name="plugin_prootkit_whatsnew">0.3.0：初回リリース。</string>
     <string name="save">保存</string>
     <string name="continue_using">%1$s で続行</string>
     <string name="ssh_auth_security_key">セキュリティキー</string>

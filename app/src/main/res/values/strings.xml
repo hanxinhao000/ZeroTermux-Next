@@ -348,7 +348,6 @@
     <string name="update_to">Update to %1$s</string>
     <string name="plugin_enabled">Enabled</string>
     <string name="plugin_works_in">Works in</string>
-    <string name="plugin_runtimes">Runtimes: %1$s</string>
     <string name="plugin_changes">What it changes</string>
     <string name="plugin_changes_note">Declared by the developer. Installed plugins run with your permissions.</string>
     <string name="plugin_changes_ui">Interface</string>
@@ -391,6 +390,10 @@
     <string name="plugin_backup_ui">Shows the last backup time in environment details</string>
     <string name="plugin_backup_exec1">Reads files in the environment</string>
     <string name="plugin_backup_exec2">Writes to a storage location you choose</string>
+    <string name="plugin_prootkit">PRoot Toolbox</string>
+    <string name="plugin_prootkit_summary">System tools tested only inside PRoot environments.</string>
+    <string name="plugin_prootkit_about">A set of system tools that depend on PRoot\'s path handling; it declares support for the PRoot runtime only.</string>
+    <string name="plugin_prootkit_exec1">Reads and writes system paths inside PRoot environments</string>
     <string name="zerotermux_team">ZeroTermux team</string>
     <plurals name="session_count">
         <item quantity="one">%d session</item>
@@ -477,6 +480,7 @@
     <string name="plugin_mirror_whatsnew">0.9.4: Mirrors are measured in parallel and sorted by latency.</string>
     <string name="plugin_qemu_whatsnew">3.0.2: Fixes network loss when resuming a paused machine.</string>
     <string name="plugin_backup_whatsnew">1.0.1: Shows the backup size in the completion notification.</string>
+    <string name="plugin_prootkit_whatsnew">0.3.0: First release.</string>
     <string name="save">Save</string>
     <string name="continue_using">Continue in %1$s</string>
     <string name="ssh_auth_security_key">Security key</string>

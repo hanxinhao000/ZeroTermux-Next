@@ -314,7 +314,6 @@
     <string name="update_to">%1$s 버전으로 업데이트</string>
     <string name="plugin_enabled">사용</string>
     <string name="plugin_works_in">사용 가능 환경</string>
-    <string name="plugin_runtimes">런타임: %1$s</string>
     <string name="plugin_changes">변경 내용</string>
     <string name="plugin_changes_note">개발자가 선언한 내용입니다. 설치된 플러그인은 사용자 권한으로 실행됩니다.</string>
     <string name="plugin_changes_ui">인터페이스</string>
@@ -357,6 +356,10 @@
     <string name="plugin_backup_ui">환경 세부정보에 마지막 백업 시간을 표시합니다</string>
     <string name="plugin_backup_exec1">환경의 파일을 읽습니다</string>
     <string name="plugin_backup_exec2">선택한 저장 위치에 씁니다</string>
+    <string name="plugin_prootkit">PRoot 도구함</string>
+    <string name="plugin_prootkit_summary">PRoot 환경에서만 테스트된 시스템 도구입니다.</string>
+    <string name="plugin_prootkit_about">PRoot의 경로 처리를 사용하는 시스템 도구 모음입니다. PRoot 런타임만 지원한다고 선언합니다.</string>
+    <string name="plugin_prootkit_exec1">PRoot 환경 안에서 시스템 경로를 읽고 씁니다</string>
     <string name="zerotermux_team">ZeroTermux 팀</string>
     <string name="list_separator">, </string>
     <string name="just_now">방금</string>
@@ -419,6 +422,7 @@
     <string name="plugin_mirror_whatsnew">0.9.4: 미러를 병렬로 측정하고 지연 시간순으로 정렬합니다.</string>
     <string name="plugin_qemu_whatsnew">3.0.2: 일시 중지한 머신을 재개할 때 네트워크가 끊기는 문제를 수정했습니다.</string>
     <string name="plugin_backup_whatsnew">1.0.1: 백업 완료 알림에 백업 크기를 표시합니다.</string>
+    <string name="plugin_prootkit_whatsnew">0.3.0: 첫 릴리스입니다.</string>
     <string name="save">저장</string>
     <string name="continue_using">%1$s 계속 사용</string>
     <string name="ssh_auth_security_key">보안 키</string>

@@ -3,11 +3,13 @@ package dev.zerotermux.plugins.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalConfiguration
 import dev.zerotermux.R
+import dev.zerotermux.common.facts
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.ScriptFailureKind
+import dev.zerotermux.plugins.pluginScopeFacts
 
 /**
  * Plugin text in the app's language: Chinese when the app runs in Chinese, English otherwise.
@@ -17,6 +19,22 @@ import dev.zerotermux.plugins.ScriptFailureKind
 internal fun LocalizedText.resolve(): String {
     val isZh = LocalConfiguration.current.locales[0]?.language?.startsWith("zh") == true
     return if (isZh) zh ?: en else en
+}
+
+/**
+ * The "works in" scope as one line, shared by the market row, the plugin detail page and the
+ * import confirm: only the restrictions the plugin declares are named — each side's labels
+ * joined by the list separator, the sides joined as facts. "All environments" appears only
+ * when neither side restricts the plugin.
+ */
+@Composable
+internal fun pluginScopeText(environments: List<String>?, runtimes: List<String>?): String {
+    val parts = pluginScopeFacts(environments, runtimes, stringResource(R.string.list_separator))
+    return if (parts == null) {
+        stringResource(R.string.all_environments)
+    } else {
+        facts(*parts.toTypedArray())
+    }
 }
 
 /** What a plugin script answered, as one line of text; empty when it answered nothing usable. */
