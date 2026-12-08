@@ -175,6 +175,12 @@ The app icon is three stacked session cards plus a prompt; the source file is `d
 - A crash report is saved on the device when the crash happens and the next launch asks whether to review and send it; it is never uploaded automatically. A failed send stays on the page with a retry, and a successful one says so.
 - A report never contains terminal content, commands, file names, host addresses, user names, keys, or anything the person typed; the call stack is sanitized during assembly. The rules and field format are in runtime.md.
 
+## Mock data and build types
+
+- Release builds present only features that have a real implementation; entries for features that have none do not appear. Debug and demo builds may carry mock implementations, but they appear only while the "mock data" master switch is on; with it off they show real data only, like a release build, and missing data shows an empty state.
+- Whether an entry exists is decided by the build type, not by runtime state: a release build never shows a mock entry even if a stored "on" record exists, and the "mock data" switch itself lives only in the debug tools of debug and demo builds.
+- Data produced by mock implementations is never written to saved data: it carries the `example-` prefix or a fixed ID and leaves no trace once the switch is off; placeholder readings stand in for missing measurements only while the switch is on.
+
 ## Prototype acceptance
 
 On an Android emulator, check light, dark, Chinese, English, 150% font size, and landscape; confirm every tappable element has an accessibility name.

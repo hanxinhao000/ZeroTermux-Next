@@ -153,11 +153,11 @@ class SshKeyStoreTest {
         val store = newStore()
         assertEquals(IdentityResult.Deleted, runBlocking { store.identity("missing", null) })
 
-        val securityKey = store.registerSecurityKey("token", true)
-        assertEquals(IdentityResult.Unsupported, runBlocking { store.identity(securityKey.id, null) })
+        val demo = newStore(showExamples = true)
+        val securityKey = demo.registerSecurityKey("token", true)
+        assertEquals(IdentityResult.Unsupported, runBlocking { demo.identity(securityKey.id, null) })
 
         // The example entries carry no private material and must never sign.
-        val demo = newStore(showExamples = true)
         assertEquals(IdentityResult.Unavailable, runBlocking { demo.identity(SshKeyStore.EXAMPLE_KEY, null) })
 
         val key = runBlocking { store.generateKey("laptop", SshKeyType.Ed25519, null) }
@@ -173,6 +173,33 @@ class SshKeyStoreTest {
             fail("expected IllegalArgumentException")
         } catch (expected: IllegalArgumentException) {
         }
+    }
+
+    @Test
+    fun securityKeyRegistrationExistsOnlyWhileExamplesAreOn() {
+        val off = newStore()
+        try {
+            off.registerSecurityKey("token", true)
+            fail("expected IllegalArgumentException")
+        } catch (expected: IllegalArgumentException) {
+        }
+        assertTrue(off.keys.value.none { it.type.securityKey })
+    }
+
+    @Test
+    fun registeredSecurityKeyIsExampleData() {
+        val storage = MemoryStorage()
+        val store = newStore(storage, showExamples = true)
+        val key = store.registerSecurityKey("token", true)
+        assertTrue(key.id.startsWith(SshKeyStore.EXAMPLE_PREFIX))
+        assertTrue(store.keys.value.any { it.id == key.id })
+        assertEquals(IdentityResult.Unsupported, runBlocking { store.identity(key.id, null) })
+
+        // It is mock data: switching examples off drops it, and it never reaches the saved keys.
+        store.setExamples(false)
+        assertTrue(store.keys.value.none { it.id == key.id })
+        val restarted = newStore(storage, showExamples = true)
+        assertTrue(restarted.keys.value.none { it.id == key.id })
     }
 
     @Test

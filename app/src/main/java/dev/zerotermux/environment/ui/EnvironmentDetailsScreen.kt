@@ -111,6 +111,8 @@ internal fun EnvironmentDetails(
     profileUsage: Map<String, Int>,
     profileActions: RuntimeProfileActions,
     onProfile: (String) -> Unit,
+    /** Example data is on: the .ztpreview export and the sample activity readings exist only then. */
+    showExamples: Boolean,
     /** Starts writing this environment's manifest to the chosen file; the result arrives via [manifestExport]. */
     onExport: (Uri, String) -> Unit,
     /** Latest manifest-export result; survives rotation because the write runs above the page. */
@@ -213,7 +215,7 @@ internal fun EnvironmentDetails(
             ) {
                 Column {
                     HomeGroupHeading(stringResource(R.string.details_activity))
-                    ActivityPanel(environment, now)
+                    ActivityPanel(environment, now, showExamples)
                 }
             }
         }
@@ -328,11 +330,13 @@ internal fun EnvironmentDetails(
                             icon = R.drawable.ic_settings,
                         )
                     }
-                    AppActionRow(
-                        stringResource(if (exporting) R.string.export_in_progress else R.string.export_environment),
-                        onClick = { if (!exporting) exportPicker.launch(previewFilename(name)) },
-                        icon = R.drawable.ic_export,
-                    )
+                    if (showExamples) {
+                        AppActionRow(
+                            stringResource(if (exporting) R.string.export_in_progress else R.string.export_environment),
+                            onClick = { if (!exporting) exportPicker.launch(previewFilename(name)) },
+                            icon = R.drawable.ic_export,
+                        )
+                    }
                     if (environment.canDelete) {
                         AppActionRow(stringResource(R.string.delete_environment), onDelete, icon = R.drawable.ic_delete, destructive = true)
                     }
@@ -358,49 +362,73 @@ internal fun EnvironmentDetails(
 
 /**
  * Uptime, memory and CPU with a short trend line. The real backend fills `environment.activity`
- * from /proc; environments without real readings — the mock's — keep the stable sample series.
+ * from /proc; while example data is on, environments without real readings keep the stable
+ * sample series, and with it off missing readings stay empty rather than showing invented ones.
  */
 @Composable
-private fun ActivityPanel(environment: LinuxEnvironment, now: Long) {
+private fun ActivityPanel(environment: LinuxEnvironment, now: Long, showExamples: Boolean) {
     val colors = MaterialTheme.colorScheme
     val accent = environment.distribution.accent()
-    val activity = environment.activity
-    val samples = remember(environment.id, activity) {
-        activity?.cpuTrend?.takeIf { it.size >= 2 } ?: sampleSeries(environment.id)
+    val readings = remember(environment.id, environment.activity, showExamples) {
+        activityReadings(environment, showExamples)
     }
+    val samples = readings.trend
     val uptime = environment.startedAt?.let { durationText(now - it) }
-    val memory = activity?.let {
-        "${formatBytes(it.memoryBytes)} / ${formatBytes(it.memoryTotalBytes)}"
-    } ?: "1.21 / 3.80 GB"
-    val cpu = activity?.let { "${it.cpuPercent.toInt()}%" }
-        ?: "${(samples.last() * 100).toInt()}%"
     Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Metric(stringResource(R.string.metric_uptime), uptime ?: "—")
-                Metric(stringResource(R.string.metric_memory), memory)
-                Metric(stringResource(R.string.metric_cpu), cpu)
+                Metric(stringResource(R.string.metric_memory), readings.memory)
+                Metric(stringResource(R.string.metric_cpu), readings.cpu)
             }
-            val chartLabel = stringResource(R.string.metric_cpu_trend)
-            Canvas(Modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = chartLabel }) {
-                val step = size.width / (samples.size - 1)
-                val path = Path()
-                samples.forEachIndexed { index, value ->
-                    val point = Offset(index * step, size.height * (1f - value))
-                    if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+            if (samples.size >= 2) {
+                val chartLabel = stringResource(R.string.metric_cpu_trend)
+                Canvas(Modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = chartLabel }) {
+                    val step = size.width / (samples.size - 1)
+                    val path = Path()
+                    samples.forEachIndexed { index, value ->
+                        val point = Offset(index * step, size.height * (1f - value))
+                        if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+                    }
+                    drawPath(path, accent, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+                    val fill = Path().apply {
+                        addPath(path)
+                        lineTo(size.width, size.height)
+                        lineTo(0f, size.height)
+                        close()
+                    }
+                    drawPath(fill, accent.copy(alpha = 0.10f))
                 }
-                drawPath(path, accent, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
-                val fill = Path().apply {
-                    addPath(path)
-                    lineTo(size.width, size.height)
-                    lineTo(0f, size.height)
-                    close()
-                }
-                drawPath(fill, accent.copy(alpha = 0.10f))
             }
         }
     }
 }
+
+/** What the activity card can honestly show for [environment] under the current data mode. */
+internal data class ActivityReadings(val memory: String, val cpu: String, val trend: List<Float>)
+
+/**
+ * Real readings whenever the backend sampled them; the mock's stable sample series and its
+ * placeholder memory only while example data is on. With it off, missing readings stay "—"
+ * and no trend is drawn — a running environment shows real numbers or nothing.
+ */
+internal fun activityReadings(environment: LinuxEnvironment, showExamples: Boolean): ActivityReadings {
+    val activity = environment.activity
+    val trend = activity?.cpuTrend?.takeIf { it.size >= 2 }
+        ?: sampleSeries(environment.id).takeIf { showExamples }
+        ?: emptyList()
+    return ActivityReadings(
+        memory = activity?.let {
+            "${formatBytes(it.memoryBytes)} / ${formatBytes(it.memoryTotalBytes)}"
+        } ?: if (showExamples) MOCK_MEMORY else "—",
+        cpu = activity?.let { "${it.cpuPercent.toInt()}%" }
+            ?: trend.lastOrNull()?.let { "${(it * 100).toInt()}%" }
+            ?: "—",
+        trend = trend,
+    )
+}
+
+private const val MOCK_MEMORY = "1.21 / 3.80 GB"
 
 @Composable
 private fun Metric(label: String, value: String) {

@@ -740,6 +740,7 @@ internal fun ZeroTermuxApp(
                 catalog = catalogItems,
                 catalogState = catalogState,
                 catalogConfigured = model.catalogRepository.configured,
+                localImport = snapshot.showExamples,
                 onRefreshCatalog = model.catalogRepository::refresh,
                 installStates = model.rootfsInstalls.states,
                 onSendReport = if (reportConfigured) { draft -> openReport(draft) } else null,
@@ -781,7 +782,7 @@ internal fun ZeroTermuxApp(
                                 Text(stringResource(if (allSelected) R.string.clear_selection else R.string.select_all))
                             }
                         } else if (key.page == Page.SshKeys) {
-                            SshKeyAddButton(keyActions, onCreated = {})
+                            SshKeyAddButton(keyActions, showExamples = snapshot.showExamples, onCreated = {})
                         } else if (key.page == null) {
                             if (nav.destination == Destination.Environments &&
                                 (snapshot.environments.isNotEmpty() || ssh.hosts.isNotEmpty())
@@ -802,6 +803,7 @@ internal fun ZeroTermuxApp(
                     label = "bottom bar",
                 ) { batch -> if (batch) {
                     EnvironmentBatchBar(
+                        showExport = snapshot.showExamples,
                         canExport = canBatchExport && !batchExportRunning && exportRequestedIds.isEmpty(),
                         canDelete = canBatchDelete && !batchExportRunning,
                         onExport = {
@@ -883,6 +885,7 @@ internal fun ZeroTermuxApp(
                         profileUsage = profileUsage(snapshot.environments),
                         profileActions = model.profileActions,
                         onProfile = { model.backend.setProfile(environment.id, it) },
+                        showExamples = snapshot.showExamples,
                         onExport = { uri, name ->
                             model.exportManifest(environment.id, uri, environment.distribution, name)
                         },
@@ -1018,6 +1021,8 @@ internal fun ZeroTermuxApp(
             hosts = ssh.hosts,
             keys = sshKeys,
             keyActions = keyActions,
+            // Only the mock's example hosts can run security-key sign-in; new and real hosts cannot.
+            securityKeyAuth = editSshId?.let { model.ssh.isExampleHost(it) } == true,
             onDismiss = {
                 showAddSsh = false
                 editSshId = null

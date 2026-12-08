@@ -45,6 +45,8 @@ internal class SshKeyStore(
     private val state = MutableStateFlow(readKeys())
     val keys = state.asStateFlow()
     private val random = SecureRandom()
+    /** Whether example data is on; only then may the mock's security-key registration run. */
+    private var examplesOn = false
 
     init {
         setExamples(showExamples)
@@ -52,6 +54,7 @@ internal class SshKeyStore(
 
     /** Example keys cover each kind: a plain key, a passphrase-protected one and a security key with a PIN. */
     fun setExamples(show: Boolean) {
+        examplesOn = show
         val own = state.value.filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
         if (!show) {
             state.value = own
@@ -68,8 +71,19 @@ internal class SshKeyStore(
 
     fun find(id: String?): SshKey? = state.value.find { it.id == id }
 
-    fun registerSecurityKey(name: String, pin: Boolean): SshKey =
-        add(key(UUID.randomUUID().toString(), name, SshKeyType.Ed25519Sk, SshKeyOrigin.Registered, false, pin))
+    /**
+     * The mock's stand-in for registering a security key: there is no real token to ask, so it
+     * fabricates the public half and adds an `example-` key — never persisted and dropped when
+     * the switch goes off, like every other piece of example data. Only the mock's flows can
+     * use it, so it refuses to run while example data is off.
+     */
+    fun registerSecurityKey(name: String, pin: Boolean): SshKey {
+        require(examplesOn) { "security key registration is a mock feature" }
+        return add(key(
+            "${EXAMPLE_PREFIX}registered-${UUID.randomUUID()}",
+            name, SshKeyType.Ed25519Sk, SshKeyOrigin.Registered, false, pin,
+        ))
+    }
 
     /**
      * Generates a real ECDSA P-384, Ed25519 or RSA-4096 key pair and stores it sealed.

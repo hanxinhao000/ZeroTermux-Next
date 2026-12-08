@@ -56,21 +56,25 @@ import dev.zerotermux.ssh.KeyRequest
 import dev.zerotermux.ssh.SshAuthMethod
 import dev.zerotermux.ssh.SshAuthentication
 import dev.zerotermux.ssh.SshHost
+import dev.zerotermux.ssh.offeredAuthMethods
 
 @Composable
 internal fun SshAuthenticationFields(
     selection: SshAuthentication,
     keys: List<SshKey>,
     keyActions: SshKeyActions,
+    /** Whether security-key sign-in can run here; only the mock's hosts support it. */
+    securityKeyAuth: Boolean,
     onSelection: (SshAuthentication) -> Unit,
 ) {
     var showKeys by rememberSaveable { mutableStateOf(false) }
     var request by rememberSaveable { mutableStateOf<KeyRequest?>(null) }
+    val methods = offeredAuthMethods(securityKeyAuth, selection.method)
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(R.string.ssh_authentication), style = MaterialTheme.typography.labelLarge)
         SegmentedChoice(
-            options = SshAuthMethod.entries.map {
+            options = methods.map {
                 SegmentOption(
                     stringResource(it.shortLabel),
                     compactLabel = when (it) {
@@ -80,9 +84,9 @@ internal fun SshAuthenticationFields(
                     },
                 )
             },
-            selected = selection.method.ordinal,
+            selected = methods.indexOf(selection.method),
             onSelect = { index ->
-                val method = SshAuthMethod.entries[index]
+                val method = methods[index]
                 if (method != selection.method) onSelection(SshAuthentication(method))
             },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -96,7 +100,10 @@ internal fun SshAuthenticationFields(
         } else {
             val securityKey = selection.method == SshAuthMethod.SecurityKey
             val choices = keys.filter { it.type.securityKey == securityKey }
-            val creations = if (securityKey) listOf(KeyRequest.SecurityKey) else listOf(KeyRequest.Generate, KeyRequest.Import)
+            val creations = when {
+                securityKey -> if (securityKeyAuth) listOf(KeyRequest.SecurityKey) else emptyList()
+                else -> listOf(KeyRequest.Generate, KeyRequest.Import)
+            }
             val chosen = keys.find { it.id == selection.keyId }
             Box {
                 // Text starts at the same left edge as the fields above it.

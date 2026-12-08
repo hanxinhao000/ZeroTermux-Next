@@ -67,6 +67,7 @@ import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.SshKeyActions
 import dev.zerotermux.ssh.SshKeyType
+import dev.zerotermux.ssh.offeredKeyRequests
 import dev.zerotermux.terminal.TerminalBackground
 import dev.zerotermux.terminal.TerminalForeground
 import dev.zerotermux.terminal.TerminalTextStyle
@@ -98,13 +99,13 @@ internal fun SshKeyIcon(key: SshKey, size: androidx.compose.ui.unit.Dp = 40.dp) 
 
 /** The "Add" menu of the keys page: generate, import a key file or register a security key. */
 @Composable
-internal fun SshKeyAddButton(keyActions: SshKeyActions, onCreated: (SshKey) -> Unit) {
+internal fun SshKeyAddButton(keyActions: SshKeyActions, showExamples: Boolean, onCreated: (SshKey) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var request by rememberSaveable { mutableStateOf<KeyRequest?>(null) }
     Box {
         AddButton(onClick = { expanded = true })
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            KeyRequest.entries.forEach { choice ->
+            offeredKeyRequests(showExamples).forEach { choice ->
                 DropdownMenuItem(
                     text = { Text(stringResource(choice.label)) },
                     leadingIcon = { AppIcon(choice.icon) },

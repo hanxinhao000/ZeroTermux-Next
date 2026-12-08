@@ -39,5 +39,13 @@ internal fun SshAuthentication.initialStep(key: SshKey?): AuthStep? = when {
     else -> null
 }
 
+/**
+ * The methods an authentication picker offers. Security-key sign-in has no real backend yet —
+ * only the mock can run it — so it is offered only where the mock applies; a saved selection
+ * stays listed so it remains visible and can be changed away from.
+ */
+internal fun offeredAuthMethods(securityKeyAuth: Boolean, current: SshAuthMethod): List<SshAuthMethod> =
+    SshAuthMethod.entries.filter { it != SshAuthMethod.SecurityKey || securityKeyAuth || it == current }
+
 /** How long a waiting step gives the person to connect or touch the key. */
 internal const val SECURITY_KEY_TIMEOUT_MS = 30_000L

@@ -118,6 +118,8 @@ internal fun CreateEnvironmentScreen(
     catalogState: CatalogState,
     /** False when the build has no download sites: the cloud source is not offered at all. */
     catalogConfigured: Boolean,
+    /** False while example data is off: importing a .ztpreview is a mock feature, not offered. */
+    localImport: Boolean,
     onRefreshCatalog: () -> Unit,
     /** Install progress per environment id, for packages that really download. */
     installStates: StateFlow<Map<Long, RootfsInstall>>,
@@ -233,6 +235,14 @@ internal fun CreateEnvironmentScreen(
     }
 
     BackHandler(onBack = ::goBack)
+    // The local source exists only while example data is on; if the switch went off mid-flow,
+    // the saved stage would otherwise stay on a source that no longer exists.
+    LaunchedEffect(localImport) {
+        if (!localImport && source == CreationSource.Local) {
+            source = CreationSource.Cloud
+            stage = CreationStage.Sources
+        }
+    }
     LaunchedEffect(stage) {
         if (stage == CreationStage.Transfer && !realInstall) {
             // An interrupted download stops partway through the download phase, or at once when resumed past it.
@@ -302,16 +312,18 @@ internal fun CreateEnvironmentScreen(
                             supporting = stringResource(R.string.from_cloud_body),
                         )
                     }
-                    AppActionRow(
-                        stringResource(R.string.from_local),
-                        onClick = {
-                            source = CreationSource.Local
-                            fileError = false
-                            stage = CreationStage.LocalFile
-                        },
-                        icon = R.drawable.ic_file_import,
-                        supporting = stringResource(R.string.from_local_body),
-                    )
+                    if (localImport) {
+                        AppActionRow(
+                            stringResource(R.string.from_local),
+                            onClick = {
+                                source = CreationSource.Local
+                                fileError = false
+                                stage = CreationStage.LocalFile
+                            },
+                            icon = R.drawable.ic_file_import,
+                            supporting = stringResource(R.string.from_local_body),
+                        )
+                    }
                     AppActionRow(
                         stringResource(R.string.termux_default_environment),
                         onClick = onEnableTermux,

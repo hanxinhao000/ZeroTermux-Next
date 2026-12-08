@@ -57,6 +57,14 @@ internal sealed interface KeyImportResult {
 internal enum class KeyRequest { Generate, Import, SecurityKey }
 
 /**
+ * The ways the add-key menu offers. Registering a security key has no real implementation —
+ * it fabricates the key a token would return — so it exists only while example data is on,
+ * the same boundary the example keys themselves follow.
+ */
+internal fun offeredKeyRequests(showExamples: Boolean): List<KeyRequest> =
+    KeyRequest.entries.filter { it != KeyRequest.SecurityKey || showExamples }
+
+/**
  * What signing in with a key asks of the person and the security key: waits until the key is
  * connected or touched, and checks the passphrase or PIN that was typed.
  */
