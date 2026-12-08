@@ -6,6 +6,7 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.TerminalSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +25,9 @@ private class MemoryFlags : FlagStore {
         values[key] = value
     }
 }
+
+private fun stubSession(id: Long, environmentId: Long) =
+    TerminalSession(id, environmentId, number = 1, directory = "~", lastCommand = null, lastActiveAt = 0)
 
 private fun stubEnvironment(id: Long) = LinuxEnvironment(
     id = id,
@@ -117,5 +121,29 @@ class MockDataTest {
         backend.stop(1)
         assertEquals(listOf("examples:true", "stop:1"), mock.calls)
         assertEquals(listOf("stop:4", "rename:4"), real.calls)
+    }
+
+    @Test
+    fun `switching mock data never shows a session missing from both sides`() {
+        val mockData = MockDataSettings(MemoryFlags(), allowed = true)
+        val mock = StubBackend("mock")
+        val real = StubBackend("real")
+        mock.snapshotFlow.value = mock.snapshotFlow.value.copy(terminals = listOf(stubSession(10, 1)))
+        real.snapshotFlow.value = real.snapshotFlow.value.copy(terminals = listOf(stubSession(40, 4)))
+        val seen = mutableListOf<Set<Long>>()
+        // Unconfined runs every flow inline, so each intermediate state of a switch reaches
+        // the reaper: two separately updated flows would show the new active side with the
+        // old dormant one for a moment.
+        val backend = SwitchingEnvironmentBackend(
+            mockData, mock, real,
+            reapSessions = { active, _, keep -> seen += active.mapTo(HashSet()) { it.id } + keep },
+            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        )
+
+        backend.resetExamples(true)
+        backend.resetExamples(false)
+
+        assertTrue(seen.size >= 3)
+        seen.forEach { assertEquals(setOf(10L, 40L), it) }
     }
 }

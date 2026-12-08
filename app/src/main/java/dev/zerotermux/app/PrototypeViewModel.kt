@@ -45,7 +45,6 @@ import dev.zerotermux.environment.data.EnvironmentBackend
 import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.environment.data.MockData
 import dev.zerotermux.environment.data.RootfsInstalls
-import dev.zerotermux.environment.data.SwitchingEnvironmentBackend
 import dev.zerotermux.environment.RuntimeProfileActions
 import dev.zerotermux.environment.data.MockRuntimeProbe
 import dev.zerotermux.environment.RuntimeChecks
@@ -94,7 +93,8 @@ import dev.zerotermux.terminal.data.mockShellIdentity
 import dev.zerotermux.terminal.workspaceSessionKeys
 
 internal class PrototypeViewModel(application: Application) : AndroidViewModel(application) {
-    val backend: EnvironmentBackend = EnvironmentListing.backend(application)
+    private val listing = EnvironmentListing.backend(application)
+    val backend: EnvironmentBackend = listing
 
     init {
         // Installs only resume once the app is really in front: the backend may have been
@@ -188,13 +188,6 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
             session == null || session.connection == SshConnection.Connected
         }
     }
-    /**
-     * The inactive backend's open sessions: the visible snapshot only lists the active side,
-     * but a dormant session's workspace entry must survive a mock-data switch with its process.
-     */
-    private val dormantTerminals: StateFlow<List<TerminalSession>> =
-        (backend as? SwitchingEnvironmentBackend)?.dormantTerminals
-            ?: MutableStateFlow(emptyList())
     /** Problem reports: crash capture, the pending-report file and the upload (doc/runtime.md). */
     val problemReports = ProblemReportService(application) { reportSensitiveValues() }
 
@@ -209,11 +202,10 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         // Whatever they kept goes too; dormant sessions keep theirs.
         viewModelScope.launch {
             combine(
-                backend.snapshot.map { it.terminals },
-                dormantTerminals,
+                listing.openSessions,
                 ssh.snapshot.map { it.sessions },
-            ) { terminals, dormant, sshSessions ->
-                workspaceSessionKeys(terminals, dormant, sshSessions)
+            ) { open, sshSessions ->
+                workspaceSessionKeys(open.active, open.dormant, sshSessions)
             }.distinctUntilChanged()
                 .collect { workspace.retain(it) }
         }

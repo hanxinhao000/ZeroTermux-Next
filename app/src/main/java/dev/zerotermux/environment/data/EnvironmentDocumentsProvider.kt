@@ -61,9 +61,9 @@ private val DEFAULT_DOCUMENT_PROJECTION = arrayOf(
  */
 internal object EnvironmentListing {
     @Volatile
-    private var instance: EnvironmentBackend? = null
+    private var instance: SwitchingEnvironmentBackend? = null
 
-    fun backend(context: Context): EnvironmentBackend = instance ?: synchronized(this) {
+    fun backend(context: Context): SwitchingEnvironmentBackend = instance ?: synchronized(this) {
         instance ?: SwitchingEnvironmentBackend.create(context).also { instance = it }
     }
 }

@@ -56,20 +56,23 @@ internal class SwitchingEnvironmentBackend(
     }.stateIn(scope, SharingStarted.Eagerly, initialSnapshot())
 
     /**
-     * The inactive backend's open sessions as state. The visible [snapshot] only lists the
-     * active side's sessions, so the session reaper and the workspace's key sync need this
-     * flow to know a hidden session — and the pty process behind it — is not abandoned.
+     * Both sides' open sessions, read in one step. The visible [snapshot] only lists the
+     * active side's sessions, so the session reaper and the workspace's key sync need the
+     * inactive side's too to know a hidden session — and the pty process behind it — is not
+     * abandoned. One combine, not two flows: during a mock-data switch two separately updated
+     * flows can briefly show the new active side with the old dormant one, and a real session
+     * missing from both would lose its process.
      */
-    val dormantTerminals: StateFlow<List<TerminalSession>> = combine(
+    val openSessions: StateFlow<OpenSessions> = combine(
         mockData.enabled,
         mock.snapshot,
         real.snapshot,
     ) { enabled, mockSnapshot, realSnapshot ->
-        (if (enabled) realSnapshot else mockSnapshot).terminals
+        openSessionsOf(enabled, mockSnapshot, realSnapshot)
     }.stateIn(
         scope,
         SharingStarted.Eagerly,
-        (if (mockData.enabled.value) real.snapshot.value else mock.snapshot.value).terminals,
+        openSessionsOf(mockData.enabled.value, mock.snapshot.value, real.snapshot.value),
     )
 
     init {
@@ -77,12 +80,19 @@ internal class SwitchingEnvironmentBackend(
         // process — not just while a page is composed. The inactive side's sessions keep
         // their processes across a mock-data switch.
         scope.launch {
-            combine(snapshot, dormantTerminals) { snap, dormant ->
-                snap to dormant.mapTo(HashSet()) { it.id }
-            }.collect { (snap, dormantIds) ->
-                reapSessions(snap.terminals, snap.environments, dormantIds)
+            openSessions.collect {
+                reapSessions(it.active, it.environments, it.dormant.mapTo(HashSet()) { session -> session.id })
             }
         }
+    }
+
+    private fun openSessionsOf(
+        enabled: Boolean,
+        mockSnapshot: EnvironmentSnapshot,
+        realSnapshot: EnvironmentSnapshot,
+    ): OpenSessions {
+        val (active, dormant) = if (enabled) mockSnapshot to realSnapshot else realSnapshot to mockSnapshot
+        return OpenSessions(active.terminals, active.environments, dormant.terminals)
     }
 
     private fun initialSnapshot(): EnvironmentSnapshot =
@@ -165,3 +175,13 @@ private fun deviceTotalMemory(context: Context): Long {
     manager.getMemoryInfo(info)
     return info.totalMem
 }
+
+/**
+ * The sessions open on both sides of [SwitchingEnvironmentBackend] at one moment: the active
+ * side's sessions with its environments, and the inactive side's sessions.
+ */
+internal data class OpenSessions(
+    val active: List<TerminalSession>,
+    val environments: List<LinuxEnvironment>,
+    val dormant: List<TerminalSession>,
+)
