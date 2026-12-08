@@ -388,55 +388,6 @@ class DownloaderTest {
     }
 
     @Test
-    fun siteSelectorReturnsTheFastestAnswer() = runBlocking {
-        val signature = "catalog-signature".toByteArray()
-        val slow = fakeSite(signature) { responseDelayMs = 400L }
-        val fast = fakeSite(signature)
-        val selector = SiteSelector(
-            sites = listOf(slow.site, fast.site),
-            allowInsecureHttp = true,
-        )
-
-        val result = withTimeout(10_000) { selector.probe() }
-
-        assertTrue(result is SiteSelection.Found)
-        val found = result as SiteSelection.Found
-        assertEquals(fast.site, found.site)
-        assertArrayEquals(signature, found.content)
-    }
-
-    @Test
-    fun siteSelectorSkipsAFailingSite() = runBlocking {
-        val signature = "catalog-signature".toByteArray()
-        val failing = fakeSite(signature) { alwaysFail = true }
-        val working = fakeSite(signature)
-        val selector = SiteSelector(
-            sites = listOf(failing.site, working.site),
-            allowInsecureHttp = true,
-        )
-
-        val result = withTimeout(10_000) { selector.probe() }
-
-        assertTrue(result is SiteSelection.Found)
-        assertEquals(working.site, (result as SiteSelection.Found).site)
-    }
-
-    @Test
-    fun siteSelectorReportsUnreachableWhenBothFail() = runBlocking {
-        val signature = "catalog-signature".toByteArray()
-        val failingA = fakeSite(signature) { alwaysFail = true }
-        val failingB = fakeSite(signature) { alwaysFail = true }
-        val selector = SiteSelector(
-            sites = listOf(failingA.site, failingB.site),
-            allowInsecureHttp = true,
-        )
-
-        val result = withTimeout(10_000) { selector.probe() }
-
-        assertEquals(SiteSelection.Unreachable, result)
-    }
-
-    @Test
     fun cancelledSiteFetchDoesNotWaitOutTheTimeout() = runBlocking {
         // The server stalls before answering and the client timeouts are far longer than
         // the test is willing to wait, so only disconnecting the socket can end the fetch.
@@ -446,7 +397,6 @@ class DownloaderTest {
         val requested = CompletableDeferred<Unit>()
         stalled.server.requestHook = { requested.complete(Unit) }
         val selector = SiteSelector(
-            sites = listOf(stalled.site),
             allowInsecureHttp = true,
             connectTimeoutMs = 120_000,
             readTimeoutMs = 120_000,

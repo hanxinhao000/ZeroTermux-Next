@@ -1,64 +1,26 @@
 package dev.zerotermux.download.data
 
 import dev.zerotermux.download.DownloadSite
-import dev.zerotermux.download.SiteSelection
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 /**
- * Asks both download sites for the same small file (the catalog signature by default) and
- * keeps the first answer that arrives, so catalog refreshes follow whichever site is
- * fastest or the only one still reachable.
+ * Fetches one small file (the catalog and its signature) from a single download site.
+ * The catalog repository races the sites itself and keeps the first verified answer.
  */
 internal class SiteSelector(
-    private val sites: List<DownloadSite> = DownloadSite.ALL,
     private val allowInsecureHttp: Boolean = false,
     private val connectTimeoutMs: Int = 10_000,
     private val readTimeoutMs: Int = 30_000,
     private val maxContentBytes: Int = 256 * 1024,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    /**
-     * Returns the first site's content for [path], or [SiteSelection.Unreachable] when every
-     * site fails. A non-200 answer or a body over [maxContentBytes] counts as a failure.
-     */
-    suspend fun probe(path: String = "catalog.json.sig"): SiteSelection {
-        val usable = sites.filter {
-            allowInsecureHttp || it.rootUrl.startsWith("https://", ignoreCase = true)
-        }
-        if (usable.isEmpty() || path.isBlank()) return SiteSelection.Unreachable
-        return withContext(dispatcher) {
-            coroutineScope {
-                val pending = usable
-                    .map { site -> async { site to fetch(site, path) } }
-                    .toMutableList()
-                while (pending.isNotEmpty()) {
-                    val (index, pair) = select<Pair<Int, Pair<DownloadSite, ByteArray?>>> {
-                        pending.forEachIndexed { i, deferred ->
-                            deferred.onAwait { i to it }
-                        }
-                    }
-                    pending.removeAt(index)
-                    val (site, content) = pair
-                    if (content != null) {
-                        pending.forEach { it.cancel() }
-                        return@coroutineScope SiteSelection.Found(site, content)
-                    }
-                }
-                SiteSelection.Unreachable
-            }
-        }
-    }
-
     /**
      * Bytes of [path] fetched from [site] alone; null when the site fails, refuses http without
      * [allowInsecureHttp], or answers with a non-200 or an over-cap body. The catalog repository

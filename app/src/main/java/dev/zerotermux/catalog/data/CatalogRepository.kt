@@ -36,7 +36,6 @@ internal class CatalogRepository(
     /** Test hook: replaces the per-site HTTP pair fetch; null uses [SiteSelector]. */
     private val fetchSite: (suspend (DownloadSite) -> Pair<ByteArray, String>?)? = null,
     private val selector: SiteSelector = SiteSelector(
-        sites = sites,
         // The same cap CatalogStore enforces on the cache, so a catalog that verifies is
         // never too big to store.
         maxContentBytes = CatalogStore.MAX_CATALOG_BYTES,

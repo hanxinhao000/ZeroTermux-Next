@@ -132,12 +132,6 @@ internal class SegmentedDownloader(
         scope.launch {
             val result = try {
                 execute(request, targetFile, control, progressState, this)
-            } catch (e: CancellationException) {
-                // The scope is only cancelled from outside; report it as a resumable stop.
-                completion.complete(
-                    DownloadResult.Cancelled(progressState.value.downloadedBytes),
-                )
-                throw e
             } catch (e: Exception) {
                 DownloadResult.IoError(e.message ?: e.javaClass.simpleName)
             }
