@@ -25,6 +25,7 @@
     <string name="runtime_root_request">Root requis, touchez pour demander l\'autorisation</string>
     <string name="runtime_root_checking">Demande d\'autorisation root en cours</string>
     <string name="runtime_root_refused">L\'autorisation root n\'a pas été accordée</string>
+    <string name="runtime_root_failed">La demande d\'autorisation root a échoué</string>
     <string name="runtime_checking">Vérification</string>
     <string name="runtime_profile">Configuration</string>
     <string name="runtime_profiles">Configurations d\'exécution</string>

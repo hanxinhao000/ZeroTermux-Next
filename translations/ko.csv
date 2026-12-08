@@ -23,6 +23,7 @@ runtime_root_environment_unsupported,,"Root required, but the selected environme
 runtime_root_request,,"Root required, tap to request authorization",需要 root，点按申请授权,"root 필요, 탭하여 권한 요청",
 runtime_root_checking,,Requesting root authorization,正在请求 root 授权,root 권한 요청 중,
 runtime_root_refused,,Root authorization was not granted,没有获得 root 授权,root 권한이 허용되지 않았습니다,
+runtime_root_failed,,The root request failed,root 授权请求失败,root 인증 요청에 실패했습니다,
 runtime_checking,,Checking,正在检查,확인 중,
 runtime_profile,,Configuration,配置方案,구성,
 runtime_profiles,,Runtime configurations,运行配置,런타임 구성,

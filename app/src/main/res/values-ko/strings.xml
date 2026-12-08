@@ -25,6 +25,7 @@
     <string name="runtime_root_request">root 필요, 탭하여 권한 요청</string>
     <string name="runtime_root_checking">root 권한 요청 중</string>
     <string name="runtime_root_refused">root 권한이 허용되지 않았습니다</string>
+    <string name="runtime_root_failed">root 인증 요청에 실패했습니다</string>
     <string name="runtime_checking">확인 중</string>
     <string name="runtime_profile">구성</string>
     <string name="runtime_profiles">런타임 구성</string>

@@ -23,6 +23,7 @@ runtime_root_environment_unsupported,,"Root required, but the selected environme
 runtime_root_request,,"Root required, tap to request authorization",需要 root，点按申请授权,"Root requis, touchez pour demander l'autorisation",
 runtime_root_checking,,Requesting root authorization,正在请求 root 授权,Demande d'autorisation root en cours,
 runtime_root_refused,,Root authorization was not granted,没有获得 root 授权,L'autorisation root n'a pas été accordée,
+runtime_root_failed,,The root request failed,root 授权请求失败,La demande d'autorisation root a échoué,
 runtime_checking,,Checking,正在检查,Vérification,
 runtime_profile,,Configuration,配置方案,Configuration,
 runtime_profiles,,Runtime configurations,运行配置,Configurations d'exécution,

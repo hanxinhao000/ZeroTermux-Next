@@ -31,6 +31,8 @@ internal enum class RuntimeSupport {
     Unasked,
     /** chroot only: the last root request was denied or timed out; asking again is allowed. */
     RootRefused,
+    /** chroot only: the root request itself errored; asking again is allowed. */
+    RootFailed,
     NotRooted,
     DeviceUnsupported,
     EnvironmentUnsupported,

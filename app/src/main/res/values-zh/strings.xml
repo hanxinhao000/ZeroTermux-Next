@@ -24,6 +24,7 @@
     <string name="runtime_root_request">需要 root，点按申请授权</string>
     <string name="runtime_root_checking">正在请求 root 授权</string>
     <string name="runtime_root_refused">没有获得 root 授权</string>
+    <string name="runtime_root_failed">root 授权请求失败</string>
     <string name="runtime_checking">正在检查</string>
     <string name="runtime_profile">配置方案</string>
     <string name="runtime_profiles">运行配置</string>

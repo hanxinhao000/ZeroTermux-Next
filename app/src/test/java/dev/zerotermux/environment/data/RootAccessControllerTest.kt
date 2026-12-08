@@ -39,9 +39,23 @@ class RootAccessControllerTest {
     }
 
     @Test
-    fun throwingAskRefuses() = runBlocking {
+    fun throwingAskFailsDifferentlyFromRefusal() = runBlocking {
         val controller = RootAccessController(askable = true) { error("su exploded") }
-        assertEquals(RootAccess.Refused, controller.request())
+        assertEquals(RootAccess.Failed, controller.request())
+        assertEquals(RootAccess.Failed, controller.state.value)
+    }
+
+    @Test
+    fun cancellationPropagatesInsteadOfReadingAsFailure() = runBlocking {
+        val controller = RootAccessController(askable = true) {
+            throw kotlinx.coroutines.CancellationException("cancelled")
+        }
+        try {
+            controller.request()
+            org.junit.Assert.fail("expected CancellationException")
+        } catch (expected: kotlinx.coroutines.CancellationException) {
+            // Structured concurrency must not see the ask's cancellation as a verdict.
+        }
     }
 
     @Test

@@ -11,6 +11,7 @@ import dev.zerotermux.runtime.data.elfArchitecture
 import dev.zerotermux.runtime.data.findOnPath
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,8 +24,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Where the chroot runtime stands on this device, independent of any single environment. */
-internal enum class RootAccess { Unasked, Checking, Allowed, Refused }
+/**
+ * Where the chroot runtime stands on this device, independent of any single environment.
+ * [Failed] is the ask itself erroring — distinct from [Refused], which is su answering no.
+ */
+internal enum class RootAccess { Unasked, Checking, Allowed, Refused, Failed }
 
 /**
  * The su request as a state machine, kept free of Android so unit tests can drive it with a
@@ -44,11 +48,16 @@ internal class RootAccessController(
     suspend fun request(): RootAccess {
         if (!askable) return RootAccess.Unasked
         return mutex.withLock {
+            val previous = _state.value
             _state.value = RootAccess.Checking
-            _state.value = if (runCatching { ask() }.getOrDefault(false)) {
-                RootAccess.Allowed
-            } else {
-                RootAccess.Refused
+            _state.value = try {
+                if (ask()) RootAccess.Allowed else RootAccess.Refused
+            } catch (cancelled: CancellationException) {
+                // No verdict was reached; the last known state is the honest one.
+                _state.value = previous
+                throw cancelled
+            } catch (failure: Exception) {
+                RootAccess.Failed
             }
             _state.value
         }
@@ -159,6 +168,7 @@ internal class RuntimeProbe(context: Context) {
             RootAccess.Checking -> RuntimeSupport.Checking
             RootAccess.Allowed -> RuntimeSupport.Supported
             RootAccess.Refused -> RuntimeSupport.RootRefused
+            RootAccess.Failed -> RuntimeSupport.RootFailed
         }
     }
 

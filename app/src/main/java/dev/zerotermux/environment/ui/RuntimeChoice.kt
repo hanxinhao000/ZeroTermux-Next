@@ -39,18 +39,17 @@ internal fun RuntimeChoice(
         ROOTFS_RUNTIMES.forEach { runtime ->
             // A package that leaves the runtime out reads the same as an environment the check rejects.
             val support = checks.of(runtime).takeIf { declared.allows(runtime) } ?: RuntimeSupport.EnvironmentUnsupported
-            // Unasked and refused chroot stay tappable: the tap itself is the root request.
-            val available = support == RuntimeSupport.Supported ||
-                support == RuntimeSupport.Unasked || support == RuntimeSupport.RootRefused
+            // Unasked, refused and failed chroot stay tappable: the tap itself is the root request.
+            val askable = support == RuntimeSupport.Unasked ||
+                support == RuntimeSupport.RootRefused || support == RuntimeSupport.RootFailed
+            val available = support == RuntimeSupport.Supported || askable
             val root = runtimeSupportText(runtime, support)
             ChoiceRow(
                 label = stringResource(runtime.label),
                 selected = runtime == selected,
                 onClick = {
                     onSelect(runtime)
-                    if (runtime == RuntimeKind.Chroot &&
-                        (support == RuntimeSupport.Unasked || support == RuntimeSupport.RootRefused)
-                    ) {
+                    if (runtime == RuntimeKind.Chroot && askable) {
                         onRequestRoot()
                     }
                 },
@@ -96,6 +95,7 @@ internal fun runtimeSupportText(runtime: RuntimeKind, support: RuntimeSupport): 
             if (needsRoot) R.string.runtime_root_checking else R.string.runtime_checking
         RuntimeSupport.Unasked -> R.string.runtime_root_request
         RuntimeSupport.RootRefused -> R.string.runtime_root_refused
+        RuntimeSupport.RootFailed -> R.string.runtime_root_failed
         RuntimeSupport.NotRooted -> R.string.runtime_root_missing
         RuntimeSupport.DeviceUnsupported ->
             if (needsRoot) R.string.runtime_root_device_unsupported else R.string.runtime_no_root_device_unsupported

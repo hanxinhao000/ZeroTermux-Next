@@ -25,6 +25,7 @@
     <string name="runtime_root_request">root が必要。タップして許可をリクエスト</string>
     <string name="runtime_root_checking">root の許可をリクエスト中</string>
     <string name="runtime_root_refused">root の許可が得られませんでした</string>
+    <string name="runtime_root_failed">root の許可リクエストに失敗しました</string>
     <string name="runtime_checking">確認中</string>
     <string name="runtime_profile">構成</string>
     <string name="runtime_profiles">実行方式の構成</string>

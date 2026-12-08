@@ -23,6 +23,7 @@ runtime_root_environment_unsupported,,"Root required, but the selected environme
 runtime_root_request,,"Root required, tap to request authorization",需要 root，点按申请授权,root が必要。タップして許可をリクエスト,
 runtime_root_checking,,Requesting root authorization,正在请求 root 授权,root の許可をリクエスト中,
 runtime_root_refused,,Root authorization was not granted,没有获得 root 授权,root の許可が得られませんでした,
+runtime_root_failed,,The root request failed,root 授权请求失败,root の許可リクエストに失敗しました,
 runtime_checking,,Checking,正在检查,確認中,
 runtime_profile,,Configuration,配置方案,構成,
 runtime_profiles,,Runtime configurations,运行配置,実行方式の構成,
