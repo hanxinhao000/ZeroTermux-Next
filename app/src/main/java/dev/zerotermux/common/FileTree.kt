@@ -1,9 +1,11 @@
 package dev.zerotermux.common
 
 import java.io.IOException
+import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermission
 
 /**
  * Deletes [root] and everything under it without ever following a symbolic link: a link to a
@@ -13,6 +15,7 @@ import java.nio.file.Path
  */
 internal fun deleteTree(root: Path): Boolean {
     if (Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
+        makeOwnerWritable(root)
         try {
             Files.newDirectoryStream(root).use { children ->
                 for (child in children) deleteTree(child)
@@ -28,3 +31,25 @@ internal fun deleteTree(root: Path): Boolean {
         false
     }
 }
+
+/**
+ * Adds owner write to [dir] when the permission bits lack it, so trees stored without
+ * write bits (sealed plugin packages, unpacked rootfs) stay removable. The change only
+ * succeeds for the owner, so entries the process does not own keep their bits and the
+ * delete reports the failure honestly instead of skipping it.
+ */
+private fun makeOwnerWritable(dir: Path) {
+    runCatching {
+        if (POSIX_SUPPORTED) {
+            Files.setPosixFilePermissions(
+                dir,
+                Files.getPosixFilePermissions(dir) + PosixFilePermission.OWNER_WRITE,
+            )
+        } else {
+            dir.toFile().setWritable(true)
+        }
+    }
+}
+
+private val POSIX_SUPPORTED =
+    FileSystems.getDefault().supportedFileAttributeViews().contains("posix")

@@ -4,14 +4,19 @@ import dev.zerotermux.plugins.data.PluginStateStore
 import dev.zerotermux.plugins.data.PluginStore
 import dev.zerotermux.plugins.data.SavedPluginState
 import java.io.File
+import java.nio.file.FileSystems
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermission
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -20,6 +25,58 @@ class PluginStoreTest {
 
     @get:Rule
     val temporaryFolder = TemporaryFolder()
+
+    private val posix = FileSystems.getDefault().supportedFileAttributeViews().contains("posix")
+
+    @After
+    fun restoreTreePermissions() {
+        // Installed plugins are sealed without write bits; give them back so the
+        // temporary folder can be deleted.
+        if (posix) {
+            temporaryFolder.root.restoreAccess()
+        } else {
+            temporaryFolder.root.walkTopDown().forEach { it.setWritable(true) }
+        }
+    }
+
+    /** Strips every permission bit under [file]; bottom-up keeps directories listable while walked. */
+    private fun File.stripPermissions() {
+        walkBottomUp().forEach {
+            Files.setPosixFilePermissions(it.toPath(), emptySet())
+        }
+    }
+
+    /** Restores owner write on [file], the way a tampering script would before editing. */
+    private fun File.makeWritable() {
+        setWritable(true)
+    }
+
+    /**
+     * Puts owner access back under [file]. Each directory is chmodded before it is
+     * listed, so trees stripped down to nothing can still be walked back.
+     */
+    private fun File.restoreAccess() {
+        if (isDirectory) {
+            runCatching {
+                Files.setPosixFilePermissions(
+                    toPath(),
+                    setOf(
+                        PosixFilePermission.OWNER_READ,
+                        PosixFilePermission.OWNER_WRITE,
+                        PosixFilePermission.OWNER_EXECUTE,
+                    ),
+                )
+            }
+            listFiles()?.forEach { it.restoreAccess() }
+        } else {
+            runCatching {
+                Files.setPosixFilePermissions(
+                    toPath(),
+                    setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
+                )
+            }
+        }
+    }
 
     private lateinit var pluginsRoot: File
     private lateinit var dataRoot: File
@@ -35,11 +92,16 @@ class PluginStoreTest {
 
     private class MemoryPluginStateStore : PluginStateStore {
         var states = mutableMapOf<String, SavedPluginState>()
+        var integrity = mutableMapOf<String, Map<String, String>>()
         val selections = mutableMapOf<String, String>()
 
         override fun readStates(): Map<String, SavedPluginState> = states.toMap()
         override fun writeStates(states: Map<String, SavedPluginState>) {
             this.states = states.toMutableMap()
+        }
+        override fun readIntegrity(): Map<String, Map<String, String>> = integrity.toMap()
+        override fun writeIntegrity(integrity: Map<String, Map<String, String>>) {
+            this.integrity = integrity.mapValues { it.value.toMap() }.toMutableMap()
         }
         override fun readSelection(key: String): String? = selections[key]
         override fun writeSelection(key: String, value: String?) {
@@ -218,26 +280,25 @@ class PluginStoreTest {
 
     @Test
     fun uninstallKeepsStateWhenPackageSurvives() = runBlocking {
-        org.junit.Assume.assumeTrue(
-            java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
-        )
+        assumeTrue(posix)
         val store = newStore()
         store.refresh()
         store.importPackage(pluginZip("1.0.0"))
         store.setEnabled("dev.example.test", false)
 
-        // A plugin directory that cannot be deleted must keep its saved state: removing the
-        // state anyway would let the surviving plugin rescan as enabled.
+        // A plugin directory that cannot even be listed must keep its saved state:
+        // removing the state anyway would let the surviving plugin rescan as enabled.
         val pluginDir = File(pluginsRoot, "dev.example.test")
-        pluginDir.walkTopDown().forEach { it.setWritable(false) }
+        pluginDir.stripPermissions()
         try {
             store.uninstall("dev.example.test").join()
         } finally {
-            pluginDir.walkTopDown().forEach { it.setWritable(true) }
+            pluginDir.restoreAccess()
         }
 
         assertTrue(pluginDir.isDirectory)
         assertEquals(false, states.states["dev.example.test"]?.enabled)
+        store.refresh()
         assertTrue(store.plugins.value.any { it.id == "dev.example.test" && !it.enabled })
     }
 
@@ -343,5 +404,177 @@ class PluginStoreTest {
         val rejected = store.inspectPackage(notAZip)
         assertTrue(rejected is PluginInspection.Rejected)
         assertEquals(PluginRejectReason.NotAZip, (rejected as PluginInspection.Rejected).reason)
+    }
+
+    @Test
+    fun installedPluginFilesLoseWritePermission() = runBlocking {
+        assumeTrue(posix)
+        val store = newStore()
+        store.refresh()
+        store.importPackage(pluginZip("1.0.0", styleContributes, styleFiles))
+
+        val versionDir = File(pluginsRoot, "dev.example.test/1.0.0")
+        assertFalse(File(versionDir, "plugin.json").canWrite())
+        assertFalse(File(versionDir, "colors/dark.json").canWrite())
+        assertFalse(versionDir.canWrite())
+        // The app still reads everything it needs.
+        assertTrue(File(versionDir, "plugin.json").canRead())
+        assertTrue(File(versionDir, "colors/dark.json").canRead())
+    }
+
+    @Test
+    fun changedManifestDisablesPlugin() = runBlocking {
+        val store = newStore()
+        store.refresh()
+        store.importPackage(pluginZip("1.0.0"))
+        assertTrue(store.plugins.value.single().enabled)
+
+        // A still-parseable manifest keeps the plugin visible so the page can explain.
+        File(pluginsRoot, "dev.example.test/1.0.0/plugin.json").apply {
+            makeWritable()
+            writeText(manifestJson("1.0.0").replace("Test plugin", "Changed plugin"))
+        }
+        store.refresh()
+
+        val plugin = store.plugins.value.single()
+        assertTrue(plugin.tampered)
+        assertFalse(plugin.enabled)
+        // The saved choice is untouched: fixing the files brings the plugin back as it was.
+        assertEquals(true, states.states["dev.example.test"]?.enabled)
+    }
+
+    @Test
+    fun changedScriptFileDisablesPlugin() = runBlocking {
+        val store = newStore()
+        store.refresh()
+        store.importPackage(
+            pluginZip(
+                "1.0.0",
+                """, "contributes": {"terminalActions": [
+                    {"id": "run", "title": {"en": "Run"}, "script": "scripts/run.sh"}
+                ]}""",
+                mapOf("scripts/run.sh" to "#!/bin/sh\nexit 0\n"),
+            ),
+        )
+        assertTrue(store.plugins.value.single().enabled)
+
+        File(pluginsRoot, "dev.example.test/1.0.0/scripts/run.sh").apply {
+            makeWritable()
+            appendText("echo owned\n")
+        }
+        store.refresh()
+
+        val plugin = store.plugins.value.single()
+        assertTrue(plugin.tampered)
+        assertFalse(plugin.enabled)
+    }
+
+    @Test
+    fun reinstallingRestoresTamperedPlugin() = runBlocking {
+        val store = newStore()
+        store.refresh()
+        store.importPackage(pluginZip("1.0.0"))
+        File(pluginsRoot, "dev.example.test/1.0.0/plugin.json").apply {
+            makeWritable()
+            writeText(manifestJson("1.0.0").replace("Test plugin", "Changed plugin"))
+        }
+        store.refresh()
+        assertFalse(store.plugins.value.single().enabled)
+
+        // The same package again: new files, new hash, the plugin works as before.
+        assertTrue(store.importPackage(pluginZip("1.0.0")) is PluginImportResult.Installed)
+        val plugin = store.plugins.value.single()
+        assertFalse(plugin.tampered)
+        assertTrue(plugin.enabled)
+    }
+
+    @Test
+    fun rollbackOntoTamperedVersionStaysDisabled() = runBlocking {
+        val store = newStore()
+        store.refresh()
+        store.importPackage(pluginZip("1.0.0"))
+        store.importPackage(pluginZip("2.0.0"))
+        assertEquals("2.0.0", store.plugins.value.single().manifest.version)
+
+        // The kept rollback copy was changed while it waited.
+        File(pluginsRoot, "dev.example.test/1.0.0/plugin.json").apply {
+            makeWritable()
+            writeText(manifestJson("1.0.0").replace("Test plugin", "Changed plugin"))
+        }
+        assertTrue(store.rollback("dev.example.test"))
+
+        val plugin = store.plugins.value.single()
+        assertEquals("1.0.0", plugin.manifest.version)
+        assertTrue(plugin.tampered)
+        assertFalse(plugin.enabled)
+    }
+
+    @Test
+    fun uninstallRemovesTamperedPlugin() = runBlocking {
+        val store = newStore()
+        store.refresh()
+        store.importPackage(pluginZip("1.0.0"))
+        File(pluginsRoot, "dev.example.test/1.0.0/plugin.json").apply {
+            makeWritable()
+            writeText(manifestJson("1.0.0").replace("Test plugin", "Changed plugin"))
+        }
+        store.refresh()
+        assertTrue(store.plugins.value.single().tampered)
+
+        withTimeout(5_000) { store.uninstall("dev.example.test").join() }
+        assertTrue(store.plugins.value.isEmpty())
+        assertFalse(File(pluginsRoot, "dev.example.test").exists())
+        assertTrue(states.integrity.isEmpty())
+    }
+
+    @Test
+    fun pluginWithoutRecordIsBaselinedThenVerified() = runBlocking {
+        val store = newStore()
+        store.refresh()
+        // A plugin directory arranged by hand, as installs from before integrity
+        // records looked: no hash on record, so the first scan baselines it.
+        val versionDir = File(pluginsRoot, "dev.example.legacy/1.0.0")
+        versionDir.mkdirs()
+        File(versionDir, "plugin.json").writeText(
+            manifestJson("1.0.0").replace("dev.example.test", "dev.example.legacy"),
+        )
+        File(pluginsRoot, "dev.example.legacy/current").writeText("1.0.0")
+        store.refresh()
+
+        var plugin = store.plugins.value.single()
+        assertFalse(plugin.tampered)
+        assertTrue(plugin.enabled)
+        assertTrue(states.integrity["dev.example.legacy"]?.containsKey("1.0.0") == true)
+
+        File(versionDir, "plugin.json").writeText(
+            manifestJson("1.0.0").replace("dev.example.test", "dev.example.legacy")
+                .replace("Test plugin", "Changed plugin"),
+        )
+        store.refresh()
+        plugin = store.plugins.value.single()
+        assertTrue(plugin.tampered)
+        assertFalse(plugin.enabled)
+    }
+
+    @Test
+    fun unrecordedVersionDirDisablesPlugin() = runBlocking {
+        val store = newStore()
+        store.refresh()
+        store.importPackage(pluginZip("1.0.0"))
+        assertTrue(store.plugins.value.single().enabled)
+
+        // A version directory the app never installed — planted files plus a rewritten
+        // pointer — must not pick up a baseline hash on the next scan.
+        val planted = File(pluginsRoot, "dev.example.test/9.9.9")
+        planted.mkdirs()
+        File(planted, "plugin.json").writeText(manifestJson("9.9.9"))
+        File(pluginsRoot, "dev.example.test/current").writeText("9.9.9")
+        store.refresh()
+
+        val plugin = store.plugins.value.single()
+        assertEquals("9.9.9", plugin.manifest.version)
+        assertTrue(plugin.tampered)
+        assertFalse(plugin.enabled)
+        assertNull(states.integrity["dev.example.test"]?.get("9.9.9"))
     }
 }

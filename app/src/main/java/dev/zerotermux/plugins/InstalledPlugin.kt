@@ -16,6 +16,8 @@ internal data class InstalledPlugin(
     val enabled: Boolean,
     /** null means the plugin applies to every environment it supports. */
     val environments: Set<Long>?,
+    /** The version directory's content changed after install; the plugin stays disabled. */
+    val tampered: Boolean = false,
 ) {
     val id: String get() = manifest.id
     val install: PluginInstall get() = PluginInstall(manifest.version, enabled, environments)

@@ -94,4 +94,66 @@ class FileTreeTest {
             )
         }
     }
+
+    @Test
+    fun sealedTreeIsDeleted() {
+        assumeTrue(
+            "POSIX file attributes are required",
+            FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        )
+        File(root, "a/b").mkdirs()
+        File(root, "a/b/file.txt").writeText("x")
+        File(root, "top.txt").writeText("y")
+        // The bits an installed plugin's seal leaves: read and execute, never write.
+        sealTree(root)
+        try {
+            assertTrue(deleteTree(root.toPath()))
+            assertFalse(root.exists())
+        } finally {
+            restorePermissions(root)
+        }
+    }
+
+    @Test
+    fun sealedTreeStillDoesNotFollowSymlinks() {
+        assumeTrue(
+            "POSIX file attributes are required",
+            FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        )
+        val outside = temporaryFolder.newFolder("outside")
+        val sentinel = File(outside, "keep.txt").apply { writeText("not ours") }
+        File(root, "sub").mkdirs()
+        File(root, "sub/inner.txt").writeText("x")
+        // Sealed before the link exists, so chmod never reaches the link's target.
+        sealTree(root)
+        Files.createSymbolicLink(File(root, "sub/escape").toPath(), outside.toPath())
+        try {
+            assertTrue(deleteTree(root.toPath()))
+            assertFalse(root.exists())
+            assertTrue("the link's target must survive", sentinel.isFile)
+        } finally {
+            restorePermissions(root)
+        }
+    }
+
+    /** Strips every write bit under [dir], the way installed plugin files are sealed. */
+    private fun sealTree(dir: File) {
+        dir.walkTopDown().forEach { entry ->
+            Files.setPosixFilePermissions(
+                entry.toPath(),
+                PosixFilePermissions.fromString(if (entry.isDirectory) "r-xr-xr-x" else "r--r--r--"),
+            )
+        }
+    }
+
+    /** Reopens [dir] for the temporary folder's cleanup when a delete under test fails. */
+    private fun restorePermissions(dir: File) {
+        dir.walkBottomUp().forEach { entry ->
+            runCatching {
+                Files.setPosixFilePermissions(
+                    entry.toPath(), PosixFilePermissions.fromString("rwxr-xr-x"),
+                )
+            }
+        }
+    }
 }

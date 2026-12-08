@@ -31,6 +31,10 @@ internal interface PluginStateStore {
     fun readStates(): Map<String, SavedPluginState>
     fun writeStates(states: Map<String, SavedPluginState>)
 
+    /** Content hash recorded at install, per plugin id and version directory name. */
+    fun readIntegrity(): Map<String, Map<String, String>>
+    fun writeIntegrity(integrity: Map<String, Map<String, String>>)
+
     /** The stored selection key ("<plugin id>/<contribution id>") for [key], or null for the default. */
     fun readSelection(key: String): String?
     fun writeSelection(key: String, value: String?)
@@ -75,6 +79,38 @@ internal class SharedPluginStateStore(
         preferences.edit { putString(STATES_KEY, record.toString()) }
     }
 
+    override fun readIntegrity(): Map<String, Map<String, String>> {
+        val json = preferences.getString(INTEGRITY_KEY, null) ?: return emptyMap()
+        val record = runCatching { JSONObject(json) }.getOrNull() ?: return emptyMap()
+        val result = mutableMapOf<String, Map<String, String>>()
+        val ids = record.keys()
+        while (ids.hasNext()) {
+            val id = ids.next()
+            val versions = record.optJSONObject(id) ?: continue
+            val hashes = mutableMapOf<String, String>()
+            val keys = versions.keys()
+            while (keys.hasNext()) {
+                val version = keys.next()
+                versions.optString(version).takeIf { it.isNotEmpty() }?.let { hashes[version] = it }
+            }
+            if (hashes.isNotEmpty()) result[id] = hashes
+        }
+        return result
+    }
+
+    override fun writeIntegrity(integrity: Map<String, Map<String, String>>) {
+        val record = JSONObject()
+        for ((id, versions) in integrity) {
+            record.put(
+                id,
+                JSONObject().apply {
+                    for ((version, hash) in versions) put(version, hash)
+                },
+            )
+        }
+        preferences.edit { putString(INTEGRITY_KEY, record.toString()) }
+    }
+
     override fun readSelection(key: String): String? = preferences.getString("style_$key", null)
 
     override fun writeSelection(key: String, value: String?) {
@@ -85,5 +121,6 @@ internal class SharedPluginStateStore(
 
     private companion object {
         const val STATES_KEY = "plugin_states"
+        const val INTEGRITY_KEY = "plugin_integrity"
     }
 }

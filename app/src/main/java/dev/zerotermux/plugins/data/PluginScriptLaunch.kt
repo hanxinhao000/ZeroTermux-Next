@@ -6,9 +6,10 @@ import dev.zerotermux.runtime.TERMUX_PREFIX
 
 /**
  * Adds what a plugin script needs to a runtime engine [LaunchSpec]: the plugin's
- * files bound read-only at the fixed location inside the environment, its data
- * directory bound read-write next to it, the `ZT_PLUGIN_*` variables, and the
- * guest program `sh <script>` fed the request on standard input.
+ * files bound at the fixed location inside the environment (read-only where the
+ * engine and the sealed permissions allow it), its data directory bound
+ * read-write next to it, the `ZT_PLUGIN_*` variables, and the guest program
+ * `sh <script>` fed the request on standard input.
  *
  * The base spec comes from the runtime launch builders unmodified; each function
  * returns a new spec and leaves the base untouched. The Termux environment only
@@ -20,7 +21,7 @@ internal object PluginScriptLaunch {
     data class PluginFiles(
         /** The plugin's manifest id; also sent as ZT_PLUGIN_ID. */
         val id: String,
-        /** Host directory holding the installed plugin files; bound read-only. */
+        /** Host directory holding the installed plugin files; sealed without write bits at install. */
         val dir: String,
         /** Host directory the plugin may write; bound read-write. */
         val dataDir: String,
@@ -67,8 +68,9 @@ internal object PluginScriptLaunch {
 
     /**
      * `-b SRC:DST` pairs. PRoot has no read-only bind, so under it the plugin
-     * directory is bound normally even though the protocol calls it read-only;
-     * chroot-ng gets `SRC:DST:ro` and the data directory stays writable.
+     * directory is bound normally; the installed files carry no write permission
+     * bits, which is what denies writes there, and chroot-ng gets `SRC:DST:ro`
+     * outright. The data directory stays writable on both.
      */
     private fun pluginBinds(plugin: PluginFiles, guestPlugin: String, guestData: String, readOnly: Boolean): List<String> {
         requireSafeId(plugin.id)

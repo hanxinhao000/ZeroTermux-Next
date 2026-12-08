@@ -105,6 +105,8 @@ internal class PluginStore(
         val previousVersion: String?,
         val colorSchemes: List<PluginColorSchemeEntry>,
         val keyLayouts: List<PluginKeyLayoutEntry>,
+        /** The version directory's content differs from the hash recorded at install. */
+        val tampered: Boolean,
     )
 
     // Written on the store's IO scope, read when publishing on any thread.
@@ -113,6 +115,10 @@ internal class PluginStore(
 
     @Volatile
     private var savedStates: Map<String, SavedPluginState> = state.readStates()
+
+    /** Install-time content hashes by plugin id and version directory name. */
+    @Volatile
+    private var integrity: Map<String, Map<String, String>> = state.readIntegrity()
 
     // savedStates is read on any thread but rewritten as a whole; the lock keeps the
     // read-modify-write sequences below from dropping each other's updates.
@@ -280,6 +286,7 @@ internal class PluginStore(
                     // silently come back enabled; the next uninstall retries the removal.
                     if (PluginPackages.uninstall(pluginsRoot, id, dataRoot)) {
                         updateStates { it - id }
+                        updateIntegrity { it - id }
                     }
                     rescan()
                 }
@@ -324,6 +331,29 @@ internal class PluginStore(
         ready.await()
         when (val result = PluginPackages.install(file, pluginsRoot, ::parseManifest)) {
             is PluginPackages.PackageResult.Success -> {
+                val pluginDir = File(pluginsRoot, result.manifest.id)
+                val versionDir = File(pluginDir, result.manifest.version)
+                // Installed files lose their write bits and get a content hash, so plugin
+                // scripts cannot quietly rewrite the manifest and files the app trusts;
+                // a later scan disables the plugin when they differ.
+                val hash = runCatching {
+                    PluginIntegrity.seal(versionDir)
+                    PluginIntegrity.contentHash(versionDir)
+                }.getOrNull()
+                if (hash == null) {
+                    // Sealing or hashing failed: restore the previous install, or remove
+                    // a fresh one, rather than leave unrecorded writable files behind.
+                    if (!PluginPackages.rollback(pluginsRoot, result.manifest.id)) {
+                        PluginPackages.uninstall(pluginsRoot, result.manifest.id, dataRoot)
+                    }
+                    rescan()
+                    return@withContext PluginImportResult.Rejected(PluginRejectReason.IoError)
+                }
+                updateIntegrity { recorded ->
+                    recorded + (result.manifest.id to
+                        (recorded[result.manifest.id] ?: emptyMap()) +
+                        (result.manifest.version to hash))
+                }
                 updateStates { states ->
                     if (result.manifest.id in states) {
                         states
@@ -357,8 +387,58 @@ internal class PluginStore(
     }
 
     private fun rescan() {
+        reconcileIntegrity()
         diskPlugins = scanPlugins()
         publish()
+    }
+
+    /**
+     * Drops hash records whose version directory is gone and records a baseline for
+     * plugins that predate integrity records, so later edits are still caught. A plugin
+     * that already has records is never re-baselined: a version directory appearing
+     * without one was planted after install and must not gain a trusted hash here.
+     * Directories installed through [importPackage] already carry a record.
+     */
+    private fun reconcileIntegrity() {
+        val onDisk = mutableMapOf<String, MutableSet<String>>()
+        pluginsRoot.listFiles { file -> file.isDirectory }?.forEach { pluginDir ->
+            pluginDir.listFiles { file -> file.isDirectory }?.forEach { versionDir ->
+                if (!versionDir.name.startsWith(".")) {
+                    onDisk.getOrPut(pluginDir.name) { mutableSetOf() }.add(versionDir.name)
+                }
+            }
+        }
+        updateIntegrity { recorded ->
+            val next = LinkedHashMap<String, Map<String, String>>()
+            recorded.forEach { (id, versions) ->
+                versions.filterKeys { it in onDisk[id].orEmpty() }
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { next[id] = it }
+            }
+            onDisk.forEach { (id, versions) ->
+                val known = next[id].orEmpty()
+                if (known.isNotEmpty()) return@forEach
+                val added = versions.mapNotNull { version ->
+                    PluginIntegrity.contentHash(File(File(pluginsRoot, id), version))
+                        ?.let { version to it }
+                }.toMap()
+                if (added.isNotEmpty()) next[id] = added
+            }
+            next
+        }
+    }
+
+    /** Applies [transform] to the integrity records and persists the result, atomically. */
+    private fun updateIntegrity(
+        transform: (Map<String, Map<String, String>>) -> Map<String, Map<String, String>>,
+    ) {
+        synchronized(statesLock) {
+            val next = transform(integrity)
+            if (next != integrity) {
+                integrity = next
+                state.writeIntegrity(next)
+            }
+        }
     }
 
     private fun publish() {
@@ -374,8 +454,9 @@ internal class PluginStore(
             InstalledPlugin(
                 manifest = disk.manifest,
                 previousVersion = disk.previousVersion,
-                enabled = saved?.enabled ?: true,
+                enabled = (saved?.enabled ?: true) && !disk.tampered,
                 environments = saved?.environments,
+                tampered = disk.tampered,
             )
         }
         _plugins.value = plugins
@@ -424,11 +505,29 @@ internal class PluginStore(
         val previous = File(dir, PREVIOUS_FILE).takeIf { it.isFile }
             ?.readText()?.trim()?.takeIf(::isSafeVersionDir)
             ?.takeIf { File(dir, it).isDirectory }
+        // A version directory without a recorded hash predates integrity records and is
+        // trusted only while the plugin has no records at all; reconcileIntegrity baselines
+        // it on this same rescan. Once the plugin has records, an unrecorded directory was
+        // never installed through the app and counts as changed.
+        val recorded = integrity[id]
+        val expected = recorded?.get(versionDir.name)
+        val tampered = when {
+            expected != null -> expected != PluginIntegrity.contentHash(versionDir)
+            !recorded.isNullOrEmpty() -> true
+            else -> false
+        }
+        if (tampered) {
+            // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
+            runCatching {
+                Log.w(TAG, "plugin $id ${versionDir.name} changed after install; keeping it disabled")
+            }
+        }
         return DiskPlugin(
             manifest = manifest,
             previousVersion = previous,
             colorSchemes = colorEntries(versionDir, manifest),
             keyLayouts = keyEntries(versionDir, manifest),
+            tampered = tampered,
         )
     }
 

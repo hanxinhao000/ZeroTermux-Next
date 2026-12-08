@@ -1,15 +1,20 @@
 package dev.zerotermux.plugins
 
 import dev.zerotermux.plugins.data.ManifestResult
+import dev.zerotermux.plugins.data.PluginIntegrity
 import dev.zerotermux.plugins.data.PluginPackages
 import dev.zerotermux.plugins.data.PluginPackages.PackageResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.nio.file.FileSystems
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermission
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -399,9 +404,25 @@ class PluginPackageTest {
     }
 
     @Test
+    fun uninstallRemovesSealedPluginTree() {
+        assumeTrue(
+            FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        )
+        val pluginsRoot = newPluginsRoot()
+        val dataRoot = newPluginsRoot("data")
+        installVersion(pluginsRoot, "1.0.0")
+        // Installed plugins lose their write bits; uninstall must still remove them.
+        PluginIntegrity.seal(File(pluginsRoot, "dev.example.test/1.0.0"))
+
+        assertTrue(PluginPackages.uninstall(pluginsRoot, "dev.example.test", dataRoot))
+
+        assertFalse(File(pluginsRoot, "dev.example.test").exists())
+    }
+
+    @Test
     fun uninstallReportsFailureAndKeepsData() {
-        org.junit.Assume.assumeTrue(
-            java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        assumeTrue(
+            FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
         )
         val pluginsRoot = newPluginsRoot()
         val dataRoot = newPluginsRoot("data")
@@ -410,11 +431,18 @@ class PluginPackageTest {
         val dataDir = File(dataRoot, "dev.example.test")
         File(dataDir, "state").mkdirs()
 
-        pluginDir.walkTopDown().forEach { it.setWritable(false) }
+        // Losing only the write bit is not enough to block deletion — the package
+        // layer restores it — so the directory loses every permission instead.
+        val ownerAccess = setOf(
+            PosixFilePermission.OWNER_READ,
+            PosixFilePermission.OWNER_WRITE,
+            PosixFilePermission.OWNER_EXECUTE,
+        )
+        Files.setPosixFilePermissions(pluginDir.toPath(), emptySet())
         val removed = try {
             PluginPackages.uninstall(pluginsRoot, "dev.example.test", dataRoot)
         } finally {
-            pluginDir.walkTopDown().forEach { it.setWritable(true) }
+            Files.setPosixFilePermissions(pluginDir.toPath(), ownerAccess)
         }
 
         assertFalse(removed)
