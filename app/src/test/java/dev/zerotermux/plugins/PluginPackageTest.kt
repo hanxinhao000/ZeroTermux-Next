@@ -302,7 +302,7 @@ class PluginPackageTest {
         assertEquals("1.0.0", File(pluginDir, "current").readText())
         assertFalse(File(pluginDir, "previous").exists())
         assertEquals("#!/bin/sh\n", File(pluginDir, "1.0.0/scripts/switch.sh").readText())
-        assertFalse(File(pluginDir, "1.0.0.staging").exists())
+        assertFalse(File(pluginDir, ".staging-1.0.0").exists())
     }
 
     @Test
@@ -331,7 +331,7 @@ class PluginPackageTest {
         assertTrue(result is PackageResult.IoError)
         val pluginDir = File(pluginsRoot, "dev.example.test")
         assertFalse(pluginDir.exists())
-        assertTrue(pluginsRoot.walkTopDown().none { it.name.endsWith(".staging") })
+        assertTrue(pluginsRoot.walkTopDown().none { it.name.startsWith(".staging-") })
     }
 
     @Test
@@ -361,7 +361,9 @@ class PluginPackageTest {
 
         assertEquals("1.0.0", File(pluginDir, "current").readText())
         assertFalse(File(pluginDir, "previous").exists())
-        assertTrue(File(pluginDir, "2.0.0").isDirectory)
+        // The failed version is removed like commit would, leaving no orphan directory.
+        assertFalse(File(pluginDir, "2.0.0").exists())
+        assertTrue(File(pluginDir, "1.0.0").isDirectory)
 
         assertTrue(PluginPackages.commit(pluginsRoot, "dev.example.test"))
         assertTrue(File(pluginDir, "1.0.0").isDirectory)
@@ -386,10 +388,180 @@ class PluginPackageTest {
         File(dataDir, "state").mkdirs()
         File(dataDir, "state/mine.txt").writeText("kept")
 
-        PluginPackages.uninstall(pluginsRoot, "dev.example.test", dataRoot)
+        assertTrue(PluginPackages.uninstall(pluginsRoot, "dev.example.test", dataRoot))
 
         assertFalse(File(pluginsRoot, "dev.example.test").exists())
         assertFalse(dataDir.exists())
+    }
+
+    @Test
+    fun uninstallReportsFailureAndKeepsData() {
+        org.junit.Assume.assumeTrue(
+            java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        )
+        val pluginsRoot = newPluginsRoot()
+        val dataRoot = newPluginsRoot("data")
+        installVersion(pluginsRoot, "1.0.0")
+        val pluginDir = File(pluginsRoot, "dev.example.test")
+        val dataDir = File(dataRoot, "dev.example.test")
+        File(dataDir, "state").mkdirs()
+
+        pluginDir.walkTopDown().forEach { it.setWritable(false) }
+        val removed = try {
+            PluginPackages.uninstall(pluginsRoot, "dev.example.test", dataRoot)
+        } finally {
+            pluginDir.walkTopDown().forEach { it.setWritable(true) }
+        }
+
+        assertFalse(removed)
+        assertTrue(pluginDir.isDirectory)
+        // The data directory survives with the plugin so a retry removes both together.
+        assertTrue(dataDir.isDirectory)
+    }
+
+    @Test
+    fun commitRejectsACorruptPointer() {
+        val pluginsRoot = newPluginsRoot()
+        installVersion(pluginsRoot, "1.0.0")
+        installVersion(pluginsRoot, "2.0.0")
+        val pluginDir = File(pluginsRoot, "dev.example.test")
+        // An emptied or garbage pointer must never be treated as a directory name.
+        File(pluginDir, "current").writeText("")
+
+        assertFalse(PluginPackages.commit(pluginsRoot, "dev.example.test"))
+
+        assertTrue(File(pluginDir, "1.0.0").isDirectory)
+        assertTrue(File(pluginDir, "2.0.0").isDirectory)
+    }
+
+    @Test
+    fun sameVersionReinstallKeepsCurrentValid() {
+        val pluginsRoot = newPluginsRoot()
+        installVersion(pluginsRoot, "1.0.0")
+        val pluginDir = File(pluginsRoot, "dev.example.test")
+        File(pluginDir, "1.0.0/marker.txt").writeText("old")
+
+        // Reinstalling the installed version replaces its files without a missing-current window.
+        val zip = validZip("marker.txt" to "new".toByteArray())
+        assertTrue(PluginPackages.install(zip, pluginsRoot, parseAs(testManifest())) is PackageResult.Success)
+
+        assertEquals("1.0.0", File(pluginDir, "current").readText())
+        assertEquals("new", File(pluginDir, "1.0.0/marker.txt").readText())
+        assertFalse(File(pluginDir, "previous").exists())
+        assertTrue(pluginsRoot.walkTopDown().none { it.name.startsWith(".staging-") || it.name.startsWith(".replaced-") })
+    }
+
+    @Test
+    fun pruneRemovesDirectoriesNoPointerReferences() {
+        val pluginsRoot = newPluginsRoot()
+        val dataRoot = newPluginsRoot("data")
+        installVersion(pluginsRoot, "1.0.0")
+        installVersion(pluginsRoot, "2.0.0")
+        val pluginDir = File(pluginsRoot, "dev.example.test")
+        // Leftovers an interrupted install or rollback can leave behind.
+        File(pluginDir, ".staging-3.0.0").mkdirs()
+        File(pluginDir, ".replaced-9.9.9").mkdirs()
+        File(pluginDir, "3.0.0").mkdirs()
+        File(pluginDir, "stray.txt").writeText("x")
+        File(dataRoot, "dev.example.test").mkdirs()
+        File(dataRoot, "dev.example.gone").mkdirs()
+
+        PluginPackages.prune(pluginsRoot, dataRoot)
+
+        assertTrue(File(pluginDir, "current").isFile)
+        assertTrue(File(pluginDir, "previous").isFile)
+        assertEquals(
+            setOf("current", "previous", "1.0.0", "2.0.0"),
+            pluginDir.list()?.toSet(),
+        )
+        assertTrue(File(dataRoot, "dev.example.test").isDirectory)
+        assertFalse(File(dataRoot, "dev.example.gone").exists())
+    }
+
+    @Test
+    fun pruneFinishesAnInterruptedSameVersionReinstall() {
+        val pluginsRoot = newPluginsRoot()
+        installVersion(pluginsRoot, "1.0.0")
+        val pluginDir = File(pluginsRoot, "dev.example.test")
+        // current names a missing directory; the fresh copy waits in staging.
+        File(pluginDir, "1.0.0").deleteRecursively()
+        File(pluginDir, ".staging-1.0.0/plugin.json").apply { parentFile.mkdirs() }.writeText(manifestJson)
+
+        PluginPackages.prune(pluginsRoot, dataRoot = File(temporaryFolder.root, "unused-data"))
+
+        assertTrue(File(pluginDir, "1.0.0/plugin.json").isFile)
+        assertEquals(setOf("current", "1.0.0"), pluginDir.list()?.toSet())
+    }
+
+    @Test
+    fun installPreservesUnixExecuteBits() {
+        org.junit.Assume.assumeTrue(
+            java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        )
+        val pluginsRoot = newPluginsRoot()
+        val zip = validZip("scripts/run.sh" to "#!/bin/sh\n".toByteArray())
+        markCentralEntryMode(zip, "scripts/run.sh", 0x81ED)
+
+        val result = PluginPackages.install(zip, pluginsRoot, parseAs(testManifest()))
+
+        assertTrue(result is PackageResult.Success)
+        val script = File(pluginsRoot, "dev.example.test/1.0.0/scripts/run.sh")
+        assertTrue(script.canExecute())
+    }
+
+    @Test
+    fun inspectRejectsOversizedCentralDirectoryBeforeReading() {
+        // The EOCD record claims far more entries than exist; the pre-check must reject the
+        // archive before ZipFile ever loads its central directory.
+        val zip = validZip("extra.txt" to "x".toByteArray())
+        patchEndOfCentralDirectory(zip) { bytes, eocd ->
+            // Total entries field (offset 10): far above the 2000-entry cap.
+            bytes[eocd + 10] = 0xD1.toByte()
+            bytes[eocd + 11] = 0x07
+        }
+
+        val result = PluginPackages.inspect(zip, parseAs(testManifest()))
+
+        val failure = result as PackageResult.TooManyEntries
+        assertEquals(2001, failure.count)
+    }
+
+    /** Rewrites [entryName]'s central-directory record so its Unix mode becomes [mode]. */
+    private fun markCentralEntryMode(zip: File, entryName: String, mode: Int) {
+        val bytes = zip.readBytes()
+        val eocd = bytes.size - 22
+        fun u16(at: Int) = (bytes[at].toInt() and 0xFF) or
+            ((bytes[at + 1].toInt() and 0xFF) shl 8)
+        fun u32(at: Int) = (bytes[at].toLong() and 0xFF) or
+            ((bytes[at + 1].toLong() and 0xFF) shl 8) or
+            ((bytes[at + 2].toLong() and 0xFF) shl 16) or
+            ((bytes[at + 3].toLong() and 0xFF) shl 24)
+        var position = u32(eocd + 16).toInt()
+        val end = position + u32(eocd + 12).toInt()
+        while (position < end) {
+            val nameLength = u16(position + 28)
+            val nameStart = position + 46
+            if (String(bytes, nameStart, nameLength, Charsets.UTF_8) == entryName) {
+                // version made by: Unix host; external attributes: mode << 16, little-endian
+                bytes[position + 4] = 0x14
+                bytes[position + 5] = 0x03
+                bytes[position + 38] = 0x00
+                bytes[position + 39] = 0x00
+                bytes[position + 40] = (mode and 0xFF).toByte()
+                bytes[position + 41] = ((mode ushr 8) and 0xFF).toByte()
+                zip.writeBytes(bytes)
+                return
+            }
+            position = nameStart + nameLength + u16(position + 30) + u16(position + 32)
+        }
+        error("no central directory record for $entryName")
+    }
+
+    /** Applies [block] to the end-of-central-directory record at the end of [zip]. */
+    private fun patchEndOfCentralDirectory(zip: File, block: (ByteArray, Int) -> Unit) {
+        val bytes = zip.readBytes()
+        block(bytes, bytes.size - 22)
+        zip.writeBytes(bytes)
     }
 
     @Test

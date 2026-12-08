@@ -17,6 +17,7 @@ import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,33 +28,36 @@ internal val PluginCatalog = listOf(
     Plugin(
         "extra-keys", R.string.plugin_extra_keys, R.string.plugin_extra_keys_summary, R.string.plugin_extra_keys_about,
         null, R.string.zerotermux_team, true, "1.2.0", "18k", "Apache-2.0",
-        "github.com/zerotermux/plugin-extra-keys", null,
+        "https://github.com/zerotermux/plugin-extra-keys", "https://github.com/zerotermux/plugin-extra-keys/issues", null,
         listOf(R.string.plugin_extra_keys_ui), emptyList(), R.string.plugin_extra_keys_whatsnew, R.drawable.ic_keyboard,
     ),
     Plugin(
         "colors", R.string.plugin_colors, R.string.plugin_colors_summary, R.string.plugin_colors_about,
         null, R.string.zerotermux_team, true, "2.1.0", "25k", "Apache-2.0",
-        "github.com/zerotermux/plugin-colors", null,
+        "https://github.com/zerotermux/plugin-colors", "https://github.com/zerotermux/plugin-colors/issues", null,
         listOf(R.string.plugin_colors_ui), emptyList(), R.string.plugin_colors_whatsnew, R.drawable.ic_palette,
     ),
     Plugin(
         "mirror", R.string.plugin_mirror, R.string.plugin_mirror_summary, R.string.plugin_mirror_about,
         "mirror-tools", null, false, "0.9.4", "9.6k", "MIT",
-        "github.com/mirror-tools/zt-mirror", listOf(Distribution.Termux, Distribution.Ubuntu, Distribution.Debian),
+        "https://github.com/mirror-tools/zt-mirror", "https://github.com/mirror-tools/zt-mirror/issues",
+        listOf(Distribution.Termux, Distribution.Ubuntu, Distribution.Debian),
         emptyList(), listOf(R.string.plugin_mirror_exec1, R.string.plugin_mirror_exec2), R.string.plugin_mirror_whatsnew,
         R.drawable.ic_speed,
     ),
     Plugin(
         "qemu", R.string.plugin_qemu, R.string.plugin_qemu_summary, R.string.plugin_qemu_about,
         null, R.string.zerotermux_team, true, "3.0.2", "12k", "GPL-3.0",
-        "github.com/zerotermux/plugin-qemu", listOf(Distribution.Termux),
+        "https://github.com/zerotermux/plugin-qemu", "https://github.com/zerotermux/plugin-qemu/issues",
+        listOf(Distribution.Termux),
         listOf(R.string.plugin_qemu_ui), listOf(R.string.plugin_qemu_exec1, R.string.plugin_qemu_exec2),
         R.string.plugin_qemu_whatsnew, R.drawable.ic_monitor,
     ),
     Plugin(
         "backup", R.string.plugin_backup, R.string.plugin_backup_summary, R.string.plugin_backup_about,
         "backup-kit", null, false, "1.0.1", "4.1k", "MIT",
-        "github.com/backup-kit/zt-backup", listOf(Distribution.Ubuntu, Distribution.Debian),
+        "https://github.com/backup-kit/zt-backup", "https://github.com/backup-kit/zt-backup/issues",
+        listOf(Distribution.Ubuntu, Distribution.Debian),
         listOf(R.string.plugin_backup_ui), listOf(R.string.plugin_backup_exec1, R.string.plugin_backup_exec2),
         R.string.plugin_backup_whatsnew, R.drawable.ic_history,
         // Leaves out chroot-ng, so a listed distribution running on it is not a target.
@@ -96,6 +100,11 @@ internal class PluginStore(
 
     @Volatile
     private var savedStates: Map<String, SavedPluginState> = state.readStates()
+
+    // savedStates is read on any thread but rewritten as a whole; the lock keeps the
+    // read-modify-write sequences below from dropping each other's updates.
+    private val statesLock = Any()
+
     private val mockInstalls = MutableStateFlow(if (showExamples) ExampleInstalls else emptyMap<String, PluginInstall>())
 
     private val _plugins = MutableStateFlow<List<InstalledPlugin>>(emptyList())
@@ -129,8 +138,10 @@ internal class PluginStore(
     init {
         scope.launch {
             // An update that survived until the next start counts as confirmed; the version it
-            // replaced is no longer needed for rollback and its directory is reclaimed.
+            // replaced is no longer needed for rollback and its directory is reclaimed. Prune
+            // then removes staging/replaced leftovers and versions no pointer references.
             commitPendingUpdates()
+            PluginPackages.prune(pluginsRoot, dataRoot)
             rescan()
             ready.complete(Unit)
         }
@@ -157,9 +168,10 @@ internal class PluginStore(
 
     fun setEnabled(id: String, enabled: Boolean) {
         if (isRealPlugin(id)) {
-            val current = savedStates[id] ?: SavedPluginState(enabled = true, environments = null)
-            savedStates = savedStates + (id to current.copy(enabled = enabled))
-            state.writeStates(savedStates)
+            updateStates { states ->
+                val current = states[id] ?: SavedPluginState(enabled = true, environments = null)
+                states + (id to current.copy(enabled = enabled))
+            }
         } else {
             val current = mockInstalls.value[id] ?: return
             mockInstalls.value = mockInstalls.value + (id to current.copy(enabled = enabled))
@@ -170,19 +182,17 @@ internal class PluginStore(
     /** The environment scope of a real plugin; null applies it everywhere it supports. */
     fun setScope(id: String, environments: Set<Long>?) {
         if (!isRealPlugin(id)) return
-        val current = savedStates[id] ?: SavedPluginState(enabled = true, environments = null)
-        savedStates = savedStates + (
-            id to current.copy(environments = environments?.takeIf { it.isNotEmpty() })
-        )
-        state.writeStates(savedStates)
+        updateStates { states ->
+            val current = states[id] ?: SavedPluginState(enabled = true, environments = null)
+            states + (id to current.copy(environments = environments?.takeIf { it.isNotEmpty() }))
+        }
         publish()
     }
 
     /** Repair mode: turns every plugin off for real, including ones installed from files. */
     fun disableAll() {
-        if (savedStates.isNotEmpty()) {
-            savedStates = savedStates.mapValues { (_, state) -> state.copy(enabled = false) }
-            state.writeStates(savedStates)
+        updateStates { states ->
+            if (states.isEmpty()) states else states.mapValues { (_, state) -> state.copy(enabled = false) }
         }
         if (mockInstalls.value.isNotEmpty()) {
             mockInstalls.value = mockInstalls.value.mapValues { (_, install) -> install.copy(enabled = false) }
@@ -190,14 +200,17 @@ internal class PluginStore(
         publish()
     }
 
-    fun uninstall(id: String) {
-        scope.launch {
+    /** Removes the plugin; the returned [Job] completes once the removal and rescan finish. */
+    fun uninstall(id: String): Job {
+        return scope.launch {
             ready.await()
             if (isRealPlugin(id)) {
                 withContext(Dispatchers.IO) {
-                    PluginPackages.uninstall(pluginsRoot, id, dataRoot)
-                    savedStates = savedStates - id
-                    state.writeStates(savedStates)
+                    // A plugin whose directory survived keeps its saved state, so it does not
+                    // silently come back enabled; the next uninstall retries the removal.
+                    if (PluginPackages.uninstall(pluginsRoot, id, dataRoot)) {
+                        updateStates { it - id }
+                    }
                     rescan()
                 }
             } else {
@@ -232,9 +245,12 @@ internal class PluginStore(
         }
         when (val result = PluginPackages.install(file, pluginsRoot, ::parseManifest)) {
             is PluginPackages.PackageResult.Success -> {
-                if (manifest.id !in savedStates) {
-                    savedStates = savedStates + (manifest.id to SavedPluginState(enabled = true, environments = null))
-                    state.writeStates(savedStates)
+                updateStates { states ->
+                    if (manifest.id in states) {
+                        states
+                    } else {
+                        states + (manifest.id to SavedPluginState(enabled = true, environments = null))
+                    }
                 }
                 rescan()
                 PluginImportResult.Installed(manifest.id)
@@ -279,6 +295,17 @@ internal class PluginStore(
         val enabledIds = plugins.filter { it.enabled }.mapTo(HashSet()) { it.id }
         _colorSchemes.value = diskPlugins.filter { it.manifest.id in enabledIds }.flatMap { it.colorSchemes }
         _keyLayouts.value = diskPlugins.filter { it.manifest.id in enabledIds }.flatMap { it.keyLayouts }
+    }
+
+    /** Applies [transform] to the saved states and persists the result, atomically. */
+    private fun updateStates(transform: (Map<String, SavedPluginState>) -> Map<String, SavedPluginState>) {
+        synchronized(statesLock) {
+            val next = transform(savedStates)
+            if (next != savedStates) {
+                savedStates = next
+                state.writeStates(next)
+            }
+        }
     }
 
     private fun isRealPlugin(id: String): Boolean =
@@ -352,7 +379,7 @@ internal class PluginStore(
 
     /** Version directory names come from the `current`/`previous` pointer files. */
     private fun isSafeVersionDir(name: String): Boolean =
-        name != "." && name != ".." && SAFE_ID.matches(name)
+        name.isNotEmpty() && name.first().isLetterOrDigit() && SAFE_ID.matches(name)
 
     /** Package-check failures become the reason enum the interface shows. */
     private val PluginPackages.PackageResult.rejectReason: PluginRejectReason

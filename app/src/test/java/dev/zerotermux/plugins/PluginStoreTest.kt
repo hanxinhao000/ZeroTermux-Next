@@ -218,6 +218,31 @@ class PluginStoreTest {
     }
 
     @Test
+    fun uninstallKeepsStateWhenPackageSurvives() = runBlocking {
+        org.junit.Assume.assumeTrue(
+            java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        )
+        val store = newStore()
+        store.refresh()
+        store.importPackage(pluginZip("1.0.0"))
+        store.setEnabled("dev.example.test", false)
+
+        // A plugin directory that cannot be deleted must keep its saved state: removing the
+        // state anyway would let the surviving plugin rescan as enabled.
+        val pluginDir = File(pluginsRoot, "dev.example.test")
+        pluginDir.walkTopDown().forEach { it.setWritable(false) }
+        try {
+            store.uninstall("dev.example.test").join()
+        } finally {
+            pluginDir.walkTopDown().forEach { it.setWritable(true) }
+        }
+
+        assertTrue(pluginDir.isDirectory)
+        assertEquals(false, states.states["dev.example.test"]?.enabled)
+        assertTrue(store.plugins.value.any { it.id == "dev.example.test" && !it.enabled })
+    }
+
+    @Test
     fun importRejectsNewerAppAndBadPackages() = runBlocking {
         val store = newStore()
         store.refresh()

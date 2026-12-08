@@ -5,10 +5,13 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermission
 import java.security.MessageDigest
 import java.util.Collections
 import java.util.zip.ZipException
@@ -28,7 +31,11 @@ internal object PluginPackages {
     private const val MANIFEST_ENTRY = "plugin.json"
     private const val CURRENT_FILE = "current"
     private const val PREVIOUS_FILE = "previous"
-    private const val STAGING_SUFFIX = ".staging"
+
+    // Staging and replaced directories start with a dot so no semantic version can ever
+    // collide with them; `current`/`previous` pointers only ever name plain version dirs.
+    private const val STAGING_PREFIX = ".staging-"
+    private const val REPLACED_PREFIX = ".replaced-"
 
     // Entry and size caps guard against decompression bombs; sizes count the bytes actually
     // read from the archive, not the sizes recorded in the zip headers.
@@ -42,7 +49,11 @@ internal object PluginPackages {
     private const val S_IFLNK = 0xA000
     private const val EOCD_SIGNATURE = 0x06054b50L
     private const val CENTRAL_DIRECTORY_SIGNATURE = 0x02014b50L
-    private const val MAX_CENTRAL_DIRECTORY_BYTES = 64L * 1024 * 1024
+
+    // ZipFile loads the whole central directory into memory before any entry check can run,
+    // so its size is verified from the end-of-central-directory record first. 4 MiB covers
+    // far more entries and longer names than the entry cap allows.
+    private const val MAX_CENTRAL_DIRECTORY_BYTES = 4L * 1024 * 1024
 
     private val SAFE_COMPONENT = Regex("[A-Za-z0-9._+-]+")
 
@@ -90,6 +101,15 @@ internal object PluginPackages {
      * belongs to the parser.
      */
     fun inspect(zip: File, parse: (String) -> PluginManifest?): PackageResult {
+        // The central directory is checked before ZipFile opens it: ZipFile would load all
+        // of it into memory first, so an oversized or over-populated directory is rejected
+        // here instead of risking an out-of-memory crash.
+        centralDirectoryStats(zip)?.let { stats ->
+            if (stats.first > MAX_ENTRIES) return PackageResult.TooManyEntries(stats.first)
+            if (stats.second > MAX_CENTRAL_DIRECTORY_BYTES) {
+                return PackageResult.PackageTooLarge(stats.second)
+            }
+        }
         val archive = try {
             ZipFile(zip)
         } catch (e: ZipException) {
@@ -112,10 +132,12 @@ internal object PluginPackages {
 
     /**
      * Installs a package that [inspect] accepts as `<pluginsRoot>/<id>/<version>`: entries are
-     * unpacked into `<version>.staging` first and the directory is renamed into place only when
-     * every file is written, so an interrupted install leaves no half-installed version.
-     * `current` then names the new version while `previous` keeps the one it replaced; the old
-     * version directory stays until [commit] or [rollback] resolves the update.
+     * unpacked into a dot-prefixed staging directory first and the directory is renamed into
+     * place only when every file is written, so an interrupted install leaves no
+     * half-installed version. `current` then names the new version while `previous` keeps the
+     * one it replaced; the old version directory stays until [commit] or [rollback] resolves
+     * the update. A same-version reinstall swaps the old directory aside first, so `current`
+     * never names a missing directory for longer than one rename.
      */
     fun install(zip: File, pluginsRoot: File, parse: (String) -> PluginManifest?): PackageResult {
         val inspected = inspect(zip, parse)
@@ -123,7 +145,7 @@ internal object PluginPackages {
         val manifest = inspected.manifest
 
         val pluginDir = File(pluginsRoot, manifest.id)
-        val stagingPath = pluginDir.toPath().resolve("${manifest.version}$STAGING_SUFFIX")
+        val stagingPath = pluginDir.toPath().resolve("$STAGING_PREFIX${manifest.version}")
         val targetPath = pluginDir.toPath().resolve(manifest.version)
         try {
             if (Files.exists(stagingPath)) deleteTree(stagingPath)
@@ -136,7 +158,6 @@ internal object PluginPackages {
 
         val result = try {
             extractEntries(zip, stagingPath)
-            if (Files.exists(targetPath)) deleteTree(targetPath)
             moveIntoPlace(stagingPath, targetPath)
             updatePointers(pluginDir, manifest.version)
             PackageResult.Success(manifest)
@@ -167,9 +188,7 @@ internal object PluginPackages {
     fun commit(pluginsRoot: File, id: String): Boolean {
         val dir = pluginDirOrNull(pluginsRoot, id) ?: return false
         return try {
-            val current = File(dir, CURRENT_FILE)
-            if (!current.isFile) return false
-            val keep = current.readText().trim()
+            val keep = readPointer(File(dir, CURRENT_FILE)) ?: return false
             if (!File(dir, keep).isDirectory) return false
             dir.listFiles()?.forEach { child ->
                 if (child.isDirectory && child.name != keep) deleteTree(child.toPath())
@@ -182,8 +201,8 @@ internal object PluginPackages {
     }
 
     /**
-     * Points `current` of plugin [id] back at the version `previous` names, keeping the failed
-     * version on disk until [commit]. Returns false when there is no rollback target or it does
+     * Points `current` of plugin [id] back at the version `previous` names and removes the
+     * failed version's directory. Returns false when there is no rollback target or it does
      * not name an installed version.
      */
     fun rollback(pluginsRoot: File, id: String): Boolean {
@@ -191,22 +210,80 @@ internal object PluginPackages {
         return try {
             val previous = File(dir, PREVIOUS_FILE)
             if (!previous.isFile) return false
-            val target = previous.readText().trim()
-            if (!isSafeComponent(target) || !File(dir, target).isDirectory) return false
-            File(dir, CURRENT_FILE).writeText(target)
+            val target = readPointer(previous) ?: return false
+            if (!File(dir, target).isDirectory) return false
+            val failed = readPointer(File(dir, CURRENT_FILE))
+            writePointer(File(dir, CURRENT_FILE), target)
             previous.delete()
+            // The version that was current is now unreferenced; drop it like commit would.
+            if (failed != null && failed != target && isSafeComponent(failed)) {
+                runCatching { deleteTree(File(dir, failed).toPath()) }
+            }
             true
         } catch (e: IOException) {
             false
         }
     }
 
-    /** Removes every installed version of [id] and its writable data directory. */
-    fun uninstall(pluginsRoot: File, id: String, dataRoot: File) {
-        if (!isSafeComponent(id)) return
-        // Each removal is independent; a partial failure is retried by the next uninstall.
-        runCatching { deleteTree(File(pluginsRoot, id).toPath()) }
-        runCatching { deleteTree(File(dataRoot, id).toPath()) }
+    /**
+     * Removes every installed version of [id] and its writable data directory. Returns false
+     * when the plugin directory itself could not be removed; the data directory is kept too,
+     * so the caller keeps the plugin's saved state and the next uninstall retries the whole
+     * removal instead of letting a surviving plugin reappear with defaults.
+     */
+    fun uninstall(pluginsRoot: File, id: String, dataRoot: File): Boolean {
+        if (!isSafeComponent(id)) return false
+        val pluginGone = runCatching { deleteTree(File(pluginsRoot, id).toPath()) }.isSuccess
+        if (pluginGone) runCatching { deleteTree(File(dataRoot, id).toPath()) }
+        return pluginGone
+    }
+
+    /**
+     * Startup reconciliation after crashes and rollbacks: finishes or undoes an interrupted
+     * same-version reinstall, then removes every directory `current`/`previous` do not
+     * reference — staging leftovers, replaced copies and versions rollback orphaned — plus
+     * stray files and data directories whose plugin is gone entirely.
+     */
+    fun prune(pluginsRoot: File, dataRoot: File) {
+        pluginsRoot.listFiles { file -> file.isDirectory }?.forEach { dir ->
+            reconcilePluginDir(dir)
+        }
+        dataRoot.listFiles()?.forEach { child ->
+            if (!File(pluginsRoot, child.name).isDirectory) deleteTree(child.toPath())
+        }
+    }
+
+    private fun reconcilePluginDir(dir: File) {
+        val currentFile = File(dir, CURRENT_FILE)
+        val current = readPointer(currentFile)
+        // An interrupted same-version reinstall leaves `current` naming a missing directory
+        // while the new version waits under .staging-<v> or the old one under .replaced-<v>;
+        // staging is only complete once the swap starts, so prefer finishing the install.
+        if (current != null && !File(dir, current).isDirectory) {
+            val staging = File(dir, "$STAGING_PREFIX$current")
+            val replaced = File(dir, "$REPLACED_PREFIX$current")
+            val target = File(dir, current)
+            when {
+                staging.isDirectory -> {
+                    runCatching {
+                        Files.move(staging.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                    }
+                    if (target.isDirectory) deleteTree(replaced.toPath())
+                }
+                replaced.isDirectory -> runCatching {
+                    Files.move(replaced.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                }
+            }
+        }
+        val keep = setOfNotNull(current, readPointer(File(dir, PREVIOUS_FILE)))
+            .filterTo(HashSet()) { File(dir, it).isDirectory }
+        dir.listFiles()?.forEach { child ->
+            when {
+                child.name == CURRENT_FILE || child.name == PREVIOUS_FILE -> Unit
+                child.isDirectory -> if (child.name !in keep) deleteTree(child.toPath())
+                else -> child.delete()
+            }
+        }
     }
 
     /** Lowercase hex SHA-256 of [file]; throws [IOException] when it cannot be read. */
@@ -228,10 +305,13 @@ internal object PluginPackages {
         zip: File,
         parse: (String) -> PluginManifest?,
     ): PackageResult {
+        if (archive.size() > MAX_ENTRIES) return PackageResult.TooManyEntries(archive.size())
         val entries = Collections.list(archive.entries())
-        if (entries.size > MAX_ENTRIES) return PackageResult.TooManyEntries(entries.size)
 
-        val links = symlinkEntryNames(zip)
+        val links = centralDirectoryEntries(zip)
+            ?.filterValues { it.mode and S_IFMT == S_IFLNK }
+            ?.keys
+            ?: emptySet()
         val fileNames = HashSet<String>(entries.size)
         var manifestBytes: ByteArrayOutputStream? = null
         var totalBytes = 0L
@@ -287,27 +367,21 @@ internal object PluginPackages {
         return name.removeSuffix("/").split('/').all { it.isNotEmpty() && it != "." && it != ".." }
     }
 
+    /** What one central-directory record says about its entry: the Unix mode and its host OS. */
+    private class CentralEntry(val mode: Int, val unixMade: Boolean)
+
     /**
-     * Names of entries whose external attributes mark them as symbolic links. java.util.zip does
-     * not expose external attributes, so the central directory is read directly; entries are
-     * matched to [ZipFile] entries by name, which is exact for the ASCII names plugins use.
+     * Per-entry data read from the central directory, keyed by entry name; null when the
+     * directory cannot be parsed (java.util.zip does not expose external attributes, so the
+     * records are read directly). Names match [ZipFile] entries exactly for the ASCII names
+     * plugins use.
      */
-    private fun symlinkEntryNames(file: File): Set<String> {
-        val names = mutableSetOf<String>()
+    private fun centralDirectoryEntries(file: File): Map<String, CentralEntry>? {
+        val stats = centralDirectoryStats(file) ?: return null
+        val (entryCount, directorySize, directoryOffset) = stats
+        if (directorySize > MAX_CENTRAL_DIRECTORY_BYTES) return null
+        val entries = HashMap<String, CentralEntry>(entryCount)
         RandomAccessFile(file, "r").use { raf ->
-            val size = raf.length()
-            if (size < 22) return names
-            val tailLength = minOf(size, 22L + 0xFFFFL).toInt()
-            val tail = ByteArray(tailLength)
-            raf.seek(size - tailLength)
-            raf.readFully(tail)
-            val eocd = findEndOfCentralDirectory(tail) ?: return names
-            val entryCount = u16(tail, eocd + 10)
-            val directorySize = u32(tail, eocd + 12)
-            val directoryOffset = u32(tail, eocd + 16)
-            if (directoryOffset + directorySize > size || directorySize > MAX_CENTRAL_DIRECTORY_BYTES) {
-                return names
-            }
             val directory = ByteArray(directorySize.toInt())
             raf.seek(directoryOffset)
             raf.readFully(directory)
@@ -316,23 +390,45 @@ internal object PluginPackages {
                 if (position + 46 > directory.size ||
                     u32(directory, position) != CENTRAL_DIRECTORY_SIGNATURE
                 ) {
-                    return names
+                    return null
                 }
                 val nameLength = u16(directory, position + 28)
                 val extraLength = u16(directory, position + 30)
                 val commentLength = u16(directory, position + 32)
+                val madeByUnix = directory[position + 5].toInt() == 3
                 val externalAttributes = u32(directory, position + 38)
                 val nameStart = position + 46
                 val nameEnd = nameStart + nameLength
-                if (nameEnd + extraLength + commentLength > directory.size) return names
+                if (nameEnd + extraLength + commentLength > directory.size) return null
                 val mode = (externalAttributes ushr 16).toInt() and 0xFFFF
-                if (mode and S_IFMT == S_IFLNK) {
-                    names += String(directory, nameStart, nameLength, Charsets.UTF_8)
-                }
+                entries[String(directory, nameStart, nameLength, Charsets.UTF_8)] =
+                    CentralEntry(mode, madeByUnix)
                 position = nameEnd + extraLength + commentLength
             }
         }
-        return names
+        return entries
+    }
+
+    /**
+     * Entry count, directory size and offset from the end-of-central-directory record, or
+     * null when the archive has none (then [ZipFile] reports the problem itself). Used to
+     * reject oversized directories before [ZipFile] loads them into memory.
+     */
+    private fun centralDirectoryStats(file: File): Triple<Int, Long, Long>? {
+        RandomAccessFile(file, "r").use { raf ->
+            val size = raf.length()
+            if (size < 22) return null
+            val tailLength = minOf(size, 22L + 0xFFFFL).toInt()
+            val tail = ByteArray(tailLength)
+            raf.seek(size - tailLength)
+            raf.readFully(tail)
+            val eocd = findEndOfCentralDirectory(tail) ?: return null
+            val entryCount = u16(tail, eocd + 10)
+            val directorySize = u32(tail, eocd + 12)
+            val directoryOffset = u32(tail, eocd + 16)
+            if (directoryOffset + directorySize > size) return null
+            return Triple(entryCount, directorySize, directoryOffset)
+        }
     }
 
     /** Offset of the end-of-central-directory record inside [tail], or null when absent. */
@@ -387,6 +483,8 @@ internal object PluginPackages {
      * check is repeated here because this is the step that writes files.
      */
     private fun extractEntries(zip: File, staging: Path) {
+        val modes = centralDirectoryEntries(zip)
+        val permissions = mutableListOf<Pair<String, Int?>>()
         ZipFile(zip).use { archive ->
             for (entry in Collections.list(archive.entries())) {
                 val target = staging.resolve(entry.name).normalize()
@@ -399,29 +497,96 @@ internal object PluginPackages {
                         Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING)
                     }
                 }
+                permissions += entry.name to modes?.get(entry.name)?.permissionBits()
             }
+        }
+        // Permissions go on last: a read-only directory mode must not block its own children.
+        if (POSIX_SUPPORTED) {
+            permissions.sortedBy { (name, _) -> name.count { c -> c == '/' } }
+                .forEach { (name, bits) -> if (bits != null) applyPermissions(staging.resolve(name), bits) }
         }
     }
 
-    // Staging sits next to the target on the same filesystem, so the rename is always atomic.
+    /** Permission bits of a Unix-made central-directory entry; null for other archive hosts. */
+    private fun CentralEntry.permissionBits(): Int? =
+        if (unixMade) mode and 0x1FF else null
+
+    private fun applyPermissions(target: Path, bits: Int) {
+        val permissions = buildSet {
+            if (bits and 0x100 != 0) add(PosixFilePermission.OWNER_READ)
+            if (bits and 0x080 != 0) add(PosixFilePermission.OWNER_WRITE)
+            if (bits and 0x040 != 0) add(PosixFilePermission.OWNER_EXECUTE)
+            if (bits and 0x020 != 0) add(PosixFilePermission.GROUP_READ)
+            if (bits and 0x010 != 0) add(PosixFilePermission.GROUP_WRITE)
+            if (bits and 0x008 != 0) add(PosixFilePermission.GROUP_EXECUTE)
+            if (bits and 0x004 != 0) add(PosixFilePermission.OTHERS_READ)
+            if (bits and 0x002 != 0) add(PosixFilePermission.OTHERS_WRITE)
+            if (bits and 0x001 != 0) add(PosixFilePermission.OTHERS_EXECUTE)
+        }
+        Files.setPosixFilePermissions(target, permissions)
+    }
+
+    /**
+     * Staging sits next to the target on the same filesystem, so the rename is always atomic.
+     * When the target already exists — a same-version reinstall — it moves aside first so
+     * `current` never names a missing directory for longer than the two renames; a crash
+     * between them is finished or undone by [prune] on the next start.
+     */
     private fun moveIntoPlace(staging: Path, target: Path) {
-        Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE)
+        if (!Files.exists(target)) {
+            Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE)
+            return
+        }
+        val replaced = target.resolveSibling("$REPLACED_PREFIX${target.fileName}")
+        if (Files.exists(replaced)) deleteTree(replaced)
+        Files.move(target, replaced, StandardCopyOption.ATOMIC_MOVE)
+        try {
+            Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE)
+        } catch (e: Exception) {
+            runCatching { Files.move(replaced, target, StandardCopyOption.ATOMIC_MOVE) }
+            throw e
+        }
+        deleteTree(replaced)
     }
 
     /**
      * `current` names the version just installed; the version it replaces moves to `previous`
      * so [rollback] can find it. Reinstalling the same version leaves no rollback target.
+     * Pointer files are written through a temporary file and an atomic rename, so a crash
+     * never leaves a truncated pointer behind.
      */
     private fun updatePointers(pluginDir: File, version: String) {
-        val current = File(pluginDir, CURRENT_FILE)
-        val previous = File(pluginDir, PREVIOUS_FILE)
-        val old = if (current.isFile) current.readText().trim() else null
+        val old = readPointer(File(pluginDir, CURRENT_FILE))
         if (old != null && old != version) {
-            previous.writeText(old)
+            writePointer(File(pluginDir, PREVIOUS_FILE), old)
         } else {
-            previous.delete()
+            File(pluginDir, PREVIOUS_FILE).delete()
         }
-        current.writeText(version)
+        writePointer(File(pluginDir, CURRENT_FILE), version)
+    }
+
+    /** The pointer file's content when it names a safe directory, else null. */
+    private fun readPointer(file: File): String? {
+        if (!file.isFile) return null
+        return file.readText().trim().takeIf(::isSafeComponent)
+    }
+
+    private fun writePointer(file: File, content: String) {
+        val temp = File(file.parentFile, ".${file.name}.tmp")
+        temp.writeText(content)
+        try {
+            moveFile(temp.toPath(), file.toPath())
+        } finally {
+            if (temp.exists()) temp.delete()
+        }
+    }
+
+    private fun moveFile(from: Path, to: Path) {
+        try {
+            Files.move(from, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (e: AtomicMoveNotSupportedException) {
+            Files.move(from, to, StandardCopyOption.REPLACE_EXISTING)
+        }
     }
 
     private fun pluginDirOrNull(pluginsRoot: File, id: String): File? =
@@ -438,11 +603,15 @@ internal object PluginPackages {
     }
 
     /**
-     * Ids and versions become directory names under the plugins root, so they are limited to a
-     * conservative character set; the manifest parser already enforces stricter formats.
+     * Ids and versions become directory names under the plugins root, so they start with a
+     * letter or digit — never a dot, which keeps `.staging-`/`.replaced-` out of reach — and
+     * stay in a conservative character set; the manifest parser enforces stricter formats.
      */
     private fun isSafeComponent(name: String): Boolean =
-        name != "." && name != ".." && SAFE_COMPONENT.matches(name)
+        name.isNotEmpty() && name.first().isLetterOrDigit() && SAFE_COMPONENT.matches(name)
+
+    private val POSIX_SUPPORTED =
+        FileSystems.getDefault().supportedFileAttributeViews().contains("posix")
 
     private class UnsafeEntryException(val entry: String) : Exception(entry)
 }
