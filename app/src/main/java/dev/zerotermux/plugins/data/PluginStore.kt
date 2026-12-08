@@ -7,8 +7,10 @@ import dev.zerotermux.R
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.plugins.InstalledPlugin
+import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.Plugin
 import dev.zerotermux.plugins.PluginColorSchemeEntry
+import dev.zerotermux.plugins.PluginContributions
 import dev.zerotermux.plugins.PluginImportResult
 import dev.zerotermux.plugins.PluginInspection
 import dev.zerotermux.plugins.PluginInstall
@@ -418,6 +420,10 @@ internal class PluginStore(
             onDisk.forEach { (id, versions) ->
                 val known = next[id].orEmpty()
                 if (known.isNotEmpty()) return@forEach
+                // Only a directory that still carries a parseable manifest may gain a
+                // baseline: anything else was never a working install, and giving it a
+                // record would surface it as a tampered plugin it never was.
+                if (!hasValidManifest(File(pluginsRoot, id), id)) return@forEach
                 val added = versions.mapNotNull { version ->
                     PluginIntegrity.contentHash(File(File(pluginsRoot, id), version))
                         ?.let { version to it }
@@ -491,25 +497,37 @@ internal class PluginStore(
     private fun scanPluginDir(dir: File): DiskPlugin? {
         val id = dir.name
         if (!SAFE_ID.matches(id)) return null
-        val current = File(dir, CURRENT_FILE).takeIf { it.isFile }
-            ?.readText()?.trim()?.takeIf(::isSafeVersionDir)?.let { File(dir, it) }
-            ?.takeIf { it.isDirectory }
-            ?: return null
-        val versionDir = current
+        val versionDir = currentVersionDir(dir) ?: return null
         val manifest = File(versionDir, MANIFEST_FILE).takeIf { it.isFile }
             ?.let { runCatching { it.readText() }.getOrNull() }
             ?.let(::parseManifest)
             ?.let { (it as? ManifestResult.Success)?.manifest }
             ?.takeIf { it.id == id }
-            ?: return null
         val previous = File(dir, PREVIOUS_FILE).takeIf { it.isFile }
             ?.readText()?.trim()?.takeIf(::isSafeVersionDir)
             ?.takeIf { File(dir, it).isDirectory }
+        val recorded = integrity[id]
+        if (manifest == null) {
+            // A plugin that was installed but whose manifest no longer parses is
+            // surfaced as tampered so the detail page can say why and offer
+            // uninstall, instead of the plugin silently disappearing. Plugins
+            // without integrity records were never installed through the app.
+            if (recorded.isNullOrEmpty()) return null
+            runCatching {
+                Log.w(TAG, "plugin $id ${versionDir.name} manifest unreadable; keeping it disabled")
+            }
+            return DiskPlugin(
+                manifest = unreadableManifest(id, versionDir.name),
+                previousVersion = previous,
+                colorSchemes = emptyList(),
+                keyLayouts = emptyList(),
+                tampered = true,
+            )
+        }
         // A version directory without a recorded hash predates integrity records and is
         // trusted only while the plugin has no records at all; reconcileIntegrity baselines
         // it on this same rescan. Once the plugin has records, an unrecorded directory was
         // never installed through the app and counts as changed.
-        val recorded = integrity[id]
         val expected = recorded?.get(versionDir.name)
         val tampered = when {
             expected != null -> expected != PluginIntegrity.contentHash(versionDir)
@@ -530,6 +548,25 @@ internal class PluginStore(
             tampered = tampered,
         )
     }
+
+    /**
+     * Stand-in for a plugin whose manifest no longer parses: enough identity for
+     * the list row and detail page, which explain the tampering themselves.
+     */
+    private fun unreadableManifest(id: String, version: String) = PluginManifest(
+        id = id,
+        version = version,
+        minAppVersion = 0,
+        name = LocalizedText(en = id, zh = null),
+        summary = LocalizedText(en = "", zh = null),
+        description = LocalizedText(en = "", zh = null),
+        developer = "",
+        license = "",
+        sourceUrl = "",
+        environments = emptySet(),
+        capabilities = emptySet(),
+        contributions = PluginContributions(),
+    )
 
     private fun colorEntries(versionDir: File, manifest: PluginManifest): List<PluginColorSchemeEntry> =
         manifest.contributions.colorSchemes.mapNotNull { contribution ->
@@ -566,12 +603,35 @@ internal class PluginStore(
         parsePluginManifest(json, BuildConfig.VERSION_CODE).also { result ->
             // The interface shows one rejection reason; every problem the parser found
             // still lands in the log so a plugin author can see all of them at once.
+            // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
             if (result is ManifestResult.Failure) {
-                result.problems.forEach { problem ->
-                    Log.w(TAG, "plugin manifest ${problem.kind} at '${problem.path}'")
+                runCatching {
+                    result.problems.forEach { problem ->
+                        Log.w(TAG, "plugin manifest ${problem.kind} at '${problem.path}'")
+                    }
                 }
             }
         }
+
+    /** The version directory the `current` pointer names, when the name is safe and it exists. */
+    private fun currentVersionDir(dir: File): File? = runCatching {
+        File(dir, CURRENT_FILE).takeIf { it.isFile }
+            ?.readText()?.trim()?.takeIf(::isSafeVersionDir)?.let { File(dir, it) }
+            ?.takeIf { it.isDirectory }
+    }.getOrNull()
+
+    /**
+     * Whether [dir]'s current version still has a manifest that parses for plugin [id];
+     * used to keep hand-arranged or corrupt directories from gaining integrity records.
+     */
+    private fun hasValidManifest(dir: File, id: String): Boolean {
+        val versionDir = currentVersionDir(dir) ?: return false
+        val json = runCatching {
+            File(versionDir, MANIFEST_FILE).takeIf { it.isFile }?.readText()
+        }.getOrNull() ?: return false
+        val manifest = (parseManifest(json) as? ManifestResult.Success)?.manifest ?: return false
+        return manifest.id == id
+    }
 
     /** Version directory names come from the `current`/`previous` pointer files. */
     private fun isSafeVersionDir(name: String): Boolean =

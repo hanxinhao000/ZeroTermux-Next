@@ -444,6 +444,27 @@ class PluginStoreTest {
     }
 
     @Test
+    fun unparseableManifestStaysVisibleAsTampered() = runBlocking {
+        val store = newStore()
+        store.refresh()
+        store.importPackage(pluginZip("1.0.0"))
+        assertTrue(store.plugins.value.single().enabled)
+
+        // Corruption past parsing must not make the plugin silently disappear:
+        // it stays listed, disabled, with the tampered reason.
+        File(pluginsRoot, "dev.example.test/1.0.0/plugin.json").apply {
+            makeWritable()
+            writeText("{ not json")
+        }
+        store.refresh()
+
+        val plugin = store.plugins.value.single()
+        assertEquals("dev.example.test", plugin.manifest.id)
+        assertTrue(plugin.tampered)
+        assertFalse(plugin.enabled)
+    }
+
+    @Test
     fun changedScriptFileDisablesPlugin() = runBlocking {
         val store = newStore()
         store.refresh()
