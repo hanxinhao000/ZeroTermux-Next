@@ -548,6 +548,7 @@
     <string name="ssh_password_body">このホストでの %1$s のパスワードを入力してください。</string>
     <string name="ssh_password_wrong">パスワードが正しくありません。</string>
     <string name="ssh_key_import_unsupported">この種類の鍵はインポートできません。</string>
+    <string name="ssh_key_import_ecdsa_only">インポートできるのは ECDSA P-384 鍵のみです。</string>
     <string name="ssh_key_import_unreadable">このファイルは読み取り可能な秘密鍵ではありません。</string>
     <string name="debug_host_key_changed">ホスト鍵が変更される</string>
     <string name="debug_ask_questions">ホストが確認コードを要求する</string>

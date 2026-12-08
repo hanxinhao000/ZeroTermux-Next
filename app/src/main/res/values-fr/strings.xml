@@ -548,6 +548,7 @@
     <string name="ssh_password_body">Saisissez le mot de passe de %1$s sur cet hôte.</string>
     <string name="ssh_password_wrong">Mot de passe incorrect.</string>
     <string name="ssh_key_import_unsupported">Ce type de clé ne peut pas être importé.</string>
+    <string name="ssh_key_import_ecdsa_only">Seules les clés ECDSA P-384 peuvent être importées.</string>
     <string name="ssh_key_import_unreadable">Le fichier n\'est pas une clé privée lisible.</string>
     <string name="debug_host_key_changed">Clé d\'hôte modifiée</string>
     <string name="debug_ask_questions">L\'hôte demande un code de vérification</string>

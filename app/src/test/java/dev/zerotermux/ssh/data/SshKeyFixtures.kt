@@ -4,6 +4,8 @@ import java.math.BigInteger
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.SecureRandom
+import java.security.interfaces.ECPrivateKey
+import java.security.interfaces.ECPublicKey
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.util.Base64
@@ -18,8 +20,9 @@ import org.connectbot.sshlib.SshKeys
  * Generates the private-key fixtures [SshKeyStoreTest] imports, covering the same formats the
  * committed ssh-keys resources did: OpenSSH plain and encrypted, PKCS#8, PKCS#1 and SEC1 PEM,
  * plus a PBES2-encrypted PKCS#8 RSA key. Encrypted files use [PASSPHRASE]. Everything is
- * produced inside the JVM: sshlib writes the OpenSSH and PEM containers, and the one format it
- * cannot emit for RSA (encrypted PKCS#8) is assembled here from standard JCA primitives.
+ * produced inside the JVM: sshlib writes the OpenSSH and PEM containers, the PKCS#8 EC key is
+ * assembled here because sshlib's own writers only emit SEC1 for EC, and the one format it
+ * cannot emit for RSA (encrypted PKCS#8) is assembled from standard JCA primitives.
  */
 internal object SshKeyFixtures {
     const val PASSPHRASE = "fixture-passphrase"
@@ -39,8 +42,20 @@ internal object SshKeyFixtures {
         fixtures["id_rsa_enc"] = openssh(rsaKeyPair(), PASSPHRASE)
         fixtures["id_rsa_pkcs1"] = pem(rsaKeyPair())
         fixtures["id_rsa_pem_enc.pem"] = pem(rsaKeyPair(), PASSPHRASE)
-        // SEC1 EC keys are only imported to prove unsupported types are rejected.
-        fixtures["id_ec.pem"] = Encoded(SshKeys.encodePemPrivateKey(ecKeyPair()), null)
+        fixtures["id_ecdsa_p384"] = openssh(ecKeyPair("secp384r1"))
+        fixtures["id_ecdsa_p384_enc"] = openssh(ecKeyPair("secp384r1"), PASSPHRASE)
+        fixtures["id_ecdsa_p384_sec1"] = pem(ecKeyPair("secp384r1"))
+        fixtures["id_ecdsa_p384_sec1_enc"] = pem(ecKeyPair("secp384r1"), PASSPHRASE)
+        val ecP384Pkcs8 = ecKeyPair("secp384r1")
+        fixtures["id_ecdsa_p384_pkcs8"] = Encoded(pem("PRIVATE KEY", pkcs8Ec(ecP384Pkcs8)), ecP384Pkcs8)
+        fixtures["id_ecdsa_p384_pkcs8_enc"] = Encoded(
+            encryptPkcs8(pkcs8Ec(ecP384Pkcs8), PASSPHRASE),
+            ecP384Pkcs8,
+        )
+        // ECDSA keys on curves the store does not sign with are only imported to prove rejection.
+        fixtures["id_ec.pem"] = Encoded(SshKeys.encodePemPrivateKey(ecKeyPair("secp256r1")), null)
+        fixtures["id_ecdsa_p256"] = openssh(ecKeyPair("secp256r1"))
+        fixtures["id_ecdsa_p521"] = Encoded(SshKeys.encodePemPrivateKey(ecKeyPair("secp521r1")), null)
         val pkcs8Rsa = rsaKeyPair()
         fixtures["id_rsa_pkcs8_enc.pem"] = Encoded(
             encryptPkcs8(requireNotNull(pkcs8Rsa.private.encoded), PASSPHRASE),
@@ -70,9 +85,9 @@ internal object SshKeyFixtures {
     private fun rsaKeyPair(): KeyPair =
         KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
 
-    private fun ecKeyPair(): KeyPair =
+    private fun ecKeyPair(curve: String): KeyPair =
         KeyPairGenerator.getInstance("EC")
-            .apply { initialize(ECGenParameterSpec("secp256r1")) }
+            .apply { initialize(ECGenParameterSpec(curve)) }
             .generateKeyPair()
 
     /**
@@ -90,7 +105,54 @@ internal object SshKeyFixtures {
             val encoded = requireNotNull(pair.public.encoded)
             sshString("ssh-ed25519") + sshString(encoded.copyOfRange(encoded.size - 32, encoded.size))
         }
+        "EC", "ECDSA" -> {
+            val ec = pair.public as ECPublicKey
+            val orderBits = ec.params.order.bitLength()
+            val fieldSize = (orderBits + 7) / 8
+            val curve = when (orderBits) {
+                256 -> "nistp256"
+                384 -> "nistp384"
+                521 -> "nistp521"
+                else -> throw AssertionError("unexpected EC curve order $orderBits")
+            }
+            sshString("ecdsa-sha2-nistp$orderBits") +
+                sshString(curve) +
+                sshString(uncompressedPoint(ec, fieldSize))
+        }
         else -> throw AssertionError("unexpected public key algorithm ${pair.public.algorithm}")
+    }
+
+    /** The SEC1 uncompressed point `0x04 || X || Y`, each coordinate padded to [fieldSize]. */
+    private fun uncompressedPoint(ec: ECPublicKey, fieldSize: Int): ByteArray =
+        byteArrayOf(4) + coordinate(ec.w.affineX, fieldSize) + coordinate(ec.w.affineY, fieldSize)
+
+    /** Fixed-width big-endian encoding of a positive curve coordinate. */
+    private fun coordinate(value: BigInteger, size: Int): ByteArray {
+        val raw = value.toByteArray()
+        val digits = if (raw.size > size) raw.copyOfRange(raw.size - size, raw.size) else raw
+        return ByteArray(size - digits.size) + digits
+    }
+
+    /**
+     * PKCS#8 ("PRIVATE KEY") DER for [pair]'s EC key with the public key embedded in the
+     * inner ECPrivateKey, the layout openssl and ssh-keygen write and the key reader needs.
+     */
+    private fun pkcs8Ec(pair: KeyPair): ByteArray {
+        val priv = pair.private as ECPrivateKey
+        val fieldSize = (priv.params.order.bitLength() + 7) / 8
+        val inner = derSequence(
+            derInteger(1),
+            derOctetString(coordinate(priv.s, fieldSize)),
+            der(0xA1, der(0x03, byteArrayOf(0) + uncompressedPoint(pair.public as ECPublicKey, fieldSize))),
+        )
+        return derSequence(
+            derInteger(0),
+            derSequence(
+                derOid(OID_EC_PUBLIC_KEY),
+                derOid(OID_SECP384R1),
+            ),
+            derOctetString(inner),
+        )
     }
 
     /** SSH mpint: two's-complement big-endian, which is exactly BigInteger.toByteArray for positive values. */
@@ -102,6 +164,8 @@ internal object SshKeyFixtures {
     private const val IV_BYTES = 16
     private const val PEM_LINE_LENGTH = 64
 
+    private val OID_EC_PUBLIC_KEY = oid(0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01)
+    private val OID_SECP384R1 = oid(0x2B, 0x81, 0x04, 0x00, 0x22)
     private val OID_PBES2 = oid(0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x05, 0x0D)
     private val OID_PBKDF2 = oid(0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x05, 0x0C)
     private val OID_HMAC_SHA256 = oid(0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x02, 0x09)

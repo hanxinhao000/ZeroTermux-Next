@@ -126,11 +126,16 @@ class SyncFileCodecTest {
 
     @Test
     fun `key materials round-trip through the keys payload`() {
-        val keys = listOf(sampleKeyMaterial("k1"), sampleKeyMaterial("k2"))
+        val keys = listOf(
+            sampleKeyMaterial("k1"),
+            sampleKeyMaterial("k2", SshKeyType.EcdsaP384),
+            sampleKeyMaterial("k3", SshKeyType.Rsa),
+        )
         val decoded = SyncFileCodec.decodeKeys(SyncFileCodec.encodeKeys(keys))
         assertEquals(keys.map { it.key }, decoded.map { it.key })
         assertTrue(decoded[0].material.contentEquals(keys[0].material))
         assertTrue(decoded[1].material.contentEquals(keys[1].material))
+        assertTrue(decoded[2].material.contentEquals(keys[2].material))
     }
 
     @Test
@@ -186,11 +191,11 @@ class SyncFileCodecTest {
         language = AppLanguage.Chinese,
     )
 
-    private fun sampleKeyMaterial(id: String) = SyncKeyMaterial(
+    private fun sampleKeyMaterial(id: String, type: SshKeyType = SshKeyType.Ed25519) = SyncKeyMaterial(
         key = SshKey(
             id = id,
             name = "key-$id",
-            type = SshKeyType.Ed25519,
+            type = type,
             origin = SshKeyOrigin.Imported,
             passphrase = false,
             pin = false,

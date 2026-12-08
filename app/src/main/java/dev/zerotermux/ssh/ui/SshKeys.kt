@@ -158,6 +158,7 @@ internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onF
                     importPassphrase = ""
                 }
                 KeyImportResult.Unsupported -> importError = R.string.ssh_key_import_unsupported
+                KeyImportResult.UnsupportedCurve -> importError = R.string.ssh_key_import_ecdsa_only
                 KeyImportResult.Unreadable -> importError = R.string.ssh_key_import_unreadable
             }
         }
@@ -230,7 +231,7 @@ private fun defaultKeyName(): String = Build.MODEL.lowercase().replace(' ', '-')
 @Composable
 private fun GenerateKeyDialog(onDismiss: () -> Unit, onGenerate: (String, SshKeyType, String?) -> Unit) {
     var name by rememberSaveable { mutableStateOf(defaultKeyName()) }
-    var type by rememberSaveable { mutableStateOf(SshKeyType.Ed25519) }
+    var type by rememberSaveable { mutableStateOf(SshKeyType.EcdsaP384) }
     // The passphrase must not end up in saved instance state, so it uses remember rather than rememberSaveable.
     var passphrase by remember { mutableStateOf("") }
     AlertDialog(
@@ -248,7 +249,7 @@ private fun GenerateKeyDialog(onDismiss: () -> Unit, onGenerate: (String, SshKey
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(stringResource(R.string.ssh_key_type), style = MaterialTheme.typography.labelLarge)
-                    val types = listOf(SshKeyType.Ed25519, SshKeyType.Rsa)
+                    val types = listOf(SshKeyType.EcdsaP384, SshKeyType.Ed25519, SshKeyType.Rsa)
                     SegmentedChoice(
                         options = types.map { SegmentOption(it.label) },
                         selected = types.indexOf(type),

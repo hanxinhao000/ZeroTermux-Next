@@ -597,6 +597,7 @@ ssh_auth_failed_session,,The host refused to open a session.,主机拒绝打开�
 ssh_password_body,,Enter the password for %1$s on this host.,输入 %1$s 在该主机上的密码。,Saisissez le mot de passe de %1$s sur cet hôte.,
 ssh_password_wrong,,Incorrect password.,密码不正确。,Mot de passe incorrect.,
 ssh_key_import_unsupported,,This key type cannot be imported.,不支持导入此类型的密钥。,Ce type de clé ne peut pas être importé.,
+ssh_key_import_ecdsa_only,,Only ECDSA P-384 keys can be imported.,只支持导入 ECDSA P-384 密钥。,Seules les clés ECDSA P-384 peuvent être importées.,
 ssh_key_import_unreadable,,The file is not a readable private key.,该文件不是可读取的私钥。,Le fichier n'est pas une clé privée lisible.,
 debug_host_key_changed,,Host key changed,主机指纹改变,Clé d'hôte modifiée,
 debug_ask_questions,,Host asks for a verification code,主机要求验证码,L'hôte demande un code de vérification,

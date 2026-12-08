@@ -598,6 +598,7 @@
     <string name="ssh_password_body">输入 %1$s 在该主机上的密码。</string>
     <string name="ssh_password_wrong">密码不正确。</string>
     <string name="ssh_key_import_unsupported">不支持导入此类型的密钥。</string>
+    <string name="ssh_key_import_ecdsa_only">只支持导入 ECDSA P-384 密钥。</string>
     <string name="ssh_key_import_unreadable">该文件不是可读取的私钥。</string>
     <string name="debug_host_key_changed">主机指纹改变</string>
     <string name="debug_ask_questions">主机要求验证码</string>

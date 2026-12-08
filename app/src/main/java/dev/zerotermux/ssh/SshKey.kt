@@ -6,6 +6,7 @@ import dev.zerotermux.R
 import java.security.MessageDigest
 
 internal enum class SshKeyType(val label: String, val algorithm: String, val securityKey: Boolean) {
+    EcdsaP384("ECDSA P-384", "ecdsa-sha2-nistp384", false),
     Ed25519("Ed25519", "ssh-ed25519", false),
     Rsa("RSA 4096", "ssh-rsa", false),
     Ed25519Sk("Ed25519-SK", "sk-ssh-ed25519@openssh.com", true),
@@ -42,12 +43,14 @@ internal data class SshKey(
 
 /**
  * What importing a private key file answers: the stored key, a passphrase problem on an
- * encrypted file, a key type the store cannot represent, or bytes that are not a private key.
+ * encrypted file, a key type the store cannot represent, an ECDSA curve it does not sign
+ * with, or bytes that are not a private key.
  */
 internal sealed interface KeyImportResult {
     data class Imported(val key: SshKey) : KeyImportResult
     data object WrongPassphrase : KeyImportResult
     data object Unsupported : KeyImportResult
+    data object UnsupportedCurve : KeyImportResult
     data object Unreadable : KeyImportResult
 }
 

@@ -1,12 +1,22 @@
 package dev.zerotermux.ssh
 
+import dev.zerotermux.ssh.data.KeyValueStorage
+import dev.zerotermux.ssh.data.PrivateKeySealer
 import dev.zerotermux.ssh.data.SshConnector
+import dev.zerotermux.ssh.data.SshKeyStore
 import java.io.InputStream
 import java.io.OutputStream
+import java.math.BigInteger
 import java.net.InetSocketAddress
+import java.security.AlgorithmParameters
+import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
+import java.security.spec.ECPoint
+import java.security.spec.ECPublicKeySpec
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
@@ -120,6 +130,25 @@ class SshConnectorTest {
         }
         // The same key cannot succeed again unchanged; one offer, one rejection, done.
         assertEquals(1, callbacks.identityCalls)
+    }
+
+    @Test(timeout = 60_000)
+    fun `ecdsa p-384 public key sign-in uses the app identity`() = runBlocking {
+        // The whole app path: the store generates and unlocks the key, the connector offers
+        // its blob and verifies the SSH signature MINA checks against its own crypto.
+        val store = SshKeyStore(MemoryKeyValueStorage(), PassthroughSealer(), showExamples = false)
+        val key = store.generateKey("laptop", SshKeyType.EcdsaP384, null)
+        val identity = (store.identity(key.id, null) as IdentityResult.Ready).identity
+        val expected = ecdsaPublicKey(identity.publicKeyBlob)
+        val server = startServer(hostKeyPair(), EchoShellFactory()) {
+            publickeyAuthenticator = PublickeyAuthenticator { username, publicKey, _ ->
+                username == "user" && publicKey.encoded.contentEquals(expected.encoded)
+            }
+        }
+        val callbacks = TestCallbacks().apply { identityResult = identity }
+        val host = sshHost(server).copy(authentication = SshAuthentication(SshAuthMethod.Key))
+        val connection = SshConnector().connect(host, callbacks)
+        connection.disconnect()
     }
 
     @Test(timeout = 60_000)
@@ -331,6 +360,53 @@ class SshConnectorTest {
 
     private fun clientKeyPair(): KeyPair =
         KeyPairGenerator.getInstance("Ed25519", "SunEC").generateKeyPair()
+
+    /** JCA public key rebuilt from the SSH wire-format ECDSA blob the identity publishes. */
+    private fun ecdsaPublicKey(blob: ByteArray): java.security.PublicKey {
+        var offset = 0
+        fun field(): ByteArray {
+            val length = ((blob[offset].toInt() and 0xFF) shl 24) or
+                ((blob[offset + 1].toInt() and 0xFF) shl 16) or
+                ((blob[offset + 2].toInt() and 0xFF) shl 8) or
+                (blob[offset + 3].toInt() and 0xFF)
+            offset += 4
+            val value = blob.copyOfRange(offset, offset + length)
+            offset += length
+            return value
+        }
+        assertEquals("ecdsa-sha2-nistp384", field().toString(Charsets.US_ASCII))
+        assertEquals("nistp384", field().toString(Charsets.US_ASCII))
+        val point = field()
+        assertEquals(1 + 2 * 48, point.size)
+        val params = AlgorithmParameters.getInstance("EC")
+            .apply { init(ECGenParameterSpec("secp384r1")) }
+            .getParameterSpec(ECParameterSpec::class.java)
+        return KeyFactory.getInstance("EC").generatePublic(
+            ECPublicKeySpec(
+                ECPoint(
+                    BigInteger(1, point.copyOfRange(1, 49)),
+                    BigInteger(1, point.copyOfRange(49, 97)),
+                ),
+                params,
+            ),
+        )
+    }
+
+    private class MemoryKeyValueStorage : KeyValueStorage {
+        private val values = mutableMapOf<String, String>()
+        override fun getString(key: String): String? = values[key]
+        override fun putString(key: String, value: String) {
+            values[key] = value
+        }
+        override fun remove(key: String) {
+            values.remove(key)
+        }
+    }
+
+    private class PassthroughSealer : PrivateKeySealer {
+        override fun seal(plain: ByteArray): ByteArray = plain.copyOf()
+        override fun open(sealed: ByteArray): ByteArray = sealed.copyOf()
+    }
 
     /** Answers the connector's questions; counts calls for the assertions. */
     private class TestCallbacks : SshConnectCallbacks {

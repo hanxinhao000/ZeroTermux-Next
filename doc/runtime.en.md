@@ -65,7 +65,7 @@ To be verified: whether distributions installed with proot-distro by original us
 App configuration and SSH private keys can sync to the user's own storage. Syncing is triggered manually from the interface; configuration can also be uploaded automatically under the "Automatic sync" rules below when the app returns to the foreground. What syncs:
 
 - App configuration: SSH hosts, runtime profiles, the manifest of installed plugins (plugin id, version and enabled flag, not the plugin files), and settings such as appearance and language.
-- SSH private keys: stored separately, and only when the user sets a sync passphrase and turns key sync on.
+- SSH private keys: stored separately, and only when the user sets a sync passphrase and turns key sync on; each record carries the key type name (ECDSA P-384, Ed25519, RSA 4096, etc.), so new types round-trip with the file.
 
 Not synced: environments themselves (rootfs and backups have their own flows), AI keys, and sync's own credentials (the WebDAV password and the Workers token).
 

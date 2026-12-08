@@ -632,6 +632,7 @@
     <string name="ssh_password_body">Enter the password for %1$s on this host.</string>
     <string name="ssh_password_wrong">Incorrect password.</string>
     <string name="ssh_key_import_unsupported">This key type cannot be imported.</string>
+    <string name="ssh_key_import_ecdsa_only">Only ECDSA P-384 keys can be imported.</string>
     <string name="ssh_key_import_unreadable">The file is not a readable private key.</string>
     <string name="debug_host_key_changed">Host key changed</string>
     <string name="debug_ask_questions">Host asks for a verification code</string>

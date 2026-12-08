@@ -59,7 +59,7 @@ internal class SshKeyStore(
         }
         val now = System.currentTimeMillis()
         val examples = listOf(
-            key(EXAMPLE_KEY, "pixel-8", SshKeyType.Ed25519, SshKeyOrigin.Generated, false, false, now - 40 * DAY),
+            key(EXAMPLE_KEY, "pixel-8", SshKeyType.EcdsaP384, SshKeyOrigin.Generated, false, false, now - 40 * DAY),
             key(EXAMPLE_PROTECTED_KEY, "work-laptop", SshKeyType.Rsa, SshKeyOrigin.Imported, true, false, now - 120 * DAY),
             key(EXAMPLE_SECURITY_KEY, "YubiKey 5C", SshKeyType.Ed25519Sk, SshKeyOrigin.Registered, false, true, now - 9 * DAY),
         )
@@ -72,8 +72,9 @@ internal class SshKeyStore(
         add(key(UUID.randomUUID().toString(), name, SshKeyType.Ed25519Sk, SshKeyOrigin.Registered, false, pin))
 
     /**
-     * Generates a real Ed25519 or RSA-4096 key pair and stores it sealed. [passphrase], when
-     * given, adds the passphrase layer inside the Keystore seal; the key then asks for it on use.
+     * Generates a real ECDSA P-384, Ed25519 or RSA-4096 key pair and stores it sealed.
+     * [passphrase], when given, adds the passphrase layer inside the Keystore seal; the key
+     * then asks for it on use.
      */
     suspend fun generateKey(name: String, type: SshKeyType, passphrase: String?): SshKey =
         withContext(Dispatchers.Default) {
@@ -85,8 +86,8 @@ internal class SshKeyStore(
     /**
      * Imports an OpenSSH or PEM private key (PKCS#1, SEC1 or PKCS#8, encrypted or not) from the
      * picked file's bytes. A wrong or missing passphrase on an encrypted key answers
-     * [KeyImportResult.WrongPassphrase]; key types the store cannot represent answer
-     * [KeyImportResult.Unsupported].
+     * [KeyImportResult.WrongPassphrase]; key types the store cannot represent — among them
+     * ECDSA curves other than P-384 — answer [KeyImportResult.Unsupported].
      */
     suspend fun importKey(name: String, content: ByteArray, passphrase: String?): KeyImportResult =
         withContext(Dispatchers.Default) {
@@ -105,6 +106,8 @@ internal class SshKeyStore(
             val type = when (keyPair.public.algorithm) {
                 "RSA" -> SshKeyType.Rsa
                 "Ed25519", "EdDSA" -> SshKeyType.Ed25519
+                "EC", "ECDSA" -> SshKeyMaterial.ecdsaKeyType(keyPair.public)
+                    ?: return@withContext KeyImportResult.UnsupportedCurve
                 else -> return@withContext KeyImportResult.Unsupported
             }
             val payload = try {
@@ -149,6 +152,7 @@ internal class SshKeyStore(
         }
         val identity = try {
             when (key.type) {
+                SshKeyType.EcdsaP384 -> EcdsaIdentity(SshKeyMaterial.ecdsaPrivateKey(payload), publicBlob)
                 SshKeyType.Ed25519 -> {
                     require(payload.size == Ed25519Sign.SECRET_KEY_LEN) { "bad Ed25519 seed" }
                     Ed25519Identity(payload.copyOf(), publicBlob)
@@ -297,6 +301,11 @@ internal class SshKeyStore(
             }
             field(type.algorithm.toByteArray())
             when (type) {
+                SshKeyType.EcdsaP384 -> {
+                    field("nistp384".toByteArray())
+                    // 0x04 plus the two 48-byte coordinates of an uncompressed P-384 point.
+                    field(byteArrayOf(4) + ByteArray(96).also(random::nextBytes))
+                }
                 SshKeyType.Ed25519 -> field(ByteArray(32).also(random::nextBytes))
                 SshKeyType.Rsa -> {
                     field(byteArrayOf(1, 0, 1))

@@ -47,7 +47,7 @@ adb shell am start -n dev.zerotermux/.MainActivity
   - 运行方式（`environment/data/MockRuntimeProbe`）：设备或环境不支持 chroot-ng、设备已 root（默认关闭，chroot 需要它）、设备或环境不支持 chroot、启动时运行核心无响应、下载中断。运行方式在创建、编辑和启动时都会检查，不通过时选项变灰或启动失败，原因的说法相同。
 - 真实模式下运行方式的检查在 `environment/data/RuntimeProbe`：chroot 先跑 `su -c id` 确认拿到 root，chroot-ng 运行打包的 `libchrootng.so --probe`（要求内核、seccomp 过滤器可用且允许 execmem），结果在进程内缓存；rootfs 环境还会核对 guest 架构——chroot-ng 只跑 AArch64，chroot 跑本机架构，不符时报“环境不支持”。
 - 环境的后端由 `environment/data/SwitchingEnvironmentBackend` 统一转发：模拟数据开关决定调用 `MockEnvironmentBackend` 还是 `RealEnvironmentBackend`；两者共用同一份环境记录（`environment/data/EnvironmentRecords.kt`）和 Termux 开关，所以创建的环境跨模式保留。
-- SSH 密钥的公钥来自真实的 Ed25519 与 RSA-4096 密钥对，私钥经 Android Keystore 加密存储；「生成」与「导入」都产出真实密钥，导入解码 OpenSSH 或 PEM 私钥（PKCS#1、SEC1、PKCS#8，含加密文件，加密文件会重问口令），不支持的类型与读不出的文件会说明原因。示例密钥的公钥仍是占位随机字节。指纹按公钥计算。
+- SSH 密钥的公钥来自真实的 ECDSA P-384、Ed25519 与 RSA-4096 密钥对，私钥经 Android Keystore 加密存储；生成默认 ECDSA P-384（secp384r1，SHA384withECDSA，签名转 SSH 的 mpint 格式），与 OpenSSH 新版 ssh-keygen 的默认一致，P-256、P-521 等其他曲线的 ECDSA 密钥导入时按不支持的曲线单独拒绝。「生成」与「导入」都产出真实密钥，导入解码 OpenSSH 或 PEM 私钥（PKCS#1、SEC1、PKCS#8，含加密文件，加密文件会重问口令），不支持的类型与读不出的文件会说明原因。示例密钥的公钥仍是占位随机字节。指纹按公钥计算。
 - 同步设置只保存所选方式的连接参数，Workers 的 API 令牌只记录是否已填写。
 - 导入导出使用 `.ztpreview` 清单，只包含名称和发行版类型，以 `application/octet-stream` 写出以保留扩展名。
 - 环境记录用本地稳定 ID 区分；运行状态和终端会话在进程重开后重置。

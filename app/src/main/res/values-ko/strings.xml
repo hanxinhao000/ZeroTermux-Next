@@ -548,6 +548,7 @@
     <string name="ssh_password_body">이 호스트에서 %1$s의 비밀번호를 입력하세요.</string>
     <string name="ssh_password_wrong">비밀번호가 올바르지 않습니다.</string>
     <string name="ssh_key_import_unsupported">이 유형의 키는 가져올 수 없습니다.</string>
+    <string name="ssh_key_import_ecdsa_only">가져올 수 있는 것은 ECDSA P-384 키뿐입니다.</string>
     <string name="ssh_key_import_unreadable">파일이 읽을 수 있는 개인 키가 아닙니다.</string>
     <string name="debug_host_key_changed">호스트 키 변경됨</string>
     <string name="debug_ask_questions">호스트가 인증 코드를 요청함</string>

@@ -563,6 +563,7 @@ ssh_auth_failed_session,,The host refused to open a session.,主机拒绝打开�
 ssh_password_body,,Enter the password for %1$s on this host.,输入 %1$s 在该主机上的密码。,이 호스트에서 %1$s의 비밀번호를 입력하세요.,
 ssh_password_wrong,,Incorrect password.,密码不正确。,비밀번호가 올바르지 않습니다.,
 ssh_key_import_unsupported,,This key type cannot be imported.,不支持导入此类型的密钥。,이 유형의 키는 가져올 수 없습니다.,
+ssh_key_import_ecdsa_only,,Only ECDSA P-384 keys can be imported.,只支持导入 ECDSA P-384 密钥。,가져올 수 있는 것은 ECDSA P-384 키뿐입니다.,
 ssh_key_import_unreadable,,The file is not a readable private key.,该文件不是可读取的私钥。,파일이 읽을 수 있는 개인 키가 아닙니다.,
 debug_host_key_changed,,Host key changed,主机指纹改变,호스트 키 변경됨,
 debug_ask_questions,,Host asks for a verification code,主机要求验证码,호스트가 인증 코드를 요청함,

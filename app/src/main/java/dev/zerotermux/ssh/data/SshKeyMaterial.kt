@@ -8,7 +8,13 @@ import java.security.GeneralSecurityException
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
+import java.security.PrivateKey
+import java.security.PublicKey
 import java.security.SecureRandom
+import java.security.Signature
+import java.security.interfaces.ECPrivateKey
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
 import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.RSAPublicKeySpec
 import java.util.Base64
@@ -39,7 +45,7 @@ internal fun sshString(value: String): ByteArray = sshString(value.toByteArray(C
 
 /** A fresh key pair split into the private half the store seals and the public blob it publishes. */
 internal class GeneratedKeyMaterial(
-    /** Ed25519: the 32-byte seed. RSA: the PKCS#8 encoding of the private key. */
+    /** Ed25519: the 32-byte seed. RSA and ECDSA: the PKCS#8 encoding of the private key. */
     val privatePayload: ByteArray,
     /** The public key in SSH wire format. */
     val publicBlob: ByteArray,
@@ -53,6 +59,8 @@ internal class GeneratedKeyMaterial(
 internal object SshKeyMaterial {
     private const val RSA_KEY_BITS = 4096
     private const val RSA_SIGNATURE_ALGORITHM = "rsa-sha2-512"
+    private const val ECDSA_P384_CURVE = "secp384r1"
+    private const val ECDSA_P384_ORDER_BITS = 384
     private const val PBKDF2_ITERATIONS = 210_000
     private const val SALT_LENGTH = 16
     private const val GCM_IV_LENGTH = 12
@@ -64,9 +72,18 @@ internal object SshKeyMaterial {
 
     /**
      * Generates a key pair. Ed25519 goes through Tink because the platform only offers Ed25519
-     * from API 33; RSA-4096 uses the standard JCA generator.
+     * from API 33; ECDSA P-384 and RSA-4096 use the standard JCA generators.
      */
     fun generate(type: SshKeyType): GeneratedKeyMaterial = when (type) {
+        SshKeyType.EcdsaP384 -> {
+            val generator = KeyPairGenerator.getInstance("EC")
+            generator.initialize(ECGenParameterSpec(ECDSA_P384_CURVE))
+            val pair = generator.generateKeyPair()
+            GeneratedKeyMaterial(
+                privatePayload = requireNotNull(pair.private.encoded),
+                publicBlob = SshSigning.encodePublicKey(pair).publicKeyBlob,
+            )
+        }
         SshKeyType.Ed25519 -> {
             val pair = Ed25519Sign.KeyPair.newKeyPair()
             GeneratedKeyMaterial(
@@ -88,12 +105,36 @@ internal object SshKeyMaterial {
 
     /**
      * The private half of an imported key pair in storable form: the Ed25519 seed, or the
-     * PKCS#8 encoding of the RSA private key.
+     * PKCS#8 encoding of the RSA or ECDSA private key.
      */
     fun privatePayload(keyPair: KeyPair, type: SshKeyType): ByteArray = when (type) {
+        SshKeyType.EcdsaP384 -> requireNotNull(keyPair.private.encoded)
         SshKeyType.Ed25519 -> ed25519SeedFromPkcs8(requireNotNull(keyPair.private.encoded))
         SshKeyType.Rsa -> requireNotNull(keyPair.private.encoded)
         SshKeyType.Ed25519Sk -> throw IllegalArgumentException("security keys are registered on their token, not imported")
+    }
+
+    /**
+     * The key type an imported ECDSA public key maps to: P-384 is the only curve the store
+     * signs with, so P-256, P-521 and anything else answer null and import as unsupported.
+     */
+    fun ecdsaKeyType(publicKey: PublicKey): SshKeyType? =
+        if ((publicKey as? ECPublicKey)?.params?.order?.bitLength() == ECDSA_P384_ORDER_BITS) {
+            SshKeyType.EcdsaP384
+        } else {
+            null
+        }
+
+    /**
+     * Rebuilds the ECDSA P-384 private key from its PKCS#8 encoding, refusing other curves:
+     * the stored type names the curve the identity signs with.
+     */
+    fun ecdsaPrivateKey(pkcs8: ByteArray): PrivateKey {
+        val key = KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(pkcs8))
+        require((key as? ECPrivateKey)?.params?.order?.bitLength() == ECDSA_P384_ORDER_BITS) {
+            "not an ECDSA P-384 key"
+        }
+        return key
     }
 
     /** The public key of an imported key pair in SSH wire format. */
@@ -323,5 +364,25 @@ internal class RsaIdentity(
 
     override suspend fun sign(data: ByteArray): ByteArray = withContext(Dispatchers.Default) {
         SshSigning.signWithKeyPair(algorithm, keyPair, data)
+    }
+}
+
+/**
+ * Signs with ECDSA P-384 through the JCA SHA384withECDSA; the DER signature is wrapped into
+ * the SSH `(mpint r, mpint s)` blob sshlib produces for ecdsa-sha2-nistp384.
+ */
+internal class EcdsaIdentity(
+    private val privateKey: PrivateKey,
+    override val publicKeyBlob: ByteArray,
+) : SshIdentity {
+    override val algorithm = SshKeyType.EcdsaP384.algorithm
+
+    override suspend fun sign(data: ByteArray): ByteArray = withContext(Dispatchers.Default) {
+        val derSignature = Signature.getInstance("SHA384withECDSA").run {
+            initSign(privateKey)
+            update(data)
+            sign()
+        }
+        SshSigning.encodeEcdsaSignature(algorithm, derSignature)
     }
 }

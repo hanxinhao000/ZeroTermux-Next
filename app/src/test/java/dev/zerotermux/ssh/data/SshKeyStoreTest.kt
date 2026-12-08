@@ -7,9 +7,14 @@ import dev.zerotermux.ssh.SshIdentity
 import dev.zerotermux.ssh.SshKeyOrigin
 import dev.zerotermux.ssh.SshKeyType
 import java.math.BigInteger
+import java.security.AlgorithmParameters
 import java.security.KeyFactory
 import java.security.PublicKey
 import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
+import java.security.spec.ECPoint
+import java.security.spec.ECPublicKeySpec
 import java.security.spec.RSAPublicKeySpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
@@ -74,15 +79,21 @@ class SshKeyStoreTest {
 
     private fun assertSignsVerifiably(identity: SshIdentity, message: ByteArray = "authenticate".toByteArray()) {
         val signatureBlob = runBlocking { identity.sign(message) }
-        val (algorithm, rawSignature) = parseSignatureBlob(signatureBlob)
+        val (algorithm, signatureField) = parseSignatureBlob(signatureBlob)
         assertEquals(identity.algorithm, algorithm)
         val verifier = Signature.getInstance(when (identity.algorithm) {
             "ssh-ed25519" -> "Ed25519"
             "rsa-sha2-512" -> "SHA512withRSA"
+            "ecdsa-sha2-nistp384" -> "SHA384withECDSA"
             else -> throw AssertionError("unexpected algorithm ${identity.algorithm}")
         })
         verifier.initVerify(jdkPublicKey(identity))
         verifier.update(message)
+        // ECDSA carries `string r || string s`; the JCA verifier wants the DER sequence.
+        val rawSignature = when (algorithm) {
+            "ecdsa-sha2-nistp384" -> ecdsaDerSignature(signatureField)
+            else -> signatureField
+        }
         assertTrue("signature did not verify", verifier.verify(rawSignature))
     }
 
@@ -98,6 +109,19 @@ class SshKeyStoreTest {
         assertSignsVerifiably(identity)
         // The published blob is a well-formed authorized_keys line for the same key.
         assertEquals("ssh-ed25519 ${key.blob} ${key.name}", key.publicKey)
+    }
+
+    @Test
+    fun generatedEcdsaP384KeySignsVerifiably() {
+        val store = newStore()
+        val key = runBlocking { store.generateKey("laptop", SshKeyType.EcdsaP384, null) }
+        assertEquals(SshKeyType.EcdsaP384, key.type)
+        assertEquals(SshKeyOrigin.Generated, key.origin)
+        assertFalse(key.passphrase)
+        val identity = readyIdentity(store, key.id)
+        assertEquals("ecdsa-sha2-nistp384", identity.algorithm)
+        assertSignsVerifiably(identity)
+        assertEquals("ecdsa-sha2-nistp384 ${key.blob} ${key.name}", key.publicKey)
     }
 
     @Test
@@ -162,6 +186,12 @@ class SshKeyStoreTest {
             Triple("id_rsa_pkcs1", null, SshKeyType.Rsa),
             Triple("id_rsa_pkcs8_enc.pem", SshKeyFixtures.PASSPHRASE, SshKeyType.Rsa),
             Triple("id_rsa_pem_enc.pem", SshKeyFixtures.PASSPHRASE, SshKeyType.Rsa),
+            Triple("id_ecdsa_p384", null, SshKeyType.EcdsaP384),
+            Triple("id_ecdsa_p384_enc", SshKeyFixtures.PASSPHRASE, SshKeyType.EcdsaP384),
+            Triple("id_ecdsa_p384_sec1", null, SshKeyType.EcdsaP384),
+            Triple("id_ecdsa_p384_sec1_enc", SshKeyFixtures.PASSPHRASE, SshKeyType.EcdsaP384),
+            Triple("id_ecdsa_p384_pkcs8", null, SshKeyType.EcdsaP384),
+            Triple("id_ecdsa_p384_pkcs8_enc", SshKeyFixtures.PASSPHRASE, SshKeyType.EcdsaP384),
         )
         for ((file, passphrase, type) in cases) {
             val store = newStore()
@@ -188,6 +218,10 @@ class SshKeyStoreTest {
             KeyImportResult.WrongPassphrase,
             runBlocking { store.importKey("k", fixture("id_ed25519_enc"), "wrong") },
         )
+        assertEquals(
+            KeyImportResult.WrongPassphrase,
+            runBlocking { store.importKey("k", fixture("id_ecdsa_p384_enc"), "wrong") },
+        )
         val result = runBlocking { store.importKey("k", fixture("id_ed25519_enc"), SshKeyFixtures.PASSPHRASE) }
         assertTrue(result is KeyImportResult.Imported)
     }
@@ -205,10 +239,14 @@ class SshKeyStoreTest {
     @Test
     fun importRejectsUnsupportedAndUnreadableFiles() {
         val store = newStore()
-        assertEquals(
-            KeyImportResult.Unsupported,
-            runBlocking { store.importKey("ec", fixture("id_ec.pem"), null) },
-        )
+        // ECDSA keys on curves other than P-384 are rejected with their own result, in every container.
+        for (file in listOf("id_ec.pem", "id_ecdsa_p256", "id_ecdsa_p521")) {
+            assertEquals(
+                "$file",
+                KeyImportResult.UnsupportedCurve,
+                runBlocking { store.importKey("k", fixture(file), null) },
+            )
+        }
         assertEquals(
             KeyImportResult.Unreadable,
             runBlocking { store.importKey("junk", "this is not a key".toByteArray(), null) },
@@ -269,6 +307,22 @@ class SshKeyStoreTest {
         return cursor.string().toString(Charsets.US_ASCII) to cursor.string()
     }
 
+    /** Rebuilds the DER `SEQUENCE { r, s }` the JCA ECDSA verifier expects from `string r || string s`. */
+    private fun ecdsaDerSignature(field: ByteArray): ByteArray {
+        val cursor = WireCursor(field)
+        val r = cursor.mpint()
+        val s = cursor.mpint()
+        fun tlv(tag: Int, content: ByteArray): ByteArray {
+            val header = when {
+                content.size < 0x80 -> byteArrayOf(content.size.toByte())
+                else -> byteArrayOf(0x81.toByte(), content.size.toByte())
+            }
+            return byteArrayOf(tag.toByte()) + header + content
+        }
+        fun integer(value: BigInteger) = tlv(0x02, value.toByteArray())
+        return tlv(0x30, integer(r) + integer(s))
+    }
+
     /** JDK public key for verification, built from the SSH wire-format blob. */
     private fun jdkPublicKey(identity: SshIdentity): PublicKey = when (identity.algorithm) {
         "ssh-ed25519" -> {
@@ -285,6 +339,26 @@ class SshKeyStoreTest {
         "rsa-sha2-512" -> {
             val (e, n) = rsaPublicParams(identity.publicKeyBlob)
             KeyFactory.getInstance("RSA").generatePublic(RSAPublicKeySpec(n, e))
+        }
+        "ecdsa-sha2-nistp384" -> {
+            val cursor = WireCursor(identity.publicKeyBlob)
+            assertEquals("ecdsa-sha2-nistp384", cursor.string().toString(Charsets.US_ASCII))
+            assertEquals("nistp384", cursor.string().toString(Charsets.US_ASCII))
+            val point = cursor.string()
+            assertEquals(1 + 2 * 48, point.size)
+            assertEquals(4, point[0].toInt())
+            val params = AlgorithmParameters.getInstance("EC")
+                .apply { init(ECGenParameterSpec("secp384r1")) }
+                .getParameterSpec(ECParameterSpec::class.java)
+            KeyFactory.getInstance("EC").generatePublic(
+                ECPublicKeySpec(
+                    ECPoint(
+                        BigInteger(1, point.copyOfRange(1, 49)),
+                        BigInteger(1, point.copyOfRange(49, 97)),
+                    ),
+                    params,
+                ),
+            )
         }
         else -> throw AssertionError("unexpected algorithm ${identity.algorithm}")
     }
