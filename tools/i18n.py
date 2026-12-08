@@ -157,16 +157,22 @@ def export(lang):
 
 
 def problems(lang):
-    """Rows whose translation would break the app: placeholders or line breaks that differ."""
+    """Rows whose translation would break the app: placeholders or line breaks that differ
+    from the English text as it is now, not as the table last exported it."""
+    _, categories = LANGUAGES[lang]
+    english = {(k, q): en for k, q, en, _ in source_rows(categories)}
     found = []
     for (key, quantity), row in read_table(lang).items():
         text = row["translation"]
         if not text:
             continue
+        source = english.get((key, quantity))
+        if source is None:
+            continue  # The string left the source; check reports the extra row.
         label = f"{key}" + (f"[{quantity}]" if quantity else "")
-        if sorted(PLACEHOLDER.findall(text)) != sorted(PLACEHOLDER.findall(row["en"])):
-            found.append(f"{label}: placeholders differ from the English {PLACEHOLDER.findall(row['en'])}")
-        if text.count("\\n") != row["en"].count("\\n"):
+        if sorted(PLACEHOLDER.findall(text)) != sorted(PLACEHOLDER.findall(source)):
+            found.append(f"{label}: placeholders differ from the English {PLACEHOLDER.findall(source)}")
+        if text.count("\\n") != source.count("\\n"):
             found.append(f"{label}: \\n line breaks differ from the English")
     return found
 
@@ -178,20 +184,30 @@ def check(langs):
             continue
         _, categories = LANGUAGES[lang]
         table = read_table(lang)
-        expected = {(k, q) for k, q, _, _ in source_rows(categories)}
+        english = {(k, q): en for k, q, en, _ in source_rows(categories)}
+        expected = set(english)
         missing = expected - table.keys()
         extra = table.keys() - expected
         empty = sum(1 for r in table.values() if not r["translation"])
         stale = sum(1 for r in table.values() if r["status"] == STALE)
+        drifted = sum(
+            1 for key, row in table.items()
+            if key in english and row["en"] != english[key]
+        )
         issues = problems(lang)
         for issue in issues:
             print(f"i18n: {lang}: {issue}", file=sys.stderr)
         if missing or extra:
             print(f"i18n: {lang}: table is out of date ({len(missing)} missing, {len(extra)} removed rows); run export {lang}", file=sys.stderr)
+        if drifted:
+            print(f"i18n: {lang}: {drifted} rows changed in English since the last export; run export {lang}", file=sys.stderr)
         print(f"i18n: {lang}: {len(table) - empty} of {len(table)} translated, {stale} to check")
         # The resources are generated: a hand edit would be lost at the next import.
         resource = resource_path(lang)
-        if resource.read_text(encoding="utf-8") != render(lang):
+        if not resource.is_file():
+            print(f"i18n: {lang}: {resource.relative_to(ROOT)} does not exist; run import {lang}", file=sys.stderr)
+            issues = issues + ["resources missing"]
+        elif resource.read_text(encoding="utf-8") != render(lang):
             print(f"i18n: {lang}: {resource.relative_to(ROOT)} does not match the table; "
                   f"put the change in translations/{lang}.csv and run import {lang}", file=sys.stderr)
             issues = issues + ["resources differ"]
