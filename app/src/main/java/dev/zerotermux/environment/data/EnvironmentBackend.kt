@@ -225,6 +225,8 @@ internal class MockEnvironmentBackend(
     override fun newSession(id: Long): Long? {
         var created: TerminalSession? = null
         state.update { current ->
+            // A retried CAS attempt must not leak the previous attempt's session.
+            created = null
             val environment = current.environments.find { it.id == id }
             if (environment == null ||
                 environment.status !in setOf(EnvironmentStatus.Running, EnvironmentStatus.Ready)
@@ -289,7 +291,12 @@ internal class MockEnvironmentBackend(
         state.update { current -> current.copy(environments = current.environments + environment) }
         persistEnvironmentRecords(preferences, state.value.environments, nextId.get(), recordsFailure)
         // A catalog package's install starts with its environment; example packages pass null.
-        if (rootfs != null) rootfsInstaller.install(environment)
+        if (rootfs != null) {
+            rootfsInstaller.install(environment)
+            // install() can already be done; the states collector only applies it on its
+            // next dispatch, so apply it now — the real backend's refresh() does the same.
+            applyRootfsInstalls()
+        }
         return environment.id
     }
 
@@ -308,6 +315,9 @@ internal class MockEnvironmentBackend(
             }
         }
         termux.install()
+        // Same as createEnvironment: apply the install state now, not on the collector's
+        // next dispatch.
+        applyTermuxInstall(termux.state.value)
         return 3L
     }
 
@@ -335,6 +345,9 @@ internal class MockEnvironmentBackend(
         var found: LinuxEnvironment? = null
         var updated: List<LinuxEnvironment>? = null
         state.update { current ->
+            // A retried CAS attempt must not leak the previous attempt's result.
+            found = null
+            updated = null
             val environment = current.environments.find { it.id == id && it.canRename }
                 ?: return@update current
             found = environment
@@ -355,6 +368,10 @@ internal class MockEnvironmentBackend(
         var persisted: List<LinuxEnvironment>? = null
         var exampleEdit = false
         state.update { current ->
+            // A retried CAS attempt must not leak the previous attempt's result.
+            switched = false
+            persisted = null
+            exampleEdit = false
             val environment = current.environments.find { it.id == id } ?: return@update current
             if (!runtime.rootfs || !environment.runtime.rootfs || environment.runtime == runtime ||
                 environment.status == EnvironmentStatus.Starting
@@ -407,6 +424,8 @@ internal class MockEnvironmentBackend(
     override fun setProfile(id: Long, profileId: String?) {
         var found: LinuxEnvironment? = null
         state.update { current ->
+            // A retried CAS attempt must not leak the previous attempt's result.
+            found = null
             val environment = current.environments.find { it.id == id } ?: return@update current
             found = environment
             current.copy(
