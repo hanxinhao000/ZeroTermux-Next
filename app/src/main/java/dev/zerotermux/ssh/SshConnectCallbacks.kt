@@ -11,6 +11,14 @@ package dev.zerotermux.ssh
  */
 internal interface SshConnectCallbacks {
     /**
+     * Whether a rejected sign-in may run another round for freshly supplied credentials —
+     * a wrong password re-asked, a new answer to the server's questions. Callbacks that can
+     * only repeat the same material, like a silent reconnect's, return false so a rejection
+     * ends the attempt instead of looping on identical answers.
+     */
+    val allowsAuthRetry: Boolean get() = true
+
+    /**
      * The server presented [presented]; [known] is the key stored for this host, null on the
      * first connection. Return false to refuse the connection. A presented key equal to
      * [known] is accepted without asking.

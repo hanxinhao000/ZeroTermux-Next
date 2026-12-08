@@ -15,10 +15,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The real connection attempt as an [SshAuthFlow]: [SshConnector.connect] runs in the
@@ -140,17 +142,20 @@ internal class SshConnectFlow(
                 // Security keys cannot produce an SshIdentity yet; the key store would answer
                 // Unsupported for them anyway, so skip the round trip.
                 if (signingKey.type.securityKey) return null
+                // A key the store already unlocked signs without asking; only a locked
+                // passphrase key prompts, and only its WrongPassphrase reaches the loop.
+                when (val cached = keyStore.identity(signingKey.id, null)) {
+                    is IdentityResult.Ready -> return cached.identity
+                    IdentityResult.WrongPassphrase -> Unit
+                    else -> return null
+                }
                 var wrong = false
                 while (true) {
-                    val result = if (signingKey.passphrase) {
-                        val decision = CompletableDeferred<String?>().also { secretDecision = it }
-                        emit(AuthStep.Passphrase, wrongSecret = wrong)
-                        val passphrase = decision.await()
-                        secretDecision = null
-                        passphrase?.let { keyStore.identity(signingKey.id, it) } ?: return null
-                    } else {
-                        keyStore.identity(signingKey.id, null)
-                    }
+                    val decision = CompletableDeferred<String?>().also { secretDecision = it }
+                    emit(AuthStep.Passphrase, wrongSecret = wrong)
+                    val passphrase = decision.await()
+                    secretDecision = null
+                    val result = passphrase?.let { keyStore.identity(signingKey.id, it) } ?: return null
                     when (result) {
                         is IdentityResult.Ready -> return result.identity
                         // The mark stays on while the next passphrase is awaited.
@@ -176,8 +181,11 @@ internal class SshConnectFlow(
 
         try {
             val session = connect(currentHost(), callbacks)
-            if (mine != attempt) {
-                session.disconnect()
+            if (mine != attempt || canceled) {
+                // This attempt was superseded or cancelled; its connection has nothing to
+                // belong to, and the job may already be cancelled, so the disconnect must
+                // not be either.
+                withContext(NonCancellable) { session.disconnect() }
                 return
             }
             onConnected(session, suppliedPassword)

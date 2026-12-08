@@ -313,4 +313,29 @@ class SshConnectFlowTest {
             flow.cancel()
         }
     }
+
+    @Test(timeout = 30_000)
+    fun `an unlocked passphrase key signs again without asking`() = runBlocking {
+        val generated = runBlocking { keyStore.generateKey("laptop", SshKeyType.Ed25519, "s3cret") }
+        val flow = newFlow(
+            host(SshAuthMethod.Key, generated.id),
+            key = generated,
+            connect = { callbacks ->
+                callbacks.confirmHostKey(HostKey("ED25519", "SHA256:x"), null)
+                // The first call unlocks with the passphrase; the second must reuse the
+                // unlocked key instead of prompting again — or accepting any input.
+                assertTrue(callbacks.identity() is dev.zerotermux.ssh.SshIdentity)
+                assertTrue(callbacks.identity() is dev.zerotermux.ssh.SshIdentity)
+                FakeSession()
+            },
+        )
+        try {
+            awaitStep(flow, AuthStep.HostKeyNew).let { flow.trustHostKey() }
+            awaitStep(flow, AuthStep.Passphrase)
+            flow.submitSecret("s3cret")
+            assertTrue(withTimeout(10_000) { flow.state.first { it.succeeded } }.succeeded)
+        } finally {
+            flow.cancel()
+        }
+    }
 }

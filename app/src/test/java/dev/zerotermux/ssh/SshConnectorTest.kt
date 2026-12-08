@@ -104,6 +104,24 @@ class SshConnectorTest {
     }
 
     @Test(timeout = 60_000)
+    fun `a rejected public key is not retried`() = runBlocking {
+        val clientKeys = clientKeyPair()
+        val server = startServer(hostKeyPair(), EchoShellFactory()) {
+            publickeyAuthenticator = PublickeyAuthenticator { _, _, _ -> false }
+        }
+        val callbacks = TestCallbacks().apply { identityResult = TestIdentity(clientKeys) }
+        val host = sshHost(server).copy(authentication = SshAuthentication(SshAuthMethod.Key))
+        try {
+            SshConnector().connect(host, callbacks)
+            fail("a rejected key must fail the connection")
+        } catch (e: SshConnectException) {
+            assertEquals(SshConnectException.Kind.AuthFailed, e.kind)
+        }
+        // The same key cannot succeed again unchanged; one offer, one rejection, done.
+        assertEquals(1, callbacks.identityCalls)
+    }
+
+    @Test(timeout = 60_000)
     fun `keyboard-interactive questions can take multiple rounds`() = runBlocking {
         val expected = listOf("1111", "2222")
         var issued = 0
@@ -303,6 +321,7 @@ class SshConnectorTest {
         var passwordResult: String? = null
         var passwordAnswer: (() -> String?)? = null
         var identityResult: SshIdentity? = null
+        var identityCalls = 0
         var questionsAnswer: ((HostQuestions) -> List<String>?)? = null
 
         override suspend fun confirmHostKey(presented: HostKey, known: HostKey?): Boolean {
@@ -316,7 +335,10 @@ class SshConnectorTest {
             return passwordAnswer?.invoke() ?: passwordResult
         }
 
-        override suspend fun identity(): SshIdentity? = identityResult
+        override suspend fun identity(): SshIdentity? {
+            identityCalls++
+            return identityResult
+        }
 
         override suspend fun questions(questions: HostQuestions): List<String>? {
             questionRounds += questions
