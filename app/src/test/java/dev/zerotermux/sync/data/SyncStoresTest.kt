@@ -1,0 +1,149 @@
+package dev.zerotermux.sync.data
+
+import dev.zerotermux.sync.SyncFailure
+import java.util.Base64
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+/**
+ * The two HTTP transports against [SyncTestServer]: request shapes (methods, paths, auth
+ * headers), stat parsing, and the failure kinds each status maps to.
+ */
+class SyncStoresTest {
+    private val servers = mutableListOf<SyncTestServer>()
+
+    @After
+    fun tearDown() {
+        servers.forEach { it.close() }
+    }
+
+    private fun server(webdav: Boolean = true): SyncTestServer =
+        SyncTestServer().apply {
+            this.webdav = webdav
+            start()
+            servers += this
+        }
+
+    // ---- WebDAV ----
+
+    @Test(timeout = 30_000)
+    fun `webdav write read stat round-trip over http with basic auth`() = runBlocking {
+        val server = server()
+        server.expectedAuth = "Basic " + Base64.getEncoder()
+            .encodeToString("alice:s3cret".toByteArray())
+        val store = WebDavStore(
+            baseUrl = "${server.base}/syncdir",
+            username = "alice",
+            password = "s3cret",
+            allowInsecureHttp = true,
+        )
+
+        store.write(SyncObject.Config, "hello".toByteArray())
+        store.write(SyncObject.Keys, "sealed".toByteArray())
+
+        assertArrayEquals("hello".toByteArray(), store.read(SyncObject.Config))
+        val stat = store.stat(SyncObject.Keys)
+        assertEquals(6L, stat?.size)
+        assertTrue((stat?.modifiedAtMs ?: 0L) > 0L)
+
+        val methods = server.requests.map { "${it.method} ${it.path}" }
+        // MKCOL runs once per store even across several writes.
+        assertEquals(1, methods.count { it == "MKCOL /syncdir" })
+        assertTrue(methods.contains("PUT /syncdir/config.json"))
+        assertTrue(methods.contains("PUT /syncdir/keys.ztenc"))
+        assertTrue(methods.contains("PROPFIND /syncdir/keys.ztenc"))
+        assertTrue(methods.contains("GET /syncdir/config.json"))
+        assertTrue(server.requests.all { it.authorization == server.expectedAuth })
+    }
+
+    @Test(timeout = 30_000)
+    fun `webdav missing objects read as null`() = runBlocking {
+        val server = server()
+        val store = WebDavStore("${server.base}/d", "", null, allowInsecureHttp = true)
+        assertNull(store.read(SyncObject.Config))
+        assertNull(store.stat(SyncObject.Config))
+    }
+
+    @Test(timeout = 30_000)
+    fun `webdav refused credentials are an auth failure`() = runBlocking {
+        val server = server()
+        server.expectedAuth = "Basic " + Base64.getEncoder()
+            .encodeToString("alice:wrong".toByteArray())
+        val store = WebDavStore(
+            "${server.base}/d", "alice", "right", allowInsecureHttp = true,
+        )
+        assertFailure(SyncFailure.Auth) { store.write(SyncObject.Config, byteArrayOf(1)) }
+    }
+
+    @Test(timeout = 30_000)
+    fun `webdav server errors are remote failures`() = runBlocking {
+        val server = server()
+        server.forcedStatus = 500
+        val store = WebDavStore("${server.base}/d", "", null, allowInsecureHttp = true)
+        assertFailure(SyncFailure.Remote) { store.stat(SyncObject.Config) }
+    }
+
+    @Test
+    fun `webdav rejects plain http without the test opt-in`() {
+        try {
+            WebDavStore("http://example.com/dav", "", null)
+            fail("http must be refused")
+        } catch (e: IllegalArgumentException) {
+            // expected
+        }
+    }
+
+    // ---- Workers ----
+
+    @Test(timeout = 30_000)
+    fun `workers store speaks the v1 api with a bearer token`() = runBlocking {
+        val server = server(webdav = false)
+        server.expectedAuth = "Bearer s3cr3t-token"
+        val store = WorkersStore("${server.base}/worker", "s3cr3t-token", allowInsecureHttp = true)
+
+        store.write(SyncObject.Config, "cfg".toByteArray())
+        store.write(SyncObject.Keys, "keys".toByteArray())
+
+        assertArrayEquals("cfg".toByteArray(), store.read(SyncObject.Config))
+        val stat = store.stat(SyncObject.Keys)
+        assertEquals(4L, stat?.size)
+        assertTrue((stat?.modifiedAtMs ?: 0L) > 0L)
+
+        val paths = server.requests.map { "${it.method} ${it.path}" }
+        assertTrue("PUT /worker/v1/config" in paths)
+        assertTrue("PUT /worker/v1/keys" in paths)
+        assertTrue("HEAD /worker/v1/keys" in paths)
+        assertTrue("GET /worker/v1/config" in paths)
+    }
+
+    @Test(timeout = 30_000)
+    fun `workers missing object reads as null`() = runBlocking {
+        val server = server(webdav = false)
+        val store = WorkersStore(server.base, "t", allowInsecureHttp = true)
+        assertNull(store.read(SyncObject.Keys))
+        assertNull(store.stat(SyncObject.Keys))
+    }
+
+    @Test(timeout = 30_000)
+    fun `workers wrong token is an auth failure`() = runBlocking {
+        val server = server(webdav = false)
+        server.expectedAuth = "Bearer right"
+        val store = WorkersStore(server.base, "wrong", allowInsecureHttp = true)
+        assertFailure(SyncFailure.Auth) { store.write(SyncObject.Config, byteArrayOf(1)) }
+    }
+
+    private suspend fun assertFailure(kind: SyncFailure, block: suspend () -> Unit) {
+        try {
+            block()
+            fail("expected a SyncException with $kind")
+        } catch (e: SyncException) {
+            assertEquals(kind, e.failure)
+        }
+    }
+}
