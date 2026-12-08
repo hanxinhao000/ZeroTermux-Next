@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme

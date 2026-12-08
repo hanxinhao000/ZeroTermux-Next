@@ -247,6 +247,11 @@ abstract class CheckArchitectureTask : DefaultTask() {
             violations += "$at 违反 R4：本地存储只在数据层，SharedPreferences 只能由 data/ 包和 PrototypeViewModel 使用\n" +
                 "  改法：把读写移到该功能的 data/ 包，由 PrototypeViewModel 创建"
         }
+        if ("ProcessHandle" in text || ".toHandle(" in text) {
+            violations += "$at 违反 R7：JDK 的进程查询 API 不在 Android SDK 中，Kotlin 能编译只是因为本机 JDK 提供了它，" +
+                "API 26–33 的设备上第一次调用就会 NoClassDefFoundError\n" +
+                "  改法：进程树清理走进程表加 kill 命令，参考 plugins/data/PluginScriptRunner.kt"
+        }
     }
 }
 

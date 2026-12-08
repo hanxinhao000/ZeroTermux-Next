@@ -13,6 +13,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zerotermux.app.PrototypeViewModel
+import dev.zerotermux.app.ShortcutAction
 import dev.zerotermux.app.ShortcutRequest
 import dev.zerotermux.app.ZeroTermuxApp
 import dev.zerotermux.common.RepairMode

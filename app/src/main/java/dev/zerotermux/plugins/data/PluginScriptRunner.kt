@@ -24,10 +24,18 @@ import dev.zerotermux.runtime.LaunchSpec
  * encoded request to the script's standard input and closes it, then collects
  * standard output (capped, killing the process tree past the cap) and the tail
  * of standard error in parallel. On timeout the whole process tree is
- * destroyed, then forced after a grace period.
+ * signalled, then killed after a grace period.
  *
- * The process handling is plain JVM so unit tests can point a [LaunchSpec]
- * straight at `/bin/sh -c ...`.
+ * The spawned process leads its own little world: a `sh` wrapper reports its
+ * pid through a file and `exec`s the engine, so the engine keeps the wrapper's
+ * pid and standard streams. Killing walks the parent-child table read from
+ * /proc (or `ps` where /proc does not exist) and signals every descendant —
+ * the JDK's process-inspection API is absent from the Android SDK, so it
+ * cannot be used here even though the JVM provides it. Tracking parents
+ * rather than process groups also survives engines that re-session children.
+ *
+ * The process handling is plain JVM plus POSIX tools so unit tests can point
+ * a [LaunchSpec] straight at `/bin/sh -c ...`.
  */
 internal object PluginScriptRunner {
 
@@ -35,13 +43,19 @@ internal object PluginScriptRunner {
     private const val EXIT_POLL_MS = 50L
     private const val READER_GRACE_MS = 2_000L
     private const val KILL_WAIT_MS = 5_000L
+    private const val PIDFILE_WAIT_MS = 3_000L
+    private const val PID_POLL_MS = 10L
+    private const val SIGNAL_TERM = 15
+    private const val SIGNAL_KILL = 9
+
+    /** `sh -c` body: report our pid, shift it out of the arguments, exec the engine. */
+    private const val SPAWN_SCRIPT = "echo \$\$ >\"\$1\"; shift; exec \"\$@\""
 
     /**
      * Runs [request] under [spec]. [timeoutMs] must be positive; [maxOutput] is
-     * the standard-output cap in bytes. A failure to spawn the process (missing
-     * engine binary, bad working directory) throws [IOException] instead of
-     * producing a [PluginScriptResult]. Cancelling the call kills the process
-     * tree before the cancellation proceeds.
+     * the standard-output cap in bytes. A failure to spawn the process throws
+     * [IOException] instead of producing a [PluginScriptResult]. Cancelling the
+     * call kills the process tree before the cancellation proceeds.
      */
     suspend fun run(
         spec: LaunchSpec,
@@ -52,31 +66,21 @@ internal object PluginScriptRunner {
         require(timeoutMs > 0) { "timeoutMs must be positive" }
         require(maxOutput > 0) { "maxOutput must be positive" }
         return withContext(Dispatchers.IO) {
-            // java.lang.Process.toHandle() only exists from API 36, so the process's
-            // handle is found through ProcessHandle.current().children() instead:
-            // snapshot the children before spawning, then the newcomer is ours.
-            val before = childPids()
-            val process = ProcessBuilder(listOf(spec.executable) + spec.arguments)
-                .apply {
-                    environment().putAll(spec.environment)
-                    directory(File(spec.workingDirectory))
-                }
-                .start()
-            val spawned = Spawned(process, spawnedHandle(before, spec))
-            writeRequestAsync(process, request)
-            val stdout = PipeReader(process.inputStream, limit = maxOutput) {
+            val spawned = spawn(spec)
+            writeRequestAsync(spawned.process, request)
+            val stdout = PipeReader(spawned.process.inputStream, limit = maxOutput) {
                 killTree(spawned, force = true)
             }
-            val stderr = PipeReader(process.errorStream, keepTail = true)
+            val stderr = PipeReader(spawned.process.errorStream, keepTail = true)
             try {
-                val timedOut = !awaitExit(process, timeoutMs)
+                val timedOut = !awaitExit(spawned.process, timeoutMs)
                 if (timedOut) {
                     killTree(spawned, force = false)
                     val deadline = System.nanoTime() +
                         TimeUnit.MILLISECONDS.toNanos(PluginScriptProtocol.KILL_GRACE_MS)
-                    while (process.isAlive && System.nanoTime() < deadline) delay(10)
-                    if (process.isAlive) killTree(spawned, force = true)
-                    awaitExit(process, KILL_WAIT_MS)
+                    while (spawned.process.isAlive && System.nanoTime() < deadline) delay(10)
+                    if (spawned.process.isAlive) killTree(spawned, force = true)
+                    awaitExit(spawned.process, KILL_WAIT_MS)
                 }
                 // A script can leave grandchildren holding the pipes open, so the
                 // readers get a bounded grace period and whatever arrived so far
@@ -88,10 +92,10 @@ internal object PluginScriptRunner {
                     outDone.await()
                     errDone.await()
                 }
-                runCatching { process.inputStream.close() }
-                runCatching { process.errorStream.close() }
+                runCatching { spawned.process.inputStream.close() }
+                runCatching { spawned.process.errorStream.close() }
                 PluginScriptProtocol.interpret(
-                    exitCode = if (process.isAlive) -1 else process.exitValue(),
+                    exitCode = if (spawned.process.isAlive) -1 else spawned.process.exitValue(),
                     timedOut = timedOut,
                     stdoutOverflowed = stdout.overflowed(),
                     stdout = stdout.text(),
@@ -99,7 +103,7 @@ internal object PluginScriptRunner {
                 )
             } catch (e: CancellationException) {
                 killTree(spawned, force = true)
-                runCatching { process.waitFor(KILL_WAIT_MS, TimeUnit.MILLISECONDS) }
+                runCatching { spawned.process.waitFor(KILL_WAIT_MS, TimeUnit.MILLISECONDS) }
                 throw e
             }
         }
@@ -119,68 +123,140 @@ internal object PluginScriptRunner {
         return true
     }
 
-    /** A spawned process plus the [ProcessHandle] found for it, when one could be identified. */
-    private class Spawned(val process: Process, val handle: ProcessHandle?)
-
-    /** Pids of this process's current children; empty when the platform cannot list them. */
-    private fun childPids(): Set<Long> = runCatching {
-        ProcessHandle.current().children().iterator().asSequence()
-            .map { it.pid() }
-            .toSet()
-    }.getOrDefault(emptySet())
-
     /**
-     * The handle of the process [ProcessBuilder.start] just produced: a child of this
-     * process that was not in [before]. With several newcomers only a command line
-     * matching [spec] is accepted; anything ambiguous yields null and the caller falls
-     * back to killing the root process alone.
+     * A spawned engine plus its pid, learned from the wrapper's pid file. [treePids]
+     * snapshots the whole descendant set the first time a kill needs it: once the
+     * root exits its children reparent and can no longer be found through it.
      */
-    private fun spawnedHandle(before: Set<Long>, spec: LaunchSpec): ProcessHandle? {
-        val candidates = runCatching {
-            ProcessHandle.current().children().iterator().asSequence()
-                .filter { it.pid() !in before }
-                .filter { runCatching { it.isAlive }.getOrDefault(false) }
-                .toList()
-        }.getOrNull().orEmpty()
-        return when {
-            candidates.isEmpty() -> null
-            candidates.size == 1 -> candidates.single().takeIf { matchesSpec(it, spec) }
-            else -> candidates.filter { matchesSpec(it, spec) }.singleOrNull()
+    private class Spawned(val process: Process, val pid: Long?) {
+        val treePids: Set<Long> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            pid?.let { descendantsOf(it) + it }.orEmpty()
         }
     }
 
     /**
-     * True when the handle's command line is consistent with [spec]; inconclusive
-     * (command and arguments both unavailable) counts as a match, a positive mismatch
-     * does not — killing the wrong tree is worse than killing none.
+     * Starts [spec] through a `sh` wrapper that writes its own pid to a temp file
+     * and then `exec`s the engine, so the engine inherits the pid and the pipes.
+     * The file is only a rendezvous for the pid; it is removed as soon as the
+     * pid is read.
      */
-    private fun matchesSpec(handle: ProcessHandle, spec: LaunchSpec): Boolean {
-        val info = runCatching { handle.info() }.getOrNull() ?: return true
-        val command = info.command().orElse(null)
-        val arguments = info.arguments().orElse(null)?.toSet()
-        if (command == null && arguments == null) return true
-        val exeName = File(spec.executable).name
-        val commandOk = command == null || command == spec.executable ||
-            command.endsWith("/$spec.executable") || File(command).name == exeName
-        val argsOk = arguments == null || arguments.containsAll(spec.arguments)
-        return commandOk && argsOk
+    private suspend fun spawn(spec: LaunchSpec): Spawned {
+        val pidFile = File.createTempFile("zt-plugin-pid-", ".txt")
+        try {
+            val command = listOf("sh", "-c", SPAWN_SCRIPT, "sh", pidFile.absolutePath) +
+                listOf(spec.executable) + spec.arguments
+            val process = ProcessBuilder(command)
+                .apply {
+                    environment().putAll(spec.environment)
+                    directory(File(spec.workingDirectory))
+                }
+                .start()
+            return Spawned(process, readPid(pidFile))
+        } finally {
+            pidFile.delete()
+        }
+    }
+
+    /** Waits briefly for the wrapper to drop its pid into [file]; null when it never does. */
+    private suspend fun readPid(file: File): Long? {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PIDFILE_WAIT_MS)
+        while (System.nanoTime() < deadline) {
+            val pid = runCatching {
+                file.takeIf { it.isFile && it.length() > 0 }
+                    ?.readText()
+                    ?.trim()
+                    ?.toLongOrNull()
+            }.getOrNull()
+            if (pid != null && pid > 0) return pid
+            delay(PID_POLL_MS)
+        }
+        return null
     }
 
     /**
-     * Signals the process and every descendant. The descendant handles are
-     * resolved while the root still lives: once it exits its children reparent
-     * and leave the tree, so the list must be taken first.
+     * Signals the engine and every descendant. [force] picks SIGKILL over
+     * SIGTERM; the descendant list comes from [Spawned.treePids], snapshotted
+     * while the root was still alive so reparented children are still covered.
      */
     private fun killTree(spawned: Spawned, force: Boolean) {
-        val process = spawned.process
-        if (!process.isAlive) return
-        val descendants = spawned.handle?.let { handle ->
-            runCatching { handle.descendants().iterator().asSequence().toList() }.getOrNull()
-        }.orEmpty()
-        descendants.forEach { child ->
-            runCatching { if (force) child.destroyForcibly() else child.destroy() }
+        val pids = spawned.treePids
+        if (pids.isEmpty()) {
+            // The pid never arrived: all that is left is the direct child handle.
+            runCatching { if (force) spawned.process.destroyForcibly() else spawned.process.destroy() }
+            return
         }
-        runCatching { if (force) process.destroyForcibly() else process.destroy() }
+        signal(pids, if (force) SIGNAL_KILL else SIGNAL_TERM)
+    }
+
+    /** Delivers [signal] to every pid in one `kill` invocation; missing pids are ignored. */
+    private fun signal(pids: Collection<Long>, signal: Int) {
+        runCatching {
+            ProcessBuilder(listOf("kill", "-$signal") + pids.map { it.toString() })
+                .redirectErrorStream(true)
+                .start()
+                .waitFor()
+        }
+    }
+
+    /** Pids whose parent is [root], found by walking the process table breadth-first. */
+    private fun descendantsOf(root: Long): Set<Long> {
+        val table = processTable() ?: return emptySet()
+        val children = HashMap<Long, MutableList<Long>>()
+        table.forEach { (pid, ppid) -> children.getOrPut(ppid) { mutableListOf() }.add(pid) }
+        val found = LinkedHashSet<Long>()
+        val queue = ArrayDeque(children[root].orEmpty())
+        while (queue.isNotEmpty()) {
+            val pid = queue.removeFirst()
+            if (found.add(pid)) queue.addAll(children[pid].orEmpty())
+        }
+        return found
+    }
+
+    /**
+     * pid -> ppid for every visible process: read straight out of /proc where it
+     * exists (Android and Linux), falling back to `ps` elsewhere (macOS).
+     */
+    private fun processTable(): Map<Long, Long>? {
+        val proc = File("/proc")
+        if (proc.isDirectory) return readProcTable(proc) ?: readPsTable()
+        return readPsTable()
+    }
+
+    private fun readProcTable(proc: File): Map<Long, Long>? {
+        val table = HashMap<Long, Long>()
+        for (entry in proc.listFiles().orEmpty()) {
+            val pid = entry.name.toLongOrNull() ?: continue
+            // stat looks like "1234 (cmd name) S 1 1234 ..."; the comm field may
+            // itself contain spaces and parentheses, so parse after the last ')'.
+            val stat = runCatching { entry.resolve("stat").readText() }.getOrNull() ?: continue
+            val close = stat.lastIndexOf(')')
+            if (close < 0) continue
+            // fields[0] is the state; fields[1] is the ppid.
+            val fields = stat.substring(close + 1).trim().split(Regex("\\s+"))
+            val ppid = fields.getOrNull(1)?.toLongOrNull() ?: continue
+            table[pid] = ppid
+        }
+        return table
+    }
+
+    private fun readPsTable(): Map<Long, Long>? {
+        val output = runCatching {
+            // The header line and blank lines fail the numeric parse and are skipped.
+            ProcessBuilder("ps", "-A", "-o", "pid,ppid")
+                .redirectErrorStream(true)
+                .start()
+                .inputStream.bufferedReader()
+                .readText()
+        }.getOrNull() ?: return null
+        val table = HashMap<Long, Long>()
+        for (line in output.lineSequence()) {
+            val fields = line.trim().split(Regex("\\s+"))
+            if (fields.size < 2) continue
+            val pid = fields[0].toLongOrNull() ?: continue
+            val ppid = fields[1].toLongOrNull() ?: continue
+            table[pid] = ppid
+        }
+        return table
     }
 
     /** Writes the request and closes standard input so the script sees end of file. */

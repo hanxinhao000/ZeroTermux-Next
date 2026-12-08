@@ -559,6 +559,32 @@ class PluginScriptTest {
     }
 
     @Test
+    fun runnerTimeoutKillsGrandchildrenToo() = runBlocking {
+        // The background sleep reports its pid; the timeout must reap it, not just
+        // the engine — killing only the root would leave it running for 300s.
+        val pidFile = File.createTempFile("zt-grandchild-pid-", null)
+        pidFile.delete()
+        val result = PluginScriptRunner.run(
+            shSpec("sleep 300 & echo \$! >'${pidFile.path}'; sleep 300"),
+            request(),
+            timeoutMs = 1_000,
+        )
+        val failed = result as PluginScriptResult.Failed
+        assertEquals(ScriptFailureKind.Timeout, failed.failure.kind)
+        val pid = pidFile.readText().trim()
+        assertTrue("grandchild pid missing", pid.isNotEmpty())
+        // SIGTERM lands during the kill; give the system a moment to reap it.
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline && processAlive(pid)) delay(50)
+        assertFalse("grandchild $pid survived the timeout kill", processAlive(pid))
+    }
+
+    /** `kill -0` exits non-zero once the pid is gone; zombies still count as alive briefly. */
+    private fun processAlive(pid: String): Boolean = runCatching {
+        ProcessBuilder("kill", "-0", pid).start().waitFor() == 0
+    }.getOrDefault(false)
+
+    @Test
     fun runnerReturnsWhenAGrandchildHoldsThePipes() = runBlocking {
         // The engine exits 0 at once; the background sleep inherits both pipes and would
         // keep them open for 30s. The readers give up after their grace period instead of
