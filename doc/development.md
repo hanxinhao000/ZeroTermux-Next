@@ -7,9 +7,9 @@
 - JDK 17，Android SDK Platform 37.1 和 Build Tools 36.0.0。
 - Android 应用的最低版本是 API 26。UI 使用 Kotlin、Jetpack Compose 和 Material 3。
 - Android Studio 可以直接打开项目根目录。命令行可设定 `JAVA_HOME` 与 `ANDROID_HOME`，或通过本机 `local.properties` 指定 SDK 路径。
-- 运行核心用的原生库由 `tools/upstream.py prepare` 按 `upstream/` 里的登记文件生成：Termux 官方软件源的固定版本软件包下载校验后解包、改写依赖名，chroot-ng 运行引擎（只 arm64）从登记的固定提交源码交叉编译，产物写入 `app/src/main/jniLibs/`（生成物不入库）。需要 Python 3、网络和 Android NDK（`ANDROID_NDK_HOME`、`ANDROID_NDK_LATEST_HOME` 或 `$ANDROID_HOME/ndk/` 下的最新版本）；没有 NDK 时 prepare 生成其余产物后单独报错 chroot-ng 缺 NDK。下载的包缓存在 `build/upstream-cache/`，重复运行不再联网。上游的来源、版本、许可证和同步方法见 [doc/upstreams.md](upstreams.md)。
+- 运行核心用的原生库由 `tools/upstream.py prepare` 按 `upstream/` 里的登记文件生成：Termux 官方软件源的固定版本软件包下载校验后解包、改写依赖名，chroot-ng（只 arm64）与 ruri 两个 git-source 运行引擎从登记的固定提交源码交叉编译，产物写入 `app/src/main/jniLibs/`（生成物不入库）。需要 Python 3、网络和 Android NDK（`ANDROID_NDK_HOME`、`ANDROID_NDK_LATEST_HOME` 或 `$ANDROID_HOME/ndk/` 下的最新版本）；chroot-ng 走上游 Makefile，还需要本机有 make，ruri 用 NDK clang 直接编译。没有 NDK 时 prepare 生成其余产物后单独报错缺 NDK 的上游。下载的包缓存在 `build/upstream-cache/`，重复运行不再联网。上游的来源、版本、许可证和同步方法见 [doc/upstreams.md](upstreams.md)。
 - 下载站地址与清单验签公钥不在仓库里。需要真实下载时，用 Gradle 属性 `downloadSitePrimary`、`downloadSiteMirror`、`catalogPublicKey`（例如写在用户目录的 `~/.gradle/gradle.properties`）或环境变量 `ZT_DOWNLOAD_SITE_PRIMARY`、`ZT_DOWNLOAD_SITE_MIRROR`、`ZT_CATALOG_PUBLIC_KEY` 提供；不提供地址时构建照常完成，只是没有下载站，配了地址没配公钥时构建失败并报出缺的属性。
-- 应用自带的原生代码在 `app/src/main/cpp`（本地伪终端 `libztpty.so`），由 `externalNativeBuild` 用 CMake 编译，只生成 arm64-v8a 与 x86_64 两个 ABI；需要在 SDK 里安装 CMake 组件（`sdkmanager "cmake;3.22.1"`），NDK 与上面运行核心用的是同一个。
+- 应用自带的原生代码在 `app/src/main/cpp`（本地伪终端 `libztpty.so`），由 `externalNativeBuild` 用 CMake 编译，只生成 arm64-v8a 与 x86_64 两个 ABI；需要在 SDK 里安装 CMake 组件（`sdkmanager "cmake;3.22.1"`）。这里的 NDK 由 Gradle 按 SDK 默认规则选择，与 `prepare` 的挑选规则不同，不保证是同一个。
 
 ```bash
 python3 tools/upstream.py prepare
@@ -48,15 +48,15 @@ adb shell am start -n dev.zerotermux/.MainActivity
 - 真实模式下运行方式的检查在 `environment/data/RuntimeProbe`：chroot 先跑 `su -c id` 确认拿到 root，chroot-ng 运行打包的 `libchrootng.so --probe`（要求内核、seccomp 过滤器可用且允许 execmem），结果在进程内缓存；rootfs 环境还会核对 guest 架构——chroot-ng 只跑 AArch64，chroot 跑本机架构，不符时报“环境不支持”。
 - 环境的后端由 `environment/data/SwitchingEnvironmentBackend` 统一转发：模拟数据开关决定调用 `MockEnvironmentBackend` 还是 `RealEnvironmentBackend`；两者共用同一份环境记录（`environment/data/EnvironmentRecords.kt`）和 Termux 开关，所以创建的环境跨模式保留。
 - SSH 密钥的公钥来自真实的 ECDSA P-384、Ed25519 与 RSA-4096 密钥对，私钥经 Android Keystore 加密存储；生成默认 ECDSA P-384（secp384r1，SHA384withECDSA，签名转 SSH 的 mpint 格式），与 OpenSSH 新版 ssh-keygen 的默认一致，P-256、P-521 等其他曲线的 ECDSA 密钥导入时按不支持的曲线单独拒绝。「生成」与「导入」都产出真实密钥，导入解码 OpenSSH 或 PEM 私钥（PKCS#1、SEC1、PKCS#8，含加密文件，加密文件会重问口令），不支持的类型与读不出的文件会说明原因。示例密钥的公钥仍是占位随机字节。指纹按公钥计算。「注册安全密钥」与安全密钥认证方式没有真实现：注册入口只在「模拟数据」打开时出现，产出 `example-` 密钥；真实主机会话与 SFTP 同步的认证方式里不提供安全密钥。
-- 同步设置只保存所选方式的连接参数，Workers 的 API 令牌只记录是否已填写。
-- 导入导出使用 `.ztpreview` 清单，只包含名称和发行版类型，以 `application/octet-stream` 写出以保留扩展名；这组入口是模拟功能，只在「模拟数据」打开时出现。
+- 同步已接真实现：`sync/data/SyncService` 驱动同步引擎，应用配置写 `config.json`，SSH 私钥加密写 `keys.ztenc`，WebDAV、Workers、SFTP 三种传输与冲突规则见 runtime.md「应用同步」。Workers 的 API 令牌与 WebDAV 密码经 Android Keystore 封存，界面只显示是否已设置。
+- 导入导出的模拟实现使用 `.ztpreview` 清单，只包含名称和发行版类型，以 `application/octet-stream` 写出以保留扩展名；这组入口是模拟功能，只在「模拟数据」打开时出现。真实备份包与 rootfs 的导入导出格式见 runtime.md「备份的导入与导出」。
 - 环境记录用本地稳定 ID 区分；运行状态和终端会话在进程重开后重置。
 - AI 助手现在发出真实请求。`ai/data/RealAi` 是正式后端：`ai/data/AiHttp` 只负责 HTTP 传输（JDK HttpURLConnection，无第三方网络库），`ai/data/AiApi` 组装 OpenAI Chat Completions 与 Anthropic Messages 两种格式的请求并解析应答、把 HTTP 状态和服务商错误体映射为 `AiFailure` 种类，`RealAi` 组装系统提示词和用户消息（任务、可选的环境信息、每步命令与输出，含截断规则，见 design.md）。API 密钥由 `ai/data/AiKeyStore` 用 Android Keystore 封存。连接测试和模型列表走同一套请求。`ai/data/MockAiAgent` 与 `MockAiAssistant` 保留为模拟后端；`ai/data/AiBackends` 按「模拟数据」开关在两者间选择——关着走真实请求，打开时由模拟应答，接入点在 `ZeroTermuxApp` 的 `aiNext` 与 `SettingsRoute` 的 check/loadModels。单元测试在 `app/src/test/.../ai/data/`：`AiApiTest` 测请求组装与应答解析，`RealAiTest` 用本机 HttpServer 假服务端走 check/models/next 全流程，`AiKeyStoreTest` 用内存存储与伪封装器测密钥读写。
 - 长按图标的入口可以用 adb 直接触发，例如 `adb shell am start -a dev.zerotermux.action.REPAIR -n dev.zerotermux/.MainActivity`，其余动作是 `CONTINUE`、`NEW_SESSION`、`SSH`、`PLUGINS`。
 
 ## 本地化
 
-可翻译文案位于 `res/values/strings.xml` 和 `res/values-zh/strings.xml`。应用按 Android 系统语言解析简体中文和 English，其他语言回退到英语。品牌与发行版名称、通用元数据格式只在默认资源声明一次。新增文案需要更新两个语言版本并保持格式参数一致。中文的复数资源只写 `other`。
+可翻译文案的英文源在 `res/values/strings.xml`，简体中文在 `res/values-zh/strings.xml`；法语、印尼语、日语、韩语由 `translations/<语言>.csv` 译表经 `python3 tools/i18n.py import` 生成到 `res/values-*`，生成文件不手改，`python3 tools/i18n.py check` 校验一致。应用内语言设置（`settings` 的 `AppLanguage`）可覆盖系统语言：跟随系统 / 简体中文 / English / Français / Bahasa Indonesia / 日本語 / 한국어；系统语言不在其中时回退到英语。品牌与发行版名称、通用元数据格式只在默认资源声明一次。新增英文文案要同时更新中文并保持格式参数一致，译表里对应行由 `export` 标为待复核。中文的复数资源只写 `other`。
 
 ## 素材来源
 

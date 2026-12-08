@@ -4,7 +4,7 @@
 
 ## 项目
 
-ZeroTermux‑Next 是 Android 上的 Linux 环境管理工具，由 ZeroTermux 重新设计而来。当前处在界面原型阶段：用 Kotlin、Jetpack Compose、Material 3 做完整界面，运行核心（环境、终端、SSH、同步）由模拟后端代替。
+ZeroTermux‑Next 是 Android 上的 Linux 环境管理工具，由 ZeroTermux 重新设计而来。当前处于开发阶段：界面已完整；运行核心已接真实实现（PRoot、chroot-ng、ruri chroot、Termux 原生环境、SSH、下载站与签名清单、插件、同步、AI、问题报告）；调试版与演示版有「模拟数据」总开关，正式版没有模拟入口；正式版尚未发布。技术栈：Kotlin、Jetpack Compose、Material 3。
 
 ## 必读
 
@@ -28,7 +28,7 @@ python3 tools/upstream.py prepare
 
 - `checkArchitecture` 检查 `doc/ARCHITECTURE.md` 中列出的约束，失败信息会说明怎么改。
 - `checkNativeAlignment` 检查打包的每个 `.so` 的 LOAD 段按 16 KB 对齐（Android 15 的 16 KB 页设备要求），失败时列出文件、段与改法。
-- `prepare` 生成运行核心的原生库（不入库）：Termux 包解包和 chroot-ng 源码交叉编译。chroot-ng 只支持 arm64，需要本机有 Android NDK；没有 NDK 时 prepare 生成其余产物后单独报错。
+- `prepare` 生成运行核心的原生库（不入库）：Termux 包解包，以及 chroot-ng（只 arm64）与 ruri 两个 git-source 引擎的源码交叉编译。两者都需要本机有 Android NDK；chroot-ng 走上游 Makefile，还需要本机有 make，ruri 用 NDK clang 直接编译。没有 NDK 时 prepare 生成其余产物后单独报错。
 - 同步上游（更新运行核心依赖、Termux 包、rootfs 镜像等）时照 [doc/upstreams.md](doc/upstreams.md) 的流程做。
 - 每次改动都要能编译通过，lint 不能新增错误。
 - 改了界面，要在模拟器或真机上亲自操作一遍：每个选项、保存、出错、取消都走到。检查简体中文和英语、浅色和深色；改动布局时再检查 150% 字号和横屏。只看代码不算验证。

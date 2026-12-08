@@ -1,6 +1,6 @@
-# Upstream registry and sync
-
 [中文](upstreams.md)
+
+# Upstream registry and sync
 
 Every upstream the project depends on is registered as a JSON file in `upstream/`, and syncing goes through the single entry point `tools/upstream.py`. Anyone (including AI tools) can perform a sync by following the steps in this document without prior knowledge of the project. The rules and their reasons are in "Upstream sync" in [runtime.en.md](runtime.en.md).
 

@@ -1,6 +1,6 @@
-# 上游登记与同步
-
 [English](upstreams.en.md)
+
+# 上游登记与同步
 
 项目依赖的每个上游都在 `upstream/` 里登记一个 JSON 文件，同步只走 `tools/upstream.py` 一个入口。任何人（包括 AI 工具）按本文档的步骤做一次同步，不需要事先了解项目。规则与理由见 [runtime.md](runtime.md) 的“上游同步”。
 
