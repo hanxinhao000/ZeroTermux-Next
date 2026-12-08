@@ -1,5 +1,6 @@
 package dev.zerotermux.catalog.data
 
+import dev.zerotermux.BuildConfig
 import dev.zerotermux.catalog.Catalog
 import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.download.DownloadSite
@@ -30,7 +31,8 @@ internal class CatalogRepository(
     private val cacheDir: File,
     private val scope: CoroutineScope,
     private val sites: List<DownloadSite> = DownloadSite.ALL,
-    private val publicKey: String = CatalogStore.PUBLIC_KEY,
+    /** The build's catalog signing key, injected like the site addresses; empty without sites. */
+    private val publicKey: String = BuildConfig.CATALOG_PUBLIC_KEY,
     /** Test hook: replaces the per-site HTTP pair fetch; null uses [SiteSelector]. */
     private val fetchSite: (suspend (DownloadSite) -> Pair<ByteArray, String>?)? = null,
     private val selector: SiteSelector = SiteSelector(

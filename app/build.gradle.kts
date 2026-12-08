@@ -21,11 +21,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// The two download-site addresses stay out of the repository (doc/runtime.md): the build
-// reads them from a Gradle property or an environment variable, and a build without them
-// ships no sites and hides download entries.
-// Download-site addresses arrive as plain text; BuildConfig fields are Java string
-// literals, so quotes and backslashes must be escaped before interpolation.
+// The two download-site addresses and the catalog signing public key stay out of the
+// repository (doc/runtime.md): the build reads them from Gradle properties or environment
+// variables. A build without sites ships no sites and hides download entries; a build
+// with sites but no key could never verify a catalog, so it fails instead.
+// These values arrive as plain text; BuildConfig fields are Java string literals, so
+// quotes and backslashes must be escaped before interpolation.
 fun javaStringLiteral(value: String) = buildString {
     append('"')
     value.forEach { c ->
@@ -41,15 +42,30 @@ fun javaStringLiteral(value: String) = buildString {
     append('"')
 }
 
-// The two download-site addresses stay out of the repository (doc/runtime.md): the build
-// reads them from a Gradle property or an environment variable, and a build without them
-// ships no sites and hides download entries.
 val downloadSitePrimary = providers.gradleProperty("downloadSitePrimary")
     .orElse(providers.environmentVariable("ZT_DOWNLOAD_SITE_PRIMARY"))
     .orElse("")
 val downloadSiteMirror = providers.gradleProperty("downloadSiteMirror")
     .orElse(providers.environmentVariable("ZT_DOWNLOAD_SITE_MIRROR"))
     .orElse("")
+val catalogPublicKey = providers.gradleProperty("catalogPublicKey")
+    .orElse(providers.environmentVariable("ZT_CATALOG_PUBLIC_KEY"))
+    .orElse("")
+
+// Sites without the key would ship a build whose catalogs can never verify; fail at
+// configuration time so the missing piece is named instead of breaking downloads later.
+if (
+    (downloadSitePrimary.get().isNotBlank() || downloadSiteMirror.get().isNotBlank()) &&
+    catalogPublicKey.get().isBlank()
+) {
+    throw GradleException(
+        "A download site is configured but the catalog public key is not. " +
+            "Set the Gradle property catalogPublicKey (for example in " +
+            "~/.gradle/gradle.properties) or the environment variable " +
+            "ZT_CATALOG_PUBLIC_KEY to the Base64 X.509 public key that verifies " +
+            "catalog.json.sig; see \"Download site and catalog\" in doc/runtime.md."
+    )
+}
 
 android {
     namespace = "dev.zerotermux"
@@ -67,6 +83,7 @@ android {
         }
         buildConfigField("String", "DOWNLOAD_SITE_PRIMARY", javaStringLiteral(downloadSitePrimary.get()))
         buildConfigField("String", "DOWNLOAD_SITE_MIRROR", javaStringLiteral(downloadSiteMirror.get()))
+        buildConfigField("String", "CATALOG_PUBLIC_KEY", javaStringLiteral(catalogPublicKey.get()))
         // The pty check is a bare Instrumentation; no androidx.test dependency is added for it.
         testInstrumentationRunner = "dev.zerotermux.terminal.PtyShellInstrumentation"
     }

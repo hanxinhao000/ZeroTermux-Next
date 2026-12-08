@@ -34,14 +34,6 @@ import dev.zerotermux.plugins.data.parsePluginManifest
  */
 internal object CatalogStore {
 
-    /**
-     * The catalog's ECDSA P-256 public key as X.509 SubjectPublicKeyInfo in Base64, used to verify
-     * catalog.json.sig. Placeholder until the maintainers generate the official key pair and
-     * replace this string with the new public key's Base64; the private key stays with them.
-     */
-    internal const val PUBLIC_KEY =
-        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEB1T534SYPqClwq1ZBP3/VHuziTu7AeNfRfeeKQBGc9VC2CQ3mbOIBtDtuiUFLh+52qltJKavGm1CgJJzi8tRaQ=="
-
     const val CATALOG_FILE = "catalog.json"
     const val SIGNATURE_FILE = "catalog.json.sig"
 
@@ -71,7 +63,7 @@ internal object CatalogStore {
     private val SHA256_HEX = Regex("[0-9a-fA-F]{64}")
 
     /** ECDSA P-256 / SHA-256 over the raw catalog.json bytes; the signature is DER, Base64 encoded. */
-    fun verifySignature(catalogBytes: ByteArray, signatureBase64: String, publicKeyBase64: String = PUBLIC_KEY): Boolean =
+    fun verifySignature(catalogBytes: ByteArray, signatureBase64: String, publicKeyBase64: String): Boolean =
         runCatching {
             val key = KeyFactory.getInstance("EC").generatePublic(
                 X509EncodedKeySpec(Base64.getMimeDecoder().decode(publicKeyBase64.trim())),
@@ -121,7 +113,7 @@ internal object CatalogStore {
         cacheDir: File,
         catalogBytes: ByteArray,
         signatureBase64: String,
-        publicKeyBase64: String = PUBLIC_KEY,
+        publicKeyBase64: String,
     ): Boolean {
         if (catalogBytes.size > MAX_CATALOG_BYTES) return false
         if (!verifySignature(catalogBytes, signatureBase64, publicKeyBase64)) return false
@@ -140,7 +132,7 @@ internal object CatalogStore {
      * no longer verifies. The signature is checked again on every read so a damaged or
      * tampered cache file is never trusted.
      */
-    fun readCache(cacheDir: File, publicKeyBase64: String = PUBLIC_KEY): CachedCatalog? {
+    fun readCache(cacheDir: File, publicKeyBase64: String): CachedCatalog? {
         val file = File(cacheDir, CACHE_FILE)
         if (!file.isFile || file.length() > MAX_CATALOG_BYTES + MAX_SIGNATURE_BYTES) return null
         val record = runCatching { file.readBytes() }.getOrNull() ?: return null
