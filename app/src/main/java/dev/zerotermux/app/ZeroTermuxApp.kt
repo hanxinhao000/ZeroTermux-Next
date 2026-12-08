@@ -196,8 +196,12 @@ internal fun ZeroTermuxApp(
     fun importPlugin(uri: Uri) {
         scope.launch {
             val file = withContext(Dispatchers.IO) { copyPluginPackage(context, uri) }
-            val result = file?.let { model.plugins.importPackage(it) }
-                ?: PluginImportResult.Rejected(PluginRejectReason.IoError)
+            val result = try {
+                file?.let { model.plugins.importPackage(it) }
+            } finally {
+                // The cache copy is single-use; the sweep in copyPluginPackage covers crashes.
+                file?.delete()
+            } ?: PluginImportResult.Rejected(PluginRejectReason.IoError)
             when (result) {
                 is PluginImportResult.Installed -> {
                     nav.pluginId = result.pluginId

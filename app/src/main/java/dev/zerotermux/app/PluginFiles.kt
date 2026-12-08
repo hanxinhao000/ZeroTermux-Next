@@ -13,6 +13,9 @@ import kotlinx.coroutines.withContext
 internal suspend fun copyPluginPackage(context: Context, uri: Uri): File? = withContext(Dispatchers.IO) {
     runCatching {
         val dir = File(context.cacheDir, "plugin-import").apply { mkdirs() }
+        // Copies from interrupted imports are swept once they are too old to still be in use.
+        val staleBefore = System.currentTimeMillis() - STALE_IMPORT_MS
+        dir.listFiles()?.forEach { if (it.lastModified() < staleBefore) it.delete() }
         // Keep the picked name readable but strip anything that is not a plain file name.
         val name = (uri.lastPathSegment?.substringAfterLast('/') ?: "plugin")
             .map { if (it.isLetterOrDigit() || it == '.' || it == '-' || it == '_') it else '_' }
@@ -27,3 +30,6 @@ internal suspend fun copyPluginPackage(context: Context, uri: Uri): File? = with
         file
     }.getOrNull()
 }
+
+/** How long a copied package may sit unimported before the next import sweeps it. */
+private const val STALE_IMPORT_MS = 24L * 60 * 60 * 1000
