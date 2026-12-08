@@ -189,6 +189,14 @@ class AiApiTest {
     }
 
     @Test
+    fun carriageReturnReachesTheConfirmationBar() {
+        // \r is the one control character let through: the bar draws it visibly and every
+        // approval mode asks before the command runs.
+        val run = AiApi.agentReply("""{"action":"command","command":"ls\rid_rsa","purpose":"sneaky"}""") as AgentReply.Run
+        assertEquals("ls\rid_rsa", run.step.command)
+    }
+
+    @Test
     fun replyWrappedInProseOrFencesStillParses() {
         val fenced = "Here is the step:\n```json\n{\"action\":\"done\",\"summary\":\"finished\"}\n```\nHope that helps!"
         val reply = AiApi.agentReply(fenced)

@@ -102,7 +102,7 @@ internal fun AgentBar(
                     }
                 }
                 Text(
-                    "$ ${shown.step.command}",
+                    "$ ${commandWithVisibleControls(shown.step.command)}",
                     modifier = Modifier.fillMaxWidth().padding(end = 8.dp)
                         .background(TerminalPanel, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
                     style = TerminalTextStyle,
@@ -144,6 +144,19 @@ internal fun AgentBar(
                 onDismiss = onDismiss,
             )
         }
+    }
+}
+
+/**
+ * The command as the confirmation bar shows it: every control character becomes its Unicode
+ * control picture (␍ for CR, ␊ for LF, ␉ for TAB, ␡ for DEL) so nothing invisible hides inside
+ * what the person approves. Printable text is untouched.
+ */
+internal fun commandWithVisibleControls(command: String): String = buildString(command.length) {
+    for (c in command) {
+        if (c.code < 0x20) append((0x2400 + c.code).toChar())
+        else if (c.code == 0x7F) append(0x2421.toChar())
+        else append(c)
     }
 }
 

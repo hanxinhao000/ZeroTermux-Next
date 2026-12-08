@@ -10,8 +10,11 @@ package dev.zerotermux.ai
  */
 internal fun isReadOnlyCommand(command: String): Boolean {
     val text = command.trim()
-    // Pipes, chaining, redirection, substitution and background jobs can each hide a change.
-    if (text.isEmpty() || text.any { it in UNSAFE_CHARACTERS }) return false
+    // Control characters end or rewrite the line (CR submits it early, LF chains commands) —
+    // checked before trimming, which would otherwise hide them at the edges — history expansion
+    // can substitute an earlier command, and each of ! | ; & > < ` $ \ can hide a change or a
+    // sensitive read inside what looks like one word.
+    if (text.isEmpty() || command.any { it.code < 0x20 || it.code == 0x7F } || text.any { it in UNSAFE_CHARACTERS }) return false
     val words = text.split(WHITESPACE)
     val name = words.first()
     val args = words.drop(1)
@@ -21,9 +24,9 @@ internal fun isReadOnlyCommand(command: String): Boolean {
     if (args.size == 1 && args[0] in VERSION_QUERY_FLAGS && name in VERSION_QUERY_TOOLS) return true
     return when {
         name in FILE_READING_TOOLS -> readsFilesSafely(name, args)
+        name == "ps" -> args.all { it in SAFE_PS_ARGS }
         name in READ_ONLY_TOOLS -> true
         name == "command" -> args.firstOrNull() == "-v"
-        name == "git" -> args.firstOrNull() in READ_ONLY_GIT && args.none { it.startsWith("--output") }
         name == "date" || name == "hostname" -> args.isEmpty()
         else -> false
     }
@@ -76,18 +79,42 @@ private fun String.isShortOptionCluster(): Boolean =
 private fun String.touchesSensitiveName(): Boolean =
     SENSITIVE_NAMES.any { contains(it) } || SENSITIVE_SUFFIXES.any { endsWith(it) }
 
+/**
+ * Commands that must ask even under "run everything": control characters can hide a second
+ * command or rewrite the line, and readers of keys, credentials or the environment hand them
+ * to the model's provider. Everything else — including commands the read-only check rejects
+ * for changing things — runs at once in that mode, by the person's choice.
+ */
+internal fun alwaysRequiresConfirmation(command: String): Boolean {
+    // Checked before trimming, which would otherwise hide them at the edges.
+    if (command.any { it.code < 0x20 || it.code == 0x7F }) return true
+    val words = command.trim().split(WHITESPACE)
+    if (words.firstOrNull() in SENSITIVE_READERS) return true
+    return words.any { it.touchesSensitiveName() }
+}
+
 /** Absolute, home and parent paths can all reach files the command line does not name safely. */
 private fun String.isEscapingPath(): Boolean =
     startsWith("/") || startsWith("~") || split('/').any { it == ".." }
 
-private const val UNSAFE_CHARACTERS = "|;&><`$\n"
+private const val UNSAFE_CHARACTERS = "|;&><`$!\\"
 private val WHITESPACE = Regex("\\s+")
 private const val GLOB_CHARACTERS = "*?["
 
 /** Tools that print status or their arguments and never open file contents. */
 private val READ_ONLY_TOOLS = setOf(
-    "pwd", "df", "free", "uptime", "uname", "whoami", "id", "which", "type", "echo", "ps",
+    "pwd", "df", "free", "uptime", "uname", "whoami", "id", "which", "type", "echo",
     "lsblk", "lscpu", "nproc", "realpath", "basename", "dirname",
+)
+
+/**
+ * ps arguments that only list processes. `ps e` and friends print every process's environment —
+ * keys and tokens included — and the output goes to the provider, so anything outside this list,
+ * including `-o` formats and user filters, asks first.
+ */
+private val SAFE_PS_ARGS = setOf(
+    "aux", "ax", "-A", "-a", "-ef", "-f", "-l", "-u", "-w", "-ww",
+    "--no-headers", "--version", "--help",
 )
 
 /** Tools whose --version or --help prints and exits; for anything else the flags prove nothing. */
@@ -101,15 +128,18 @@ private val VERSION_QUERY_FLAGS = setOf("--version", "--help")
 /** Tools that read file contents or listings; their arguments get the sensitive-read checks. */
 private val FILE_READING_TOOLS = setOf("cat", "head", "tail", "grep", "wc", "file", "stat", "find", "ls", "du")
 
-private val READ_ONLY_GIT = setOf("status", "log", "diff", "show")
-
 /** find options that delete files, write listings or run other commands. */
 private val FIND_ACTIONS = setOf("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls")
 
-/** Names that mark keys, credentials and environment files, wherever they appear in an argument. */
+/** Names that mark keys, credentials, environment dumps and environment files. */
 private val SENSITIVE_NAMES = setOf(
     ".ssh", ".gnupg", ".env", ".netrc", ".npmrc", ".pypirc", ".git-credentials",
-    ".aws", ".kube", ".docker", "shadow", "id_rsa", "id_ed25519", "id_ecdsa",
+    ".aws", ".kube", ".docker", "shadow", "id_rsa", "id_ed25519", "id_ecdsa", "environ",
+)
+
+/** Commands whose whole purpose is printing the environment or the command history. */
+private val SENSITIVE_READERS = setOf(
+    "printenv", "env", "set", "export", "declare", "typeset", "readonly", "history", "alias",
 )
 
 /** File endings that mark keys and certificates. */

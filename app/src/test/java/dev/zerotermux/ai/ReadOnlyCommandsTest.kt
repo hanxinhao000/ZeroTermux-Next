@@ -11,9 +11,11 @@ class ReadOnlyCommandsTest {
         val allowed = listOf(
             "ls -la",
             "df -h /",
-            "git status",
-            "git log --oneline",
-            "git diff",
+            "ps aux",
+            "ps ax",
+            "ps -ef",
+            "ps --no-headers aux",
+            "ps --version",
             "command -v git",
             "git --version",
             "node --version",
@@ -58,11 +60,40 @@ class ReadOnlyCommandsTest {
     }
 
     @Test
-    fun gitOutputOptionIsNotReadOnly() {
-        assertFalse(isReadOnlyCommand("git log --output=changes.txt"))
-        assertFalse(isReadOnlyCommand("git diff --output changes.txt"))
-        assertFalse(isReadOnlyCommand("git show --output=show.txt"))
-        assertTrue(isReadOnlyCommand("git show HEAD~1"))
+    fun gitCommandsAreNeverReadOnly() {
+        // Git runs repository-configured hooks, filters and pagers even for status/log/diff/show,
+        // and the check cannot see a repository's config, so every subcommand asks first. Only the
+        // known-tool --version/--help query above still passes.
+        val commands = listOf(
+            "git status",
+            "git log --oneline",
+            "git diff",
+            "git show HEAD~1",
+            "git log --output=changes.txt",
+            "git diff --output changes.txt",
+            "git diff --ext-diff",
+        )
+        commands.forEach { assertFalse("$it should need confirmation", isReadOnlyCommand(it)) }
+    }
+
+    @Test
+    fun psOnlyRunsItsWhitelistedArguments() {
+        listOf("ps e", "ps -eo pid,comm", "ps auxww", "ps -u root", "ps --sort=-pcpu", "ps -C bash")
+            .forEach { assertFalse("$it should need confirmation", isReadOnlyCommand(it)) }
+    }
+
+    @Test
+    fun controlCharactersHistoryAndEscapesAreNotReadOnly() {
+        val commands = listOf(
+            "ls\r",          // CR submits the line early
+            "cat a\nb",      // LF chains a second command
+            "ls\t-la",       // TAB is still a control character
+            "echo ok" + Char(7),   // BEL and every other C0 control
+            "ls" + Char(0x7F),     // DEL
+            "!!",            // history expansion replays an earlier command
+            "cat .e\\nv",    // the shell unescapes this to .env
+        )
+        commands.forEach { assertFalse("$it should need confirmation", isReadOnlyCommand(it)) }
     }
 
     @Test

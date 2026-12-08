@@ -56,7 +56,9 @@ internal enum class AiApproval(val label: Int) {
     fun needsConfirmation(command: String): Boolean = when (this) {
         ReadOnly -> !isReadOnlyCommand(command)
         Every -> true
-        None -> false
+        // "Run everything" still asks for the two things no mode should send blind: commands
+        // with invisible characters and commands that read keys or the environment.
+        None -> alwaysRequiresConfirmation(command)
     }
 }
 
