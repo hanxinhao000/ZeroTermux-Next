@@ -155,6 +155,9 @@
     <string name="sync_fail_remote">Erreur du service de synchronisation</string>
     <string name="sync_fail_missing">Aucune donnée de synchronisation sur le distant</string>
     <string name="sync_fail_local">Échec de la synchronisation</string>
+    <string name="sync_fail_worker_no_storage">Le Worker n\'a aucun stockage lié</string>
+    <string name="sync_fail_worker_no_token">Le Worker n\'a aucun jeton configuré</string>
+    <string name="sync_fail_worker_bad_token">Jeton incorrect</string>
     <string name="sync_key_sync">Synchronisation des clés privées</string>
     <string name="sync_key_sync_hint">Les clés SSH privées sont synchronisées chiffrées avec la phrase de synchronisation</string>
     <string name="sync_key_sync_set">Définie</string>

@@ -155,6 +155,9 @@
     <string name="sync_fail_remote">Kesalahan layanan sinkronisasi</string>
     <string name="sync_fail_missing">Tidak ada data sinkronisasi di jarak jauh</string>
     <string name="sync_fail_local">Sinkronisasi gagal</string>
+    <string name="sync_fail_worker_no_storage">Worker tidak memiliki penyimpanan terikat</string>
+    <string name="sync_fail_worker_no_token">Worker belum mengatur token</string>
+    <string name="sync_fail_worker_bad_token">Token salah</string>
     <string name="sync_key_sync">Sinkronisasi kunci privat</string>
     <string name="sync_key_sync_hint">Kunci privat SSH disinkronkan terenkripsi dengan frasa sinkronisasi</string>
     <string name="sync_key_sync_set">Diatur</string>

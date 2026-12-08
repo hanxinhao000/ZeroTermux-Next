@@ -2,6 +2,7 @@ package dev.zerotermux.sync.data
 
 import dev.zerotermux.sync.SyncFailure
 import java.io.IOException
+import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -48,9 +49,14 @@ internal class WorkersStore(
                     modifiedAtMs = response.header("X-Sync-Modified-At")?.toLongOrNull(),
                 )
                 404 -> null
-                401, 403 ->
-                    throw SyncException(SyncFailure.Auth, "the Worker refused the token")
-                else -> throw SyncException(SyncFailure.Remote, "HEAD answered HTTP ${response.code}")
+                401, 403 -> throw SyncException(
+                    workerError(response) ?: SyncFailure.Auth,
+                    "the Worker refused the token",
+                )
+                else -> throw SyncException(
+                    workerError(response) ?: SyncFailure.Remote,
+                    "HEAD answered HTTP ${response.code}",
+                )
             }
         } finally {
             response.close()
@@ -63,9 +69,14 @@ internal class WorkersStore(
             when (response.code) {
                 200 -> response.body?.bytes() ?: ByteArray(0)
                 404 -> null
-                401, 403 ->
-                    throw SyncException(SyncFailure.Auth, "the Worker refused the token")
-                else -> throw SyncException(SyncFailure.Remote, "GET answered HTTP ${response.code}")
+                401, 403 -> throw SyncException(
+                    workerError(response) ?: SyncFailure.Auth,
+                    "the Worker refused the token",
+                )
+                else -> throw SyncException(
+                    workerError(response) ?: SyncFailure.Remote,
+                    "GET answered HTTP ${response.code}",
+                )
             }
         } finally {
             response.close()
@@ -77,12 +88,34 @@ internal class WorkersStore(
         try {
             when (response.code) {
                 200 -> Unit
-                401, 403 ->
-                    throw SyncException(SyncFailure.Auth, "the Worker refused the token")
-                else -> throw SyncException(SyncFailure.Remote, "PUT answered HTTP ${response.code}")
+                401, 403 -> throw SyncException(
+                    workerError(response) ?: SyncFailure.Auth,
+                    "the Worker refused the token",
+                )
+                else -> throw SyncException(
+                    workerError(response) ?: SyncFailure.Remote,
+                    "PUT answered HTTP ${response.code}",
+                )
             }
         } finally {
             response.close()
+        }
+    }
+
+    /**
+     * The Worker's error kind, when it sent one: the `X-Sync-Error` header covers HEAD replies
+     * (which cannot carry a body), and the JSON `{"error": ...}` body covers the rest. Null for
+     * endpoints that do not speak this convention, which then fall back to the status mapping.
+     */
+    private fun workerError(response: okhttp3.Response): SyncFailure? {
+        val kind = response.header("X-Sync-Error") ?: runCatching {
+            JSONObject(response.body?.string().orEmpty()).optString("error").ifBlank { null }
+        }.getOrNull()
+        return when (kind) {
+            "missing_kv_binding" -> SyncFailure.WorkerNoStorage
+            "missing_token" -> SyncFailure.WorkerNoToken
+            "unauthorized" -> SyncFailure.WorkerBadToken
+            else -> null
         }
     }
 

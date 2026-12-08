@@ -154,6 +154,9 @@
     <string name="sync_fail_remote">同步服务出错</string>
     <string name="sync_fail_missing">远端没有同步数据</string>
     <string name="sync_fail_local">同步失败</string>
+    <string name="sync_fail_worker_no_storage">Worker 没有绑定存储</string>
+    <string name="sync_fail_worker_no_token">Worker 没有设置令牌</string>
+    <string name="sync_fail_worker_bad_token">令牌不对</string>
     <string name="sync_key_sync">私钥同步</string>
     <string name="sync_key_sync_hint">SSH 私钥用同步口令加密后一起同步</string>
     <string name="sync_key_sync_set">已设置</string>

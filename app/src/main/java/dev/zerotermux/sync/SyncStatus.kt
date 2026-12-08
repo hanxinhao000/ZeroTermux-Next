@@ -26,6 +26,15 @@ internal enum class SyncFailure {
 
     /** A local step failed — reading stores, applying the payload or saving state. */
     Local,
+
+    /** The Workers endpoint reported it has no KV storage bound. */
+    WorkerNoStorage,
+
+    /** The Workers endpoint reported it has no token configured. */
+    WorkerNoToken,
+
+    /** The Workers endpoint rejected the bearer token. */
+    WorkerBadToken,
 }
 
 internal sealed interface SyncOutcome {

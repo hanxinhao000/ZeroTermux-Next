@@ -314,6 +314,9 @@ private val SyncFailure.label: Int
         SyncFailure.Remote -> R.string.sync_fail_remote
         SyncFailure.Missing -> R.string.sync_fail_missing
         SyncFailure.Local -> R.string.sync_fail_local
+        SyncFailure.WorkerNoStorage -> R.string.sync_fail_worker_no_storage
+        SyncFailure.WorkerNoToken -> R.string.sync_fail_worker_no_token
+        SyncFailure.WorkerBadToken -> R.string.sync_fail_worker_bad_token
     }
 
 private fun buildSyncConfiguration(

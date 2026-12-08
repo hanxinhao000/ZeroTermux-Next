@@ -165,6 +165,9 @@
     <string name="sync_fail_remote">Sync service error</string>
     <string name="sync_fail_missing">No sync data on remote</string>
     <string name="sync_fail_local">Sync failed</string>
+    <string name="sync_fail_worker_no_storage">The Worker has no storage bound</string>
+    <string name="sync_fail_worker_no_token">The Worker has no token set</string>
+    <string name="sync_fail_worker_bad_token">The Worker rejected the token</string>
     <string name="sync_key_sync">Private key sync</string>
     <string name="sync_key_sync_hint">SSH private keys sync encrypted with the sync passphrase</string>
     <string name="sync_key_sync_set">Set</string>
