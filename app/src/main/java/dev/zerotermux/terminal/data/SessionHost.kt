@@ -12,6 +12,7 @@ import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.terminal.TerminalTransport
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -182,6 +183,18 @@ internal class SessionHost(context: Context) {
         stale.forEach { close(it) }
     }
 
+    /**
+     * Reconciles the live processes with the session lists the app shows: a session in
+     * [sessions] keeps its process only while its environment's files are on the device,
+     * and every id in [keepIds] is retained unconditionally — the inactive backend's
+     * dormant sessions, whose processes must survive a mock-data switch.
+     */
+    fun retainForSessions(
+        sessions: List<TerminalSession>,
+        environments: List<LinuxEnvironment>,
+        keepIds: Set<Long>,
+    ) = retain(realSessionIds(sessions, environments, appContext.filesDir, keepIds))
+
     /** Drops every process — the service calls this only if it is being torn down. */
     @Synchronized
     fun closeAll() {
@@ -214,6 +227,26 @@ private class FailedTransport : TerminalTransport {
 }
 
 /**
+ * The session ids that must keep a live process: every session in [sessions] whose
+ * environment is in [environments] and really has its files on the device under [filesDir],
+ * plus [keepIds] unconditionally. A session whose environment is missing from the list —
+ * deleted, or belonging to the inactive backend — is not in [keepIds] and ends its process.
+ */
+internal fun realSessionIds(
+    sessions: List<TerminalSession>,
+    environments: List<LinuxEnvironment>,
+    filesDir: File,
+    keepIds: Set<Long>,
+): Set<Long> {
+    val realIds = sessions.mapNotNull { session ->
+        environments.find { it.id == session.environmentId }
+            ?.takeIf { environmentFilesPresent(filesDir, it) }
+            ?.let { session.id }
+    }
+    return realIds.toSet() + keepIds
+}
+
+/**
  * The process-wide [SessionHost]; the app attaches transports through it and the service
  * reads [SessionHost.runningCount] for its notification. Created on first use and kept for
  * the process's life, like [dev.zerotermux.environment.data.EnvironmentListing].
@@ -236,9 +269,6 @@ internal object RealSessions {
 
     /** Ends the session's process; called when its tab closes. */
     fun close(context: Context, sessionId: Long) = host(context).close(sessionId)
-
-    /** Ends the processes of sessions no longer open; the rest keep running. */
-    fun retain(context: Context, sessionIds: Set<Long>) = host(context).retain(sessionIds)
 
     /** A transport that reports the session ended at once, for envs that cannot run for real. */
     fun endedTransport(): TerminalTransport = FailedTransport()

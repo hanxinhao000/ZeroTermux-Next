@@ -3,6 +3,7 @@ package dev.zerotermux.environment.data
 import android.content.Context
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentSnapshot
+import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
  * The one [EnvironmentBackend] the app sees: it forwards every call to the mock while the
@@ -32,6 +34,16 @@ internal class SwitchingEnvironmentBackend(
     val mockData: MockDataSettings,
     private val mock: EnvironmentBackend,
     private val real: EnvironmentBackend,
+    /**
+     * Reaps session processes against the visible session lists: the active side's sessions
+     * whose environment files are on the device, plus the inactive side's dormant ones.
+     * Wired to `SessionHost.retainForSessions` by [create]; the lists live for the process.
+     */
+    private val reapSessions: (
+        List<TerminalSession>,
+        List<LinuxEnvironment>,
+        Set<Long>,
+    ) -> Unit,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : EnvironmentBackend {
 
@@ -45,8 +57,8 @@ internal class SwitchingEnvironmentBackend(
 
     /**
      * The inactive backend's open sessions as state. The visible [snapshot] only lists the
-     * active side's sessions, so the app's reapers need this flow to know a hidden session —
-     * and the pty process behind it — is not abandoned.
+     * active side's sessions, so the session reaper and the workspace's key sync need this
+     * flow to know a hidden session — and the pty process behind it — is not abandoned.
      */
     val dormantTerminals: StateFlow<List<TerminalSession>> = combine(
         mockData.enabled,
@@ -59,6 +71,19 @@ internal class SwitchingEnvironmentBackend(
         SharingStarted.Eagerly,
         (if (mockData.enabled.value) real.snapshot.value else mock.snapshot.value).terminals,
     )
+
+    init {
+        // Session processes live exactly as long as their session records do, for the whole
+        // process — not just while a page is composed. The inactive side's sessions keep
+        // their processes across a mock-data switch.
+        scope.launch {
+            combine(snapshot, dormantTerminals) { snap, dormant ->
+                snap to dormant.mapTo(HashSet()) { it.id }
+            }.collect { (snap, dormantIds) ->
+                reapSessions(snap.terminals, snap.environments, dormantIds)
+            }
+        }
+    }
 
     private fun initialSnapshot(): EnvironmentSnapshot =
         (if (mockData.enabled.value) mock.snapshot.value else real.snapshot.value)
@@ -94,14 +119,6 @@ internal class SwitchingEnvironmentBackend(
         mock.resetExamples(showExamples)
     }
 
-    /**
-     * Session ids the inactive backend still holds open. Their processes must survive a
-     * mock-data switch: the visible snapshot only lists the active side's sessions, so the
-     * app's session reaper needs this set to know they are not abandoned.
-     */
-    fun dormantSessionIds(): Set<Long> =
-        dormantTerminals.value.mapTo(HashSet()) { it.id }
-
     override fun rename(id: Long, name: String) = active().rename(id, name)
     override fun setRuntime(id: Long, runtime: RuntimeKind) = active().setRuntime(id, runtime)
     override fun setProfile(id: Long, profileId: String?) = active().setProfile(id, profileId)
@@ -120,19 +137,23 @@ internal class SwitchingEnvironmentBackend(
             val termux = TermuxInstalls.installer(app)
             val rootfs = RootfsInstalls.installer(app)
             val mock = MockEnvironmentBackend(preferences, termux, rootfs, app.filesDir)
+            val sessions = RealSessions.host(app)
             val real = RealEnvironmentBackend(
                 preferences = preferences,
                 termux = termux,
                 rootfsInstaller = rootfs,
                 paths = runtimePaths(app),
-                sessions = RealSessions.host(app),
+                sessions = sessions,
                 profiles = RuntimeProfiles.store(app, showExamples = mockData.enabled.value),
                 probe = RuntimeProbes.probe(app),
                 pluginRuntime = PluginRuntime(app),
                 plugins = PluginHosts.store(app).plugins,
                 totalMemoryBytes = deviceTotalMemory(app),
             )
-            return SwitchingEnvironmentBackend(mockData, mock, real)
+            return SwitchingEnvironmentBackend(
+                mockData, mock, real,
+                reapSessions = sessions::retainForSessions,
+            )
         }
     }
 }

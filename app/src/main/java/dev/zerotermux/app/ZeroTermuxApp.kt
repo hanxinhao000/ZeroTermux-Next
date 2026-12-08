@@ -75,7 +75,6 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.PreviewManifest
-import dev.zerotermux.environment.data.environmentFilesPresent
 import dev.zerotermux.environment.previewFilename
 import dev.zerotermux.environment.profileFor
 import dev.zerotermux.environment.ui.CreateEnvironmentScreen
@@ -339,20 +338,6 @@ internal fun ZeroTermuxApp(
         }
     }
 
-    // Sessions whose environment files are really on the device run as pty processes; the
-    // host starts the foreground service on the first one and it stops itself at the last.
-    // Sessions no longer open end their processes here.
-    LaunchedEffect(snapshot.terminals, snapshot.environments) {
-        val realIds = snapshot.terminals.mapNotNull { session ->
-            snapshot.environments.find { it.id == session.environmentId }
-                ?.takeIf { environmentFilesPresent(context.filesDir, it) }
-                ?.let { session.id }
-        }.toSet()
-        // Sessions the inactive backend still holds are not abandoned: switching mock data
-        // must not reap their processes.
-        val dormantIds = (model.backend as? SwitchingEnvironmentBackend)?.dormantSessionIds().orEmpty()
-        RealSessions.retain(context, realIds + dormantIds)
-    }
     // Names are read here, in composition, so the folder-picker callback below uses the current language.
     val exportNames = snapshot.environments.associate { it.id to it.displayName().plainText() }
     val exportFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->

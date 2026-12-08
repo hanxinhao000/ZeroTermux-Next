@@ -97,6 +97,7 @@ class MockDataTest {
         // Unconfined runs the combine eagerly, so the snapshot is current right after each call.
         val backend = SwitchingEnvironmentBackend(
             mockData, mock, real,
+            reapSessions = { _, _, _ -> },
             CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         )
 
