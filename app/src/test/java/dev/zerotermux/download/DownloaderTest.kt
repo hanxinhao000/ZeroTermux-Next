@@ -318,6 +318,39 @@ class DownloaderTest {
     }
 
     @Test
+    fun resumedDownloadNeedsSpaceOnlyForTheMissingPart() = runBlocking {
+        val data = content(8 * 1024 * 1024, seed = 43)
+        val site = fakeSite(data)
+        val half = data.size / 2
+        val target = targetFile()
+        // A saved state covering the first half: resume only needs room for the
+        // missing half plus the margin, not the whole file again.
+        File(target.parentFile, target.name + ".part")
+            .writeBytes(data.copyOfRange(0, half))
+        File(target.parentFile, target.name + ".part.json").writeText(
+            """{"sha256":"${sha256(data)}","size":${data.size},""" +
+                """"segments":[{"s":0,"e":$half,"d":$half},""" +
+                """{"s":$half,"e":${data.size},"d":0}]}""",
+        )
+        val downloader = downloaderOf(
+            listOf(site),
+            // Above remaining+margin (4 MiB + 16 MiB) but below size+margin.
+            availableSpaceBytes = { 22L * 1024 * 1024 },
+        )
+
+        val result = withTimeout(30_000) {
+            downloader.download(requestFor(data), target).await()
+        }
+
+        assertTrue(result is DownloadResult.Success)
+        assertArrayEquals(data, target.readBytes())
+        assertTrue(
+            "resume must only fetch the missing half",
+            site.bytesSent.get() < data.size.toLong(),
+        )
+    }
+
+    @Test
     fun serverWithoutRangeSupportFallsBackToSingleConnection() = runBlocking {
         val data = content(6 * 1024 * 1024, seed = 31)
         val siteA = fakeSite(data) { ignoreRange = true }

@@ -166,11 +166,6 @@ internal class SegmentedDownloader(
         if (!parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
             return DownloadResult.IoError("cannot create directory ${parent.path}")
         }
-        val required = saturatingAdd(request.size, spaceMarginBytes)
-        val available = availableSpaceBytes(parent)
-        if (available < required) {
-            return DownloadResult.InsufficientSpace(requiredBytes = required, availableBytes = available)
-        }
 
         val partFile = File(parent, targetFile.name + ".part")
         val stateFile = File(parent, targetFile.name + ".part.json")
@@ -195,6 +190,16 @@ internal class SegmentedDownloader(
             }
         } else {
             emptyList()
+        }
+
+        // Only the bytes still missing need room: on resume the covered part is
+        // already on disk, so checking the whole file again would reject downloads
+        // that would actually fit.
+        val missingBytes = holes.sumOf { it.second - it.first }
+        val required = saturatingAdd(missingBytes, spaceMarginBytes)
+        val available = availableSpaceBytes(parent)
+        if (available < required) {
+            return DownloadResult.InsufficientSpace(requiredBytes = required, availableBytes = available)
         }
 
         val ctx = DownloadContext(
