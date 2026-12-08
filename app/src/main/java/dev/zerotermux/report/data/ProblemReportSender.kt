@@ -13,8 +13,7 @@ internal sealed interface SendResult {
 /**
  * Posts one report JSON to the configured endpoint (doc/runtime.md, "Problem reports"). Plain
  * HttpURLConnection like the download site and assistant clients; the receiver answers 2xx.
- * [allowInsecureHttp] stays off for release builds so a plain-http endpoint can only ever be a
- * local test server.
+ * [allowInsecureHttp] exists for the unit tests' local server; the app never sets it.
  */
 internal class ProblemReportSender(
     private val endpoint: String,

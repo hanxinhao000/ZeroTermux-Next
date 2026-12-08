@@ -30,10 +30,7 @@ internal class ProblemReportService(
 ) {
     private val appContext = context.applicationContext
     private val store = ProblemReportStore(File(appContext.filesDir, "problem-reports"))
-    private val sender = ProblemReportSender(
-        endpoint = BuildConfig.PROBLEM_REPORT_URL,
-        allowInsecureHttp = BuildConfig.DEBUG,
-    )
+    private val sender = ProblemReportSender(endpoint = BuildConfig.PROBLEM_REPORT_URL)
     private val device = DeviceInfo(
         manufacturer = Build.MANUFACTURER,
         model = Build.MODEL,

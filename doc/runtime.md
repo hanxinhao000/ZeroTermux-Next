@@ -159,7 +159,7 @@
 出问题时应用提供“发送问题报告”，用户在预览页确认后才上传；崩溃报告同样先存本机、下次打开询问，绝不自动发送，也没有统计和遥测。
 
 - 上传是 `POST {地址}/v1/reports`，`Content-Type: application/json; charset=utf-8`，body 是一份 JSON 报告。接收端回 2xx 即视为送达；其他状态码与网络错误都显示为发送失败，停在原页由用户重试。
-- 地址不写进仓库：Gradle 属性 `problemReportUrl` 或环境变量 `ZT_PROBLEM_REPORT_URL` 注入，规则同下载站地址；没配置的构建不出现入口、不安装崩溃处理。只接受 https，http 只在调试构建里用于本地测试服务。
+- 地址不写进仓库：Gradle 属性 `problemReportUrl` 或环境变量 `ZT_PROBLEM_REPORT_URL` 注入，规则同下载站地址；没配置的构建不出现入口、不安装崩溃处理。只接受 https，调试构建也一样；本地测试用 http 服务时临时改代码，不提交。
 - 报告格式：`format` 为 `zerotermux-problem-report`，`schema` 为格式版本号（当前 1）。接收端拒绝不认识的 `format` 或更高的 `schema`。
   - `kind`：`crash`（应用崩溃）、`start`（环境启动失败）、`install`（环境安装失败）、`ssh`（SSH 连接失败）。
   - `code`：应用自己的稳定错误码（如 `install.download`、`ssh.auth_failed`，崩溃时为异常类名），不含错误消息原文。
