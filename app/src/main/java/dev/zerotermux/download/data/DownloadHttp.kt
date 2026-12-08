@@ -232,6 +232,9 @@ internal fun openConnection(
             requestMethod = "GET"
             connectTimeout = control.connectTimeoutMs
             readTimeout = control.readTimeoutMs
+            // Redirects are followed by the loop below so every hop passes the
+            // scheme check; the platform must not swallow them first.
+            instanceFollowRedirects = false
             if (range != null) setRequestProperty("Range", range)
         }
         control.track(conn)

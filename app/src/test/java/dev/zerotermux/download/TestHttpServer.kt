@@ -69,6 +69,13 @@ internal class TestHttpServer(
     /** Runs on the connection thread after the request is logged, before responding. */
     @Volatile var requestHook: ((RequestInfo) -> Unit)? = null
 
+    /**
+     * When set and it returns a pair, the response is that status with a Location
+     * header instead of content; null lets the request serve normally. Redirect
+     * targets are paths on this server — the downloader resolves them per hop.
+     */
+    @Volatile var redirectResponder: ((RequestInfo) -> Pair<Int, String>?)? = null
+
     val requests = CopyOnWriteArrayList<RequestInfo>()
     val requestCount = AtomicInteger(0)
     val bytesSent = AtomicLong(0)
@@ -247,6 +254,10 @@ internal class TestHttpServer(
         if (responseDelayMs > 0) sleepMs(responseDelayMs)
         if (forcedStatus > 0) {
             writeHead(out, forcedStatus)
+            return false
+        }
+        redirectResponder?.invoke(info)?.let { (status, location) ->
+            writeHead(out, status, listOf("Location" to location))
             return false
         }
         if (bytesSent.get() > failAfterBytesSent) {

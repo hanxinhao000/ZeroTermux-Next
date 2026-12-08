@@ -516,4 +516,62 @@ class DownloaderTest {
 
         assertTrue(fetch.isCancelled)
     }
+
+    @Test
+    fun redirectHopsAreFollowedOneRequestAtATime() = runBlocking {
+        val data = content(1024 * 1024, seed = 131)
+        val site = fakeSite(data)
+        site.server.redirectResponder = { info ->
+            when (info.path) {
+                "/file.bin" -> 302 to "/hop1"
+                "/hop1" -> 302 to "/hop2"
+                else -> null
+            }
+        }
+        val downloader = downloaderOf(listOf(site))
+        val target = targetFile()
+
+        val result = withTimeout(30_000) {
+            downloader.download(requestFor(data), target).await()
+        }
+
+        assertTrue(result is DownloadResult.Success)
+        assertArrayEquals(data, target.readBytes())
+        assertEquals(
+            listOf("/file.bin", "/hop1", "/hop2"),
+            site.server.requests.map { it.path },
+        )
+    }
+
+    @Test
+    fun redirectChainBeyondTheHopLimitFails() = runBlocking {
+        val data = content(1024 * 1024, seed = 137)
+        val site = fakeSite(data)
+        site.server.redirectResponder = { info ->
+            when (info.path) {
+                "/file.bin" -> 302 to "/hop1"
+                "/hop1" -> 302 to "/hop2"
+                "/hop2" -> 302 to "/hop3"
+                "/hop3" -> 302 to "/hop4"
+                else -> null
+            }
+        }
+        val downloader = downloaderOf(
+            listOf(site),
+            retryBaseDelayMs = 50,
+            retryMaxDelayMs = 200,
+            noProgressTimeoutMs = 3_000,
+            stallCheckIntervalMs = 200,
+        )
+        val target = targetFile()
+
+        val result = withTimeout(30_000) {
+            downloader.download(requestFor(data), target).await()
+        }
+
+        // The manual hop cap is 3, so /hop4 must never be requested; the download
+        // can then only end through the no-progress watchdog.
+        assertTrue(result is DownloadResult.NoProgress)
+        assertTrue(site.server.requests.none { it.path == "/hop4" })
+    }
 }
