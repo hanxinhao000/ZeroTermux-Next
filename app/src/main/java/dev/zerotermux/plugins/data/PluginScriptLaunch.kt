@@ -69,8 +69,10 @@ internal object PluginScriptLaunch {
     /**
      * `-b SRC:DST` pairs. PRoot has no read-only bind, so under it the plugin
      * directory is bound normally; the installed files carry no write permission
-     * bits, which is what denies writes there, and chroot-ng gets `SRC:DST:ro`
-     * outright. The data directory stays writable on both.
+     * bits, which denies writes unless the profile's fake root passes the checks
+     * as root — either way a change is caught by the integrity check at the next
+     * scan. chroot-ng gets `SRC:DST:ro` outright. The data directory stays
+     * writable on both.
      */
     private fun pluginBinds(plugin: PluginFiles, guestPlugin: String, guestData: String, readOnly: Boolean): List<String> {
         requireSafeId(plugin.id)

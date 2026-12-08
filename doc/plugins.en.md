@@ -332,7 +332,7 @@ Inside the environment, the plugin's files and data directory appear as binds at
 
 `$PREFIX` in a Termux environment is `/data/data/com.termux/files/usr`.
 
-`ZT_PLUGIN_DIR` is the mount point of the package files and is treated as read-only: under chroot-ng it is a real read-only mount; under PRoot there is no read-only bind, so the removed write permission bits do the work and writes are refused. A script that restores the permission bits can still write, but the change is caught by the integrity check at the next start and the plugin is turned off. Put anything that must persist in `ZT_PLUGIN_DATA`, which is writable by the plugin and deleted together with it on uninstall. After a plugin update `ZT_PLUGIN_DIR` holds the new version while the data directory is unchanged.
+`ZT_PLUGIN_DIR` is the mount point of the package files and is treated as read-only: under chroot-ng it is a real read-only mount; under PRoot there is no read-only bind, and the environment's default fake root passes permission checks as root, so the removed write bits do not stop writes — a script's changes are caught by the integrity check at the next start and the plugin is turned off. Put anything that must persist in `ZT_PLUGIN_DATA`, which is writable by the plugin and deleted together with it on uninstall. After a plugin update `ZT_PLUGIN_DIR` holds the new version while the data directory is unchanged.
 
 A Termux environment changes no root directory, so `ZT_PLUGIN_DIR` is just an ordinary directory: the plugin's scripts share the app's user and can read and change all of the app's data, including other plugins, settings and the integrity records themselves; a file change that does not also rewrite the records is caught at the next start.
 

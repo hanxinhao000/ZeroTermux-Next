@@ -17,9 +17,10 @@ import java.security.MessageDigest
  * keeps it disabled until it is reinstalled.
  *
  * The bits and the hash cover what the runtime cannot: chroot-ng binds the directory
- * read-only outright, PRoot has no read-only bind so the permission bits do the work
- * there, and the Termux environment isolates nothing at all — a script that restores
- * the write bit can still change the files, but the change is caught at the next scan.
+ * read-only outright, PRoot has no read-only bind and its fake root can pass the
+ * permission checks anyway, so there the hash is what catches a change, and the
+ * Termux environment isolates nothing at all — a script that restores the write
+ * bit can still change the files, but the change is caught at the next scan.
  */
 internal object PluginIntegrity {
 
