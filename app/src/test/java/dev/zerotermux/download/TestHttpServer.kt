@@ -13,6 +13,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.GZIPOutputStream
 
 /**
  * A minimal HTTP/1.1 server for downloader tests, built on [ServerSocket] so the unit-test
@@ -34,6 +35,7 @@ internal class TestHttpServer(
         val rangeStart: Long,
         val rangeEnd: Long,
         val remotePort: Int,
+        val acceptEncoding: String?,
     )
 
     // Response shaping; every knob is read on the connection thread per request.
@@ -75,6 +77,13 @@ internal class TestHttpServer(
      * targets are paths on this server — the downloader resolves them per hop.
      */
     @Volatile var redirectResponder: ((RequestInfo) -> Pair<Int, String>?)? = null
+
+    /**
+     * When set, plain 200 responses are gzip-encoded unless the request explicitly
+     * accepts only the identity encoding — the shape a compressing mirror takes
+     * when the client lets it choose.
+     */
+    @Volatile var gzipWithoutIdentity = false
 
     val requests = CopyOnWriteArrayList<RequestInfo>()
     val requestCount = AtomicInteger(0)
@@ -157,6 +166,7 @@ internal class TestHttpServer(
                 rangeStart = request.rangeStart,
                 rangeEnd = request.rangeEnd,
                 remotePort = client.port,
+                acceptEncoding = request.acceptEncoding,
             )
             requests += info
             requestHook?.invoke(info)
@@ -185,6 +195,7 @@ internal class TestHttpServer(
         val hasRange: Boolean,
         val rangeStart: Long,
         val rangeEnd: Long,
+        val acceptEncoding: String?,
     )
 
     /** Per-request effective knobs, resolved from the index-scoped server settings. */
@@ -235,17 +246,24 @@ internal class TestHttpServer(
         var hasRange = false
         var rangeStart = -1L
         var rangeEnd = -1L
+        var acceptEncoding: String? = null
         for (line in lines.drop(1)) {
             val colon = line.indexOf(':')
             if (colon <= 0) continue
-            if (!line.substring(0, colon).trim().equals("range", ignoreCase = true)) continue
-            val match = RANGE_HEADER.find(line.substring(colon + 1).trim()) ?: continue
-            hasRange = true
-            rangeStart = match.groupValues[1].toLongOrNull() ?: -1L
-            val endText = match.groupValues[2]
-            rangeEnd = if (endText.isEmpty()) -1L else endText.toLongOrNull() ?: -1L
+            val name = line.substring(0, colon).trim()
+            val value = line.substring(colon + 1).trim()
+            when {
+                name.equals("range", ignoreCase = true) -> {
+                    val match = RANGE_HEADER.find(value) ?: continue
+                    hasRange = true
+                    rangeStart = match.groupValues[1].toLongOrNull() ?: -1L
+                    val endText = match.groupValues[2]
+                    rangeEnd = if (endText.isEmpty()) -1L else endText.toLongOrNull() ?: -1L
+                }
+                name.equals("accept-encoding", ignoreCase = true) -> acceptEncoding = value
+            }
         }
-        return HttpRequest(parts[0], parts[1], hasRange, rangeStart, rangeEnd)
+        return HttpRequest(parts[0], parts[1], hasRange, rangeStart, rangeEnd, acceptEncoding)
     }
 
     /** Writes the response; returns true when the connection must end in RST. */
@@ -282,6 +300,24 @@ internal class TestHttpServer(
                     rangedRequests.incrementAndGet()
                 } else {
                     plainRequests.incrementAndGet()
+                }
+                if (gzipWithoutIdentity &&
+                    request.acceptEncoding?.contains("identity", ignoreCase = true) != true
+                ) {
+                    writeHead(
+                        out,
+                        200,
+                        listOf(
+                            "Content-Type" to "application/octet-stream",
+                            "Content-Encoding" to "gzip",
+                        ),
+                    )
+                    val zipped = ByteArrayOutputStream()
+                    GZIPOutputStream(zipped).use { it.write(content) }
+                    out.write(zipped.toByteArray())
+                    out.flush()
+                    bytesSent.addAndGet(content.size.toLong())
+                    return false
                 }
                 val declared = if (wrongContentLength) {
                     (content.size.toLong() - CONTENT_LENGTH_LIE).coerceAtLeast(1)

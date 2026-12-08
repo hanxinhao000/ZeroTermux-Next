@@ -4,6 +4,7 @@ import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -126,5 +127,45 @@ class DownloaderValidationTest {
             "a 404 must not be retried, saw ${server.requests.size} requests",
             server.requests.size <= 16,
         )
+    }
+
+    @Test
+    fun requestsDeclareTheIdentityEncoding() = runBlocking {
+        val data = testContent(1024 * 1024, seed = 101)
+        val server = site(data)
+        val downloader = testDownloader(listOf(server.site))
+        val target = targetFile()
+
+        val result = withTimeout(15_000) {
+            downloader.download(testRequestFor(data), target).await()
+        }
+
+        assertTrue(result is DownloadResult.Success)
+        assertTrue(server.requests.isNotEmpty())
+        assertTrue(
+            "every request must pin Accept-Encoding to identity, saw " +
+                server.requests.map { it.acceptEncoding },
+            server.requests.all { it.acceptEncoding == "identity" },
+        )
+    }
+
+    @Test
+    fun aCompressingMirrorCannotBreakTheDeclaredLength() = runBlocking {
+        val data = testContent(1024 * 1024, seed = 103)
+        // No Range support forces the single-stream path, whose Content-Length
+        // check cannot survive a transparently decompressed body.
+        val server = site(data) {
+            ignoreRange = true
+            gzipWithoutIdentity = true
+        }
+        val downloader = impatientDownloader(server.site)
+        val target = targetFile()
+
+        val result = withTimeout(15_000) {
+            downloader.download(testRequestFor(data), target).await()
+        }
+
+        assertTrue(result is DownloadResult.Success)
+        assertArrayEquals(data, target.readBytes())
     }
 }

@@ -235,6 +235,9 @@ internal fun openConnection(
             // Redirects are followed by the loop below so every hop passes the
             // scheme check; the platform must not swallow them first.
             instanceFollowRedirects = false
+            // identity keeps mirrors from gzip-encoding: a compressed body would
+            // hide Content-Length and fail the size validation.
+            setRequestProperty("Accept-Encoding", "identity")
             if (range != null) setRequestProperty("Range", range)
         }
         control.track(conn)
