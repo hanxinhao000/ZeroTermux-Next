@@ -1,15 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Cleartext is off everywhere except the device's own loopback addresses, where a local model
-  server commonly listens for the AI assistant. Everywhere else the API key and terminal output
-  must travel over TLS; isValidAiAddress applies the same rule when the address is entered.
+  The AI assistant may use plain http to localhost and to IP addresses in private and
+  link-local ranges, where self-hosted model servers listen. This file can only name exact
+  hosts, not address ranges, so cleartext is permitted here and every HTTP client enforces
+  its own rule in code: isValidAiAddress for the assistant, and https only for downloads,
+  the catalog and sync.
 -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">localhost</domain>
-        <domain includeSubdomains="false">127.0.0.1</domain>
-        <domain includeSubdomains="false">::1</domain>
-        <domain includeSubdomains="false">[::1]</domain>
-    </domain-config>
+    <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

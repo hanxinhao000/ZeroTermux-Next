@@ -568,7 +568,7 @@
     <string name="ssh_key_register_timed_out">터치가 감지되지 않았습니다. 보안 키가 연결되어 있는지 확인한 후 다시 시도하세요.</string>
     <string name="ai_format_openai_body">OpenAI 및 같은 형식을 사용하는 다른 서비스와 로컬 모델 서버에 적합합니다.</string>
     <string name="ai_format_anthropic_body">Anthropic의 Claude 모델 및 같은 형식을 사용하는 다른 서비스에 적합합니다.</string>
-    <string name="ai_address_invalid">https://를 사용하세요. http://는 localhost, 127.0.0.1, ::1에만 사용할 수 있습니다.</string>
+    <string name="ai_address_invalid">https://를 사용하세요. http://는 localhost 또는 로컬 네트워크의 IP 주소에만 사용할 수 있습니다.</string>
     <string name="ai_key_saved">저장됨</string>
     <string name="ai_show_key">키 표시</string>
     <string name="ai_hide_key">키 숨기기</string>

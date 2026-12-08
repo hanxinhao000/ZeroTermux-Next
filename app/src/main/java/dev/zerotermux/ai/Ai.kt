@@ -2,6 +2,8 @@ package dev.zerotermux.ai
 
 import androidx.annotation.StringRes
 import dev.zerotermux.R
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.URI
 
 /**
@@ -129,13 +131,11 @@ internal sealed interface AiCheck {
     data class Failed(val failure: AiFailure) : AiCheck
 }
 
-/** Loopback hosts may speak plain http: a local model server commonly listens there. */
-private val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1", "::1")
-
 /**
- * An https base address with a host; plain http stays allowed only for the device's own loopback
- * addresses, where a local model server commonly listens — anywhere else the API key and the
- * terminal output would cross the network in cleartext.
+ * An https base address with a host. Plain http is allowed only for `localhost` and for IP
+ * literals in loopback, private (10/8, 172.16/12, 192.168/16, fc00::/7) or link-local ranges,
+ * where self-hosted model servers usually listen: the traffic stays on networks the user runs.
+ * Names other than localhost are refused over http because they can resolve anywhere.
  */
 internal fun isValidAiAddress(address: String): Boolean {
     val uri = runCatching { URI(address) }.getOrNull() ?: return false
@@ -143,7 +143,19 @@ internal fun isValidAiAddress(address: String): Boolean {
     if (host.isNullOrEmpty()) return false
     return when (uri.scheme?.lowercase()) {
         "https" -> true
-        "http" -> host in LOOPBACK_HOSTS
+        "http" -> host == "localhost" || isLocalNetworkLiteral(host)
         else -> false
     }
+}
+
+private val IPV4_LITERAL = Regex("""\d{1,3}(\.\d{1,3}){3}""")
+
+/** Whether [host] is an IP literal on this device or a local network; never resolves a name. */
+private fun isLocalNetworkLiteral(host: String): Boolean {
+    if (!IPV4_LITERAL.matches(host) && ':' !in host) return false
+    // A numeric literal is parsed in place by InetAddress, without any lookup.
+    val address = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return false
+    if (address.isLoopbackAddress || address.isSiteLocalAddress || address.isLinkLocalAddress) return true
+    // IPv6 unique local addresses (fc00::/7) are the private range InetAddress does not name.
+    return address is Inet6Address && (address.address[0].toInt() and 0xFE) == 0xFC
 }
