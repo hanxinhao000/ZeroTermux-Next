@@ -181,6 +181,7 @@ private fun readRootfs(record: JSONObject): RootfsSource? {
         distribution = value.optString("distribution"),
         release = value.optString("release"),
         installedSize = value.optLong("installedSize"),
+        entryPrefix = value.optString("entryPrefix").ifEmpty { null },
     )
 }
 
@@ -196,6 +197,7 @@ private fun rootfsJson(source: RootfsSource): JSONObject = JSONObject()
     .put("distribution", source.distribution)
     .put("release", source.release)
     .put("installedSize", source.installedSize)
+    .put("entryPrefix", source.entryPrefix ?: JSONObject.NULL)
 
 /** Trims a name the way every backend accepts it; blank means "no custom name". */
 internal fun normalizedName(name: String): String? = name.plainText().trim().ifBlank { null }

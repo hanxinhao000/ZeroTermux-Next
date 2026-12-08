@@ -1,0 +1,403 @@
+package dev.zerotermux.environment.data
+
+import dev.zerotermux.environment.BackupInspection
+import dev.zerotermux.environment.RootfsSource
+import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.runtime.ElfArchitecture
+import java.io.File
+import java.io.FileOutputStream
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import org.apache.commons.compress.archivers.tar.TarConstants
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream
+import java.util.zip.GZIPOutputStream
+
+/**
+ * The backup probe's contract: the three importable layouts are told apart by content, the
+ * architecture check refuses foreign packages naming both sides, and broken files report
+ * Unsupported instead of throwing.
+ */
+class BackupProbeTest {
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    private lateinit var work: File
+
+    @Before
+    fun setUp() {
+        work = temporaryFolder.newFolder("work")
+    }
+
+    private class Entry(
+        val name: String,
+        val content: ByteArray? = null,
+        val dir: Boolean = false,
+    )
+
+    private fun elf(machine: Int): ByteArray = ByteArray(20).also {
+        it[0] = 0x7F.toByte(); it[1] = 'E'.code.toByte(); it[2] = 'L'.code.toByte(); it[3] = 'F'.code.toByte()
+        it[4] = 2; it[5] = 1 // ELFCLASS64, little-endian
+        it[18] = (machine and 0xFF).toByte(); it[19] = (machine shr 8).toByte()
+    }
+
+    private val arm64 = elf(183)
+    private val x86_64 = elf(62)
+
+    private fun tar(entries: List<Entry>, compression: String = "none"): File {
+        val file = File(work, "probe-${System.nanoTime()}.tar")
+        val raw = FileOutputStream(file)
+        val out = when (compression) {
+            "gz" -> TarArchiveOutputStream(GZIPOutputStream(raw))
+            "xz" -> TarArchiveOutputStream(XZCompressorOutputStream(raw))
+            "bz2" -> TarArchiveOutputStream(BZip2CompressorOutputStream(raw))
+            else -> TarArchiveOutputStream(raw)
+        }
+        out.use { tar ->
+            entries.forEach { e ->
+                val entry = if (e.dir) {
+                    TarArchiveEntry(e.name, TarConstants.LF_DIR)
+                } else {
+                    TarArchiveEntry(e.name).apply { size = e.content!!.size.toLong() }
+                }
+                tar.putArchiveEntry(entry)
+                e.content?.let { tar.write(it) }
+                tar.closeArchiveEntry()
+            }
+        }
+        raw.close()
+        return file
+    }
+
+    /** The manifest the exporter writes, round-tripped through the probe that reads it back. */
+    private fun manifestJson(format: String) = when (format) {
+        "zerotermux-rootfs" -> distroManifestJson(
+            name = "TestEnv", distributionId = "alpine", release = "3.19",
+            arch = "arm64", runtime = RuntimeKind.PRoot,
+            createdAt = 1700000000000L, appVersion = "1.0",
+        ).toByteArray()
+        else -> termuxManifestJson("TestEnv", 1700000000000L, "1.0").toByteArray()
+    }
+
+    private fun osRelease(id: String, version: String, pretty: String) =
+        "ID=$id\nVERSION_ID=$version\nPRETTY_NAME=\"$pretty\"\n".toByteArray()
+
+    private fun probe(file: File, deviceArch: ElfArchitecture = ElfArchitecture.Arm64) =
+        BackupProbe.probe(file, BackupProbe.detectCompression(file), deviceArch)
+
+    // ---- format detection -----------------------------------------------------
+
+    @Test
+    fun ownDistroExportIsDetectedWithManifestFields() {
+        val archive = tar(
+            listOf(
+                Entry("zerotermux-next.json", manifestJson("zerotermux-rootfs")),
+                Entry("rootfs/", dir = true),
+                Entry("rootfs/etc/", dir = true),
+                Entry("rootfs/etc/os-release", osRelease("alpine", "3.19.0", "Alpine Linux v3.19")),
+                Entry("rootfs/bin/", dir = true),
+                Entry("rootfs/bin/sh", arm64),
+            ),
+        )
+        val result = probe(archive)
+        val distro = result as BackupInspection.Distro
+        assertEquals("TestEnv", distro.name)
+        assertEquals("alpine", distro.distributionId)
+        assertEquals("3.19", distro.release)
+        assertEquals("zerotermux-rootfs", distro.format)
+        assertEquals(dev.zerotermux.environment.RuntimeKind.PRoot, distro.runtime)
+        assertEquals(1700000000000L, distro.createdAt)
+        assertTrue(distro.installedSize > 0)
+    }
+
+    @Test
+    fun ownTermuxExportIsDetectedAsTermuxEnv() {
+        val prefix = "data/data/com.termux/files"
+        val archive = tar(
+            listOf(
+                Entry("zerotermux-next.json", manifestJson("zerotermux-backup")),
+                Entry("$prefix/", dir = true),
+                Entry("$prefix/usr/", dir = true),
+                Entry("$prefix/usr/bin/", dir = true),
+                Entry("$prefix/usr/bin/sh", arm64),
+                Entry("$prefix/home/", dir = true),
+                Entry("$prefix/home/.bashrc", "# hi\n".toByteArray()),
+            ),
+        )
+        val result = probe(archive)
+        assertTrue(result is BackupInspection.TermuxEnv)
+        assertEquals("TestEnv", (result as BackupInspection.TermuxEnv).name)
+    }
+
+    @Test
+    fun legacyBackupWithEmbeddedDistroOffersDistroAndTermux() {
+        val prefix = "data/data/com.termux/files"
+        val archive = tar(
+            listOf(
+                Entry("$prefix/usr/", dir = true),
+                Entry("$prefix/usr/bin/", dir = true),
+                Entry("$prefix/usr/bin/sh", arm64),
+                Entry("$prefix/home/", dir = true),
+                Entry("$prefix/home/Debian/", dir = true),
+                Entry("$prefix/home/Debian/etc/", dir = true),
+                Entry("$prefix/home/Debian/etc/os-release", osRelease("debian", "12", "Debian GNU/Linux 12")),
+                Entry("$prefix/home/Debian/bin/", dir = true),
+                Entry("$prefix/home/Debian/bin/sh", arm64),
+            ),
+        )
+        val result = probe(archive)
+        val distro = result as BackupInspection.Distro
+        assertEquals("zerotermux-backup", distro.format)
+        assertEquals("$prefix/home/Debian", distro.entryPrefix)
+        assertEquals("debian", distro.distributionId)
+        assertTrue(distro.termuxOffered)
+    }
+
+    @Test
+    fun legacyBackupWithoutDistroIsTermuxEnv() {
+        val prefix = "data/data/com.termux/files"
+        val archive = tar(
+            listOf(
+                Entry("$prefix/usr/", dir = true),
+                Entry("$prefix/usr/bin/", dir = true),
+                Entry("$prefix/usr/bin/sh", arm64),
+                Entry("$prefix/home/", dir = true),
+                Entry("$prefix/home/.bashrc", "# hi\n".toByteArray()),
+            ),
+        )
+        assertTrue(probe(archive) is BackupInspection.TermuxEnv)
+    }
+
+    @Test
+    fun plainRootfsTarIsDetected() {
+        val archive = tar(
+            listOf(
+                Entry("etc/", dir = true),
+                Entry("etc/os-release", osRelease("alpine", "3.19.0", "Alpine Linux v3.19")),
+                Entry("bin/", dir = true),
+                Entry("bin/sh", arm64),
+            ),
+        )
+        val result = probe(archive)
+        val distro = result as BackupInspection.Distro
+        assertEquals("rootfs-tar", distro.format)
+        assertEquals("alpine", distro.distributionId)
+    }
+
+    @Test
+    fun ownRootfsExportWithoutManifestStillDetects() {
+        val archive = tar(
+            listOf(
+                Entry("rootfs/", dir = true),
+                Entry("rootfs/etc/", dir = true),
+                Entry("rootfs/etc/os-release", osRelease("debian", "12", "Debian GNU/Linux 12")),
+                Entry("rootfs/bin/", dir = true),
+                Entry("rootfs/bin/sh", x86_64),
+            ),
+        )
+        val result = probe(archive, deviceArch = ElfArchitecture.X86_64)
+        val distro = result as BackupInspection.Distro
+        assertEquals("zerotermux-rootfs", distro.format)
+        assertEquals("debian", distro.distributionId)
+    }
+
+    // ---- architecture refusal ---------------------------------------------------
+
+    @Test
+    fun foreignArchitectureIsRefusedNamingBoth() {
+        val archive = tar(
+            listOf(
+                Entry("etc/", dir = true),
+                Entry("etc/os-release", osRelease("alpine", "3.19.0", "Alpine Linux v3.19")),
+                Entry("bin/", dir = true),
+                Entry("bin/sh", x86_64),
+            ),
+        )
+        val result = probe(archive, deviceArch = ElfArchitecture.Arm64)
+        val mismatch = result as BackupInspection.ArchMismatch
+        assertEquals(ElfArchitecture.X86_64, mismatch.packageArch)
+        assertEquals(ElfArchitecture.Arm64, mismatch.deviceArch)
+    }
+
+    @Test
+    fun unknownArchitectureDoesNotRefuse() {
+        val archive = tar(
+            listOf(
+                Entry("etc/", dir = true),
+                Entry("etc/os-release", osRelease("alpine", "3.19.0", "Alpine Linux v3.19")),
+                Entry("bin/", dir = true),
+                Entry("bin/sh", "#!/bin/sh\nnot-an-elf".toByteArray()),
+            ),
+        )
+        assertTrue(probe(archive) is BackupInspection.Distro)
+    }
+
+    // ---- corrupt and unrelated files --------------------------------------------
+
+    @Test
+    fun garbageFileIsUnsupported() {
+        val file = File(work, "junk.bin")
+        file.writeBytes(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8))
+        assertEquals(BackupInspection.Unsupported, probe(file))
+    }
+
+    @Test
+    fun unrelatedTarIsUnsupported() {
+        val archive = tar(
+            listOf(
+                Entry("photos/", dir = true),
+                Entry("photos/cat.jpg", byteArrayOf(1, 2, 3)),
+                Entry("notes.txt", "hello".toByteArray()),
+            ),
+        )
+        assertEquals(BackupInspection.Unsupported, probe(archive))
+    }
+
+    @Test
+    fun emptyFileIsUnsupported() {
+        val file = File(work, "empty.tar")
+        file.writeBytes(ByteArray(0))
+        assertEquals(BackupInspection.Unsupported, probe(file))
+    }
+
+    @Test
+    fun truncatedArchiveFailsAtUnpack() {
+        // Detection is name-based and may still call this a rootfs; the unpacker is the
+        // gate that refuses a tar it cannot read to the end.
+        val archive = tar(
+            listOf(
+                Entry("etc/", dir = true),
+                Entry("etc/os-release", osRelease("alpine", "3", "Alpine")),
+            ),
+        )
+        val cut = File(work, "cut.tar")
+        archive.inputStream().use { input ->
+            cut.outputStream().use { out ->
+                val buffer = ByteArray(512)
+                var read = input.read(buffer)
+                var written = 0
+                // Keep only the first block: the rest of the archive is gone.
+                while (read >= 0 && written < buffer.size) {
+                    out.write(buffer, 0, read)
+                    written += read
+                    read = input.read(buffer)
+                }
+            }
+        }
+        val staging = File(work, "staging-cut")
+        val source = RootfsSource(
+            itemId = "t", url = "", sha256 = "", size = 0, chunkSize = null,
+            chunkSha256 = emptyList(), format = "rootfs-tar", compression = "none",
+            distribution = "alpine", release = "", installedSize = 0,
+        )
+        val result = runCatching {
+            RootfsUnpack.unpack(cut, staging, source)
+        }.getOrNull()
+        assertTrue(result !is RootfsUnpack.Result.Success)
+    }
+
+    // ---- compression detection ---------------------------------------------------
+
+    @Test
+    fun compressionIsReadFromMagicBytes() {
+        assertEquals("xz", BackupProbe.detectCompression(tar(listOf(Entry("a", "x".toByteArray())), "xz")))
+        assertEquals("gz", BackupProbe.detectCompression(tar(listOf(Entry("a", "x".toByteArray())), "gz")))
+        assertEquals("bz2", BackupProbe.detectCompression(tar(listOf(Entry("a", "x".toByteArray())), "bz2")))
+        assertEquals("none", BackupProbe.detectCompression(tar(listOf(Entry("a", "x".toByteArray())))))
+    }
+
+    @Test
+    fun compressedArchivesProbeTheSame() {
+        val entries = listOf(
+            Entry("etc/", dir = true),
+            Entry("etc/os-release", osRelease("alpine", "3.19.0", "Alpine Linux v3.19")),
+            Entry("bin/", dir = true),
+            Entry("bin/sh", arm64),
+        )
+        listOf("xz", "gz", "bz2").forEach { compression ->
+            val result = probe(tar(entries, compression))
+            assertTrue("$compression should detect", result is BackupInspection.Distro)
+        }
+    }
+
+    // ---- unpack prefix (the B6 fix) ----------------------------------------------
+
+    private fun unpackSource(format: String, entryPrefix: String? = null, compression: String = "none") =
+        RootfsSource(
+            itemId = "test", url = "backup/test.tar", sha256 = "", size = 0,
+            chunkSize = null, chunkSha256 = emptyList(),
+            format = format, compression = compression,
+            distribution = "debian", release = "", installedSize = 0,
+            entryPrefix = entryPrefix,
+        )
+
+    @Test
+    fun backupUnpackWithoutInspectedPrefixIsRefused() {
+        val prefix = "data/data/com.termux/files"
+        val archive = tar(
+            listOf(
+                Entry("$prefix/home/", dir = true),
+                Entry("$prefix/home/Debian/", dir = true),
+                Entry("$prefix/home/Debian/etc/", dir = true),
+                Entry("$prefix/home/Debian/etc/os-release", "ID=debian\n".toByteArray()),
+            ),
+        )
+        val staging = File(work, "staging-refused")
+        val result = RootfsUnpack.unpack(
+            archive, staging, unpackSource("zerotermux-backup"),
+        )
+        assertEquals(RootfsUnpack.Result.Unsupported, result)
+    }
+
+    @Test
+    fun backupUnpackUsesTheInspectedPrefixNotFirstHomeChild() {
+        val prefix = "data/data/com.termux/files"
+        // Two distro-looking children: the inspection names the second one; the unpacker
+        // must honor it rather than taking whichever home/ entry came first.
+        val archive = tar(
+            listOf(
+                Entry("$prefix/home/", dir = true),
+                Entry("$prefix/home/Notes/", dir = true),
+                Entry("$prefix/home/Notes/readme.txt", "notes".toByteArray()),
+                Entry("$prefix/home/Debian/", dir = true),
+                Entry("$prefix/home/Debian/etc/", dir = true),
+                Entry("$prefix/home/Debian/etc/os-release", "ID=debian\n".toByteArray()),
+            ),
+        )
+        val staging = File(work, "staging-prefix")
+        val result = RootfsUnpack.unpack(
+            archive, staging,
+            unpackSource("zerotermux-backup", entryPrefix = "$prefix/home/Debian"),
+        )
+        assertTrue(result is RootfsUnpack.Result.Success)
+        assertEquals("ID=debian\n", File(staging, "etc/os-release").readText())
+        assertTrue(!File(staging, "readme.txt").exists())
+    }
+
+    @Test
+    fun catalogBackupResolvesItsEmbeddedPrefix() {
+        val prefix = "data/data/com.termux/files"
+        val archive = tar(
+            listOf(
+                Entry("$prefix/usr/", dir = true),
+                Entry("$prefix/usr/bin/", dir = true),
+                Entry("$prefix/usr/bin/sh", arm64),
+                Entry("$prefix/home/", dir = true),
+                Entry("$prefix/home/Debian/", dir = true),
+                Entry("$prefix/home/Debian/etc/", dir = true),
+                Entry("$prefix/home/Debian/etc/os-release", osRelease("debian", "12", "Debian")),
+                Entry("$prefix/home/Debian/bin/", dir = true),
+                Entry("$prefix/home/Debian/bin/sh", arm64),
+            ),
+        )
+        val resolved = BackupProbe.embeddedRootfsPrefix(archive, "none")
+        assertEquals("$prefix/home/Debian", resolved)
+    }
+}

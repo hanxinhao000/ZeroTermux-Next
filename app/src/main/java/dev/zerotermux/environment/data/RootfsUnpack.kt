@@ -7,12 +7,14 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.attribute.PosixFilePermission
 import java.util.zip.GZIPInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.tukaani.xz.XZInputStream
 
 /**
@@ -51,6 +53,7 @@ internal object RootfsUnpack {
                 "none" -> raw
                 "gz", "gzip" -> GZIPInputStream(raw)
                 "xz" -> XZInputStream(raw)
+                "bz2", "bzip2" -> BZip2CompressorInputStream(raw)
                 else -> {
                     raw.close()
                     return null
@@ -113,13 +116,14 @@ internal object RootfsUnpack {
         Files.createDirectories(root)
         var files = 0
         var written = 0L
-        // Backup archives hide the distro under home/<name>/; the prefix is only known once an
-        // entry reveals it, so members are matched lazily and everything before it is skipped.
-        var backupPrefix: String? = null
+        // Backup archives hide the distro under home/<name>/; the prefix comes from the
+        // archive's own inspection (os-release, launcher scripts) and is carried on the
+        // source, never guessed from directory order.
         val fixedPrefix = when (source.format) {
             "rootfs-tar" -> ""
             "zerotermux-rootfs" -> "rootfs/"
-            else -> null // zerotermux-backup resolves its prefix while scanning
+            "zerotermux-backup" -> source.entryPrefix?.let(::backupPrefix) ?: return Result.Unsupported
+            else -> return Result.Unsupported
         }
         val hardlinks = mutableListOf<Pair<Path, String>>()
         val dirModes = mutableListOf<Pair<Path, Int>>()
@@ -127,14 +131,7 @@ internal object RootfsUnpack {
         var entry = tar.nextEntry
         while (entry != null) {
             val name = normalizeEntryName(entry.name)
-            val rel = when {
-                fixedPrefix != null -> underPrefix(name, fixedPrefix)
-                else -> {
-                    val detected = backupPrefix ?: detectBackupPrefix(name)
-                    if (detected != null) backupPrefix = detected
-                    backupPrefix?.let { underPrefix(name, it) }
-                }
-            }
+            val rel = underPrefix(name, fixedPrefix)
             if (rel != null && rel.isNotEmpty()) {
                 val target = safeChild(root, rel)
                 when {
@@ -165,13 +162,12 @@ internal object RootfsUnpack {
             }
             entry = tar.nextEntry
         }
-        if (fixedPrefix == null && backupPrefix == null) return Result.Unsupported
         // A tar skeleton with no files is not a rootfs either.
         if (files == 0) return Result.Unsupported
         // Hard links resolve after every regular file exists; their linkName is an archive
         // member path, so it goes through the same prefix mapping as entry names.
         for ((link, archiveTarget) in hardlinks) {
-            val targetRel = mapArchiveName(archiveTarget, fixedPrefix, backupPrefix)
+            val targetRel = mapArchiveName(archiveTarget, fixedPrefix)
                 ?: throw UnsafeArchive()
             val target = safeChild(root, targetRel)
             if (!Files.exists(target)) throw UnsafeArchive()
@@ -180,6 +176,7 @@ internal object RootfsUnpack {
             Files.createLink(link, target)
         }
         for ((dir, mode) in dirModes) applyMode(dir, mode)
+        ensureMountPoints(root, ownership)
         if (ownershipFile != null) {
             ownershipFile.parentFile?.mkdirs()
             ownershipFile.writeText(ChrootOwnership.manifestJson(ownership))
@@ -210,25 +207,19 @@ internal object RootfsUnpack {
         name.takeIf { it.startsWith(prefix) }?.removePrefix(prefix)
 
     /** The archive member name a hard link points at, mapped into rootfs-relative form. */
-    private fun mapArchiveName(raw: String, fixedPrefix: String?, backupPrefix: String?): String? {
-        val name = normalizeEntryName(raw)
-        return when {
-            fixedPrefix != null -> underPrefix(name, fixedPrefix)
-            else -> backupPrefix?.let { underPrefix(name, it) }
-        }?.ifEmpty { null }
-    }
+    private fun mapArchiveName(raw: String, prefix: String): String? =
+        underPrefix(normalizeEntryName(raw), prefix)?.ifEmpty { null }
 
     /**
-     * `data/data/com.termux/files/home/<name>/` is where a legacy backup keeps the embedded
-     * distro; the first member under it fixes the prefix for the whole archive.
+     * The inspected embedded-distro path as a member prefix: no leading or trailing slash,
+     * no "." or ".." segments — anything else is not a subtree of this archive.
      */
-    private fun detectBackupPrefix(name: String): String? {
-        val marker = "data/data/com.termux/files/home/"
-        if (!name.startsWith(marker)) return null
-        val rest = name.removePrefix(marker)
-        val slash = rest.indexOf('/')
-        if (slash <= 0) return null
-        return marker + rest.substring(0, slash) + "/"
+    private fun backupPrefix(pathInArchive: String): String? {
+        val trimmed = pathInArchive.trim('/')
+        if (trimmed.isEmpty() || trimmed.split('/').any { it.isEmpty() || it == "." || it == ".." }) {
+            return null
+        }
+        return "$trimmed/"
     }
 
     /**
@@ -347,9 +338,36 @@ internal object RootfsUnpack {
         if (perms.isNotEmpty()) Files.setPosixFilePermissions(path, perms)
     }
 
+    /**
+     * Top-level directories every rootfs needs as mount points even when its archive leaves
+     * them out: exports keep them unpacked because they are pseudo-filesystems or host
+     * binds on the device side, yet PRoot's binds and ruri's mounts still need the
+     * directories inside the rootfs (doc/runtime.md). Whatever already sits at the path —
+     * a directory or a symlink — is left alone.
+     */
+    private fun ensureMountPoints(root: Path, ownership: MutableList<ChrootOwnership.Entry>) {
+        MOUNT_POINT_DIRS.forEach { name ->
+            val dir = root.resolve(name)
+            if (Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) return@forEach
+            Files.createDirectory(dir)
+            if (name == "tmp") {
+                // PosixFilePermissions cannot express the sticky bit: the directory lands
+                // 0777 and the manifest records 01777, so the chroot ownership restore adds
+                // the bit on first start like it does for the archive's own special modes.
+                applyMode(dir, 0b111_111_111)
+                ownership += ChrootOwnership.Entry(name, 0, 0, 0b001_111_111_111)
+            } else {
+                applyMode(dir, 0b111_101_101)
+            }
+        }
+    }
+
     private fun IOException.isNoSpace(): Boolean =
         message?.contains("ENOSPC") == true || message?.contains("No space", ignoreCase = true) == true
 
     /** Unpacked rootfs images stay far below this; the cap only stops runaway archives. */
     private const val MAX_UNPACKED_BYTES = 8L * 1024 * 1024 * 1024
+
+    /** The pseudo-filesystem and scratch mounts a rootfs must have directories for. */
+    private val MOUNT_POINT_DIRS = listOf("proc", "sys", "dev", "run", "tmp")
 }

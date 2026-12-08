@@ -5,6 +5,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.FileSystems
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.zip.GZIPOutputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
@@ -77,7 +78,11 @@ class RootfsUnpackTest {
         return file
     }
 
-    private fun source(format: String, compression: String = "none") = RootfsSource(
+    private fun source(
+        format: String,
+        compression: String = "none",
+        entryPrefix: String? = null,
+    ) = RootfsSource(
         itemId = "test",
         url = "rootfs/test.tar",
         sha256 = "0".repeat(64),
@@ -89,6 +94,7 @@ class RootfsUnpackTest {
         distribution = "debian",
         release = "trixie",
         installedSize = 0,
+        entryPrefix = entryPrefix,
     )
 
     private fun unpack(archive: File, src: RootfsSource = source("rootfs-tar")): Pair<RootfsUnpack.Result, File> {
@@ -162,7 +168,7 @@ class RootfsUnpackTest {
     }
 
     @Test
-    fun zerotermuxBackupFindsTheDistroPrefix() {
+    fun zerotermuxBackupUnpacksTheInspectedPrefix() {
         val archive = tar(
             listOf(
                 Entry("data/data/com.termux/files/home/debian/", dir = true),
@@ -171,7 +177,10 @@ class RootfsUnpackTest {
                 Entry("data/data/com.termux/files/usr/bin/tool", "tool".toByteArray()),
             ),
         )
-        val (result, staging) = unpack(archive, source("zerotermux-backup"))
+        val (result, staging) = unpack(
+            archive,
+            source("zerotermux-backup", entryPrefix = "data/data/com.termux/files/home/debian"),
+        )
         assertEquals(RootfsUnpack.Result.Success(1), result)
         assertTrue(File(staging, "bin/sh").isFile)
         assertTrue(!File(staging, "usr/bin/tool").exists())
@@ -185,7 +194,10 @@ class RootfsUnpackTest {
                 Entry("other/file", "x".toByteArray()),
             ),
         )
-        val (result, _) = unpack(archive, source("zerotermux-backup"))
+        val (result, _) = unpack(
+            archive,
+            source("zerotermux-backup", entryPrefix = "data/data/com.termux/files/home/debian"),
+        )
         assertEquals(RootfsUnpack.Result.Unsupported, result)
     }
 
@@ -350,10 +362,12 @@ class RootfsUnpackTest {
         val result = RootfsUnpack.unpack(archive, staging, source("rootfs-tar"), owners)
         assertEquals(RootfsUnpack.Result.Success(3), result)
         val entries = ChrootOwnership.manifestEntries(owners.readText())
-        assertEquals(3, entries.size)
+        // The recreated /tmp joins the exceptions with its sticky bit.
+        assertEquals(4, entries.size)
         assertTrue(entries.any { it.path == "bin/sudo" && it.uid == 0 && it.gid == 0 && it.mode == 0b100_111_101_101 })
         assertTrue(entries.any { it.path == "var" && it.gid == 1 })
         assertTrue(entries.any { it.path == "var/log" && it.uid == 1 && it.gid == 2 })
+        assertTrue(entries.any { it.path == "tmp" && it.uid == 0 && it.gid == 0 && it.mode == 0b001_111_111_111 })
         assertTrue(entries.none { it.path == "bin/sh" || it.path == "bin" })
     }
 
@@ -372,6 +386,82 @@ class RootfsUnpackTest {
         )
         assertEquals(RootfsUnpack.Result.Unsafe, result)
         assertTrue(!owners.exists())
+    }
+
+    @Test
+    fun missingMountPointDirsAreRecreated() {
+        assumePosix()
+        // Exports keep proc/sys/dev/tmp/run out of the package; the unpacker puts the
+        // empty directories back so binds and mounts have somewhere to land, and the
+        // ownership manifest carries /tmp's sticky bit for the chroot first start.
+        val archive = tar(
+            listOf(
+                Entry("bin/", dir = true),
+                Entry("bin/sh", "sh".toByteArray()),
+            ),
+        )
+        val staging = File(work, "staging-mounts")
+        val owners = File(work, "owners-mounts.json")
+        val result = RootfsUnpack.unpack(archive, staging, source("rootfs-tar"), owners)
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+        listOf("proc", "sys", "dev", "run", "tmp").forEach {
+            assertTrue("$it should be recreated", File(staging, it).isDirectory)
+        }
+        assertEquals(
+            PosixFilePermissions.fromString("rwxrwxrwx"),
+            Files.getPosixFilePermissions(File(staging, "tmp").toPath()),
+        )
+        val entries = ChrootOwnership.manifestEntries(owners.readText())
+        val tmp = entries.filter { it.path == "tmp" }
+        assertEquals(1, tmp.size)
+        assertEquals(0, tmp[0].uid)
+        assertEquals(0, tmp[0].gid)
+        assertEquals(0b001_111_111_111, tmp[0].mode)
+        assertTrue(entries.none { it.path == "proc" || it.path == "sys" || it.path == "dev" || it.path == "run" })
+    }
+
+    @Test
+    fun existingTmpKeepsItsArchiveMode() {
+        assumePosix()
+        // The unpacker fills only the gaps: a rootfs that carries tmp/ keeps exactly what
+        // the tar said, and the manifest gains no synthetic tmp entry.
+        val archive = tar(
+            listOf(
+                Entry("bin/sh", "sh".toByteArray()),
+                Entry("tmp/", dir = true, mode = 0b111_000_000),
+                Entry("tmp/keep", "x".toByteArray()),
+            ),
+        )
+        val staging = File(work, "staging-tmp-kept")
+        val owners = File(work, "owners-tmp-kept.json")
+        val result = RootfsUnpack.unpack(archive, staging, source("rootfs-tar"), owners)
+        assertEquals(RootfsUnpack.Result.Success(2), result)
+        assertEquals(
+            PosixFilePermissions.fromString("rwx------"),
+            Files.getPosixFilePermissions(File(staging, "tmp").toPath()),
+        )
+        assertEquals("x", File(staging, "tmp/keep").readText())
+        assertTrue(ChrootOwnership.manifestEntries(owners.readText()).none { it.path == "tmp" })
+        listOf("proc", "sys", "dev", "run").forEach {
+            assertTrue(File(staging, it).isDirectory)
+        }
+    }
+
+    @Test
+    fun tmpSymlinkIsNotReplaced() {
+        assumePosix()
+        // "Leave existing entries alone" covers links too: a rootfs that points /tmp
+        // somewhere keeps the link instead of getting a real directory.
+        val archive = tar(
+            listOf(
+                Entry("bin/sh", "sh".toByteArray()),
+                Entry("tmp", link = "var/tmp", mode = 0b111_111_111),
+            ),
+        )
+        val staging = File(work, "staging-tmp-link")
+        val result = RootfsUnpack.unpack(archive, staging, source("rootfs-tar"))
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+        assertTrue(Files.isSymbolicLink(File(staging, "tmp").toPath()))
     }
 
     @Test
