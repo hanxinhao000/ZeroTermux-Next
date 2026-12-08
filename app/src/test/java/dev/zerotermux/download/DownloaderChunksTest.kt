@@ -1,6 +1,7 @@
 package dev.zerotermux.download
 
 import java.io.File
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -112,6 +113,36 @@ class DownloaderChunksTest {
         assertEquals(
             2,
             server.requests.count { it.rangeStart == blockStart },
+        )
+    }
+
+    @Test
+    fun progressNeverExceedsTheFileSizeWhenARedoOverlaps() = runBlocking {
+        val data = testContent(1024 * 1024, seed = 109)
+        val chunkSize = 256L * 1024
+        val blockStart = chunkSize
+        val blockEnd = chunkSize * 2
+        val chunks = chunksFor(data, chunkSize)
+        val server = site(data)
+        server.corruptOnceRanges = listOf(blockStart until blockEnd)
+        server.corruptRequestsRemaining.set(1)
+        val downloader = testDownloader(listOf(server.site))
+        val target = targetFile()
+
+        val session = downloader.download(
+            testRequestFor(data, chunks = chunks),
+            target,
+        )
+        val result = withTimeout(30_000) { session.await() }
+
+        assertTrue(result is DownloadResult.Success)
+        // The redo segment overlaps the original segment that already covered the
+        // block; the reported total must count that coverage once, not twice.
+        val last = session.progress.first()
+        assertTrue(
+            "progress counted overlapping coverage twice: ${last.downloadedBytes} " +
+                "of ${data.size}",
+            last.downloadedBytes <= data.size.toLong(),
         )
     }
 

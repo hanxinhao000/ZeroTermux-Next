@@ -19,6 +19,9 @@ internal class DownloadContext(
     val resumeCoverage: List<Pair<Long, Long>>,
     val chunkTracker: ChunkTracker?,
 ) {
+    /** Bytes the saved state already covers; merged so overlaps cannot double count. */
+    val resumeBytes: Long = mergeHoles(resumeCoverage).sumOf { it.second - it.first }
+
     val totalDownloaded = AtomicLong(0)
     val streamDone = AtomicLong(0)
     val lastSpeedBytesPerSecond = AtomicLong(0)
@@ -29,12 +32,15 @@ internal class DownloadContext(
 
     @Volatile
     var lastPersistBytes = 0L
+
+    /** Bytes of the target confirmed on disk: resume coverage plus live segment coverage. */
+    fun downloadedBytes(): Long = resumeBytes + pool.downloadedBytes()
 }
 
 internal fun emitProgress(ctx: DownloadContext, control: DownloadControl) {
     val inStream = control.inStreamPhase.get()
     ctx.progress.value = DownloadProgress(
-        downloadedBytes = if (inStream) ctx.streamDone.get() else ctx.pool.downloadedBytes(),
+        downloadedBytes = if (inStream) ctx.streamDone.get() else ctx.downloadedBytes(),
         totalBytes = ctx.request.size,
         connectionCount = if (inStream) 1 else control.activeWorkers.get(),
         speedBytesPerSecond = ctx.lastSpeedBytesPerSecond.get(),

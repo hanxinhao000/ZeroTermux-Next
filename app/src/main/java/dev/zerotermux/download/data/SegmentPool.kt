@@ -158,11 +158,31 @@ internal class SegmentPool {
         return true
     }
 
-    /** Bytes confirmed written, for progress; dead segments are excluded. */
+    /**
+     * Bytes confirmed written, for progress; dead segments are excluded and the
+     * covered intervals are merged first so a redo segment overlapping finished
+     * coverage is not counted twice.
+     */
     fun downloadedBytes(): Long = synchronized(lock) {
-        allSegments
+        val covered = allSegments
             .filter { !it.dead }
-            .sumOf { minOf(it.done.get(), it.length) }
+            .mapNotNull { segment ->
+                val end = segment.start + minOf(segment.done.get(), segment.length)
+                if (end > segment.start) segment.start to end else null
+            }
+            .sortedBy { it.first }
+        var total = 0L
+        var coveredEnd = Long.MIN_VALUE
+        for ((start, end) in covered) {
+            if (start >= coveredEnd) {
+                total += end - start
+                coveredEnd = end
+            } else if (end > coveredEnd) {
+                total += end - coveredEnd
+                coveredEnd = end
+            }
+        }
+        total
     }
 
     fun snapshot(): List<DownloadSegment> = synchronized(lock) { allSegments.toList() }

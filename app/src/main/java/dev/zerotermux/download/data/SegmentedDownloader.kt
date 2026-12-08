@@ -513,7 +513,7 @@ internal class SegmentedDownloader(
                     val downloaded = if (control.inStreamPhase.get()) {
                         ctx.streamDone.get()
                     } else {
-                        ctx.pool.downloadedBytes()
+                        ctx.downloadedBytes()
                     }
                     control.fail(
                         DownloadResult.NoProgress(
@@ -576,7 +576,7 @@ internal class SegmentedDownloader(
             downloadedBytes = if (control.inStreamPhase.get()) {
                 ctx.streamDone.get()
             } else {
-                ctx.pool.downloadedBytes()
+                ctx.downloadedBytes()
             },
         )
 

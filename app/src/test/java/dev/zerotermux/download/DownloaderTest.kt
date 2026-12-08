@@ -6,6 +6,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -348,6 +349,37 @@ class DownloaderTest {
             "resume must only fetch the missing half",
             site.bytesSent.get() < data.size.toLong(),
         )
+    }
+
+    @Test
+    fun resumedDownloadProgressStartsAtTheCoveredBytes() = runBlocking {
+        val data = content(8 * 1024 * 1024, seed = 47)
+        val site = fakeSite(data) { bytesPerSecond = 512L * 1024 }
+        val half = data.size / 2
+        val target = targetFile()
+        // Same saved state as the space check test: the first half is already
+        // on disk, so progress must start there instead of at zero.
+        File(target.parentFile, target.name + ".part")
+            .writeBytes(data.copyOfRange(0, half))
+        File(target.parentFile, target.name + ".part.json").writeText(
+            """{"sha256":"${sha256(data)}","size":${data.size},""" +
+                """"segments":[{"s":0,"e":$half,"d":$half},""" +
+                """{"s":$half,"e":${data.size},"d":0}]}""",
+        )
+        val downloader = downloaderOf(listOf(site))
+
+        val session = downloader.download(requestFor(data), target)
+        val firstProgress = withTimeout(10_000) {
+            session.progress.first { it.downloadedBytes > 0 }
+        }
+
+        assertTrue(
+            "progress must include the resumed coverage, got ${firstProgress.downloadedBytes}",
+            firstProgress.downloadedBytes >= half,
+        )
+        val result = withTimeout(30_000) { session.await() }
+        assertTrue(result is DownloadResult.Success)
+        assertArrayEquals(data, target.readBytes())
     }
 
     @Test
