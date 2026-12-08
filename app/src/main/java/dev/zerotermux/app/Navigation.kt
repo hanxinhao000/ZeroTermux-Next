@@ -57,6 +57,8 @@ internal class AppNavigation(startPage: Destination) {
     var permissionsFromSettings by mutableStateOf(false)
     /** A terminal opened from environment details goes back to the details. */
     var terminalFromDetails by mutableStateOf(false)
+    /** A plugin opened from environment details goes back to the details. */
+    var pluginFromDetails by mutableStateOf(false)
 
     private fun Page.parent(): Page? = when (this) {
         Page.SshKeyDetail -> Page.SshKeys
@@ -66,6 +68,7 @@ internal class AppNavigation(startPage: Destination) {
         Page.RuntimeProfiles, Page.TerminalSettings -> Page.Settings
         Page.Permissions -> Page.Settings.takeIf { permissionsFromSettings }
         Page.Terminal -> Page.Details.takeIf { terminalFromDetails }
+        Page.PluginDetail -> Page.Details.takeIf { pluginFromDetails }
         else -> null
     }
 
@@ -83,12 +86,16 @@ internal class AppNavigation(startPage: Destination) {
         val parent = current.parent()
         if (parent != null && (current != Page.Terminal || environmentExists)) {
             if (current == Page.Terminal) terminalFromDetails = false
+            if (current == Page.PluginDetail) pluginFromDetails = false
             page = parent
             return
         }
         page = null
         when (current) {
-            Page.PluginDetail -> pluginId = null
+            Page.PluginDetail -> {
+                pluginId = null
+                pluginFromDetails = false
+            }
             else -> {
                 environmentId = null
                 terminalSessionId = null
@@ -119,6 +126,7 @@ internal class AppNavigation(startPage: Destination) {
         sshSessionId = null
         pluginId = null
         licenseId = null
+        pluginFromDetails = false
     }
 
     companion object {
@@ -127,6 +135,7 @@ internal class AppNavigation(startPage: Destination) {
                 listOf(
                     it.destination.name, it.page?.name, it.environmentId, it.terminalSessionId, it.sshSessionId,
                     it.pluginId, it.sshKeyId, it.licenseId, it.createFor?.name, it.permissionsFromSettings, it.terminalFromDetails,
+                    it.pluginFromDetails,
                 )
             },
             restore = { saved ->
@@ -137,18 +146,11 @@ internal class AppNavigation(startPage: Destination) {
                     sshSessionId = saved[4] as String?
                     pluginId = saved[5] as String?
                     sshKeyId = saved[6] as String?
-                    // Saves written before licenseId existed have ten entries; the
-                    // eleventh slot means the current layout.
-                    if (saved.size > 10) {
-                        licenseId = saved[7] as String?
-                        createFor = (saved[8] as String?)?.let(Distribution::valueOf)
-                        permissionsFromSettings = saved[9] as Boolean
-                        terminalFromDetails = saved[10] as Boolean
-                    } else {
-                        createFor = (saved[7] as String?)?.let(Distribution::valueOf)
-                        permissionsFromSettings = saved[8] as Boolean
-                        terminalFromDetails = saved[9] as Boolean
-                    }
+                    licenseId = saved[7] as String?
+                    createFor = (saved[8] as String?)?.let(Distribution::valueOf)
+                    permissionsFromSettings = saved[9] as Boolean
+                    terminalFromDetails = saved[10] as Boolean
+                    pluginFromDetails = saved[11] as Boolean
                 }
             },
         )

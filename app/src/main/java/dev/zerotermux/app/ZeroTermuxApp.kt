@@ -205,6 +205,7 @@ internal fun ZeroTermuxApp(
             when (result) {
                 is PluginImportResult.Installed -> {
                     nav.pluginId = result.pluginId
+                    nav.pluginFromDetails = false
                     nav.page = Page.PluginDetail
                 }
                 else -> pluginImportError = result
@@ -760,6 +761,7 @@ internal fun ZeroTermuxApp(
                         onOpenSession = ::resume,
                         onOpenPlugin = {
                             nav.pluginId = it
+                            nav.pluginFromDetails = true
                             nav.page = Page.PluginDetail
                         },
                         onStop = { stopTarget = environment.id },
@@ -843,6 +845,7 @@ internal fun ZeroTermuxApp(
                         environments = snapshot.environments,
                         onOpen = {
                             nav.pluginId = it
+                            nav.pluginFromDetails = false
                             nav.page = Page.PluginDetail
                         },
                         onImportFile = ::importPlugin,
