@@ -201,6 +201,17 @@
       "modified": false
     },
     {
+      "id": "okhttp",
+      "name": "OkHttp",
+      "purpose": { "en": "HTTP client for the sync transports", "zh": "同步传输的 HTTP 客户端" },
+      "license": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "source": "https://github.com/square/okhttp",
+      "version": "4.12.0",
+      "maven": ["com.squareup.okhttp3:okhttp"],
+      "modified": false
+    },
+    {
       "id": "material-symbols",
       "name": "Material Symbols",
       "purpose": { "en": "Interface icons", "zh": "界面图标" },

@@ -11,6 +11,7 @@ import dev.zerotermux.ai.data.AiSettingsStore
 import dev.zerotermux.ai.data.RealAi
 import dev.zerotermux.catalog.data.CatalogRepository
 import dev.zerotermux.settings.Destination
+import dev.zerotermux.settings.data.AppLanguages
 import dev.zerotermux.settings.data.PermissionReminders
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,7 +36,10 @@ import dev.zerotermux.ssh.data.MockSshBackend
 import dev.zerotermux.ssh.data.RealSshBackend
 import dev.zerotermux.ssh.data.SshBackends
 import dev.zerotermux.ssh.data.SshKeyStore
+import dev.zerotermux.sync.SyncAppConfig
+import dev.zerotermux.sync.data.AndroidSyncSecrets
 import dev.zerotermux.sync.data.LocalSyncSettings
+import dev.zerotermux.sync.data.SyncService
 import dev.zerotermux.terminal.TerminalWorkspace
 
 internal class PrototypeViewModel(application: Application) : AndroidViewModel(application) {
@@ -79,6 +83,16 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         application.getSharedPreferences("permissions", Context.MODE_PRIVATE),
     )
     val sync = LocalSyncSettings(application.getSharedPreferences("sync_config", Context.MODE_PRIVATE))
+    /** Sync secrets (WebDAV password, Workers token) sealed like SSH key material, never in config. */
+    val syncSecrets = AndroidSyncSecrets(application.getSharedPreferences("sync_secrets", Context.MODE_PRIVATE))
+    val syncService = SyncService(
+        settings = sync,
+        secrets = syncSecrets,
+        keyStore = sshKeys,
+        scope = viewModelScope,
+        exportConfig = { exportSyncConfig() },
+        importConfig = { applySyncConfig(it) },
+    )
     /** Each terminal session's command line and AI, kept here so they survive the terminal page. */
     val workspace = TerminalWorkspace(viewModelScope)
 
@@ -163,6 +177,26 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         sync.configuration.value?.takeIf { it.authentication.keyId == id }?.let {
             sync.save(it.copy(authentication = it.authentication.copy(keyId = null)))
         }
+    }
+
+    /** Everything a sync file's `config.json` carries, gathered from the live stores. */
+    private fun exportSyncConfig() = SyncAppConfig(
+        sshHostsJson = ssh.exportHosts(),
+        runtimeProfilesJson = profiles.exportJson(),
+        plugins = plugins.exportSync(),
+        appearance = appearance.value,
+        navigation = navigation.value,
+        language = AppLanguages.current(getApplication()),
+    )
+
+    /** Applies a restored `config.json`; sections absent from it stay untouched. */
+    private suspend fun applySyncConfig(config: SyncAppConfig) {
+        config.sshHostsJson?.let(ssh::importHosts)
+        config.runtimeProfilesJson?.let(profiles::importJson)
+        config.plugins?.let { plugins.applySynced(it) }
+        config.appearance?.let(::setAppearance)
+        config.navigation?.let(::setNavigation)
+        config.language?.let { AppLanguages.apply(getApplication(), it) }
     }
 
     fun start(id: Long) {

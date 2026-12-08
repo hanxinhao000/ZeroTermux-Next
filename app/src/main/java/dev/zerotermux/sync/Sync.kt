@@ -1,6 +1,7 @@
 package dev.zerotermux.sync
 
 import dev.zerotermux.R
+import dev.zerotermux.ssh.HostKey
 import dev.zerotermux.ssh.SshAuthentication
 
 internal enum class SyncMethod(val label: Int) {
@@ -9,6 +10,11 @@ internal enum class SyncMethod(val label: Int) {
     Sftp(R.string.sync_sftp),
 }
 
+/**
+ * Where and how to reach the sync destination. Secrets never live here: the WebDAV password and
+ * the Workers token sit in `SyncSecrets`, sealed like SSH private keys. [hostKey] is the SFTP
+ * host key the user already trusted; it is cleared when the endpoint changes.
+ */
 internal data class SyncConfiguration(
     val method: SyncMethod,
     val address: String,
@@ -16,6 +22,5 @@ internal data class SyncConfiguration(
     val directory: String = "",
     val port: Int = 22,
     val authentication: SshAuthentication = SshAuthentication(),
-    /** Workers needs an API token. The prototype records only that one was entered, never the token itself. */
-    val apiTokenSet: Boolean = false,
+    val hostKey: HostKey? = null,
 )

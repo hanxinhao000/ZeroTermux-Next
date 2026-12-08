@@ -3,6 +3,7 @@ package dev.zerotermux.app
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -36,7 +37,9 @@ import dev.zerotermux.ssh.SshKeyActions
 import dev.zerotermux.ssh.ui.SshKeyDetailPage
 import dev.zerotermux.ssh.ui.SshKeysPage
 import dev.zerotermux.sync.SyncConfiguration
+import dev.zerotermux.sync.data.SyncSecrets
 import dev.zerotermux.sync.ui.SyncSettingsPage
+import kotlinx.coroutines.launch
 
 /** Settings and the pages under it, which share one set of inputs from the app layer. */
 @Composable
@@ -194,13 +197,45 @@ internal fun SettingsRoute(
             onChange = { model.setNavigation(navigation.copy(startPage = it)) },
             modifier = modifier,
         )
-        Page.Sync -> SyncSettingsPage(
-            saved = sync,
-            keys = sshKeys,
-            keyActions = keyActions,
-            onSave = model.sync::save,
-            modifier = modifier,
-        )
+        Page.Sync -> {
+            val syncStatus by model.syncService.status.collectAsStateWithLifecycle()
+            val syncPlan by model.syncService.plan.collectAsStateWithLifecycle()
+            val passphraseRequest by model.syncService.passphraseRequest.collectAsStateWithLifecycle()
+            val authRequest by model.syncService.authRequest.collectAsStateWithLifecycle()
+            val secretNames by model.syncSecrets.present.collectAsStateWithLifecycle()
+            val keySyncEnabled by model.sync.keySyncEnabled.collectAsStateWithLifecycle()
+            val scope = rememberCoroutineScope()
+            SyncSettingsPage(
+                saved = sync,
+                keys = sshKeys,
+                keyActions = keyActions,
+                status = syncStatus,
+                plan = syncPlan,
+                passphraseRequest = passphraseRequest,
+                authRequest = authRequest,
+                workersTokenSet = SyncSecrets.WORKERS_TOKEN in secretNames,
+                webdavPasswordSet = SyncSecrets.WEB_DAV_PASSWORD in secretNames,
+                keySyncEnabled = keySyncEnabled,
+                onSave = model.sync::save,
+                onSaveWorkersToken = model.syncService::setWorkersToken,
+                onClearWorkersToken = model.syncService::clearWorkersToken,
+                onSaveWebdavPassword = model.syncService::setWebdavPassword,
+                onClearWebdavPassword = model.syncService::clearWebdavPassword,
+                onSyncNow = model.syncService::syncNow,
+                onRestoreRemote = model.syncService::restoreRemote,
+                onConfirmPlan = model.syncService::confirmPlan,
+                onDismissPlan = model.syncService::dismissPlan,
+                onPassphrase = model.syncService::answerPassphrase,
+                onCancelPassphrase = model.syncService::cancelPassphrase,
+                onSetSyncPassphrase = { passphrase ->
+                    scope.launch { model.syncService.setSyncPassphrase(passphrase) }
+                },
+                onRemoveSyncPassphrase = model.syncService::removeSyncPassphrase,
+                onAuthComplete = model.syncService::clearAuthRequest,
+                onAuthClose = model.syncService::clearAuthRequest,
+                modifier = modifier,
+            )
+        }
         Page.Debug -> DebugPage(
             toggles = listOf(DebugToggle(R.string.demo_data, showExamples, model::setExamples)) +
                 model.debugSwitches.map { (label, flow) ->

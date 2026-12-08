@@ -1,0 +1,110 @@
+package dev.zerotermux.sync.data
+
+import dev.zerotermux.sync.SyncFailure
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/**
+ * A [SyncFileStore] over the Cloudflare Worker in `tools/sync-worker`: `GET`/`PUT`/`HEAD` on
+ * `/v1/config` and `/v1/keys` with a bearer token, version and modification time in response
+ * headers. HTTPS only for the same reason as WebDAV; [allowInsecureHttp] is for the local test
+ * server only.
+ */
+internal class WorkersStore(
+    baseUrl: String,
+    private val token: String,
+    private val allowInsecureHttp: Boolean = false,
+) : SyncFileStore {
+    private val base = baseUrl.trimEnd('/')
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .readTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
+    init {
+        val scheme = java.net.URI(base).scheme
+        require(scheme == "https" || (allowInsecureHttp && scheme == "http")) {
+            "Workers sync requires an https address"
+        }
+    }
+
+    override suspend fun makeDirectories() = Unit
+
+    override suspend fun stat(obj: SyncObject): SyncFileStat? = withContext(Dispatchers.IO) {
+        val response = execute("HEAD", path(obj), null)
+        try {
+            when (response.code) {
+                200 -> SyncFileStat(
+                    size = response.header("X-Sync-Size")?.toLongOrNull()?.takeIf { it >= 0 } ?: 0L,
+                    modifiedAtMs = response.header("X-Sync-Modified-At")?.toLongOrNull(),
+                )
+                404 -> null
+                401, 403 ->
+                    throw SyncException(SyncFailure.Auth, "the Worker refused the token")
+                else -> throw SyncException(SyncFailure.Remote, "HEAD answered HTTP ${response.code}")
+            }
+        } finally {
+            response.close()
+        }
+    }
+
+    override suspend fun read(obj: SyncObject): ByteArray? = withContext(Dispatchers.IO) {
+        val response = execute("GET", path(obj), null)
+        try {
+            when (response.code) {
+                200 -> response.body?.bytes() ?: ByteArray(0)
+                404 -> null
+                401, 403 ->
+                    throw SyncException(SyncFailure.Auth, "the Worker refused the token")
+                else -> throw SyncException(SyncFailure.Remote, "GET answered HTTP ${response.code}")
+            }
+        } finally {
+            response.close()
+        }
+    }
+
+    override suspend fun write(obj: SyncObject, data: ByteArray) = withContext(Dispatchers.IO) {
+        val response = execute("PUT", path(obj), data)
+        try {
+            when (response.code) {
+                200 -> Unit
+                401, 403 ->
+                    throw SyncException(SyncFailure.Auth, "the Worker refused the token")
+                else -> throw SyncException(SyncFailure.Remote, "PUT answered HTTP ${response.code}")
+            }
+        } finally {
+            response.close()
+        }
+    }
+
+    private fun path(obj: SyncObject): String = when (obj) {
+        SyncObject.Config -> "$base/v1/config"
+        SyncObject.Keys -> "$base/v1/keys"
+    }
+
+    private fun execute(method: String, url: String, data: ByteArray?): okhttp3.Response = try {
+        val body = data?.toRequestBody("application/octet-stream".toMediaType())
+        client.newCall(
+            Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .method(method, body)
+                .build(),
+        ).execute()
+    } catch (e: IOException) {
+        throw SyncException(SyncFailure.Network, e.message ?: "the Worker is unreachable", e)
+    }
+
+    private companion object {
+        const val TIMEOUT_MS = 30_000L
+    }
+}

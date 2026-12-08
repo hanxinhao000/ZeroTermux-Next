@@ -52,6 +52,24 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences, s
         persist()
     }
 
+    /** The persisted profiles as the sync file's `runtimeProfiles` array; examples never leave. */
+    fun exportJson(): String {
+        val data = JSONArray()
+        state.value.filterNot { it.id.startsWith(EXAMPLE_PREFIX) }.forEach { data.put(it.toJson()) }
+        return data.toString()
+    }
+
+    /**
+     * Replaces the profiles with the synced [json]; the remote list wins wholesale, unreadable
+     * entries are skipped and every runtime's default profile is re-ensured afterwards.
+     */
+    fun importJson(json: String) {
+        val data = runCatching { JSONArray(json) }.getOrNull() ?: return
+        val imported = (0 until data.length()).mapNotNull { data.optJSONObject(it)?.toProfile() }
+        state.value = withDefaults(imported)
+        persist()
+    }
+
     private fun withDefaults(saved: List<RuntimeProfile>): List<RuntimeProfile> =
         ROOTFS_RUNTIMES.map { runtime ->
             saved.firstOrNull { it.id == defaultProfileId(runtime) }

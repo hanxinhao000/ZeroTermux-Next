@@ -4,27 +4,96 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import dev.zerotermux.ssh.HostKey
 import dev.zerotermux.ssh.readSshAuthentication
 import dev.zerotermux.sync.SyncConfiguration
 import dev.zerotermux.sync.SyncMethod
+import dev.zerotermux.sync.SyncOutcome
 
+/**
+ * The saved sync destination plus the bookkeeping a sync run leaves behind: whether key sync is
+ * on, the fingerprints of the content as last exchanged, and the last run's outcome for the
+ * status line. Secrets live in [SyncSecrets], never here.
+ */
 internal class LocalSyncSettings(private val preferences: SharedPreferences) {
     private val state = MutableStateFlow(readConfiguration())
     val configuration = state.asStateFlow()
 
-    fun save(config: SyncConfiguration) {
-        preferences.edit {
-            putString("method", config.method.name)
-            putString("address", config.address)
-            putString("username", config.username)
-            putString("directory", config.directory)
-            putInt("port", config.port)
-            putString("authentication", config.authentication.method.name)
-            putString("keyId", config.authentication.keyId)
-            putBoolean("api_token_set", config.apiTokenSet)
-        }
-        state.value = config
+    private val keySync = MutableStateFlow(preferences.getBoolean("key_sync", false))
+    val keySyncEnabled = keySync.asStateFlow()
+
+    /** Content fingerprints and timestamp of the last completed exchange. */
+    data class AppliedSync(val configFingerprint: String, val keysFingerprint: String?, val modifiedAt: Long)
+
+    fun appliedSync(): AppliedSync? {
+        val fingerprint = preferences.getString("applied_config_fp", null) ?: return null
+        return AppliedSync(
+            configFingerprint = fingerprint,
+            keysFingerprint = preferences.getString("applied_keys_fp", null),
+            modifiedAt = preferences.getLong("applied_modified_at", 0L),
+        )
     }
+
+    fun markApplied(configFingerprint: String, keysFingerprint: String?, modifiedAt: Long) {
+        preferences.edit {
+            putString("applied_config_fp", configFingerprint)
+            keysFingerprint?.let { putString("applied_keys_fp", it) } ?: remove("applied_keys_fp")
+            putLong("applied_modified_at", modifiedAt)
+        }
+    }
+
+    val lastSyncAt: Long get() = preferences.getLong("last_sync_at", 0L)
+    val lastOutcome: String? get() = preferences.getString("last_outcome", null)
+
+    fun recordSync(at: Long, outcome: SyncOutcome) {
+        val name = when (outcome) {
+            SyncOutcome.Synced -> "synced"
+            SyncOutcome.Restored -> "restored"
+            SyncOutcome.UpToDate -> "up_to_date"
+            SyncOutcome.Canceled -> "canceled"
+            is SyncOutcome.Failed -> "failed:${outcome.kind.name}"
+        }
+        preferences.edit {
+            putLong("last_sync_at", at)
+            putString("last_outcome", name)
+        }
+    }
+
+    fun setKeySyncEnabled(enabled: Boolean) {
+        preferences.edit { putBoolean("key_sync", enabled) }
+        keySync.value = enabled
+    }
+
+    fun save(config: SyncConfiguration) {
+        val previous = state.value
+        // A different endpoint invalidates the trusted host key: it belongs to the old address.
+        val hostKey = if (previous != null && sameEndpoint(previous, config)) {
+            config.hostKey ?: previous.hostKey
+        } else {
+            config.hostKey
+        }
+        val effective = config.copy(hostKey = hostKey)
+        preferences.edit {
+            putString("method", effective.method.name)
+            putString("address", effective.address)
+            putString("username", effective.username)
+            putString("directory", effective.directory)
+            putInt("port", effective.port)
+            putString("authentication", effective.authentication.method.name)
+            putString("keyId", effective.authentication.keyId)
+            effective.hostKey?.let {
+                putString("hostKeyAlgorithm", it.algorithm)
+                putString("hostKeyFingerprint", it.fingerprint)
+            } ?: run {
+                remove("hostKeyAlgorithm")
+                remove("hostKeyFingerprint")
+            }
+        }
+        state.value = effective
+    }
+
+    private fun sameEndpoint(a: SyncConfiguration, b: SyncConfiguration): Boolean =
+        a.method == b.method && a.address == b.address && a.port == b.port && a.username == b.username
 
     private fun readConfiguration(): SyncConfiguration? {
         val method = SyncMethod.entries.firstOrNull { it.name == preferences.getString("method", null) }
@@ -40,7 +109,14 @@ internal class LocalSyncSettings(private val preferences: SharedPreferences) {
                 preferences.getString("authentication", null),
                 preferences.getString("keyId", null),
             ),
-            apiTokenSet = preferences.getBoolean("api_token_set", false),
+            hostKey = preferences.getString("hostKeyFingerprint", null)
+                ?.takeIf { it.isNotBlank() }
+                ?.let {
+                    HostKey(
+                        preferences.getString("hostKeyAlgorithm", "").orEmpty(),
+                        it,
+                    )
+                },
         )
     }
 }

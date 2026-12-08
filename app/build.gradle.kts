@@ -172,8 +172,13 @@ dependencies {
     // Local SSH server for connector tests; eddsa gives it Ed25519 keys on any JDK.
     testImplementation("net.i2p.crypto:eddsa:0.3.0")
     testImplementation("org.apache.sshd:sshd-core:2.20.1")
+    // The same MINA server also answers SFTP for the sync store tests; Apache-2.0.
+    testImplementation("org.apache.sshd:sshd-sftp:2.20.1")
     // Without a binding the MINA server logs nothing, which makes test failures opaque.
     testImplementation("org.slf4j:slf4j-simple:2.0.20")
+    // Sync transports need HTTP methods HttpURLConnection refuses (MKCOL, PROPFIND); OkHttp is
+    // the standard client for arbitrary methods, Apache-2.0.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
 
 /**

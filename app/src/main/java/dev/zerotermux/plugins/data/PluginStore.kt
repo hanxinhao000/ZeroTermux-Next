@@ -13,6 +13,7 @@ import dev.zerotermux.plugins.PluginInstall
 import dev.zerotermux.plugins.PluginKeyLayoutEntry
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginRejectReason
+import dev.zerotermux.sync.SyncPluginEntry
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -185,6 +186,33 @@ internal class PluginStore(
         updateStates { states ->
             val current = states[id] ?: SavedPluginState(enabled = true, environments = null)
             states + (id to current.copy(environments = environments?.takeIf { it.isNotEmpty() }))
+        }
+        publish()
+    }
+
+    /**
+     * The real installed plugins as the sync file's `plugins` entries: id, manifest version and
+     * enabled flag. Example and catalog plugins never leave, and environment scopes stay local —
+     * environment ids differ per device, so a synced scope would point at the wrong entries.
+     */
+    fun exportSync(): List<SyncPluginEntry> =
+        // _plugins holds only plugins installed from files; the in-memory examples never appear.
+        _plugins.value.map { SyncPluginEntry(it.id, it.manifest.version, it.enabled) }
+
+    /**
+     * Applies the synced plugin list: enabled flags follow the remote while each plugin's
+     * environment scope stays as this device chose it. Entries for plugins not installed here
+     * are kept dormant — they take effect if the plugin is installed later. Plugins absent from
+     * the list are untouched, so a partial sync never wipes local choices.
+     */
+    suspend fun applySynced(entries: List<SyncPluginEntry>) {
+        ready.await()
+        val byId = entries.associateBy { it.id }
+        updateStates { states ->
+            states.mapValues { (id, state) ->
+                byId[id]?.let { state.copy(enabled = it.enabled) } ?: state
+            } + byId.filterKeys { it !in states }
+                .mapValues { (_, entry) -> SavedPluginState(entry.enabled, environments = null) }
         }
         publish()
     }

@@ -46,6 +46,19 @@ internal object AppLanguages {
         }
     }
 
+    /**
+     * Applies a synced language choice without the activity restart [set] performs: on Android
+     * 13+ the system recreates activities itself; earlier versions pick it up on next launch.
+     */
+    fun apply(context: Context, language: AppLanguage) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.getSystemService(LocaleManager::class.java).applicationLocales =
+                language.tag?.let { LocaleList.forLanguageTags(it) } ?: LocaleList.getEmptyLocaleList()
+        } else {
+            context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit { putString(KEY, language.tag) }
+        }
+    }
+
     /** Before Android 13: wraps the base context with the stored language. */
     fun wrap(base: Context): Context {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return base

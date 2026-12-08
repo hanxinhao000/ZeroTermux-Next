@@ -1,43 +1,83 @@
 package dev.zerotermux.sync.ui
 
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import dev.zerotermux.ssh.SshKey
-import dev.zerotermux.ssh.SshKeyActions
-import java.net.URI
 import dev.zerotermux.R
+import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
+import dev.zerotermux.common.facts
+import dev.zerotermux.common.relativeTime
+import dev.zerotermux.common.rememberNow
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.ssh.SshAuthMethod
 import dev.zerotermux.ssh.SshAuthentication
+import dev.zerotermux.ssh.SshKey
+import dev.zerotermux.ssh.SshKeyActions
+import dev.zerotermux.ssh.ui.SshAuthenticationDialog
 import dev.zerotermux.ssh.ui.SshAuthenticationFields
+import dev.zerotermux.sync.SyncAuthRequest
 import dev.zerotermux.sync.SyncConfiguration
+import dev.zerotermux.sync.SyncFailure
 import dev.zerotermux.sync.SyncMethod
+import dev.zerotermux.sync.SyncOutcome
+import dev.zerotermux.sync.SyncPassphraseRequest
+import dev.zerotermux.sync.SyncPlan
+import dev.zerotermux.sync.SyncStatus
+import java.net.URI
 
+/**
+ * The sync settings page: the destination's connection fields on top, then the actions — sync
+ * now, restore from remote, the sync passphrase that guards the private keys — and the last
+ * run's outcome. Everything the page shows arrives as parameters; the dialogs answer through
+ * callbacks into [dev.zerotermux.sync.data.SyncService].
+ */
 @Composable
 internal fun SyncSettingsPage(
     saved: SyncConfiguration?,
     keys: List<SshKey>,
     keyActions: SshKeyActions,
+    status: SyncStatus,
+    plan: SyncPlan?,
+    passphraseRequest: SyncPassphraseRequest?,
+    authRequest: SyncAuthRequest?,
+    workersTokenSet: Boolean,
+    webdavPasswordSet: Boolean,
+    keySyncEnabled: Boolean,
     onSave: (SyncConfiguration) -> Unit,
+    onSaveWorkersToken: (String) -> Unit,
+    onClearWorkersToken: () -> Unit,
+    onSaveWebdavPassword: (String) -> Unit,
+    onClearWebdavPassword: () -> Unit,
+    onSyncNow: () -> Unit,
+    onRestoreRemote: () -> Unit,
+    onConfirmPlan: () -> Unit,
+    onDismissPlan: () -> Unit,
+    onPassphrase: (String) -> Unit,
+    onCancelPassphrase: () -> Unit,
+    onSetSyncPassphrase: (String) -> Unit,
+    onRemoveSyncPassphrase: () -> Unit,
+    onAuthComplete: () -> Unit,
+    onAuthClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var method by rememberSaveable { mutableStateOf(saved?.method ?: SyncMethod.WebDav) }
@@ -51,9 +91,12 @@ internal fun SyncSettingsPage(
     }
     var keyId by rememberSaveable(method) { mutableStateOf(prior?.authentication?.keyId) }
     var apiToken by rememberSaveable(method) { mutableStateOf("") }
+    var webdavPassword by rememberSaveable(method) { mutableStateOf("") }
+    var setupPassphrase by rememberSaveable { mutableStateOf(false) }
     val authentication = SshAuthentication(authMethod, keyId)
-    val tokenSet = apiToken.isNotBlank() || prior?.apiTokenSet == true
+    val tokenSet = apiToken.isNotBlank() || workersTokenSet
     val config = buildSyncConfiguration(method, address, username, directory, port, authentication, tokenSet)
+    val canSync = saved != null && !status.running
 
     CenteredList(modifier) {
         item {
@@ -86,11 +129,16 @@ internal fun SyncSettingsPage(
                         onValueChange = { apiToken = it.trim() },
                         modifier = input,
                         label = { Text(stringResource(R.string.sync_api_token)) },
-                        placeholder = if (prior?.apiTokenSet == true) { { Text("••••••••••••") } } else null,
+                        placeholder = if (workersTokenSet) { { Text("••••••••••••") } } else null,
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                     )
+                    if (workersTokenSet) {
+                        ActionTextButton(onClick = onClearWorkersToken) {
+                            Text(stringResource(R.string.sync_secret_clear))
+                        }
+                    }
                 }
                 if (method == SyncMethod.Sftp) {
                     OutlinedTextField(
@@ -123,6 +171,23 @@ internal fun SyncSettingsPage(
                         singleLine = true,
                     )
                 }
+                if (method == SyncMethod.WebDav) {
+                    OutlinedTextField(
+                        value = webdavPassword,
+                        onValueChange = { webdavPassword = it },
+                        modifier = input,
+                        label = { Text(stringResource(R.string.sync_webdav_password)) },
+                        placeholder = if (webdavPasswordSet) { { Text("••••••••••••") } } else null,
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                    )
+                    if (webdavPasswordSet) {
+                        ActionTextButton(onClick = onClearWebdavPassword) {
+                            Text(stringResource(R.string.sync_secret_clear))
+                        }
+                    }
+                }
                 if (method == SyncMethod.Sftp) {
                     SshAuthenticationFields(authentication, keys, keyActions) { selection ->
                         authMethod = selection.method
@@ -131,7 +196,13 @@ internal fun SyncSettingsPage(
                 }
                 Button(
                     enabled = config != null && config != saved,
-                    onClick = { if (config != null) onSave(config) },
+                    onClick = {
+                        if (config != null) {
+                            onSave(config)
+                            if (apiToken.isNotBlank()) onSaveWorkersToken(apiToken)
+                            if (webdavPassword.isNotEmpty()) onSaveWebdavPassword(webdavPassword)
+                        }
+                    },
                     elevation = null,
                 ) {
                     Text(stringResource(if (config != null && config == saved) R.string.sync_config_saved
@@ -139,8 +210,111 @@ internal fun SyncSettingsPage(
                 }
             }
         }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (status.running) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(stringResource(R.string.sync_running), style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Text(
+                        syncStatusText(status),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = canSync, onClick = onSyncNow, modifier = Modifier.weight(1f), elevation = null) {
+                        Text(stringResource(R.string.sync_now))
+                    }
+                    Button(enabled = canSync, onClick = onRestoreRemote, modifier = Modifier.weight(1f), elevation = null) {
+                        Text(stringResource(R.string.sync_restore))
+                    }
+                }
+            }
+        }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.sync_key_sync), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    stringResource(R.string.sync_key_sync_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (keySyncEnabled) {
+                        Text(
+                            stringResource(R.string.sync_key_sync_set),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ActionTextButton(onClick = { setupPassphrase = true }) {
+                            Text(stringResource(R.string.sync_key_sync_change))
+                        }
+                        ActionTextButton(onClick = onRemoveSyncPassphrase) {
+                            Text(stringResource(R.string.sync_key_sync_remove))
+                        }
+                    } else {
+                        ActionTextButton(onClick = { setupPassphrase = true }) {
+                            Text(stringResource(R.string.sync_key_sync_enable))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    plan?.let { SyncConfirmDialog(it, onConfirm = onConfirmPlan, onDismiss = onDismissPlan) }
+    passphraseRequest?.let { SyncPassphraseDialog(it, onAnswer = onPassphrase, onCancel = onCancelPassphrase) }
+    if (setupPassphrase) {
+        SyncPassphraseSetupDialog(
+            onSave = {
+                setupPassphrase = false
+                onSetSyncPassphrase(it)
+            },
+            onDismiss = { setupPassphrase = false },
+        )
+    }
+    authRequest?.let { request ->
+        SshAuthenticationDialog(
+            host = request.host,
+            key = request.key,
+            flow = request.flow,
+            onComplete = onAuthComplete,
+            onChangeMethod = onAuthClose,
+            onClose = onAuthClose,
+        )
     }
 }
+
+@Composable
+private fun syncStatusText(status: SyncStatus): String {
+    val outcome = status.outcome ?: return stringResource(R.string.sync_last_never)
+    val at = status.at
+    val outcomeText = when (outcome) {
+        SyncOutcome.Synced -> stringResource(R.string.sync_result_synced)
+        SyncOutcome.Restored -> stringResource(R.string.sync_result_restored)
+        SyncOutcome.UpToDate -> stringResource(R.string.sync_result_up_to_date)
+        SyncOutcome.Canceled -> stringResource(R.string.sync_result_canceled)
+        is SyncOutcome.Failed -> stringResource(outcome.kind.label)
+    }
+    return if (at != null && at > 0) {
+        facts(stringResource(R.string.sync_last_sync), relativeTime(at, rememberNow()), outcomeText)
+    } else {
+        outcomeText
+    }
+}
+
+private val SyncFailure.label: Int
+    get() = when (this) {
+        SyncFailure.Network -> R.string.sync_fail_network
+        SyncFailure.Auth -> R.string.sync_fail_auth
+        SyncFailure.Passphrase -> R.string.sync_fail_passphrase
+        SyncFailure.Format -> R.string.sync_fail_format
+        SyncFailure.Remote -> R.string.sync_fail_remote
+        SyncFailure.Missing -> R.string.sync_fail_missing
+        SyncFailure.Local -> R.string.sync_fail_local
+    }
 
 private fun buildSyncConfiguration(
     method: SyncMethod,
@@ -149,7 +323,7 @@ private fun buildSyncConfiguration(
     directory: String,
     port: String,
     authentication: SshAuthentication,
-    apiTokenSet: Boolean,
+    tokenSet: Boolean,
 ): SyncConfiguration? {
     val host = address.trim()
     if (method == SyncMethod.Sftp) {
@@ -161,11 +335,14 @@ private fun buildSyncConfiguration(
         return SyncConfiguration(method, host, username.trim(), directory.trim(), portNumber, authentication)
     }
     val uri = runCatching { URI(host) }.getOrNull() ?: return null
-    val validScheme = uri.scheme.equals("https", ignoreCase = true) ||
-        (method == SyncMethod.WebDav && uri.scheme.equals("http", ignoreCase = true))
-    if (!validScheme || uri.host.isNullOrEmpty() || uri.userInfo != null) return null
-    return if (method == SyncMethod.Workers) {
-        if (!apiTokenSet) null else SyncConfiguration(method, host, apiTokenSet = true)
+    // Sync destinations are https only: cleartext would carry credentials and the encrypted
+    // keys file in the open. Tests reach plain-http fakes below the configuration layer.
+    if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrEmpty() || uri.userInfo != null) {
+        return null
     }
-    else SyncConfiguration(method, host, username.trim(), directory.trim())
+    return if (method == SyncMethod.Workers) {
+        if (!tokenSet) null else SyncConfiguration(method, host)
+    } else {
+        SyncConfiguration(method, host, username.trim(), directory.trim())
+    }
 }
