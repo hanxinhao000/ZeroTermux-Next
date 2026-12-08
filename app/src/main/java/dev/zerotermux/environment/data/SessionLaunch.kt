@@ -36,11 +36,34 @@ internal fun environmentRootfsDir(filesDir: File, environment: LinuxEnvironment)
 internal fun environmentFilesPresent(filesDir: File, environment: LinuxEnvironment): Boolean =
     when (environment.runtime) {
         RuntimeKind.Termux -> termuxPrefixDir(filesDir).isDirectory
-        RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot ->
+        RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot, RuntimeKind.Plugin ->
             environmentRootfsDir(filesDir, environment).isDirectory &&
                 rootfsReadyMarker(filesDir, environment.id).isFile
         RuntimeKind.Avf -> false
     }
+
+/**
+ * The command a plugin runtime's `start`/`status` response gave for new sessions in
+ * [environmentId], or null for the rootfs shell. The environment backend writes it when a
+ * runtime call answers and clears it when the runtime stops; sessions opened afterwards
+ * run it inside the rootfs through the same PRoot launch plugin scripts use.
+ */
+internal object PluginSessionCommands {
+    private val commands = HashMap<Long, String>()
+
+    @Synchronized
+    fun set(environmentId: Long, command: String?) {
+        if (command.isNullOrBlank()) commands.remove(environmentId) else commands[environmentId] = command
+    }
+
+    @Synchronized
+    fun get(environmentId: Long): String? = commands[environmentId]
+
+    @Synchronized
+    fun clear(environmentId: Long) {
+        commands.remove(environmentId)
+    }
+}
 
 /**
  * The shell a Termux session starts: the guest path of bash when the bootstrap installed it,
@@ -86,6 +109,7 @@ internal fun sessionLaunch(
             paths, shell, LOGIN_SHELL_ARGS, mapOf("SHELL" to shell),
         )
         RuntimeKind.Avf -> error("AVF environments have no session launch yet")
+        RuntimeKind.Plugin -> error("plugin runtimes build their launch in environmentLaunchSpec")
         RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot ->
             rootfsSession(environment, profile, paths, rootfsDir, homeDir, shell)
     }
@@ -134,7 +158,37 @@ internal fun environmentLaunchSpec(
             shell = rootfsShell(rootfs),
         )
     }
+    RuntimeKind.Plugin -> pluginRuntimeLaunch(filesDir, paths, environment)
     RuntimeKind.Avf -> null
+}
+
+/**
+ * The LaunchSpec for a plugin-runtime environment's sessions and scripts: the rootfs runs
+ * under PRoot like the most compatible rootfs runtime, as root with no profile binds — a
+ * plugin environment has no runtime profile. When the plugin's `start`/`status` answer
+ * carried a `command`, sessions run it through `sh -c` instead of opening a shell, which
+ * is how a plugin exposes an SSH endpoint or another attach command.
+ */
+private fun pluginRuntimeLaunch(
+    filesDir: File,
+    paths: RuntimePaths,
+    environment: LinuxEnvironment,
+): LaunchSpec {
+    val rootfs = environmentRootfsDir(filesDir, environment).path
+    // The PRoot launch binds the /proc stand-ins; they are rewritten per launch like PRoot's.
+    writeFakeProcFiles(File(rootfs))
+    val shell = rootfsShell(File(rootfs))
+    val command = PluginSessionCommands.get(environment.id)
+    return ProotLaunch.rootfsLaunch(
+        paths = paths,
+        rootfs = rootfs,
+        program = if (command.isNullOrBlank()) shell else "/bin/sh",
+        args = if (command.isNullOrBlank()) LOGIN_SHELL_ARGS else listOf("-c", command),
+        extraEnv = mapOf("HOME" to "/root", "SHELL" to shell),
+        fakeRoot = true,
+        binds = emptyList(),
+        workDir = "/root",
+    )
 }
 
 /**

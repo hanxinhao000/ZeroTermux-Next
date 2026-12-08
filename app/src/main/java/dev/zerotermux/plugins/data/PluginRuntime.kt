@@ -15,6 +15,8 @@ import dev.zerotermux.plugins.PluginEnvironmentInfo
 import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginPanelData
 import dev.zerotermux.plugins.PluginPanelResult
+import dev.zerotermux.plugins.PluginResponse
+import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.plugins.panelItems
 import dev.zerotermux.plugins.PluginRequest
 import dev.zerotermux.plugins.PluginScriptResult
@@ -46,9 +48,11 @@ internal class PluginRuntime(context: Context) {
             environmentFilesPresent(appContext.filesDir, environment)
 
     /**
-     * One script call. [kind] picks the default timeout; [values] is the request payload
-     * (form values, the selected panel item). The plugin must be enabled and apply to
-     * [environment] — the callers filter contributions, this does not check again.
+     * One script call. [kind] picks the default timeout unless [timeoutMs] overrides it —
+     * the `runtime.*` and `task.run` kinds have no default because their callers decide.
+     * [values] is the request payload (form values, the selected panel item). The plugin
+     * must be enabled and apply to [environment] — the callers filter contributions,
+     * this does not check again.
      */
     suspend fun call(
         plugin: InstalledPlugin,
@@ -57,6 +61,7 @@ internal class PluginRuntime(context: Context) {
         kind: PluginKind,
         script: String,
         values: Map<String, Any?> = emptyMap(),
+        timeoutMs: Long? = null,
     ): PluginCallResult {
         // Building the spec touches the filesystem (rootfs checks, resolv.conf, the data
         // directory), so it runs on the IO dispatcher like the process spawn itself.
@@ -68,15 +73,15 @@ internal class PluginRuntime(context: Context) {
         } catch (e: RuntimeException) {
             return PluginCallResult.Failed(kind = null, message = null)
         } ?: return PluginCallResult.Unsupported
-        // Only the kinds with a protocol timeout reach this call; runtime and task scripts
-        // set their own and are not wired yet.
         return try {
             val request = PluginRequest(
                 kind = kind,
                 environment = PluginEnvironmentInfo(environment.id, environment.distribution.pluginEnvironment),
                 values = values,
             )
-            val timeout = checkNotNull(PluginScriptProtocol.defaultTimeoutMs(kind)) { "no timeout for $kind" }
+            val timeout = timeoutMs
+                ?: PluginScriptProtocol.defaultTimeoutMs(kind)
+                ?: error("plugin call $kind has no timeout")
             when (val result = PluginScriptRunner.run(spec, request, timeout)) {
                 is PluginScriptResult.Responded -> PluginCallResult.Responded(result.response)
                 is PluginScriptResult.Failed -> {
@@ -173,9 +178,53 @@ internal class PluginRuntime(context: Context) {
         if (!File(files.dir).isDirectory) return null
         return when (environment.runtime) {
             RuntimeKind.Termux -> PluginScriptLaunch.termuxProot(base, files, script)
-            RuntimeKind.PRoot -> PluginScriptLaunch.rootfsProot(base, files, script)
+            RuntimeKind.PRoot, RuntimeKind.Plugin -> PluginScriptLaunch.rootfsProot(base, files, script)
             RuntimeKind.ChrootNg -> PluginScriptLaunch.rootfsChrootNg(base, files, script)
             else -> null
+        }
+    }
+
+    /**
+     * The `runtime.start` call: the script answers, then keeps running as the runtime's
+     * supervisor. [PluginRuntimeCall.Ready] carries the live process the caller must close
+     * when the runtime stops; a script that exits right after answering still counts as
+     * ready — its exit watcher flips the environment back to stopped.
+     */
+    suspend fun callPersistent(
+        plugin: InstalledPlugin,
+        environment: LinuxEnvironment,
+        kind: PluginKind,
+        script: String,
+        responseTimeoutMs: Long,
+    ): PluginRuntimeCall {
+        val spec = try {
+            withContext(Dispatchers.IO) { scriptSpec(plugin, environment, null, script) }
+        } catch (e: IOException) {
+            return PluginRuntimeCall.Failed(kind = null, message = null)
+        } catch (e: RuntimeException) {
+            return PluginRuntimeCall.Failed(kind = null, message = null)
+        } ?: return PluginRuntimeCall.Unsupported
+        return try {
+            val request = PluginRequest(
+                kind = kind,
+                environment = PluginEnvironmentInfo(environment.id, environment.distribution.pluginEnvironment),
+            )
+            when (val result = PluginScriptRunner.runPersistent(spec, request, responseTimeoutMs)) {
+                is PluginScriptRunner.PersistentScriptResult.Ready ->
+                    PluginRuntimeCall.Ready(result.response, result.call)
+                is PluginScriptRunner.PersistentScriptResult.Failed -> {
+                    logScriptFailure(plugin, kind, result.failure)
+                    PluginRuntimeCall.Failed(
+                        result.failure.kind,
+                        result.failure.response?.error?.takeIf { it.isNotBlank() }
+                            ?: result.failure.response?.message?.takeIf { it.isNotBlank() },
+                    )
+                }
+            }
+        } catch (e: IOException) {
+            PluginRuntimeCall.Failed(kind = null, message = null)
+        } catch (e: RuntimeException) {
+            PluginRuntimeCall.Failed(kind = null, message = null)
         }
     }
 
@@ -183,4 +232,18 @@ internal class PluginRuntime(context: Context) {
         const val TAG = "PluginRuntime"
         const val LOGGED_STDERR_CHARS = 3_000
     }
+}
+
+/** The outcome of [PluginRuntime.callPersistent]. */
+internal sealed interface PluginRuntimeCall {
+    /** The script answered and stays alive; close [call] to end the runtime. */
+    data class Ready(
+        val response: PluginResponse,
+        val call: PluginScriptRunner.PersistentScriptCall,
+    ) : PluginRuntimeCall
+
+    data class Failed(val kind: ScriptFailureKind?, val message: String?) : PluginRuntimeCall
+
+    /** The environment cannot host the script right now (files gone, runtime unsupported). */
+    data object Unsupported : PluginRuntimeCall
 }

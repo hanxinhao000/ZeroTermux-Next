@@ -3,6 +3,7 @@ package dev.zerotermux.environment.data
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +50,7 @@ private class StubBackend(val tag: String) : EnvironmentBackend {
     override fun createEnvironment(
         distribution: Distribution, name: String, runtime: RuntimeKind,
         declaredRuntimes: Set<RuntimeKind>?, profileId: String?, rootfs: RootfsSource?,
+        pluginRuntime: PluginRuntimeRef?,
     ): Long { calls += "create"; return 9 }
     override fun enableTermux(): Long { calls += "termux"; return 3 }
     override fun resetExamples(showExamples: Boolean) { calls += "examples:$showExamples" }

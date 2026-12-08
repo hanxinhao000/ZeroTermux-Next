@@ -122,6 +122,8 @@ internal fun EnvironmentDetails(
     onExportResultHandled: () -> Unit,
     /** Null when the build has no report endpoint: the failure then shows no report entry. */
     onSendReport: (() -> Unit)? = null,
+    /** The plugin runtime's resolved name; null for environments on built-in runtimes. */
+    pluginRuntimeName: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val name = environment.displayName()
@@ -167,14 +169,14 @@ internal fun EnvironmentDetails(
                                 }
                             }
                         }
-                        EnvironmentMetadata(environment, compact = false)
+                        EnvironmentMetadata(environment, compact = false, runtimeName = pluginRuntimeName)
                         EnvironmentState(environment.status, activitySummary(environment, sessions.size, now))
                     }
                 }
                 if (environment.status == EnvironmentStatus.Failed) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            stringResource(environment.failureText),
+                            environment.failureMessage(),
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodyMedium,
                         )

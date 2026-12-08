@@ -79,8 +79,12 @@ internal val Distribution.pluginEnvironment: PluginEnvironment
         Distribution.Other -> PluginEnvironment.Other
     }
 
-/** Runtimes whose engines can host plugin scripts; AVF and chroot have no script launch path. */
-internal val SCRIPT_HOST_RUNTIMES = setOf(RuntimeKind.Termux, RuntimeKind.PRoot, RuntimeKind.ChrootNg)
+/**
+ * Runtimes whose engines can host plugin scripts; AVF and chroot have no script launch path.
+ * Plugin runtimes host scripts through the same PRoot launch their sessions use.
+ */
+internal val SCRIPT_HOST_RUNTIMES =
+    setOf(RuntimeKind.Termux, RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Plugin)
 
 /** The enabled plugins' terminal actions that apply to [environment]. */
 internal fun List<InstalledPlugin>.terminalActionsFor(environment: LinuxEnvironment): List<TerminalPluginAction> =

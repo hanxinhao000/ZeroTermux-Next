@@ -35,6 +35,7 @@ internal fun runtimeReportId(runtime: RuntimeKind): String = when (runtime) {
     RuntimeKind.Chroot -> "chroot"
     RuntimeKind.Termux -> "termux"
     RuntimeKind.Avf -> "avf"
+    RuntimeKind.Plugin -> "plugin"
 }
 
 /** An environment that failed to start or whose install failed, as its card or page shows it. */
@@ -44,6 +45,9 @@ internal fun environmentReportDraft(environment: LinuxEnvironment): ProblemRepor
         is EnvironmentFailure.Install -> ProblemKind.Install to installReportCode(failure)
         is EnvironmentFailure.RuntimeCheck ->
             ProblemKind.Start to "start.check." + supportReportCode(failure.support)
+        EnvironmentFailure.PluginUnavailable -> ProblemKind.Start to "start.plugin_unavailable"
+        is EnvironmentFailure.PluginScript -> ProblemKind.Start to "start.plugin_script"
+        EnvironmentFailure.Storage -> ProblemKind.Start to "start.storage"
         null -> ProblemKind.Start to "start.no_response"
     }
     return ProblemReportDraft(

@@ -4,6 +4,7 @@ import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentRecordsFailure
 import dev.zerotermux.environment.FIRST_USER_ENVIRONMENT_ID
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RootfsSource
 import org.json.JSONArray
@@ -64,6 +65,28 @@ class EnvironmentRecordsTest {
         assertEquals(setOf(RuntimeKind.PRoot, RuntimeKind.ChrootNg), back.declaredRuntimes)
         assertEquals("default-ChrootNg", back.profileId)
         assertEquals(source, back.rootfs)
+    }
+
+    @Test
+    fun `plugin runtime records round trip with their ref`() {
+        val env = newEnvironmentRecord(9, Distribution.Ubuntu).copy(
+            runtime = RuntimeKind.Plugin,
+            pluginRuntime = PluginRuntimeRef(pluginId = "dev.example.vm", runtimeId = "main"),
+        )
+        val back = decode(encodeEnvironmentRecords(listOf(env))).single()
+        assertEquals(RuntimeKind.Plugin, back.runtime)
+        assertEquals(PluginRuntimeRef("dev.example.vm", "main"), back.pluginRuntime)
+    }
+
+    @Test
+    fun `plugin runtime name alone forces the plugin runtime on decode`() {
+        // A record written by a build that stored only the kind still reads as Plugin;
+        // its missing ref makes it unavailable rather than a builtin runtime.
+        val json = """[{"id":6,"distribution":"Debian","name":"","runtime":"Plugin",
+            "declaredRuntimes":null,"profileId":null,"rootfs":null,"pluginRuntime":null}]"""
+        val env = decode(saved = json).single()
+        assertEquals(RuntimeKind.Plugin, env.runtime)
+        assertNull(env.pluginRuntime)
     }
 
     @Test

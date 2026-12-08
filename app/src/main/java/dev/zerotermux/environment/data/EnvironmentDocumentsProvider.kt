@@ -399,7 +399,7 @@ internal fun environmentHomeDir(filesDir: File, environment: LinuxEnvironment, f
     when (environment.runtime) {
         // Termux's home sits next to its unpacked prefix.
         RuntimeKind.Termux -> File(filesDir, "home").takeIf { it.isDirectory }
-        RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> {
+        RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot, RuntimeKind.Plugin -> {
             val rootfs = environmentRootfsDir(filesDir, environment)
             if (!rootfs.isDirectory) {
                 null

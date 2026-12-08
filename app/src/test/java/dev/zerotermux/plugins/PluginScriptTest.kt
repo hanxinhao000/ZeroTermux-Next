@@ -611,4 +611,159 @@ class PluginScriptTest {
     }
 
     // endregion
+
+    // region response fields and persistent calls
+
+    @Test
+    fun decodeResponseReadsCommandAndState() {
+        val decoded = PluginScriptProtocol.decodeResponse(
+            """{"ok":true,"command":"sshd -D","state":"running"}""",
+        )
+        val response = (decoded as DecodedResponse.Response).response
+        assertEquals("sshd -D", response.command)
+        assertEquals("running", response.state)
+    }
+
+    @Test
+    fun jsonObjectSpanFindsTheFirstCompleteObject() {
+        assertNull(PluginScriptProtocol.jsonObjectSpan(""))
+        assertNull(PluginScriptProtocol.jsonObjectSpan("no json here"))
+        assertNull(PluginScriptProtocol.jsonObjectSpan("""{"ok":true,"a":{"b":1"""))
+        assertEquals(
+            0 until 11,
+            PluginScriptProtocol.jsonObjectSpan("""{"ok":true}"""),
+        )
+        // Log lines before the response are skipped; the span ends at the balanced close.
+        assertEquals(
+            11 until 22,
+            PluginScriptProtocol.jsonObjectSpan("""noise then {"ok":true}"""),
+        )
+        // A brace inside a string does not close the object early: "}" is data, not depth.
+        assertEquals(
+            3 until 22,
+            PluginScriptProtocol.jsonObjectSpan("""xx {"ok":true,"s":"}"} more"""),
+        )
+        // The span ends at the first balanced close, ignoring what follows.
+        assertEquals(
+            0 until 11,
+            PluginScriptProtocol.jsonObjectSpan("""{"ok":true} trailing"""),
+        )
+    }
+
+    @Test
+    fun runPersistentAnswersAndStaysAlive() = runBlocking {
+        val result = PluginScriptRunner.runPersistent(
+            shSpec("""cat >/dev/null; printf '%s' '{"ok":true,"command":"serve","state":"running"}'; exec sleep 30"""),
+            request(PluginKind.RuntimeStart),
+            responseTimeoutMs = 10_000,
+        )
+        val ready = result as PluginScriptRunner.PersistentScriptResult.Ready
+        assertTrue(ready.response.ok)
+        assertEquals("serve", ready.response.command)
+        assertTrue(ready.call.alive)
+        ready.call.close()
+    }
+
+    @Test
+    fun runPersistentKeepsReadingPastTheResponse() = runBlocking {
+        // The supervisor logs after answering; the call must still be Ready, not InvalidJson.
+        val result = PluginScriptRunner.runPersistent(
+            shSpec(
+                """cat >/dev/null; printf '%s' '{"ok":true}'; echo 'still running' >&2; exec sleep 30""",
+            ),
+            request(PluginKind.RuntimeStart),
+            responseTimeoutMs = 10_000,
+        )
+        val ready = result as PluginScriptRunner.PersistentScriptResult.Ready
+        assertTrue(ready.call.alive)
+        ready.call.close()
+    }
+
+    @Test
+    fun runPersistentFailsWhenTheScriptExitsBeforeAnswering() = runBlocking {
+        val result = PluginScriptRunner.runPersistent(
+            shSpec("""cat >/dev/null; echo 'boom' >&2; exit 3"""),
+            request(PluginKind.RuntimeStart),
+            responseTimeoutMs = 10_000,
+        )
+        val failed = result as PluginScriptRunner.PersistentScriptResult.Failed
+        assertEquals(ScriptFailureKind.ExitCode, failed.failure.kind)
+        assertTrue(failed.failure.stderrTail.contains("boom"))
+    }
+
+    @Test
+    fun runPersistentTimesOutWhenNothingAnswers() = runBlocking {
+        val result = PluginScriptRunner.runPersistent(
+            shSpec("sleep 30"),
+            request(PluginKind.RuntimeStart),
+            responseTimeoutMs = 500,
+        )
+        val failed = result as PluginScriptRunner.PersistentScriptResult.Failed
+        assertEquals(ScriptFailureKind.Timeout, failed.failure.kind)
+    }
+
+    @Test
+    fun runPersistentRejectsInvalidJson() = runBlocking {
+        // A supervisor that exits without a readable response fails like a timed-out call's
+        // output would; one that stays alive but never answers is a Timeout instead.
+        val result = PluginScriptRunner.runPersistent(
+            shSpec("""cat >/dev/null; printf 'not json'; exit 0"""),
+            request(PluginKind.RuntimeStart),
+            responseTimeoutMs = 10_000,
+        )
+        val failed = result as PluginScriptRunner.PersistentScriptResult.Failed
+        assertEquals(ScriptFailureKind.InvalidJson, failed.failure.kind)
+    }
+
+    @Test
+    fun exitedEarlyFailureKeepsAValidAnswerAsEarlyExit() {
+        // A supervisor that printed a valid response and then died did not stay up:
+        // that is EarlyExit, not InvalidJson, and its own error text still survives.
+        val failure = PluginScriptProtocol.exitedEarlyFailure(
+            exitCode = 0,
+            stdoutOverflowed = false,
+            stdout = """{"ok":false,"error":"port busy"}""",
+            stderrTail = "boom",
+        )
+        assertEquals(ScriptFailureKind.EarlyExit, failure.kind)
+        assertEquals(0, failure.exitCode)
+        assertEquals("port busy", failure.response?.error)
+        assertEquals("boom", failure.stderrTail)
+    }
+
+    @Test
+    fun exitedEarlyFailureKeepsRealExitCodesAndDecodeFailures() {
+        // A non-zero exit stays ExitCode even though the output was not JSON; the
+        // decode failures a dead process can produce pass through unchanged.
+        val exit = PluginScriptProtocol.exitedEarlyFailure(3, false, "not json", "boom")
+        assertEquals(ScriptFailureKind.ExitCode, exit.kind)
+        assertEquals(3, exit.exitCode)
+
+        val invalid = PluginScriptProtocol.exitedEarlyFailure(0, false, "not json", "")
+        assertEquals(ScriptFailureKind.InvalidJson, invalid.kind)
+
+        val missing = PluginScriptProtocol.exitedEarlyFailure(0, false, """{"text":"hi"}""", "")
+        assertEquals(ScriptFailureKind.MissingOk, missing.kind)
+    }
+
+    @Test
+    fun persistentAwaitExitReturnsPromptlyOnCancellation() = runBlocking {
+        val result = PluginScriptRunner.runPersistent(
+            shSpec("""cat >/dev/null; printf '%s' '{"ok":true}'; exec sleep 30"""),
+            request(PluginKind.RuntimeStart),
+            responseTimeoutMs = 10_000,
+        )
+        val ready = result as PluginScriptRunner.PersistentScriptResult.Ready
+        try {
+            val waiter = launch { ready.call.awaitExit() }
+            delay(150)
+            // The blocking waitFor inside runInterruptible must unblock on cancel; a
+            // regression to an uninterruptible wait would hang until sleep ends.
+            withTimeout(5_000) { waiter.cancelAndJoin() }
+        } finally {
+            ready.call.close()
+        }
+    }
+
+    // endregion
 }

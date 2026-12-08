@@ -20,6 +20,8 @@
     <string name="runtime_chroot_ng_body">Starts programs and accesses files much faster; some programs may not run.</string>
     <string name="runtime_chroot">chroot (SU)</string>
     <string name="runtime_chroot_body">Runs at native speed with mounts set up through su; changes made as root can affect Android.</string>
+    <string name="runtime_plugin">Plugin runtime</string>
+    <string name="runtime_plugin_provided">Provided by %1$s</string>
     <string name="runtime_root">Root required</string>
     <string name="runtime_root_missing">Root required, but this device is not rooted</string>
     <string name="runtime_root_device_unsupported">Root required, but your Android device is not supported</string>
@@ -75,6 +77,7 @@
     <string name="stop_and_save">Stop and save</string>
     <string name="runtime_chroot_ng_short" translatable="false">chroot-ng</string>
     <string name="runtime_chroot_short" translatable="false">chroot</string>
+    <string name="runtime_plugin_short" translatable="false">Plugin</string>
     <string name="running">Running</string>
     <string name="starting">Starting</string>
     <string name="start_failed">Could not start</string>
@@ -84,6 +87,9 @@
     <string name="failure_install_verify">The downloaded file failed verification.</string>
     <string name="failure_install_space">Not enough storage space.</string>
     <string name="failure_install_files">The installation failed.</string>
+    <string name="failure_plugin_unavailable">The plugin that provides this runtime is disabled or uninstalled.</string>
+    <string name="failure_plugin_script">The runtime could not start.</string>
+    <string name="failure_storage">The device could not save the environment state.</string>
     <string name="start">Start</string>
     <string name="open_terminal">Open terminal</string>
     <string name="resume_session">Continue</string>
@@ -447,6 +453,7 @@
     <string name="plugin_script_output">The plugin produced too much output.</string>
     <string name="plugin_script_exit">The plugin script ended with an error.</string>
     <string name="plugin_script_invalid">The plugin returned an unreadable response.</string>
+    <string name="plugin_script_early_exit">The plugin script ended before it was ready.</string>
     <string name="plugin_script_unsupported">This plugin cannot run here.</string>
     <string name="plugin_install_from_file">Install from file</string>
     <string name="plugin_install_from_file_body">Choose a .ztplugin package from your files.</string>

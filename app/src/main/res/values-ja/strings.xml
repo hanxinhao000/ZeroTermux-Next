@@ -18,6 +18,8 @@
     <string name="runtime_chroot_ng_body">プログラムの起動とファイルアクセスは大幅に速くなりますが、一部のプログラムは動作しない場合があります。</string>
     <string name="runtime_chroot">chroot 環境（SU）</string>
     <string name="runtime_chroot_body">マウントは su で設定し、ネイティブに近い速度で動作します。root で行った変更は Android に影響することがあります。</string>
+    <string name="runtime_plugin">プラグイン環境</string>
+    <string name="runtime_plugin_provided">%1$s が提供</string>
     <string name="runtime_root">root が必要</string>
     <string name="runtime_root_missing">root が必要ですが、このデバイスは root 化されていません</string>
     <string name="runtime_root_device_unsupported">root が必要ですが、この Android デバイスはサポート対象外です</string>
@@ -80,6 +82,9 @@
     <string name="failure_install_verify">ダウンロードしたファイルの検証に失敗しました。</string>
     <string name="failure_install_space">ストレージの空き容量が不足しています。</string>
     <string name="failure_install_files">インストールに失敗しました。</string>
+    <string name="failure_plugin_unavailable">この環境を提供するプラグインは無効またはアンインストールされています。</string>
+    <string name="failure_plugin_script">環境を開始できませんでした。</string>
+    <string name="failure_storage">デバイスが環境の状態を保存できませんでした。</string>
     <string name="start">起動</string>
     <string name="open_terminal">ターミナルを開く</string>
     <string name="resume_session">続行</string>
@@ -389,6 +394,7 @@
     <string name="plugin_script_output">プラグインの出力が多すぎます。</string>
     <string name="plugin_script_exit">プラグインのスクリプトがエラーで終了しました。</string>
     <string name="plugin_script_invalid">プラグインが読み取れない応答を返しました。</string>
+    <string name="plugin_script_early_exit">プラグインスクリプトが準備完了前に終了しました。</string>
     <string name="plugin_script_unsupported">このプラグインはここでは実行できません。</string>
     <string name="plugin_install_from_file">ファイルからインストール</string>
     <string name="plugin_install_from_file_body">ファイルから .ztplugin パッケージを選択します。</string>

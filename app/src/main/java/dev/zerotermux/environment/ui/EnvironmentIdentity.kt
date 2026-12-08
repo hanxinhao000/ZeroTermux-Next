@@ -27,9 +27,15 @@ import dev.zerotermux.environment.label
 // its runtime and size.
 
 @Composable
-internal fun EnvironmentMetadata(environment: LinuxEnvironment, compact: Boolean, modifier: Modifier = Modifier) {
+internal fun EnvironmentMetadata(
+    environment: LinuxEnvironment,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+    /** A plugin runtime's resolved name; null falls back to the runtime kind's label. */
+    runtimeName: String? = null,
+) {
     // The runtime reads as a plain word first ("Virtual machine"), with its technical name beside it.
-    val method = stringResource(environment.runtime.label)
+    val method = runtimeName ?: stringResource(environment.runtime.label)
     val distribution = stringResource(environment.distribution.label)
     val named = environment.customName != null && environment.customName != distribution
     val details = if (!compact && named) facts(distribution, method, environment.storage)

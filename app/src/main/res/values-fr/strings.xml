@@ -18,6 +18,8 @@
     <string name="runtime_chroot_ng_body">Démarre les programmes et accède aux fichiers beaucoup plus vite ; certains programmes peuvent ne pas fonctionner.</string>
     <string name="runtime_chroot">Environnement chroot (SU)</string>
     <string name="runtime_chroot_body">Fonctionne à vitesse native avec des montages configurés via su ; les modifications effectuées en root peuvent affecter Android.</string>
+    <string name="runtime_plugin">Environnement de plugin</string>
+    <string name="runtime_plugin_provided">Fourni par %1$s</string>
     <string name="runtime_root">Root requis</string>
     <string name="runtime_root_missing">Root requis, mais cet appareil n\'est pas rooté</string>
     <string name="runtime_root_device_unsupported">Root requis, mais votre appareil Android n\'est pas pris en charge</string>
@@ -80,6 +82,9 @@
     <string name="failure_install_verify">Le fichier téléchargé n\'a pas passé la vérification.</string>
     <string name="failure_install_space">Espace de stockage insuffisant.</string>
     <string name="failure_install_files">L\'installation a échoué.</string>
+    <string name="failure_plugin_unavailable">Le plugin qui fournit cet environnement est désactivé ou désinstallé.</string>
+    <string name="failure_plugin_script">L\'environnement n\'a pas pu démarrer.</string>
+    <string name="failure_storage">L\'appareil n\'a pas pu enregistrer l\'état de l\'environnement.</string>
     <string name="start">Démarrer</string>
     <string name="open_terminal">Ouvrir le terminal</string>
     <string name="resume_session">Continuer</string>
@@ -389,6 +394,7 @@
     <string name="plugin_script_output">Le plugin a produit trop de sortie.</string>
     <string name="plugin_script_exit">Le script du plugin s\'est terminé avec une erreur.</string>
     <string name="plugin_script_invalid">Le plugin a renvoyé une réponse illisible.</string>
+    <string name="plugin_script_early_exit">Le script du plugin s\'est terminé avant d\'être prêt.</string>
     <string name="plugin_script_unsupported">Ce plugin ne peut pas s\'exécuter ici.</string>
     <string name="plugin_install_from_file">Installer depuis un fichier</string>
     <string name="plugin_install_from_file_body">Choisissez un paquet .ztplugin dans vos fichiers.</string>

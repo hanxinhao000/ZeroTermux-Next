@@ -24,6 +24,7 @@ import dev.zerotermux.common.plainText
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
@@ -50,6 +51,7 @@ internal interface EnvironmentBackend {
         declaredRuntimes: Set<RuntimeKind>?,
         profileId: String?,
         rootfs: RootfsSource?,
+        pluginRuntime: PluginRuntimeRef? = null,
     ): Long
     fun enableTermux(): Long
     fun resetExamples(showExamples: Boolean)
@@ -272,6 +274,7 @@ internal class MockEnvironmentBackend(
         declaredRuntimes: Set<RuntimeKind>?,
         profileId: String?,
         rootfs: RootfsSource?,
+        pluginRuntime: PluginRuntimeRef?,
     ): Long {
         val name = name.plainText()
         val environment = newEnvironmentRecord(nextId.getAndIncrement(), distribution)
@@ -281,6 +284,7 @@ internal class MockEnvironmentBackend(
                 declaredRuntimes = declaredRuntimes,
                 profileId = profileId,
                 rootfs = rootfs,
+                pluginRuntime = pluginRuntime,
             )
         state.update { current -> current.copy(environments = current.environments + environment) }
         persistEnvironmentRecords(preferences, state.value.environments, nextId.get(), recordsFailure)

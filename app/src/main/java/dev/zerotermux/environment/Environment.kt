@@ -6,11 +6,21 @@ import dev.zerotermux.R
 internal const val FIRST_USER_ENVIRONMENT_ID = 4L
 
 internal enum class RuntimeKind {
-    Avf, PRoot, ChrootNg, Chroot, Termux;
+    Avf, PRoot, ChrootNg, Chroot, Termux,
+
+    /**
+     * A runtime a plugin provides through its `runtimes` contribution (doc/plugins.md). It is
+     * never `rootfs`: the environment still unpacks a root filesystem, but its lifecycle is
+     * driven by the plugin's scripts, which only the data layer may reach for.
+     */
+    Plugin;
 
     /** Runs a distribution's root filesystem; such environments can move between the rootfs runtimes. */
     val rootfs: Boolean get() = this == PRoot || this == ChrootNg || this == Chroot
 }
+
+/** Which runtime of which plugin an environment with [RuntimeKind.Plugin] refers to. */
+internal data class PluginRuntimeRef(val pluginId: String, val runtimeId: String)
 
 /** The runtimes a rootfs environment can use, in the order they are offered. */
 internal val ROOTFS_RUNTIMES = listOf(RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot)
@@ -67,7 +77,8 @@ internal data class RuntimeChecks(
         RuntimeKind.ChrootNg -> chrootNg
         RuntimeKind.Chroot -> chroot
         RuntimeKind.Avf -> RuntimeSupport.DeviceUnsupported
-        RuntimeKind.PRoot, RuntimeKind.Termux -> RuntimeSupport.Supported
+        // Plugin runtimes have no device-level gate; availability is the plugin's own state.
+        RuntimeKind.PRoot, RuntimeKind.Termux, RuntimeKind.Plugin -> RuntimeSupport.Supported
     }
 }
 internal enum class EnvironmentStatus { Running, Stopped, Ready, Starting, Failed }
@@ -86,6 +97,15 @@ internal enum class Distribution { Debian, Ubuntu, Alpine, Termux, Other }
 internal sealed interface EnvironmentFailure {
     data class RuntimeCheck(val support: RuntimeSupport) : EnvironmentFailure
     enum class Install : EnvironmentFailure { NoNetwork, Download, Verify, Space, Files }
+
+    /** The plugin providing this environment's runtime is disabled or uninstalled. */
+    data object PluginUnavailable : EnvironmentFailure
+
+    /** A `runtime.*` script call failed; [message] is the script's own error when it gave one. */
+    data class PluginScript(val message: String?) : EnvironmentFailure
+
+    /** The app could not write the environment's own state files, so the start was refused. */
+    data object Storage : EnvironmentFailure
 }
 
 /** The distribution's name as a string resource; non-Compose readers such as the documents provider resolve it with Context.getString. */
@@ -115,6 +135,8 @@ internal data class LinuxEnvironment(
     val profileId: String? = null,
     /** The catalog entry this environment downloads and unpacks; null for imported and example ones. */
     val rootfs: RootfsSource? = null,
+    /** For [RuntimeKind.Plugin] environments, the plugin runtime they run on; null otherwise. */
+    val pluginRuntime: PluginRuntimeRef? = null,
     /** Why the last start or install failed; null for any other failure. */
     val failure: EnvironmentFailure? = null,
     /** What the runtime measured while the environment runs; null when nothing real was sampled. */

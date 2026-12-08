@@ -18,6 +18,8 @@
     <string name="runtime_chroot_ng_body">Menjalankan program dan mengakses file jauh lebih cepat; sebagian program mungkin tidak dapat berjalan.</string>
     <string name="runtime_chroot">Lingkungan chroot (SU)</string>
     <string name="runtime_chroot_body">Berjalan dengan kecepatan native; mount disiapkan melalui su; perubahan sebagai root dapat memengaruhi Android.</string>
+    <string name="runtime_plugin">Lingkungan plugin</string>
+    <string name="runtime_plugin_provided">Disediakan oleh %1$s</string>
     <string name="runtime_root">Perlu root</string>
     <string name="runtime_root_missing">Perlu root, tetapi perangkat ini tidak di-root</string>
     <string name="runtime_root_device_unsupported">Perlu root, tetapi perangkat Android Anda tidak didukung</string>
@@ -80,6 +82,9 @@
     <string name="failure_install_verify">Berkas yang diunduh gagal diverifikasi.</string>
     <string name="failure_install_space">Ruang penyimpanan tidak cukup.</string>
     <string name="failure_install_files">Pemasangan gagal.</string>
+    <string name="failure_plugin_unavailable">Plugin yang menyediakan lingkungan ini dinonaktifkan atau dihapus.</string>
+    <string name="failure_plugin_script">Lingkungan tidak dapat dimulai.</string>
+    <string name="failure_storage">Perangkat tidak dapat menyimpan status lingkungan.</string>
     <string name="start">Mulai</string>
     <string name="open_terminal">Buka terminal</string>
     <string name="resume_session">Lanjutkan</string>
@@ -389,6 +394,7 @@
     <string name="plugin_script_output">Plugin menghasilkan terlalu banyak keluaran.</string>
     <string name="plugin_script_exit">Skrip plugin berakhir dengan kesalahan.</string>
     <string name="plugin_script_invalid">Plugin mengembalikan respons yang tidak dapat dibaca.</string>
+    <string name="plugin_script_early_exit">Skrip plugin berakhir sebelum siap.</string>
     <string name="plugin_script_unsupported">Plugin ini tidak dapat berjalan di sini.</string>
     <string name="plugin_install_from_file">Instal dari file</string>
     <string name="plugin_install_from_file_body">Pilih paket .ztplugin dari file Anda.</string>

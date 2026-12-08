@@ -11,6 +11,7 @@ import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RuntimeChecks
 import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.ROOTFS_RUNTIMES
@@ -33,6 +34,11 @@ internal fun RuntimeChoice(
     declared: Set<RuntimeKind>?,
     /** Asks the device for root when the chroot option is tapped while unasked or refused. */
     onRequestRoot: () -> Unit = {},
+    /** Runtimes enabled plugins provide; each appears as its own row after the built-in ones. */
+    pluginRuntimes: List<PluginRuntimeOption> = emptyList(),
+    /** The plugin runtime currently picked; picking a built-in row clears it through [onSelectPlugin]. */
+    selectedPlugin: PluginRuntimeRef? = null,
+    onSelectPlugin: (PluginRuntimeRef?) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.rowBleed().selectableGroup()) {
@@ -46,9 +52,10 @@ internal fun RuntimeChoice(
             val root = runtimeSupportText(runtime, support)
             ChoiceRow(
                 label = stringResource(runtime.label),
-                selected = runtime == selected,
+                selected = runtime == selected && selectedPlugin == null,
                 onClick = {
                     onSelect(runtime)
+                    onSelectPlugin(null)
                     if (runtime == RuntimeKind.Chroot && askable) {
                         onRequestRoot()
                     }
@@ -58,15 +65,30 @@ internal fun RuntimeChoice(
                 enabled = available,
             )
         }
+        pluginRuntimes.forEach { option ->
+            ChoiceRow(
+                label = option.name,
+                selected = selectedPlugin == option.ref,
+                onClick = { onSelectPlugin(option.ref) },
+                supporting = stringResource(R.string.runtime_plugin_provided, option.pluginName),
+            )
+        }
     }
 }
+
+/** A plugin-provided runtime as the creation flow lists it: resolved names, ready to draw. */
+internal data class PluginRuntimeOption(
+    val ref: PluginRuntimeRef,
+    val name: String,
+    val pluginName: String,
+)
 
 private val RuntimeKind.description: Int
     get() = when (this) {
         RuntimeKind.PRoot -> R.string.runtime_proot_body
         RuntimeKind.ChrootNg -> R.string.runtime_chroot_ng_body
         RuntimeKind.Chroot -> R.string.runtime_chroot_body
-        RuntimeKind.Avf, RuntimeKind.Termux -> error("$this is not a rootfs runtime")
+        RuntimeKind.Avf, RuntimeKind.Termux, RuntimeKind.Plugin -> error("$this is not a rootfs runtime")
     }
 
 /**
@@ -119,5 +141,21 @@ internal val LinuxEnvironment.failureText: Int
     get() = when (val failure = failure) {
         is EnvironmentFailure.RuntimeCheck -> runtimeSupportText(runtime, failure.support)
         is EnvironmentFailure.Install -> failure.failureLabel
+        EnvironmentFailure.PluginUnavailable -> R.string.failure_plugin_unavailable
+        is EnvironmentFailure.PluginScript -> R.string.failure_plugin_script
+        EnvironmentFailure.Storage -> R.string.failure_storage
         null -> R.string.mock_start_failure
     }
+
+/**
+ * The failure line a failed environment shows: a plugin script's own error when it gave one,
+ * the category copy otherwise.
+ */
+@Composable
+internal fun LinuxEnvironment.failureMessage(): String {
+    val failure = failure
+    if (failure is EnvironmentFailure.PluginScript && !failure.message.isNullOrBlank()) {
+        return failure.message
+    }
+    return stringResource(failureText)
+}

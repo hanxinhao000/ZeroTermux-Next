@@ -65,6 +65,7 @@ import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.environment.CatalogRootfs
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.PackageOrigin
+import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.ROOTFS_RUNTIMES
@@ -95,8 +96,9 @@ private enum class CatalogFilter(val label: Int) {
 internal fun CreateEnvironmentScreen(
     onExit: () -> Unit,
     /** Distribution, name, runtime, the runtimes the package declared (null for all), the profile,
-     *  and the catalog entry to download — null for local imports and example packages. */
-    onCreate: (Distribution, String, RuntimeKind, Set<RuntimeKind>?, String?, RootfsSource?) -> Long,
+     *  the catalog entry to download — null for local imports and example packages — and the
+     *  plugin runtime when [RuntimeKind.Plugin] was picked. */
+    onCreate: (Distribution, String, RuntimeKind, Set<RuntimeKind>?, String?, RootfsSource?, PluginRuntimeRef?) -> Long,
     onEnableTermux: () -> Unit,
     onStart: (Long) -> Unit,
     /** Resumes a catalog install that failed; the environment card's Start does the same. */
@@ -124,6 +126,8 @@ internal fun CreateEnvironmentScreen(
     onRefreshCatalog: () -> Unit,
     /** Install progress per environment id, for packages that really download. */
     installStates: StateFlow<Map<Long, RootfsInstall>>,
+    /** Plugin-provided runtimes offered next to the built-in ones; only real packages can use them. */
+    pluginRuntimes: List<PluginRuntimeOption> = emptyList(),
     /** Receives the failure's report draft when a transfer fails; null hides the report entry. */
     onSendReport: ((ProblemReportDraft) -> Unit)? = null,
     initialDistribution: Distribution? = null,
@@ -158,6 +162,12 @@ internal fun CreateEnvironmentScreen(
     // The first runtime the package allows that this device can run.
     var runtime by rememberSaveable {
         mutableStateOf(defaultRuntime(checks, initialPackage?.runtimes))
+    }
+    // The picked plugin runtime as "pluginId/runtimeId" — saveable, since the ref itself is not.
+    var pluginRuntimeKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val pickedPluginRuntime = pluginRuntimeKey?.let {
+        val parts = it.split('/', limit = 2)
+        if (parts.size == 2) PluginRuntimeRef(pluginId = parts[0], runtimeId = parts[1]) else null
     }
     var filename by rememberSaveable { mutableStateOf("") }
     var fileError by rememberSaveable { mutableStateOf(false) }
@@ -223,9 +233,14 @@ internal fun CreateEnvironmentScreen(
         progress = 0
         val packageSource = chosenPackage?.takeIf { source == CreationSource.Cloud }?.source
         realInstall = packageSource != null
+        // Plugin runtimes only exist where real files land: a real catalog download.
+        val pluginRuntime = pickedPluginRuntime.takeIf { packageSource != null }
+        val effectiveRuntime = if (pluginRuntime != null) RuntimeKind.Plugin else runtime
         if (packageSource != null) {
             // The environment exists before its install does; the progress below is the install's.
-            createdId = onCreate(distribution, name, runtime, declaredRuntimes, profileId, packageSource)
+            createdId = onCreate(
+                distribution, name, effectiveRuntime, declaredRuntimes, profileId, packageSource, pluginRuntime,
+            )
         }
         stage = CreationStage.Transfer
     }
@@ -256,7 +271,7 @@ internal fun CreateEnvironmentScreen(
             if (shouldFail) {
                 stage = CreationStage.Failed
             } else {
-                createdId = onCreate(distribution, name, runtime, declaredRuntimes, profileId, null)
+                createdId = onCreate(distribution, name, runtime, declaredRuntimes, profileId, null, null)
                 stage = CreationStage.Complete
             }
         }
@@ -399,6 +414,7 @@ internal fun CreateEnvironmentScreen(
                             packageSizeMb = sizeMb(pkg.sizeBytes)
                             installedSizeMb = sizeMb(pkg.installedSizeBytes)
                             runtime = defaultRuntime(checks, pkg.runtimes)
+                            pluginRuntimeKey = null
                             profileId = null
                             distribution = pkg.distribution
                             name = uniqueName(pkg.name)
@@ -436,8 +452,15 @@ internal fun CreateEnvironmentScreen(
                         )
                         Column {
                             Text(stringResource(R.string.runtime_method), style = MaterialTheme.typography.labelLarge)
+                            // Plugin runtimes need the environment's real files, so they only
+                            // appear for a catalog package that really downloads.
+                            val pluginOptions = pluginRuntimes.takeIf {
+                                source == CreationSource.Cloud && chosenPackage?.source != null
+                            }.orEmpty()
+                            val selectedPlugin = pickedPluginRuntime
+                                ?.takeIf { ref -> pluginOptions.any { it.ref == ref } }
                             RuntimeChoice(
-                                selected = runtime,
+                                selected = if (selectedPlugin != null) RuntimeKind.Plugin else runtime,
                                 onSelect = {
                                     runtime = it
                                     // A profile belongs to one runtime; a new runtime starts from its default.
@@ -446,10 +469,19 @@ internal fun CreateEnvironmentScreen(
                                 checks = checks,
                                 declared = declaredRuntimes,
                                 onRequestRoot = onRequestRoot,
+                                pluginRuntimes = pluginOptions,
+                                selectedPlugin = selectedPlugin,
+                                onSelectPlugin = { ref ->
+                                    pluginRuntimeKey = ref?.let { "${it.pluginId}/${it.runtimeId}" }
+                                    if (ref != null) {
+                                        runtime = RuntimeKind.Plugin
+                                        profileId = null
+                                    }
+                                },
                             )
                         }
                         RuntimeProfileField(
-                            runtime = runtime,
+                            runtime = if (pickedPluginRuntime != null) RuntimeKind.Plugin else runtime,
                             selectedId = profileId,
                             profiles = profiles,
                             usage = profileUsage,

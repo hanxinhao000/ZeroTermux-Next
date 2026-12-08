@@ -80,6 +80,8 @@ internal object PluginScriptProtocol {
                 message = json.reqText("message"),
                 values = json.reqValues("values"),
                 items = json.reqItems("items"),
+                command = json.reqText("command"),
+                state = json.reqText("state"),
             )
             DecodedResponse.Response(response)
         } catch (e: JSONException) {
@@ -141,6 +143,67 @@ internal object PluginScriptProtocol {
                 ScriptFailure(ScriptFailureKind.MissingOk, stderrTail = stderrTail),
             )
         }
+    }
+
+    /**
+     * Maps a persistent call whose process died before answering to its failure. The
+     * caller only invokes this once the process is known dead, so [exitCode] is the
+     * real status. A valid answer the process still exited after is an
+     * [ScriptFailureKind.EarlyExit], not bad JSON: the supervisor quit instead of
+     * staying up, and its answer stays on the failure for its own error text.
+     */
+    fun exitedEarlyFailure(
+        exitCode: Int,
+        stdoutOverflowed: Boolean,
+        stdout: String,
+        stderrTail: String,
+    ): ScriptFailure = when (
+        val result = interpret(
+            exitCode = exitCode,
+            timedOut = false,
+            stdoutOverflowed = stdoutOverflowed,
+            stdout = stdout,
+            stderrTail = stderrTail,
+        )
+    ) {
+        is PluginScriptResult.Failed -> result.failure
+        is PluginScriptResult.Responded -> ScriptFailure(
+            ScriptFailureKind.EarlyExit,
+            exitCode = exitCode,
+            response = result.response,
+            stderrTail = stderrTail,
+        )
+    }
+
+    /**
+     * The span of the first complete top-level JSON object in [text], as `start until end`.
+     * Anything before the opening brace is ignored so a long-running script may log to
+     * standard output before its response; null while the object is still incomplete.
+     * Strings and escapes are honoured so braces inside them do not end the object early.
+     */
+    fun jsonObjectSpan(text: String): IntRange? {
+        val start = text.indexOf('{')
+        if (start < 0) return null
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (i in start until text.length) {
+            val c = text[i]
+            when {
+                inString -> when {
+                    escaped -> escaped = false
+                    c == '\\' -> escaped = true
+                    c == '"' -> inString = false
+                }
+                c == '"' -> inString = true
+                c == '{' -> depth++
+                c == '}' -> {
+                    depth--
+                    if (depth == 0) return start until i + 1
+                }
+            }
+        }
+        return null
     }
 
     private fun JSONObject.reqText(key: String): String? {

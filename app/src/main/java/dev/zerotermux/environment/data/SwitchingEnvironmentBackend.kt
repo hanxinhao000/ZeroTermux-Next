@@ -3,9 +3,12 @@ package dev.zerotermux.environment.data
 import android.content.Context
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentSnapshot
+import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.TerminalSession
+import dev.zerotermux.plugins.data.PluginHosts
+import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.terminal.data.RealSessions
 import kotlinx.coroutines.CoroutineScope
@@ -77,7 +80,10 @@ internal class SwitchingEnvironmentBackend(
         declaredRuntimes: Set<RuntimeKind>?,
         profileId: String?,
         rootfs: RootfsSource?,
-    ): Long = active().createEnvironment(distribution, name, runtime, declaredRuntimes, profileId, rootfs)
+        pluginRuntime: PluginRuntimeRef?,
+    ): Long = active().createEnvironment(
+        distribution, name, runtime, declaredRuntimes, profileId, rootfs, pluginRuntime,
+    )
 
     override fun enableTermux(): Long = active().enableTermux()
 
@@ -122,6 +128,8 @@ internal class SwitchingEnvironmentBackend(
                 sessions = RealSessions.host(app),
                 profiles = RuntimeProfiles.store(app, showExamples = mockData.enabled.value),
                 probe = RuntimeProbes.probe(app),
+                pluginRuntime = PluginRuntime(app),
+                plugins = PluginHosts.store(app).plugins,
                 totalMemoryBytes = deviceTotalMemory(app),
             )
             return SwitchingEnvironmentBackend(mockData, mock, real)

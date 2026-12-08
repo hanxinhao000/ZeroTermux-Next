@@ -72,6 +72,7 @@ import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.PreviewManifest
 import dev.zerotermux.environment.data.environmentFilesPresent
@@ -79,6 +80,7 @@ import dev.zerotermux.environment.previewFilename
 import dev.zerotermux.environment.profileFor
 import dev.zerotermux.environment.ui.CreateEnvironmentScreen
 import dev.zerotermux.environment.ui.EnvironmentBatchBar
+import dev.zerotermux.environment.ui.PluginRuntimeOption
 import dev.zerotermux.environment.ui.EnvironmentDetails
 import dev.zerotermux.environment.ui.EnvironmentHome
 import dev.zerotermux.environment.ui.EditEnvironmentDialog
@@ -98,6 +100,7 @@ import dev.zerotermux.plugins.ui.PluginImportErrorDialog
 import dev.zerotermux.plugins.ui.PluginMarket
 import dev.zerotermux.plugins.ui.PluginPanelSheet
 import dev.zerotermux.plugins.ui.pluginResultText
+import dev.zerotermux.plugins.ui.resolve
 import dev.zerotermux.plugins.ui.toEntry
 import dev.zerotermux.repair.RepairPage
 import dev.zerotermux.report.ProblemReportDraft
@@ -224,6 +227,23 @@ internal fun ZeroTermuxApp(
         realPlugins,
         if (snapshot.showExamples) PluginCatalog.map { it.toEntry() } else emptyList(),
     )
+    // Enabled plugins offer their runtimes in the creation flow; every installed plugin's
+    // runtime names resolve wherever a plugin environment is shown, so a disabled plugin's
+    // environments still read by name.
+    val pluginRuntimeOptions = realPlugins.filter { it.enabled }.flatMap { plugin ->
+        plugin.manifest.contributions.runtimes.map { runtime ->
+            PluginRuntimeOption(
+                ref = PluginRuntimeRef(plugin.id, runtime.id),
+                name = runtime.name.resolve(),
+                pluginName = plugin.manifest.name.resolve(),
+            )
+        }
+    }
+    val pluginRuntimeNames = realPlugins.flatMap { plugin ->
+        plugin.manifest.contributions.runtimes.map {
+            PluginRuntimeRef(plugin.id, it.id) to it.name.resolve()
+        }
+    }.toMap()
     val pluginCatalogState = when (val state = catalogState) {
         CatalogState.Loading -> PluginCatalogState.Loading
         is CatalogState.Ready -> PluginCatalogState.Ready(state.cachedAt)
@@ -509,6 +529,7 @@ internal fun ZeroTermuxApp(
                 pluginsDisabled = false
                 // A cold repair launch already built the store dormant; on a warm start
                 // this unloads every plugin for the session without touching saved choices.
+                // The store is process-wide, so the backend goes dormant with it.
                 model.plugins.enterRepair()
                 nav.page = Page.Repair
             }
@@ -855,6 +876,7 @@ internal fun ZeroTermuxApp(
                 localImport = snapshot.showExamples,
                 onRefreshCatalog = model.catalogRepository::refresh,
                 installStates = model.rootfsInstalls.states,
+                pluginRuntimes = pluginRuntimeOptions,
                 onSendReport = if (reportConfigured) { draft -> openReport(draft) } else null,
                 onEnableTermux = { openTerminal(model.backend.enableTermux()) },
                 readManifest = { uri -> withContext(Dispatchers.IO) { readPreviewManifest(context, uri) } },
@@ -1018,6 +1040,7 @@ internal fun ZeroTermuxApp(
                         } else {
                             null
                         },
+                        pluginRuntimeName = environment.pluginRuntime?.let { pluginRuntimeNames[it] },
                         modifier = modifier,
                     )
                 }
@@ -1113,6 +1136,7 @@ internal fun ZeroTermuxApp(
                             null
                         },
                         deletingIds = deletingIds,
+                        pluginRuntimeNames = pluginRuntimeNames,
                         modifier = modifier,
                     )
                     Destination.Sessions -> SessionList(

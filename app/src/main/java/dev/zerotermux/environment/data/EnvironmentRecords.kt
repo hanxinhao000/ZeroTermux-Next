@@ -8,6 +8,7 @@ import dev.zerotermux.environment.EnvironmentRecordsFailure
 import dev.zerotermux.environment.FIRST_USER_ENVIRONMENT_ID
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
 import org.json.JSONArray
@@ -74,21 +75,47 @@ internal fun decodeEnvironmentRecords(saved: String?, created: String?): Environ
             val distribution = Distribution.entries.firstOrNull { it.name == record.optString("distribution") }
                 ?: return@mapNotNull null
             if (id < FIRST_USER_ENVIRONMENT_ID) return@mapNotNull null
-            newEnvironmentRecord(id, distribution).copy(
-                customName = record.optString("name").ifBlank { null },
-                runtime = savedRuntime(record.optString("runtime")) ?: RuntimeKind.PRoot,
-                declaredRuntimes = record.optJSONArray("declaredRuntimes")?.let { list ->
-                    (0 until list.length()).mapNotNull { savedRuntime(list.optString(it)) }.toSet()
-                },
-                // An example- profile id is a dead reference once examples are off.
-                profileId = record.optString("profileId").takeUnless {
-                    record.isNull("profileId") || it.isBlank() ||
-                        it.startsWith(RuntimeProfileStore.EXAMPLE_PREFIX)
-                },
-                rootfs = readRootfs(record),
-            )
+            decodeEnvironmentRecord(record, id, distribution)
         },
     )
+}
+
+/** One saved record; null fields fall back to the record defaults [newEnvironmentRecord] sets. */
+private fun decodeEnvironmentRecord(
+    record: JSONObject,
+    id: Long,
+    distribution: Distribution,
+): LinuxEnvironment {
+    val pluginRuntime = readPluginRuntime(record)
+    val runtimeName = record.optString("runtime")
+    return newEnvironmentRecord(id, distribution).copy(
+        customName = record.optString("name").ifBlank { null },
+        // A plugin runtime is stored by name; its ref decides availability later.
+        runtime = if (pluginRuntime != null || runtimeName == RuntimeKind.Plugin.name) {
+            RuntimeKind.Plugin
+        } else {
+            savedRuntime(runtimeName) ?: RuntimeKind.PRoot
+        },
+        pluginRuntime = pluginRuntime,
+        declaredRuntimes = record.optJSONArray("declaredRuntimes")?.let { list ->
+            (0 until list.length()).mapNotNull { savedRuntime(list.optString(it)) }.toSet()
+        },
+        // An example- profile id is a dead reference once examples are off.
+        profileId = record.optString("profileId").takeUnless {
+            record.isNull("profileId") || it.isBlank() ||
+                it.startsWith(RuntimeProfileStore.EXAMPLE_PREFIX)
+        },
+        rootfs = readRootfs(record),
+    )
+}
+
+/** The plugin runtime reference a record carries; absent or malformed values read as none. */
+private fun readPluginRuntime(record: JSONObject): PluginRuntimeRef? {
+    val value = record.optJSONObject("pluginRuntime") ?: return null
+    val plugin = value.optString("plugin")
+    val runtime = value.optString("runtime")
+    if (plugin.isBlank() || runtime.isBlank()) return null
+    return PluginRuntimeRef(pluginId = plugin, runtimeId = runtime)
 }
 
 /**
@@ -122,7 +149,13 @@ internal fun encodeEnvironmentRecords(environments: List<LinuxEnvironment>): Str
                 .put("runtime", env.runtime.name)
                 .put("declaredRuntimes", env.declaredRuntimes?.let { set -> JSONArray(set.map { it.name }) })
                 .put("profileId", env.profileId ?: JSONObject.NULL)
-                .put("rootfs", env.rootfs?.let(::rootfsJson) ?: JSONObject.NULL),
+                .put("rootfs", env.rootfs?.let(::rootfsJson) ?: JSONObject.NULL)
+                .put(
+                    "pluginRuntime",
+                    env.pluginRuntime?.let {
+                        JSONObject().put("plugin", it.pluginId).put("runtime", it.runtimeId)
+                    } ?: JSONObject.NULL,
+                ),
         )
     }
     return records.toString()

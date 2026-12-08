@@ -17,6 +17,8 @@
     <string name="runtime_proot_body">兼容性最好，启动程序和读写文件较慢。</string>
     <string name="runtime_chroot_ng_body">启动程序和读写文件快得多，部分程序可能无法运行。</string>
     <string name="runtime_chroot_body">接近原生速度，挂载由 su 完成；以 root 身份做的改动可能影响 Android。</string>
+    <string name="runtime_plugin">插件运行时</string>
+    <string name="runtime_plugin_provided">由 %1$s 提供</string>
     <string name="runtime_root">需要 root</string>
     <string name="runtime_root_missing">需要 root，但你的设备没有 root</string>
     <string name="runtime_root_device_unsupported">需要 root，但你的 Android 不受支持</string>
@@ -79,6 +81,9 @@
     <string name="failure_install_verify">下载的文件校验失败。</string>
     <string name="failure_install_space">存储空间不足。</string>
     <string name="failure_install_files">安装失败。</string>
+    <string name="failure_plugin_unavailable">提供此运行时的插件已停用或卸载。</string>
+    <string name="failure_plugin_script">运行时无法启动。</string>
+    <string name="failure_storage">设备无法保存环境状态。</string>
     <string name="start">启动</string>
     <string name="open_terminal">打开终端</string>
     <string name="resume_session">继续</string>
@@ -424,6 +429,7 @@
     <string name="plugin_script_output">插件输出的内容过多。</string>
     <string name="plugin_script_exit">插件脚本运行出错。</string>
     <string name="plugin_script_invalid">插件返回的内容无法读取。</string>
+    <string name="plugin_script_early_exit">插件脚本在准备就绪前结束了。</string>
     <string name="plugin_script_unsupported">此插件无法在当前环境运行。</string>
     <string name="plugin_install_from_file">从文件安装</string>
     <string name="plugin_install_from_file_body">选择文件中的 .ztplugin 安装包。</string>

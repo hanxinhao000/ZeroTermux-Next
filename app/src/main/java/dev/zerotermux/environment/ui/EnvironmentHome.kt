@@ -80,6 +80,7 @@ import dev.zerotermux.environment.EnvironmentRecordsFailure
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.formatBytes
@@ -119,6 +120,8 @@ internal fun EnvironmentHome(
     onSendReport: ((LinuxEnvironment) -> Unit)? = null,
     /** Environments whose delete is in flight; their rows show progress and take no actions. */
     deletingIds: Set<Long> = emptySet(),
+    /** Display names for plugin runtimes by [PluginRuntimeRef]; other runtimes use their label. */
+    pluginRuntimeNames: Map<PluginRuntimeRef, String> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
     val environments = snapshot.environments
@@ -174,7 +177,10 @@ internal fun EnvironmentHome(
             }
             if (showSsh && display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh)
             if (showLocal) {
-                localEnvironmentItems(snapshot, now, stackedRows, onDetails, onPrimary, selectedIds, onSelect, onSendReport, deletingIds)
+                localEnvironmentItems(
+                    snapshot, now, stackedRows, onDetails, onPrimary, selectedIds, onSelect, onSendReport,
+                    deletingIds, pluginRuntimeNames,
+                )
             }
             if (showSsh && !display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh)
             // Hidden or empty lists used to leave a blank page; say why and offer an entry.
@@ -344,6 +350,7 @@ private fun LazyListScope.localEnvironmentItems(
     onSelect: (Long) -> Unit,
     onSendReport: ((LinuxEnvironment) -> Unit)?,
     deletingIds: Set<Long>,
+    pluginRuntimeNames: Map<PluginRuntimeRef, String> = emptyMap(),
 ) {
     val environments = snapshot.environments
     item(key = "local-environments-title") {
@@ -364,6 +371,7 @@ private fun LazyListScope.localEnvironmentItems(
             deleting = environment.id in deletingIds,
             first = index == 0,
             last = index == environments.lastIndex,
+            pluginRuntimeNames = pluginRuntimeNames,
         )
     }
 }
@@ -401,6 +409,7 @@ private fun EnvironmentRow(
     deleting: Boolean,
     first: Boolean,
     last: Boolean,
+    pluginRuntimeNames: Map<PluginRuntimeRef, String> = emptyMap(),
 ) {
     val shape = RoundedCornerShape(
         topStart = if (first) 20.dp else 0.dp,
@@ -445,7 +454,11 @@ private fun EnvironmentRow(
                                 Modifier.padding(top = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                EnvironmentMetadata(environment, compact = true)
+                                EnvironmentMetadata(
+                                    environment,
+                                    compact = true,
+                                    runtimeName = environment.pluginRuntime?.let { pluginRuntimeNames[it] },
+                                )
                                 if (deleting) {
                                     EnvironmentDeleting()
                                 } else {
@@ -499,7 +512,7 @@ private fun EnvironmentRow(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            stringResource(environment.failureText),
+                            environment.failureMessage(),
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -704,6 +717,7 @@ internal val RuntimeKind.label: Int
         RuntimeKind.ChrootNg -> R.string.runtime_chroot_ng
         RuntimeKind.Chroot -> R.string.runtime_chroot
         RuntimeKind.Termux -> R.string.runtime_termux
+        RuntimeKind.Plugin -> R.string.runtime_plugin
     }
 
 internal val RuntimeKind.shortLabel: Int
@@ -713,6 +727,7 @@ internal val RuntimeKind.shortLabel: Int
         RuntimeKind.ChrootNg -> R.string.runtime_chroot_ng_short
         RuntimeKind.Chroot -> R.string.runtime_chroot_short
         RuntimeKind.Termux -> R.string.runtime_termux
+        RuntimeKind.Plugin -> R.string.runtime_plugin_short
     }
 
 private val EnvironmentStatus.label: Int?

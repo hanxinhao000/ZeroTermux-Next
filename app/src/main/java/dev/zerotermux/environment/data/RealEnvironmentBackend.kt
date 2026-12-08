@@ -13,6 +13,7 @@ import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.FIRST_USER_ENVIRONMENT_ID
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
@@ -20,6 +21,13 @@ import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.formatBytes
 import dev.zerotermux.environment.profileFor
+import dev.zerotermux.plugins.InstalledPlugin
+import dev.zerotermux.plugins.PluginCallResult
+import dev.zerotermux.plugins.PluginKind
+import dev.zerotermux.plugins.RuntimeContribution
+import dev.zerotermux.plugins.data.PluginRuntime
+import dev.zerotermux.plugins.data.PluginRuntimeCall
+import dev.zerotermux.plugins.data.PluginScriptRunner
 import dev.zerotermux.runtime.ChrootTeardownStep
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
@@ -57,6 +65,8 @@ internal class RealEnvironmentBackend(
     private val sessions: SessionHost,
     private val profiles: RuntimeProfileStore,
     private val probe: RuntimeProbe,
+    private val pluginRuntime: PluginRuntime,
+    private val plugins: StateFlow<List<InstalledPlugin>>,
     private val totalMemoryBytes: Long,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : EnvironmentBackend {
@@ -92,6 +102,17 @@ internal class RealEnvironmentBackend(
     private val deleteMutex = Mutex()
     /** env ids whose files are being removed; start refuses them while the delete runs. */
     private val deletingIds = mutableSetOf<Long>()
+    /** env id → the live `runtime.start` supervisor; its presence means the plugin runtime is up. */
+    private val pluginRunning = mutableMapOf<Long, PluginScriptRunner.PersistentScriptCall>()
+    /** env id → when its plugin runtime went up, for the "running since" line. */
+    private val pluginRunningSince = mutableMapOf<Long, Long>()
+    /**
+     * env ids whose plugin runtime reads Running without a live supervisor — adopted from a
+     * `runtime.status` answer (the runtime outlived the app). The status poll keeps watching.
+     */
+    private val pluginAdopted = mutableSetOf<Long>()
+    /** env ids with a `runtime.*` one-shot call in flight; they read Starting meanwhile. */
+    private val pluginCallsInFlight = mutableSetOf<Long>()
 
     private val _snapshot = MutableStateFlow(computeSnapshot())
     override val snapshot: StateFlow<EnvironmentSnapshot> = _snapshot
@@ -100,8 +121,11 @@ internal class RealEnvironmentBackend(
         scope.launch { termux.state.collect { refresh() } }
         scope.launch { rootfsInstaller.states.collect { refresh() } }
         scope.launch { sessions.changes.collect { refresh() } }
+        scope.launch { plugins.collect { onPluginsChanged() } }
         scope.launch { storageLoop() }
         scope.launch { activityLoop() }
+        scope.launch { pluginReconcile() }
+        scope.launch { pluginStatusLoop() }
     }
 
     override suspend fun cancelInstall(id: Long) {
@@ -176,6 +200,10 @@ internal class RealEnvironmentBackend(
                 return
             }
         }
+        if (env.runtime == RuntimeKind.Plugin) {
+            startPluginRuntime(env)
+            return
+        }
         val session = sessionForStart(env)
         val profile = profiles.profiles.value.profileFor(env)
         val spawned = withContext(Dispatchers.IO) { sessions.ensure(session, env, profile) }
@@ -189,6 +217,14 @@ internal class RealEnvironmentBackend(
     override fun stop(id: Long) {
         val env = currentEnvironment(id) ?: return
         val envSessionIds = terminals.filter { it.environmentId == id }.map { it.id }
+        if (env.runtime == RuntimeKind.Plugin) {
+            scope.launch(Dispatchers.IO) {
+                stopPluginRuntime(env)
+                envSessionIds.forEach(sessions::close)
+                finishStop(id)
+            }
+            return
+        }
         if (env.runtime == RuntimeKind.Chroot) {
             // ruri -U kills the container's processes and unmounts before the su wrappers go.
             scope.launch(Dispatchers.IO) {
@@ -209,13 +245,34 @@ internal class RealEnvironmentBackend(
             startFailures.remove(id)
             startingIds.remove(id)
             activityState.remove(id)
+            pluginRunning.remove(id)
+            pluginRunningSince.remove(id)
+            pluginAdopted.remove(id)
+            pluginCallsInFlight.remove(id)
         }
+        PluginSessionCommands.clear(id)
         refresh()
     }
 
     override fun repair(id: Long) {
         val env = currentEnvironment(id) ?: return
         if (env.status != EnvironmentStatus.Failed) return
+        if (env.runtime == RuntimeKind.Plugin) {
+            // A plugin runtime's failure is its scripts' or its plugin's, not the rootfs
+            // install's — the installer resets only when the install itself failed.
+            val stale = synchronized(lock) {
+                startFailures.remove(id)
+                pluginAdopted.remove(id)
+                pluginRunning.remove(id)
+            }
+            stale?.let { call -> scope.launch { call.close() } }
+            PluginSessionCommands.clear(id)
+            if (env.rootfs != null && rootfsInstaller.stateOf(id) is RootfsInstall.Failed) {
+                rootfsInstaller.reset(id)
+            }
+            refresh()
+            return
+        }
         synchronized(lock) { startFailures.remove(id) }
         when {
             env.distribution == Distribution.Termux -> termux.install()
@@ -276,6 +333,7 @@ internal class RealEnvironmentBackend(
         declaredRuntimes: Set<RuntimeKind>?,
         profileId: String?,
         rootfs: RootfsSource?,
+        pluginRuntime: PluginRuntimeRef?,
     ): Long {
         val id = nextEnvironmentId()
         val environment = newEnvironmentRecord(id, distribution).copy(
@@ -284,6 +342,7 @@ internal class RealEnvironmentBackend(
             declaredRuntimes = declaredRuntimes,
             profileId = profileId,
             rootfs = rootfs,
+            pluginRuntime = pluginRuntime,
         )
         records += environment
         persist()
@@ -320,7 +379,7 @@ internal class RealEnvironmentBackend(
         // A failure recorded against the old runtime does not follow the switch.
         synchronized(lock) { startFailures.remove(id) }
         // A profile belongs to one runtime, so a new runtime starts from its default profile.
-        updateRecord(id) { it.copy(runtime = runtime, profileId = null) }
+        updateRecord(id) { it.copy(runtime = runtime, profileId = null, pluginRuntime = null) }
         return true
     }
 
@@ -355,6 +414,7 @@ internal class RealEnvironmentBackend(
         // process could keep writing into the tree while it is removed. chroot additionally
         // needs ruri -U plus an empty mounts table before rm may run.
         for (env in eligible) {
+            if (env.runtime == RuntimeKind.Plugin) stopPluginRuntimeForDelete(env)
             if (env.runtime == RuntimeKind.Chroot && !runChrootTeardown(env, verify = true)) return false
             val sessionIds = terminals.filter { it.environmentId == env.id }.map { it.id }
             for (sessionId in sessionIds) {
@@ -390,8 +450,13 @@ internal class RealEnvironmentBackend(
                 startingIds.remove(id)
                 activityState.remove(id)
                 storageBytes.remove(id)
+                pluginRunning.remove(id)
+                pluginRunningSince.remove(id)
+                pluginAdopted.remove(id)
+                pluginCallsInFlight.remove(id)
             }
         }
+        ids.forEach { PluginSessionCommands.clear(it) }
         ids.forEach(rootfsInstaller::reset)
         persist()
         return true
@@ -582,6 +647,7 @@ internal class RealEnvironmentBackend(
     }
 
     private fun derive(env: LinuxEnvironment, liveEnvIds: Set<Long>): LinuxEnvironment {
+        if (env.runtime == RuntimeKind.Plugin) return derivePlugin(env, liveEnvIds)
         val running = env.id in liveEnvIds
         val (installStatus, installFailure) = if (running) {
             EnvironmentStatus.Running to null
@@ -646,6 +712,348 @@ internal class RealEnvironmentBackend(
         } else {
             EnvironmentStatus.Ready to null
         }
+
+    // -- plugin runtimes ---------------------------------------------------
+
+    /**
+     * The plugin and contribution an environment's [PluginRuntimeRef] names, or null when the
+     * plugin is gone, disabled, or no longer declares that runtime. Records outlive plugins:
+     * the environment stays listed and reports the missing runtime instead of disappearing.
+     */
+    private fun pluginRuntimeFor(ref: PluginRuntimeRef?): Pair<InstalledPlugin, RuntimeContribution>? {
+        if (ref == null) return null
+        val plugin = plugins.value.firstOrNull { it.id == ref.pluginId && it.enabled } ?: return null
+        val contribution = plugin.manifest.contributions.runtimes
+            .firstOrNull { it.id == ref.runtimeId } ?: return null
+        return plugin to contribution
+    }
+
+    /**
+     * Start for a plugin-runtime environment: `runtime.create` once after the rootfs lands,
+     * then `runtime.start` as a persistent call — the script answers and keeps running as
+     * the runtime's supervisor, so the environment reads Running until that process exits.
+     */
+    private fun startPluginRuntime(env: LinuxEnvironment) {
+        // Repair mode runs no plugin code; the environment simply stays stopped.
+        if (RepairMode.requested) return
+        val resolved = pluginRuntimeFor(env.pluginRuntime)
+        if (resolved == null) {
+            failStart(env.id, EnvironmentFailure.PluginUnavailable)
+            return
+        }
+        val (plugin, contribution) = resolved
+        scope.launch {
+            synchronized(lock) { pluginCallsInFlight += env.id }
+            refresh()
+            try {
+                if (!pluginRuntimeCreated(env)) {
+                    when (
+                        val created = pluginRuntime.call(
+                            plugin, env, null, PluginKind.RuntimeCreate, contribution.create,
+                            timeoutMs = RUNTIME_CALL_TIMEOUT_MS,
+                        )
+                    ) {
+                        PluginCallResult.Unsupported -> {
+                            failStart(env.id, EnvironmentFailure.RuntimeCheck(RuntimeSupport.EnvironmentUnsupported))
+                            return@launch
+                        }
+                        is PluginCallResult.Failed -> {
+                            failStart(env.id, EnvironmentFailure.PluginScript(created.message))
+                            return@launch
+                        }
+                        is PluginCallResult.Responded -> {
+                            if (!created.response.ok) {
+                                failStart(
+                                    env.id,
+                                    EnvironmentFailure.PluginScript(
+                                        created.response.error ?: created.response.message,
+                                    ),
+                                )
+                                return@launch
+                            }
+                            if (!markPluginRuntimeCreated(env)) {
+                                // Without the marker the next start would rerun create,
+                                // so this start fails honestly instead of risking that.
+                                failStart(env.id, EnvironmentFailure.Storage)
+                                return@launch
+                            }
+                        }
+                    }
+                }
+                when (
+                    val started = pluginRuntime.callPersistent(
+                        plugin, env, PluginKind.RuntimeStart, contribution.start,
+                        responseTimeoutMs = RUNTIME_START_RESPONSE_TIMEOUT_MS,
+                    )
+                ) {
+                    PluginRuntimeCall.Unsupported -> {
+                        failStart(env.id, EnvironmentFailure.RuntimeCheck(RuntimeSupport.EnvironmentUnsupported))
+                    }
+                    is PluginRuntimeCall.Failed -> {
+                        failStart(env.id, EnvironmentFailure.PluginScript(started.message))
+                    }
+                    is PluginRuntimeCall.Ready -> {
+                        val response = started.response
+                        if (!response.ok) {
+                            started.call.close()
+                            failStart(
+                                env.id,
+                                EnvironmentFailure.PluginScript(response.error ?: response.message),
+                            )
+                            return@launch
+                        }
+                        synchronized(lock) {
+                            pluginRunning[env.id] = started.call
+                            pluginRunningSince[env.id] = System.currentTimeMillis()
+                            pluginAdopted -= env.id
+                            startFailures.remove(env.id)
+                        }
+                        PluginSessionCommands.set(env.id, response.command)
+                        scope.launch {
+                            started.call.awaitExit()
+                            onPluginRuntimeExit(env.id, started.call)
+                        }
+                        refresh()
+                    }
+                }
+            } finally {
+                synchronized(lock) { pluginCallsInFlight -= env.id }
+                refresh()
+            }
+        }
+    }
+
+    /**
+     * Stop for a plugin-runtime environment: the `runtime.stop` script gets its chance at a
+     * graceful shutdown while the supervisor still holds the runtime up, then the supervisor
+     * tree is killed and its bookkeeping cleared.
+     */
+    private suspend fun stopPluginRuntime(env: LinuxEnvironment) {
+        pluginRuntimeFor(env.pluginRuntime)?.let { (plugin, contribution) ->
+            pluginRuntime.call(
+                plugin, env, null, PluginKind.RuntimeStop, contribution.stop,
+                timeoutMs = RUNTIME_CALL_TIMEOUT_MS,
+            )
+        }
+        val call = synchronized(lock) { pluginRunning.remove(env.id) }
+        call?.close()
+        synchronized(lock) {
+            pluginRunningSince.remove(env.id)
+            pluginAdopted.remove(env.id)
+            pluginCallsInFlight.remove(env.id)
+        }
+        PluginSessionCommands.clear(env.id)
+    }
+
+    /** Delete-time stop: best-effort, bounded, and silent about the plugin being gone. */
+    private suspend fun stopPluginRuntimeForDelete(env: LinuxEnvironment) {
+        pluginRuntimeFor(env.pluginRuntime)?.let { (plugin, contribution) ->
+            pluginRuntime.call(
+                plugin, env, null, PluginKind.RuntimeStop, contribution.stop,
+                timeoutMs = DELETE_PLUGIN_STOP_TIMEOUT_MS,
+            )
+        }
+        val call = synchronized(lock) { pluginRunning.remove(env.id) }
+        call?.close()
+        synchronized(lock) {
+            pluginRunningSince.remove(env.id)
+            pluginAdopted.remove(env.id)
+            pluginCallsInFlight.remove(env.id)
+        }
+        PluginSessionCommands.clear(env.id)
+    }
+
+    /** The supervisor exited on its own: the runtime is gone, so the environment reads Stopped. */
+    private fun onPluginRuntimeExit(id: Long, call: PluginScriptRunner.PersistentScriptCall) {
+        val removed = synchronized(lock) {
+            if (pluginRunning[id] === call) {
+                pluginRunning.remove(id)
+                pluginRunningSince.remove(id)
+                true
+            } else {
+                false
+            }
+        }
+        if (!removed) return
+        PluginSessionCommands.clear(id)
+        refresh()
+    }
+
+    /**
+     * A plugin was enabled, disabled, updated or removed: environments whose runtime it
+     * provides either resolve again or report unavailable. A runtime whose plugin vanished
+     * must not keep running unseen, so its supervisor is closed here — never its scripts,
+     * which only run while the plugin is enabled.
+     */
+    private fun onPluginsChanged() {
+        val unavailable = records.filter { env ->
+            env.runtime == RuntimeKind.Plugin && pluginRuntimeFor(env.pluginRuntime) == null
+        }
+        if (unavailable.isEmpty()) {
+            refresh()
+            return
+        }
+        unavailable.forEach { env ->
+            val stale = synchronized(lock) {
+                pluginAdopted.remove(env.id)
+                pluginRunningSince.remove(env.id)
+                pluginRunning.remove(env.id)
+            }
+            stale?.let { call -> scope.launch { call.close() } }
+            PluginSessionCommands.clear(env.id)
+        }
+        refresh()
+    }
+
+    /**
+     * One `runtime.status` call per created plugin environment at backend start: a runtime
+     * whose supervisor outlived the app process is adopted as Running instead of being
+     * restarted blindly. Runs no scripts in repair mode.
+     */
+    private suspend fun pluginReconcile() {
+        if (RepairMode.requested) return
+        val candidates = records.filter {
+            it.runtime == RuntimeKind.Plugin &&
+                pluginRuntimeCreated(it) &&
+                environmentFilesPresent(filesDir, it)
+        }
+        for (env in candidates) {
+            val resolved = pluginRuntimeFor(env.pluginRuntime) ?: continue
+            val (plugin, contribution) = resolved
+            val result = pluginRuntime.call(
+                plugin, env, null, PluginKind.RuntimeStatus, contribution.status,
+                timeoutMs = RUNTIME_CALL_TIMEOUT_MS,
+            )
+            val response = (result as? PluginCallResult.Responded)?.response ?: continue
+            if (!response.ok) continue
+            when (response.state?.lowercase()) {
+                "running" -> {
+                    synchronized(lock) {
+                        if (env.id !in pluginRunning && env.id !in pluginAdopted) {
+                            pluginAdopted += env.id
+                            pluginRunningSince[env.id] = System.currentTimeMillis()
+                        }
+                    }
+                    PluginSessionCommands.set(env.id, response.command)
+                    refresh()
+                }
+                "failed" -> failStart(env.id, EnvironmentFailure.PluginScript(response.message ?: response.error))
+            }
+        }
+    }
+
+    /**
+     * Slow poll of `runtime.status` for environments whose plugin runtime reads Running —
+     * supervised or adopted. The script's state word is authoritative: "stopped" ends the
+     * run, "failed" fails the start, anything else leaves the current state alone.
+     */
+    private suspend fun pluginStatusLoop() {
+        while (true) {
+            delay(PLUGIN_STATUS_POLL_MS)
+            if (!RepairMode.requested) pollPluginStatuses()
+        }
+    }
+
+    private suspend fun pollPluginStatuses() {
+        val active = synchronized(lock) {
+            (pluginRunning.keys + pluginAdopted).toList()
+        }
+        for (id in active) {
+            val env = records.find { it.id == id } ?: continue
+            val resolved = pluginRuntimeFor(env.pluginRuntime) ?: continue
+            val (plugin, contribution) = resolved
+            val result = pluginRuntime.call(
+                plugin, env, null, PluginKind.RuntimeStatus, contribution.status,
+                timeoutMs = RUNTIME_CALL_TIMEOUT_MS,
+            )
+            val response = (result as? PluginCallResult.Responded)?.response ?: continue
+            if (!response.ok) continue
+            val state = response.state?.lowercase()
+            when (state) {
+                "stopped" -> markPluginRuntimeStopped(id)
+                "failed" -> {
+                    val call = synchronized(lock) {
+                        pluginAdopted.remove(id)
+                        pluginRunningSince.remove(id)
+                        pluginRunning.remove(id)
+                    }
+                    call?.let { scope.launch { it.close() } }
+                    PluginSessionCommands.clear(id)
+                    failStart(id, EnvironmentFailure.PluginScript(response.message ?: response.error))
+                    refresh()
+                }
+                "running" -> {
+                    if (response.command != null) PluginSessionCommands.set(id, response.command)
+                    synchronized(lock) {
+                        if (id !in pluginRunning && id !in pluginAdopted) {
+                            pluginAdopted += id
+                            pluginRunningSince.putIfAbsent(id, System.currentTimeMillis())
+                        }
+                    }
+                    refresh()
+                }
+            }
+        }
+    }
+
+    /** The status script says the runtime is down: forget it and close its sessions. */
+    private fun markPluginRuntimeStopped(id: Long) {
+        val call = synchronized(lock) {
+            pluginAdopted.remove(id)
+            pluginRunningSince.remove(id)
+            pluginRunning.remove(id)
+        }
+        call?.let { scope.launch { it.close() } }
+        PluginSessionCommands.clear(id)
+        terminals.filter { it.environmentId == id }.map { it.id }.forEach(sessions::close)
+        refresh()
+    }
+
+    private fun pluginRuntimeCreated(env: LinuxEnvironment): Boolean =
+        File(environmentDir(env), PLUGIN_CREATED_NAME).isFile
+
+    private fun markPluginRuntimeCreated(env: LinuxEnvironment): Boolean =
+        writeStateMarker(environmentDir(env), PLUGIN_CREATED_NAME)
+
+    /**
+     * A plugin-runtime environment's status: unavailable while its plugin is gone or
+     * disabled, Running while its runtime is up, Starting while a call is in flight, and
+     * otherwise the rootfs install's state with Ready folded into Stopped — plugin
+     * environments start through Start, never by opening a terminal on an idle runtime.
+     */
+    private fun derivePlugin(env: LinuxEnvironment, liveEnvIds: Set<Long>): LinuxEnvironment {
+        val resolved = pluginRuntimeFor(env.pluginRuntime)
+        val pluginUp = synchronized(lock) {
+            env.id in pluginRunning || env.id in pluginAdopted
+        }
+        val starting = synchronized(lock) {
+            env.id in startingIds || env.id in pluginCallsInFlight
+        }
+        val (installStatus, installFailure) = idleStatus(env)
+        val startFailure = synchronized(lock) { startFailures[env.id] }
+        val (status, failure) = when {
+            resolved == null -> EnvironmentStatus.Failed to EnvironmentFailure.PluginUnavailable
+            pluginUp -> EnvironmentStatus.Running to null
+            starting || installStatus == EnvironmentStatus.Starting ->
+                EnvironmentStatus.Starting to null
+            installStatus == EnvironmentStatus.Failed -> EnvironmentStatus.Failed to installFailure
+            startFailures.containsKey(env.id) -> EnvironmentStatus.Failed to startFailure
+            installStatus == EnvironmentStatus.Ready -> EnvironmentStatus.Stopped to null
+            else -> installStatus to null
+        }
+        val activity = if (env.id in liveEnvIds) {
+            synchronized(lock) { activityState[env.id] }?.toActivity(totalMemoryBytes)
+        } else {
+            null
+        }
+        return env.copy(
+            storage = formatBytes(synchronized(lock) { storageBytes[env.id] } ?: 0L),
+            status = status,
+            failure = failure,
+            startedAt = if (pluginUp) synchronized(lock) { pluginRunningSince[env.id] } else null,
+            activity = activity,
+        )
+    }
 
     // -- storage -----------------------------------------------------------
 
@@ -800,6 +1208,16 @@ internal class RealEnvironmentBackend(
         const val TEARDOWN_TIMEOUT_MS = 30_000L
         const val RESTORE_TIMEOUT_MS = 120_000L
         const val DELETE_TIMEOUT_MS = 120_000L
+        /** One-shot `runtime.*` calls (create, stop, status) and the delete-time stop script. */
+        const val RUNTIME_CALL_TIMEOUT_MS = 120_000L
+        /** How long `runtime.start` may take to answer before the call counts as timed out. */
+        const val RUNTIME_START_RESPONSE_TIMEOUT_MS = 120_000L
+        /** The delete path cannot wait on a graceful plugin shutdown for long. */
+        const val DELETE_PLUGIN_STOP_TIMEOUT_MS = 30_000L
+        /** How often `runtime.status` is polled for environments whose plugin runtime reads Running. */
+        const val PLUGIN_STATUS_POLL_MS = 60_000L
+        /** Marker that `runtime.create` already ran for this environment's plugin runtime. */
+        const val PLUGIN_CREATED_NAME = "plugin-runtime-created"
     }
 }
 
@@ -828,6 +1246,14 @@ internal fun mountsAllowDelete(rootfs: String, mounts: String?): Boolean =
  */
 internal fun chrootRestorePending(envDir: File, runtime: RuntimeKind): Boolean =
     runtime == RuntimeKind.Chroot && !File(envDir, ChrootOwnership.RESTORED_NAME).isFile
+
+/**
+ * Writes an empty marker file into [dir], creating it; false when the write fails so the
+ * caller fails the operation honestly instead of losing the record that it already ran.
+ */
+internal fun writeStateMarker(dir: File, name: String): Boolean = runCatching {
+    File(dir, name).apply { parentFile?.mkdirs() }.writeText("")
+}.isSuccess
 
 /**
  * Total bytes under [root], without following symlinks — the same rule the documents provider

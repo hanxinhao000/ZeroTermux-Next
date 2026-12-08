@@ -3,7 +3,9 @@ package dev.zerotermux.environment.data
 import dev.zerotermux.environment.formatBytes
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -33,6 +35,23 @@ class EnvironmentSizesTest {
             assertEquals(150L, size)
         }
         assertEquals(0L, directorySizeBytes(File(root, "missing")))
+    }
+
+    @Test
+    fun `state marker write reports failure instead of swallowing it`() {
+        val dir = folder.newFolder("env")
+        assertTrue(writeStateMarker(dir, "plugin-runtime-created"))
+        assertTrue(File(dir, "plugin-runtime-created").isFile)
+        // An unwritable directory must report false so the caller fails the start
+        // honestly; swallowing the error would rerun create on the next start.
+        val locked = folder.newFolder("locked")
+        assertTrue(locked.setWritable(false))
+        try {
+            assumeFalse("still writable (e.g. running as root)", locked.canWrite())
+            assertFalse(writeStateMarker(locked, "plugin-runtime-created"))
+        } finally {
+            locked.setWritable(true)
+        }
     }
 
     @Test

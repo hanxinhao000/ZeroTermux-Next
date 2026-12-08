@@ -60,6 +60,10 @@ internal data class PluginResponse(
     val message: String? = null,
     val values: Map<String, Any?>? = null,
     val items: List<Any?>? = null,
+    /** `runtime.start`/`runtime.status`: the command new sessions in the environment run. */
+    val command: String? = null,
+    /** `runtime.status`: the runtime's own state word, such as "running" or "stopped". */
+    val state: String? = null,
 )
 
 /** Why a script call failed before or without a usable response. */
@@ -74,6 +78,8 @@ internal enum class ScriptFailureKind {
     InvalidJson,
     /** The response was valid JSON but had no usable "ok" field. */
     MissingOk,
+    /** A persistent call's process exited before it could be handed to the caller. */
+    EarlyExit,
 }
 
 /**
@@ -83,7 +89,7 @@ internal enum class ScriptFailureKind {
  */
 internal data class ScriptFailure(
     val kind: ScriptFailureKind,
-    /** Process exit status; only set for [ScriptFailureKind.ExitCode]. */
+    /** Process exit status; set for [ScriptFailureKind.ExitCode] and [ScriptFailureKind.EarlyExit]. */
     val exitCode: Int? = null,
     /** A valid response the script printed anyway, when one could be parsed. */
     val response: PluginResponse? = null,
