@@ -253,6 +253,28 @@ class RootfsUnpackTest {
     }
 
     @Test
+    fun sameDirectorySymlinkInSubdirectoryStaysPut() {
+        assumePosix()
+        // Alpine-style applet links: bin/sh -> busybox resolves inside bin/, so the stored
+        // text must stay "busybox" — not gain a ".." that lands on a nonexistent root file.
+        val archive = tar(
+            listOf(
+                Entry("bin/", dir = true),
+                Entry("bin/busybox", "elf".toByteArray()),
+                Entry("bin/sh", link = "busybox", mode = 0b111_111_111),
+                Entry("bin/ash", link = "busybox", mode = 0b111_111_111),
+            ),
+        )
+        val (result, staging) = unpack(archive)
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+        assertEquals(
+            "busybox",
+            Files.readSymbolicLink(File(staging, "bin/sh").toPath()).toString(),
+        )
+        assertTrue(Files.exists(File(staging, "bin/sh").toPath()))
+    }
+
+    @Test
     fun absoluteSymlinkTargetIsRewrittenInside() {
         assumePosix()
         val archive = tar(

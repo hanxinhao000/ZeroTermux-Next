@@ -270,7 +270,9 @@ internal object RootfsUnpack {
      */
     private fun writeLink(root: Path, link: Path, rawTarget: String?) {
         val target = rawTarget?.takeIf { it.isNotBlank() } ?: throw UnsafeArchive()
-        val guestDir = link.parent.relativize(root).toString().replace('\\', '/')
+        // The link's directory inside the guest: root-relative, so "bin/sh -> busybox"
+        // resolves against bin/ and not against the root itself.
+        val guestDir = root.relativize(link.parent).toString().replace('\\', '/')
         val guestPath = when {
             target.startsWith("/") -> target.removePrefix("/")
             guestDir.isEmpty() -> target
