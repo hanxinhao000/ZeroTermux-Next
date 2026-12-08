@@ -1,5 +1,9 @@
 package dev.zerotermux.environment.data
 
+import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentStatus
+import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RuntimeKind
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
@@ -121,6 +125,36 @@ class EnvironmentDocumentsProviderTest {
         assertTrue(isInsideRoot(root, root))
         assertFalse(isInsideRoot(root, outside))
         assertFalse(isInsideRoot(root, File(root, "missing/../../outside")))
+    }
+
+    @Test
+    fun `home dir maps each runtime to its real guest home`() {
+        val filesDir = folder.newFolder("files")
+        fun env(id: Long, runtime: RuntimeKind) = LinuxEnvironment(
+            id, Distribution.Other, runtime, "1 GB", EnvironmentStatus.Ready,
+        )
+        // Termux's home is the bootstrap prefix's sibling directory.
+        File(filesDir, "home").mkdirs()
+        assertEquals(
+            File(filesDir, "home"),
+            environmentHomeDir(filesDir, env(3, RuntimeKind.Termux), fakeRoot = true),
+        )
+        // A rootfs environment exposes /root; without fake root the guest's "/" is the rootfs.
+        val rootfs = File(filesDir, "environments/5/rootfs").apply { mkdirs() }
+        File(rootfs, "root").mkdirs()
+        assertEquals(
+            File(rootfs, "root"),
+            environmentHomeDir(filesDir, env(5, RuntimeKind.PRoot), fakeRoot = true),
+        )
+        assertEquals(
+            rootfs,
+            environmentHomeDir(filesDir, env(5, RuntimeKind.PRoot), fakeRoot = false),
+        )
+        // Environments with no files on this device get no root, and nothing is created.
+        assertNull(environmentHomeDir(filesDir, env(6, RuntimeKind.Avf), fakeRoot = true))
+        assertNull(environmentHomeDir(filesDir, env(1, RuntimeKind.PRoot), fakeRoot = true))
+        assertFalse(File(filesDir, "environments/1").exists())
+        assertFalse(File(filesDir, "environments/6").exists())
     }
 
     private fun symlink(link: File, target: File) {

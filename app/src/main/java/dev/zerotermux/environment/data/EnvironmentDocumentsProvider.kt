@@ -12,7 +12,9 @@ import android.provider.DocumentsProvider
 import android.webkit.MimeTypeMap
 import dev.zerotermux.R
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.label
+import dev.zerotermux.environment.profileFor
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -96,7 +98,7 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
     override fun queryRoots(projection: Array<out String>?): Cursor {
         val cursor = MatrixCursor(projection ?: DEFAULT_ROOT_PROJECTION)
         environments().forEach { environment ->
-            val home = environmentHome(environment)
+            val home = environmentHome(environment) ?: return@forEach
             cursor.newRow()
                 .add(Root.COLUMN_ROOT_ID, environment.id.toString())
                 .add(Root.COLUMN_DOCUMENT_ID, documentIdFor(environment.id, ""))
@@ -213,10 +215,15 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
     private fun environments(): List<LinuxEnvironment> =
         EnvironmentListing.backend(appContext).snapshot.value.environments
 
-    /** The environment's home directory, created on first use; the prototype keeps no real files yet. */
-    private fun environmentHome(environment: LinuxEnvironment): File =
-        File(appContext.filesDir, "$ENVIRONMENTS_DIRECTORY/${environment.id}/$HOME_DIRECTORY")
-            .apply { mkdirs() }
+    /**
+     * The environment's guest home on this device, or null while it has no files here —
+     * nothing is created for environments that cannot host documents anyway.
+     */
+    private fun environmentHome(environment: LinuxEnvironment): File? {
+        val fakeRoot = RuntimeProfiles.store(appContext, showExamples = false).profiles.value
+            .profileFor(environment)?.fakeRoot != false
+        return environmentHomeDir(appContext.filesDir, environment, fakeRoot)
+    }
 
     private fun displayName(environment: LinuxEnvironment): String =
         environment.customName ?: appContext.getString(environment.distribution.label)
@@ -225,7 +232,8 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
         val (environmentId, path) = parseDocumentId(documentId) ?: throw FileNotFoundException(documentId)
         val environment = environments().find { it.id == environmentId }
             ?: throw FileNotFoundException(documentId)
-        val file = resolveDocumentPath(environmentHome(environment), path)
+        val home = environmentHome(environment) ?: throw FileNotFoundException(documentId)
+        val file = resolveDocumentPath(home, path)
             ?: throw FileNotFoundException(documentId)
         if (!file.exists()) throw FileNotFoundException(documentId)
         return Resolved(environment, path, file)
@@ -261,7 +269,8 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
     private fun effectiveDirectory(environment: LinuxEnvironment, file: File): Boolean {
         if (!file.isDirectory) return false
         if (!Files.isSymbolicLink(file.toPath())) return true
-        return isInsideRoot(environmentHome(environment), file)
+        val home = environmentHome(environment) ?: return false
+        return isInsideRoot(home, file)
     }
 
     /** Deletes a tree without following symlinks, so a link inside can never delete outside files. */
@@ -384,3 +393,28 @@ internal fun isInsideRoot(root: File, file: File): Boolean {
     val filePath = runCatching { file.canonicalFile.toPath() }.getOrNull() ?: return false
     return filePath.startsWith(rootPath)
 }
+
+/**
+ * The host directory a document root exposes for [environment]: its guest home mapped back
+ * onto the device. [fakeRoot] is the environment's effective fake-root setting — false means
+ * the guest's "/" is the rootfs itself. Null when the environment has no files on this
+ * device, so nothing is created for it.
+ */
+internal fun environmentHomeDir(filesDir: File, environment: LinuxEnvironment, fakeRoot: Boolean): File? =
+    when (environment.runtime) {
+        // Termux's home sits next to its unpacked prefix.
+        RuntimeKind.Termux -> File(filesDir, "home").takeIf { it.isDirectory }
+        RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> {
+            val rootfs = environmentRootfsDir(filesDir, environment)
+            if (!rootfs.isDirectory) {
+                null
+            } else if (fakeRoot) {
+                // The session's HOME is /root inside the guest; fall back to the rootfs
+                // itself for images that ship no /root directory.
+                File(rootfs, "root").takeIf { it.isDirectory } ?: rootfs
+            } else {
+                rootfs
+            }
+        }
+        RuntimeKind.Avf -> null
+    }
