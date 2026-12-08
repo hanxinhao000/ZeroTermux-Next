@@ -21,10 +21,12 @@ adb shell am start -n dev.zerotermux/.MainActivity
 | 构建类型 | 用途 |
 | --- | --- |
 | `debug` | 日常开发，设置中有「调试工具」 |
-| `demo` | 演示与性能测量：R8 优化、不可调试、保留调试工具，用调试密钥签名 |
-| `release` | 正式发布，不含调试工具 |
+| `demo` | 演示与性能测量：与 release 相同的 R8 优化、不可调试，保留调试工具，用调试密钥签名 |
+| `release` | 正式发布：R8 压缩混淆并裁剪资源，不含调试工具；没有签名配置，`assembleRelease` 产出未签名包 |
 
-`demo` 和 `debug` 使用同一个应用 ID 与签名，可以互相覆盖安装。Compose 的基线配置由 `profileinstaller` 安装，量滑动性能时用 `demo`。
+`demo` 通过 `initWith(release)` 继承 R8 配置（`isMinifyEnabled`、`isShrinkResources` 与 `proguard-rules.pro`），与 release 的差别只有调试密钥签名和 `SAMPLE_TOOLS`。`demo` 和 `debug` 使用同一个应用 ID 与签名，可以互相覆盖安装。Compose 的基线配置由 `profileinstaller` 安装，量滑动性能时用 `demo`。
+
+`checkMinifiedMapping` 在 release 与 demo 的 R8 mapping 上核对不能改名的条目：JNI 入口（`PtyProcess` 的 native 方法、termlib 的 `TerminalNative`）和 JCA 按名字实例化的 Ed25519 类，混淆后应用就起不来或验签失败，它随 `check` 一起跑，CI 也单独执行。CI（`.github/workflows/android.yml`）在上面的检查之外构建 `assembleRelease`（未签名）与 `assembleDemo` 做冒烟，产物不上传。
 
 ## 代码结构
 

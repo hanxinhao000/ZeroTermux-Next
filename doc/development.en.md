@@ -21,10 +21,12 @@ adb shell am start -n dev.zerotermux/.MainActivity
 | Build type | Purpose |
 | --- | --- |
 | `debug` | Daily development; has "Debug tools" in Settings |
-| `demo` | Demos and performance measurement: R8 optimized, not debuggable, keeps debug tools, signed with the debug key |
-| `release` | Official release, without debug tools |
+| `demo` | Demos and performance measurement: the same R8 optimization as release, not debuggable, keeps debug tools, signed with the debug key |
+| `release` | Official release: R8 shrinking and resource shrinking, without debug tools; no signing config, so `assembleRelease` produces an unsigned package |
 
-`demo` and `debug` use the same application ID and signature and can overwrite each other. Compose baseline profiles are installed by `profileinstaller`; use `demo` when measuring scrolling performance.
+`demo` inherits the R8 configuration from `release` through `initWith` (`isMinifyEnabled`, `isShrinkResources`, and `proguard-rules.pro`); the only differences from release are the debug-key signature and `SAMPLE_TOOLS`. `demo` and `debug` use the same application ID and signature and can overwrite each other. Compose baseline profiles are installed by `profileinstaller`; use `demo` when measuring scrolling performance.
+
+`checkMinifiedMapping` checks the R8 mappings of release and demo for the names that must not change: the JNI entry points (`PtyProcess`'s native methods, termlib's `TerminalNative`) and the Ed25519 classes the JCA instantiates by name — obfuscating them would keep the app from starting or break signature verification. It runs as part of `check`, and CI runs it separately as well. Besides the checks above, CI (`.github/workflows/android.yml`) also builds `assembleRelease` (unsigned) and `assembleDemo` as a smoke test; the artifacts are not uploaded.
 
 ## Code structure
 

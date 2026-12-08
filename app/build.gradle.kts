@@ -112,15 +112,16 @@ android {
             buildConfigField("boolean", "SAMPLE_TOOLS", "true")
         }
         getByName("release") {
-            buildConfigField("boolean", "SAMPLE_TOOLS", "false")
-        }
-        // Optimized like a release (R8, not debuggable) so demos show real smoothness, but keeps the
-        // sample-data switch and installs with the debug key.
-        create("demo") {
-            initWith(getByName("release"))
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            buildConfigField("boolean", "SAMPLE_TOOLS", "false")
+        }
+        // Optimized like a release (R8, not debuggable) so demos show real smoothness; initWith
+        // carries over the R8 configuration, so only the debug signature and the sample-data
+        // switch differ from release.
+        create("demo") {
+            initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
             buildConfigField("boolean", "SAMPLE_TOOLS", "true")
             matchingFallbacks += listOf("release")
@@ -358,6 +359,94 @@ abstract class CheckDocsTask : DefaultTask() {
     }
 }
 
+/**
+ * Fails when the R8 mapping shows a renamed name the app relies on being stable: JNI entry
+ * points (the native side binds Java_<class>_<method>, so both the class and the method name
+ * must survive), the JCA provider classes Ed25519Provider registers, and termlib's libvterm
+ * JNI class. Kept names never appear as a rename source in a mapping file; each expected class
+ * may still appear with an identical target when only some members were renamed.
+ */
+abstract class CheckMinifiedMappingTask : DefaultTask() {
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val mappings: ConfigurableFileCollection
+
+    /** Class name to the member names that must not be renamed; an empty set checks the class only. */
+    private val requiredNames = mapOf(
+        // libztpty.so binds Java_dev_zerotermux_terminal_data_PtyProcess_<method>.
+        "dev.zerotermux.terminal.data.PtyProcess" to setOf(
+            "nativeSpawn", "nativeWaitPid", "nativeKill", "nativeSetWindowSize", "nativeClose",
+        ),
+        // termlib's libvterm binds Java_org_connectbot_terminal_TerminalNative_<method>.
+        "org.connectbot.terminal.TerminalNative" to setOf(
+            "nativeInit", "nativeDestroy", "nativeWriteInputBuffer", "nativeWriteInputArray",
+            "nativeResize", "nativeDispatchKey", "nativeDispatchCharacter", "nativePaste",
+            "nativeGetCells", "nativeSetPaletteColors", "nativeSetDefaultColors",
+            "nativeSetBoldHighbright",
+        ),
+        // The JCA instantiates these through the class names Ed25519Provider registers.
+        "dev.zerotermux.ssh.data.Ed25519PublicKeyFactory" to emptySet(),
+        "dev.zerotermux.ssh.data.Ed25519VerifySignature" to emptySet(),
+        // sshlib's Ed25519Provider builds the JCA service class names from java.`package`.name
+        // at run time, so these classes must keep both their names and their package.
+        "org.connectbot.sshlib.crypto.ed25519.Ed25519Provider" to emptySet(),
+        "org.connectbot.sshlib.crypto.ed25519.Ed25519KeyFactory" to emptySet(),
+        "org.connectbot.sshlib.crypto.ed25519.Ed25519KeyPairGenerator" to emptySet(),
+    )
+
+    @TaskAction
+    fun run() {
+        val problems = mutableListOf<String>()
+        mappings.files.sortedBy { it.path }.forEach { mapping ->
+            if (!mapping.isFile) {
+                problems += "${mapping.path}: mapping file missing (was the variant built with R8?)"
+            } else {
+                checkMapping(mapping, problems)
+            }
+        }
+        if (problems.isEmpty()) {
+            logger.lifecycle("checkMinifiedMapping: all required names kept")
+        } else {
+            throw GradleException(
+                "R8 renamed names the app needs stable:\n" + problems.joinToString("\n") { "  $it" }
+            )
+        }
+    }
+
+    private fun checkMapping(file: File, problems: MutableList<String>) {
+        var section = ""
+        file.forEachLine { line ->
+            if (line.isBlank() || line.trimStart().startsWith("#")) return@forEachLine
+            if (line[0] == ' ' || line[0] == '\t') {
+                checkMember(file, section, line, problems)
+                return@forEachLine
+            }
+            // Class header: "original.name -> obfuscated.name:".
+            val arrow = line.indexOf(" -> ")
+            if (arrow <= 0 || !line.endsWith(":")) return@forEachLine
+            val original = line.substring(0, arrow)
+            val obfuscated = line.substring(arrow + 4, line.length - 1)
+            section = original
+            if (original in requiredNames && obfuscated != original) {
+                problems += "${file.name}: class $original renamed to $obfuscated"
+            }
+        }
+    }
+
+    private fun checkMember(file: File, section: String, line: String, problems: MutableList<String>) {
+        val required = requiredNames[section] ?: return
+        val arrow = line.indexOf(" -> ")
+        if (arrow <= 0) return
+        val source = line.substring(0, arrow).trim()
+        val obfuscated = line.substring(arrow + 4).trim()
+        val name = source.substringBefore("(").substringAfterLast(" ")
+        if (name in required && obfuscated != name) {
+            problems += "${file.name}: $section.$name renamed to $obfuscated"
+        }
+    }
+}
+
 val architectureSources = fileTree("src/main/java") {
     include("**/*.kt")
 }
@@ -382,6 +471,17 @@ val checkDocs = tasks.register<CheckDocsTask>("checkDocs") {
     description = "Checks that every document has both Chinese and English versions"
     documents.from(docsTree)
     repositoryRoot.set(repositoryRootDir)
+}
+
+val checkMinifiedMapping = tasks.register<CheckMinifiedMappingTask>("checkMinifiedMapping") {
+    group = "verification"
+    description = "Checks that R8 kept the class and member names JNI and JCA lookups rely on"
+    // merge<Variant>ComposeMapping is the task that writes outputs/mapping/<variant>/mapping.txt.
+    dependsOn("mergeReleaseComposeMapping", "mergeDemoComposeMapping")
+    mappings.from(
+        file("build/outputs/mapping/release/mapping.txt"),
+        file("build/outputs/mapping/demo/mapping.txt"),
+    )
 }
 
 val runtimeJniLibsDir = File(projectDir, "src/main/jniLibs")
@@ -461,5 +561,5 @@ tasks.named("preBuild") {
 }
 
 tasks.named("check") {
-    dependsOn(checkArchitecture, checkDocs, checkNativeAlignment)
+    dependsOn(checkArchitecture, checkDocs, checkNativeAlignment, checkMinifiedMapping)
 }
