@@ -28,8 +28,18 @@ internal interface SshConnectCallbacks {
     /** The password for password sign-in; null skips password authentication. */
     suspend fun password(): String?
 
-    /** The identity to sign in with; null skips public-key authentication. */
-    suspend fun identity(): SshIdentity?
+    /**
+     * The stored keys public-key sign-in may try, most preferred first. The connector probes
+     * each on the same connection and calls [identity] only for the keys the server accepts;
+     * an empty list skips public-key authentication entirely.
+     */
+    suspend fun publicKeys(): List<SshKey>
+
+    /**
+     * The signing identity for [key], asking for a passphrase or waiting on a security key
+     * when it needs one; null declines this key and the next candidate is tried.
+     */
+    suspend fun identity(key: SshKey): SshIdentity?
 
     /**
      * One round of keyboard-interactive questions from the server; return one answer per

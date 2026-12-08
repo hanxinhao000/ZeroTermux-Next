@@ -200,6 +200,11 @@ internal class MockSshAuthFlow(
         secretDecision?.complete(secret)
     }
 
+    /** The mock has one key and no fallback order; declining its passphrase ends the attempt. */
+    override fun skipSecret() {
+        cancel()
+    }
+
     override fun submitAnswers(answers: List<String>) {
         answersDecision?.complete(answers)
     }

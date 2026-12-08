@@ -5,6 +5,7 @@ import dev.zerotermux.ssh.HostQuestions
 import dev.zerotermux.ssh.SshConnectCallbacks
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshIdentity
+import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.data.SshConnector
 import java.net.InetSocketAddress
 import java.nio.file.Files
@@ -108,7 +109,8 @@ class SftpSyncStoreTest {
     private class PasswordCallbacks : SshConnectCallbacks {
         override suspend fun confirmHostKey(presented: HostKey, known: HostKey?): Boolean = true
         override suspend fun password(): String? = "s3cret"
-        override suspend fun identity(): SshIdentity? = null
+        override suspend fun publicKeys(): List<SshKey> = emptyList()
+        override suspend fun identity(key: SshKey): SshIdentity? = null
         override suspend fun questions(questions: HostQuestions): List<String>? = null
     }
 }

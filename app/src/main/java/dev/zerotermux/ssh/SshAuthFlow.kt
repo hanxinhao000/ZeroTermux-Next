@@ -18,6 +18,8 @@ internal data class SshAuthState(
     val wrongSecret: Boolean = false,
     val failure: SshConnectException.Kind? = null,
     val succeeded: Boolean = false,
+    /** The key a passphrase prompt belongs to; null falls back to the host's configured key. */
+    val keyName: String? = null,
 )
 
 /**
@@ -36,6 +38,12 @@ internal interface SshAuthFlow {
 
     /** Answers the pending secret prompt: the account password, a key passphrase or a PIN. */
     fun submitSecret(secret: String)
+
+    /**
+     * Declines the pending secret prompt without ending the attempt: a key passphrase the
+     * person does not want to give up skips that key and sign-in moves to the next one.
+     */
+    fun skipSecret()
 
     /** Answers the pending keyboard-interactive round, one answer per prompt. */
     fun submitAnswers(answers: List<String>)

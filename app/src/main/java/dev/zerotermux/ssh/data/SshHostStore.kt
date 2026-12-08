@@ -37,6 +37,22 @@ internal class SshHostStore(
         }
     }
 
+    /**
+     * Points [hostId]'s key sign-in at [keyId]: when a fallback key was the one the server
+     * accepted, it becomes the host's key so later connects try it first.
+     */
+    fun adoptKey(hostId: String, keyId: String) {
+        update { list ->
+            list.map {
+                if (it.id == hostId && it.authentication.keyId != keyId) {
+                    it.copy(authentication = it.authentication.copy(keyId = keyId))
+                } else {
+                    it
+                }
+            }
+        }
+    }
+
     private fun readHosts(): List<SshHost> {
         val saved = storage.getString(KEY_HOSTS)
         if (!saved.isNullOrBlank()) return SshHostJson.decode(saved)

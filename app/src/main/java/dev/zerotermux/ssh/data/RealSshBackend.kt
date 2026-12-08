@@ -6,7 +6,6 @@ import dev.zerotermux.ssh.RemoteSystem
 import dev.zerotermux.ssh.SshAuthFlow
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshHostDraft
-import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.SshPreviewState
 import dev.zerotermux.ssh.hasSameEndpoint
 import java.util.UUID
@@ -74,19 +73,20 @@ internal class RealSshBackend(
      * [reauthSessionId] the finished connection is swapped into that live session instead of
      * waiting for a new one — the interactive half of a reconnect.
      */
-    fun beginAuth(host: SshHost, key: SshKey?, reauthSessionId: String? = null): SshAuthFlow {
+    fun beginAuth(host: SshHost, reauthSessionId: String? = null): SshAuthFlow {
         // A previous attempt that connected but was never opened would leak its connection.
         pendingConnections.remove(host.id)?.session?.let { stale ->
             scope.launch { stale.disconnect() }
         }
         return SshConnectFlow(
             host = host,
-            key = key,
             keyStore = keyStore,
             scope = scope,
             onTrustHostKey = { trustHostKey(host.id, it) },
-            onConnected = { session, password ->
+            onConnected = { session, password, key ->
                 password?.let { passwords[host.id] = it }
+                // A fallback key that signed in becomes the host's key for next time.
+                key?.let { hostStore.adoptKey(host.id, it.id) }
                 val target = reauthSessionId
                 if (target == null) {
                     pendingConnections[host.id] = PendingConnection(session, password)

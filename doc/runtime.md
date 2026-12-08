@@ -77,7 +77,7 @@
 传输方式：
 
 - **WebDAV**：标准的 MKCOL/PROPFIND/GET/PUT 与 HTTP 基本认证，只走 https；http 只在本地测试服务器上由应用内部的开关放开，用户配置拒绝它。
-- **SFTP**：复用 SSH 连接与主机密钥确认流程（`ssh/` 包），文件放在用户指定的目录下，目录不存在时逐级创建。
+- **SFTP**：复用 SSH 连接的认证流程（`ssh/` 包），含主机密钥确认、主密钥被拒后依次尝试用户其他密钥并把被接受者记为主机认证密钥的规则；文件放在用户指定的目录下，目录不存在时逐级创建。
 - **Workers**：`tools/sync-worker/` 里的最小 Cloudflare Worker，以 Bearer 令牌认证，对两个对象提供 GET/HEAD/PUT，版本与修改时间放在响应头。缺 KV 绑定、缺令牌、令牌不对分别返回 `missing_kv_binding`、`missing_token` 与 401 `unauthorized`（错误同时带 `X-Sync-Error` 头，HEAD 回复没有 body 也能读到），应用映射成各自的失败文案。应用端只依赖这组接口契约，不绑定 Cloudflare，任何实现同样协议的服务都能用。部署只需控制台粘贴，不需要 wrangler、npm 或构建：
   1. Cloudflare 控制台进入 Workers & Pages，点 Create，选 Hello World 模板并部署；
   2. 打开新建的 Worker，进入代码编辑器，删掉默认代码，粘贴 `worker.js` 全文，点 Deploy；

@@ -196,7 +196,8 @@ internal fun SshAuthenticationDialog(
         AuthStep.TimedOut -> stringResource(R.string.ssh_auth_timed_out)
         AuthStep.Failed -> stringResource(R.string.ssh_auth_failed)
     }
-    val keyName = key?.name.orEmpty()
+    // A passphrase prompt may belong to a fallback key, not the host's configured one.
+    val keyName = auth.keyName ?: key?.name.orEmpty()
     val body = when (step) {
         AuthStep.HostKeyNew -> stringResource(R.string.ssh_host_key_new_body)
         AuthStep.HostKeyChanged -> stringResource(R.string.ssh_host_key_changed_body)
@@ -237,10 +238,15 @@ internal fun SshAuthenticationDialog(
 
     // Walking away abandons the attempt: onClose drops the flow, so a cancel the person chose
     // closes the dialog instead of landing on the ended page, which is only for endings the
-    // flow reports on its own, like a security key that never answered.
+    // flow reports on its own, like a security key that never answered. A passphrase prompt is
+    // different: declining it skips that one key and the attempt moves to the next.
+    fun dismiss() {
+        if (step == AuthStep.Passphrase) flow.skipSecret() else onClose()
+    }
+
     val colors = MaterialTheme.colorScheme
     AlertDialog(
-        onDismissRequest = onClose,
+        onDismissRequest = ::dismiss,
         title = { Text(title, color = if (step == AuthStep.HostKeyChanged) colors.error else Color.Unspecified) },
         text = {
             Column(
@@ -316,7 +322,7 @@ internal fun SshAuthenticationDialog(
                 AuthStep.HostKeyChanged -> ActionTextButton(onClick = { flow.trustHostKey() }, contentColor = colors.error) {
                     Text(stringResource(R.string.ssh_host_key_replace))
                 }
-                else -> ActionTextButton(onClick = onClose) {
+                else -> ActionTextButton(onClick = ::dismiss) {
                     Text(stringResource(if (finished) R.string.close else R.string.cancel))
                 }
             }

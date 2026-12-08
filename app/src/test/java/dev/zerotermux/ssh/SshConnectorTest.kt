@@ -17,7 +17,10 @@ import java.security.spec.ECGenParameterSpec
 import java.security.spec.ECParameterSpec
 import java.security.spec.ECPoint
 import java.security.spec.ECPublicKeySpec
+import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -108,19 +111,49 @@ class SshConnectorTest {
                 username == "user" && key.encoded.contentEquals(clientKeys.public.encoded)
             }
         }
-        val callbacks = TestCallbacks().apply { identityResult = TestIdentity(clientKeys) }
+        val callbacks = TestCallbacks().apply { offer(TestIdentity(clientKeys)) }
         val host = sshHost(server).copy(authentication = SshAuthentication(SshAuthMethod.Key))
         val connection = SshConnector().connect(host, callbacks)
         connection.disconnect()
     }
 
     @Test(timeout = 60_000)
+    fun `offered keys are probed in order and only the accepted one signs`() = runBlocking {
+        val first = clientKeyPair()
+        val second = clientKeyPair()
+        val probes = CopyOnWriteArrayList<ByteArray>()
+        val server = startServer(hostKeyPair(), EchoShellFactory()) {
+            publickeyAuthenticator = PublickeyAuthenticator { username, key, _ ->
+                probes += key.encoded
+                username == "user" && key.encoded.contentEquals(second.public.encoded)
+            }
+        }
+        val callbacks = TestCallbacks().apply {
+            offer(TestIdentity(first))
+            offer(TestIdentity(second))
+        }
+        val host = sshHost(server).copy(authentication = SshAuthentication(SshAuthMethod.Key))
+        val connection = SshConnector().connect(host, callbacks)
+        connection.disconnect()
+        // The rejected key is probed once; the accepted one is probed and then verified.
+        assertEquals(
+            listOf(first.public.encoded.toList(), second.public.encoded.toList(), second.public.encoded.toList()),
+            probes.map { it.toList() },
+        )
+        assertEquals(listOf("key-1"), callbacks.askedKeyIds)
+    }
+
+    @Test(timeout = 60_000)
     fun `a rejected public key is not retried`() = runBlocking {
         val clientKeys = clientKeyPair()
+        val authCalls = AtomicInteger()
         val server = startServer(hostKeyPair(), EchoShellFactory()) {
-            publickeyAuthenticator = PublickeyAuthenticator { _, _, _ -> false }
+            publickeyAuthenticator = PublickeyAuthenticator { _, _, _ ->
+                authCalls.incrementAndGet()
+                false
+            }
         }
-        val callbacks = TestCallbacks().apply { identityResult = TestIdentity(clientKeys) }
+        val callbacks = TestCallbacks().apply { offer(TestIdentity(clientKeys)) }
         val host = sshHost(server).copy(authentication = SshAuthentication(SshAuthMethod.Key))
         try {
             SshConnector().connect(host, callbacks)
@@ -128,8 +161,10 @@ class SshConnectorTest {
         } catch (e: SshConnectException) {
             assertEquals(SshConnectException.Kind.AuthFailed, e.kind)
         }
-        // The same key cannot succeed again unchanged; one offer, one rejection, done.
-        assertEquals(1, callbacks.identityCalls)
+        // One probe, one rejection, done: the same key cannot succeed again unchanged, and a
+        // declined identity never reaches the signature step at all.
+        assertEquals(1, authCalls.get())
+        assertEquals(0, callbacks.identityCalls)
     }
 
     @Test(timeout = 60_000)
@@ -145,7 +180,7 @@ class SshConnectorTest {
                 username == "user" && publicKey.encoded.contentEquals(expected.encoded)
             }
         }
-        val callbacks = TestCallbacks().apply { identityResult = identity }
+        val callbacks = TestCallbacks().apply { offer(identity) }
         val host = sshHost(server).copy(authentication = SshAuthentication(SshAuthMethod.Key))
         val connection = SshConnector().connect(host, callbacks)
         connection.disconnect()
@@ -417,9 +452,33 @@ class SshConnectorTest {
         var hostKeyResult = true
         var passwordResult: String? = null
         var passwordAnswer: (() -> String?)? = null
-        var identityResult: SshIdentity? = null
+        /** The keys offered for public-key sign-in, and the identity each resolves to. */
+        val offeredKeys = mutableListOf<SshKey>()
+        private val identities = mutableMapOf<String, SshIdentity>()
         var identityCalls = 0
+        val askedKeyIds = mutableListOf<String>()
         var questionsAnswer: ((HostQuestions) -> List<String>?)? = null
+
+        /** Offers [identity] for public-key sign-in under a fresh key id. */
+        fun offer(identity: SshIdentity, id: String = "key-${offeredKeys.size}"): SshKey {
+            val key = SshKey(
+                id = id,
+                name = id,
+                type = when (identity.algorithm) {
+                    "ecdsa-sha2-nistp384" -> SshKeyType.EcdsaP384
+                    "ssh-ed25519" -> SshKeyType.Ed25519
+                    else -> SshKeyType.Rsa
+                },
+                origin = SshKeyOrigin.Generated,
+                passphrase = false,
+                pin = false,
+                createdAt = 0,
+                blob = Base64.getEncoder().encodeToString(identity.publicKeyBlob),
+            )
+            offeredKeys += key
+            identities[id] = identity
+            return key
+        }
 
         override suspend fun confirmHostKey(presented: HostKey, known: HostKey?): Boolean {
             presentedKeys += presented
@@ -432,9 +491,12 @@ class SshConnectorTest {
             return passwordAnswer?.invoke() ?: passwordResult
         }
 
-        override suspend fun identity(): SshIdentity? {
+        override suspend fun publicKeys(): List<SshKey> = offeredKeys.toList()
+
+        override suspend fun identity(key: SshKey): SshIdentity? {
             identityCalls++
-            return identityResult
+            askedKeyIds += key.id
+            return identities[key.id]
         }
 
         override suspend fun questions(questions: HostQuestions): List<String>? {

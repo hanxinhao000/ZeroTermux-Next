@@ -227,11 +227,10 @@ internal class SyncService(
         val deferred = CompletableDeferred<SshClientSession>()
         val flow = SshConnectFlow(
             host = host,
-            key = key,
             keyStore = keyStore,
             scope = scope,
             onTrustHostKey = { presented -> trustSyncHostKey(presented) },
-            onConnected = { session, _ ->
+            onConnected = { session, _, _ ->
                 // A retry after the run already failed would orphan this connection.
                 if (!deferred.complete(session)) scope.launch { session.disconnect() }
             },
@@ -311,9 +310,14 @@ private class AutoSyncCallbacks(
 
     override suspend fun password(): String? = null
 
-    override suspend fun identity(): SshIdentity? {
-        val id = keyId ?: return null
-        return (keyStore.identity(id, null) as? IdentityResult.Ready)?.identity
+    // Automatic sync cannot prompt for a passphrase, so only an already-unlocked key signs.
+    override suspend fun publicKeys(): List<SshKey> {
+        val id = keyId ?: return emptyList()
+        return listOfNotNull(keyStore.find(id)).filter { !it.type.securityKey }
+    }
+
+    override suspend fun identity(key: SshKey): SshIdentity? {
+        return (keyStore.identity(key.id, null) as? IdentityResult.Ready)?.identity
     }
 
     override suspend fun questions(questions: HostQuestions): List<String>? = null

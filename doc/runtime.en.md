@@ -77,7 +77,7 @@ The sync payload is two objects; the three transports are only different places 
 Transports:
 
 - **WebDAV**: standard MKCOL/PROPFIND/GET/PUT with HTTP basic authentication, https only; http is allowed solely for the local test server through an internal switch — user configurations reject it.
-- **SFTP**: reuses the SSH connection and host-key confirmation flow (the `ssh/` package); files live in the user-chosen directory, created level by level when missing.
+- **SFTP**: reuses the SSH connection's authentication flow (the `ssh/` package), including host-key confirmation, trying the person's other keys in turn after the host's key is rejected and recording the accepted one as the host's key; files live in the user-chosen directory, created level by level when missing.
 - **Workers**: the minimal Cloudflare Worker in `tools/sync-worker/`, authenticated by a bearer token, offering GET/HEAD/PUT on the two objects with version and modification time in response headers. A missing KV binding, a missing token and a wrong token answer `missing_kv_binding`, `missing_token` and 401 `unauthorized` respectively (every error also carries an `X-Sync-Error` header so HEAD replies, which have no body, report the same kind); the app maps each to its own failure message. The app depends only on this interface contract, not on Cloudflare — any service speaking the same protocol works. Deploying takes only the dashboard, no wrangler, npm or build step:
   1. In the Cloudflare dashboard open Workers & Pages, press Create, pick the Hello World template and deploy it;
   2. Open the new Worker, open its code editor, delete the default code, paste the whole `worker.js` and press Deploy;

@@ -6,11 +6,13 @@ import dev.zerotermux.ssh.HostQuestions
 import dev.zerotermux.ssh.IdentityResult
 import dev.zerotermux.ssh.SshAuthFlow
 import dev.zerotermux.ssh.SshAuthState
+import dev.zerotermux.ssh.SshAuthMethod
 import dev.zerotermux.ssh.SshConnectCallbacks
 import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshIdentity
 import dev.zerotermux.ssh.SshKey
+import dev.zerotermux.ssh.SshKeyType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -26,20 +28,24 @@ import kotlinx.coroutines.withContext
  * The real connection attempt as an [SshAuthFlow]: [SshConnector.connect] runs in the
  * background and its callbacks become steps — the host key waits on [trustHostKey], a password,
  * key passphrase or keyboard-interactive round waits on the matching submit. When sign-in
- * succeeds the live connection goes to [onConnected] with the password it used (if any), so
- * the session can reconnect later without asking again; failures land on [AuthStep.Failed]
+ * succeeds the live connection goes to [onConnected] with the password it used (if any) and
+ * the key that signed in (if any), so the session can reconnect later without asking again
+ * and the host can keep the key the server accepted; failures land on [AuthStep.Failed]
  * with the [SshConnectException.Kind] to show.
+ *
+ * Public-key sign-in tries the host's configured key first, then the user's other software
+ * keys in ECDSA P-384 → Ed25519 → RSA order — the order OpenSSH's own client uses — all on the
+ * one connection cbssh keeps open for the whole attempt.
  *
  * [connect] is a parameter so tests can drive the callbacks without a server; production uses
  * [SshConnector.connect].
  */
 internal class SshConnectFlow(
     private val host: SshHost,
-    private val key: SshKey?,
     private val keyStore: SshKeyStore,
     private val scope: CoroutineScope,
     private val onTrustHostKey: (HostKey) -> Unit,
-    private val onConnected: (SshClientSession, String?) -> Unit,
+    private val onConnected: (SshClientSession, String?, SshKey?) -> Unit,
     /**
      * The host as stored now; a retry after trusting a key or editing the host must not
      * connect with the snapshot the attempt started with.
@@ -63,6 +69,9 @@ internal class SshConnectFlow(
     @Volatile private var secretDecision: CompletableDeferred<String?>? = null
     @Volatile private var answersDecision: CompletableDeferred<List<String>?>? = null
 
+    /** The key whose identity signed in, for [onConnected] to hand back to the host. */
+    @Volatile private var authenticatedKey: SshKey? = null
+
     private var lastQuestions: HostQuestions? = null
     private var passwordRounds = 0
     private var questionRounds = 0
@@ -79,9 +88,10 @@ internal class SshConnectFlow(
         questions: HostQuestions? = null,
         wrongSecret: Boolean = false,
         failure: SshConnectException.Kind? = null,
+        keyName: String? = null,
     ) {
         round++
-        _state.value = SshAuthState(step, presented, questions, round, wrongSecret, failure)
+        _state.value = SshAuthState(step, presented, questions, round, wrongSecret, failure, keyName = keyName)
     }
 
     private fun finish(step: AuthStep) {
@@ -103,9 +113,35 @@ internal class SshConnectFlow(
         passwordRounds = 0
         questionRounds = 0
         suppliedPassword = null
+        authenticatedKey = null
         emit(AuthStep.Connecting)
         val mine = attempt
         job = scope.launch { run(mine) }
+    }
+
+    /**
+     * The keys public-key sign-in may try: the configured one first, then every other software
+     * key the store holds, ordered ECDSA P-384 → Ed25519 → RSA like OpenSSH's client. Example
+     * and security keys never sign; a key the server already rejected is not offered twice.
+     */
+    private fun signInKeys(): List<SshKey> {
+        val current = currentHost()
+        if (current.authentication.method == SshAuthMethod.Password) return emptyList()
+        val configured = keyStore.find(current.authentication.keyId)
+        val others = if (current.authentication.method == SshAuthMethod.Key) {
+            keyStore.keys.value
+                .filter {
+                    it.id != configured?.id &&
+                        !it.id.startsWith(SshKeyStore.EXAMPLE_PREFIX) &&
+                        !it.type.securityKey
+                }
+                .sortedBy { SIGN_IN_ORDER.indexOf(it.type) }
+        } else {
+            emptyList()
+        }
+        return (listOfNotNull(configured) + others)
+            .filter { !it.type.securityKey }
+            .distinctBy { it.blob }
     }
 
     private suspend fun run(mine: Int) {
@@ -139,27 +175,28 @@ internal class SshConnectFlow(
                 return answer
             }
 
-            override suspend fun identity(): SshIdentity? {
-                val signingKey = key ?: return null
+            override suspend fun publicKeys(): List<SshKey> = signInKeys()
+
+            override suspend fun identity(key: SshKey): SshIdentity? {
                 // Security keys cannot produce an SshIdentity yet; the key store would answer
                 // Unsupported for them anyway, so skip the round trip.
-                if (signingKey.type.securityKey) return null
+                if (key.type.securityKey) return null
                 // A key the store already unlocked signs without asking; only a locked
                 // passphrase key prompts, and only its WrongPassphrase reaches the loop.
-                when (val cached = keyStore.identity(signingKey.id, null)) {
-                    is IdentityResult.Ready -> return cached.identity
+                when (val cached = keyStore.identity(key.id, null)) {
+                    is IdentityResult.Ready -> return cached.identity.also { authenticatedKey = key }
                     IdentityResult.WrongPassphrase -> Unit
                     else -> return null
                 }
                 var wrong = false
                 while (true) {
                     val decision = CompletableDeferred<String?>().also { secretDecision = it }
-                    emit(AuthStep.Passphrase, wrongSecret = wrong)
+                    emit(AuthStep.Passphrase, wrongSecret = wrong, keyName = key.name)
                     val passphrase = decision.await()
                     secretDecision = null
-                    val result = passphrase?.let { keyStore.identity(signingKey.id, it) } ?: return null
+                    val result = passphrase?.let { keyStore.identity(key.id, it) } ?: return null
                     when (result) {
-                        is IdentityResult.Ready -> return result.identity
+                        is IdentityResult.Ready -> return result.identity.also { authenticatedKey = key }
                         // The mark stays on while the next passphrase is awaited.
                         IdentityResult.WrongPassphrase -> wrong = true
                         else -> return null
@@ -190,7 +227,7 @@ internal class SshConnectFlow(
                 withContext(NonCancellable) { session.disconnect() }
                 return
             }
-            onConnected(session, suppliedPassword)
+            onConnected(session, suppliedPassword, authenticatedKey)
             succeed()
         } catch (e: CancellationException) {
             if (mine == attempt) finish(AuthStep.Canceled)
@@ -210,6 +247,10 @@ internal class SshConnectFlow(
 
     override fun submitSecret(secret: String) {
         secretDecision?.complete(secret)
+    }
+
+    override fun skipSecret() {
+        secretDecision?.complete(null)
     }
 
     override fun submitAnswers(answers: List<String>) {
@@ -235,5 +276,10 @@ internal class SshConnectFlow(
             return
         }
         restart()
+    }
+
+    private companion object {
+        /** The order OpenSSH's client tries key types in; the configured key always leads. */
+        val SIGN_IN_ORDER = listOf(SshKeyType.EcdsaP384, SshKeyType.Ed25519, SshKeyType.Rsa)
     }
 }

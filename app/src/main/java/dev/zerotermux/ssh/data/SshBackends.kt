@@ -58,7 +58,7 @@ internal class SshBackends(
         authFlow.value = if (host.id.startsWith(EXAMPLE_PREFIX)) {
             mock.authFlow(host, key)
         } else {
-            real.beginAuth(host, key)
+            real.beginAuth(host)
         }
     }
 
@@ -71,7 +71,7 @@ internal class SshBackends(
         authFlow.value = if (host.id.startsWith(EXAMPLE_PREFIX)) {
             mock.authFlow(host, key)
         } else {
-            real.beginAuth(host, key, sessionId)
+            real.beginAuth(host, sessionId)
         }
     }
 

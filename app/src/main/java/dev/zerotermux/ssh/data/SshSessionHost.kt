@@ -13,6 +13,7 @@ import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshIdentity
+import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.SshPreviewSession
 import dev.zerotermux.terminal.TerminalTransport
 import dev.zerotermux.terminal.data.TerminalSessionService
@@ -400,10 +401,16 @@ internal class SshSessionHost(
 
             override suspend fun password(): String? = password
 
-            override suspend fun identity(): SshIdentity? {
-                if (host.authentication.method == SshAuthMethod.Password) return null
-                val keyId = host.authentication.keyId ?: return null
-                return when (val result = keyStore.identity(keyId, null)) {
+            // Only the key the host remembers may sign; the fallback order belongs to the
+            // interactive dialog, which a silent reconnect cannot ask through.
+            override suspend fun publicKeys(): List<SshKey> {
+                if (host.authentication.method == SshAuthMethod.Password) return emptyList()
+                return listOfNotNull(keyStore.find(host.authentication.keyId))
+                    .filter { !it.type.securityKey }
+            }
+
+            override suspend fun identity(key: SshKey): SshIdentity? {
+                return when (val result = keyStore.identity(key.id, null)) {
                     is IdentityResult.Ready -> result.identity
                     else -> null
                 }

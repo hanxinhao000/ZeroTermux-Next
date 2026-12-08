@@ -32,6 +32,7 @@ import dev.zerotermux.ssh.SshConnectCallbacks
 import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshIdentity
+import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.terminal.TerminalTransport
 
 /**
@@ -195,6 +196,10 @@ internal class SshConnector(
      * (waiting for the key, PIN, touch) happens inside [SshConnectCallbacks.identity].
      * [suppliedCredentials] records whether any callback produced material, which is how
      * [SshConnector.connect] tells a rejected answer from a declined one.
+     *
+     * Public-key sign-in offers every key [SshConnectCallbacks.publicKeys] lists; cbssh probes
+     * them in order on this one connection and asks for a signature only on keys the server
+     * accepts, so a declined identity simply moves the attempt to the next key.
      */
     private class ConnectAuthHandler(
         private val callbacks: SshConnectCallbacks,
@@ -203,20 +208,25 @@ internal class SshConnector(
         var suppliedCredentials = false
             private set
 
-        private var identity: SshIdentity? = null
+        /** The offered keys by wire blob; the signature request may rename the algorithm. */
+        private var offeredKeys: List<Pair<ByteArray, SshKey>> = emptyList()
 
         override suspend fun onPublicKeysNeeded(): List<AuthPublicKey> {
             if (method == SshAuthMethod.Password) return emptyList()
-            val asked = callbacks.identity()
-            identity = asked
-            if (asked != null) suppliedCredentials = true
-            return asked?.let { listOf(AuthPublicKey(it.algorithm, it.publicKeyBlob)) } ?: emptyList()
+            offeredKeys = callbacks.publicKeys().mapNotNull { key ->
+                val blob = runCatching { Base64.getMimeDecoder().decode(key.blob) }.getOrNull()
+                    ?: return@mapNotNull null
+                blob to key
+            }
+            return offeredKeys.map { (blob, key) -> AuthPublicKey(key.type.algorithm, blob) }
         }
 
         override suspend fun onSignatureRequest(key: AuthPublicKey, dataToSign: ByteArray): ByteArray? {
-            val signature = identity?.sign(dataToSign)
-            if (signature != null) suppliedCredentials = true
-            return signature
+            val offered = offeredKeys.firstOrNull { (blob, _) -> blob.contentEquals(key.publicKeyBlob) }
+                ?.second ?: return null
+            val identity = callbacks.identity(offered) ?: return null
+            suppliedCredentials = true
+            return identity.sign(dataToSign)
         }
 
         override suspend fun onKeyboardInteractivePrompt(

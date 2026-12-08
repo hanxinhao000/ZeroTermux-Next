@@ -66,14 +66,13 @@ class SshConnectFlowTest {
 
     private fun newFlow(
         host: SshHost,
-        key: dev.zerotermux.ssh.SshKey? = null,
         connect: suspend (SshConnectCallbacks) -> SshClientSession,
+        store: SshKeyStore = keyStore,
         onTrustHostKey: (HostKey) -> Unit = {},
-        onConnected: (SshClientSession, String?) -> Unit = { _, _ -> },
+        onConnected: (SshClientSession, String?, dev.zerotermux.ssh.SshKey?) -> Unit = { _, _, _ -> },
     ) = SshConnectFlow(
         host = host,
-        key = key,
-        keyStore = keyStore,
+        keyStore = store,
         scope = scope,
         onTrustHostKey = onTrustHostKey,
         onConnected = onConnected,
@@ -100,7 +99,7 @@ class SshConnectFlowTest {
                 FakeSession()
             },
             onTrustHostKey = { trusted += it },
-            onConnected = { session, password -> connected += session to password },
+            onConnected = { session, password, _ -> connected += session to password },
         )
         try {
             val keyStep = awaitStep(flow, AuthStep.HostKeyNew)
@@ -201,7 +200,7 @@ class SshConnectFlowTest {
                 callbacks.password()
                 FakeSession()
             },
-            onConnected = { _, password -> supplied += password },
+            onConnected = { _, password, _ -> supplied += password },
         )
         try {
             awaitStep(flow, AuthStep.HostKeyNew).let { flow.trustHostKey() }
@@ -292,10 +291,11 @@ class SshConnectFlowTest {
         val generated = runBlocking { keyStore.generateKey("laptop", SshKeyType.Ed25519, "s3cret") }
         val flow = newFlow(
             host(SshAuthMethod.Key, generated.id),
-            key = generated,
             connect = { callbacks ->
                 callbacks.confirmHostKey(HostKey("ED25519", "SHA256:x"), null)
-                val identity = callbacks.identity()
+                val offered = callbacks.publicKeys().single()
+                assertEquals(generated.id, offered.id)
+                val identity = callbacks.identity(offered)
                 assertTrue(identity is dev.zerotermux.ssh.SshIdentity)
                 FakeSession()
             },
@@ -319,13 +319,13 @@ class SshConnectFlowTest {
         val generated = runBlocking { keyStore.generateKey("laptop", SshKeyType.Ed25519, "s3cret") }
         val flow = newFlow(
             host(SshAuthMethod.Key, generated.id),
-            key = generated,
             connect = { callbacks ->
                 callbacks.confirmHostKey(HostKey("ED25519", "SHA256:x"), null)
                 // The first call unlocks with the passphrase; the second must reuse the
                 // unlocked key instead of prompting again — or accepting any input.
-                assertTrue(callbacks.identity() is dev.zerotermux.ssh.SshIdentity)
-                assertTrue(callbacks.identity() is dev.zerotermux.ssh.SshIdentity)
+                val offered = callbacks.publicKeys().single()
+                assertTrue(callbacks.identity(offered) is dev.zerotermux.ssh.SshIdentity)
+                assertTrue(callbacks.identity(offered) is dev.zerotermux.ssh.SshIdentity)
                 FakeSession()
             },
         )
@@ -334,6 +334,70 @@ class SshConnectFlowTest {
             awaitStep(flow, AuthStep.Passphrase)
             flow.submitSecret("s3cret")
             assertTrue(withTimeout(10_000) { flow.state.first { it.succeeded } }.succeeded)
+        } finally {
+            flow.cancel()
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun `fallback keys are offered configured first, then P-384 Ed25519 RSA`() = runBlocking {
+        val store = SshKeyStore(MemoryStorage(), MemorySealer(), showExamples = false)
+        val p384 = runBlocking { store.generateKey("p384", SshKeyType.EcdsaP384, null) }
+        val ed25519 = runBlocking { store.generateKey("ed25519", SshKeyType.Ed25519, null) }
+        val rsa = runBlocking { store.generateKey("rsa", SshKeyType.Rsa, null) }
+        // Example and security keys exist in the store but must never be offered.
+        store.setExamples(true)
+        store.registerSecurityKey("token", pin = false)
+        val offered = mutableListOf<List<String>>()
+        val flow = newFlow(
+            host(SshAuthMethod.Key, ed25519.id),
+            store = store,
+            connect = { callbacks ->
+                callbacks.confirmHostKey(HostKey("ED25519", "SHA256:x"), null)
+                offered += callbacks.publicKeys().map { it.id }
+                FakeSession()
+            },
+        )
+        try {
+            awaitStep(flow, AuthStep.HostKeyNew).let { flow.trustHostKey() }
+            assertTrue(withTimeout(10_000) { flow.state.first { it.succeeded } }.succeeded)
+            // The configured key leads even though it is not the preferred type; the rest
+            // follow the OpenSSH order, and neither example nor security keys appear.
+            assertEquals(listOf(ed25519.id, p384.id, rsa.id), offered.single())
+        } finally {
+            flow.cancel()
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun `skipping a passphrase declines that key and the next candidate signs`() = runBlocking {
+        val store = SshKeyStore(MemoryStorage(), MemorySealer(), showExamples = false)
+        val protectedKey = runBlocking { store.generateKey("protected", SshKeyType.Ed25519, "s3cret") }
+        val plainKey = runBlocking { store.generateKey("plain", SshKeyType.Rsa, null) }
+        val tried = mutableListOf<String>()
+        val connectedKeys = mutableListOf<dev.zerotermux.ssh.SshKey?>()
+        val flow = newFlow(
+            host(SshAuthMethod.Key, protectedKey.id),
+            store = store,
+            connect = { callbacks ->
+                callbacks.confirmHostKey(HostKey("ED25519", "SHA256:x"), null)
+                callbacks.publicKeys().forEach { key ->
+                    tried += key.id
+                    callbacks.identity(key)
+                }
+                FakeSession()
+            },
+            onConnected = { _, _, key -> connectedKeys += key },
+        )
+        try {
+            awaitStep(flow, AuthStep.HostKeyNew).let { flow.trustHostKey() }
+            val passphrase = awaitStep(flow, AuthStep.Passphrase)
+            // The prompt names the fallback key being unwrapped, not the configured one.
+            assertEquals("protected", passphrase.keyName)
+            flow.skipSecret()
+            assertTrue(withTimeout(10_000) { flow.state.first { it.succeeded } }.succeeded)
+            assertEquals(listOf(protectedKey.id, plainKey.id), tried)
+            assertEquals(plainKey.id, connectedKeys.single()?.id)
         } finally {
             flow.cancel()
         }
