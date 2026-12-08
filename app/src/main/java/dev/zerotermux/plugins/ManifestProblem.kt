@@ -51,6 +51,9 @@ internal data class ManifestProblem(val kind: Kind, val path: String) {
         /** A terminal action declares neither `script` nor `panel`. */
         NoAction,
 
+        /** A terminal action declares both `script` and `panel`; only one may run. */
+        ConflictingAction,
+
         /** A terminal action's `panel` is not declared by the same plugin. */
         UnknownPanel,
 

@@ -47,7 +47,9 @@ internal object PluginDataFiles {
 
     /**
      * An extra-keys file: `{"rows":[[key,...],...]}` or a bare array of rows. A key is a
-     * non-blank label of at most [MAX_KEY_LABEL] characters; rows and keys per row are capped.
+     * non-blank string of at most [MAX_KEY_LABEL] characters; rows and keys per row are
+     * capped. Termux's `{key, popup}` objects are not a key here — a non-string entry
+     * rejects the whole file rather than showing raw JSON as the label.
      */
     fun parseKeyLayout(json: String): List<List<String>>? {
         val value = (parseJsonDocument(json) as? JsonDocument.Parsed)?.value ?: return null
@@ -63,7 +65,7 @@ internal object PluginDataFiles {
             if (rowJson.length() > MAX_KEYS_PER_ROW) return null
             val row = mutableListOf<String>()
             for (j in 0 until rowJson.length()) {
-                val key = rowJson.optString(j, "").trim()
+                val key = (rowJson.opt(j) as? String)?.trim() ?: return null
                 if (key.isEmpty() || key.length > MAX_KEY_LABEL || key.any(Char::isISOControl)) {
                     return null
                 }

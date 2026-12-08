@@ -298,6 +298,8 @@ internal fun EnvironmentDetails(
                                             result is PluginCallResult.Failed -> pluginCallError(result)
                                             else -> stringResource(R.string.plugin_script_unsupported)
                                         },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         color = if (result is PluginCallResult.Failed ||
                                             (result is PluginCallResult.Responded && !result.response.ok)
                                         ) {

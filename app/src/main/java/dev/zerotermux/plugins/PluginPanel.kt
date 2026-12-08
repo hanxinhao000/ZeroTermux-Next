@@ -60,3 +60,14 @@ internal fun panelFieldValue(field: PanelField, values: Map<String, Any?>): Any?
         }
     }
 }
+
+/**
+ * What a form field submits when neither panel.load nor the user gave it a value: the same
+ * value the field shows before any input, so an untouched field never submits null. Choice
+ * fields always have at least one option (the schema parser rejects empty ones).
+ */
+internal fun panelFieldDefault(field: PanelField): Any = when (field.type) {
+    PanelFieldType.Text -> ""
+    PanelFieldType.Toggle -> false
+    PanelFieldType.Choice -> field.options.first().value
+}

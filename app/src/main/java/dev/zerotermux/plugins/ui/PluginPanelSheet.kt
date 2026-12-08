@@ -2,10 +2,14 @@ package dev.zerotermux.plugins.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -42,6 +46,7 @@ import dev.zerotermux.plugins.PanelKind
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginPanelData
 import dev.zerotermux.plugins.PluginPanelResult
+import dev.zerotermux.plugins.panelFieldDefault
 import dev.zerotermux.plugins.panelFieldValue
 import kotlinx.coroutines.launch
 
@@ -140,12 +145,13 @@ private fun PanelMessage(text: String) {
     Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PanelForm(panel: PluginPanelData, submitting: Boolean, onSubmit: (Map<String, Any?>) -> Unit) {
     var values by remember(panel) {
         mutableStateOf(
             panel.schema.fields.associate { field ->
-                field.key to panelFieldValue(field, panel.values)
+                field.key to (panelFieldValue(field, panel.values) ?: panelFieldDefault(field))
             },
         )
     }
@@ -170,7 +176,10 @@ private fun PanelForm(panel: PluginPanelData, submitting: Boolean, onSubmit: (Ma
             )
             PanelFieldType.Choice -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(field.label.resolve(), style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     field.options.forEach { option ->
                         FilterChip(
                             selected = values[field.key] == option.value,
@@ -197,14 +206,18 @@ private fun PanelList(panel: PluginPanelData, submitting: Boolean, onSubmit: (Ma
         PanelMessage(stringResource(R.string.plugin_panel_empty))
         return
     }
-    panel.items.forEach { item ->
-        ListItem(
-            headlineContent = { Text(item.title) },
-            supportingContent = item.subtitle?.let { { Text(it) } },
-            modifier = Modifier.fillMaxWidth().actionRow(
-                onClickLabel = item.title,
-                onClick = { if (!submitting) onSubmit(mapOf("item" to item.id)) },
-            ),
-        )
+    // Bounded so the sheet's own scroll still works; long lists page inside it lazily.
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+        items(panel.items.size) { index ->
+            val item = panel.items[index]
+            ListItem(
+                headlineContent = { Text(item.title) },
+                supportingContent = item.subtitle?.let { { Text(it) } },
+                modifier = Modifier.fillMaxWidth().actionRow(
+                    onClickLabel = item.title,
+                    onClick = { if (!submitting) onSubmit(mapOf("item" to item.id)) },
+                ),
+            )
+        }
     }
 }

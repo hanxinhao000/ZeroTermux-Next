@@ -319,16 +319,22 @@ class PluginManifestTest {
         assertProblems(parse(noTarget), ProblemKind.NoAction to "contributes.terminalActions[0]")
 
         val unknownPanel = validManifest()
-        firstOf(unknownPanel, "terminalActions").put("panel", "missing")
+        firstOf(unknownPanel, "terminalActions").apply {
+            remove("script")
+            put("panel", "missing")
+        }
         assertProblems(
             parse(unknownPanel),
             ProblemKind.UnknownPanel to "contributes.terminalActions[0].panel",
         )
 
-        // Both targets at once are allowed.
-        manifest {
-            firstOf(this, "terminalActions").put("panel", "mirrors")
-        }
+        // Both targets at once are rejected: only one of script and panel may run.
+        val both = validManifest()
+        firstOf(both, "terminalActions").put("panel", "mirrors")
+        assertProblems(
+            parse(both),
+            ProblemKind.ConflictingAction to "contributes.terminalActions[0]",
+        )
     }
 
     @Test

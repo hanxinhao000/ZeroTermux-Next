@@ -323,6 +323,9 @@ private fun readTerminalActions(
         if (script == null && panel == null) {
             problems += ManifestProblem(Kind.NoAction, path)
         }
+        if (script != null && panel != null) {
+            problems += ManifestProblem(Kind.ConflictingAction, path)
+        }
         if (panel != null && panel !in panelIds) {
             problems += ManifestProblem(Kind.UnknownPanel, "$path.panel")
         }

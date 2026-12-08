@@ -119,6 +119,14 @@ class PluginDataFilesTest {
         // More than fourteen keys in one row is refused.
         val wideRow = (0 until 15).joinToString(",", "[", "]") { "\"k$it\"" }
         assertNull(PluginDataFiles.parseKeyLayout("""{"rows":[$wideRow]}"""))
+        // Termux's {key, popup} objects are not keys: the file is refused rather than
+        // showing the object's JSON text as the label.
+        assertNull(
+            PluginDataFiles.parseKeyLayout(
+                """{"rows":[[{"key":"CTRL","popup":["a","b"]},"ESC"]]}""",
+            ),
+        )
+        assertNull(PluginDataFiles.parseKeyLayout("""{"rows":[[5,"ESC"]]}"""))
     }
 
     // endregion
