@@ -285,11 +285,22 @@ internal class SshConnector(
             try {
                 if (!session.requestExec(OS_RELEASE_COMMAND)) return null
                 val text = StringBuilder()
-                // A server that accepts the exec but never runs it must not hang the caller.
+                var received = 0
+                var overflow = false
+                // A server that accepts the exec but never runs it must not hang the caller,
+                // and one that streams without end must not fill memory; os-release is a
+                // few KB at most, so anything past the cap reads as unreadable.
                 val read = withTimeoutOrNull(OS_RELEASE_TIMEOUT_MS) {
-                    for (chunk in session.stdout) text.append(String(chunk, Charsets.UTF_8))
+                    for (chunk in session.stdout) {
+                        received += chunk.size
+                        if (received > OS_RELEASE_LIMIT_BYTES) {
+                            overflow = true
+                            break
+                        }
+                        text.append(String(chunk, Charsets.UTF_8))
+                    }
                 }
-                if (read == null) return null
+                if (read == null || overflow) return null
                 return parseOsRelease(text.toString())
             } catch (e: CancellationException) {
                 throw e
@@ -338,6 +349,7 @@ internal class SshConnector(
         const val MAX_AUTH_ATTEMPTS = 3
         const val OS_RELEASE_COMMAND = "cat /etc/os-release"
         const val OS_RELEASE_TIMEOUT_MS = 15_000L
+        const val OS_RELEASE_LIMIT_BYTES = 64 * 1024
     }
 }
 

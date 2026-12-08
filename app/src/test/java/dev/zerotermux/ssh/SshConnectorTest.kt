@@ -26,6 +26,7 @@ import org.apache.sshd.server.auth.password.PasswordAuthenticator
 import org.apache.sshd.server.auth.pubkey.PublickeyAuthenticator
 import org.apache.sshd.server.channel.ChannelSession
 import org.apache.sshd.server.command.Command
+import org.apache.sshd.server.command.CommandFactory
 import org.apache.sshd.server.session.ServerSession
 import org.apache.sshd.server.shell.ShellFactory
 import org.junit.After
@@ -258,6 +259,26 @@ class SshConnectorTest {
         connection.disconnect()
     }
 
+    /**
+     * A server whose exec channel floods stdout must not fill memory: os-release is a few
+     * KB, so output past the cap makes the read fail instead of parsing an unbounded string.
+     */
+    @Test(timeout = 60_000)
+    fun `os-release output is capped`() = runBlocking {
+        val payload = (
+            "ID=debian\nPRETTY_NAME=\"Debian GNU/Linux 12\"\n" +
+                "#".repeat(256 * 1024)
+            ).toByteArray()
+        val server = startServer(hostKeyPair(), EchoShellFactory()) {
+            passwordAuthenticator = PasswordAuthenticator { _, _, _ -> true }
+            commandFactory = CommandFactory { _, _ -> FloodCommand(payload) }
+        }
+        val callbacks = TestCallbacks().apply { passwordResult = "anything" }
+        val connection = SshConnector().connect(sshHost(server), callbacks)
+        assertNull(connection.readOsRelease())
+        connection.disconnect()
+    }
+
     @Test(timeout = 60_000)
     fun `declining every sign-in fails without retrying`() = runBlocking {
         val server = startServer(hostKeyPair(), EchoShellFactory()) {
@@ -464,6 +485,40 @@ class SshConnectorTest {
         assertNull(dev.zerotermux.ssh.data.parseOsRelease("ID=debian\n"))
         assertNull(dev.zerotermux.ssh.data.parseOsRelease("not a key=value file"))
         assertNull(dev.zerotermux.ssh.data.parseOsRelease("PRETTY_NAME=\"x\"\nID=\n"))
+    }
+
+    /** An exec command that writes [payload] to stdout and exits, for the os-release cap test. */
+    private class FloodCommand(private val payload: ByteArray) : Command {
+        private var output: OutputStream? = null
+        private var exitCallback: ExitCallback? = null
+        private val finished = AtomicBoolean(false)
+
+        override fun setInputStream(input: InputStream) = Unit
+
+        override fun setOutputStream(output: OutputStream) {
+            this.output = output
+        }
+
+        override fun setErrorStream(err: OutputStream) = Unit
+
+        override fun setExitCallback(callback: ExitCallback) {
+            exitCallback = callback
+        }
+
+        override fun start(channel: ChannelSession, env: Environment) {
+            val output = output
+            thread(isDaemon = true, name = "flood-command") {
+                try {
+                    output?.write(payload)
+                    output?.flush()
+                } catch (_: Exception) {
+                    // The channel went away; nothing left to report.
+                }
+                if (finished.compareAndSet(false, true)) exitCallback?.onExit(0)
+            }
+        }
+
+        override fun destroy(channel: ChannelSession) = Unit
     }
 
     private class EchoShellFactory : ShellFactory {
