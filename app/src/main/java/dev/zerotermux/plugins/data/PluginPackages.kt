@@ -5,7 +5,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
-import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -574,18 +573,11 @@ internal object PluginPackages {
     private fun writePointer(file: File, content: String) {
         val temp = File(file.parentFile, ".${file.name}.tmp")
         temp.writeText(content)
+        // The temporary file sits beside the pointer, so the rename never crosses filesystems.
         try {
-            moveFile(temp.toPath(), file.toPath())
+            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally {
             if (temp.exists()) temp.delete()
-        }
-    }
-
-    private fun moveFile(from: Path, to: Path) {
-        try {
-            Files.move(from, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } catch (e: AtomicMoveNotSupportedException) {
-            Files.move(from, to, StandardCopyOption.REPLACE_EXISTING)
         }
     }
 

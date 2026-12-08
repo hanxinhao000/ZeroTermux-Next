@@ -13,7 +13,6 @@ import dev.zerotermux.runtime.data.ChrootNgLaunch
 import dev.zerotermux.runtime.data.FakeProcFiles
 import dev.zerotermux.runtime.data.ProotLaunch
 import java.io.File
-import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -158,12 +157,9 @@ private fun writeIfChanged(file: File, content: String) {
     file.parentFile?.mkdirs()
     val temp = File(file.parentFile, ".${file.name}.tmp")
     temp.writeText(content)
+    // The temporary file sits beside the target, so the rename never crosses filesystems.
     try {
-        try {
-            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } catch (e: AtomicMoveNotSupportedException) {
-            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
+        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     } finally {
         if (temp.exists()) temp.delete()
     }
