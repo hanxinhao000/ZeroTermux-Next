@@ -530,6 +530,17 @@
     <string name="ai_testing">接続をテストしています</string>
     <string name="ai_check_ok">接続できました · %1$d ms</string>
     <string name="ai_check_no_key">API キーがありません。</string>
+    <string name="ai_fail_no_connection">アシスタントの接続が設定されていません。</string>
+    <string name="ai_fail_unreachable">サービスに接続できません。アドレスとこのデバイスのネットワークを確認してください。</string>
+    <string name="ai_fail_timeout">サービスが時間内に応答しませんでした。</string>
+    <string name="ai_fail_unauthorized">サービスが API キーを拒否しました。</string>
+    <string name="ai_fail_rate_limited">リクエストが多すぎます。しばらくしてから再試行してください。</string>
+    <string name="ai_fail_rejected">サービスがこのリクエストを拒否しました。</string>
+    <string name="ai_fail_server">サービスがエラーを返しました。</string>
+    <string name="ai_fail_malformed">サービスの応答を読み取れませんでした。</string>
+    <string name="ai_fail_unexpected">エラーが発生しました。もう一度お試しください。</string>
+    <string name="ai_key_not_set">未設定</string>
+    <string name="ai_done_step_limit">%1$d ステップを実行したため停止しました。タスクは完了していない可能性があります。</string>
     <string name="ai_edit_connection">編集</string>
     <string name="ai_remove_connection">接続を削除</string>
     <string name="ai_remove_title">この接続を削除しますか？</string>

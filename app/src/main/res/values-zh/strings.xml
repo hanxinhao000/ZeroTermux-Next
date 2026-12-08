@@ -577,6 +577,17 @@
     <string name="ai_testing">正在测试连接</string>
     <string name="ai_check_ok">连接正常 · %1$d ms</string>
     <string name="ai_check_no_key">缺少 API 密钥。</string>
+    <string name="ai_fail_no_connection">未设置助手连接。</string>
+    <string name="ai_fail_unreachable">无法连接服务，请检查地址和本机网络。</string>
+    <string name="ai_fail_timeout">服务没有及时响应。</string>
+    <string name="ai_fail_unauthorized">服务拒绝了 API 密钥。</string>
+    <string name="ai_fail_rate_limited">请求过于频繁，请稍后再试。</string>
+    <string name="ai_fail_rejected">服务拒绝了这次请求。</string>
+    <string name="ai_fail_server">服务返回了错误。</string>
+    <string name="ai_fail_malformed">无法读取服务的回答。</string>
+    <string name="ai_fail_unexpected">出现错误，请重试。</string>
+    <string name="ai_key_not_set">未设置</string>
+    <string name="ai_done_step_limit">已执行 %1$d 步后停止，任务可能尚未完成。</string>
     <string name="ai_edit_connection">编辑</string>
     <string name="ai_remove_connection">删除连接</string>
     <string name="ai_remove_title">删除这个连接？</string>

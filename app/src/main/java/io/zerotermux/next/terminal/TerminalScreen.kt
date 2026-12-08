@@ -146,6 +146,8 @@ internal fun TerminalScreen(
     aiApproval: AiApproval = AiApproval.ReadOnly,
     /** Whether requests carry the environment and folder (from the AI settings). */
     aiSendsContext: Boolean = false,
+    /** The system id actually sent in requests, shown in the task sheet's "includes" line. */
+    aiSystem: String? = null,
     /** Whether the assistant is on and has a connection; while false, no mark of the AI stays on screen. */
     aiEnabled: Boolean = false,
     /** False while a remote session is not connected: the screen stays readable but takes no input. */
@@ -484,7 +486,7 @@ internal fun TerminalScreen(
         AiTaskSheet(
             model = aiModel,
             includes = listOfNotNull(
-                title.takeIf { aiSendsContext },
+                aiSystem.takeIf { aiSendsContext },
                 current.directory.takeIf { aiSendsContext },
                 outputLabel,
             ),

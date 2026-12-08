@@ -7,6 +7,7 @@ import androidx.core.content.edit
 internal interface KeyValueStorage {
     fun getString(key: String): String?
     fun putString(key: String, value: String)
+    fun remove(key: String)
 }
 
 internal class PreferencesKeyValueStorage(private val preferences: SharedPreferences) : KeyValueStorage {
@@ -14,5 +15,9 @@ internal class PreferencesKeyValueStorage(private val preferences: SharedPrefere
 
     override fun putString(key: String, value: String) {
         preferences.edit { putString(key, value) }
+    }
+
+    override fun remove(key: String) {
+        preferences.edit { remove(key) }
     }
 }

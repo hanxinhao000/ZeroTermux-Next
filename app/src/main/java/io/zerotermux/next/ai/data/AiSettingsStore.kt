@@ -10,7 +10,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-internal class AiSettingsStore(private val preferences: SharedPreferences) {
+internal class AiSettingsStore(
+    private val preferences: SharedPreferences,
+    private val keys: AiKeyStore,
+) {
     private val state = MutableStateFlow(read())
     val settings: StateFlow<AiSettings> = state.asStateFlow()
 
@@ -36,17 +39,23 @@ internal class AiSettingsStore(private val preferences: SharedPreferences) {
             remove("model")
             remove("api_key_set")
         }
+        keys.clear()
         state.value = state.value.copy(connection = null)
     }
 
-    fun saveConnection(connection: AiConnection) {
+    /**
+     * Saves the connection; [apiKey] replaces the stored key when given, and an empty field keeps
+     * the stored one. [AiConnection.apiKeySet] is re-derived from the key store, not trusted.
+     */
+    fun saveConnection(connection: AiConnection, apiKey: String?) {
+        if (!apiKey.isNullOrBlank()) keys.save(apiKey)
         preferences.edit {
             putString("format", connection.format.name)
             putString("address", connection.address)
             putString("model", connection.model)
-            putBoolean("api_key_set", connection.apiKeySet)
+            remove("api_key_set")
         }
-        state.value = state.value.copy(connection = connection)
+        state.value = state.value.copy(connection = connection.copy(apiKeySet = keys.hasKey()))
     }
 
     private fun read(): AiSettings {
@@ -57,7 +66,7 @@ internal class AiSettingsStore(private val preferences: SharedPreferences) {
                 format = format,
                 address = address,
                 model = preferences.getString("model", "").orEmpty(),
-                apiKeySet = preferences.getBoolean("api_key_set", false),
+                apiKeySet = keys.hasKey(),
             )
         } else {
             null

@@ -3,6 +3,7 @@ package io.zerotermux.next.ai.data
 import io.zerotermux.next.R
 import io.zerotermux.next.ai.AgentReply
 import io.zerotermux.next.ai.AgentStep
+import io.zerotermux.next.ai.AgentText
 import io.zerotermux.next.ai.AgentTurn
 import io.zerotermux.next.environment.Distribution
 import kotlinx.coroutines.delay
@@ -25,6 +26,9 @@ internal object MockAiAgent {
         return script.steps.getOrNull(history.size)?.let { AgentReply.Run(it.step) } ?: script.done
     }
 
+    private fun res(id: Int, vararg args: String) = AgentText.Res(id, args.toList())
+    private fun done(id: Int, vararg args: String) = AgentReply.Finished(res(id, *args))
+
     private class Planned(
         val step: AgentStep,
         val essential: Boolean,
@@ -42,86 +46,86 @@ internal object MockAiAgent {
                 val version = if (target == "git") "2.47.1" else "1.0.0"
                 Script(
                     listOf(
-                        Planned(AgentStep("command -v $target", R.string.ai_step_check_installed, listOf(target)), essential = false),
+                        Planned(AgentStep("command -v $target", res(R.string.ai_step_check_installed, target)), essential = false),
                         Planned(
                             AgentStep(
-                                packages.refresh, R.string.ai_step_refresh,
+                                packages.refresh, res(R.string.ai_step_refresh),
                                 output = listOf("Hit:1 http://deb.debian.org/debian trixie InRelease", "Reading package lists... Done"),
                             ),
                             essential = false,
                         ),
                         Planned(
                             AgentStep(
-                                "${packages.install} $target", R.string.ai_step_install, listOf(target),
+                                "${packages.install} $target", res(R.string.ai_step_install, target),
                                 output = listOf("Reading package lists... Done", "Unpacking $target ($version) ...", "Setting up $target ($version) ..."),
                             ),
                             essential = true,
-                            skipped = AgentReply.Finished(R.string.ai_done_install_skipped, listOf(target)),
+                            skipped = done(R.string.ai_done_install_skipped, target),
                         ),
                         Planned(
-                            AgentStep("$target --version", R.string.ai_step_verify, listOf(target), listOf("$target version $version")),
+                            AgentStep("$target --version", res(R.string.ai_step_verify, target), listOf("$target version $version")),
                             essential = true,
-                            skipped = AgentReply.Finished(R.string.ai_done_install_unverified, listOf(target)),
+                            skipped = done(R.string.ai_done_install_unverified, target),
                         ),
                     ),
-                    done = AgentReply.Finished(R.string.ai_done_install, listOf(target, version)),
+                    done = done(R.string.ai_done_install, target, version),
                 )
             }
             has("更新", "升级", "update", "upgrade") -> Script(
                 listOf(
                     Planned(
                         AgentStep(
-                            packages.refresh, R.string.ai_step_refresh,
+                            packages.refresh, res(R.string.ai_step_refresh),
                             output = listOf("Hit:1 http://deb.debian.org/debian trixie InRelease", "12 packages can be upgraded."),
                         ),
                         essential = false,
                     ),
                     Planned(
                         AgentStep(
-                            packages.upgrade, R.string.ai_step_upgrade,
+                            packages.upgrade, res(R.string.ai_step_upgrade),
                             output = listOf("12 upgraded, 0 newly installed, 0 to remove.", "Setting up libssl3 (3.3.2-1) ..."),
                         ),
                         essential = true,
-                        skipped = AgentReply.Finished(R.string.ai_done_upgrade_skipped),
+                        skipped = done(R.string.ai_done_upgrade_skipped),
                     ),
                 ),
-                done = AgentReply.Finished(R.string.ai_done_upgrade),
+                done = done(R.string.ai_done_upgrade),
             )
             has("磁盘", "空间", "disk", "storage") -> Script(
                 listOf(
                     Planned(
                         AgentStep(
-                            "df -h /", R.string.ai_step_disk,
+                            "df -h /", res(R.string.ai_step_disk),
                             output = listOf("Filesystem      Size  Used Avail Use% Mounted on", "/dev/vda1        32G   13G   18G  41% /"),
                         ),
                         essential = true,
-                        skipped = AgentReply.Finished(R.string.ai_done_check_skipped),
+                        skipped = done(R.string.ai_done_check_skipped),
                     ),
                     Planned(
                         AgentStep(
-                            "du -h -d 1 .", R.string.ai_step_largest,
+                            "du -h -d 1 .", res(R.string.ai_step_largest),
                             output = listOf("2.1G    ./projects", "640M    ./.cache", "180M    ./downloads", "2.9G    ."),
                         ),
                         essential = true,
-                        skipped = AgentReply.Finished(R.string.ai_done_check_skipped),
+                        skipped = done(R.string.ai_done_check_skipped),
                     ),
                 ),
-                done = AgentReply.Finished(R.string.ai_done_disk),
+                done = done(R.string.ai_done_disk),
             )
             has("内存", "memory", "ram") -> Script(
                 listOf(
                     Planned(
                         AgentStep(
-                            "free -h", R.string.ai_step_memory,
+                            "free -h", res(R.string.ai_step_memory),
                             output = listOf("               total        used        free", "Mem:           3.8Gi       1.2Gi       2.1Gi"),
                         ),
                         essential = true,
-                        skipped = AgentReply.Finished(R.string.ai_done_check_skipped),
+                        skipped = done(R.string.ai_done_check_skipped),
                     ),
                 ),
-                done = AgentReply.Finished(R.string.ai_done_memory),
+                done = done(R.string.ai_done_memory),
             )
-            else -> Script(emptyList(), AgentReply.Finished(R.string.ai_done_unknown))
+            else -> Script(emptyList(), done(R.string.ai_done_unknown))
         }
     }
 }

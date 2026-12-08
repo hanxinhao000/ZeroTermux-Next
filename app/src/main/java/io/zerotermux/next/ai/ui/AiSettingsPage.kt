@@ -56,6 +56,7 @@ import io.zerotermux.next.ai.AiCheck
 import io.zerotermux.next.ai.AiConnection
 import io.zerotermux.next.ai.AiFormat
 import io.zerotermux.next.ai.AiSettings
+import io.zerotermux.next.ai.isValidAiAddress
 import io.zerotermux.next.common.ActionIconButton
 import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.AppIcon
@@ -67,7 +68,6 @@ import io.zerotermux.next.common.SegmentOption
 import io.zerotermux.next.common.SegmentedChoice
 import io.zerotermux.next.common.StatusGreen
 import io.zerotermux.next.common.stringResource
-import java.net.URI
 import kotlinx.coroutines.launch
 
 /**
@@ -80,10 +80,10 @@ internal fun AiSettingsPage(
     onEnabled: (Boolean) -> Unit,
     onSendContext: (Boolean) -> Unit,
     onApproval: (AiApproval) -> Unit,
-    onSave: (AiConnection) -> Unit,
+    onSave: (AiConnection, String?) -> Unit,
     onRemove: () -> Unit,
-    check: suspend (AiConnection) -> AiCheck,
-    loadModels: suspend (AiFormat) -> List<String>,
+    check: suspend (AiConnection, String?) -> AiCheck,
+    loadModels: suspend (AiFormat, String, String?) -> List<String>,
     modifier: Modifier = Modifier,
 ) {
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -114,8 +114,8 @@ internal fun AiSettingsPage(
                                     check = check,
                                     loadModels = loadModels,
                                     onCancel = if (saved != null) ({ editing = false }) else null,
-                                    onSave = {
-                                        onSave(it)
+                                    onSave = { connection, apiKey ->
+                                        onSave(connection, apiKey)
                                         editing = false
                                     },
                                 )
@@ -177,7 +177,7 @@ private fun ToggleRow(title: Int, body: Int, checked: Boolean, onChange: (Boolea
 @Composable
 private fun ConnectionSummary(
     connection: AiConnection,
-    check: suspend (AiConnection) -> AiCheck,
+    check: suspend (AiConnection, String?) -> AiCheck,
     onEdit: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -188,7 +188,10 @@ private fun ConnectionSummary(
         InfoRow(stringResource(R.string.ai_format), stringResource(connection.format.label))
         InfoRow(stringResource(R.string.ai_address), connection.address)
         InfoRow(stringResource(R.string.ai_model), connection.model)
-        InfoRow(stringResource(R.string.ai_api_key), stringResource(R.string.ai_key_saved))
+        InfoRow(
+            stringResource(R.string.ai_api_key),
+            stringResource(if (connection.apiKeySet) R.string.ai_key_saved else R.string.ai_key_not_set),
+        )
         CheckResult(result, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         HorizontalDivider(Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
         Row(
@@ -205,7 +208,7 @@ private fun ConnectionSummary(
                 enabled = result != CheckState.Checking,
                 onClick = {
                     result = CheckState.Checking
-                    scope.launch { result = CheckState.Done(check(connection)) }
+                    scope.launch { result = CheckState.Done(check(connection, null)) }
                 },
             ) { Text(stringResource(R.string.ai_test)) }
         }
@@ -276,7 +279,7 @@ private fun CheckResult(state: CheckState, modifier: Modifier = Modifier) {
                         Text(stringResource(R.string.ai_check_ok, result.latencyMs), style = MaterialTheme.typography.bodyMedium)
                     }
                     is AiCheck.Failed -> Text(
-                        stringResource(result.reason),
+                        stringResource(result.failure.label),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -290,10 +293,10 @@ private fun CheckResult(state: CheckState, modifier: Modifier = Modifier) {
 @Composable
 private fun ConnectionForm(
     saved: AiConnection?,
-    check: suspend (AiConnection) -> AiCheck,
-    loadModels: suspend (AiFormat) -> List<String>,
+    check: suspend (AiConnection, String?) -> AiCheck,
+    loadModels: suspend (AiFormat, String, String?) -> List<String>,
     onCancel: (() -> Unit)?,
-    onSave: (AiConnection) -> Unit,
+    onSave: (AiConnection, String?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var format by rememberSaveable { mutableStateOf(saved?.format ?: AiFormat.OpenAi) }
@@ -303,11 +306,11 @@ private fun ConnectionForm(
     // The key must not end up in saved instance state, so it uses remember rather than rememberSaveable.
     var apiKey by remember(format) { mutableStateOf("") }
     var showKey by rememberSaveable { mutableStateOf(false) }
-    var models by remember(format) { mutableStateOf<List<String>?>(null) }
+    var models by remember(format, address) { mutableStateOf<List<String>?>(null) }
     var loadingModels by remember(format) { mutableStateOf(false) }
     var showModels by remember { mutableStateOf(false) }
     var result by remember(format, address, model, apiKey) { mutableStateOf<CheckState>(CheckState.None) }
-    val addressValid = isValidAddress(address)
+    val addressValid = isValidAiAddress(address)
     val connection = if (addressValid && model.isNotEmpty() && (apiKey.isNotEmpty() || prior?.apiKeySet == true)) {
         AiConnection(format, address, model, apiKeySet = true)
     } else {
@@ -362,23 +365,28 @@ private fun ConnectionForm(
                     if (loadingModels) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     } else {
-                        ActionIconButton(onClick = {
-                            if (models != null) {
-                                showModels = true
-                            } else {
-                                loadingModels = true
-                                val requested = format
-                                scope.launch {
-                                    val found = loadModels(requested)
-                                    // The format may have changed while the request was out; its list no longer applies.
-                                    if (format == requested) {
-                                        models = found
-                                        showModels = true
+                        ActionIconButton(
+                            enabled = addressValid,
+                            onClick = {
+                                if (models != null) {
+                                    showModels = true
+                                } else {
+                                    loadingModels = true
+                                    val requested = format
+                                    val requestedAddress = address
+                                    val typedKey = apiKey.takeIf { it.isNotEmpty() }
+                                    scope.launch {
+                                        val found = loadModels(requested, requestedAddress, typedKey)
+                                        // The format or address may have changed while the request was out; its list no longer applies.
+                                        if (format == requested && address == requestedAddress) {
+                                            models = found
+                                            showModels = true
+                                        }
+                                        loadingModels = false
                                     }
-                                    loadingModels = false
                                 }
-                            }
-                        }) { AppIcon(R.drawable.ic_expand_more, description = stringResource(R.string.ai_choose_model)) }
+                            },
+                        ) { AppIcon(R.drawable.ic_expand_more, description = stringResource(R.string.ai_choose_model)) }
                     }
                 },
             )
@@ -423,22 +431,17 @@ private fun ConnectionForm(
                 onClick = {
                     val target = connection ?: return@ActionTextButton
                     result = CheckState.Checking
-                    scope.launch { result = CheckState.Done(check(target)) }
+                    scope.launch { result = CheckState.Done(check(target, apiKey.takeIf { it.isNotEmpty() })) }
                 },
             ) { Text(stringResource(R.string.ai_test)) }
             Button(
                 enabled = connection != null && connection != saved,
-                onClick = { if (connection != null) onSave(connection) },
+                onClick = {
+                    if (connection != null) onSave(connection, apiKey.takeIf { it.isNotEmpty() })
+                },
                 elevation = null,
                 modifier = Modifier.padding(start = 8.dp),
             ) { Text(stringResource(R.string.ai_save)) }
         }
     }
-}
-
-/** An http(s) address with a host; plain http is allowed for model servers on the local network. */
-private fun isValidAddress(address: String): Boolean {
-    val uri = runCatching { URI(address) }.getOrNull() ?: return false
-    val scheme = uri.scheme?.lowercase()
-    return (scheme == "https" || scheme == "http") && !uri.host.isNullOrEmpty()
 }

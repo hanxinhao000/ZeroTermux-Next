@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.zerotermux.next.ai.data.AiKeyStore
 import io.zerotermux.next.ai.data.AiSettingsStore
 import io.zerotermux.next.catalog.data.CatalogRepository
 import io.zerotermux.next.settings.Destination
@@ -69,7 +70,8 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         },
         newId = profiles::newId,
     )
-    val ai = AiSettingsStore(application.getSharedPreferences("ai", Context.MODE_PRIVATE))
+    val aiKeys = AiKeyStore(application.getSharedPreferences("ai", Context.MODE_PRIVATE))
+    val ai = AiSettingsStore(application.getSharedPreferences("ai", Context.MODE_PRIVATE), aiKeys)
     val permissionReminders = PermissionReminders(
         application.getSharedPreferences("permissions", Context.MODE_PRIVATE),
     )

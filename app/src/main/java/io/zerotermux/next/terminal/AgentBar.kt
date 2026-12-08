@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.zerotermux.next.R
+import io.zerotermux.next.ai.AgentText
 import io.zerotermux.next.common.ActionTextButton
 import io.zerotermux.next.common.SHORT_UI_TRANSITION_MS
 import io.zerotermux.next.common.StatusGreen
@@ -76,7 +77,7 @@ internal fun AgentBar(
                     val step = shown.step
                     Text(
                         if (step == null) stringResource(R.string.ai_agent_thinking)
-                        else stringResource(step.purpose, *step.purposeArgs.toTypedArray()),
+                        else agentText(step.purpose),
                         style = MaterialTheme.typography.bodyMedium,
                         color = TerminalForeground,
                         maxLines = 1,
@@ -94,7 +95,7 @@ internal fun AgentBar(
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.ai_agent_ask), style = MaterialTheme.typography.labelMedium, color = TerminalMuted)
                         Text(
-                            stringResource(shown.step.purpose, *shown.step.purposeArgs.toTypedArray()),
+                            agentText(shown.step.purpose),
                             style = MaterialTheme.typography.bodyMedium,
                             color = TerminalForeground,
                         )
@@ -121,7 +122,13 @@ internal fun AgentBar(
             is AgentState.Finished -> Ending(
                 icon = R.drawable.ic_check,
                 tint = StatusGreen,
-                text = stringResource(shown.summary, *shown.summaryArgs.toTypedArray()),
+                text = agentText(shown.summary),
+                onDismiss = onDismiss,
+            )
+            is AgentState.Failed -> Ending(
+                icon = R.drawable.ic_close,
+                tint = MaterialTheme.colorScheme.error,
+                text = stringResource(shown.failure.label),
                 onDismiss = onDismiss,
             )
             AgentState.Stopped -> Ending(
@@ -132,6 +139,13 @@ internal fun AgentBar(
             )
         }
     }
+}
+
+/** The AI's words: fixed strings resolve through resources, model-written text shows as sent. */
+@Composable
+private fun agentText(text: AgentText): String = when (text) {
+    is AgentText.Res -> stringResource(text.id, *text.args.toTypedArray())
+    is AgentText.Literal -> text.text
 }
 
 @Composable

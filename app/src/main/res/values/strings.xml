@@ -610,6 +610,17 @@
     <string name="ai_testing">Testing connection</string>
     <string name="ai_check_ok">Connected · %1$d ms</string>
     <string name="ai_check_no_key">The API key is missing.</string>
+    <string name="ai_fail_no_connection">No connection is set for the assistant.</string>
+    <string name="ai_fail_unreachable">The service could not be reached. Check the address and this device\'s network.</string>
+    <string name="ai_fail_timeout">The service did not answer in time.</string>
+    <string name="ai_fail_unauthorized">The service rejected the API key.</string>
+    <string name="ai_fail_rate_limited">Too many requests. Try again later.</string>
+    <string name="ai_fail_rejected">The service refused the request.</string>
+    <string name="ai_fail_server">The service returned an error.</string>
+    <string name="ai_fail_malformed">The service\'s answer could not be read.</string>
+    <string name="ai_fail_unexpected">Something went wrong. Try again.</string>
+    <string name="ai_key_not_set">Not set</string>
+    <string name="ai_done_step_limit">Stopped after %1$d steps; the task may not be finished.</string>
     <string name="ai_edit_connection">Edit</string>
     <string name="ai_remove_connection">Remove connection</string>
     <string name="ai_remove_title">Remove this connection?</string>

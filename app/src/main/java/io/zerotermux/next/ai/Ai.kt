@@ -1,6 +1,8 @@
 package io.zerotermux.next.ai
 
+import androidx.annotation.StringRes
 import io.zerotermux.next.R
+import java.net.URI
 
 /**
  * The two request formats nearly every AI service accepts: OpenAI's Chat Completions (also offered
@@ -17,7 +19,10 @@ internal enum class AiFormat(
     Anthropic(R.string.ai_format_anthropic, R.string.ai_format_anthropic_body, "https://api.anthropic.com", "claude-sonnet-5-5"),
 }
 
-/** Where the assistant sends requests. The prototype records only that a key was entered, never the key. */
+/**
+ * Where the assistant sends requests. The key itself never lives here: it is sealed with the
+ * Android Keystore by `ai/data/AiKeyStore`, and [apiKeySet] only records that one is stored.
+ */
 internal data class AiConnection(
     val format: AiFormat,
     val address: String,
@@ -35,8 +40,8 @@ internal data class AiSettings(
     val sendContext: Boolean = true,
     val approval: AiApproval = AiApproval.ReadOnly,
 ) {
-    /** The terminal offers the assistant only when it is on and has somewhere to send requests. */
-    val ready: Boolean get() = enabled && connection != null
+    /** The terminal offers the assistant only when it is on and has a usable connection. */
+    val ready: Boolean get() = enabled && connection?.apiKeySet == true
 }
 
 /** How much the AI may run in the terminal before it stops and asks. */
@@ -55,26 +60,76 @@ internal enum class AiApproval(val label: Int) {
     }
 }
 
+/**
+ * Text the person sees: either a fixed string resource, or a sentence the model wrote for this
+ * reply. The real backend cannot name resources, so its text arrives as [Literal]; the terminal
+ * resolves [Res] through the string resources and shows [Literal] as sent.
+ */
+internal sealed interface AgentText {
+    data class Res(@StringRes val id: Int, val args: List<String> = emptyList()) : AgentText
+    data class Literal(val text: String) : AgentText
+}
+
 /** One command the AI runs, what it is for, and (until the runtime core runs it for real) its output. */
 internal data class AgentStep(
     val command: String,
-    val purpose: Int,
-    val purposeArgs: List<String> = emptyList(),
+    val purpose: AgentText,
     val output: List<String> = emptyList(),
 )
 
 /** What happened to a step: run, with its output, or skipped by the person. The AI decides the next step from these. */
 internal data class AgentTurn(val step: AgentStep, val ran: Boolean, val output: List<String>)
 
-/** The AI's answer when asked what to do next: run another command, or report that the task is done. */
+/**
+ * What came back when the AI was asked for the next step: run another command, report that the
+ * task is done, or say the request itself failed — each failure kind has its own wording on screen.
+ */
 internal sealed interface AgentReply {
     data class Run(val step: AgentStep) : AgentReply
-    data class Finished(val summary: Int, val summaryArgs: List<String> = emptyList()) : AgentReply
+    data class Finished(val summary: AgentText) : AgentReply
+    data class Failed(val failure: AiFailure) : AgentReply
 }
 
+/** Where a task runs; sent only while "environment details" is on, and each part may be absent. */
+internal data class AgentContext(val system: String?, val directory: String?)
+
+/**
+ * Why talking to the AI service failed. The UI maps each kind to its own wording, so no raw
+ * exception text or provider error code ever reaches the person.
+ */
+internal enum class AiFailure(val label: Int) {
+    /** No API key is stored for the saved connection. */
+    NoKey(R.string.ai_check_no_key),
+    /** The connection was removed while a task was still running. */
+    NoConnection(R.string.ai_fail_no_connection),
+    /** DNS, refused connection, TLS or cleartext policy kept the request from arriving. */
+    Unreachable(R.string.ai_fail_unreachable),
+    /** The service accepted the connection but did not answer in time. */
+    Timeout(R.string.ai_fail_timeout),
+    /** The service rejected the API key (401/403 or the provider's auth error). */
+    Unauthorized(R.string.ai_fail_unauthorized),
+    /** The service asked the client to slow down (429 or its rate-limit error). */
+    RateLimited(R.string.ai_fail_rate_limited),
+    /** The service refused the request itself: a bad request, a redirect, or the model declining. */
+    Rejected(R.string.ai_fail_rejected),
+    /** The service answered with a server-side error (5xx or its overloaded error). */
+    Server(R.string.ai_fail_server),
+    /** The answer could not be read: not JSON, missing fields, or not the agreed reply shape. */
+    Malformed(R.string.ai_fail_malformed),
+    /** Anything else that went wrong on this device. */
+    Unexpected(R.string.ai_fail_unexpected),
+    ;
+}
 
 /** The result of trying a connection before relying on it. */
 internal sealed interface AiCheck {
     data class Reachable(val latencyMs: Int) : AiCheck
-    data class Failed(val reason: Int) : AiCheck
+    data class Failed(val failure: AiFailure) : AiCheck
+}
+
+/** An http(s) base address with a host; plain http is allowed for model servers on the local network. */
+internal fun isValidAiAddress(address: String): Boolean {
+    val uri = runCatching { URI(address) }.getOrNull() ?: return false
+    val scheme = uri.scheme?.lowercase()
+    return (scheme == "https" || scheme == "http") && !uri.host.isNullOrEmpty()
 }

@@ -530,6 +530,17 @@
     <string name="ai_testing">Menguji koneksi</string>
     <string name="ai_check_ok">Terhubung · %1$d ms</string>
     <string name="ai_check_no_key">Kunci API tidak ada.</string>
+    <string name="ai_fail_no_connection">Belum ada koneksi yang diatur untuk asisten.</string>
+    <string name="ai_fail_unreachable">Layanan tidak dapat dijangkau. Periksa alamat dan jaringan perangkat ini.</string>
+    <string name="ai_fail_timeout">Layanan tidak menjawab tepat waktu.</string>
+    <string name="ai_fail_unauthorized">Layanan menolak kunci API.</string>
+    <string name="ai_fail_rate_limited">Terlalu banyak permintaan. Coba lagi nanti.</string>
+    <string name="ai_fail_rejected">Layanan menolak permintaan ini.</string>
+    <string name="ai_fail_server">Layanan mengembalikan kesalahan.</string>
+    <string name="ai_fail_malformed">Jawaban layanan tidak dapat dibaca.</string>
+    <string name="ai_fail_unexpected">Terjadi kesalahan. Coba lagi.</string>
+    <string name="ai_key_not_set">Belum diatur</string>
+    <string name="ai_done_step_limit">Dihentikan setelah %1$d langkah; tugas mungkin belum selesai.</string>
     <string name="ai_edit_connection">Edit</string>
     <string name="ai_remove_connection">Hapus koneksi</string>
     <string name="ai_remove_title">Hapus koneksi ini?</string>

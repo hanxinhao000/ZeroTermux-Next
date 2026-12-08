@@ -473,6 +473,8 @@ internal fun ZeroTermuxApp(
             TerminalScreen(
                 aiModel = ai.connection?.model?.takeIf { ai.ready },
                 aiSendsContext = ai.sendContext,
+                aiSystem = terminalEnvironment.rootfs?.distribution
+                    ?: terminalEnvironment.distribution.name.lowercase(),
                 aiEnabled = ai.ready,
                 aiNext = if (ai.ready) {
                     { task, history, _ -> MockAiAgent.next(task, history, terminalEnvironment.distribution) }
@@ -556,6 +558,7 @@ internal fun ZeroTermuxApp(
             TerminalScreen(
                 aiModel = ai.connection?.model?.takeIf { ai.ready },
                 aiSendsContext = ai.sendContext,
+                aiSystem = sshHost.system?.id,
                 aiEnabled = ai.ready,
                 aiNext = if (ai.ready) { task, history, _ -> MockAiAgent.next(task, history, null) } else null,
                 aiApproval = ai.approval,

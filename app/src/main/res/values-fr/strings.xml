@@ -530,6 +530,17 @@
     <string name="ai_testing">Test de la connexion en cours</string>
     <string name="ai_check_ok">Connecté · %1$d ms</string>
     <string name="ai_check_no_key">La clé d\'API est manquante.</string>
+    <string name="ai_fail_no_connection">Aucune connexion n\'est définie pour l\'assistant.</string>
+    <string name="ai_fail_unreachable">Le service est inaccessible. Vérifiez l\'adresse et le réseau de cet appareil.</string>
+    <string name="ai_fail_timeout">Le service n\'a pas répondu à temps.</string>
+    <string name="ai_fail_unauthorized">Le service a rejeté la clé API.</string>
+    <string name="ai_fail_rate_limited">Trop de requêtes. Réessayez plus tard.</string>
+    <string name="ai_fail_rejected">Le service a refusé la requête.</string>
+    <string name="ai_fail_server">Le service a renvoyé une erreur.</string>
+    <string name="ai_fail_malformed">La réponse du service est illisible.</string>
+    <string name="ai_fail_unexpected">Une erreur s\'est produite. Réessayez.</string>
+    <string name="ai_key_not_set">Non définie</string>
+    <string name="ai_done_step_limit">Arrêté après %1$d étapes ; la tâche n\'est peut-être pas terminée.</string>
     <string name="ai_edit_connection">Modifier</string>
     <string name="ai_remove_connection">Supprimer la connexion</string>
     <string name="ai_remove_title">Supprimer cette connexion ?</string>
