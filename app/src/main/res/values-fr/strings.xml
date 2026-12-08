@@ -396,6 +396,13 @@
     <string name="plugin_script_invalid">Le plugin a renvoyé une réponse illisible.</string>
     <string name="plugin_script_early_exit">Le script du plugin s\'est terminé avant d\'être prêt.</string>
     <string name="plugin_script_unsupported">Ce plugin ne peut pas s\'exécuter ici.</string>
+    <string name="plugin_tasks">Tâches en arrière-plan</string>
+    <string name="plugin_task_schedule">Toutes les %1$d minutes</string>
+    <string name="plugin_task_stopped">Arrêtée</string>
+    <string name="plugin_task_never_run">Jamais exécutée</string>
+    <string name="plugin_task_last_run">Dernière exécution %1$s</string>
+    <string name="plugin_task_ok">Réussie</string>
+    <string name="plugin_task_failed">Échouée</string>
     <string name="plugin_install_from_file">Installer depuis un fichier</string>
     <string name="plugin_install_from_file_body">Choisissez un paquet .ztplugin dans vos fichiers.</string>
     <string name="plugin_rollback">Revenir en arrière</string>

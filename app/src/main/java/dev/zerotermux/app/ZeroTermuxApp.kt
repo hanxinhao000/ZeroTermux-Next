@@ -93,6 +93,7 @@ import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginRejectReason
 import dev.zerotermux.plugins.TerminalPluginAction
 import dev.zerotermux.plugins.data.PluginCatalog
+import dev.zerotermux.plugins.data.PluginTasks
 import dev.zerotermux.plugins.terminalActionsFor
 import dev.zerotermux.plugins.ui.PluginDetail
 import dev.zerotermux.plugins.ui.PluginImportConfirm
@@ -244,6 +245,7 @@ internal fun ZeroTermuxApp(
             PluginRuntimeRef(plugin.id, it.id) to it.name.resolve()
         }
     }.toMap()
+    val pluginTaskStates by model.pluginTasks.collectAsStateWithLifecycle()
     val pluginCatalogState = when (val state = catalogState) {
         CatalogState.Loading -> PluginCatalogState.Loading
         is CatalogState.Ready -> PluginCatalogState.Ready(state.cachedAt)
@@ -529,7 +531,7 @@ internal fun ZeroTermuxApp(
                 pluginsDisabled = false
                 // A cold repair launch already built the store dormant; on a warm start
                 // this unloads every plugin for the session without touching saved choices.
-                // The store is process-wide, so the backend goes dormant with it.
+                // The store is process-wide, so the backend and task scheduler go dormant too.
                 model.plugins.enterRepair()
                 nav.page = Page.Repair
             }
@@ -1088,6 +1090,10 @@ internal fun ZeroTermuxApp(
                         onUninstall = { model.plugins.uninstall(entry.id) },
                         onScope = { model.plugins.setScope(entry.id, it) },
                         onRollback = { model.rollbackPlugin(entry.id) },
+                        tasks = pluginTaskStates[entry.id].orEmpty(),
+                        onTaskStop = { taskId, stopped ->
+                            PluginTasks.setTaskStopped(context, entry.id, taskId, stopped)
+                        },
                         modifier = modifier,
                     )
                 }

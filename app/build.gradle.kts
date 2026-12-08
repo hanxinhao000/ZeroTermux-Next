@@ -325,6 +325,9 @@ abstract class CheckMinifiedMappingTask : DefaultTask() {
         "org.connectbot.sshlib.crypto.ed25519.Ed25519Provider" to emptySet(),
         "org.connectbot.sshlib.crypto.ed25519.Ed25519KeyFactory" to emptySet(),
         "org.connectbot.sshlib.crypto.ed25519.Ed25519KeyPairGenerator" to emptySet(),
+        // JobScheduler instantiates manifest-declared services by class name; AGP keeps
+        // them, and this entry proves R8 did not rename PluginTaskJobService anyway.
+        "dev.zerotermux.plugins.data.PluginTaskJobService" to emptySet(),
     )
 
     @TaskAction

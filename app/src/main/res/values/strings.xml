@@ -455,6 +455,13 @@
     <string name="plugin_script_invalid">The plugin returned an unreadable response.</string>
     <string name="plugin_script_early_exit">The plugin script ended before it was ready.</string>
     <string name="plugin_script_unsupported">This plugin cannot run here.</string>
+    <string name="plugin_tasks">Background tasks</string>
+    <string name="plugin_task_schedule">Every %1$d minutes</string>
+    <string name="plugin_task_stopped">Stopped</string>
+    <string name="plugin_task_never_run">Never run</string>
+    <string name="plugin_task_last_run">Last run %1$s</string>
+    <string name="plugin_task_ok">Succeeded</string>
+    <string name="plugin_task_failed">Failed</string>
     <string name="plugin_install_from_file">Install from file</string>
     <string name="plugin_install_from_file_body">Choose a .ztplugin package from your files.</string>
     <string name="plugin_rollback">Roll back</string>

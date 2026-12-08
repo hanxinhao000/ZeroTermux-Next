@@ -65,6 +65,8 @@ import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.keepTogether
+import dev.zerotermux.common.rememberNow
+import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.LinuxEnvironment
@@ -82,6 +84,7 @@ import dev.zerotermux.plugins.PluginImportResult
 import dev.zerotermux.plugins.PluginInspection
 import dev.zerotermux.plugins.PluginInstall
 import dev.zerotermux.plugins.PluginRejectReason
+import dev.zerotermux.plugins.PluginTaskInfo
 import dev.zerotermux.plugins.capabilityChanges
 import dev.zerotermux.plugins.compareVersions
 import dev.zerotermux.plugins.declaredChanges
@@ -310,6 +313,10 @@ internal fun PluginDetail(
     onScope: (Set<Long>?) -> Unit,
     /** Restores the plugin's previous version; only offered when one exists on disk. */
     onRollback: () -> Unit,
+    /** The plugin's background tasks with their run state; empty when it declares none. */
+    tasks: List<PluginTaskInfo> = emptyList(),
+    /** Stops or resumes one task; the schedule follows on the next reconcile. */
+    onTaskStop: (String, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val name = entry.name.resolve()
@@ -492,6 +499,20 @@ internal fun PluginDetail(
                 )
                 if (entry.uiChanges.isNotEmpty()) ChangeGroup(stringResource(R.string.plugin_changes_ui), entry.uiChanges)
                 if (entry.execChanges.isNotEmpty()) ChangeGroup(stringResource(R.string.plugin_changes_exec), entry.execChanges)
+            }
+        }
+        if (install != null && tasks.isNotEmpty()) {
+            item {
+                DetailSection(stringResource(R.string.plugin_tasks)) {
+                    tasks.forEach { task ->
+                        SwitchRow(
+                            label = task.title.resolve(),
+                            checked = !task.stopped,
+                            supporting = taskStatusText(task),
+                            onChecked = { onTaskStop(task.taskId, !it) },
+                        )
+                    }
+                }
             }
         }
         item {
@@ -839,6 +860,30 @@ private fun ChangeGroup(title: String, items: List<Int>) {
             }
         }
     }
+}
+
+/**
+ * A background task's status line: its schedule, then whether it is stopped, has never run,
+ * or how the last run ended — the script's own error follows on its own line when it failed.
+ */
+@Composable
+private fun taskStatusText(task: PluginTaskInfo): String {
+    val now = rememberNow()
+    val schedule = stringResource(R.string.plugin_task_schedule, task.everyMinutes)
+    val status = when {
+        task.stopped -> stringResource(R.string.plugin_task_stopped)
+        task.lastRunAt == null -> stringResource(R.string.plugin_task_never_run)
+        else -> facts(
+            stringResource(R.string.plugin_task_last_run, relativeTime(task.lastRunAt, now)),
+            when (task.lastOk) {
+                true -> stringResource(R.string.plugin_task_ok)
+                false -> stringResource(R.string.plugin_task_failed)
+                null -> null
+            },
+        )
+    }
+    val message = task.lastMessage?.takeIf { task.lastOk == false }
+    return if (message == null) facts(schedule, status) else "$schedule\n$status\n$message"
 }
 
 @Composable

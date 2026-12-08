@@ -431,6 +431,13 @@
     <string name="plugin_script_invalid">插件返回的内容无法读取。</string>
     <string name="plugin_script_early_exit">插件脚本在准备就绪前结束了。</string>
     <string name="plugin_script_unsupported">此插件无法在当前环境运行。</string>
+    <string name="plugin_tasks">后台任务</string>
+    <string name="plugin_task_schedule">每 %1$d 分钟</string>
+    <string name="plugin_task_stopped">已停止</string>
+    <string name="plugin_task_never_run">尚未运行</string>
+    <string name="plugin_task_last_run">上次运行 %1$s</string>
+    <string name="plugin_task_ok">成功</string>
+    <string name="plugin_task_failed">失败</string>
     <string name="plugin_install_from_file">从文件安装</string>
     <string name="plugin_install_from_file_body">选择文件中的 .ztplugin 安装包。</string>
     <string name="plugin_rollback">回退版本</string>

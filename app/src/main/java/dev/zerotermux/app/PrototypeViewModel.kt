@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.stateIn
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginPackageDownloads
 import dev.zerotermux.plugins.data.PluginRuntime
+import dev.zerotermux.plugins.data.PluginTasks
 import dev.zerotermux.report.ProblemReportDraft
 import dev.zerotermux.report.ProblemReportSession
 import dev.zerotermux.report.SendState
@@ -105,7 +106,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         real = RealSshBackend(application, sshKeys, viewModelScope),
         scope = viewModelScope,
     )
-    // The process-wide store: parts of the app outside the view model read the same
+    // The process-wide store: the environment backend and the task scheduler read the same
     // instance, so enable/disable/scope changes reach them without a second source of truth.
     val plugins = PluginHosts.store(application)
     private val pluginDownloadMonitor = NetworkMonitor(application)
@@ -117,6 +118,8 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         networkState = pluginDownloadMonitor.state,
     )
     val pluginRuntime = PluginRuntime(application)
+    /** Plugin background-task states by plugin id, for the detail page's task section. */
+    val pluginTasks = PluginTasks.states
     val profiles = RuntimeProfiles.store(
         application,
         showExamples = backend.snapshot.value.showExamples,
@@ -164,6 +167,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
     init {
         problemReports.installCrashHandler()
+        PluginTasks.start(application)
         // The shared store always builds without examples; the market's example installs
         // follow the mock-data switch exactly as the old per-view-model store did.
         plugins.setExamples(backend.snapshot.value.showExamples)

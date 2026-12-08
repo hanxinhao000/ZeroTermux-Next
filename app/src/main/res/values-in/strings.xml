@@ -396,6 +396,13 @@
     <string name="plugin_script_invalid">Plugin mengembalikan respons yang tidak dapat dibaca.</string>
     <string name="plugin_script_early_exit">Skrip plugin berakhir sebelum siap.</string>
     <string name="plugin_script_unsupported">Plugin ini tidak dapat berjalan di sini.</string>
+    <string name="plugin_tasks">Tugas latar belakang</string>
+    <string name="plugin_task_schedule">Setiap %1$d menit</string>
+    <string name="plugin_task_stopped">Dihentikan</string>
+    <string name="plugin_task_never_run">Belum pernah dijalankan</string>
+    <string name="plugin_task_last_run">Terakhir dijalankan %1$s</string>
+    <string name="plugin_task_ok">Berhasil</string>
+    <string name="plugin_task_failed">Gagal</string>
     <string name="plugin_install_from_file">Instal dari file</string>
     <string name="plugin_install_from_file_body">Pilih paket .ztplugin dari file Anda.</string>
     <string name="plugin_rollback">Kembalikan versi sebelumnya</string>

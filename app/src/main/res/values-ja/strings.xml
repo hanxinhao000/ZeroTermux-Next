@@ -396,6 +396,13 @@
     <string name="plugin_script_invalid">プラグインが読み取れない応答を返しました。</string>
     <string name="plugin_script_early_exit">プラグインスクリプトが準備完了前に終了しました。</string>
     <string name="plugin_script_unsupported">このプラグインはここでは実行できません。</string>
+    <string name="plugin_tasks">バックグラウンドタスク</string>
+    <string name="plugin_task_schedule">%1$d 分ごと</string>
+    <string name="plugin_task_stopped">停止中</string>
+    <string name="plugin_task_never_run">未実行</string>
+    <string name="plugin_task_last_run">前回の実行 %1$s</string>
+    <string name="plugin_task_ok">成功</string>
+    <string name="plugin_task_failed">失敗</string>
     <string name="plugin_install_from_file">ファイルからインストール</string>
     <string name="plugin_install_from_file_body">ファイルから .ztplugin パッケージを選択します。</string>
     <string name="plugin_rollback">以前のバージョンに戻す</string>
