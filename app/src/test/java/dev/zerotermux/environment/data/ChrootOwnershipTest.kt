@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.runtime.RuntimePaths
 import java.io.File
 import java.nio.file.FileSystems
@@ -159,6 +160,18 @@ class ChrootOwnershipTest {
         val plan = ChrootOwnership.planRestore(rootfs, entries)
         assertEquals(entries.toSet(), plan.dropped.toSet())
         assertTrue(plan.script.lines().none { it.contains("gone") || it.contains("escape") })
+    }
+
+    @Test
+    fun chrootRestoreStaysPendingUntilTheMarkerLands() {
+        val envDir = temporaryFolder.newFolder("env")
+        // Only chroot owes the restore; the other runtimes never run it.
+        assertTrue(chrootRestorePending(envDir, RuntimeKind.Chroot))
+        assertFalse(chrootRestorePending(envDir, RuntimeKind.PRoot))
+        assertFalse(chrootRestorePending(envDir, RuntimeKind.ChrootNg))
+        assertFalse(chrootRestorePending(envDir, RuntimeKind.Termux))
+        File(envDir, ChrootOwnership.RESTORED_NAME).writeText("")
+        assertFalse(chrootRestorePending(envDir, RuntimeKind.Chroot))
     }
 
     @Test

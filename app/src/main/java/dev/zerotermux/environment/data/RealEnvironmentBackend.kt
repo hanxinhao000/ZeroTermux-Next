@@ -161,8 +161,21 @@ internal class RealEnvironmentBackend(
             startingIds -= id
         }
         // A chroot rootfs needs its recorded owners and special mode bits restored through su
-        // once, before the first session can run with them wrong.
-        if (env.runtime == RuntimeKind.Chroot && !prepareChrootRootfs(env)) return
+        // once, before the first session can run with them wrong. The pass can take a while,
+        // so the environment reads Starting while it runs.
+        if (env.runtime == RuntimeKind.Chroot) {
+            synchronized(lock) { startingIds += id }
+            refresh()
+            val restored = try {
+                prepareChrootRootfs(env)
+            } finally {
+                synchronized(lock) { startingIds -= id }
+            }
+            if (!restored) {
+                refresh()
+                return
+            }
+        }
         val session = sessionForStart(env)
         val profile = profiles.profiles.value.profileFor(env)
         val spawned = withContext(Dispatchers.IO) { sessions.ensure(session, env, profile) }
@@ -221,6 +234,9 @@ internal class RealEnvironmentBackend(
         if (synchronized(lock) { id in deletingIds }) return null
         val env = currentEnvironment(id) ?: return null
         if (env.status !in setOf(EnvironmentStatus.Running, EnvironmentStatus.Ready)) return null
+        // No session record before the chroot ownership restore: SessionHost.transport
+        // spawns ruri straight from the record and never passes through start().
+        if (chrootRestorePending(environmentDir(env), env.runtime)) return null
         val now = System.currentTimeMillis()
         val session = TerminalSession(
             id = nextSessionId(),
@@ -605,12 +621,12 @@ internal class RealEnvironmentBackend(
         }
         if (env.rootfs != null) {
             return when (val install = rootfsInstaller.stateOf(env.id)) {
-                RootfsInstall.Installed -> EnvironmentStatus.Ready to null
+                RootfsInstall.Installed -> installedStatus(env)
                 is RootfsInstall.Failed -> EnvironmentStatus.Failed to install.reason
                 is RootfsInstall.Installing -> EnvironmentStatus.Starting to null
                 RootfsInstall.Idle ->
                     if (rootfsInstaller.installed(env)) {
-                        EnvironmentStatus.Ready to null
+                        installedStatus(env)
                     } else {
                         EnvironmentStatus.Stopped to null
                     }
@@ -618,6 +634,18 @@ internal class RealEnvironmentBackend(
         }
         return EnvironmentStatus.Stopped to null
     }
+
+    /**
+     * Ready once the rootfs is installed — except a chroot environment that still owes its
+     * ownership restore reads Stopped instead: "Open terminal" on Ready spawns through
+     * SessionHost.transport without start(), so only Start can run the restore first.
+     */
+    private fun installedStatus(env: LinuxEnvironment): Pair<EnvironmentStatus, EnvironmentFailure?> =
+        if (chrootRestorePending(environmentDir(env), env.runtime)) {
+            EnvironmentStatus.Stopped to null
+        } else {
+            EnvironmentStatus.Ready to null
+        }
 
     // -- storage -----------------------------------------------------------
 
@@ -790,6 +818,16 @@ internal fun procMounts(mountsFile: File = File("/proc/mounts")): String? =
  */
 internal fun mountsAllowDelete(rootfs: String, mounts: String?): Boolean =
     mounts != null && ChrootLaunch.mountsUnder(rootfs, mounts).isEmpty()
+
+/**
+ * Whether [envDir]'s environment still owes its one-time chroot ownership restore. Until
+ * the marker lands the environment must read Stopped and refuse session records: a
+ * terminal opened on "Ready" spawns through SessionHost.transport, which never passes
+ * start() — and with it prepareChrootRootfs — so an unguarded path would run the rootfs
+ * with owners and special bits still wrong. Other runtimes never restore.
+ */
+internal fun chrootRestorePending(envDir: File, runtime: RuntimeKind): Boolean =
+    runtime == RuntimeKind.Chroot && !File(envDir, ChrootOwnership.RESTORED_NAME).isFile
 
 /**
  * Total bytes under [root], without following symlinks — the same rule the documents provider
