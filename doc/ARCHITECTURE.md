@@ -50,7 +50,7 @@ gradle/, gradlew     Gradle Wrapper
 | --- | --- |
 | `app` | 组合根（最上层）：`ZeroTermuxApp`（页面切换和各页的连接）、`Navigation`（页面枚举、`AppNavigation` 导航状态与返回规则、页面过渡）、`PrototypeViewModel`（界面状态与各后端、存储的装配）、`SettingsRoute`（设置及其子页）、`SessionsTab`、`BottomNavigation`、`LanguageTransition`、`AppShortcuts` 与 `ShortcutActivity`（快捷方式入口）、清单与插件的界面接线（`CatalogPackages`、`PluginFiles`、`PluginInfoRows`） |
 | `common` | 最下层的公共部分：公共界面组件（`CommonUi`）、按压反馈（`PressFeedback`）、中文断行与取词（`TextWrapping`）、配色与主题（`Theme`）、时间常量、文件树工具（`FileTree`） |
-| `environment` | 环境与会话的模型、导出清单格式；`data/` 后端接口与真实/模拟实现（`SwitchingEnvironmentBackend` 总开关）、运行方式探测、环境记录、Termux 与 rootfs 安装器、会话启动描述、清单读写、文档提供者；`ui/` 环境的名称与标志、首页、详情、创建、安装进度、多选栏、确认框 |
+| `environment` | 环境与会话的模型、备份检查结果与导出任务类型；`data/` 后端接口与真实/模拟实现（`SwitchingEnvironmentBackend` 总开关）、运行方式探测、环境记录、Termux 与 rootfs 安装器、备份探测/导入/导出、会话启动描述、文档提供者；`ui/` 环境的名称与标志、首页、详情、创建、安装进度、多选栏、确认框 |
 | `terminal` | 终端页与 termlib 终端界面、按会话持有传输与 AI 的 `TerminalWorkspace`、让 AI 操作会话的 `TerminalAgent`、输入区上方的 AI 栏；`data/` 是实现 `TerminalTransport` 的模拟 shell、本地伪终端 `PtyProcess`（JNI `libztpty.so`）、进程级会话宿主 `SessionHost`/`RealSessions` 与前台服务 `TerminalSessionService` |
 | `ai` | AI 设置、确认方式、AI 的步骤与回答等模型；`data/` 设置存储、API 密钥封存、真实后端（`RealAi`/`AiApi`/`AiHttp`）与模拟的 AI、连接测试；`ui/` 设置页、终端里布置任务的面板 |
 | `ssh` | 主机、认证方式、密钥、连接回调与连接的模型；`data/` 示例主机的模拟后端、真实主机的后端与会话托管（cbssh 连接、事件驱动的认证流、断线重连）、密钥存储；`ui/` 主机行与编辑框、认证、密钥页 |
@@ -92,7 +92,7 @@ flowchart TD
 
 **导航。** `AppNavigation` 保存当前的底栏页签、打开的页面和页面所显示的对象，随 Activity 保存与恢复。每个页面有固定的上一页（例如密钥详情的上一页是密钥列表），返回时回到上一页，页面切换的方向也由这条链的深度决定。没有使用导航库。
 
-**连接。** `ZeroTermuxApp` 和 `SettingsRoute` 从 ViewModel 取状态，交给页面；页面的操作通过回调回到这里，再调用后端或存储。需要读写文件的操作（导入导出清单、读取密钥文件名）也在这一层接到 `data/` 的函数上。
+**连接。** `ZeroTermuxApp` 和 `SettingsRoute` 从 ViewModel 取状态，交给页面；页面的操作通过回调回到这里，再调用后端或存储。需要读写文件的操作（备份导入导出、读取密钥文件名）也在这一层接到 `data/` 的函数上。
 
 **后端。** `EnvironmentBackend` 有真实与模拟两个实现，由 `SwitchingEnvironmentBackend` 按调试工具的「模拟数据」开关（默认关）统一转发；两者共用同一份环境记录。SSH 主机的真实连接已接入（示例主机仍走模拟），AI 助手由 `AiBackends` 按同一开关在真实与模拟后端间选择，同步由 `sync/data/SyncService` 提供真实实现（WebDAV、Workers、SFTP 三种传输）。
 

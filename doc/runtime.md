@@ -45,14 +45,15 @@
 
 原版 ZeroTermux 的备份包是对 `/data/data/com.termux/files` 打的 tar 包（`.tar.gz`、`.tar.bz2`、`.tar.xz`，更早还有 `.tar.Z`），文件名通常是时间（`2024_05_01_12_30_00.tar.gz`），放在共享存储的 `xinhao/data/`。包内是 `data/data/com.termux/files/usr` 与 `home`，根目录可能有记录系统名称的 `xinhao_system.infoJson`；发行版常常嵌在 `home` 里，由包里的 PRoot 启动脚本运行。
 
-- 导入识别三种格式：
-  - 原版备份包：取出 `usr` 和 `home`。识别出嵌入的发行版（启动脚本的 `-r` 参数，或 `home` 下含 os-release 的目录）时，默认只把发行版导入为独立的发行版环境，Termux 环境作为可选项；没有嵌入发行版时导入为 Termux 环境，名称预填为 `systemName`。
+- 导入识别四种格式：
+  - 本应用的 Termux 导出包：与原版布局相同，根目录多一个 `zerotermux-next.json`（`format` 为 `zerotermux-backup`），按记录导入为 Termux 环境，名称预填记录值。
+  - 原版备份包（`.tar.gz`、`.tar.bz2`、`.tar.xz`；更早的 `.tar.Z` 不支持）：取出 `usr` 和 `home`。识别出嵌入的发行版（启动脚本的 `-r` 参数，或 `home` 下含 os-release 的目录）时，默认只把发行版导入为独立的发行版环境，Termux 环境作为可选项；没有嵌入发行版时导入为 Termux 环境，名称预填为 `systemName`。
   - 新版的发行版导出包：按包里的说明文件导入，名称、发行版、运行方式预填为记录的值。
-  - 普通 rootfs 压缩包（根目录直接是 `etc`、`usr`）：作为发行版环境导入，发行版从 `etc/os-release` 读取。
+  - 普通 rootfs 压缩包（根目录直接是 `etc`、`usr`，或整体放在 `rootfs/` 下）：作为发行版环境导入，发行版从 `etc/os-release` 读取。
 - 包里程序的架构与本机不同时不导入，写明两者的架构。
 - 导出 Termux 环境时写出原版的结构，原版 ZeroTermux 也能恢复，用户可以在新旧应用之间来回迁移；新版需要的信息放在根目录的 `zerotermux-next.json`，原版恢复时忽略它。
-- 导出发行版环境时只含 rootfs：`.tar.xz`（也接受 `.tar.gz` 导入），根目录只有 `zerotermux-next.json`（`format` 为 `zerotermux-rootfs`，`schema`、名称、发行版、版本、架构、运行方式、创建时间、应用版本）和 `rootfs/`。体积更小，也不依赖某个版本的 Termux 或 PRoot。
-- 打包在环境内部完成：通过运行引擎以假 root 运行环境里的 `tar`，属主、权限和硬链接都是发行版内部看到的样子，不含 PRoot 留在本机的辅助文件；`/proc`、`/sys`、`/dev`、`/tmp`、`/run` 不打包。换引擎或换设备导入结果都一样。
+- 导出发行版环境时只含 rootfs：`.tar.xz`（导入还接受 `.tar.gz`、`.tar.bz2` 与未压缩的 tar），根目录只有 `zerotermux-next.json`（`format` 为 `zerotermux-rootfs`，`schema`、名称、发行版、版本、架构、运行方式、创建时间、应用版本）和 `rootfs/`。体积更小，也不依赖某个版本的 Termux 或 PRoot。
+- 打包在环境内部完成：通过运行引擎以假 root 运行环境里的 `tar`，属主、权限和硬链接都是发行版内部看到的样子，不含 PRoot 留在本机的辅助文件；`/proc`、`/sys`、`/dev`、`/tmp`、`/run` 不打包。导入解包时缺哪个就在 rootfs 顶层建哪个空目录，已有的不动；`/tmp` 在属主清单里记为 1777，粘滞位由 chroot 首启的属主还原补上，PRoot 下为 0777。换引擎或换设备导入结果都一样。
 
 不采用：
 
