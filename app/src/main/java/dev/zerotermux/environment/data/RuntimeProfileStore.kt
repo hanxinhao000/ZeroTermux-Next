@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import java.util.UUID
@@ -105,6 +106,24 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences, s
             ),
         )
     }
+}
+
+/**
+ * The process-wide [RuntimeProfileStore]: the view model edits profiles through it and the
+ * real environment backend resolves launches through the same instance, so a saved profile is
+ * never stale for either side.
+ */
+internal object RuntimeProfiles {
+    @Volatile
+    private var instance: RuntimeProfileStore? = null
+
+    fun store(context: Context, showExamples: Boolean): RuntimeProfileStore =
+        instance ?: synchronized(this) {
+            instance ?: RuntimeProfileStore(
+                context.applicationContext.getSharedPreferences("runtime_profiles", Context.MODE_PRIVATE),
+                showExamples,
+            ).also { instance = it }
+        }
 }
 
 private fun RuntimeProfile.toJson(): JSONObject = JSONObject()

@@ -111,7 +111,7 @@
     <string name="green_theme">Pine green</string>
     <string name="terracotta_theme">Terracotta</string>
     <string name="debug_tools">Debug tools</string>
-    <string name="demo_data">Show sample data</string>
+    <string name="mock_data">Mock data</string>
     <string name="debug_key_not_responding">Security key does not respond</string>
     <string name="debug_reject_secrets">Passphrase and PIN checks fail</string>
     <string name="debug_environment_no_chroot_ng">Environment does not support chroot-ng</string>

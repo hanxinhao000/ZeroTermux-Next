@@ -107,7 +107,7 @@
     <string name="green_theme">Vert pin</string>
     <string name="terracotta_theme">Terre cuite</string>
     <string name="debug_tools">Outils de débogage</string>
-    <string name="demo_data">Afficher des données d\'exemple</string>
+    <string name="mock_data">Données fictives</string>
     <string name="debug_key_not_responding">La clé de sécurité ne répond pas</string>
     <string name="debug_reject_secrets">Les vérifications de phrase secrète et de PIN échouent</string>
     <string name="debug_environment_no_chroot_ng">L\'environnement ne prend pas en charge chroot-ng</string>

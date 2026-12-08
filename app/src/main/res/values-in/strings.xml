@@ -107,7 +107,7 @@
     <string name="green_theme">Hijau pinus</string>
     <string name="terracotta_theme">Terakota</string>
     <string name="debug_tools">Alat debug</string>
-    <string name="demo_data">Tampilkan data contoh</string>
+    <string name="mock_data">Data tiruan</string>
     <string name="debug_key_not_responding">Kunci keamanan tidak merespons</string>
     <string name="debug_reject_secrets">Pemeriksaan frasa sandi dan PIN gagal</string>
     <string name="debug_environment_no_chroot_ng">Lingkungan tidak mendukung chroot-ng</string>

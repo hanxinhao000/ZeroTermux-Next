@@ -130,15 +130,11 @@ internal fun ZeroTermuxApp(
     val sshKeys by model.sshKeys.keys.collectAsStateWithLifecycle()
     val ai by model.ai.settings.collectAsStateWithLifecycle()
     val profiles by model.profiles.profiles.collectAsStateWithLifecycle()
-    val chrootNgDevice by MockRuntimeProbe.chrootNgDeviceUnsupported.collectAsStateWithLifecycle()
-    val chrootNgEnvironment by MockRuntimeProbe.chrootNgEnvironmentUnsupported.collectAsStateWithLifecycle()
-    val rooted by MockRuntimeProbe.rooted.collectAsStateWithLifecycle()
-    val chrootDevice by MockRuntimeProbe.chrootDeviceUnsupported.collectAsStateWithLifecycle()
-    val chrootEnvironment by MockRuntimeProbe.chrootEnvironmentUnsupported.collectAsStateWithLifecycle()
-    val downloadInterrupted by MockRuntimeProbe.downloadInterrupted.collectAsStateWithLifecycle()
     val catalogState by model.catalogRepository.state.collectAsStateWithLifecycle()
     val rootfsInstallStates by model.rootfsInstalls.states.collectAsStateWithLifecycle()
-    val runtimeChecks = MockRuntimeProbe.checks(chrootNgDevice, chrootNgEnvironment, rooted, chrootDevice, chrootEnvironment)
+    val runtimeChecks by model.runtimeChecks.collectAsStateWithLifecycle()
+    // The download-interrupt fault switch only exists while mock data is on.
+    val downloadInterrupted by MockRuntimeProbe.downloadInterrupted.collectAsStateWithLifecycle()
     var showAdd by rememberSaveable { mutableStateOf(false) }
     val installedPlugins by model.plugins.installed.collectAsStateWithLifecycle()
     val realPlugins by model.plugins.plugins.collectAsStateWithLifecycle()
@@ -195,8 +191,10 @@ internal fun ZeroTermuxApp(
     val canBatchDelete = selected.isNotEmpty()
     val canBatchExport = selected.isNotEmpty()
     val scope = rememberCoroutineScope()
-    // The market lists the catalog examples plus everything installed from a .ztplugin file.
-    val pluginEntries = PluginCatalog.map { it.toEntry() } + realPlugins.map { it.toEntry() }
+    // The market lists the catalog examples plus everything installed from a .ztplugin file;
+    // the catalog is example data, so the master switch decides whether it shows at all.
+    val pluginEntries = (if (snapshot.showExamples) PluginCatalog.map { it.toEntry() } else emptyList()) +
+        realPlugins.map { it.toEntry() }
     val terminalColors = colorSchemes.firstOrNull { it.key == colorSelection }?.colors
     val extraKeyRows = keyLayouts.firstOrNull { it.key == keySelection }?.rows ?: ExtraKeyRows
     var pluginImportError by remember { mutableStateOf<PluginImportResult?>(null) }
@@ -481,7 +479,12 @@ internal fun ZeroTermuxApp(
                 envSessions.forEach { session ->
                     val transport = RealSessions.transport(
                         context, session, terminalEnvironment, profiles.profileFor(terminalEnvironment),
-                    ) ?: MockShellTransport(user, host, session.directory, session.lastCommand)
+                    ) ?: if (snapshot.showExamples) {
+                        MockShellTransport(user, host, session.directory, session.lastCommand)
+                    } else {
+                        // No real process and no example data: the tab shows the session ended.
+                        RealSessions.endedTransport()
+                    }
                     model.workspace.attach(session.id.toString(), transport)
                 }
             }
@@ -527,9 +530,8 @@ internal fun ZeroTermuxApp(
                             ?: terminalEnvironment.distribution.name.lowercase(),
                         directory = terminalSession.directory,
                     )
-                    // Real requests until the mock-data switch picks the backend here.
                     val next = suspend { task: String, history: List<AgentTurn> ->
-                        model.aiClient.next(task, history, context)
+                        model.aiClient.next(task, history, context, terminalEnvironment.distribution)
                     }
                     next
                 } else {
@@ -616,9 +618,8 @@ internal fun ZeroTermuxApp(
                 aiEnabled = ai.ready,
                 aiNext = if (ai.ready) {
                     val context = AgentContext(system = sshHost.system?.id, directory = "~")
-                    // Real requests until the mock-data switch picks the backend here.
                     val next = suspend { task: String, history: List<AgentTurn> ->
-                        model.aiClient.next(task, history, context)
+                        model.aiClient.next(task, history, context, null)
                     }
                     next
                 } else {
@@ -981,7 +982,9 @@ internal fun ZeroTermuxApp(
             hasSessions = deleteEnvironment.id in snapshot.sessions,
             onDismiss = { deleteTarget = null },
             onConfirm = {
-                if (model.backend.delete(deleteEnvironment.id)) closePage()
+                scope.launch {
+                    if (model.backend.delete(deleteEnvironment.id)) closePage()
+                }
                 deleteTarget = null
             },
         )
@@ -993,7 +996,9 @@ internal fun ZeroTermuxApp(
             enabled = canBatchDelete,
             onDismiss = { showBatchDelete = false },
             onConfirm = {
-                if (model.backend.deleteAll(selected.map { it.id }.toSet())) stopSelecting()
+                scope.launch {
+                    if (model.backend.deleteAll(selected.map { it.id }.toSet())) stopSelecting()
+                }
                 showBatchDelete = false
             },
         )

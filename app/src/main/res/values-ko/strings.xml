@@ -107,7 +107,7 @@
     <string name="green_theme">파인 그린</string>
     <string name="terracotta_theme">테라코타</string>
     <string name="debug_tools">디버그 도구</string>
-    <string name="demo_data">예시 데이터 표시</string>
+    <string name="mock_data">모의 데이터</string>
     <string name="debug_key_not_responding">보안 키가 응답하지 않음</string>
     <string name="debug_reject_secrets">패스프레이즈와 PIN 확인 실패</string>
     <string name="debug_environment_no_chroot_ng">환경이 chroot-ng를 지원하지 않음</string>

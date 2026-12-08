@@ -61,12 +61,7 @@ internal object EnvironmentListing {
     private var instance: EnvironmentBackend? = null
 
     fun backend(context: Context): EnvironmentBackend = instance ?: synchronized(this) {
-        instance ?: MockEnvironmentBackend(
-            context.applicationContext.getSharedPreferences("mock_environments", Context.MODE_PRIVATE),
-            termuxInstaller(context.applicationContext),
-            RootfsInstalls.installer(context.applicationContext),
-            context.applicationContext.filesDir,
-        ).also { instance = it }
+        instance ?: SwitchingEnvironmentBackend.create(context).also { instance = it }
     }
 }
 

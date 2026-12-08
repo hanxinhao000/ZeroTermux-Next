@@ -71,7 +71,8 @@ internal fun waitStatusExitCode(status: Int): Int? = when {
  */
 internal class PtyProcess private constructor(
     fd: Int,
-    private val pid: Int,
+    /** The child's pid; the environment backend reads it for /proc run stats. */
+    val pid: Int,
 ) : TerminalTransport {
 
     private val masterFd: Int = fd

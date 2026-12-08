@@ -240,10 +240,15 @@ internal fun SettingsRoute(
             )
         }
         Page.Debug -> DebugPage(
-            toggles = listOf(DebugToggle(R.string.demo_data, showExamples, model::setExamples)) +
-                model.debugSwitches.map { (label, flow) ->
-                    val checked by flow.collectAsStateWithLifecycle()
-                    DebugToggle(label, checked) { flow.value = it }
+            // The master switch first; every fault switch sits under it and only shows while on.
+            toggles = listOf(DebugToggle(R.string.mock_data, showExamples, model::setExamples)) +
+                if (showExamples) {
+                    model.debugSwitches.map { (label, flow) ->
+                        val checked by flow.collectAsStateWithLifecycle()
+                        DebugToggle(label, checked) { flow.value = it }
+                    }
+                } else {
+                    emptyList()
                 },
             modifier = modifier,
         )
@@ -254,7 +259,6 @@ internal fun SettingsRoute(
             onApproval = model.ai::setApproval,
             onSave = model.ai::saveConnection,
             onRemove = model.ai::removeConnection,
-            // The real client until the mock-data switch picks the backend here.
             check = model.aiClient::check,
             loadModels = model.aiClient::models,
             modifier = modifier,

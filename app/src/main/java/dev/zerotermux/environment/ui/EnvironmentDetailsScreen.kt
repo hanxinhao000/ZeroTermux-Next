@@ -75,6 +75,7 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.RuntimeProfileActions
 import dev.zerotermux.environment.TerminalSession
+import dev.zerotermux.environment.formatBytes
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.PluginInfoRow
@@ -338,21 +339,29 @@ internal fun EnvironmentDetails(
 }
 
 /**
- * Uptime, memory and CPU with a short trend line. The prototype draws a stable sample series; the
- * runtime core supplies real readings later through the same shape.
+ * Uptime, memory and CPU with a short trend line. The real backend fills `environment.activity`
+ * from /proc; environments without real readings — the mock's — keep the stable sample series.
  */
 @Composable
 private fun ActivityPanel(environment: LinuxEnvironment, now: Long) {
     val colors = MaterialTheme.colorScheme
     val accent = environment.distribution.accent()
-    val samples = remember(environment.id) { sampleSeries(environment.id) }
+    val activity = environment.activity
+    val samples = remember(environment.id, activity) {
+        activity?.cpuTrend?.takeIf { it.size >= 2 } ?: sampleSeries(environment.id)
+    }
     val uptime = environment.startedAt?.let { durationText(now - it) }
+    val memory = activity?.let {
+        "${formatBytes(it.memoryBytes)} / ${formatBytes(it.memoryTotalBytes)}"
+    } ?: "1.21 / 3.80 GB"
+    val cpu = activity?.let { "${it.cpuPercent.toInt()}%" }
+        ?: "${(samples.last() * 100).toInt()}%"
     Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Metric(stringResource(R.string.metric_uptime), uptime ?: "—")
-                Metric(stringResource(R.string.metric_memory), "1.21 / 3.80 GB")
-                Metric(stringResource(R.string.metric_cpu), "${(samples.last() * 100).toInt()}%")
+                Metric(stringResource(R.string.metric_memory), memory)
+                Metric(stringResource(R.string.metric_cpu), cpu)
             }
             val chartLabel = stringResource(R.string.metric_cpu_trend)
             Canvas(Modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = chartLabel }) {

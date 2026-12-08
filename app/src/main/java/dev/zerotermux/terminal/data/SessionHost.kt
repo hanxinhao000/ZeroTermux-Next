@@ -41,9 +41,48 @@ internal class SessionHost(context: Context) {
     /** Sessions whose process is still alive; an exited one keeps its tab but not the service. */
     private val live = mutableSetOf<Long>()
     private val _runningCount = MutableStateFlow(0)
+    /** Bumped whenever a process starts or exits; the environment backend re-reads run stats on it. */
+    private val _changes = MutableStateFlow(0L)
 
     /** Live pty count; the service turns it into the foreground notification and its lifetime. */
     val runningCount: StateFlow<Int> = _runningCount
+
+    /** Increases on every spawn and exit; collectors re-derive which environments are running. */
+    val changes: StateFlow<Long> = _changes
+
+    /** Live process ids by session id, for /proc run stats. */
+    @Synchronized
+    fun pids(): Map<Long, Int> =
+        sessions.filterKeys { it in live }.mapValues { it.value.pid }
+
+    /**
+     * Starts the session's process without handing out the transport — the environment
+     * backend's "start" path, which must have a real process before it may say Running.
+     * An exited process is replaced by a fresh one. False when the environment has no files
+     * or the launch itself failed.
+     */
+    @Synchronized
+    fun ensure(
+        session: TerminalSession,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+    ): Boolean {
+        val existing = sessions[session.id]
+        if (existing != null) {
+            if (session.id in live) return true
+            sessions.remove(session.id)
+            existing.close()
+        }
+        if (!environmentFilesPresent(appContext.filesDir, environment)) return false
+        val spec = launchSpec(environment, profile) ?: return false
+        val process = try {
+            PtyProcess.start(spec, INITIAL_COLUMNS, INITIAL_ROWS)
+        } catch (e: Exception) {
+            return false
+        }
+        register(session.id, process)
+        return true
+    }
 
     /**
      * The session's real transport, created on first call; null when the environment has no
@@ -65,9 +104,16 @@ internal class SessionHost(context: Context) {
         } catch (e: Exception) {
             return FailedTransport()
         }
-        sessions[session.id] = process
-        live += session.id
+        register(session.id, process)
+        return process
+    }
+
+    /** Books a fresh process as the session's live one and arms its exit watcher. */
+    private fun register(sessionId: Long, process: PtyProcess) {
+        sessions[sessionId] = process
+        live += sessionId
         _runningCount.value = live.size
+        _changes.value++
         // The service exists exactly while a live process does; it stops itself at zero.
         ContextCompat.startForegroundService(
             appContext,
@@ -76,19 +122,22 @@ internal class SessionHost(context: Context) {
         scope.launch {
             process.exitStatus.first { it != null }
             synchronized(this@SessionHost) {
-                live -= session.id
+                live -= sessionId
                 _runningCount.value = live.size
+                _changes.value++
             }
         }
-        return process
     }
 
     /** Ends the session's process, if it has one; the tab may already be gone. */
     @Synchronized
     fun close(sessionId: Long) {
         val process = sessions.remove(sessionId) ?: return
-        live -= sessionId
-        _runningCount.value = live.size
+        val wasLive = live.remove(sessionId)
+        if (wasLive) {
+            _runningCount.value = live.size
+            _changes.value++
+        }
         process.close()
     }
 
@@ -155,4 +204,7 @@ internal object RealSessions {
 
     /** Ends the processes of sessions no longer open; the rest keep running. */
     fun retain(context: Context, sessionIds: Set<Long>) = host(context).retain(sessionIds)
+
+    /** A transport that reports the session ended at once, for envs that cannot run for real. */
+    fun endedTransport(): TerminalTransport = FailedTransport()
 }

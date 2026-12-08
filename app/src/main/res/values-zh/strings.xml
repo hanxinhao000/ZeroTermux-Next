@@ -106,7 +106,7 @@
     <string name="green_theme">松绿</string>
     <string name="terracotta_theme">陶土</string>
     <string name="debug_tools">调试工具</string>
-    <string name="demo_data">显示示例数据</string>
+    <string name="mock_data">模拟数据</string>
     <string name="debug_key_not_responding">安全密钥无响应</string>
     <string name="debug_reject_secrets">口令和 PIN 校验失败</string>
     <string name="debug_environment_no_chroot_ng">环境不支持 chroot-ng</string>

@@ -1,0 +1,110 @@
+package dev.zerotermux.environment.data
+
+import android.content.Context
+import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentSnapshot
+import dev.zerotermux.environment.RootfsSource
+import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.runtime.data.runtimePaths
+import dev.zerotermux.terminal.data.RealSessions
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+
+/**
+ * The one [EnvironmentBackend] the app sees: it forwards every call to the mock while the
+ * debug page's "mock data" switch is on and to the real backend while it is off. Both share
+ * the same preference file for user-created environment records and the Termux-enabled flag,
+ * so environments created in one mode are still there after switching.
+ *
+ * [snapshot] always reports the active backend's list with `showExamples` set to the switch —
+ * catalog examples, plugin entries and the debug page all key off that one flag.
+ */
+internal class SwitchingEnvironmentBackend(
+    val mockData: MockDataSettings,
+    private val mock: EnvironmentBackend,
+    private val real: EnvironmentBackend,
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+) : EnvironmentBackend {
+
+    override val snapshot: StateFlow<EnvironmentSnapshot> = combine(
+        mockData.enabled,
+        mock.snapshot,
+        real.snapshot,
+    ) { enabled, mockSnapshot, realSnapshot ->
+        (if (enabled) mockSnapshot else realSnapshot).copy(showExamples = enabled)
+    }.stateIn(scope, SharingStarted.Eagerly, initialSnapshot())
+
+    private fun initialSnapshot(): EnvironmentSnapshot =
+        (if (mockData.enabled.value) mock.snapshot.value else real.snapshot.value)
+            .copy(showExamples = mockData.enabled.value)
+
+    private fun active(): EnvironmentBackend = if (mockData.enabled.value) mock else real
+
+    override suspend fun start(id: Long) = active().start(id)
+    override fun stop(id: Long) = active().stop(id)
+    override fun repair(id: Long) = active().repair(id)
+    override fun openSession(id: Long): Long? = active().openSession(id)
+    override fun newSession(id: Long): Long? = active().newSession(id)
+    override fun closeSession(sessionId: Long) = active().closeSession(sessionId)
+    override fun touchSession(sessionId: Long) = active().touchSession(sessionId)
+    override fun createEnvironment(
+        distribution: Distribution,
+        name: String,
+        runtime: RuntimeKind,
+        declaredRuntimes: Set<RuntimeKind>?,
+        profileId: String?,
+        rootfs: RootfsSource?,
+    ): Long = active().createEnvironment(distribution, name, runtime, declaredRuntimes, profileId, rootfs)
+
+    override fun enableTermux(): Long = active().enableTermux()
+
+    override fun resetExamples(showExamples: Boolean) {
+        mockData.setEnabled(showExamples)
+        // The mock keeps its own copy of the flag so its snapshot is right the moment it
+        // becomes active again; the real backend has no examples to reset.
+        mock.resetExamples(showExamples)
+    }
+
+    override fun rename(id: Long, name: String) = active().rename(id, name)
+    override fun setRuntime(id: Long, runtime: RuntimeKind) = active().setRuntime(id, runtime)
+    override fun setProfile(id: Long, profileId: String?) = active().setProfile(id, profileId)
+    override fun forgetProfile(profileId: String) = active().forgetProfile(profileId)
+    override suspend fun delete(id: Long): Boolean = active().delete(id)
+    override suspend fun deleteAll(ids: Set<Long>): Boolean = active().deleteAll(ids)
+
+    companion object {
+        /** Wires both backends over the app's shared stores; the installers are singletons. */
+        fun create(context: Context): SwitchingEnvironmentBackend {
+            val app = context.applicationContext
+            val preferences = app.getSharedPreferences("mock_environments", Context.MODE_PRIVATE)
+            val mockData = MockData.settings(app)
+            val termux = termuxInstaller(app)
+            val rootfs = RootfsInstalls.installer(app)
+            val mock = MockEnvironmentBackend(preferences, termux, rootfs, app.filesDir)
+            val real = RealEnvironmentBackend(
+                preferences = preferences,
+                termux = termux,
+                rootfsInstaller = rootfs,
+                paths = runtimePaths(app),
+                sessions = RealSessions.host(app),
+                profiles = RuntimeProfiles.store(app, showExamples = mockData.enabled.value),
+                probe = RuntimeProbes.probe(app),
+                totalMemoryBytes = deviceTotalMemory(app),
+            )
+            return SwitchingEnvironmentBackend(mockData, mock, real)
+        }
+    }
+}
+
+/** Total RAM for the memory metric's denominator. */
+private fun deviceTotalMemory(context: Context): Long {
+    val manager = context.getSystemService(android.app.ActivityManager::class.java) ?: return 0L
+    val info = android.app.ActivityManager.MemoryInfo()
+    manager.getMemoryInfo(info)
+    return info.totalMem
+}

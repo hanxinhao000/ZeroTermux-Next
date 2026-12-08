@@ -105,7 +105,7 @@ blue_theme,,Mist blue,雾蓝,霞色,
 green_theme,,Pine green,松绿,松葉色,
 terracotta_theme,,Terracotta,陶土,陶土,
 debug_tools,,Debug tools,调试工具,デバッグツール,
-demo_data,,Show sample data,显示示例数据,サンプルデータを表示,
+mock_data,,Mock data,模拟数据,モックデータ,translated
 debug_key_not_responding,,Security key does not respond,安全密钥无响应,セキュリティキーが応答しない,
 debug_reject_secrets,,Passphrase and PIN checks fail,口令和 PIN 校验失败,パスフレーズと PIN の確認が失敗する,
 debug_environment_no_chroot_ng,,Environment does not support chroot-ng,环境不支持 chroot-ng,環境は chroot-ng に対応していない,

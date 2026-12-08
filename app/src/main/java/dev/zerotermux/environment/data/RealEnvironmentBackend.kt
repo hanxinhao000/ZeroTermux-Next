@@ -1,0 +1,624 @@
+package dev.zerotermux.environment.data
+
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentActivity
+import dev.zerotermux.environment.EnvironmentFailure
+import dev.zerotermux.environment.EnvironmentSnapshot
+import dev.zerotermux.environment.EnvironmentStatus
+import dev.zerotermux.environment.FIRST_USER_ENVIRONMENT_ID
+import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RootfsInstall
+import dev.zerotermux.environment.RootfsSource
+import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.RuntimeSupport
+import dev.zerotermux.environment.TerminalSession
+import dev.zerotermux.environment.formatBytes
+import dev.zerotermux.environment.profileFor
+import dev.zerotermux.runtime.ChrootTeardownStep
+import dev.zerotermux.runtime.LaunchSpec
+import dev.zerotermux.runtime.RuntimePaths
+import dev.zerotermux.runtime.data.ChrootLaunch
+import dev.zerotermux.terminal.data.SessionHost
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The real [EnvironmentBackend]: the same records the mock keeps, but every status, session,
+ * run reading and byte count comes from what is actually on the device. An environment is
+ * Running exactly while at least one of its session processes is alive; storage is the size of
+ * its directory; memory and CPU are sampled from /proc; delete removes its files.
+ *
+ * Environments whose files can never exist — local `.ztpreview` imports carry only a name —
+ * stay Stopped and fail a start with the environment-unsupported check, the same copy a
+ * package that declares no usable runtime gets.
+ */
+internal class RealEnvironmentBackend(
+    private val preferences: SharedPreferences,
+    private val termux: TermuxInstaller,
+    private val rootfsInstaller: RootfsInstaller,
+    private val paths: RuntimePaths,
+    private val sessions: SessionHost,
+    private val profiles: RuntimeProfileStore,
+    private val probe: RuntimeProbe,
+    private val totalMemoryBytes: Long,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+) : EnvironmentBackend {
+
+    private val filesDir = File(paths.filesDir)
+    private val records = CopyOnWriteArrayList(readEnvironmentRecords(preferences))
+    private val terminals = CopyOnWriteArrayList<TerminalSession>()
+    private var termuxEnabled = preferences.getBoolean("termux_enabled", false)
+    private var termuxLastUsedAt: Long? = null
+    private var nextSessionId = FIRST_SESSION_ID
+    private var nextId = maxOf(
+        preferences.getLong("next_environment_id", FIRST_USER_ENVIRONMENT_ID),
+        (records.maxOfOrNull { it.id } ?: (FIRST_USER_ENVIRONMENT_ID - 1L)) + 1L,
+    )
+
+    /** env id → when it first went Running in the current run; cleared when nothing lives. */
+    private val runningSince = mutableMapOf<Long, Long>()
+    /** env id → why its last start was refused; install failures live on the installers instead. */
+    private val startFailures = mutableMapOf<Long, EnvironmentFailure?>()
+    private val storageBytes = mutableMapOf<Long, Long>()
+    private val activityState = mutableMapOf<Long, ActivitySample>()
+    private val sampler = ProcSampler()
+    /** Serializes the small mutable bookkeeping the collectors and UI calls touch concurrently. */
+    private val lock = Any()
+
+    private val _snapshot = MutableStateFlow(computeSnapshot())
+    override val snapshot: StateFlow<EnvironmentSnapshot> = _snapshot
+
+    init {
+        scope.launch { termux.state.collect { refresh() } }
+        scope.launch { rootfsInstaller.states.collect { refresh() } }
+        scope.launch { sessions.changes.collect { refresh() } }
+        if (termuxEnabled) termux.install()
+        records.filter { it.rootfs != null }.forEach(rootfsInstaller::autoResume)
+        scope.launch { storageLoop() }
+        scope.launch { activityLoop() }
+    }
+
+    // -- lifecycle ---------------------------------------------------------
+
+    override suspend fun start(id: Long) {
+        val env = currentEnvironment(id) ?: return
+        if (env.distribution == Distribution.Termux) {
+            if (env.status in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed, EnvironmentStatus.Ready)) {
+                termux.install()
+            }
+            return
+        }
+        // An unfinished catalog install resumes from where it stopped, like the mock's Start.
+        if (env.rootfs != null && !rootfsInstaller.installed(env)) {
+            rootfsInstaller.install(env)
+            return
+        }
+        if (env.status !in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed, EnvironmentStatus.Ready)) {
+            return
+        }
+        if (!environmentFilesPresent(filesDir, env)) {
+            failStart(id, EnvironmentFailure.RuntimeCheck(RuntimeSupport.EnvironmentUnsupported))
+            return
+        }
+        val support = probe.environmentSupport(env)
+        if (support != RuntimeSupport.Supported) {
+            failStart(id, EnvironmentFailure.RuntimeCheck(support))
+            return
+        }
+        synchronized(lock) { startFailures.remove(id) }
+        val session = sessionForStart(env)
+        val profile = profiles.profiles.value.profileFor(env)
+        val spawned = withContext(Dispatchers.IO) { sessions.ensure(session, env, profile) }
+        if (!spawned) {
+            failStart(id, null)
+        }
+        // Running is derived from the live process; sessions.changes triggers the refresh.
+        refresh()
+    }
+
+    override fun stop(id: Long) {
+        val env = currentEnvironment(id) ?: return
+        val envSessionIds = terminals.filter { it.environmentId == id }.map { it.id }
+        if (env.runtime == RuntimeKind.Chroot) {
+            // ruri -U kills the container's processes and unmounts before the su wrappers go.
+            scope.launch(Dispatchers.IO) {
+                runChrootTeardown(env, verify = false)
+                envSessionIds.forEach(sessions::close)
+                finishStop(id)
+            }
+        } else {
+            envSessionIds.forEach(sessions::close)
+            finishStop(id)
+        }
+    }
+
+    private fun finishStop(id: Long) {
+        terminals.removeAll { it.environmentId == id }
+        synchronized(lock) {
+            runningSince.remove(id)
+            startFailures.remove(id)
+            activityState.remove(id)
+        }
+        refresh()
+    }
+
+    override fun repair(id: Long) {
+        val env = currentEnvironment(id) ?: return
+        if (env.status != EnvironmentStatus.Failed) return
+        synchronized(lock) { startFailures.remove(id) }
+        when {
+            env.distribution == Distribution.Termux -> termux.install()
+            env.rootfs != null -> rootfsInstaller.reset(id)
+        }
+        refresh()
+    }
+
+    override fun openSession(id: Long): Long? {
+        val existing = terminalsOf(id).firstOrNull() ?: return newSession(id)
+        touchSession(existing.id)
+        return existing.id
+    }
+
+    override fun newSession(id: Long): Long? {
+        val env = currentEnvironment(id) ?: return null
+        if (env.status !in setOf(EnvironmentStatus.Running, EnvironmentStatus.Ready)) return null
+        val now = System.currentTimeMillis()
+        val session = TerminalSession(
+            id = nextSessionId(),
+            environmentId = id,
+            number = (terminals.filter { it.environmentId == id }.maxOfOrNull { it.number } ?: 0) + 1,
+            directory = "~",
+            lastCommand = null,
+            lastActiveAt = now,
+        )
+        terminals += session
+        markUsed(id, now)
+        refresh()
+        return session.id
+    }
+
+    override fun closeSession(sessionId: Long) {
+        sessions.close(sessionId)
+        terminals.removeAll { it.id == sessionId }
+        refresh()
+    }
+
+    override fun touchSession(sessionId: Long) {
+        val session = terminals.find { it.id == sessionId } ?: return
+        val now = System.currentTimeMillis()
+        terminals.removeIf { it.id == sessionId }
+        terminals += session.copy(lastActiveAt = now)
+        markUsed(session.environmentId, now)
+        refresh()
+    }
+
+    // -- records -----------------------------------------------------------
+
+    override fun createEnvironment(
+        distribution: Distribution,
+        name: String,
+        runtime: RuntimeKind,
+        declaredRuntimes: Set<RuntimeKind>?,
+        profileId: String?,
+        rootfs: RootfsSource?,
+    ): Long {
+        val id = nextEnvironmentId()
+        val environment = newEnvironmentRecord(id, distribution).copy(
+            customName = normalizedName(name),
+            runtime = runtime,
+            declaredRuntimes = declaredRuntimes,
+            profileId = profileId,
+            rootfs = rootfs,
+        )
+        records += environment
+        persist()
+        if (rootfs != null) rootfsInstaller.install(environment)
+        refresh()
+        return id
+    }
+
+    override fun enableTermux(): Long {
+        termuxEnabled = true
+        preferences.edit { putBoolean("termux_enabled", true) }
+        termux.install()
+        refresh()
+        return TERMUX_ENVIRONMENT_ID
+    }
+
+    override fun resetExamples(showExamples: Boolean) = Unit
+
+    override fun rename(id: Long, name: String) {
+        val normalized = normalizedName(name) ?: return
+        updateRecord(id) { it.copy(customName = normalized) }
+    }
+
+    override fun setRuntime(id: Long, runtime: RuntimeKind) {
+        val env = records.find { it.id == id } ?: return
+        if (!runtime.rootfs || !env.runtime.rootfs || env.runtime == runtime) return
+        if (currentEnvironment(id)?.status !in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed)) return
+        // A profile belongs to one runtime, so a new runtime starts from its default profile.
+        updateRecord(id) { it.copy(runtime = runtime, profileId = null) }
+    }
+
+    override fun setProfile(id: Long, profileId: String?) {
+        updateRecord(id) { it.copy(profileId = profileId) }
+    }
+
+    override fun forgetProfile(profileId: String) {
+        records.filter { it.profileId == profileId }.forEach { setProfile(it.id, null) }
+    }
+
+    override suspend fun delete(id: Long): Boolean = deleteAll(setOf(id))
+
+    override suspend fun deleteAll(ids: Set<Long>): Boolean {
+        val eligible = records.filter { it.id in ids && it.canDelete }
+        if (ids.isEmpty() || eligible.size != ids.size) return false
+        // ruri -U must unmount before rm -rf; a live mount under the rootfs refuses the delete.
+        for (env in eligible.filter { it.runtime == RuntimeKind.Chroot }) {
+            terminals.filter { it.environmentId == env.id }.map { it.id }.forEach(sessions::close)
+            if (!runChrootTeardown(env, verify = true)) return false
+        }
+        eligible.forEach { env ->
+            terminals.filter { it.environmentId == env.id }.map { it.id }.forEach(sessions::close)
+        }
+        records.removeAll { it.id in ids }
+        terminals.removeAll { it.environmentId in ids }
+        synchronized(lock) {
+            ids.forEach { id ->
+                runningSince.remove(id)
+                startFailures.remove(id)
+                activityState.remove(id)
+                storageBytes.remove(id)
+            }
+        }
+        persist()
+        withContext(Dispatchers.IO) {
+            ids.forEach { id -> File(filesDir, "environments/$id").deleteRecursively() }
+        }
+        refresh()
+        return true
+    }
+
+    // -- internals ---------------------------------------------------------
+
+    private fun currentEnvironment(id: Long): LinuxEnvironment? =
+        _snapshot.value.environments.find { it.id == id }
+
+    private fun terminalsOf(id: Long) = terminals.filter { it.environmentId == id }
+        .sortedByDescending { it.lastActiveAt }
+
+    private fun updateRecord(id: Long, change: (LinuxEnvironment) -> LinuxEnvironment) {
+        val index = records.indexOfFirst { it.id == id }
+        if (index < 0) return
+        records[index] = change(records[index])
+        persist()
+        refresh()
+    }
+
+    private fun markUsed(id: Long, now: Long) {
+        if (id == TERMUX_ENVIRONMENT_ID) {
+            termuxLastUsedAt = now
+        } else {
+            updateRecord(id) { it.copy(lastUsedAt = now) }
+        }
+    }
+
+    private fun persist() = persistEnvironmentRecords(preferences, records, nextId)
+
+    private fun failStart(id: Long, failure: EnvironmentFailure?) {
+        synchronized(lock) { startFailures[id] = failure }
+        refresh()
+    }
+
+    private fun nextEnvironmentId(): Long = synchronized(lock) { nextId++ }
+
+    private fun nextSessionId(): Long = synchronized(lock) { nextSessionId++ }
+
+    /** The session a start reuses: the most recently active one of the environment, or a new one. */
+    private fun sessionForStart(env: LinuxEnvironment): TerminalSession {
+        val now = System.currentTimeMillis()
+        terminalsOf(env.id).firstOrNull()?.let { existing ->
+            terminals.removeIf { it.id == existing.id }
+            terminals += existing.copy(lastActiveAt = now)
+            markUsed(env.id, now)
+            return existing.copy(lastActiveAt = now)
+        }
+        val session = TerminalSession(
+            id = nextSessionId(),
+            environmentId = env.id,
+            number = (terminals.filter { it.environmentId == env.id }.maxOfOrNull { it.number } ?: 0) + 1,
+            directory = "~",
+            lastCommand = null,
+            lastActiveAt = now,
+        )
+        terminals += session
+        markUsed(env.id, now)
+        return session
+    }
+
+    // -- snapshot ----------------------------------------------------------
+
+    private fun computeSnapshot(): EnvironmentSnapshot {
+        val now = System.currentTimeMillis()
+        return EnvironmentSnapshot(buildEnvironments(now), terminals.toList(), showExamples = false)
+    }
+
+    private fun refresh() {
+        _snapshot.value = computeSnapshot()
+    }
+
+    private fun buildEnvironments(now: Long): List<LinuxEnvironment> {
+        val livePids = sessions.pids()
+        val liveEnvIds = terminals.filter { it.id in livePids.keys }.map { it.environmentId }.toSet()
+        synchronized(lock) {
+            liveEnvIds.forEach { runningSince.putIfAbsent(it, now) }
+            (runningSince.keys - liveEnvIds).forEach { runningSince.remove(it) }
+            activityState.keys.filterNot(liveEnvIds::contains).forEach(activityState::remove)
+        }
+        return buildList {
+            records.forEach { add(derive(it, liveEnvIds)) }
+            if (termuxEnabled) {
+                add(
+                    derive(
+                        newEnvironmentRecord(TERMUX_ENVIRONMENT_ID, Distribution.Termux).copy(
+                            runtime = RuntimeKind.Termux,
+                            lastUsedAt = termuxLastUsedAt,
+                        ),
+                        liveEnvIds,
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun derive(env: LinuxEnvironment, liveEnvIds: Set<Long>): LinuxEnvironment {
+        val running = env.id in liveEnvIds
+        val (installStatus, installFailure) = if (running) {
+            EnvironmentStatus.Running to null
+        } else {
+            idleStatus(env)
+        }
+        val startFailure = synchronized(lock) { startFailures[env.id] }
+        val (status, failure) = when {
+            running -> EnvironmentStatus.Running to null
+            installStatus == EnvironmentStatus.Starting -> EnvironmentStatus.Starting to null
+            installStatus == EnvironmentStatus.Failed -> EnvironmentStatus.Failed to installFailure
+            startFailures.containsKey(env.id) ->
+                EnvironmentStatus.Failed to synchronized(lock) { startFailures[env.id] }
+            else -> installStatus to null
+        }
+        val activity = if (running) synchronized(lock) { activityState[env.id] }?.toActivity(totalMemoryBytes) else null
+        return env.copy(
+            storage = formatBytes(synchronized(lock) { storageBytes[env.id] } ?: 0L),
+            status = status,
+            failure = failure,
+            startedAt = if (running) synchronized(lock) { runningSince[env.id] } else null,
+            activity = activity,
+        )
+    }
+
+    /** Status from the installers when no process is alive; files decide Stopped vs Ready. */
+    private fun idleStatus(env: LinuxEnvironment): Pair<EnvironmentStatus, EnvironmentFailure?> {
+        if (env.distribution == Distribution.Termux) {
+            return when (val install = termux.state.value) {
+                TermuxInstaller.State.Installed -> EnvironmentStatus.Ready to null
+                is TermuxInstaller.State.Failed -> EnvironmentStatus.Failed to install.reason
+                is TermuxInstaller.State.Installing -> EnvironmentStatus.Starting to null
+                TermuxInstaller.State.Idle ->
+                    if (termux.installed()) EnvironmentStatus.Ready to null else EnvironmentStatus.Stopped to null
+            }
+        }
+        if (env.rootfs != null) {
+            return when (val install = rootfsInstaller.stateOf(env.id)) {
+                RootfsInstall.Installed -> EnvironmentStatus.Ready to null
+                is RootfsInstall.Failed -> EnvironmentStatus.Failed to install.reason
+                is RootfsInstall.Installing -> EnvironmentStatus.Starting to null
+                RootfsInstall.Idle ->
+                    if (rootfsInstaller.installed(env)) {
+                        EnvironmentStatus.Ready to null
+                    } else {
+                        EnvironmentStatus.Stopped to null
+                    }
+            }
+        }
+        return EnvironmentStatus.Stopped to null
+    }
+
+    // -- storage -----------------------------------------------------------
+
+    /**
+     * Directory sizes refresh on a slow tick — a rootfs holds ~100k files, so walking it every
+     * couple of seconds would keep the IO thread busy for nothing the UI shows that fast.
+     */
+    private suspend fun storageLoop() {
+        while (true) {
+            scanStorage()
+            delay(STORAGE_SCAN_MS)
+        }
+    }
+
+    private suspend fun scanStorage() {
+        val sizes = withContext(Dispatchers.IO) {
+            buildMap {
+                records.forEach { env -> put(env.id, directorySizeBytes(environmentDir(env))) }
+                if (termuxEnabled) {
+                    put(TERMUX_ENVIRONMENT_ID, termuxStorageBytes())
+                }
+            }
+        }
+        synchronized(lock) {
+            if (sizes != storageBytes) {
+                storageBytes.clear()
+                storageBytes.putAll(sizes)
+            } else {
+                return
+            }
+        }
+        refresh()
+    }
+
+    private fun environmentDir(env: LinuxEnvironment): File =
+        File(filesDir, "environments/${env.id}")
+
+    /** The Termux environment's files are the app's own prefix dirs, not an environments/<id> one. */
+    private fun termuxStorageBytes(): Long =
+        listOf("usr", "home", "tcache").sumOf { directorySizeBytes(File(filesDir, it)) }
+
+    // -- activity ----------------------------------------------------------
+
+    /**
+     * CPU and memory come from one /proc pass per sample; the cadence matches the 40-point
+     * sparkline the details page draws — two seconds per point keeps a minute of history
+     * without reading /proc often enough to matter.
+     */
+    private suspend fun activityLoop() {
+        while (true) {
+            delay(ACTIVITY_SAMPLE_MS)
+            sampleActivity()
+        }
+    }
+
+    private suspend fun sampleActivity() {
+        val livePids = sessions.pids()
+        if (livePids.isEmpty()) return
+        val envRoots = terminals.mapNotNull { session ->
+            livePids[session.id]?.let { session.environmentId to it }
+        }.groupBy({ it.first }, { it.second })
+        if (envRoots.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val table = withContext(Dispatchers.IO) { sampler.processTable() }
+        envRoots.forEach { (envId, rootPids) ->
+            val tree = processTree(rootPids.toSet(), table)
+            val jiffies = tree.sumOf { table[it]?.cpuJiffies ?: 0L }
+            val rss = withContext(Dispatchers.IO) { tree.sumOf { sampler.rssBytes(it) ?: 0L } }
+            val previous = synchronized(lock) { activityState[envId] }
+            val percent = if (previous != null) {
+                cpuPercent(previous.cpuJiffies, jiffies, now - previous.at)
+            } else {
+                0f
+            }
+            val trend = (previous?.trend.orEmpty() + (percent / 100f).coerceIn(0f, 1f))
+                .takeLast(TREND_POINTS)
+            synchronized(lock) { activityState[envId] = ActivitySample(jiffies, rss, percent, trend, now) }
+        }
+        refresh()
+    }
+
+    private data class ActivitySample(
+        val cpuJiffies: Long,
+        val rssBytes: Long,
+        val cpuPercent: Float,
+        val trend: List<Float>,
+        val at: Long,
+    ) {
+        fun toActivity(totalMemory: Long) = EnvironmentActivity(
+            memoryBytes = rssBytes,
+            memoryTotalBytes = totalMemory,
+            cpuPercent = cpuPercent,
+            cpuTrend = trend,
+        )
+    }
+
+    // -- chroot teardown ---------------------------------------------------
+
+    /**
+     * Runs ruri's teardown for a chroot environment. With [verify] the /proc/mounts check must
+     * come back empty — delete refuses while mounts remain under the rootfs, the accident
+     * doc/runtime.md warns about. Without it (stop) the unmount is best-effort: leftovers are
+     * caught again at delete time.
+     */
+    private suspend fun runChrootTeardown(env: LinuxEnvironment, verify: Boolean): Boolean {
+        val rootfs = environmentRootfsDir(filesDir, env).path
+        for (step in ChrootLaunch.teardownSteps(paths, rootfs)) {
+            when (step) {
+                is ChrootTeardownStep.Stop -> {
+                    if (!runLaunchSpec(step.spec, TEARDOWN_TIMEOUT_MS)) return false
+                }
+                is ChrootTeardownStep.VerifyUnmounted -> {
+                    if (!verify) continue
+                    val mounts = withContext(Dispatchers.IO) {
+                        runCatching { File("/proc/mounts").readText() }.getOrDefault("")
+                    }
+                    if (ChrootLaunch.mountsUnder(step.rootfs, mounts).isNotEmpty()) return false
+                }
+            }
+        }
+        return true
+    }
+
+    /** Runs a LaunchSpec to completion with a timeout; used for ruri teardown, not sessions. */
+    private suspend fun runLaunchSpec(spec: LaunchSpec, timeoutMs: Long): Boolean =
+        withContext(Dispatchers.IO) {
+            val process = try {
+                ProcessBuilder(listOf(spec.executable) + spec.arguments).apply {
+                    environment().clear()
+                    environment().putAll(spec.environment)
+                    directory(File(spec.workingDirectory))
+                    val devNull = ProcessBuilder.Redirect.to(File("/dev/null"))
+                    redirectOutput(devNull)
+                    redirectError(devNull)
+                }.start()
+            } catch (e: Exception) {
+                return@withContext false
+            }
+            val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+                process.waitFor(10, TimeUnit.SECONDS)
+            }
+            !process.isAlive && process.exitValue() == 0
+        }
+
+    private companion object {
+        const val TERMUX_ENVIRONMENT_ID = 3L
+        const val FIRST_SESSION_ID = 1_000_000L
+        const val STORAGE_SCAN_MS = 20_000L
+        const val ACTIVITY_SAMPLE_MS = 2_000L
+        const val TREND_POINTS = 40
+        const val TEARDOWN_TIMEOUT_MS = 30_000L
+    }
+}
+
+/**
+ * Total bytes under [root], without following symlinks — the same rule the documents provider
+ * uses for deletes, so a link inside can never count (or later delete) outside files.
+ */
+internal fun directorySizeBytes(root: File): Long {
+    if (!root.exists()) return 0
+    var total = 0L
+    val pending = ArrayDeque<File>()
+    pending.add(root)
+    while (pending.isNotEmpty()) {
+        val file = pending.removeLast()
+        if (file.isSymbolicLink()) {
+            // File.length() follows the link; a link counts its own bytes, never the target's.
+            total += linkSize(file)
+        } else if (file.isDirectory) {
+            file.listFiles()?.forEach(pending::add)
+        } else {
+            total += file.length()
+        }
+    }
+    return total
+}
+
+private fun File.isSymbolicLink(): Boolean =
+    runCatching { java.nio.file.Files.isSymbolicLink(toPath()) }.getOrDefault(false)
+
+private fun linkSize(file: File): Long =
+    // A link's own size is the byte length of the path it points at.
+    runCatching {
+        java.nio.file.Files.readSymbolicLink(file.toPath()).toString()
+            .toByteArray(Charsets.UTF_8).size.toLong()
+    }.getOrDefault(0L)

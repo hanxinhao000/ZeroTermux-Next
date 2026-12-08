@@ -87,6 +87,11 @@ internal class RootfsInstaller(
         jobs[environment.id] = scope.launch(dispatcher) { runInstall(environment, source) }
     }
 
+    /** Drops a recorded failure so the environment reads idle again; the marker file stays put. */
+    fun reset(id: Long) {
+        _states.value = _states.value - id
+    }
+
     /**
      * Picks up installs the process left behind: an environment whose rootfs was never
      * finished resumes unless a deterministic failure (bad archive, unsupported format) was

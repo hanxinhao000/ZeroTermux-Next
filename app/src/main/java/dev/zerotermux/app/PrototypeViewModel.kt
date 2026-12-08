@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.zerotermux.ai.data.AiBackends
 import dev.zerotermux.ai.data.AiKeyStore
 import dev.zerotermux.ai.data.AiSettingsStore
 import dev.zerotermux.ai.data.RealAi
@@ -22,10 +23,19 @@ import dev.zerotermux.common.ThemeMode
 import dev.zerotermux.common.supportsSystemColors
 import dev.zerotermux.environment.data.EnvironmentBackend
 import dev.zerotermux.environment.data.EnvironmentListing
+import dev.zerotermux.environment.data.MockData
 import dev.zerotermux.environment.data.RootfsInstalls
 import dev.zerotermux.environment.RuntimeProfileActions
 import dev.zerotermux.environment.data.MockRuntimeProbe
-import dev.zerotermux.environment.data.RuntimeProfileStore
+import dev.zerotermux.environment.RuntimeChecks
+import dev.zerotermux.environment.data.RuntimeProfiles
+import dev.zerotermux.environment.data.RuntimeProbes
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.plugins.data.PluginStore
 import dev.zerotermux.settings.AppearanceSettings
@@ -64,8 +74,8 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     )
     val plugins = PluginStore(application, showExamples = backend.snapshot.value.showExamples)
     val pluginRuntime = PluginRuntime(application)
-    val profiles = RuntimeProfileStore(
-        application.getSharedPreferences("runtime_profiles", Context.MODE_PRIVATE),
+    val profiles = RuntimeProfiles.store(
+        application,
         showExamples = backend.snapshot.value.showExamples,
     )
     val profileActions = RuntimeProfileActions(
@@ -78,8 +88,11 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     )
     val aiKeys = AiKeyStore(application.getSharedPreferences("ai", Context.MODE_PRIVATE))
     val ai = AiSettingsStore(application.getSharedPreferences("ai", Context.MODE_PRIVATE), aiKeys)
-    /** The real assistant backend; the mock-data switch will pick between this and the mocks. */
-    val aiClient = RealAi(aiKeys, ai.settings)
+    /** The assistant's backend: real requests, or the mocks while the mock-data switch is on. */
+    val aiClient = AiBackends(
+        mockData = MockData.settings(application).enabled,
+        real = RealAi(aiKeys, ai.settings),
+    )
     val permissionReminders = PermissionReminders(
         application.getSharedPreferences("permissions", Context.MODE_PRIVATE),
     )
@@ -222,4 +235,29 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         ssh.dispose()
         super.onCleared()
     }
+
+    /**
+     * The runtime checks the creation and edit screens show: the mock probe's fault switches
+     * while example data is on, the real device probe while it is off. The snapshot's
+     * showExamples flag is the master switch, so this follows it without a second source.
+     */
+    val runtimeChecks = backend.snapshot
+        .map { it.showExamples }
+        .distinctUntilChanged()
+        .flatMapLatest { examples ->
+            if (examples) {
+                combine(
+                    MockRuntimeProbe.chrootNgDeviceUnsupported,
+                    MockRuntimeProbe.chrootNgEnvironmentUnsupported,
+                    MockRuntimeProbe.rooted,
+                    MockRuntimeProbe.chrootDeviceUnsupported,
+                    MockRuntimeProbe.chrootEnvironmentUnsupported,
+                ) { a, b, c, d, e ->
+                    MockRuntimeProbe.checks(a, b, c, d, e)
+                }
+            } else {
+                RuntimeProbes.probe(application).checks
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, RuntimeChecks())
 }

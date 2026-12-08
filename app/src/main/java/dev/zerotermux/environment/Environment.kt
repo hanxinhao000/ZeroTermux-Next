@@ -25,7 +25,11 @@ internal fun Set<RuntimeKind>?.allows(runtime: RuntimeKind): Boolean = this == n
  */
 internal enum class RuntimeSupport { Supported, NotRooted, DeviceUnsupported, EnvironmentUnsupported }
 
-/** The checks of the runtimes that have them; PRoot, AVF and Termux have none and always pass here. */
+/**
+ * The checks of the runtimes that have them; PRoot and Termux have none and always pass here.
+ * AVF is not offered any more, so an environment still carrying it reports the device as not
+ * supporting the runtime — the existing "device does not support" copy covers it.
+ */
 internal data class RuntimeChecks(
     val chrootNg: RuntimeSupport = RuntimeSupport.Supported,
     val chroot: RuntimeSupport = RuntimeSupport.Supported,
@@ -33,7 +37,8 @@ internal data class RuntimeChecks(
     fun of(runtime: RuntimeKind): RuntimeSupport = when (runtime) {
         RuntimeKind.ChrootNg -> chrootNg
         RuntimeKind.Chroot -> chroot
-        RuntimeKind.Avf, RuntimeKind.PRoot, RuntimeKind.Termux -> RuntimeSupport.Supported
+        RuntimeKind.Avf -> RuntimeSupport.DeviceUnsupported
+        RuntimeKind.PRoot, RuntimeKind.Termux -> RuntimeSupport.Supported
     }
 }
 internal enum class EnvironmentStatus { Running, Stopped, Ready, Starting, Failed }
@@ -83,12 +88,26 @@ internal data class LinuxEnvironment(
     val rootfs: RootfsSource? = null,
     /** Why the last start or install failed; null for any other failure. */
     val failure: EnvironmentFailure? = null,
+    /** What the runtime measured while the environment runs; null when nothing real was sampled. */
+    val activity: EnvironmentActivity? = null,
 ) {
     val canRename: Boolean get() = distribution != Distribution.Termux
     /** Termux native is the base every other environment runs on; it can't be exported or removed. */
     val canDelete: Boolean get() = distribution != Distribution.Termux
     val isUserCreated: Boolean get() = id >= FIRST_USER_ENVIRONMENT_ID
 }
+
+/**
+ * Live readings of a running environment, sampled from the processes behind its sessions.
+ * [cpuPercent] is in percent of one core (a fully busy core reads 100); [cpuTrend] holds the
+ * recent fractions of one core, oldest first, for the sparkline.
+ */
+internal data class EnvironmentActivity(
+    val memoryBytes: Long,
+    val memoryTotalBytes: Long,
+    val cpuPercent: Float,
+    val cpuTrend: List<Float>,
+)
 
 internal data class TerminalSession(
     val id: Long,
@@ -114,4 +133,22 @@ internal data class EnvironmentSnapshot(
 
     /** The most recently used session; the app reopens it on launch. */
     val latest: TerminalSession? get() = terminals.maxByOrNull { it.lastActiveAt }
+}
+
+private const val KIB = 1024L
+private const val MIB = 1024L * KIB
+private const val GIB = 1024L * MIB
+
+/**
+ * Storage sizes as people read them: "12.4 GB", "820 MB", "96 KB". One decimal for GB keeps
+ * large rootfs sizes honest without pretending to byte precision; smaller units stay whole.
+ */
+internal fun formatBytes(bytes: Long): String {
+    val value = bytes.coerceAtLeast(0)
+    return when {
+        value >= GIB -> "${"%.1f".format(java.util.Locale.US, value / GIB.toDouble())} GB"
+        value >= MIB -> "${value / MIB} MB"
+        value >= KIB -> "${value / KIB} KB"
+        else -> "0 KB"
+    }
 }

@@ -105,7 +105,7 @@ blue_theme,,Mist blue,雾蓝,미스트 블루,
 green_theme,,Pine green,松绿,파인 그린,
 terracotta_theme,,Terracotta,陶土,테라코타,
 debug_tools,,Debug tools,调试工具,디버그 도구,
-demo_data,,Show sample data,显示示例数据,예시 데이터 표시,
+mock_data,,Mock data,模拟数据,모의 데이터,translated
 debug_key_not_responding,,Security key does not respond,安全密钥无响应,보안 키가 응답하지 않음,
 debug_reject_secrets,,Passphrase and PIN checks fail,口令和 PIN 校验失败,패스프레이즈와 PIN 확인 실패,
 debug_environment_no_chroot_ng,,Environment does not support chroot-ng,环境不支持 chroot-ng,환경이 chroot-ng를 지원하지 않음,

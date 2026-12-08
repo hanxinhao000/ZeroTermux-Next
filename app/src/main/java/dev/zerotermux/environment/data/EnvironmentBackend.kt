@@ -12,8 +12,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
 import dev.zerotermux.common.DAY
 import dev.zerotermux.common.HOUR
 import dev.zerotermux.common.MINUTE
@@ -57,8 +55,9 @@ internal interface EnvironmentBackend {
     fun setProfile(id: Long, profileId: String?)
     /** A deleted profile's environments go back to their runtime's default. */
     fun forgetProfile(profileId: String)
-    fun delete(id: Long): Boolean
-    fun deleteAll(ids: Set<Long>): Boolean
+    /** Suspending because a real delete may have to unmount a chroot rootfs first. */
+    suspend fun delete(id: Long): Boolean
+    suspend fun deleteAll(ids: Set<Long>): Boolean
 }
 
 internal class MockEnvironmentBackend(
@@ -95,7 +94,7 @@ internal class MockEnvironmentBackend(
     )
     private var nextSessionId = 100L
 
-    private val savedEnvironments = readSavedEnvironments()
+    private val savedEnvironments = readEnvironmentRecords(preferences)
     private val examplesEnabled = preferences.getBoolean("examples", false)
     private var termuxEnabled = preferences.getBoolean("termux_enabled", false)
     private val state = MutableStateFlow(
@@ -223,7 +222,7 @@ internal class MockEnvironmentBackend(
     ): Long {
         val name = name.plainText()
         val current = state.value
-        val environment = createMockEnvironment(nextId++, distribution)
+        val environment = newEnvironmentRecord(nextId++, distribution)
             .copy(
                 customName = name.trim().ifBlank { null },
                 runtime = runtime,
@@ -233,7 +232,7 @@ internal class MockEnvironmentBackend(
             )
         val environments = current.environments + environment
         state.value = current.copy(environments = environments)
-        persistEnvironments(environments)
+        persistEnvironmentRecords(preferences, environments, nextId)
         // A catalog package's install starts with its environment; example packages pass null.
         if (rootfs != null) rootfsInstaller.install(environment)
         return environment.id
@@ -271,12 +270,11 @@ internal class MockEnvironmentBackend(
     }
 
     override fun rename(id: Long, name: String) {
-        val normalized = name.plainText().trim()
-        if (normalized.isEmpty()) return
+        val normalized = normalizedName(name) ?: return
         val current = state.value
         val environment = current.environments.find { it.id == id && it.canRename } ?: return
         val updated = current.environments.map { if (it.id == id) it.copy(customName = normalized) else it }
-        if (environment.isUserCreated) persistEnvironments(updated)
+        if (environment.isUserCreated) persistEnvironmentRecords(preferences, updated, nextId)
         else preferences.edit { putString("example_name_$id", normalized) }
         state.value = current.copy(environments = updated)
     }
@@ -288,7 +286,7 @@ internal class MockEnvironmentBackend(
         if (environment.status != EnvironmentStatus.Stopped && environment.status != EnvironmentStatus.Failed) return
         // A profile belongs to one runtime, so a new runtime starts from its default profile.
         val updated = current.environments.map { if (it.id == id) it.copy(runtime = runtime, profileId = null) else it }
-        if (environment.isUserCreated) persistEnvironments(updated)
+        if (environment.isUserCreated) persistEnvironmentRecords(preferences, updated, nextId)
         else preferences.edit {
             putString("example_runtime_$id", runtime.name)
             putString("example_profile_$id", "")
@@ -300,7 +298,7 @@ internal class MockEnvironmentBackend(
         val current = state.value
         val environment = current.environments.find { it.id == id } ?: return
         val updated = current.environments.map { if (it.id == id) it.copy(profileId = profileId) else it }
-        if (environment.isUserCreated) persistEnvironments(updated)
+        if (environment.isUserCreated) persistEnvironmentRecords(preferences, updated, nextId)
         else preferences.edit { putString("example_profile_$id", profileId.orEmpty()) }
         state.value = current.copy(environments = updated)
     }
@@ -309,14 +307,14 @@ internal class MockEnvironmentBackend(
         state.value.environments.filter { it.profileId == profileId }.forEach { setProfile(it.id, null) }
     }
 
-    override fun delete(id: Long): Boolean = deleteAll(setOf(id))
+    override suspend fun delete(id: Long): Boolean = deleteAll(setOf(id))
 
-    override fun deleteAll(ids: Set<Long>): Boolean {
+    override suspend fun deleteAll(ids: Set<Long>): Boolean {
         val current = state.value
         val eligible = current.environments.filter { it.id in ids && it.canDelete }
         if (ids.isEmpty() || eligible.size != ids.size) return false
         val remaining = current.environments.filterNot { it.id in ids }
-        persistEnvironments(remaining)
+        persistEnvironmentRecords(preferences, remaining, nextId)
         state.value = current.copy(
             environments = remaining,
             terminals = current.terminals.filterNot { it.environmentId in ids },
@@ -332,14 +330,6 @@ internal class MockEnvironmentBackend(
         val current = state.value
         state.value = current.copy(environments = current.environments.map { if (it.id == id) change(it) else it })
     }
-
-    private fun createMockEnvironment(id: Long, distribution: Distribution) = LinuxEnvironment(
-        id = id,
-        distribution = distribution,
-        runtime = RuntimeKind.PRoot,
-        storage = "0 MB",
-        status = EnvironmentStatus.Stopped,
-    )
 
     private fun demoEnvironments() = initial.map { env ->
         // With examples on, id 3 doubles as the real Termux environment once it is enabled.
@@ -406,91 +396,4 @@ internal class MockEnvironmentBackend(
             state.value = current.copy(environments = updated)
         }
     }
-
-    private fun readSavedEnvironments(): List<LinuxEnvironment> {
-        val saved = preferences.getString("environments", null)
-        if (saved == null) {
-            return preferences.getString("created", "").orEmpty().split(",")
-                .mapNotNull { value -> Distribution.entries.firstOrNull { it.name == value } }
-                .mapIndexed { index, distribution -> createMockEnvironment(FIRST_USER_ENVIRONMENT_ID + index, distribution) }
-        }
-        val records = runCatching { JSONArray(saved) }.getOrNull() ?: return emptyList()
-        return (0 until records.length()).mapNotNull { index ->
-            val record = records.optJSONObject(index) ?: return@mapNotNull null
-            val id = record.optLong("id")
-            val distribution = Distribution.entries.firstOrNull { it.name == record.optString("distribution") }
-                ?: return@mapNotNull null
-            if (id < FIRST_USER_ENVIRONMENT_ID) return@mapNotNull null
-            val environment = createMockEnvironment(id, distribution)
-            environment.copy(
-                customName = record.optString("name").ifBlank { null },
-                runtime = savedRuntime(record.optString("runtime")) ?: environment.runtime,
-                declaredRuntimes = record.optJSONArray("declaredRuntimes")?.let { list ->
-                    (0 until list.length()).mapNotNull { savedRuntime(list.optString(it)) }.toSet()
-                },
-                profileId = record.optString("profileId").takeUnless { record.isNull("profileId") || it.isBlank() },
-                rootfs = readRootfs(record),
-            )
-        }
-    }
-
-    /** The catalog entry an environment downloads; records without a valid one keep none. */
-    private fun readRootfs(record: JSONObject): RootfsSource? {
-        val value = record.optJSONObject("rootfs") ?: return null
-        val url = value.optString("url")
-        val sha256 = value.optString("sha256")
-        if (url.isBlank() || sha256.isBlank()) return null
-        val chunks = value.optJSONArray("chunkSha256")
-        return RootfsSource(
-            itemId = value.optString("itemId"),
-            url = url,
-            sha256 = sha256,
-            size = value.optLong("size"),
-            chunkSize = if (value.isNull("chunkSize")) null else value.optLong("chunkSize"),
-            chunkSha256 = chunks?.let { list -> (0 until list.length()).map { list.optString(it) } }
-                ?: emptyList(),
-            format = value.optString("format"),
-            compression = value.optString("compression"),
-            distribution = value.optString("distribution"),
-            release = value.optString("release"),
-            installedSize = value.optLong("installedSize"),
-        )
-    }
-
-    private fun rootfsJson(source: RootfsSource): JSONObject = JSONObject()
-        .put("itemId", source.itemId)
-        .put("url", source.url)
-        .put("sha256", source.sha256)
-        .put("size", source.size)
-        .put("chunkSize", source.chunkSize ?: JSONObject.NULL)
-        .put("chunkSha256", JSONArray(source.chunkSha256))
-        .put("format", source.format)
-        .put("compression", source.compression)
-        .put("distribution", source.distribution)
-        .put("release", source.release)
-        .put("installedSize", source.installedSize)
-
-    private fun persistEnvironments(environments: List<LinuxEnvironment>) {
-        val records = JSONArray()
-        environments.filter { it.isUserCreated }.forEach { env ->
-            records.put(
-                JSONObject()
-                    .put("id", env.id)
-                    .put("distribution", env.distribution.name)
-                    .put("name", env.customName.orEmpty())
-                    .put("runtime", env.runtime.name)
-                    .put("declaredRuntimes", env.declaredRuntimes?.let { set -> JSONArray(set.map { it.name }) })
-                    .put("profileId", env.profileId ?: JSONObject.NULL)
-                    .put("rootfs", env.rootfs?.let(::rootfsJson) ?: JSONObject.NULL),
-            )
-        }
-        preferences.edit {
-            putString("environments", records.toString())
-            putLong("next_environment_id", nextId)
-            remove("created")
-        }
-    }
 }
-
-/** Only rootfs runtimes are stored; anything else leaves the environment's own runtime in place. */
-private fun savedRuntime(name: String?): RuntimeKind? = RuntimeKind.entries.firstOrNull { it.name == name && it.rootfs }
