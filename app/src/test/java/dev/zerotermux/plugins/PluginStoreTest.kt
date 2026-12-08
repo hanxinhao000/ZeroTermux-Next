@@ -6,7 +6,6 @@ import dev.zerotermux.plugins.data.SavedPluginState
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -204,10 +203,10 @@ class PluginStoreTest {
         File(dataRoot, "dev.example.test").mkdirs()
         File(dataRoot, "dev.example.test/state.txt").writeText("kept")
 
-        store.uninstall("dev.example.test")
-        withTimeout(5_000) {
-            store.plugins.first { it.isEmpty() }
-        }
+        // Wait for the uninstall job itself: plugins can turn empty before installed and the
+        // other derived flows publish, which a slow machine shows as a stale assertion.
+        withTimeout(5_000) { store.uninstall("dev.example.test").join() }
+        assertTrue(store.plugins.value.isEmpty())
         assertFalse(File(pluginsRoot, "dev.example.test").exists())
         assertFalse(File(dataRoot, "dev.example.test").exists())
         assertNull(states.states["dev.example.test"])
@@ -311,10 +310,8 @@ class PluginStoreTest {
         assertTrue(repairStore.keyLayouts.value.isEmpty())
 
         // Leaving repair mode scans and republishes exactly what was there.
-        repairStore.exitRepair()
-        withTimeout(5_000) {
-            repairStore.plugins.first { it.isNotEmpty() }
-        }
+        // Wait for the rescan job itself: plugins publishes before the styles do.
+        withTimeout(5_000) { repairStore.exitRepair().join() }
         assertEquals("dev.example.test", repairStore.plugins.value.single().id)
         assertEquals(1, repairStore.colorSchemes.value.size)
 
@@ -322,10 +319,7 @@ class PluginStoreTest {
         repairStore.enterRepair()
         assertTrue(repairStore.plugins.value.isEmpty())
         assertTrue(repairStore.colorSchemes.value.isEmpty())
-        repairStore.exitRepair()
-        withTimeout(5_000) {
-            repairStore.plugins.first { it.isNotEmpty() }
-        }
+        withTimeout(5_000) { repairStore.exitRepair().join() }
         assertTrue(states.states["dev.example.test"]?.enabled != false)
     }
 

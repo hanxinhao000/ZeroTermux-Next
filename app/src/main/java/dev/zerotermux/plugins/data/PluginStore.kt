@@ -172,11 +172,14 @@ internal class PluginStore(
         publish()
     }
 
-    /** Leaves repair mode: the plugins root is scanned again and everything republishes. */
-    fun exitRepair() {
-        if (!repairSession) return
+    /**
+     * Leaves repair mode: the plugins root is scanned again and everything republishes. The
+     * returned [Job] completes once every flow has been published.
+     */
+    fun exitRepair(): Job {
+        if (!repairSession) return Job().apply { complete() }
         repairSession = false
-        scope.launch { rescan() }
+        return scope.launch { rescan() }
     }
 
     /** Example data covers each state: installed everywhere, update available, scoped to some environments, turned off. */
