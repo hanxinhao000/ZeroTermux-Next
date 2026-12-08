@@ -111,7 +111,7 @@ Not adopted:
   - a segment is dropped and reconnected when connecting takes over 10 seconds or no data arrives for 20 seconds;
   - temporary errors are retried with growing delays (from 1 second up to 30, with random jitter), alternating between the two sites, and the download stops only after 5 minutes without progress, stating why; the user can continue it;
   - downloads pause without a network, continue automatically when it returns, and reconnect at once when the network type changes;
-  - near the end, the rest of the slowest segment is split across idle connections;
+  - near the end, the segment with the most bytes left is cut in half and its back half goes to an idle connection;
   - every response's status code and `Content-Range` must match the request and the content must not be a web page; otherwise it counts as a failure and is never written to the file;
   - with `chunks`, each block is verified as soon as it completes and only bad blocks are downloaded again; the whole file and `size` are still verified at the end;
   - large downloads run in a foreground service with a notification, so moving to the background does not interrupt them.
