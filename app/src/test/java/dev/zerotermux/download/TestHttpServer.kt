@@ -46,6 +46,9 @@ internal class TestHttpServer(
     @Volatile var wrongContentLength = false
     @Volatile var responseDelayMs = 0L
     @Volatile var bytesPerSecond = 0L
+    // The site dies once it has sent this many bytes in total: new requests get 500 and bodies
+    // already in flight stop mid-transfer, so a test sees a real mid-download failure however
+    // fast or slow the machine schedules the connections.
     @Volatile var failAfterBytesSent = Long.MAX_VALUE
     val failFirstRequests = AtomicInteger(0)
 
@@ -391,6 +394,7 @@ internal class TestHttpServer(
         var stalled = false
         val stopAt = minStopOffset(profile)
         while (position < to) {
+            if (bytesSent.get() >= failAfterBytesSent) break
             var count = minOf(WRITE_CHUNK.toLong(), (to - position).toLong()).toInt()
             if (stopAt >= 0) {
                 val remaining = stopAt - sent

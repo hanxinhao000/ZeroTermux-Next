@@ -235,6 +235,10 @@ class DownloaderTest {
         assertArrayEquals(data, target.readBytes())
         assertTrue("site A should have served some bytes", siteA.bytesSent.get() > 0L)
         assertTrue(
+            "site A should die near a fifth of the file, sent ${siteA.bytesSent.get()}",
+            siteA.bytesSent.get() < data.size / 2L,
+        )
+        assertTrue(
             "site B should have covered the failure",
             siteB.bytesSent.get() > data.size / 2L,
         )
