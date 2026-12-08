@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalConfiguration
 import dev.zerotermux.R
 import dev.zerotermux.common.facts
+import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginCallResult
@@ -29,7 +30,12 @@ internal fun LocalizedText.resolve(): String {
  */
 @Composable
 internal fun pluginScopeText(environments: List<String>?, runtimes: List<String>?): String {
-    val parts = pluginScopeFacts(environments, runtimes, stringResource(R.string.list_separator))
+    // Each name stays whole ("Debian 13"); a long list may only wrap between names.
+    val parts = pluginScopeFacts(
+        environments?.map(::keepTogether),
+        runtimes?.map(::keepTogether),
+        stringResource(R.string.list_separator),
+    )
     return if (parts == null) {
         stringResource(R.string.all_environments)
     } else {

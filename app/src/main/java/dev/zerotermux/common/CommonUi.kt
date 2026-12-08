@@ -244,8 +244,11 @@ internal fun facts(vararg parts: String?): String =
  * Languages that separate words with spaces never break inside a word; there a short fact such as
  * "12.4 GB" is bound with no-break spaces, while a longer one keeps its spaces so it can wrap
  * between words instead of being forced apart mid-word when it is wider than the line.
+ * A fact that already binds its own parts (a list of names, each kept whole) is left as it is,
+ * so it can still wrap at the separators between them.
  */
 internal fun keepTogether(fact: String): String = when {
+    fact.any { it == NO_BREAK_SPACE || it == WORD_JOINER } -> fact
     fact.any(::breaksBetweenCharacters) -> buildString {
         fact.forEachIndexed { index, char ->
             if (index > 0) append(WORD_JOINER)
