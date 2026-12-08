@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.BuildConfig
@@ -29,20 +31,19 @@ import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.stringResource
-
-/** One piece of work the app is built on or ships, with its license and where to read it. */
-private class Credit(val name: String, val purpose: Int, val license: String, val url: String)
-
-private val Credits = listOf(
-    Credit("Termux", R.string.credit_termux, "GPL-3.0", "https://github.com/termux/termux-app"),
-    Credit("ZeroTermux", R.string.credit_zerotermux, "GPL-3.0", "https://github.com/hanxinhao000/ZeroTermux"),
-    Credit("AndroidX · Jetpack Compose", R.string.credit_androidx, "Apache-2.0", "https://developer.android.com/jetpack/androidx"),
-    Credit("Material Symbols", R.string.credit_material_icons, "Apache-2.0", "https://github.com/google/material-design-icons"),
-    Credit("Debian Open Use Logo", R.string.credit_debian, "CC BY-SA 3.0", "https://www.debian.org/logos/"),
-    Credit("Ubuntu Circle of Friends", R.string.credit_ubuntu, "© Canonical", "https://ubuntu.com/legal/trademarks"),
-)
+import dev.zerotermux.settings.LicenseComponent
+import dev.zerotermux.settings.LicenseText
 
 private fun Context.openLink(url: String) = startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+
+/** Manifest text resolves to Chinese only when the app runs in a Chinese locale. */
+@Composable
+private fun LicenseText.resolved(): String {
+    val isZh = LocalConfiguration.current.locales[0]?.language?.startsWith("zh") == true
+    return resolve(isZh)
+}
+
+private fun linkDetail(url: String): String = url.removePrefix("https://").removePrefix("http://")
 
 @Composable
 internal fun AboutPage(onLicenses: () -> Unit, modifier: Modifier = Modifier) {
@@ -113,18 +114,90 @@ private fun LinkRow(title: String, detail: String?, trailing: Int, onClick: () -
 }
 
 @Composable
-internal fun LicensesPage(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
+internal fun LicensesPage(
+    components: List<LicenseComponent>,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     CenteredList(modifier) {
         item {
             Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column {
-                    Credits.forEach { credit ->
+                    components.forEach { component ->
+                        val purpose = component.purpose?.let { it.resolved() }
                         LinkRow(
-                            credit.name,
-                            facts(stringResource(credit.purpose), credit.license),
-                            R.drawable.ic_open_in_new,
-                        ) { context.openLink(credit.url) }
+                            component.name,
+                            facts(purpose, component.license.resolved(), component.version),
+                            R.drawable.ic_chevron,
+                            onClick = { onOpen(component.id) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LicenseDetailPage(
+    component: LicenseComponent,
+    releasePage: String?,
+    licenseText: String?,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    CenteredList(modifier) {
+        item(key = "summary") {
+            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(component.name, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        facts(component.version, component.license.resolved()),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    component.purpose?.let {
+                        Text(it.resolved(), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+        component.source?.let { url ->
+            item(key = "source") {
+                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    LinkRow(
+                        stringResource(R.string.source_code),
+                        linkDetail(url),
+                        R.drawable.ic_open_in_new,
+                    ) { context.openLink(url) }
+                }
+            }
+        }
+        if (component.modified) {
+            item(key = "modifications") {
+                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeading(stringResource(R.string.license_modifications), style = MaterialTheme.typography.titleMedium)
+                        component.modifications?.let {
+                            Text(it.resolved(), style = MaterialTheme.typography.bodyMedium)
+                        }
+                        releasePage?.let { url ->
+                            LinkRow(
+                                stringResource(R.string.license_corresponding_source),
+                                linkDetail(url),
+                                R.drawable.ic_open_in_new,
+                            ) { context.openLink(url) }
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "text") {
+            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeading(stringResource(R.string.license_full_text), style = MaterialTheme.typography.titleMedium)
+                    SelectionContainer {
+                        Text(licenseText.orEmpty(), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }

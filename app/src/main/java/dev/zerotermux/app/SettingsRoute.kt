@@ -2,6 +2,7 @@ package dev.zerotermux.app
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -13,13 +14,16 @@ import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.ui.RuntimeProfilesPage
 import dev.zerotermux.settings.AppPermission
 import dev.zerotermux.settings.AppearanceSettings
+import dev.zerotermux.settings.LicenseCatalog
 import dev.zerotermux.settings.NavigationSettings
 import dev.zerotermux.settings.data.AppLanguages
+import dev.zerotermux.settings.data.LicenseAssets
 import dev.zerotermux.settings.ui.AboutPage
 import dev.zerotermux.settings.ui.DebugPage
 import dev.zerotermux.settings.ui.DebugToggle
 import dev.zerotermux.settings.ui.HomeDisplayPage
 import dev.zerotermux.settings.ui.LanguageSettings
+import dev.zerotermux.settings.ui.LicenseDetailPage
 import dev.zerotermux.settings.ui.LicensesPage
 import dev.zerotermux.settings.ui.PermissionsPage
 import dev.zerotermux.plugins.ui.resolve
@@ -46,7 +50,7 @@ internal fun settingsTitle(page: Page): String = when (page) {
         Page.SshKeys -> stringResource(R.string.ssh_keys)
         Page.SshKeyDetail -> stringResource(R.string.ssh_key_details)
         Page.About -> stringResource(R.string.about)
-        Page.Licenses -> stringResource(R.string.open_source_licenses)
+        Page.Licenses, Page.LicenseDetail -> stringResource(R.string.open_source_licenses)
         Page.Sync -> stringResource(R.string.sync)
         Page.Ai -> stringResource(R.string.ai_assistant)
         Page.RuntimeProfiles -> stringResource(R.string.runtime_profiles)
@@ -70,6 +74,7 @@ internal fun SettingsRoute(
     profileUsage: Map<String, Int>,
     sshKeys: List<SshKey>,
     ai: AiSettings,
+    licenses: LicenseCatalog?,
     sshHosts: List<SshHost>,
     keyActions: SshKeyActions,
     permissionStates: Map<AppPermission, Boolean>,
@@ -156,7 +161,24 @@ internal fun SettingsRoute(
             )
         }
         Page.About -> AboutPage(onLicenses = { nav.page = Page.Licenses }, modifier = modifier)
-        Page.Licenses -> LicensesPage(modifier = modifier)
+        Page.Licenses -> LicensesPage(
+            components = licenses?.components.orEmpty(),
+            onOpen = {
+                nav.licenseId = it
+                nav.page = Page.LicenseDetail
+            },
+            modifier = modifier,
+        )
+        Page.LicenseDetail -> licenses?.let { catalog ->
+            keyId?.let { catalog.component(it) }?.let { shown ->
+                LicenseDetailPage(
+                    component = shown,
+                    releasePage = catalog.releasePage.ifEmpty { null },
+                    licenseText = remember(shown.id) { LicenseAssets.text(context.assets, shown) },
+                    modifier = modifier,
+                )
+            }
+        }
         Page.Permissions -> PermissionsPage(
             states = permissionStates,
             onGrant = onGrantPermission,

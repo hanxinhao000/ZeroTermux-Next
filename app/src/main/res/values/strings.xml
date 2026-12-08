@@ -528,12 +528,9 @@
     <string name="ssh_key_details">Key details</string>
     <string name="about_summary">Manage Linux environments on Android: create and run distributions, connect to SSH hosts and extend it with plugins.</string>
     <string name="open_source_licenses">Open source licenses</string>
-    <string name="credit_termux">Terminal and package base</string>
-    <string name="credit_zerotermux">The app this one grew from</string>
-    <string name="credit_androidx">UI framework</string>
-    <string name="credit_material_icons">Interface icons</string>
-    <string name="credit_debian">Debian logo</string>
-    <string name="credit_ubuntu">Ubuntu logo</string>
+    <string name="license_modifications">Modifications</string>
+    <string name="license_full_text">License text</string>
+    <string name="license_corresponding_source">Corresponding source</string>
     <plurals name="ssh_key_used_by">
         <item quantity="one">Used by %d host</item>
         <item quantity="other">Used by %d hosts</item>

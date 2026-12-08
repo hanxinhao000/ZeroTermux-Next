@@ -29,6 +29,7 @@ app/                 Android app (currently the only module)
     java/dev/zerotermux/   Kotlin sources, split by feature into packages; see next section
     cpp/                       Native code: the libztpty.so local pseudo-terminal, called from terminal/data/PtyProcess via JNI
     res/                       Copy (values, values-zh), icons, shortcuts, locale config
+    assets/                    Open-source license manifest licenses.json and the license texts (licenses/)
 gradle/, gradlew     Gradle Wrapper
 ```
 
@@ -51,7 +52,7 @@ The source root package is `dev.zerotermux`, which contains only `MainActivity`.
 | `plugins` | Plugin model, manifest and script protocol types; `data/` plugin catalog and install state, `plugin.json` parsing, `.ztplugin` package checks and installation, script calls; `ui/` marketplace and details. Catalog examples (`Plugin`) and real plugins installed from `.ztplugin` files (`InstalledPlugin`) are two data sets, merged for the UI as `PluginEntry` |
 | `catalog` | Item types of the `catalog.json` download catalog shared by plugins and rootfs; `data/` signature verification, parsing, skip reasons, and local cache read/write |
 | `sync` | Sync methods and configuration; `data/` local persistence; `ui/` settings page |
-| `settings` | Models for appearance, navigation (including the bottom bar tab `Destination`), permissions, and language; `data/` permission reminders, language storage; `ui/` settings home, permissions, about, debug tools |
+| `settings` | Models for appearance, navigation (including the bottom bar tab `Destination`), permissions, and language; `data/` permission reminders, language storage, license manifest and text loading; `ui/` settings home, permissions, about and open-source licenses, debug tools |
 | `repair` | Repair mode page |
 | `runtime` | Runtime engine launch descriptions (`RootfsEngine`, `LaunchSpec`, `RuntimePaths`, `ChrootOptions`); `data/` PRoot, chroot-ng and ruri launch arguments (ruri runs through su, with a stop command and a /proc/mounts umount check), /proc substitute file contents and bindings; recognition of original ZeroTermux backup packages and ELF architecture detection, verifying and unpacking the Termux bootstrap |
 

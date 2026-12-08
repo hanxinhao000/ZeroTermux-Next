@@ -24,7 +24,7 @@ import dev.zerotermux.settings.Destination
 /** Every screen above the three top-level destinations. */
 internal enum class Page {
     Settings, Debug, HomeDisplay, StartPage, Language, Permissions, Repair, Sync, SshKeys, SshKeyDetail,
-    About, Licenses, Ai, Details, Terminal, SshTerminal, Creation, PluginDetail, RuntimeProfiles,
+    About, Licenses, LicenseDetail, Ai, Details, Terminal, SshTerminal, Creation, PluginDetail, RuntimeProfiles,
     TerminalSettings,
 }
 
@@ -51,6 +51,7 @@ internal class AppNavigation(startPage: Destination) {
     var sshSessionId by mutableStateOf<String?>(null)
     var pluginId by mutableStateOf<String?>(null)
     var sshKeyId by mutableStateOf<String?>(null)
+    var licenseId by mutableStateOf<String?>(null)
     var createFor by mutableStateOf<Distribution?>(null)
     /** Permissions opened from settings go back to settings; opened from the home reminder, back to home. */
     var permissionsFromSettings by mutableStateOf(false)
@@ -59,6 +60,7 @@ internal class AppNavigation(startPage: Destination) {
 
     private fun Page.parent(): Page? = when (this) {
         Page.SshKeyDetail -> Page.SshKeys
+        Page.LicenseDetail -> Page.Licenses
         Page.Licenses -> Page.About
         Page.Debug, Page.StartPage, Page.Language, Page.Sync, Page.SshKeys, Page.About, Page.HomeDisplay, Page.Ai,
         Page.RuntimeProfiles, Page.TerminalSettings -> Page.Settings
@@ -91,6 +93,7 @@ internal class AppNavigation(startPage: Destination) {
                 environmentId = null
                 terminalSessionId = null
                 sshSessionId = null
+                licenseId = null
                 createFor = null
             }
         }
@@ -115,6 +118,7 @@ internal class AppNavigation(startPage: Destination) {
         terminalSessionId = null
         sshSessionId = null
         pluginId = null
+        licenseId = null
     }
 
     companion object {
@@ -122,7 +126,7 @@ internal class AppNavigation(startPage: Destination) {
             save = {
                 listOf(
                     it.destination.name, it.page?.name, it.environmentId, it.terminalSessionId, it.sshSessionId,
-                    it.pluginId, it.sshKeyId, it.createFor?.name, it.permissionsFromSettings, it.terminalFromDetails,
+                    it.pluginId, it.sshKeyId, it.licenseId, it.createFor?.name, it.permissionsFromSettings, it.terminalFromDetails,
                 )
             },
             restore = { saved ->
@@ -133,9 +137,18 @@ internal class AppNavigation(startPage: Destination) {
                     sshSessionId = saved[4] as String?
                     pluginId = saved[5] as String?
                     sshKeyId = saved[6] as String?
-                    createFor = (saved[7] as String?)?.let(Distribution::valueOf)
-                    permissionsFromSettings = saved[8] as Boolean
-                    terminalFromDetails = saved[9] as Boolean
+                    // Saves written before licenseId existed have ten entries; the
+                    // eleventh slot means the current layout.
+                    if (saved.size > 10) {
+                        licenseId = saved[7] as String?
+                        createFor = (saved[8] as String?)?.let(Distribution::valueOf)
+                        permissionsFromSettings = saved[9] as Boolean
+                        terminalFromDetails = saved[10] as Boolean
+                    } else {
+                        createFor = (saved[7] as String?)?.let(Distribution::valueOf)
+                        permissionsFromSettings = saved[8] as Boolean
+                        terminalFromDetails = saved[9] as Boolean
+                    }
                 }
             },
         )

@@ -150,7 +150,7 @@ Long-pressing the app icon: continue using an environment, new session in that e
 
 ## About and icon
 
-The About page shows the icon, version and build type, a summary, a link to this project's source code, and open source licenses (Termux, ZeroTermux, AndroidX, Material Symbols, Debian and Ubuntu logos). Links that leave the app use an external-link icon; links that go to the next page use an arrow.
+The About page shows the icon, version and build type, a summary, a link to this project's source code, and open source licenses (which open the licenses page). The licenses page lists every component shipped in the APK (runtime libraries and UI libraries); each entry opens a detail page with the name, version, license and purpose, a link to the upstream source; components that were modified get a section describing the changes and linking to the corresponding source packages on the release page, and the page ends with the full license text, selectable for copying. Both the licenses page and its detail pages use an arrow to go deeper. Links that leave the app use an external-link icon.
 
 The app icon is three stacked session cards plus a prompt; the source file is `doc/icon/zerotermux-next-icon.svg`. The background is currently the light background #F9FBFD of the default theme and is planned to change together with the app background. There is also a monochrome layer (`ic_launcher_monochrome`) for the themed icons introduced in Android 13: the back two cards keep only their edges, and the prompt is cut out of the front card.
 

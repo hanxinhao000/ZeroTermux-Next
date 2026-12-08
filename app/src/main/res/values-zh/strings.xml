@@ -497,12 +497,9 @@
     <string name="ssh_key_details">密钥详情</string>
     <string name="about_summary">在 Android 上管理 Linux 环境：创建和运行发行版，连接 SSH 主机，用插件扩展功能。</string>
     <string name="open_source_licenses">开源许可</string>
-    <string name="credit_termux">终端与软件包基础</string>
-    <string name="credit_zerotermux">本应用的前身</string>
-    <string name="credit_androidx">界面框架</string>
-    <string name="credit_material_icons">界面图标</string>
-    <string name="credit_debian">Debian 标志</string>
-    <string name="credit_ubuntu">Ubuntu 标志</string>
+    <string name="license_modifications">修改内容</string>
+    <string name="license_full_text">许可证文本</string>
+    <string name="license_corresponding_source">对应源码</string>
     <plurals name="ssh_key_used_by">
         <item quantity="other">用于 %d 台主机</item>
     </plurals>

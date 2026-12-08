@@ -456,12 +456,9 @@
     <string name="ssh_key_details">Détails de la clé</string>
     <string name="about_summary">Gérez des environnements Linux sur Android : créez et exécutez des distributions, connectez-vous à des hôtes SSH et étendez l\'application avec des plugins.</string>
     <string name="open_source_licenses">Licences open source</string>
-    <string name="credit_termux">Terminal et base de paquets</string>
-    <string name="credit_zerotermux">L\'application dont celle-ci est issue</string>
-    <string name="credit_androidx">Framework d\'interface</string>
-    <string name="credit_material_icons">Icônes d\'interface</string>
-    <string name="credit_debian">Logo Debian</string>
-    <string name="credit_ubuntu">Logo Ubuntu</string>
+    <string name="license_modifications">Modifications</string>
+    <string name="license_full_text">Texte de la licence</string>
+    <string name="license_corresponding_source">Code source correspondant</string>
     <string name="ai_assistant">Assistant IA</string>
     <string name="ai_enable">Utiliser l\'assistant IA</string>
     <string name="ai_enable_body">Laissez l\'IA effectuer des tâches dans le terminal. Vous pouvez l\'arrêter à tout moment.</string>

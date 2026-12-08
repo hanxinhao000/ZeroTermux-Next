@@ -1,0 +1,8 @@
+The Ubuntu logo and the Ubuntu name are trademarks of Canonical Ltd. The
+marks are used here only to identify the Ubuntu distribution artwork shipped
+inside Termux bootstrap archives, under Canonical's trademark permission for
+nominative use. They do not imply endorsement by Canonical.
+
+Canonical's trademark terms: https://ubuntu.com/legal/trademarks
+The Debian logo is used under the Debian logo usage guidelines and is
+licensed under CC-BY-SA-3.0 (see the Debian logo entry).

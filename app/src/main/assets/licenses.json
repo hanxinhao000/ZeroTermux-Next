@@ -1,0 +1,231 @@
+{
+  "schema": 1,
+  "releasePage": "https://github.com/hanxinhao000/ZeroTermux-Next/releases",
+  "components": [
+    {
+      "id": "zerotermux-next",
+      "name": "ZeroTermux-Next",
+      "purpose": { "en": "This app", "zh": "本应用" },
+      "license": "GPL-3.0-only",
+      "source": "https://github.com/hanxinhao000/ZeroTermux-Next",
+      "modified": false
+    },
+    {
+      "id": "termux",
+      "name": "Termux",
+      "purpose": { "en": "Terminal and package base", "zh": "终端与软件包基础" },
+      "license": "GPL-3.0-only",
+      "source": "https://github.com/termux/termux-app",
+      "modified": false
+    },
+    {
+      "id": "zerotermux",
+      "name": "ZeroTermux",
+      "purpose": { "en": "The app this one grew from", "zh": "本应用的前身" },
+      "license": "GPL-3.0-only",
+      "source": "https://github.com/hanxinhao000/ZeroTermux",
+      "modified": false
+    },
+    {
+      "id": "proot",
+      "name": "PRoot",
+      "purpose": { "en": "Linux user-space emulator", "zh": "Linux 用户态模拟器" },
+      "license": "GPL-2.0-only",
+      "licenseText": "GPL-2.0-only.txt",
+      "source": "https://github.com/termux/proot",
+      "version": "5.1.107.104",
+      "upstream": "proot",
+      "modified": true,
+      "modifications": {
+        "en": "The shared library's dependency names are rewritten while packaging (tools/upstream.py): the talloc dependency is renamed to the bundled library, and the Termux library path is removed. The binaries are otherwise unchanged. Source and build scripts are on the project release page.",
+        "zh": "打包时改写了共享库的依赖名（tools/upstream.py）：talloc 依赖改为随包库的名字，去掉 Termux 库路径，其余不变。对应源码与构建脚本见本项目发布页。"
+      }
+    },
+    {
+      "id": "talloc",
+      "name": "talloc",
+      "purpose": { "en": "Hierarchical memory allocator used by PRoot", "zh": "PRoot 使用的层级内存分配器" },
+      "license": "LGPL-3.0-or-later",
+      "licenseText": "LGPL-3.0-or-later.txt",
+      "source": "https://git.samba.org/?p=talloc.git",
+      "version": "2.5.0",
+      "upstream": "libtalloc",
+      "modified": true,
+      "modifications": {
+        "en": "The SONAME and library search path inside the shared library are rewritten while packaging (tools/upstream.py). Source and build scripts are on the project release page.",
+        "zh": "打包时改写了共享库内的 SONAME 和库搜索路径（tools/upstream.py）。对应源码与构建脚本见本项目发布页。"
+      }
+    },
+    {
+      "id": "libandroid-shmem",
+      "name": "libandroid-shmem",
+      "purpose": { "en": "Android shared-memory helper used by PRoot", "zh": "PRoot 使用的 Android 共享内存辅助库" },
+      "license": "BSD-3-Clause",
+      "licenseText": "BSD-3-Clause.txt",
+      "source": "https://github.com/termux/libandroid-shmem",
+      "version": "0.7",
+      "upstream": "libandroid-shmem",
+      "modified": true,
+      "modifications": {
+        "en": "The library search path inside the shared library is removed while packaging (tools/upstream.py). Source and build scripts are on the project release page.",
+        "zh": "打包时去掉了共享库内的库搜索路径（tools/upstream.py）。对应源码与构建脚本见本项目发布页。"
+      }
+    },
+    {
+      "id": "chroot-ng",
+      "name": "chroot-ng",
+      "purpose": { "en": "Mount-namespace chroot helper", "zh": "基于挂载命名空间的 chroot 助手" },
+      "license": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "source": "https://github.com/sylirre/fake-chroot-ng",
+      "version": "1.6.0",
+      "upstream": "chroot-ng",
+      "modified": false
+    },
+    {
+      "id": "ruri",
+      "name": "ruri",
+      "purpose": { "en": "Pivot-root helper for root environments", "zh": "root 环境的 pivot_root 助手" },
+      "license": "MIT",
+      "licenseText": "MIT.txt",
+      "source": "https://github.com/RuriOSS/ruri",
+      "version": "3.9.5",
+      "upstream": "ruri",
+      "modified": false
+    },
+    {
+      "id": "termux-bootstrap",
+      "name": "Termux bootstrap",
+      "purpose": { "en": "Base filesystems and package archives", "zh": "基础文件系统与软件包归档" },
+      "license": { "en": "Varies by component", "zh": "各组件不同" },
+      "licenseText": "termux-bootstrap.txt",
+      "source": "https://github.com/termux/termux-packages",
+      "version": "bootstrap-2026.12.06-r1+apt.android-7",
+      "upstream": "termux-bootstrap",
+      "modified": false
+    },
+    {
+      "id": "androidx",
+      "name": "AndroidX and Jetpack Compose",
+      "purpose": { "en": "UI framework", "zh": "界面框架" },
+      "license": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "source": "https://developer.android.com/jetpack/androidx",
+      "maven": [
+        "androidx.activity:activity-compose",
+        "androidx.compose.animation:animation",
+        "androidx.compose.foundation:foundation",
+        "androidx.compose.material3:material3",
+        "androidx.compose.ui:ui",
+        "androidx.compose.ui:ui-tooling",
+        "androidx.compose.ui:ui-tooling-preview",
+        "androidx.compose:compose-bom",
+        "androidx.lifecycle:lifecycle-runtime-compose",
+        "androidx.lifecycle:lifecycle-viewmodel-ktx",
+        "androidx.profileinstaller:profileinstaller"
+      ],
+      "modified": false
+    },
+    {
+      "id": "kotlin",
+      "name": "Kotlin",
+      "purpose": { "en": "App programming language", "zh": "应用开发语言" },
+      "license": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "source": "https://kotlinlang.org",
+      "maven": ["org.jetbrains.kotlin:kotlin-stdlib"],
+      "modified": false
+    },
+    {
+      "id": "sshlib",
+      "name": "sshlib",
+      "purpose": { "en": "SSH connection library", "zh": "SSH 连接库" },
+      "license": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "source": "https://github.com/connectbot/cbssh",
+      "version": "0.6.11",
+      "maven": ["org.connectbot.sshlib:sshlib"],
+      "modified": false
+    },
+    {
+      "id": "termlib",
+      "name": "termlib",
+      "purpose": { "en": "Terminal emulation library", "zh": "终端模拟库" },
+      "license": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "source": "https://github.com/connectbot/termlib",
+      "version": "0.4.0",
+      "maven": ["org.connectbot:termlib"],
+      "modified": false
+    },
+    {
+      "id": "libvterm",
+      "name": "libvterm",
+      "purpose": { "en": "Terminal emulation core inside termlib", "zh": "termlib 内部的终端模拟核心" },
+      "license": "MIT",
+      "licenseText": "MIT.txt",
+      "source": "https://github.com/neovim/libvterm",
+      "modified": false
+    },
+    {
+      "id": "tink",
+      "name": "Google Tink",
+      "purpose": { "en": "Cryptography library", "zh": "密码学库" },
+      "license": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "source": "https://github.com/tink-crypto/tink",
+      "version": "1.24.0",
+      "maven": ["com.google.crypto.tink:tink"],
+      "modified": false
+    },
+    {
+      "id": "commons-compress",
+      "name": "Apache Commons Compress",
+      "purpose": { "en": "Archive format library", "zh": "压缩格式库" },
+      "license": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "source": "https://commons.apache.org/proper/commons-compress/",
+      "version": "1.27.1",
+      "maven": ["org.apache.commons:commons-compress"],
+      "modified": false
+    },
+    {
+      "id": "xz",
+      "name": "XZ for Java",
+      "purpose": { "en": "XZ/LZMA compression library", "zh": "XZ/LZMA 压缩库" },
+      "license": "0BSD",
+      "licenseText": "0BSD.txt",
+      "source": "https://github.com/tukaani-project/xz-java",
+      "version": "1.10",
+      "maven": ["org.tukaani:xz"],
+      "modified": false
+    },
+    {
+      "id": "material-symbols",
+      "name": "Material Symbols",
+      "purpose": { "en": "Interface icons", "zh": "界面图标" },
+      "license": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "source": "https://github.com/google/material-design-icons",
+      "modified": false
+    },
+    {
+      "id": "debian-logo",
+      "name": "Debian logo",
+      "purpose": { "en": "Debian distribution artwork", "zh": "Debian 发行版标识" },
+      "license": "CC-BY-SA-3.0",
+      "licenseText": "CC-BY-SA-3.0.txt",
+      "source": "https://www.debian.org/logos/",
+      "modified": false
+    },
+    {
+      "id": "ubuntu-logo",
+      "name": "Ubuntu logo",
+      "purpose": { "en": "Ubuntu distribution artwork", "zh": "Ubuntu 发行版标识" },
+      "license": { "en": "Ubuntu trademark terms", "zh": "Ubuntu 商标条款" },
+      "licenseText": "ubuntu-trademark.txt",
+      "source": "https://ubuntu.com/legal/trademarks",
+      "modified": false
+    }
+  ]
+}

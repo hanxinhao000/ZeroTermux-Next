@@ -456,12 +456,9 @@
     <string name="ssh_key_details">鍵の詳細</string>
     <string name="about_summary">Android 上で Linux 環境を管理：ディストリビューションの作成と実行、SSH ホストへの接続、プラグインによる拡張。</string>
     <string name="open_source_licenses">オープンソースライセンス</string>
-    <string name="credit_termux">ターミナルとパッケージの基盤</string>
-    <string name="credit_zerotermux">このアプリの前身</string>
-    <string name="credit_androidx">UI フレームワーク</string>
-    <string name="credit_material_icons">インターフェースアイコン</string>
-    <string name="credit_debian">Debian ロゴ</string>
-    <string name="credit_ubuntu">Ubuntu ロゴ</string>
+    <string name="license_modifications">変更内容</string>
+    <string name="license_full_text">ライセンス条文</string>
+    <string name="license_corresponding_source">対応するソースコード</string>
     <string name="ai_assistant">AI アシスタント</string>
     <string name="ai_enable">AI アシスタントを使う</string>
     <string name="ai_enable_body">AI がターミナルでタスクを実行できるようにします。いつでも停止できます。</string>

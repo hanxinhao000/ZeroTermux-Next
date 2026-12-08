@@ -456,12 +456,9 @@
     <string name="ssh_key_details">Detail kunci</string>
     <string name="about_summary">Kelola lingkungan Linux di Android: buat dan jalankan distro, hubungkan ke host SSH, dan perluas dengan plugin.</string>
     <string name="open_source_licenses">Lisensi sumber terbuka</string>
-    <string name="credit_termux">Terminal dan basis paket</string>
-    <string name="credit_zerotermux">Aplikasi yang menjadi cikal bakal aplikasi ini</string>
-    <string name="credit_androidx">Framework UI</string>
-    <string name="credit_material_icons">Ikon antarmuka</string>
-    <string name="credit_debian">Logo Debian</string>
-    <string name="credit_ubuntu">Logo Ubuntu</string>
+    <string name="license_modifications">Modifikasi</string>
+    <string name="license_full_text">Teks lisensi</string>
+    <string name="license_corresponding_source">Sumber yang sesuai</string>
     <string name="ai_assistant">Asisten AI</string>
     <string name="ai_enable">Gunakan asisten AI</string>
     <string name="ai_enable_body">Biarkan AI mengerjakan tugas di terminal. Anda dapat menghentikannya kapan saja.</string>

@@ -96,6 +96,7 @@ import dev.zerotermux.repair.RepairPage
 import dev.zerotermux.settings.AppPermission
 import dev.zerotermux.settings.AppearanceSettings
 import dev.zerotermux.settings.NavigationSettings
+import dev.zerotermux.settings.data.LicenseAssets
 import dev.zerotermux.settings.ui.rememberPermissionRequester
 import dev.zerotermux.settings.ui.rememberPermissionStates
 import dev.zerotermux.ssh.SshConnection
@@ -146,6 +147,7 @@ internal fun ZeroTermuxApp(
     val colorSelection by model.plugins.colorSelection.collectAsStateWithLifecycle()
     val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val licenseCatalog = remember { LicenseAssets.load(context.assets) }
     val keyActions = remember(model) {
         SshKeyActions(
             generate = model.sshKeys::generateKey,
@@ -319,7 +321,9 @@ internal fun ZeroTermuxApp(
     val screenKey = ScreenKey(
         page = nav.page,
         environmentId = nav.environmentId.takeIf { nav.page == Page.Terminal || nav.page == Page.Details },
-        itemId = nav.pluginId.takeIf { nav.page == Page.PluginDetail } ?: nav.sshKeyId.takeIf { nav.page == Page.SshKeyDetail },
+        itemId = nav.pluginId.takeIf { nav.page == Page.PluginDetail }
+            ?: nav.sshKeyId.takeIf { nav.page == Page.SshKeyDetail }
+            ?: nav.licenseId.takeIf { nav.page == Page.LicenseDetail },
         sshHostId = sshHost?.id.takeIf { nav.page == Page.SshTerminal },
         depth = nav.depth,
     )
@@ -409,7 +413,7 @@ internal fun ZeroTermuxApp(
         val sshSession = latestNonNull(ssh.sessions.find { it.id == nav.sshSessionId && it.hostId == key.sshHostId })
         val title = when (key.page) {
             Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
-            Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.Ai, Page.RuntimeProfiles,
+            Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.LicenseDetail, Page.Ai, Page.RuntimeProfiles,
             Page.TerminalSettings -> settingsTitle(key.page)
             Page.Repair -> stringResource(R.string.repair_mode)
             Page.Creation -> stringResource(R.string.create_environment_title)
@@ -700,7 +704,7 @@ internal fun ZeroTermuxApp(
             when (key.page) {
                 Page.Creation -> Unit
                 Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
-                Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.Ai,
+                Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.LicenseDetail, Page.Ai,
                 Page.RuntimeProfiles, Page.TerminalSettings -> SettingsRoute(
                     page = key.page,
                     keyId = key.itemId,
@@ -716,6 +720,7 @@ internal fun ZeroTermuxApp(
                     profileUsage = profileUsage(snapshot.environments),
                     sshKeys = sshKeys,
                     ai = ai,
+                    licenses = licenseCatalog,
                     sshHosts = ssh.hosts,
                     keyActions = keyActions,
                     permissionStates = permissionStates,
