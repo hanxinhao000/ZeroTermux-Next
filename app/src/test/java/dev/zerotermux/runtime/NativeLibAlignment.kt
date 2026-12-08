@@ -3,16 +3,18 @@ package dev.zerotermux.runtime
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.zip.ZipFile
 import kotlin.system.exitProcess
 
 /**
  * 16 KB page-alignment gate for the native libraries packaged into the APK
  * (doc/runtime.md). Android 15 devices with 16 KB pages and the store listing
  * rules both require every PT_LOAD segment's p_align to be at least 16 KB.
- * The checkNativeAlignment Gradle task runs [main] over app/src/main/jniLibs and
- * the CMake output tree (.cxx); the file lives in the unit-test source set so it
- * stays out of the APK, and the ELF parsing is pure Kotlin so the unit tests can
- * feed it minimal headers.
+ * The checkNativeAlignment Gradle task runs [main] over the built APK, so every
+ * .so that ships in the package is covered, including the ones dependencies bring
+ * in (termlib's libvterm) that never touch jniLibs or .cxx. The file lives in the
+ * unit-test source set so it stays out of the APK, and the ELF parsing is pure
+ * Kotlin so the unit tests can feed it minimal headers.
  */
 
 // ELF64 little-endian header layout, byte offsets from the start of the file.
@@ -83,28 +85,50 @@ internal fun librariesUnder(roots: List<File>): List<File> =
         .flatMap { it.walkTopDown().filter { entry -> entry.isFile && entry.extension == "so" } }
         .sortedBy { it.path }
 
-internal fun libraryProblems(file: File): List<String> {
-    val data = file.readBytes()
-    return when (val headers = programHeaders(data)) {
+/** The .so entries an APK or AAR archive carries, as (entry name, bytes) pairs. */
+internal fun librariesInArchive(archive: File): List<Pair<String, ByteArray>> =
+    ZipFile(archive).use { zip ->
+        zip.entries().asSequence()
+            .filter { !it.isDirectory && it.name.startsWith("lib/") && it.name.endsWith(".so") }
+            .map { entry -> entry.name to zip.getInputStream(entry).readBytes() }
+            .sortedBy { it.first }
+            .toList()
+    }
+
+internal fun libraryProblems(name: String, data: ByteArray): List<String> =
+    when (val headers = programHeaders(data)) {
         is ProgramHeaders.Rejected ->
-            listOf("${file.path}: not a valid ELF64 file (${headers.reason})")
+            listOf("$name: not a valid ELF64 file (${headers.reason})")
         is ProgramHeaders.Parsed -> belowRequiredAlign(headers.loads).map {
-            "${file.path}: LOAD segment #${it.headerIndex} has p_align=${it.align}, below $REQUIRED_LOAD_ALIGN"
+            "$name: LOAD segment #${it.headerIndex} has p_align=${it.align}, below $REQUIRED_LOAD_ALIGN"
         }
     }
-}
+
+internal fun libraryProblems(file: File): List<String> =
+    libraryProblems(file.path, file.readBytes())
 
 fun main(args: Array<String>) {
     if (args.isEmpty()) {
-        System.err.println("checkNativeAlignment: no directories to check")
+        System.err.println("checkNativeAlignment: nothing to check")
         exitProcess(2)
     }
-    val libraries = librariesUnder(args.map(::File))
+    // Directories and loose .so files keep working for ad-hoc runs; APKs and other
+    // archives are scanned entry by entry so packaged libraries are all covered.
+    val libraries = args.flatMap { arg ->
+        val file = File(arg)
+        when {
+            file.isDirectory -> librariesUnder(listOf(file)).map { it.path to it.readBytes() }
+            file.extension == "apk" || file.extension == "zip" || file.extension == "aar" ->
+                librariesInArchive(file)
+            file.extension == "so" -> listOf(file.path to file.readBytes())
+            else -> emptyList()
+        }
+    }.sortedBy { it.first }
     if (libraries.isEmpty()) {
         System.err.println("checkNativeAlignment: no .so files under ${args.joinToString()}")
         exitProcess(1)
     }
-    val problems = libraries.flatMap(::libraryProblems)
+    val problems = libraries.flatMap { (name, data) -> libraryProblems(name, data) }
     if (problems.isEmpty()) {
         println("checkNativeAlignment: all ${libraries.size} native libraries align their LOAD segments to at least $REQUIRED_LOAD_ALIGN")
         return

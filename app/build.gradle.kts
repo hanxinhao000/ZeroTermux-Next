@@ -316,24 +316,22 @@ val checkRuntimeLibs = tasks.register("checkRuntimeLibs") {
     }
 }
 
-// .cxx is where externalNativeBuild (CMake) puts its per-ABI build outputs; the
-// pty task's libpty lands there. Both roots are scanned for every .so.
-val cmakeOutputDir = File(projectDir, ".cxx")
+// The built APK is the source of truth for which .so files ship: jniLibs, the
+// CMake output and everything dependency AARs carry (e.g. termlib's libvterm)
+// are all inside it. assembleDebug also runs externalNativeBuild, so .cxx is
+// covered without scanning the build tree directly.
+val debugApk = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
 
 val checkNativeAlignment = tasks.register<JavaExec>("checkNativeAlignment") {
     group = "verification"
-    description = "Checks that every packaged .so aligns its LOAD segments to 16 KB"
+    description = "Checks that every .so packaged in the debug APK aligns its LOAD segments to 16 KB"
     // The checker is a unit-test-source class so it stays out of the APK and runs
-    // on the unit-test classpath. jniLibs come from tools/upstream.py prepare and
-    // .cxx from externalNativeBuild, so the debug variant is assembled first.
+    // on the unit-test classpath.
     dependsOn("assembleDebug", "compileDebugUnitTestKotlin")
     classpath = project.tasks.named<Test>("testDebugUnitTest").get().classpath
     mainClass.set("dev.zerotermux.runtime.NativeLibAlignmentKt")
-    args(runtimeJniLibsDir.absolutePath, cmakeOutputDir.absolutePath)
-    inputs.files(
-        fileTree(runtimeJniLibsDir) { include("**/*.so") },
-        fileTree(cmakeOutputDir) { include("**/*.so") },
-    ).withPropertyName("nativeLibraries")
+    args(debugApk.get().asFile.absolutePath)
+    inputs.file(debugApk).withPropertyName("packagedApk")
 }
 
 abstract class GenerateUpstreamAssetsTask : DefaultTask() {
