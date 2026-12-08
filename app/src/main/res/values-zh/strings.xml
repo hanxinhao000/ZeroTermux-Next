@@ -656,6 +656,7 @@
     <string name="ai_skip">跳过</string>
     <string name="ai_stop">停止</string>
     <string name="ai_agent_stopped">已停止，终端交还给你。</string>
+    <string name="ai_agent_session_ended">会话已结束或连接中断，任务没有完成。</string>
     <string name="ai_agent_done">完成</string>
     <string name="ai_waiting_confirmation">AI 等待确认</string>
     <string name="ai_close_session_body">AI 正在操作这个会话，关闭会停止它。</string>

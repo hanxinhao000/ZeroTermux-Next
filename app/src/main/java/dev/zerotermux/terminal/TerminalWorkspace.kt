@@ -55,16 +55,28 @@ internal class TerminalWorkspace(private val scope: CoroutineScope) {
     val asking: Set<String>
         get() = agents.filterValues { it.state is AgentState.Asking }.keys
 
+    /**
+     * Whether [key]'s session can still carry what the AI types. The transport's own exit status
+     * covers a finished process; the app layer reports link state here for sessions whose shell
+     * lives behind a connection, like SSH.
+     */
+    var linkAlive: (key: String) -> Boolean = { true }
+
     /** Starts [key]'s task, creating its agent first if the session has none yet. */
     fun start(
         key: String,
         task: String,
-        next: suspend (task: String, history: List<AgentTurn>, screen: String) -> AgentReply,
+        next: suspend (task: String, history: List<AgentTurn>) -> AgentReply,
         approval: AiApproval,
     ) {
         val transport = transports[key] ?: return
         agents.getOrPut(key) {
-            TerminalAgent(scope, transport) { runtimes[key]?.readScreen().orEmpty() }
+            TerminalAgent(
+                scope,
+                transport,
+                { runtimes[key]?.readScreen().orEmpty() },
+                { transport.exitStatus.value == null && linkAlive(key) },
+            )
         }.start(task, next, approval)
     }
 

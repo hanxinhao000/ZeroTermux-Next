@@ -137,6 +137,12 @@ internal fun AgentBar(
                 text = stringResource(R.string.ai_agent_stopped),
                 onDismiss = onDismiss,
             )
+            AgentState.Ended -> Ending(
+                icon = R.drawable.ic_close,
+                tint = MaterialTheme.colorScheme.error,
+                text = stringResource(R.string.ai_agent_session_ended),
+                onDismiss = onDismiss,
+            )
         }
     }
 }

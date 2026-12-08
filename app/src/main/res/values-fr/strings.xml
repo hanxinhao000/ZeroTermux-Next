@@ -606,6 +606,7 @@
     <string name="ai_skip">Ignorer</string>
     <string name="ai_stop">Arrêter</string>
     <string name="ai_agent_stopped">Arrêté. Le terminal est de nouveau à vous.</string>
+    <string name="ai_agent_session_ended">La session s\'est terminée ou la connexion a été perdue avant la fin de la tâche.</string>
     <string name="ai_agent_done">Terminé</string>
     <string name="ai_waiting_confirmation">L\'IA attend une confirmation</string>
     <string name="ai_close_session_body">L\'IA contrôle cette session. La fermer arrête l\'IA.</string>

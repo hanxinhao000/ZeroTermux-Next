@@ -493,7 +493,7 @@ internal fun ZeroTermuxApp(
                         directory = terminalSession.directory,
                     )
                     // Real requests until the mock-data switch picks the backend here.
-                    val next = suspend { task: String, history: List<AgentTurn>, _: String ->
+                    val next = suspend { task: String, history: List<AgentTurn> ->
                         model.aiClient.next(task, history, context)
                     }
                     next
@@ -582,7 +582,7 @@ internal fun ZeroTermuxApp(
                 aiNext = if (ai.ready) {
                     val context = AgentContext(system = sshHost.system?.id, directory = "~")
                     // Real requests until the mock-data switch picks the backend here.
-                    val next = suspend { task: String, history: List<AgentTurn>, _: String ->
+                    val next = suspend { task: String, history: List<AgentTurn> ->
                         model.aiClient.next(task, history, context)
                     }
                     next

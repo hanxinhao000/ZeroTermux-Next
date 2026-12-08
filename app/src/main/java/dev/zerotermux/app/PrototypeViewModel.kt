@@ -31,6 +31,7 @@ import dev.zerotermux.plugins.data.PluginStore
 import dev.zerotermux.settings.AppearanceSettings
 import dev.zerotermux.settings.HomeDisplaySettings
 import dev.zerotermux.settings.NavigationSettings
+import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.ssh.data.MockSshAuthenticator
 import dev.zerotermux.ssh.data.MockSshBackend
 import dev.zerotermux.ssh.data.RealSshBackend
@@ -94,7 +95,14 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         importConfig = { applySyncConfig(it) },
     )
     /** Each terminal session's command line and AI, kept here so they survive the terminal page. */
-    val workspace = TerminalWorkspace(viewModelScope)
+    val workspace = TerminalWorkspace(viewModelScope).also { workspace ->
+        // An SSH session only takes the AI's input while its link is up; a dropped link means
+        // the remote shell and whatever it ran are gone. Local sessions report through exitStatus.
+        workspace.linkAlive = { key ->
+            val session = ssh.snapshot.value.sessions.find { it.id == key }
+            session == null || session.connection == SshConnection.Connected
+        }
+    }
 
     private val preferences = application.getSharedPreferences("appearance", Context.MODE_PRIVATE)
     private val savedMode = preferences.getString("mode", null)

@@ -606,6 +606,7 @@
     <string name="ai_skip">건너뛰기</string>
     <string name="ai_stop">중지</string>
     <string name="ai_agent_stopped">중지되었습니다. 터미널을 다시 사용할 수 있습니다.</string>
+    <string name="ai_agent_session_ended">작업이 끝나기 전에 세션이 종료되었거나 연결이 끊어졌습니다.</string>
     <string name="ai_agent_done">완료</string>
     <string name="ai_waiting_confirmation">AI가 확인을 기다리는 중</string>
     <string name="ai_close_session_body">AI가 이 세션을 조작하는 중입니다. 세션을 닫으면 AI가 중지됩니다.</string>

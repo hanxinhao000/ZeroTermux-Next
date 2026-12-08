@@ -606,6 +606,7 @@
     <string name="ai_skip">Lewati</string>
     <string name="ai_stop">Hentikan</string>
     <string name="ai_agent_stopped">Dihentikan. Terminal kembali kepada Anda.</string>
+    <string name="ai_agent_session_ended">Sesi telah berakhir atau koneksi terputus sebelum tugas selesai.</string>
     <string name="ai_agent_done">Selesai</string>
     <string name="ai_waiting_confirmation">AI menunggu konfirmasi</string>
     <string name="ai_close_session_body">AI sedang mengoperasikan sesi ini. Menutupnya akan menghentikan AI.</string>

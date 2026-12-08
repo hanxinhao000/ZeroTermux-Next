@@ -606,6 +606,7 @@
     <string name="ai_skip">スキップ</string>
     <string name="ai_stop">停止</string>
     <string name="ai_agent_stopped">停止しました。ターミナルを操作できます。</string>
+    <string name="ai_agent_session_ended">タスクの完了前にセッションが終了したか、接続が切断されました。</string>
     <string name="ai_agent_done">完了</string>
     <string name="ai_waiting_confirmation">AI が確認を待っています</string>
     <string name="ai_close_session_body">AI がこのセッションを操作しています。閉じると AI が停止します。</string>

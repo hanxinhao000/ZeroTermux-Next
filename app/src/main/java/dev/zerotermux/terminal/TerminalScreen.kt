@@ -141,8 +141,8 @@ internal fun TerminalScreen(
     aiWaiting: Set<String> = emptySet(),
     /** The assistant's model name and how to ask it; null while AI is off or has no connection. */
     aiModel: String? = null,
-    /** Asks the AI for the next step of a task, with the session's screen text; null while AI is off or has no connection. */
-    aiNext: (suspend (task: String, history: List<AgentTurn>, screen: String) -> AgentReply)? = null,
+    /** Asks the AI for the next step of a task; null while AI is off or has no connection. */
+    aiNext: (suspend (task: String, history: List<AgentTurn>) -> AgentReply)? = null,
     aiApproval: AiApproval = AiApproval.ReadOnly,
     /** Whether requests carry the environment and folder (from the AI settings). */
     aiSendsContext: Boolean = false,
