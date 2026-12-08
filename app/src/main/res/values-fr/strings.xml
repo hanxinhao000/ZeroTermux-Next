@@ -130,6 +130,7 @@
     <string name="ssh_host_name">Nom (facultatif)</string>
     <string name="ssh_port">Port</string>
     <string name="save_ssh_host">Enregistrer l\'hôte</string>
+    <string name="ssh_host_duplicate">Un hôte avec cette adresse, ce nom d\'utilisateur et ce port existe déjà.</string>
     <string name="ssh_terminal">Terminal SSH</string>
     <string name="home_display">Affichage de la page des environnements</string>
     <string name="show_local_environments">Afficher les environnements Linux locaux</string>

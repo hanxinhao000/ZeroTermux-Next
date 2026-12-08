@@ -137,6 +137,7 @@
     <string name="ssh_host_name">Name (optional)</string>
     <string name="ssh_port">Port</string>
     <string name="save_ssh_host">Save host</string>
+    <string name="ssh_host_duplicate">A host with this address, username and port already exists.</string>
     <string name="ssh_terminal">SSH terminal</string>
     <string name="home_display">Environment page display</string>
     <string name="show_local_environments">Show local Linux environments</string>

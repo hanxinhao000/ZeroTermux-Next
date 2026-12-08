@@ -129,6 +129,7 @@
     <string name="ssh_host_name">名称（可选）</string>
     <string name="ssh_port">端口</string>
     <string name="save_ssh_host">保存主机</string>
+    <string name="ssh_host_duplicate">已存在地址、用户名和端口相同的主机。</string>
     <string name="ssh_terminal">SSH 终端</string>
     <string name="home_display">环境页显示</string>
     <string name="show_local_environments">显示本机 Linux 环境</string>

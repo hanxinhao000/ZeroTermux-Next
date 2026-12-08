@@ -924,6 +924,7 @@ internal fun ZeroTermuxApp(
     if (showAddSsh || editSshId != null) {
         SshHostDialog(
             host = ssh.hosts.find { it.id == editSshId },
+            hosts = ssh.hosts,
             keys = sshKeys,
             keyActions = keyActions,
             onDismiss = {

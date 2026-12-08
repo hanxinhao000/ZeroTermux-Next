@@ -130,6 +130,7 @@
     <string name="ssh_host_name">Nama (opsional)</string>
     <string name="ssh_port">Port</string>
     <string name="save_ssh_host">Simpan host</string>
+    <string name="ssh_host_duplicate">Host dengan alamat, nama pengguna, dan port yang sama sudah ada.</string>
     <string name="ssh_terminal">Terminal SSH</string>
     <string name="home_display">Tampilan halaman lingkungan</string>
     <string name="show_local_environments">Tampilkan lingkungan Linux lokal</string>

@@ -130,6 +130,7 @@
     <string name="ssh_host_name">名前（任意）</string>
     <string name="ssh_port">ポート</string>
     <string name="save_ssh_host">ホストを保存</string>
+    <string name="ssh_host_duplicate">同じアドレス、ユーザー名、ポートのホストがすでに存在します。</string>
     <string name="ssh_terminal">SSH ターミナル</string>
     <string name="home_display">環境ページの表示</string>
     <string name="show_local_environments">ローカルの Linux 環境を表示</string>

@@ -58,6 +58,7 @@ import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshHostDraft
 import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.SshKeyActions
+import dev.zerotermux.ssh.hasSameEndpoint
 
 internal fun LazyListScope.sshHostItems(
     hosts: List<SshHost>,
@@ -86,6 +87,7 @@ internal fun LazyListScope.sshHostItems(
 @Composable
 internal fun SshHostDialog(
     host: SshHost?,
+    hosts: List<SshHost>,
     keys: List<SshKey>,
     keyActions: SshKeyActions,
     onDismiss: () -> Unit,
@@ -103,6 +105,8 @@ internal fun SshHostDialog(
     val portNumber = port.trim().toIntOrNull()?.takeIf { it in 1..65535 }
     val validHost = endpoint.isNotEmpty() && endpoint.none { it.isWhitespace() || it == '/' || it == '@' }
     val validUser = user.isNotEmpty() && user.none { it.isWhitespace() || it == '@' }
+    val duplicate = portNumber != null &&
+        hosts.hasSameEndpoint(host?.id, endpoint, user, portNumber)
     val field = Modifier.fillMaxWidth()
 
     AlertDialog(
@@ -130,6 +134,13 @@ internal fun SshHostDialog(
                     singleLine = true, isError = user.isNotEmpty() && !validUser,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii,
                         autoCorrectEnabled = false, imeAction = ImeAction.Next))
+                if (duplicate) {
+                    Text(
+                        stringResource(R.string.ssh_host_duplicate),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 OutlinedTextField(name, { name = it }, modifier = field,
                     label = { Text(stringResource(R.string.ssh_host_name)) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next))
@@ -144,7 +155,7 @@ internal fun SshHostDialog(
         },
         confirmButton = {
             ActionTextButton(
-                enabled = validHost && validUser && portNumber != null && authentication.isReady,
+                enabled = validHost && validUser && portNumber != null && authentication.isReady && !duplicate,
                 onClick = {
                     if (portNumber != null) {
                         onSave(SshHostDraft(name.trim(), endpoint, user, portNumber, authentication))
