@@ -17,14 +17,27 @@ On screen a plugin can only fill seven fixed extension points, drawn with the ap
 | Terminal action | `terminalActions` | A name and a script, or a panel | An item in the terminal's "More" menu |
 | Panel | `panels` | Form or list structure (JSON) and a data script | A bottom panel or page |
 | Environment info row | `infoRows` | A script returning one line of text | A row on the environment details page |
-| Runtime | `runtimes` | Create, start, stop, and status scripts | A new environment type |
-| Background task | `backgroundTasks` | A script and an interval | Status on the plugin page, can be stopped |
+| Runtime | `runtimes` | Create, start, stop, and status scripts | Reserved; the manifest is validated only |
+| Background task | `backgroundTasks` | A script and an interval | Reserved; the manifest is validated only |
 
 Each is described below; every `contributes` entry uses this plugin as the example: `dev.example.mirror`, a mirror switcher.
 
 ### Terminal colors `colorSchemes`
 
-One entry per color scheme. `file` points to a data file inside the package holding the scheme's colors: foreground, background, cursor, and the 16 ANSI colors.
+One entry per color scheme. `file` points to a data file inside the package: a JSON object with the scheme's colors.
+
+```json
+{
+  "foreground": "#E4E4EA",
+  "background": "#15161B",
+  "cursor": "#E4E4EA",
+  "ansi": ["#000000", "#E06C75", "…16 colors total…", "#F8F8F2"]
+}
+```
+
+- `foreground` and `background` are required; `cursor` is optional and follows the foreground when absent.
+- `ansi` is required and holds exactly 16 colors in ANSI 0–15 order.
+- Every color is written `"#RRGGBB"` or `"#AARRGGBB"` (with alpha); a missing required key, a malformed color, or an `ansi` array that is not 16 long disables that one scheme without affecting the plugin's other contributions.
 
 ```json
 "colorSchemes": [
@@ -36,7 +49,15 @@ Once the user picks the scheme in Settings, the terminal draws with these colors
 
 ### Extra keys `extraKeys`
 
-One entry per key layout. `file` is a data file inside the package organized in Termux's extra-keys format: several rows of keys.
+One entry per key layout. `file` is a data file inside the package: a JSON object `{"rows": [[key, …], …]}` or a bare array of rows `[[key, …], …]`. Each key is the text shown and sent:
+
+```json
+{"rows": [["ESC", "TAB", "CTRL"], ["-", "/", "HOME", "↑", "END"]]}
+```
+
+- Every key is a non-empty string of at most 64 characters with no control characters; keys are typed as-is, with no escaping.
+- At most 5 rows and 14 keys per row; past either, or on any malformed entry, that one layout is disabled.
+- Keys must be strings. Termux's `{"key": "…", "popup": […]}` object form is not supported: a non-string entry invalidates the whole file instead of showing raw JSON as the key label.
 
 ```json
 "extraKeys": [
@@ -48,7 +69,7 @@ Once the user picks the layout on the terminal page, the row above the input sho
 
 ### Terminal actions `terminalActions`
 
-An item in the terminal's "More" menu. `script` runs inside the environment of the current session (call kind `action`); `panel` opens a panel declared in the same plugin's `panels`. Give at least one of the two; `panel` must name a panel id the same plugin declares.
+An item in the terminal's "More" menu. `script` runs inside the environment of the current session (call kind `action`); `panel` opens a panel declared in the same plugin's `panels`. Give exactly one of the two; `panel` must name a panel id the same plugin declares.
 
 ```json
 "terminalActions": [
@@ -60,6 +81,31 @@ An item in the terminal's "More" menu. `script` runs inside the environment of t
 ### Panels `panels`
 
 A form or list the app draws with its own components. `schema` is a JSON file inside the package describing the panel's structure; `script` answers `panel.load` (returning the form's current `values`, plus `items` for a list panel) and `panel.submit` (receiving the `values` the user submitted).
+
+The schema file's format:
+
+```json
+{
+  "kind": "form",
+  "submit": {"en": "Apply", "zh": "应用"},
+  "fields": [
+    {"key": "mirror", "label": {"en": "Mirror", "zh": "镜像源"},
+     "type": "choice",
+     "options": [
+       {"value": "tuna", "label": {"en": "TUNA"}},
+       {"value": "aliyun", "label": {"en": "Aliyun"}}
+     ]},
+    {"key": "note", "label": {"en": "Note", "zh": "备注"}, "type": "text"}
+  ]
+}
+```
+
+- `kind`: `"form"` or `"list"`, required. A `form` needs at least one field; a `list` ignores `fields` and shows the `items` `panel.load` returns.
+- `submit`: optional; the submit button's label (a text object). The app's default label is used when absent.
+- `fields`: the form's field array. Each entry's `key` is the name under `values` on submit — letters, digits, `-`, `_` only, 1–64 characters; `label` is the field's name (a text object, required); `type` is `"text"` (default), `"toggle"`, or `"choice"`.
+- A `choice` field must declare `options`: an array of `{"value", "label"}` objects where `value` is the submitted value (a non-empty string) and `label` is the option's display text (a text object).
+- Fields the user never touched still submit their defaults: a text field submits an empty string, a toggle `false`, a choice the first option's value.
+- List entries are objects in `items`: the title is the first non-empty string among `title`, `name`, `label`, `id` (an entry with none is skipped); the subtitle comes from `subtitle`, `summary`, or `description`; the id is the entry's `id` field, defaulting to its index in the array. Tapping a list entry submits `values.item` set to that entry's id; submitting a form sends `values` keyed by each field's `key`.
 
 ```json
 "panels": [
@@ -80,7 +126,7 @@ One line of text on the environment details page. `script` answers `info`, and `
 
 ### Runtimes `runtimes`
 
-A new kind of environment, listed among the environment types when creating one. The four scripts `create`, `start`, `stop`, and `status` map to the calls `runtime.create`, `runtime.start`, `runtime.stop`, and `runtime.status`, triggered by the app through the environment's lifecycle.
+A reserved extension point: the current version validates the manifest only and does not wire it to the interface. The intended design is a new kind of environment whose four scripts `create`, `start`, `stop`, and `status` map to the calls `runtime.create`, `runtime.start`, `runtime.stop`, and `runtime.status`, triggered by the app through the environment's lifecycle.
 
 ```json
 "runtimes": [
@@ -91,7 +137,7 @@ A new kind of environment, listed among the environment types when creating one.
 
 ### Background tasks `backgroundTasks`
 
-A script run on an interval, with its status shown on the plugin page where the user can stop it. `everyMinutes` is the interval in minutes, minimum 15.
+A reserved extension point: the current version validates the manifest only and does not wire it to the interface. The intended design is a script run on an interval, with its status shown on the plugin page where the user can stop it. `everyMinutes` is the interval in minutes, minimum 15.
 
 ```json
 "backgroundTasks": [
@@ -103,7 +149,7 @@ A script run on an interval, with its status shown on the plugin page where the 
 ### What you cannot do
 
 - No Android code, no changes to the app's interface itself; the terminal top bar is not open to plugins.
-- Scripts only run inside an environment as your user: no permissions independent of the app, and all plugins are disabled in repair mode.
+- Scripts only run inside an environment as your user: no permissions independent of the app; plugins are not loaded in repair mode.
 - Nothing beyond the extension points: when a feature you want cannot be built, propose adding or extending an extension point in an issue first (see [CONTRIBUTING.en.md](../CONTRIBUTING.en.md)) rather than asking for it in the main app.
 
 ## Package structure
@@ -211,7 +257,7 @@ A complete example:
 }
 ```
 
-Unused `contributes` keys may be omitted; unrecognized fields are ignored, but a wrong required field rejects the whole manifest, and the app reports every problem at once.
+Unused `contributes` keys may be omitted; unrecognized fields are ignored, but a wrong required field rejects the whole manifest. The app checks every problem: the interface shows the rejection reason, and the full list (each item's location and kind) goes to the app log (logcat, tag `PluginStore`).
 
 ## Script protocol
 
@@ -268,8 +314,8 @@ Standard output is capped at 256 KB and the process is killed past it; standard 
 ### What the interface shows on failure
 
 - A non-blank `error` in the response is shown.
-- Otherwise the last non-blank line of standard error is used.
-- With neither, the interface shows its own text for the failure kind, in the user's language. Failure kinds: timeout, output too large, non-zero exit code, standard output not valid JSON, or a response without `ok`.
+- Otherwise the interface shows its own text for the failure kind, in the user's language; the script's standard error never reaches the interface. Failure kinds: timeout, output too large, non-zero exit code, standard output not valid JSON, or a response without `ok`.
+- Standard error keeps only the last 64 KB and goes to the app log (logcat, tag `PluginRuntime`) together with the failure kind and exit code, for troubleshooting.
 - A non-zero exit code always fails the call even when the script printed valid JSON: the response is still read and `error` is preferred for display. End normally with exit code 0 and a `{"ok": ...}` object.
 
 ### Environment variables and directories
@@ -362,7 +408,7 @@ Zip the plugin directory with any zip tool, with `plugin.json` at the archive ro
 
 ### Checking the manifest
 
-The `plugin.json` rules are in the section above; locally you can first confirm the syntax with any JSON tool, then check required fields, values, and paths against the field table. The app reports every problem in the manifest at once when it installs a package.
+The `plugin.json` rules are in the section above; locally you can first confirm the syntax with any JSON tool, then check required fields, values, and paths against the field table. The app checks every problem in the manifest: the interface gives the rejection reason, and the full list is in logcat (tag `PluginStore`).
 
 ### Trying scripts
 
