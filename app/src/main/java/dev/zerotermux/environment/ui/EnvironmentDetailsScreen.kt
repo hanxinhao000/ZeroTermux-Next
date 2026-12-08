@@ -107,6 +107,8 @@ internal fun EnvironmentDetails(
     onStop: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    /** True while this environment's delete is in flight; the row reports it and ignores taps. */
+    deleting: Boolean,
     profiles: List<RuntimeProfile>,
     profileUsage: Map<String, Int>,
     profileActions: RuntimeProfileActions,
@@ -340,7 +342,12 @@ internal fun EnvironmentDetails(
                         )
                     }
                     if (environment.canDelete) {
-                        AppActionRow(stringResource(R.string.delete_environment), onDelete, icon = R.drawable.ic_delete, destructive = true)
+                        AppActionRow(
+                            stringResource(if (deleting) R.string.deleting_environment else R.string.delete_environment),
+                            onClick = { if (!deleting) onDelete() },
+                            icon = R.drawable.ic_delete,
+                            destructive = true,
+                        )
                     }
                 }
             }

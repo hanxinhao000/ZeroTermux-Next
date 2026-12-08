@@ -3,6 +3,7 @@ package dev.zerotermux.environment.data
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import dev.zerotermux.common.RepairMode
+import dev.zerotermux.common.deleteTree
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentActivity
 import dev.zerotermux.environment.EnvironmentFailure
@@ -33,6 +34,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -84,6 +87,10 @@ internal class RealEnvironmentBackend(
     private val sampler = ProcSampler()
     /** Serializes the small mutable bookkeeping the collectors and UI calls touch concurrently. */
     private val lock = Any()
+    /** Serializes deletes so a check-then-delete sequence can never interleave with a start. */
+    private val deleteMutex = Mutex()
+    /** env ids whose files are being removed; start refuses them while the delete runs. */
+    private val deletingIds = mutableSetOf<Long>()
 
     private val _snapshot = MutableStateFlow(computeSnapshot())
     override val snapshot: StateFlow<EnvironmentSnapshot> = _snapshot
@@ -116,6 +123,7 @@ internal class RealEnvironmentBackend(
 
     override suspend fun start(id: Long) {
         val env = currentEnvironment(id) ?: return
+        if (synchronized(lock) { id in deletingIds }) return
         if (env.distribution == Distribution.Termux) {
             if (env.status in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed, EnvironmentStatus.Ready)) {
                 termux.install()
@@ -209,6 +217,7 @@ internal class RealEnvironmentBackend(
     }
 
     override fun newSession(id: Long): Long? {
+        if (synchronized(lock) { id in deletingIds }) return null
         val env = currentEnvironment(id) ?: return null
         if (env.status !in setOf(EnvironmentStatus.Running, EnvironmentStatus.Ready)) return null
         val now = System.currentTimeMillis()
@@ -311,16 +320,49 @@ internal class RealEnvironmentBackend(
     override suspend fun deleteAll(ids: Set<Long>): Boolean {
         val eligible = records.filter { it.id in ids && it.canDelete }
         if (ids.isEmpty() || eligible.size != ids.size) return false
-        // ruri -U must unmount before rm -rf; a live mount under the rootfs refuses the delete.
-        for (env in eligible.filter { it.runtime == RuntimeKind.Chroot }) {
-            terminals.filter { it.environmentId == env.id }.map { it.id }.forEach(sessions::close)
-            if (!runChrootTeardown(env, verify = true)) return false
+        return deleteMutex.withLock {
+            synchronized(lock) { deletingIds += ids }
+            sessions.blockEnvironments(ids)
+            try {
+                deleteEligible(eligible, ids)
+            } finally {
+                sessions.unblockEnvironments(ids)
+                synchronized(lock) { deletingIds -= ids }
+                refresh()
+            }
         }
-        eligible.forEach { env ->
-            terminals.filter { it.environmentId == env.id }.map { it.id }.forEach(sessions::close)
+    }
+
+    private suspend fun deleteEligible(eligible: List<LinuxEnvironment>, ids: Set<Long>): Boolean {
+        // Sessions end and their processes are reaped before any file is touched; a live
+        // process could keep writing into the tree while it is removed. chroot additionally
+        // needs ruri -U plus an empty mounts table before rm may run.
+        for (env in eligible) {
+            if (env.runtime == RuntimeKind.Chroot && !runChrootTeardown(env, verify = true)) return false
+            val sessionIds = terminals.filter { it.environmentId == env.id }.map { it.id }
+            for (sessionId in sessionIds) {
+                if (!sessions.closeAndWait(sessionId)) return false
+            }
         }
-        records.removeAll { it.id in ids }
+        // The session records go before the files so nothing can re-attach a process mid-delete.
         terminals.removeAll { it.environmentId in ids }
+        // Stop installs still writing into these directories and wait for them to drain;
+        // the cancelled jobs keep their partial files, which the delete then removes.
+        for (env in eligible) {
+            if (env.rootfs != null) rootfsInstaller.cancelAndWait(env.id)
+        }
+        val envById = eligible.associateBy { it.id }
+        // Files go first: the records drop only when every directory is really gone, so a
+        // failed delete leaves the environment listed and retryable instead of orphaned.
+        val deleted = withContext(Dispatchers.IO) {
+            var ok = true
+            for (id in ids) {
+                if (!deleteEnvironmentDir(envById.getValue(id))) ok = false
+            }
+            ok
+        }
+        if (!deleted) return false
+        records.removeAll { it.id in ids }
         synchronized(lock) {
             ids.forEach { id ->
                 runningSince.remove(id)
@@ -330,17 +372,27 @@ internal class RealEnvironmentBackend(
                 storageBytes.remove(id)
             }
         }
+        ids.forEach(rootfsInstaller::reset)
         persist()
-        // Stop installs still writing into these directories and wait for them to drain;
-        // the cancelled jobs keep their partial files, which the delete then removes.
-        for (env in eligible) {
-            if (env.rootfs != null) rootfsInstaller.cancelAndWait(env.id)
-        }
-        withContext(Dispatchers.IO) {
-            ids.forEach { id -> File(filesDir, "environments/$id").deleteRecursively() }
-        }
-        refresh()
         return true
+    }
+
+    /**
+     * Removes one environment's directory. A chroot environment — or one that ran the
+     * ownership restore before switching runtimes — can hold root-owned files the app
+     * cannot remove, so those go through su's `rm -rf`; everything else uses the shared
+     * link-safe delete. The result is honest: false keeps the environment's record.
+     */
+    private suspend fun deleteEnvironmentDir(env: LinuxEnvironment): Boolean {
+        val dir = environmentDir(env)
+        val mayHoldRootFiles = env.runtime == RuntimeKind.Chroot ||
+            File(dir, ChrootOwnership.RESTORED_NAME).exists()
+        val spec = if (mayHoldRootFiles) ChrootOwnership.deleteSpec(paths, dir.absolutePath) else null
+        return if (spec != null) {
+            runLaunchSpec(spec, DELETE_TIMEOUT_MS) && !dir.exists()
+        } else {
+            deleteTree(dir.toPath())
+        }
     }
 
     /**
@@ -706,6 +758,7 @@ internal class RealEnvironmentBackend(
         const val TREND_POINTS = 40
         const val TEARDOWN_TIMEOUT_MS = 30_000L
         const val RESTORE_TIMEOUT_MS = 120_000L
+        const val DELETE_TIMEOUT_MS = 120_000L
     }
 }
 

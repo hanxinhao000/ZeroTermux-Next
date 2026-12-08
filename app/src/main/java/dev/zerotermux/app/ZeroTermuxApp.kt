@@ -200,6 +200,8 @@ internal fun ZeroTermuxApp(
     val reportSession by model.reportSession.collectAsStateWithLifecycle()
     val reportConfigured = model.problemReports.configured
     var crashReportJson by remember { mutableStateOf<String?>(null) }
+    /** Environments whose delete is running; rows show progress until the backend answers. */
+    var deletingIds by remember { mutableStateOf(setOf<Long>()) }
 
     val environment = snapshot.environments.find { it.id == nav.environmentId }
     val stopEnvironment = snapshot.environments.find { it.id == stopTarget }
@@ -210,7 +212,7 @@ internal fun ZeroTermuxApp(
     val authHost = ssh.hosts.find { it.id == authHostId }
     val selected = snapshot.environments.filter { it.id in selectedIds }
     val selectionVisible = selecting && nav.page == null && nav.destination == Destination.Environments
-    val canBatchDelete = selected.isNotEmpty()
+    val canBatchDelete = selected.isNotEmpty() && deletingIds.isEmpty()
     val canBatchExport = selected.isNotEmpty()
     val scope = rememberCoroutineScope()
     // The market lists catalog plugins first, then installed plugins the catalog does not
@@ -884,7 +886,7 @@ internal fun ZeroTermuxApp(
                     },
                     actions = {
                         if (selectionVisible) {
-                            val selectable = snapshot.environments.filter { it.canDelete }
+                            val selectable = snapshot.environments.filter { it.canDelete && it.id !in deletingIds }
                             val allSelected = selected.size == selectable.size
                             ActionTextButton(onClick = {
                                 selectedIds = if (allSelected) emptyList() else selectable.map { it.id }
@@ -997,6 +999,7 @@ internal fun ZeroTermuxApp(
                         onStop = { stopTarget = environment.id },
                         onEdit = { editTarget = environment.id },
                         onDelete = { deleteTarget = environment.id },
+                        deleting = environment.id in deletingIds,
                         // Example profiles pair only with the example environments that use them.
                         profiles = profiles.filterNot {
                             environment.isUserCreated && it.id.startsWith(RuntimeProfileStore.EXAMPLE_PREFIX)
@@ -1108,6 +1111,7 @@ internal fun ZeroTermuxApp(
                         } else {
                             null
                         },
+                        deletingIds = deletingIds,
                         modifier = modifier,
                     )
                     Destination.Sessions -> SessionList(
@@ -1245,10 +1249,15 @@ internal fun ZeroTermuxApp(
             hasSessions = deleteEnvironment.id in snapshot.sessions,
             onDismiss = { deleteTarget = null },
             onConfirm = {
-                scope.launch {
-                    if (model.backend.delete(deleteEnvironment.id)) closePage()
-                }
+                val id = deleteEnvironment.id
+                deletingIds = deletingIds + id
                 deleteTarget = null
+                scope.launch {
+                    val deleted = model.backend.delete(id)
+                    deletingIds = deletingIds - id
+                    // A failed delete leaves the environment listed; its row just stops spinning.
+                    if (deleted) closePage()
+                }
             },
         )
     }
@@ -1259,10 +1268,14 @@ internal fun ZeroTermuxApp(
             enabled = canBatchDelete,
             onDismiss = { showBatchDelete = false },
             onConfirm = {
-                scope.launch {
-                    if (model.backend.deleteAll(selected.map { it.id }.toSet())) stopSelecting()
-                }
+                val ids = selected.map { it.id }.toSet()
+                deletingIds = deletingIds + ids
                 showBatchDelete = false
+                scope.launch {
+                    val deleted = model.backend.deleteAll(ids)
+                    deletingIds = deletingIds - ids
+                    if (deleted) stopSelecting()
+                }
             },
         )
     }

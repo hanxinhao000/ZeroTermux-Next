@@ -223,6 +223,7 @@
     <string name="delete_environment_confirmation">Hapus %1$s?</string>
     <string name="delete_environment_active">Tindakan ini mengakhiri sesi terminalnya dan menghapus semua file di lingkungan ini, serta tidak dapat dibatalkan.</string>
     <string name="delete_environment_idle">Tindakan ini menghapus semua file di lingkungan ini dan tidak dapat dibatalkan.</string>
+    <string name="deleting_environment">Menghapus lingkungan</string>
     <string name="create_environment_title">Buat lingkungan</string>
     <string name="from_cloud">Unduh distro</string>
     <string name="origin_official">Resmi</string>

@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Owns the real [PtyProcess] behind every terminal session whose environment files are on
@@ -40,6 +41,8 @@ internal class SessionHost(context: Context) {
     private val sessions = mutableMapOf<Long, PtyProcess>()
     /** Sessions whose process is still alive; an exited one keeps its tab but not the service. */
     private val live = mutableSetOf<Long>()
+    /** Environment ids being deleted; no new process may spawn for them mid-delete. */
+    private val blockedEnvironments = mutableSetOf<Long>()
     private val _runningCount = MutableStateFlow(0)
     /** Bumped whenever a process starts or exits; the environment backend re-reads run stats on it. */
     private val _changes = MutableStateFlow(0L)
@@ -67,6 +70,7 @@ internal class SessionHost(context: Context) {
         environment: LinuxEnvironment,
         profile: RuntimeProfile?,
     ): Boolean {
+        if (environment.id in blockedEnvironments) return false
         val existing = sessions[session.id]
         if (existing != null) {
             if (session.id in live) return true
@@ -95,6 +99,7 @@ internal class SessionHost(context: Context) {
         environment: LinuxEnvironment,
         profile: RuntimeProfile?,
     ): TerminalTransport? {
+        if (environment.id in blockedEnvironments) return FailedTransport()
         sessions[session.id]?.let { return it }
         if (!environmentFilesPresent(appContext.filesDir, environment)) return null
         // Building the spec writes the session's DNS and /proc stand-ins, so it fails like a spawn.
@@ -132,13 +137,42 @@ internal class SessionHost(context: Context) {
     /** Ends the session's process, if it has one; the tab may already be gone. */
     @Synchronized
     fun close(sessionId: Long) {
-        val process = sessions.remove(sessionId) ?: return
-        val wasLive = live.remove(sessionId)
-        if (wasLive) {
+        detach(sessionId)?.close()
+    }
+
+    /**
+     * Ends the session's process and suspends until it has been reaped, so a caller about to
+     * delete the environment's files knows nothing still writes into them. False when the
+     * process did not exit within [EXIT_WAIT_MS].
+     */
+    suspend fun closeAndWait(sessionId: Long): Boolean {
+        val process = synchronized(this) { detach(sessionId) } ?: return true
+        process.close()
+        return withTimeoutOrNull(EXIT_WAIT_MS) {
+            process.exitStatus.first { it != null }
+            true
+        } ?: false
+    }
+
+    /** Marks [ids] as being deleted: transports and ensures refuse them until [unblockEnvironments]. */
+    @Synchronized
+    fun blockEnvironments(ids: Set<Long>) {
+        blockedEnvironments += ids
+    }
+
+    @Synchronized
+    fun unblockEnvironments(ids: Set<Long>) {
+        blockedEnvironments -= ids
+    }
+
+    /** Removes the session's process bookkeeping without closing it; the caller holds the lock. */
+    private fun detach(sessionId: Long): PtyProcess? {
+        val process = sessions.remove(sessionId) ?: return null
+        if (live.remove(sessionId)) {
             _runningCount.value = live.size
             _changes.value++
         }
-        process.close()
+        return process
     }
 
     /** Keeps only the sessions in [ids]; the rest end their processes. */
@@ -162,6 +196,7 @@ internal class SessionHost(context: Context) {
         // The surface reports the real size right after attach; these only cover the gap.
         const val INITIAL_COLUMNS = 80
         const val INITIAL_ROWS = 24
+        const val EXIT_WAIT_MS = 10_000L
     }
 }
 

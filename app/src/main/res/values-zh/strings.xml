@@ -225,6 +225,7 @@
     <string name="delete_environment_confirmation">删除 %1$s？</string>
     <string name="delete_environment_active">将结束此环境的终端会话，并删除环境中的全部文件，无法恢复。</string>
     <string name="delete_environment_idle">将删除此环境中的全部文件，无法恢复。</string>
+    <string name="deleting_environment">正在删除环境</string>
     <string name="create_environment_title">创建环境</string>
     <string name="from_cloud">下载发行版</string>
     <string name="origin_official">官方</string>

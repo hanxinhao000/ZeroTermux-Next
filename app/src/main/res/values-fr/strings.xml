@@ -223,6 +223,7 @@
     <string name="delete_environment_confirmation">Supprimer %1$s ?</string>
     <string name="delete_environment_active">Cela termine ses sessions de terminal et supprime tous les fichiers de l\'environnement. Action irréversible.</string>
     <string name="delete_environment_idle">Cela supprime tous les fichiers de l\'environnement. Action irréversible.</string>
+    <string name="deleting_environment">Suppression de l\'environnement</string>
     <string name="create_environment_title">Créer un environnement</string>
     <string name="from_cloud">Télécharger une distribution</string>
     <string name="origin_official">Officiel</string>

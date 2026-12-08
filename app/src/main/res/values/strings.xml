@@ -237,6 +237,7 @@
     <string name="delete_environment_confirmation">Delete %1$s?</string>
     <string name="delete_environment_active">This ends its terminal sessions and deletes all files in the environment. This cannot be undone.</string>
     <string name="delete_environment_idle">This deletes all files in the environment. This cannot be undone.</string>
+    <string name="deleting_environment">Deleting environment</string>
     <string name="create_environment_title">Create environment</string>
     <string name="from_cloud">Download a distribution</string>
     <string name="origin_official">Official</string>

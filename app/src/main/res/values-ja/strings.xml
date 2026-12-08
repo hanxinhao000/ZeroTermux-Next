@@ -223,6 +223,7 @@
     <string name="delete_environment_confirmation">%1$s を削除しますか？</string>
     <string name="delete_environment_active">この環境のターミナルセッションをすべて終了し、環境内のファイルをすべて削除します。この操作は元に戻せません。</string>
     <string name="delete_environment_idle">この環境内のファイルをすべて削除します。この操作は元に戻せません。</string>
+    <string name="deleting_environment">環境を削除中</string>
     <string name="create_environment_title">環境を作成</string>
     <string name="from_cloud">ディストリビューションをダウンロード</string>
     <string name="origin_official">公式</string>

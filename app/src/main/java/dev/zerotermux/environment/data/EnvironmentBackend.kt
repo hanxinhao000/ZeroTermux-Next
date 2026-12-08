@@ -14,10 +14,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import dev.zerotermux.common.DAY
 import dev.zerotermux.common.HOUR
 import dev.zerotermux.common.MINUTE
 import dev.zerotermux.common.RepairMode
+import dev.zerotermux.common.deleteTree
 import dev.zerotermux.common.plainText
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
@@ -426,20 +428,23 @@ internal class MockEnvironmentBackend(
         val current = state.value
         val eligible = current.environments.filter { it.id in ids && it.canDelete }
         if (ids.isEmpty() || eligible.size != ids.size) return false
-        state.update { snapshot ->
-            snapshot.copy(
-                environments = snapshot.environments.filterNot { it.id in ids },
-                terminals = snapshot.terminals.filterNot { it.environmentId in ids },
-            )
-        }
-        persistEnvironmentRecords(preferences, state.value.environments, nextId.get(), recordsFailure)
         // Stop installs still writing into these directories and wait for them to drain;
         // the cancelled jobs keep their partial files, which the delete then removes.
         for (env in eligible) {
             if (env.rootfs != null) rootfsInstaller.cancelAndWait(env.id)
         }
-        // A deleted environment's files — rootfs, home, partial downloads — go with it.
-        ids.forEach { id -> File(filesDir, "environments/$id").deleteRecursively() }
+        // Files go first like the real backend: the record drops only when every directory
+        // is really gone, so a failed delete stays listed and retryable.
+        val deleted = withContext(Dispatchers.IO) {
+            ids.all { id -> deleteTree(File(filesDir, "environments/$id").toPath()) }
+        }
+        if (!deleted) return false
+        val remaining = current.environments.filterNot { it.id in ids }
+        persistEnvironmentRecords(preferences, remaining, nextId.get(), recordsFailure)
+        state.value = current.copy(
+            environments = remaining,
+            terminals = current.terminals.filterNot { it.environmentId in ids },
+        )
         return true
     }
 

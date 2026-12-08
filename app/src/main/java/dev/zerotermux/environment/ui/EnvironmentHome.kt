@@ -117,6 +117,8 @@ internal fun EnvironmentHome(
     onSelect: (Long) -> Unit,
     /** Null when the build has no report endpoint: failed rows then show no report entry. */
     onSendReport: ((LinuxEnvironment) -> Unit)? = null,
+    /** Environments whose delete is in flight; their rows show progress and take no actions. */
+    deletingIds: Set<Long> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     val environments = snapshot.environments
@@ -172,7 +174,7 @@ internal fun EnvironmentHome(
             }
             if (showSsh && display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh)
             if (showLocal) {
-                localEnvironmentItems(snapshot, now, stackedRows, onDetails, onPrimary, selectedIds, onSelect, onSendReport)
+                localEnvironmentItems(snapshot, now, stackedRows, onDetails, onPrimary, selectedIds, onSelect, onSendReport, deletingIds)
             }
             if (showSsh && !display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh)
             // Hidden or empty lists used to leave a blank page; say why and offer an entry.
@@ -341,6 +343,7 @@ private fun LazyListScope.localEnvironmentItems(
     selectedIds: Set<Long>?,
     onSelect: (Long) -> Unit,
     onSendReport: ((LinuxEnvironment) -> Unit)?,
+    deletingIds: Set<Long>,
 ) {
     val environments = snapshot.environments
     item(key = "local-environments-title") {
@@ -358,6 +361,7 @@ private fun LazyListScope.localEnvironmentItems(
             selected = selectedIds?.contains(environment.id),
             onSelect = { onSelect(environment.id) },
             onSendReport = onSendReport?.let { send -> { send(environment) } },
+            deleting = environment.id in deletingIds,
             first = index == 0,
             last = index == environments.lastIndex,
         )
@@ -394,6 +398,7 @@ private fun EnvironmentRow(
     selected: Boolean?,
     onSelect: () -> Unit,
     onSendReport: (() -> Unit)?,
+    deleting: Boolean,
     first: Boolean,
     last: Boolean,
 ) {
@@ -413,16 +418,19 @@ private fun EnvironmentRow(
             Column(
                 Modifier.animateContentSize(tween(SHORT_UI_TRANSITION_MS), Alignment.TopStart),
             ) {
-                // Termux native can't be exported or removed, so it never joins a selection.
+                // Termux native can't be exported or removed, so it never joins a selection;
+                // an environment being deleted takes no clicks at all.
+                val selectable = environment.canDelete && !deleting
                 val rowAction = when {
+                    deleting -> Modifier
                     selected == null -> Modifier.actionRow(
                         onClickLabel = stringResource(R.string.environment_details),
                         onLongClickLabel = stringResource(R.string.select_environment_for, name)
-                            .takeIf { environment.canDelete },
-                        onLongClick = onSelect.takeIf { environment.canDelete },
+                            .takeIf { selectable },
+                        onLongClick = onSelect.takeIf { selectable },
                         onClick = onDetails,
                     )
-                    environment.canDelete -> Modifier.actionCheckbox(checked = selected, onToggle = onSelect)
+                    selectable -> Modifier.actionCheckbox(checked = selected, onToggle = onSelect)
                     else -> Modifier
                 }
                 Row(
@@ -438,7 +446,11 @@ private fun EnvironmentRow(
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 EnvironmentMetadata(environment, compact = true)
-                                EnvironmentState(environment.status, activitySummary(environment, sessionCount, now))
+                                if (deleting) {
+                                    EnvironmentDeleting()
+                                } else {
+                                    EnvironmentState(environment.status, activitySummary(environment, sessionCount, now))
+                                }
                             }
                         },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -455,25 +467,33 @@ private fun EnvironmentRow(
                         label = "row trailing",
                     ) { inSelection ->
                         if (inSelection) {
-                            if (environment.canDelete) SelectionCircle(selected == true)
+                            if (selectable) SelectionCircle(selected == true)
                         } else if (!stacked) {
                             AnimatedContent(
-                                targetState = environment.status,
+                                targetState = deleting to environment.status,
                                 transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                                 contentAlignment = Alignment.CenterEnd,
                                 label = "row action",
-                            ) { status ->
-                                EnvironmentAction(status, onPrimary, sessionCount > 0, compactFor = name)
+                            ) { (isDeleting, status) ->
+                                if (isDeleting) {
+                                    CircularProgressIndicator(
+                                        Modifier.size(20.dp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    EnvironmentAction(status, onPrimary, sessionCount > 0, compactFor = name)
+                                }
                             }
                         }
                     }
                 }
-                if (stacked && selected == null && environment.status != EnvironmentStatus.Starting) {
+                if (stacked && selected == null && !deleting && environment.status != EnvironmentStatus.Starting) {
                     Box(Modifier.fillMaxWidth().padding(end = 12.dp, bottom = 8.dp), Alignment.CenterEnd) {
                         EnvironmentAction(environment.status, onPrimary, sessionCount > 0, compactFor = name)
                     }
                 }
-                if (environment.status == EnvironmentStatus.Failed) {
+                if (!deleting && environment.status == EnvironmentStatus.Failed) {
                     Column(
                         Modifier.padding(start = 72.dp, end = 16.dp, bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -501,6 +521,26 @@ private fun EnvironmentRow(
                 }
             }
         }
+    }
+}
+
+/** The row's state line while its delete runs: a spinner and a word, like Starting's. */
+@Composable
+private fun EnvironmentDeleting() {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircularProgressIndicator(
+            Modifier.size(12.dp).clearAndSetSemantics {},
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            strokeWidth = 2.dp,
+        )
+        Text(
+            stringResource(R.string.deleting_environment),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium,
+        )
     }
 }
 
