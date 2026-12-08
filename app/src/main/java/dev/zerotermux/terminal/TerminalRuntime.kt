@@ -4,9 +4,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.toArgb
 import dev.zerotermux.plugins.PluginTerminalColors
 import org.connectbot.terminal.ComposeController
@@ -70,10 +73,49 @@ internal class TerminalRuntime(
 
     fun start() {
         collectJob = scope.launch {
-            transport.output.collect { chunk ->
-                emulator.writeInput(chunk)
-                screenText.feed(chunk)
+            val pending = OutputCoalescer(OUTPUT_PENDING_CAPACITY)
+            // The emulator only ever sees writes from this ticker: one drain per frame keeps a
+            // flooding session from queueing unbounded writeInput calls on the main thread.
+            val ticker = launch {
+                while (isActive) {
+                    delay(OUTPUT_FLUSH_MS)
+                    pending.drain()?.let(::feedOutput)
+                }
             }
+            try {
+                // Reading and merging happen off the main thread; only the merged writes cross back.
+                withContext(Dispatchers.IO) {
+                    transport.output.collect { chunk -> enqueueAll(pending, chunk) }
+                }
+            } finally {
+                ticker.cancel()
+                // The flow ended: whatever is still pending belongs on screen before we stop.
+                while (true) {
+                    val rest = pending.drain() ?: break
+                    feedOutput(rest)
+                }
+            }
+        }
+    }
+
+    /** termlib parsing and the AI's text model both run on the main thread, once per merged chunk. */
+    private fun feedOutput(bytes: ByteArray) {
+        emulator.writeInput(bytes)
+        screenText.feed(bytes)
+    }
+
+    /**
+     * Appends [chunk] to [pending], waiting for frame ticks when it is full — that wait is the
+     * backpressure that keeps the pty reader and the child process from running ahead.
+     */
+    private suspend fun enqueueAll(pending: OutputCoalescer, chunk: ByteArray) {
+        var offset = 0
+        while (offset < chunk.size) {
+            val length = minOf(chunk.size - offset, pending.capacity)
+            while (!pending.append(chunk, offset, length)) {
+                delay(OUTPUT_BACKPRESSURE_MS)
+            }
+            offset += length
         }
     }
 
@@ -125,6 +167,11 @@ internal class TerminalRuntime(
     private companion object {
         // Longer than the session crossfade (2 × SHORT_UI_TRANSITION_MS).
         const val EMULATOR_RELEASE_MS = 500L
+        // One emulator write per frame: fast enough to read as live output, slow enough that a
+        // flooding child cannot keep the main thread inside writeInput.
+        const val OUTPUT_FLUSH_MS = 16L
+        const val OUTPUT_BACKPRESSURE_MS = 4L
+        const val OUTPUT_PENDING_CAPACITY = 256 * 1024
     }
 }
 
