@@ -157,6 +157,21 @@ class PluginScriptTest {
     }
 
     @Test
+    fun decodeResponseRejectsTrailingContent() {
+        // A script that prints the response and then more output must not be trusted.
+        for (output in listOf(
+            """{"ok":true}garbage""",
+            """{"ok":true}{"ok":false}""",
+            """{"ok":true} 123""",
+        )) {
+            assertTrue(
+                "expected Invalid for <$output>",
+                PluginScriptProtocol.decodeResponse(output) is DecodedResponse.Invalid,
+            )
+        }
+    }
+
+    @Test
     fun decodeResponseRejectsMissingOrNonBooleanOk() {
         for (output in listOf(
             """{"text":"hi"}""",

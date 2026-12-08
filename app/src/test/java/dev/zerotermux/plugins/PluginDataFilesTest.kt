@@ -72,6 +72,16 @@ class PluginDataFilesTest {
                     .toString(),
             ),
         )
+        // Content after the JSON value is not a data file.
+        assertNull(
+            PluginDataFiles.parseColorScheme(
+                JSONObject()
+                    .put("foreground", "#000000")
+                    .put("background", "#000000")
+                    .put("ansi", goodAnsi)
+                    .toString() + " trailing",
+            ),
+        )
     }
 
     // endregion

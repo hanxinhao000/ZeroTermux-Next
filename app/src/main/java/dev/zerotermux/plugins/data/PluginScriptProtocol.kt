@@ -67,8 +67,11 @@ internal object PluginScriptProtocol {
     fun decodeResponse(output: String): DecodedResponse {
         val text = output.trim()
         if (text.isEmpty()) return DecodedResponse.Invalid("empty output")
+        val document = parseJsonDocument(text)
+        if (document is JsonDocument.Invalid) return DecodedResponse.Invalid(document.detail)
+        val json = (document as JsonDocument.Parsed).value as? JSONObject
+            ?: return DecodedResponse.Invalid("not a JSON object")
         return try {
-            val json = JSONObject(text)
             val ok = json.opt("ok") as? Boolean ?: return DecodedResponse.MissingOk
             val response = PluginResponse(
                 ok = ok,
