@@ -100,7 +100,7 @@ gh release upload runtime-2026-12-07 \
 }
 ```
 
-`prepare` and `update` prefer the `archive` URLs when generating artifacts; the sha256 is still checked against the registered value.
+`prepare` and `update` prefer the `archive` URLs when generating artifacts; the sha256 is still checked against the registered value. When `update` pins a new version and the version changes, the stale `archive` URLs die with the old version and are dropped automatically with a notice; archive the new artifacts per the flow above and register them again.
 
 ## Requirements for new upstreams
 

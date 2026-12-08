@@ -100,7 +100,7 @@ gh release upload runtime-2026-12-07 \
 }
 ```
 
-`prepare` 和 `update` 生成产物时优先使用 `archive` 地址，sha256 仍与登记值核对。
+`prepare` 和 `update` 生成产物时优先使用 `archive` 地址，sha256 仍与登记值核对。 `update` 锁定新版本且版本号变化时，旧 `archive` 地址随版本作废会被自动清除并提示，需按上面的流程把新版本产物存档后重新登记。
 
 ## 新增上游的要求
 

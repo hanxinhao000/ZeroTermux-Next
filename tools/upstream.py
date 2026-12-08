@@ -988,6 +988,15 @@ def write_registry(reg):
     )
 
 
+def drop_stale_archive(reg, previous):
+    """A version change invalidates every archive URL: they name the old pin's files."""
+    if previous != reg.get("version") and reg.pop("archive", None) is not None:
+        print(
+            f"{reg['name']}: 版本已变化，旧 archive 地址失效，已清除；"
+            "新版本存档到发布页后按 doc/upstreams.md 补回"
+        )
+
+
 def update_termux_package(reg, version):
     repo = termux_repo(reg)
     target = version or check_latest_termux_version(reg, repo)
@@ -1011,8 +1020,10 @@ def update_termux_package(reg, version):
         if official_sha and actual != official_sha:
             fail(f"{url}: sha256 {actual} 与官方索引 {official_sha} 不一致")
         files[abi] = {"url": url, "sha256": actual}
+    previous = reg.get("version")
     reg["version"] = target
     reg["files"] = files
+    drop_stale_archive(reg, previous)
     write_registry(reg)
     print(f"{reg['name']}: 已锁定 {target}，开始生成产物")
     prepare_termux_package(reg)
@@ -1048,8 +1059,10 @@ def update_release_asset(reg, tag):
         if official and actual != official:
             fail(f"{url}: sha256 {actual} 与 release digest {official} 不一致")
         files[abi] = {"url": url, "sha256": actual}
+    previous = reg.get("version")
     reg["version"] = target_tag
     reg["files"] = files
+    drop_stale_archive(reg, previous)
     write_registry(reg)
     print(f"{reg['name']}: 已锁定 {target_tag}")
     if reg.get("outputs"):
