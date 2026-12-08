@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins
 
+import dev.zerotermux.plugins.data.ManifestResult
 import dev.zerotermux.plugins.data.PluginPackages
 import dev.zerotermux.plugins.data.PluginPackages.PackageResult
 import org.junit.Assert.assertEquals
@@ -40,7 +41,8 @@ class PluginPackageTest {
         contributions = contributions,
     )
 
-    private fun parseAs(manifest: PluginManifest): (String) -> PluginManifest? = { manifest }
+    private fun parseAs(manifest: PluginManifest): (String) -> ManifestResult =
+        { ManifestResult.Success(manifest) }
 
     private fun newZip(vararg entries: Pair<String, ByteArray?>): File {
         val file = File(temporaryFolder.root, "plugin-${zipCounter++}.ztplugin")
@@ -130,7 +132,9 @@ class PluginPackageTest {
         version: String,
         zip: File = validZip(),
     ) {
-        val result = PluginPackages.install(zip, pluginsRoot) { testManifest(version = version) }
+        val result = PluginPackages.install(zip, pluginsRoot) {
+            ManifestResult.Success(testManifest(version = version))
+        }
         assertTrue("install $version failed: $result", result is PackageResult.Success)
     }
 
@@ -168,7 +172,7 @@ class PluginPackageTest {
 
         val result = PluginPackages.inspect(zip) {
             seen = it
-            testManifest()
+            ManifestResult.Success(testManifest())
         }
 
         assertTrue(result is PackageResult.Success)
@@ -194,7 +198,7 @@ class PluginPackageTest {
     fun inspectRejectsInvalidManifest() {
         val zip = validZip()
 
-        val result = PluginPackages.inspect(zip) { null }
+        val result = PluginPackages.inspect(zip) { ManifestResult.Failure(emptyList()) }
 
         assertEquals(PackageResult.InvalidManifest, result)
     }

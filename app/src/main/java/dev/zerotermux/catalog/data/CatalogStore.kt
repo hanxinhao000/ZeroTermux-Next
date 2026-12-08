@@ -12,6 +12,7 @@ import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
+import dev.zerotermux.BuildConfig
 import dev.zerotermux.catalog.Catalog
 import dev.zerotermux.catalog.CatalogChunks
 import dev.zerotermux.catalog.CatalogItem
@@ -324,9 +325,11 @@ internal object CatalogStore {
         reject: (String) -> CatalogItem?,
     ): CatalogItem? {
         val manifestJson = item.opt("manifest") as? JSONObject ?: return reject("invalid manifest")
-        val manifest = when (val result = parsePluginManifest(manifestJson.toString())) {
+        val manifest = when (val result =
+            parsePluginManifest(manifestJson.toString(), BuildConfig.VERSION_CODE)) {
             is ManifestResult.Success -> result.manifest
-            is ManifestResult.Failure -> return reject("invalid manifest")
+            is ManifestResult.Failure, is ManifestResult.NewerAppRequired ->
+                return reject("invalid manifest")
         }
         if (manifest.id != id) return reject("manifest id mismatch")
         if (manifest.version != version) return reject("manifest version mismatch")

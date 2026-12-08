@@ -70,6 +70,9 @@ internal object PluginPackages {
         /** `plugin.json` did not parse, or the manifest cannot name install directories. */
         data object InvalidManifest : PackageResult
 
+        /** `plugin.json` declares a `schema` or `minAppVersion` newer than this app. */
+        data class NewerAppRequired(val minAppVersion: Int) : PackageResult
+
         /** An entry path is absolute, contains `..` or a backslash, or has empty or dot segments. */
         data class UnsafePath(val entry: String) : PackageResult
 
@@ -96,10 +99,9 @@ internal object PluginPackages {
      * Checks [zip] without extracting it. Every entry path must stay inside the package root,
      * links are refused, the entry count and the decompressed sizes stay under the caps, and
      * every file the manifest references must be in the archive. [parse] turns the plugin.json
-     * text into a manifest, returning null when it is invalid; manifest validation itself
-     * belongs to the parser.
+     * text into a [ManifestResult]; manifest validation itself belongs to the parser.
      */
-    fun inspect(zip: File, parse: (String) -> PluginManifest?): PackageResult {
+    fun inspect(zip: File, parse: (String) -> ManifestResult): PackageResult {
         // The central directory is checked before ZipFile opens it: ZipFile would load all
         // of it into memory first, so an oversized or over-populated directory is rejected
         // here instead of risking an out-of-memory crash.
@@ -138,7 +140,7 @@ internal object PluginPackages {
      * the update. A same-version reinstall swaps the old directory aside first, so `current`
      * never names a missing directory for longer than one rename.
      */
-    fun install(zip: File, pluginsRoot: File, parse: (String) -> PluginManifest?): PackageResult {
+    fun install(zip: File, pluginsRoot: File, parse: (String) -> ManifestResult): PackageResult {
         val inspected = inspect(zip, parse)
         if (inspected !is PackageResult.Success) return inspected
         val manifest = inspected.manifest
@@ -302,7 +304,7 @@ internal object PluginPackages {
     private fun inspectEntries(
         archive: ZipFile,
         zip: File,
-        parse: (String) -> PluginManifest?,
+        parse: (String) -> ManifestResult,
     ): PackageResult {
         if (archive.size() > MAX_ENTRIES) return PackageResult.TooManyEntries(archive.size())
         val entries = Collections.list(archive.entries())
@@ -345,7 +347,11 @@ internal object PluginPackages {
         val manifestJson = manifestBytes
             ?.let { String(it.toByteArray(), Charsets.UTF_8) }
             ?: return PackageResult.MissingManifest
-        val manifest = parse(manifestJson) ?: return PackageResult.InvalidManifest
+        val manifest = when (val parsed = parse(manifestJson)) {
+            is ManifestResult.Success -> parsed.manifest
+            is ManifestResult.Failure -> return PackageResult.InvalidManifest
+            is ManifestResult.NewerAppRequired -> return PackageResult.NewerAppRequired(parsed.minAppVersion)
+        }
         if (!isSafeComponent(manifest.id) || !isSafeComponent(manifest.version)) {
             return PackageResult.InvalidManifest
         }

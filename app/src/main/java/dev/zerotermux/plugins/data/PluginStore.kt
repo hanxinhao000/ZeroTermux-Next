@@ -1,6 +1,7 @@
 package dev.zerotermux.plugins.data
 
 import android.content.Context
+import android.util.Log
 import dev.zerotermux.BuildConfig
 import dev.zerotermux.R
 import dev.zerotermux.environment.Distribution
@@ -263,26 +264,20 @@ internal class PluginStore(
      */
     suspend fun importPackage(file: File): PluginImportResult = withContext(Dispatchers.IO) {
         ready.await()
-        val inspected = PluginPackages.inspect(file, ::parseManifest)
-        if (inspected !is PluginPackages.PackageResult.Success) {
-            return@withContext PluginImportResult.Rejected(inspected.rejectReason)
-        }
-        val manifest = inspected.manifest
-        if (manifest.minAppVersion > BuildConfig.VERSION_CODE) {
-            return@withContext PluginImportResult.NeedsNewerApp(manifest.minAppVersion)
-        }
         when (val result = PluginPackages.install(file, pluginsRoot, ::parseManifest)) {
             is PluginPackages.PackageResult.Success -> {
                 updateStates { states ->
-                    if (manifest.id in states) {
+                    if (result.manifest.id in states) {
                         states
                     } else {
-                        states + (manifest.id to SavedPluginState(enabled = true, environments = null))
+                        states + (result.manifest.id to SavedPluginState(enabled = true, environments = null))
                     }
                 }
                 rescan()
-                PluginImportResult.Installed(manifest.id)
+                PluginImportResult.Installed(result.manifest.id)
             }
+            is PluginPackages.PackageResult.NewerAppRequired ->
+                PluginImportResult.NeedsNewerApp(result.minAppVersion)
             else -> PluginImportResult.Rejected(result.rejectReason)
         }
     }
@@ -358,6 +353,7 @@ internal class PluginStore(
         val manifest = File(versionDir, MANIFEST_FILE).takeIf { it.isFile }
             ?.let { runCatching { it.readText() }.getOrNull() }
             ?.let(::parseManifest)
+            ?.let { (it as? ManifestResult.Success)?.manifest }
             ?.takeIf { it.id == id }
             ?: return null
         val previous = File(dir, PREVIOUS_FILE).takeIf { it.isFile }
@@ -402,8 +398,16 @@ internal class PluginStore(
         }
     }
 
-    private fun parseManifest(json: String): PluginManifest? =
-        (parsePluginManifest(json) as? ManifestResult.Success)?.manifest
+    private fun parseManifest(json: String): ManifestResult =
+        parsePluginManifest(json, BuildConfig.VERSION_CODE).also { result ->
+            // The interface shows one rejection reason; every problem the parser found
+            // still lands in the log so a plugin author can see all of them at once.
+            if (result is ManifestResult.Failure) {
+                result.problems.forEach { problem ->
+                    Log.w(TAG, "plugin manifest ${problem.kind} at '${problem.path}'")
+                }
+            }
+        }
 
     /** Version directory names come from the `current`/`previous` pointer files. */
     private fun isSafeVersionDir(name: String): Boolean =
@@ -422,10 +426,12 @@ internal class PluginStore(
             is PluginPackages.PackageResult.PackageTooLarge -> PluginRejectReason.PackageTooLarge
             is PluginPackages.PackageResult.MissingFile -> PluginRejectReason.MissingFile
             is PluginPackages.PackageResult.IoError -> PluginRejectReason.IoError
+            is PluginPackages.PackageResult.NewerAppRequired -> PluginRejectReason.InvalidManifest
             is PluginPackages.PackageResult.Success -> PluginRejectReason.IoError
         }
 
     private companion object {
+        const val TAG = "PluginStore"
         const val PREFERENCES = "plugins"
         const val MANIFEST_FILE = "plugin.json"
         const val CURRENT_FILE = "current"

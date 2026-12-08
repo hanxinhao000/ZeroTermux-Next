@@ -29,6 +29,13 @@ internal sealed interface ManifestResult {
 
     /** [problems] lists every validation failure found while reading the document. */
     data class Failure(val problems: List<ManifestProblem>) : ManifestResult
+
+    /**
+     * The document asks for a newer app than [appVersionCode]: either `schema` names a
+     * manifest format this build does not know, or `minAppVersion` exceeds it. Strict
+     * validation is skipped because a newer manifest may use values this build cannot read.
+     */
+    data class NewerAppRequired(val minAppVersion: Int) : ManifestResult
 }
 
 /**
@@ -41,7 +48,7 @@ internal sealed interface ManifestResult {
  * `environments` and `capabilities` take only known values; `contributes` holds the extension
  * points, each contribution needs a unique id and package-relative file paths.
  */
-internal fun parsePluginManifest(json: String): ManifestResult {
+internal fun parsePluginManifest(json: String, appVersionCode: Int): ManifestResult {
     val document = when (val parsed = parseJsonDocument(json)) {
         is JsonDocument.Invalid -> {
             return ManifestResult.Failure(listOf(ManifestProblem(Kind.InvalidJson, "")))
@@ -51,6 +58,10 @@ internal fun parsePluginManifest(json: String): ManifestResult {
     if (document !is JSONObject) {
         return ManifestResult.Failure(listOf(ManifestProblem(Kind.NotObject, "")))
     }
+    // The version check runs before strict validation: a manifest written for a newer
+    // app may declare values this build cannot validate, so `schema` and `minAppVersion`
+    // decide first whether the manifest is even meant for this app.
+    versionGate(document, appVersionCode)?.let { return it }
     val problems = mutableListOf<ManifestProblem>()
     val manifest = readManifest(document, problems)
     return if (problems.isEmpty()) {
@@ -107,6 +118,39 @@ private fun readManifest(document: JSONObject, problems: MutableList<ManifestPro
         capabilities = readCapabilities(document, problems),
         contributions = readContributions(document, problems),
     )
+}
+
+/**
+ * The lenient pre-check for [parsePluginManifest]: a readable `schema` above the supported
+ * version, or a numeric `minAppVersion` above [appVersionCode], means the manifest was
+ * written for a newer app. Anything unreadable or absent falls through to strict validation,
+ * which reports the field itself.
+ */
+private fun versionGate(document: JSONObject, appVersionCode: Int): ManifestResult? {
+    when (val schema = document.opt("schema")) {
+        is Int -> if (schema > SUPPORTED_SCHEMA) return newerAppRequired(document, appVersionCode)
+        is Long -> if (schema > SUPPORTED_SCHEMA.toLong()) return newerAppRequired(document, appVersionCode)
+        else -> Unit
+    }
+    val min = document.opt("minAppVersion")
+    val declared = when (min) {
+        is Int -> min.toLong()
+        is Long -> min
+        else -> return null
+    }
+    return if (declared > appVersionCode) {
+        ManifestResult.NewerAppRequired(declared.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+    } else {
+        null
+    }
+}
+
+/** The app version a manifest asks for when the gate fires on `schema`: the higher of its declared minAppVersion and just above this app. */
+private fun newerAppRequired(document: JSONObject, appVersionCode: Int): ManifestResult {
+    val declared = (document.opt("minAppVersion") as? Number)?.toLong() ?: 0L
+    val needed = maxOf(declared, appVersionCode.toLong() + 1)
+        .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    return ManifestResult.NewerAppRequired(needed)
 }
 
 private fun readSchema(document: JSONObject, problems: MutableList<ManifestProblem>) {
@@ -490,6 +534,7 @@ private fun isHttpsUrl(value: String): Boolean = try {
 
 private val CONTRIBUTION_ID = Regex("[a-z0-9_-]{1,100}")
 private const val MIN_BACKGROUND_MINUTES = 15
+private const val SUPPORTED_SCHEMA = 1
 
 private val ENVIRONMENTS = mapOf(
     "termux" to PluginEnvironment.Termux,

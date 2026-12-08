@@ -14,6 +14,9 @@ private typealias ProblemKind = ManifestProblem.Kind
 
 class PluginManifestTest {
 
+    /** The app version the tests parse against; the base manifest asks for 1. */
+    private val APP_VERSION = 1
+
     private val baseManifest = """
         {
           "schema": 1,
@@ -57,7 +60,8 @@ class PluginManifestTest {
 
     private fun validManifest(): JSONObject = JSONObject(baseManifest)
 
-    private fun parse(document: JSONObject): ManifestResult = parsePluginManifest(document.toString())
+    private fun parse(document: JSONObject, appVersion: Int = APP_VERSION): ManifestResult =
+        parsePluginManifest(document.toString(), appVersion)
 
     /** Parses the base manifest mutated by [block] and returns it, failing on any problem. */
     private fun manifest(block: JSONObject.() -> Unit = {}): PluginManifest {
@@ -113,19 +117,23 @@ class PluginManifestTest {
 
     @Test
     fun brokenJsonAndNonObjectDocumentsFail() {
-        assertProblems(parsePluginManifest(""), ProblemKind.InvalidJson to "")
-        assertProblems(parsePluginManifest("{not json"), ProblemKind.InvalidJson to "")
-        assertProblems(parsePluginManifest("[1, 2]"), ProblemKind.NotObject to "")
-        assertProblems(parsePluginManifest("\"text\""), ProblemKind.NotObject to "")
-        assertProblems(parsePluginManifest("null"), ProblemKind.NotObject to "")
+        assertProblems(parsePluginManifest("", APP_VERSION), ProblemKind.InvalidJson to "")
+        assertProblems(parsePluginManifest("{not json", APP_VERSION), ProblemKind.InvalidJson to "")
+        assertProblems(parsePluginManifest("[1, 2]", APP_VERSION), ProblemKind.NotObject to "")
+        assertProblems(parsePluginManifest("\"text\"", APP_VERSION), ProblemKind.NotObject to "")
+        assertProblems(parsePluginManifest("null", APP_VERSION), ProblemKind.NotObject to "")
     }
 
     @Test
     fun schemaMustBeOne() {
         val missing = validManifest().apply { remove("schema") }
         assertProblems(parse(missing), ProblemKind.MissingField to "schema")
+        // A newer schema means the manifest was written for a newer app: the version
+        // gate answers before the strict checks run.
         val two = validManifest().apply { put("schema", 2) }
-        assertProblems(parse(two), ProblemKind.UnsupportedSchema to "schema")
+        assertEquals(ManifestResult.NewerAppRequired(2), parse(two))
+        val zero = validManifest().apply { put("schema", 0) }
+        assertProblems(parse(zero), ProblemKind.UnsupportedSchema to "schema")
         val text = validManifest().apply { put("schema", "1") }
         assertProblems(parse(text), ProblemKind.WrongType to "schema")
     }
@@ -429,18 +437,18 @@ class PluginManifestTest {
     fun documentMustBeASingleJsonValue() {
         // Trailing content after the value is not a manifest.
         assertProblems(
-            parsePluginManifest(validManifest().toString() + " garbage"),
+            parsePluginManifest(validManifest().toString() + " garbage", APP_VERSION),
             ProblemKind.InvalidJson to "",
         )
         // Whitespace after the value is fine: manifest files end with a newline.
         // JSONTokener.more() does not skip it on Android, so the end check must
         // not rely on it.
         assertTrue(
-            parsePluginManifest(validManifest().toString() + "\n  \n") is ManifestResult.Success,
+            parsePluginManifest(validManifest().toString() + "\n  \n", APP_VERSION) is ManifestResult.Success,
         )
         // Nesting deeper than the parser's recursion budget is rejected before parsing.
         val deep = "[".repeat(200) + "]".repeat(200)
-        assertProblems(parsePluginManifest(deep), ProblemKind.InvalidJson to "")
+        assertProblems(parsePluginManifest(deep, APP_VERSION), ProblemKind.InvalidJson to "")
     }
 
     @Test
@@ -576,5 +584,35 @@ class PluginManifestTest {
         assertFalse(isSemanticVersion("01.2.3"))
         assertFalse(isSemanticVersion("1.2.3.4"))
         assertFalse(isSemanticVersion("1.2.3-01"))
+    }
+
+    @Test
+    fun newerSchemaAsksForNewerAppBeforeOtherChecks() {
+        // A schema this app cannot read must not surface as manifest problems.
+        val document = validManifest().apply { put("schema", 2) }
+        val result = parse(document)
+        assertEquals(ManifestResult.NewerAppRequired(2), result)
+    }
+
+    @Test
+    fun minAppVersionAboveCurrentAsksForNewerApp() {
+        val document = validManifest().apply { put("minAppVersion", 3) }
+        val result = parse(document, appVersion = 2)
+        assertEquals(ManifestResult.NewerAppRequired(3), result)
+    }
+
+    @Test
+    fun minAppVersionEqualToCurrentParses() {
+        val document = validManifest().apply { put("minAppVersion", 2) }
+        val result = parse(document, appVersion = 2)
+        check(result is ManifestResult.Success) { "expected Success, got $result" }
+    }
+
+    @Test
+    fun missingMinAppVersionDoesNotGate() {
+        // The gate only reads fields it understands; strict parsing reports the missing one.
+        val document = validManifest().apply { remove("minAppVersion") }
+        val result = parse(document)
+        assertTrue(result is ManifestResult.Success || result is ManifestResult.Failure)
     }
 }
