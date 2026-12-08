@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins
 
+import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -7,6 +8,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import kotlinx.coroutines.runBlocking
 import dev.zerotermux.plugins.data.DecodedResponse
@@ -436,12 +438,16 @@ class PluginScriptTest {
 
     // region PluginScriptRunner
 
-    private fun shSpec(script: String) = LaunchSpec(
-        executable = "/bin/sh",
-        arguments = listOf("-c", script),
-        environment = emptyMap(),
-        workingDirectory = System.getProperty("java.io.tmpdir"),
-    )
+    private fun shSpec(script: String): LaunchSpec {
+        // The runner execs this path directly; hosts without a POSIX shell skip the test.
+        assumeTrue("/bin/sh is required", File("/bin/sh").canExecute())
+        return LaunchSpec(
+            executable = "/bin/sh",
+            arguments = listOf("-c", script),
+            environment = emptyMap(),
+            workingDirectory = System.getProperty("java.io.tmpdir"),
+        )
+    }
 
     @Test
     fun runnerReturnsTheScriptResponse() = runBlocking {

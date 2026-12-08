@@ -218,11 +218,18 @@ class RootfsInstallerTest {
         )
         // The deterministic-failure marker must already be on disk once Failed is visible.
         assertTrue(File(envDir(env.id), ".install-failed").isFile)
-        // Deterministic failure: auto-resume must not loop on a corrupt archive.
+        // Deterministic failure: auto-resume must not loop on a corrupt archive. The marker
+        // check runs before install() can start a job or the foreground service, so a
+        // refused resume is observable synchronously — no sleep needed.
         val calls = fetchCalls
+        val services = serviceCalls
         installer.autoResume(env)
-        Thread.sleep(100)
+        assertEquals(services, serviceCalls)
         assertEquals(calls, fetchCalls)
+        assertEquals(
+            RootfsInstall.Failed(EnvironmentFailure.Install.Verify, RootfsInstall.Phase.Download),
+            installer.stateOf(env.id),
+        )
     }
 
     @Test

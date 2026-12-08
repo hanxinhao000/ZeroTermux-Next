@@ -14,6 +14,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+/** The no-progress window the offline test must outlast; kept in one place. */
+private const val NO_PROGRESS_TIMEOUT_MS = 800L
+
 /** Pause/resume driven by the caller-provided [NetworkState] flow. */
 class DownloaderNetworkTest {
 
@@ -36,6 +39,24 @@ class DownloaderNetworkTest {
 
     private fun targetFile(name: String = "download.bin") = File(temporaryFolder.root, name)
 
+    /**
+     * Returns once the server has seen no new request for a quiet stretch, meaning every
+     * worker that was mid-flight has finished and the rest are parked. Bounded so a
+     * downloader that keeps issuing requests fails loudly instead of hanging.
+     */
+    private suspend fun awaitRequestQuiescence(server: TestHttpServer) {
+        var last = -1
+        var quietPolls = 0
+        repeat(200) {
+            val now = server.requests.size
+            quietPolls = if (now == last) quietPolls + 1 else 0
+            last = now
+            if (quietPolls >= 6) return // ~300 ms without a new request
+            delay(50)
+        }
+        throw AssertionError("requests kept arriving; workers never parked")
+    }
+
     @Test
     fun downloadPausesWhileOfflineAndResumesWithoutLosingProgress() = runBlocking {
         val data = testContent(3 * 1024 * 1024, seed = 71)
@@ -47,7 +68,7 @@ class DownloaderNetworkTest {
             readTimeoutMs = 2_000,
             retryBaseDelayMs = 50,
             retryMaxDelayMs = 200,
-            noProgressTimeoutMs = 800,
+            noProgressTimeoutMs = NO_PROGRESS_TIMEOUT_MS,
             stallCheckIntervalMs = 100,
         )
         val target = targetFile()
@@ -60,17 +81,21 @@ class DownloaderNetworkTest {
             while (server.bytesSent.get() < 256 * 1024) delay(20)
         }
         network.value = NetworkState(available = false, networkId = "wifi")
-        delay(300) // let in-flight requests die and workers park
+        // Workers park asynchronously once they notice the outage; wait for the request
+        // stream to go quiet instead of guessing a fixed delay.
+        awaitRequestQuiescence(server)
         val requestsWhenOffline = server.requests.size
-        delay(300)
-        assertEquals(
-            "no new request may be issued while offline",
-            requestsWhenOffline,
-            server.requests.size,
-        )
-        // Total offline time exceeds noProgressTimeoutMs; only the pause semantics
-        // keep this from ending in NoProgress.
-        delay(900)
+        // Stay offline for twice the no-progress window and keep watching: the pause
+        // must neither fail the download nor let a worker slip a request through.
+        val offlineDeadline = System.currentTimeMillis() + 2 * NO_PROGRESS_TIMEOUT_MS
+        while (System.currentTimeMillis() < offlineDeadline) {
+            delay(50)
+            assertEquals(
+                "no new request may be issued while offline",
+                requestsWhenOffline,
+                server.requests.size,
+            )
+        }
         network.value = NetworkState(available = true, networkId = "wifi")
 
         val result = withTimeout(20_000) { session.await() }
@@ -102,7 +127,6 @@ class DownloaderNetworkTest {
         withTimeout(10_000) {
             while (server.requests.size < 4) delay(20)
         }
-        delay(150)
         val requestsBeforeSwitch = server.requests.size
         network.value = NetworkState(available = true, networkId = "cell")
 
