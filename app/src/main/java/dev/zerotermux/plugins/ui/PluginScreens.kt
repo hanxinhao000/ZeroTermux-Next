@@ -66,6 +66,7 @@ import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.stringResource
+import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.PackageOrigin
 import dev.zerotermux.environment.formatBytes
@@ -250,6 +251,7 @@ private fun PluginRow(entry: PluginEntry, install: PluginInstall?, onClick: () -
     // moves it under the name when the row is too narrow for a trailing column.
     val status = when {
         install == null -> null
+        entry.installed?.tampered == true -> R.string.plugin_tampered
         updatable -> R.string.plugin_update_available
         !install.enabled -> R.string.plugin_disabled
         else -> R.string.plugin_installed
@@ -319,6 +321,7 @@ internal fun PluginDetail(
     val scopeMatters = !entry.dataOnly
     val needsChoice = scopeMatters && (entry.worksIn != null || entry.runtimes != null)
     val isReal = entry.installed != null
+    val tampered = entry.installed?.tampered == true
     fun requestInstall() {
         if (needsChoice) choosingTargets = true else onInstall(null)
     }
@@ -437,20 +440,47 @@ internal fun PluginDetail(
                                         onClick = { choosingTargets = true },
                                     )
                                 }
-                                SwitchRow(
-                                    label = stringResource(R.string.plugin_enabled),
-                                    checked = shown.enabled,
-                                    onChecked = onEnabled,
-                                )
+                                // A tampered plugin cannot be switched back on; reinstalling is the way out.
+                                if (!tampered) {
+                                    SwitchRow(
+                                        label = stringResource(R.string.plugin_enabled),
+                                        checked = shown.enabled,
+                                        onChecked = onEnabled,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        if (tampered) {
+            item {
+                DetailSection(stringResource(R.string.plugin_tampered_title)) {
+                    Text(
+                        stringResource(R.string.plugin_tampered_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+        }
         item {
             DetailSection(stringResource(R.string.plugin_works_in)) {
                 Text(worksInText(entry), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        // Termux environments isolate nothing, so a plugin that can run scripts in one
+        // gets told plainly what they can reach before anyone installs it.
+        if (environments.any { it.distribution == Distribution.Termux && entry.appliesTo(it) }) {
+            item {
+                DetailSection(stringResource(R.string.plugin_termux_access)) {
+                    Text(
+                        stringResource(R.string.plugin_termux_access_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
             }
         }
         item {
