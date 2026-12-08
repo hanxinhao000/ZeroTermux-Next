@@ -48,7 +48,7 @@ adb shell am start -n io.zerotermux.next/.MainActivity
 - 同步设置只保存所选方式的连接参数，Workers 的 API 令牌只记录是否已填写。
 - 导入导出使用 `.ztpreview` 清单，只包含名称和发行版类型，以 `application/octet-stream` 写出以保留扩展名。
 - 环境记录用本地稳定 ID 区分；运行状态和终端会话在进程重开后重置。
-- AI 助手不发出请求。`ai/data/MockAiAgent` 每一步被问一次“下一步做什么”，输入是迄今为止的每一步及其结果，按脚本完成几类任务：安装软件包（检查、刷新列表、安装、确认版本）、更新软件包、查看磁盘空间、查看内存，命令按环境的发行版使用 apt、apk 或 pkg（SSH 主机按 apt），输出是示例文本；必要的步骤被跳过时如实报告没有完成，认不出的任务直接报告无法完成。测试连接和模型列表由 `ai/data/MockAiAssistant` 模拟。
+- AI 助手现在发出真实请求。`ai/data/RealAi` 是正式后端：`ai/data/AiHttp` 只负责 HTTP 传输（JDK HttpURLConnection，无第三方网络库），`ai/data/AiApi` 组装 OpenAI Chat Completions 与 Anthropic Messages 两种格式的请求并解析应答、把 HTTP 状态和服务商错误体映射为 `AiFailure` 种类，`RealAi` 组装系统提示词和用户消息（任务、可选的环境信息、每步命令与输出，含截断规则，见 design.md）。API 密钥由 `ai/data/AiKeyStore` 用 Android Keystore 封存。连接测试和模型列表走同一套请求。`ai/data/MockAiAgent` 与 `MockAiAssistant` 保留为模拟后端，接入点在 `ZeroTermuxApp` 的 `aiNext` 与 `SettingsRoute` 的 check/loadModels，目前仍接真实后端。单元测试在 `app/src/test/.../ai/data/`：`AiApiTest` 测请求组装与应答解析，`RealAiTest` 用本机 HttpServer 假服务端走 check/models/next 全流程，`AiKeyStoreTest` 用内存存储与伪封装器测密钥读写。
 - 长按图标的入口可以用 adb 直接触发，例如 `adb shell am start -a io.zerotermux.next.action.REPAIR -n io.zerotermux.next/.MainActivity`，其余动作是 `CONTINUE`、`NEW_SESSION`、`SSH`、`PLUGINS`。
 
 ## 本地化
