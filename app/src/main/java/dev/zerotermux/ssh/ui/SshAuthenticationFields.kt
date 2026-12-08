@@ -173,7 +173,7 @@ internal fun SshAuthenticationDialog(
     val presented = auth.presented
     val questions = auth.questions
     val wrongSecret = auth.wrongSecret
-    val finished = step == AuthStep.Canceled || step == AuthStep.TimedOut || step == AuthStep.Failed
+    val finished = authStepFinished(step)
     val title = when (step) {
         AuthStep.Connecting -> stringResource(R.string.ssh_connecting)
         AuthStep.HostKeyNew -> stringResource(R.string.ssh_host_key_new)
@@ -228,13 +228,12 @@ internal fun SshAuthenticationDialog(
         }
     }
 
-    fun dismiss() {
-        if (finished || step == AuthStep.HostKeyChanged) onClose() else flow.cancel()
-    }
-
+    // Walking away abandons the attempt: onClose drops the flow, so a cancel the person chose
+    // closes the dialog instead of landing on the ended page, which is only for endings the
+    // flow reports on its own, like a security key that never answered.
     val colors = MaterialTheme.colorScheme
     AlertDialog(
-        onDismissRequest = ::dismiss,
+        onDismissRequest = onClose,
         title = { Text(title, color = if (step == AuthStep.HostKeyChanged) colors.error else Color.Unspecified) },
         text = {
             Column(
@@ -310,7 +309,7 @@ internal fun SshAuthenticationDialog(
                 AuthStep.HostKeyChanged -> ActionTextButton(onClick = { flow.trustHostKey() }, contentColor = colors.error) {
                     Text(stringResource(R.string.ssh_host_key_replace))
                 }
-                else -> ActionTextButton(onClick = ::dismiss) {
+                else -> ActionTextButton(onClick = onClose) {
                     Text(stringResource(if (finished) R.string.close else R.string.cancel))
                 }
             }
@@ -337,6 +336,10 @@ internal fun SshAuthenticationDialog(
         },
     )
 }
+
+/** The steps an attempt can end on by itself; the dialog shows them with Close or Retry. */
+internal fun authStepFinished(step: AuthStep): Boolean =
+    step == AuthStep.Canceled || step == AuthStep.TimedOut || step == AuthStep.Failed
 
 /** The sentence a failed attempt ends with, per [SshConnectException.Kind]. */
 private val SshConnectException.Kind.body: Int
