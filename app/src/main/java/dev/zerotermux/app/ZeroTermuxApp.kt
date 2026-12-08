@@ -458,6 +458,28 @@ internal fun ZeroTermuxApp(
         if (nav.page == Page.Terminal && terminalSession == null) closePage()
     }
 
+    // Detail pages whose object left the lists — deleted environment, uninstalled plugin, removed
+    // key — have nothing to show; they close the way the terminal pages do.
+    LaunchedEffect(nav.page, environment) {
+        if (nav.page == Page.Details && environment == null) closePage()
+    }
+    LaunchedEffect(nav.page, nav.pluginId, realPlugins) {
+        if (nav.page == Page.PluginDetail &&
+            PluginCatalog.none { it.id == nav.pluginId } && realPlugins.none { it.id == nav.pluginId }
+        ) {
+            closePage()
+        }
+    }
+    LaunchedEffect(nav.page, nav.sshKeyId, sshKeys) {
+        if (nav.page == Page.SshKeyDetail && nav.sshKeyId != null && sshKeys.none { it.id == nav.sshKeyId }) {
+            closePage()
+        }
+    }
+    LaunchedEffect(nav.page, nav.licenseId) {
+        val component = nav.licenseId?.let { licenseCatalog?.component(it) }
+        if (nav.page == Page.LicenseDetail && component == null) closePage()
+    }
+
     // Sessions can leave the lists without the terminal's close action: stopping or deleting an
     // environment, switching example data, an SSH session going away. Whatever they kept goes too.
     val terminalSessionKeys = snapshot.terminals.mapTo(mutableSetOf<String>()) { it.id.toString() }
