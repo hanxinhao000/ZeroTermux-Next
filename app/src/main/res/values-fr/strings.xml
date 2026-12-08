@@ -421,6 +421,7 @@
     <string name="metric_cpu">CPU</string>
     <string name="metric_cpu_trend">Tendance récente d\'utilisation du CPU</string>
     <string name="install_phase_download">Téléchargement</string>
+    <string name="install_environment">Installation de l\'environnement</string>
     <string name="install_phase_read">Lecture de la sauvegarde</string>
     <string name="install_phase_extract">Extraction des fichiers</string>
     <string name="install_phase_configure">Configuration initiale</string>

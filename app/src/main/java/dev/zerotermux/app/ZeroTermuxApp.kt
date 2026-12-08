@@ -733,6 +733,7 @@ internal fun ZeroTermuxApp(
                 onEnableTermux = { openTerminal(model.backend.enableTermux()) },
                 readManifest = { uri -> withContext(Dispatchers.IO) { readPreviewManifest(context, uri) } },
                 onResumeInstall = model::start,
+                onCancelInstall = { id -> scope.launch { model.backend.cancelInstall(id) } },
                 onStart = { id ->
                     nav.environmentId = id
                     nav.page = Page.Details

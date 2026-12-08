@@ -100,6 +100,8 @@ internal fun CreateEnvironmentScreen(
     onStart: (Long) -> Unit,
     /** Resumes a catalog install that failed; the environment card's Start does the same. */
     onResumeInstall: (Long) -> Unit,
+    /** Stops a catalog install; the environment and its partial download stay for a retry. */
+    onCancelInstall: (Long) -> Unit,
     /** Reads an exported manifest; returns null when the file is not one. */
     readManifest: suspend (Uri) -> PreviewManifest?,
     checks: RuntimeChecks,
@@ -159,13 +161,18 @@ internal fun CreateEnvironmentScreen(
     var reading by remember { mutableStateOf(false) }
     var progress by rememberSaveable { mutableIntStateOf(0) }
     var createdId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Whether the picked package really downloads is decided once, at startTransfer, and kept
+    // across process death: a catalog that is still loading on restore must not turn a real
+    // install back into the simulated timer (which would create a second, fake environment).
+    var realInstall by rememberSaveable { mutableStateOf(false) }
+    // Sizes are remembered for the same reason: chosenPackage can be null while the catalog
+    // reloads after a restore.
+    var packageSizeMb by rememberSaveable { mutableIntStateOf(initialPackage?.let { sizeMb(it.sizeBytes) } ?: 0) }
+    var installedSizeMb by rememberSaveable { mutableIntStateOf(initialPackage?.let { sizeMb(it.installedSizeBytes) } ?: 0) }
     val scope = rememberCoroutineScope()
     val selectedName = chosenPackage?.takeIf { source == CreationSource.Cloud }?.name
         ?: stringResource(distribution.label)
-    /** The package's archive size in MB; example packages carry it in bytes too. */
-    val downloadMb = chosenPackage?.let { sizeMb(it.sizeBytes) } ?: 0
     /** Packages with a [RootfsSource] download for real; the rest simulate the transfer. */
-    val realInstall = chosenPackage?.takeIf { source == CreationSource.Cloud }?.source != null
     /** The distribution id a report carries: the catalog's when there is one. */
     val reportDistribution = chosenPackage?.source?.distribution ?: distribution.name.lowercase()
 
@@ -200,13 +207,19 @@ internal fun CreateEnvironmentScreen(
                 else CreationStage.LocalFile
             // A real install already created its environment; leaving means it keeps running.
             CreationStage.Transfer, CreationStage.Failed ->
-                if (createdId != null && chosenPackage?.source != null) onExit() else stage = CreationStage.Review
+                if (createdId != null && realInstall) onExit() else stage = CreationStage.Review
         }
+    }
+
+    fun cancelTransfer() {
+        if (realInstall) createdId?.let(onCancelInstall)
+        goBack()
     }
 
     fun startTransfer() {
         progress = 0
         val packageSource = chosenPackage?.takeIf { source == CreationSource.Cloud }?.source
+        realInstall = packageSource != null
         if (packageSource != null) {
             // The environment exists before its install does; the progress below is the install's.
             createdId = onCreate(distribution, name, runtime, declaredRuntimes, profileId, packageSource)
@@ -243,7 +256,11 @@ internal fun CreateEnvironmentScreen(
         CreationStage.CloudCatalog -> R.string.from_cloud
         CreationStage.LocalFile -> R.string.from_local
         CreationStage.Review -> R.string.confirm_environment
-        CreationStage.Transfer -> if (source == CreationSource.Cloud) R.string.cloud_transfer else R.string.local_transfer
+        CreationStage.Transfer -> when {
+            realInstall -> R.string.install_environment
+            source == CreationSource.Cloud -> R.string.cloud_transfer
+            else -> R.string.local_transfer
+        }
         CreationStage.Failed -> R.string.transfer_failed
         CreationStage.Complete -> R.string.environment_created
     }
@@ -366,6 +383,8 @@ internal fun CreateEnvironmentScreen(
                             filter = catalogFilter,
                         onPick = { pkg ->
                             packageId = pkg.id
+                            packageSizeMb = sizeMb(pkg.sizeBytes)
+                            installedSizeMb = sizeMb(pkg.installedSizeBytes)
                             runtime = ROOTFS_RUNTIMES.first { pkg.runtimes.allows(it) }
                             profileId = null
                             distribution = pkg.distribution
@@ -426,7 +445,7 @@ internal fun CreateEnvironmentScreen(
                             modifier = Modifier.rowBleed(),
                         )
                         if (source == CreationSource.Cloud) {
-                            val amount = "$downloadMb\u00A0MB"
+                            val amount = "$packageSizeMb\u00A0MB"
                             Text(stringResource(R.string.preview_download_size, amount))
                         } else {
                             Text(stringResource(R.string.selected_backup_file, filename))
@@ -447,12 +466,12 @@ internal fun CreateEnvironmentScreen(
                         InstallProgress(
                             name = name,
                             distribution = distribution,
-                            sizeText = installSizeText(sizeMb(chosenPackage?.installedSizeBytes ?: 0)),
+                            sizeText = installSizeText(installedSizeMb),
                             phases = rootfsInstallPhases(install),
                             finished = install == RootfsInstall.Installed,
                             failureText = failure?.let { stringResource(it.reason.failureLabel) },
                             onRetry = { createdId?.let(onResumeInstall) },
-                            onCancel = ::goBack,
+                            onCancel = ::cancelTransfer,
                             onStart = createdId?.let { id -> { onStart(id) } },
                             onDone = onExit,
                             onReport = onSendReport?.let { send ->
@@ -462,16 +481,16 @@ internal fun CreateEnvironmentScreen(
                     } else {
                         val failed = stage == CreationStage.Failed
                         val downloadedMb =
-                            (downloadMb * progress.coerceAtMost(DOWNLOAD_TICKS) / DOWNLOAD_TICKS.toFloat())
+                            (packageSizeMb * progress.coerceAtMost(DOWNLOAD_TICKS) / DOWNLOAD_TICKS.toFloat())
                                 .roundToInt()
                         InstallProgress(
                             name = name,
                             distribution = distribution,
-                            sizeText = installSizeText(downloadMb),
+                            sizeText = installSizeText(packageSizeMb),
                             phases = simulatedInstallPhases(
                                 progress,
                                 fromCloud = source == CreationSource.Cloud,
-                                totalMb = downloadMb,
+                                totalMb = packageSizeMb,
                             ),
                             finished = progress >= INSTALL_TICKS,
                             failureText = if (failed) {

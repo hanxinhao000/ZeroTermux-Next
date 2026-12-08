@@ -421,6 +421,7 @@
     <string name="metric_cpu">CPU</string>
     <string name="metric_cpu_trend">최근 CPU 사용량 추이</string>
     <string name="install_phase_download">다운로드</string>
+    <string name="install_environment">환경 설치 중</string>
     <string name="install_phase_read">백업 읽기</string>
     <string name="install_phase_extract">파일 압축 해제</string>
     <string name="install_phase_configure">최초 설정</string>
