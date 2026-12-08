@@ -64,4 +64,11 @@ class TerminalScreenTextTest {
         model.feed("\u001bc".toByteArray(StandardCharsets.UTF_8))
         assertEquals("", model.text())
     }
+
+    @Test
+    fun oscTitleEndedByBellDoesNotSwallowFollowingText() {
+        // zsh ends its title-bar OSC with BEL, not ST; text after it must still reach the model.
+        val model = feed("prompt\u001b]2;title\u0007command output\r\n")
+        assertTrue(model.text().contains("command output"))
+    }
 }

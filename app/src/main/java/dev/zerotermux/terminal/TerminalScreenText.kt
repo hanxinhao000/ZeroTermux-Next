@@ -180,7 +180,8 @@ internal class TerminalScreenText {
                     skipSt = false
                     state = State.Ground
                 }
-                b == 0x9C -> state = State.Ground
+                // BEL ends an OSC the way ST does; zsh and most shells terminate titles with it.
+                b == 0x07 || b == 0x9C -> state = State.Ground
                 b == 0x1B -> skipSt = true
                 else -> skipSt = false
             }
