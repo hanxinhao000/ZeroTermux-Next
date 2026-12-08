@@ -223,28 +223,63 @@ abstract class CheckDocsTask : DefaultTask() {
     @TaskAction
     fun run() {
         val root = repositoryRoot.get()
-        val missing = documents.files
+        val problems = mutableListOf<String>()
+        documents.files
             .map { root.toPath().relativize(it.toPath()).toString().replace('\\', '/') }
             .filter { it.endsWith(".md") }
             .sorted()
-            .mapNotNull { path ->
+            .forEach { path ->
                 val counterpart = if (path.endsWith(".en.md")) {
                     path.removeSuffix(".en.md") + ".md"
                 } else {
                     path.removeSuffix(".md") + ".en.md"
                 }
-                val present = File(root, counterpart).isFile || isBilingual(File(root, path))
-                if (present) null else "$path -> $counterpart"
+                val other = File(root, counterpart)
+                val self = File(root, path)
+                if (other.isFile) {
+                    // Each pair is checked once, from the base file's side.
+                    if (!path.endsWith(".en.md")) {
+                        val mine = documentShape(self)
+                        val theirs = documentShape(other)
+                        if (mine.contentLines == 0 || theirs.contentLines == 0) {
+                            problems += "$path and $counterpart: a document has no content"
+                        } else if (mine.headings != theirs.headings) {
+                            problems += "$path and $counterpart: heading counts differ " +
+                                "(${mine.headings} vs ${theirs.headings})"
+                        }
+                    }
+                } else if (!isBilingual(self)) {
+                    problems += "$path -> $counterpart"
+                }
             }
-        if (missing.isEmpty()) {
+        if (problems.isEmpty()) {
             logger.lifecycle("checkDocs: every document has both language versions")
         } else {
             throw GradleException(
-                "Missing document counterparts. Add the other language as a name.md / name.en.md " +
+                "Document problems. Add the other language as a name.md / name.en.md " +
                     "pair, or write both languages in the one file (see Text and languages in " +
-                    "doc/design.md):\n" + missing.joinToString("\n") { "  $it" }
+                    "doc/design.md); paired files must both carry content and matching " +
+                    "structure:\n" + problems.joinToString("\n") { "  $it" }
             )
         }
+    }
+
+    private data class DocumentShape(val headings: Int, val contentLines: Int)
+
+    /** Headings and prose lines outside fenced code, so empty shells cannot pass. */
+    private fun documentShape(file: File): DocumentShape {
+        var inFence = false
+        var headings = 0
+        var content = 0
+        file.forEachLine { line ->
+            if (line.trimStart().startsWith("```")) {
+                inFence = !inFence
+            } else if (!inFence && line.isNotBlank()) {
+                content++
+                if (line.trimStart().startsWith("#")) headings++
+            }
+        }
+        return DocumentShape(headings, content)
     }
 
     private fun isBilingual(file: File): Boolean {
