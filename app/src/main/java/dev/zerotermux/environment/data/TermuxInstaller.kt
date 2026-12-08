@@ -136,6 +136,20 @@ internal class TermuxInstaller(
         }
     }
 
+    /**
+     * The prefix now holds a restored backup rather than the bootstrap: it is already fully
+     * configured, so the second-stage marker is written and the state reads Installed —
+     * install() then never downloads or reconfigures it.
+     */
+    fun markRestored() {
+        release()?.version?.let { version ->
+            runCatching {
+                markerFile().apply { parentFile?.mkdirs() }.writeText(version)
+            }
+        }
+        _state.value = State.Installed
+    }
+
     /** Signals the running install to stop; the partial download stays for a later resume. */
     fun cancel() {
         job?.cancel()

@@ -204,29 +204,38 @@ internal class RootfsInstaller(
         if (!rootfsReady(id)) {
             if (!rootfs.isDirectory) {
                 if (!archive.isFile) {
-                    if (networkState?.value?.available == false) {
-                        return fail(id, EnvironmentFailure.Install.NoNetwork, RootfsInstall.Phase.Download)
-                    }
-                    setState(id, RootfsInstall.Installing(RootfsInstall.Phase.Download, 0, source.size))
-                    val result = fetch(source, archive) { downloaded, total ->
-                        checkActive()
-                        setState(
-                            id,
-                            RootfsInstall.Installing(RootfsInstall.Phase.Download, downloaded, total),
-                        )
-                    }
-                    checkActive()
-                    when (result) {
-                        is DownloadResult.Success -> Unit
-                        is DownloadResult.ChecksumMismatch -> {
-                            // The archive on disk cannot be trusted; drop it and its resume state.
-                            deleteTree(downloadDir(id).toPath())
-                            return fail(id, EnvironmentFailure.Install.Verify, RootfsInstall.Phase.Download, deterministic = true)
+                    // A backup import points its source at a local file:// URL: the archive is
+                    // already on the device, so it is linked into the download slot instead of
+                    // fetched — every later step (unpack, setup, marker, cleanup) is shared.
+                    if (source.url.startsWith(LOCAL_FILE_PREFIX)) {
+                        if (!stageLocalArchive(source, archive)) {
+                            return fail(id, EnvironmentFailure.Install.Download, RootfsInstall.Phase.Download)
                         }
-                        is DownloadResult.InsufficientSpace ->
-                            return fail(id, EnvironmentFailure.Install.Space, RootfsInstall.Phase.Download)
-                        is DownloadResult.Cancelled -> return RootfsInstall.Idle
-                        else -> return fail(id, EnvironmentFailure.Install.Download, RootfsInstall.Phase.Download)
+                    } else {
+                        if (networkState?.value?.available == false) {
+                            return fail(id, EnvironmentFailure.Install.NoNetwork, RootfsInstall.Phase.Download)
+                        }
+                        setState(id, RootfsInstall.Installing(RootfsInstall.Phase.Download, 0, source.size))
+                        val result = fetch(source, archive) { downloaded, total ->
+                            checkActive()
+                            setState(
+                                id,
+                                RootfsInstall.Installing(RootfsInstall.Phase.Download, downloaded, total),
+                            )
+                        }
+                        checkActive()
+                        when (result) {
+                            is DownloadResult.Success -> Unit
+                            is DownloadResult.ChecksumMismatch -> {
+                                // The archive on disk cannot be trusted; drop it and its resume state.
+                                deleteTree(downloadDir(id).toPath())
+                                return fail(id, EnvironmentFailure.Install.Verify, RootfsInstall.Phase.Download, deterministic = true)
+                            }
+                            is DownloadResult.InsufficientSpace ->
+                                return fail(id, EnvironmentFailure.Install.Space, RootfsInstall.Phase.Download)
+                            is DownloadResult.Cancelled -> return RootfsInstall.Idle
+                            else -> return fail(id, EnvironmentFailure.Install.Download, RootfsInstall.Phase.Download)
+                        }
                     }
                 }
                 // envDir may not exist yet, so the space check runs on the files partition itself.
@@ -329,7 +338,32 @@ internal class RootfsInstaller(
         setState(id, state)
         return state
     }
+
+    /**
+     * A backup import's archive is already a file on the device: it is hard-linked into the
+     * download slot (a copy when the filesystem refuses links) so the rest of the pipeline —
+     * space check, unpack, setup, marker — runs unchanged, and a retry still finds it there.
+     */
+    private fun stageLocalArchive(source: RootfsSource, archive: File): Boolean {
+        val path = source.url.removePrefix(LOCAL_FILE_PREFIX)
+        val local = File(path)
+        if (!local.isFile || local.length() != source.size) return false
+        archive.parentFile?.mkdirs()
+        if (runCatching {
+                java.nio.file.Files.createLink(archive.toPath(), local.toPath())
+            }.isSuccess
+        ) {
+            return true
+        }
+        return runCatching {
+            local.copyTo(archive, overwrite = true)
+            archive.length() == source.size
+        }.getOrDefault(false)
+    }
 }
+
+/** RootfsSource.url prefix for an archive that is already a local file (backup imports). */
+internal const val LOCAL_FILE_PREFIX = "file://"
 
 /**
  * The file [RootfsInstaller] writes once setup has run. Its presence — together with the
@@ -405,7 +439,22 @@ internal object RootfsInstalls {
                 }
             },
             unpack = { archive, staging, source, ownershipFile, onBytes ->
-                RootfsUnpack.unpack(archive, staging, source, ownershipFile = ownershipFile, onBytes = onBytes)
+                // A zerotermux-backup catalog item needs its embedded-distro prefix resolved
+                // from the archive itself before the unpacker can pick the subtree.
+                val resolved = if (source.format == "zerotermux-backup" && source.entryPrefix == null) {
+                    val prefix = BackupProbe.embeddedRootfsPrefix(archive, source.compression)
+                    if (prefix == null) {
+                        RootfsUnpack.Result.Unsupported
+                    } else {
+                        RootfsUnpack.unpack(
+                            archive, staging, source.copy(entryPrefix = prefix),
+                            ownershipFile = ownershipFile, onBytes = onBytes,
+                        )
+                    }
+                } else {
+                    RootfsUnpack.unpack(archive, staging, source, ownershipFile = ownershipFile, onBytes = onBytes)
+                }
+                resolved
             },
             setup = { RootfsSetup.configure(it) },
             startService = {

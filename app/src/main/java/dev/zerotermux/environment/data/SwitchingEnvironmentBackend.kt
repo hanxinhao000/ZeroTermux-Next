@@ -152,6 +152,7 @@ internal class SwitchingEnvironmentBackend(
                 preferences = preferences,
                 termux = termux,
                 rootfsInstaller = rootfs,
+                imports = BackupImportJobs.imports(app),
                 paths = runtimePaths(app),
                 sessions = sessions,
                 profiles = RuntimeProfiles.store(app, showExamples = mockData.enabled.value),

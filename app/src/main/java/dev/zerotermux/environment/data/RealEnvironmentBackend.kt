@@ -53,14 +53,15 @@ import kotlinx.coroutines.withContext
  * Running exactly while at least one of its session processes is alive; storage is the size of
  * its directory; memory and CPU are sampled from /proc; delete removes its files.
  *
- * Environments whose files can never exist — local `.ztpreview` imports carry only a name —
- * stay Stopped and fail a start with the environment-unsupported check, the same copy a
- * package that declares no usable runtime gets.
+ * Environments whose files are not (or no longer) on the device — an install that never
+ * finished, files removed outside the app — stay Stopped and fail a start with the
+ * environment-unsupported check, the same copy a package that declares no usable runtime gets.
  */
 internal class RealEnvironmentBackend(
     private val preferences: SharedPreferences,
     private val termux: TermuxInstaller,
     private val rootfsInstaller: RootfsInstaller,
+    private val imports: BackupImports,
     private val paths: RuntimePaths,
     private val sessions: SessionHost,
     private val profiles: RuntimeProfileStore,
@@ -120,6 +121,7 @@ internal class RealEnvironmentBackend(
     init {
         scope.launch { termux.state.collect { refresh() } }
         scope.launch { rootfsInstaller.states.collect { refresh() } }
+        scope.launch { imports.states.collect { refresh() } }
         scope.launch { sessions.changes.collect { refresh() } }
         scope.launch { plugins.collect { onPluginsChanged() } }
         scope.launch { storageLoop() }
@@ -131,7 +133,11 @@ internal class RealEnvironmentBackend(
     override suspend fun cancelInstall(id: Long) {
         val env = currentEnvironment(id) ?: return
         when {
-            env.distribution == Distribution.Termux -> termux.cancelAndWait()
+            env.distribution == Distribution.Termux -> {
+                // A backup restore replaces the prefix; both jobs write the same files.
+                termux.cancelAndWait()
+                imports.cancelAndWait(id)
+            }
             env.rootfs != null -> rootfsInstaller.cancelAndWait(id)
         }
     }
@@ -140,7 +146,7 @@ internal class RealEnvironmentBackend(
         // Repair mode leaves every install alone: resuming one is exactly what a broken
         // setup must not do, and the flag was set from the launch intent before this ran.
         if (RepairMode.requested) return
-        if (termuxEnabled) termux.install()
+        if (termuxEnabled && !imports.importing(TERMUX_ENVIRONMENT_ID)) termux.install()
         records.filter { it.rootfs != null }.forEach(rootfsInstaller::autoResume)
     }
 
@@ -677,6 +683,13 @@ internal class RealEnvironmentBackend(
     /** Status from the installers when no process is alive; files decide Stopped vs Ready. */
     private fun idleStatus(env: LinuxEnvironment): Pair<EnvironmentStatus, EnvironmentFailure?> {
         if (env.distribution == Distribution.Termux) {
+            // A running backup restore owns the prefix; the card reads Starting/Failed from it
+            // and start() stays out of the way until it ends.
+            when (val import = imports.stateOf(env.id)) {
+                is RootfsInstall.Installing -> return EnvironmentStatus.Starting to null
+                is RootfsInstall.Failed -> return EnvironmentStatus.Failed to import.reason
+                else -> Unit
+            }
             return when (val install = termux.state.value) {
                 TermuxInstaller.State.Installed -> EnvironmentStatus.Ready to null
                 is TermuxInstaller.State.Failed -> EnvironmentStatus.Failed to install.reason
