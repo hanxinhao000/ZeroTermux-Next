@@ -12,6 +12,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import dev.zerotermux.common.DAY
 import dev.zerotermux.common.HOUR
@@ -51,8 +52,12 @@ internal interface EnvironmentBackend {
     fun enableTermux(): Long
     fun resetExamples(showExamples: Boolean)
     fun rename(id: Long, name: String)
-    /** Moves a stopped rootfs environment to another rootfs runtime; both use the same files. */
-    fun setRuntime(id: Long, runtime: RuntimeKind)
+    /**
+     * Moves a rootfs environment to another rootfs runtime; both use the same files. A running
+     * environment is stopped first — its sessions end — while an idle one's stay open and
+     * simply launch under the new runtime. Returns false when the switch could not happen.
+     */
+    fun setRuntime(id: Long, runtime: RuntimeKind): Boolean
     /** Points an environment at a runtime profile; null goes back to its runtime's default. */
     fun setProfile(id: Long, profileId: String?)
     /** A deleted profile's environments go back to their runtime's default. */
@@ -102,7 +107,7 @@ internal class MockEnvironmentBackend(
         TerminalSession(1, 1, 1, "~/projects/zerotermux-next", "./gradlew assembleDebug", loadedAt - 6 * MINUTE),
         TerminalSession(2, 1, 2, "~", "htop", loadedAt - 31 * MINUTE, runningProgram = "htop"),
     )
-    private var nextSessionId = 100L
+    private val nextSessionId = java.util.concurrent.atomic.AtomicLong(100L)
 
     private val loadedRecords = readEnvironmentRecords(preferences)
     private val recordsFailure = (loadedRecords as? EnvironmentRecords.Unreadable)
@@ -119,9 +124,11 @@ internal class MockEnvironmentBackend(
         ),
     )
     override val snapshot: StateFlow<EnvironmentSnapshot> = state
-    private var nextId = maxOf(
-        preferences.getLong("next_environment_id", FIRST_USER_ENVIRONMENT_ID),
-        (savedEnvironments.maxOfOrNull { it.id } ?: (FIRST_USER_ENVIRONMENT_ID - 1L)) + 1L,
+    private val nextId = java.util.concurrent.atomic.AtomicLong(
+        maxOf(
+            preferences.getLong("next_environment_id", FIRST_USER_ENVIRONMENT_ID),
+            (savedEnvironments.maxOfOrNull { it.id } ?: (FIRST_USER_ENVIRONMENT_ID - 1L)) + 1L,
+        ),
     )
     private var generation = 0L
 
@@ -191,17 +198,18 @@ internal class MockEnvironmentBackend(
     }
 
     override fun stop(id: Long) {
-        val current = state.value
-        state.value = current.copy(
-            environments = current.environments.map {
-                if (it.id == id && it.status == EnvironmentStatus.Running) {
-                    it.copy(status = EnvironmentStatus.Stopped, startedAt = null)
-                } else {
-                    it
-                }
-            },
-            terminals = current.terminals.filterNot { it.environmentId == id },
-        )
+        state.update { current ->
+            current.copy(
+                environments = current.environments.map {
+                    if (it.id == id && it.status == EnvironmentStatus.Running) {
+                        it.copy(status = EnvironmentStatus.Stopped, startedAt = null)
+                    } else {
+                        it
+                    }
+                },
+                terminals = current.terminals.filterNot { it.environmentId == id },
+            )
+        }
     }
 
     override fun openSession(id: Long): Long? {
@@ -211,34 +219,48 @@ internal class MockEnvironmentBackend(
     }
 
     override fun newSession(id: Long): Long? {
-        val current = state.value
-        val environment = current.environments.find { it.id == id } ?: return null
-        if (environment.status !in setOf(EnvironmentStatus.Running, EnvironmentStatus.Ready)) return null
-        val now = System.currentTimeMillis()
-        val number = (current.terminals.filter { it.environmentId == id }.maxOfOrNull { it.number } ?: 0) + 1
-        val session = TerminalSession(nextSessionId++, id, number, "~", null, now)
-        state.value = current.copy(
-            terminals = current.terminals + session,
-            environments = current.environments.map { if (it.id == id) it.copy(lastUsedAt = now) else it },
-        )
-        return session.id
+        var created: TerminalSession? = null
+        state.update { current ->
+            val environment = current.environments.find { it.id == id }
+            if (environment == null ||
+                environment.status !in setOf(EnvironmentStatus.Running, EnvironmentStatus.Ready)
+            ) {
+                return@update current
+            }
+            val now = System.currentTimeMillis()
+            val number = (current.terminals.filter { it.environmentId == id }
+                .maxOfOrNull { it.number } ?: 0) + 1
+            val session = TerminalSession(nextSessionId.getAndIncrement(), id, number, "~", null, now)
+            created = session
+            current.copy(
+                terminals = current.terminals + session,
+                environments = current.environments.map {
+                    if (it.id == id) it.copy(lastUsedAt = now) else it
+                },
+            )
+        }
+        return created?.id
     }
 
     override fun closeSession(sessionId: Long) {
-        val current = state.value
-        state.value = current.copy(terminals = current.terminals.filterNot { it.id == sessionId })
+        state.update { current ->
+            current.copy(terminals = current.terminals.filterNot { it.id == sessionId })
+        }
     }
 
     override fun touchSession(sessionId: Long) {
-        val current = state.value
-        val session = current.terminals.find { it.id == sessionId } ?: return
-        val now = System.currentTimeMillis()
-        state.value = current.copy(
-            terminals = current.terminals.map { if (it.id == sessionId) it.copy(lastActiveAt = now) else it },
-            environments = current.environments.map {
-                if (it.id == session.environmentId) it.copy(lastUsedAt = now) else it
-            },
-        )
+        state.update { current ->
+            val session = current.terminals.find { it.id == sessionId } ?: return@update current
+            val now = System.currentTimeMillis()
+            current.copy(
+                terminals = current.terminals.map {
+                    if (it.id == sessionId) it.copy(lastActiveAt = now) else it
+                },
+                environments = current.environments.map {
+                    if (it.id == session.environmentId) it.copy(lastUsedAt = now) else it
+                },
+            )
+        }
     }
 
     override fun createEnvironment(
@@ -250,8 +272,7 @@ internal class MockEnvironmentBackend(
         rootfs: RootfsSource?,
     ): Long {
         val name = name.plainText()
-        val current = state.value
-        val environment = newEnvironmentRecord(nextId++, distribution)
+        val environment = newEnvironmentRecord(nextId.getAndIncrement(), distribution)
             .copy(
                 customName = name.trim().ifBlank { null },
                 runtime = runtime,
@@ -259,22 +280,26 @@ internal class MockEnvironmentBackend(
                 profileId = profileId,
                 rootfs = rootfs,
             )
-        val environments = current.environments + environment
-        state.value = current.copy(environments = environments)
-        persistEnvironmentRecords(preferences, environments, nextId, recordsFailure)
+        state.update { current -> current.copy(environments = current.environments + environment) }
+        persistEnvironmentRecords(preferences, state.value.environments, nextId.get(), recordsFailure)
         // A catalog package's install starts with its environment; example packages pass null.
         if (rootfs != null) rootfsInstaller.install(environment)
         return environment.id
     }
 
     override fun enableTermux(): Long {
-        val current = state.value
         termuxEnabled = true
         preferences.edit { putBoolean("termux_enabled", true) }
-        if (current.environments.none { it.id == 3L }) {
-            state.value = current.copy(environments = current.environments + termuxEnvironment())
-        } else {
-            update(3L) { withTermuxInstallState(it) }
+        state.update { current ->
+            if (current.environments.none { it.id == 3L }) {
+                current.copy(environments = current.environments + termuxEnvironment())
+            } else {
+                current.copy(
+                    environments = current.environments.map {
+                        if (it.id == 3L) withTermuxInstallState(it) else it
+                    },
+                )
+            }
         }
         termux.install()
         return 3L
@@ -282,54 +307,113 @@ internal class MockEnvironmentBackend(
 
     override fun resetExamples(showExamples: Boolean) {
         generation++
-        val current = state.value
-        state.value = current.copy(
-            environments = visibleBuiltIns(showExamples) +
-                current.environments.filter { it.isUserCreated },
-            terminals = if (showExamples) {
-                exampleTerminals + current.terminals.filter { it.environmentId >= FIRST_USER_ENVIRONMENT_ID }
-            } else {
-                current.terminals.filter {
-                    it.environmentId >= FIRST_USER_ENVIRONMENT_ID || (it.environmentId == 3L && termuxEnabled)
-                }
-            },
-            showExamples = showExamples,
-        )
+        state.update { current ->
+            current.copy(
+                environments = visibleBuiltIns(showExamples) +
+                    current.environments.filter { it.isUserCreated },
+                // Both directions keep the same sessions: user environments' and, while
+                // Termux is enabled, its real sessions — they run real processes.
+                terminals = (if (showExamples) exampleTerminals else emptyList()) +
+                    current.terminals.filter {
+                        it.environmentId >= FIRST_USER_ENVIRONMENT_ID ||
+                            (it.environmentId == 3L && termuxEnabled)
+                    },
+                showExamples = showExamples,
+            )
+        }
         preferences.edit { putBoolean("examples", showExamples) }
     }
 
     override fun rename(id: Long, name: String) {
         val normalized = normalizedName(name) ?: return
-        val current = state.value
-        val environment = current.environments.find { it.id == id && it.canRename } ?: return
-        val updated = current.environments.map { if (it.id == id) it.copy(customName = normalized) else it }
-        if (environment.isUserCreated) persistEnvironmentRecords(preferences, updated, nextId, recordsFailure)
-        else preferences.edit { putString("example_name_$id", normalized) }
-        state.value = current.copy(environments = updated)
+        var found: LinuxEnvironment? = null
+        var updated: List<LinuxEnvironment>? = null
+        state.update { current ->
+            val environment = current.environments.find { it.id == id && it.canRename }
+                ?: return@update current
+            found = environment
+            val list = current.environments.map { if (it.id == id) it.copy(customName = normalized) else it }
+            updated = list
+            current.copy(environments = list)
+        }
+        val environment = found ?: return
+        val environments = updated ?: return
+        // Example rows live in memory only; user records persist as before.
+        if (environment.isUserCreated) {
+            persistEnvironmentRecords(preferences, environments, nextId.get(), recordsFailure)
+        }
     }
 
-    override fun setRuntime(id: Long, runtime: RuntimeKind) {
-        val current = state.value
-        val environment = current.environments.find { it.id == id } ?: return
-        if (!runtime.rootfs || !environment.runtime.rootfs || environment.runtime == runtime) return
-        if (environment.status != EnvironmentStatus.Stopped && environment.status != EnvironmentStatus.Failed) return
-        // A profile belongs to one runtime, so a new runtime starts from its default profile.
-        val updated = current.environments.map { if (it.id == id) it.copy(runtime = runtime, profileId = null) else it }
-        if (environment.isUserCreated) persistEnvironmentRecords(preferences, updated, nextId, recordsFailure)
-        else preferences.edit {
-            putString("example_runtime_$id", runtime.name)
-            putString("example_profile_$id", "")
+    override fun setRuntime(id: Long, runtime: RuntimeKind): Boolean {
+        var switched = false
+        var persisted: List<LinuxEnvironment>? = null
+        var exampleEdit = false
+        state.update { current ->
+            val environment = current.environments.find { it.id == id } ?: return@update current
+            if (!runtime.rootfs || !environment.runtime.rootfs || environment.runtime == runtime ||
+                environment.status == EnvironmentStatus.Starting
+            ) {
+                return@update current
+            }
+            // A running environment stops first — its sessions end — while an idle one's
+            // stay open and simply launch under the new runtime.
+            val running = environment.status == EnvironmentStatus.Running
+            val updated = current.environments.map {
+                if (it.id == id) {
+                    it.copy(
+                        runtime = runtime,
+                        // A profile belongs to one runtime, so a new runtime starts from its
+                        // default; a failure recorded against the old runtime does not follow.
+                        profileId = null,
+                        status = if (running || it.status == EnvironmentStatus.Failed) {
+                            EnvironmentStatus.Stopped
+                        } else {
+                            it.status
+                        },
+                        startedAt = if (running) null else it.startedAt,
+                        failure = null,
+                    )
+                } else {
+                    it
+                }
+            }
+            switched = true
+            persisted = updated
+            exampleEdit = !environment.isUserCreated
+            current.copy(
+                environments = updated,
+                terminals = if (running) {
+                    current.terminals.filterNot { it.environmentId == id }
+                } else {
+                    current.terminals
+                },
+            )
         }
-        state.value = current.copy(environments = updated)
+        if (!switched) return false
+        val updated = persisted ?: return false
+        // Example rows live in memory only; user records persist as before.
+        if (!exampleEdit) {
+            persistEnvironmentRecords(preferences, updated, nextId.get(), recordsFailure)
+        }
+        return true
     }
 
     override fun setProfile(id: Long, profileId: String?) {
-        val current = state.value
-        val environment = current.environments.find { it.id == id } ?: return
-        val updated = current.environments.map { if (it.id == id) it.copy(profileId = profileId) else it }
-        if (environment.isUserCreated) persistEnvironmentRecords(preferences, updated, nextId, recordsFailure)
-        else preferences.edit { putString("example_profile_$id", profileId.orEmpty()) }
-        state.value = current.copy(environments = updated)
+        var found: LinuxEnvironment? = null
+        state.update { current ->
+            val environment = current.environments.find { it.id == id } ?: return@update current
+            found = environment
+            current.copy(
+                environments = current.environments.map {
+                    if (it.id == id) it.copy(profileId = profileId) else it
+                },
+            )
+        }
+        val environment = found ?: return
+        // Example rows live in memory only; user records persist as before.
+        if (environment.isUserCreated) {
+            persistEnvironmentRecords(preferences, state.value.environments, nextId.get(), recordsFailure)
+        }
     }
 
     override fun forgetProfile(profileId: String) {
@@ -342,12 +426,13 @@ internal class MockEnvironmentBackend(
         val current = state.value
         val eligible = current.environments.filter { it.id in ids && it.canDelete }
         if (ids.isEmpty() || eligible.size != ids.size) return false
-        val remaining = current.environments.filterNot { it.id in ids }
-        persistEnvironmentRecords(preferences, remaining, nextId, recordsFailure)
-        state.value = current.copy(
-            environments = remaining,
-            terminals = current.terminals.filterNot { it.environmentId in ids },
-        )
+        state.update { snapshot ->
+            snapshot.copy(
+                environments = snapshot.environments.filterNot { it.id in ids },
+                terminals = snapshot.terminals.filterNot { it.environmentId in ids },
+            )
+        }
+        persistEnvironmentRecords(preferences, state.value.environments, nextId.get(), recordsFailure)
         // Stop installs still writing into these directories and wait for them to drain;
         // the cancelled jobs keep their partial files, which the delete then removes.
         for (env in eligible) {
@@ -361,21 +446,15 @@ internal class MockEnvironmentBackend(
     private fun setStatus(id: Long, status: EnvironmentStatus) = update(id) { it.copy(status = status) }
 
     private fun update(id: Long, change: (LinuxEnvironment) -> LinuxEnvironment) {
-        val current = state.value
-        state.value = current.copy(environments = current.environments.map { if (it.id == id) change(it) else it })
+        state.update { current ->
+            current.copy(environments = current.environments.map { if (it.id == id) change(it) else it })
+        }
     }
 
     private fun demoEnvironments() = initial.map { env ->
         // With examples on, id 3 doubles as the real Termux environment once it is enabled.
-        withTermuxInstallState(
-            env.copy(
-                customName = preferences.getString("example_name_${env.id}", null) ?: env.customName,
-                runtime = savedRuntime(preferences.getString("example_runtime_${env.id}", null)) ?: env.runtime,
-                // An empty saved value means the default profile was chosen; no saved value keeps the example's own.
-                profileId = preferences.getString("example_profile_${env.id}", null)
-                    .let { saved -> if (saved == null) env.profileId else saved.ifEmpty { null } },
-            ),
-        )
+        // Example edits live in memory only, so the built-in values are always what shows.
+        withTermuxInstallState(env)
     }
 
     private fun visibleBuiltIns(showExamples: Boolean): List<LinuxEnvironment> = when {
@@ -422,12 +501,11 @@ internal class MockEnvironmentBackend(
     }
 
     private fun applyRootfsInstalls() {
-        val current = state.value
-        val updated = current.environments.map { env ->
-            if (env.rootfs != null) withRootfsInstallState(env) else env
-        }
-        if (updated != current.environments) {
-            state.value = current.copy(environments = updated)
+        state.update { current ->
+            val updated = current.environments.map { env ->
+                if (env.rootfs != null) withRootfsInstallState(env) else env
+            }
+            if (updated != current.environments) current.copy(environments = updated) else current
         }
     }
 }

@@ -114,17 +114,20 @@ internal class TermuxInstaller(
      * going to the background.
      */
     fun install() {
-        if (job?.isActive == true) return
-        // The prefix binds expect these directories before the first launch; creating them
-        // ahead of the prefix — and on every attempt — also repairs installs that were
-        // killed between the prefix rename and their creation.
-        File(filesDir, "home").mkdirs()
-        File(filesDir, "tcache").mkdirs()
-        if (_state.value is State.Installed) return
-        _activeJobs.update { it + 1 }
-        startService()
-        val newJob = scope.launch(dispatcher) { runInstall() }
-        job = newJob
+        // The check and the assignment must be one step or two callers both start a job.
+        val newJob = synchronized(this) {
+            if (job?.isActive == true) return
+            // The prefix binds expect these directories before the first launch; creating them
+            // ahead of the prefix — and on every attempt — also repairs installs that were
+            // killed between the prefix rename and their creation.
+            File(filesDir, "home").mkdirs()
+            File(filesDir, "tcache").mkdirs()
+            if (_state.value is State.Installed) return
+            _activeJobs.update { it + 1 }
+            startService()
+            scope.launch(dispatcher) { runInstall() }
+                .also { job = it }
+        }
         // invokeOnCompletion — not a finally inside the coroutine — because a job cancelled
         // before its first dispatch never runs its body, and the count must still balance.
         newJob.invokeOnCompletion {
@@ -159,7 +162,8 @@ internal class TermuxInstaller(
             _state.value = State.Idle
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "termux install failed", e)
+            // Logging must never keep the failure state from being recorded.
+            runCatching { Log.w(TAG, "termux install failed", e) }
             State.Failed(EnvironmentFailure.Install.Files)
         }
     }
@@ -416,7 +420,9 @@ internal object TermuxInstalls {
             fetch = { archive, target, onProgress ->
                 fetchBootstrapArchive(archive, target, monitor.state, allowInsecureHttp = false, onProgress)
                     .also { result ->
-                        if (result !is DownloadResult.Success) Log.w(TAG, "bootstrap fetch failed: $result")
+                        if (result !is DownloadResult.Success) {
+                            runCatching { Log.w(TAG, "bootstrap fetch failed: $result") }
+                        }
                     }
             },
             secondStage = { runTermuxSecondStage(paths) },

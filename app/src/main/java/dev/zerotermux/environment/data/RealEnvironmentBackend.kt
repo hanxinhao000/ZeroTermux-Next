@@ -278,12 +278,21 @@ internal class RealEnvironmentBackend(
         updateRecord(id) { it.copy(customName = normalized) }
     }
 
-    override fun setRuntime(id: Long, runtime: RuntimeKind) {
-        val env = records.find { it.id == id } ?: return
-        if (!runtime.rootfs || !env.runtime.rootfs || env.runtime == runtime) return
-        if (currentEnvironment(id)?.status !in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed)) return
+    override fun setRuntime(id: Long, runtime: RuntimeKind): Boolean {
+        val env = records.find { it.id == id } ?: return false
+        if (!runtime.rootfs || !env.runtime.rootfs || env.runtime == runtime) return false
+        when (currentEnvironment(id)?.status) {
+            null, EnvironmentStatus.Starting -> return false
+            // A running environment stops first — its sessions end before the runtime
+            // changes — while an idle one's stay open and launch under the new runtime.
+            EnvironmentStatus.Running -> stop(id)
+            else -> Unit
+        }
+        // A failure recorded against the old runtime does not follow the switch.
+        synchronized(lock) { startFailures.remove(id) }
         // A profile belongs to one runtime, so a new runtime starts from its default profile.
         updateRecord(id) { it.copy(runtime = runtime, profileId = null) }
+        return true
     }
 
     override fun setProfile(id: Long, profileId: String?) {

@@ -53,7 +53,7 @@ private class StubBackend(val tag: String) : EnvironmentBackend {
     override fun enableTermux(): Long { calls += "termux"; return 3 }
     override fun resetExamples(showExamples: Boolean) { calls += "examples:$showExamples" }
     override fun rename(id: Long, name: String) { calls += "rename:$id" }
-    override fun setRuntime(id: Long, runtime: RuntimeKind) { calls += "runtime:$id" }
+    override fun setRuntime(id: Long, runtime: RuntimeKind): Boolean { calls += "runtime:$id"; return true }
     override fun setProfile(id: Long, profileId: String?) { calls += "profile:$id" }
     override fun forgetProfile(profileId: String) { calls += "forget:$profileId" }
     override suspend fun delete(id: Long): Boolean { calls += "delete:$id"; return true }

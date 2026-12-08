@@ -1,0 +1,286 @@
+package dev.zerotermux.environment.data
+
+import dev.zerotermux.download.DownloadResult
+import dev.zerotermux.download.NetworkState
+import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentStatus
+import dev.zerotermux.environment.RootfsSource
+import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.runtime.data.TermuxBootstrap
+import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/**
+ * The mock backend's session and runtime-switch contract: setRuntime keeps an idle
+ * environment's sessions and stops a running one first, toggling example data keeps the
+ * real Termux sessions alive in both directions, and concurrent session creation never
+ * loses records or duplicates ids.
+ */
+class EnvironmentBackendTest {
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    private lateinit var filesDir: File
+    private val network = MutableStateFlow(NetworkState(available = true, networkId = "wifi"))
+
+    @Before
+    fun setUp() {
+        filesDir = temporaryFolder.newFolder("files")
+    }
+
+    private fun termuxInstaller(scope: CoroutineScope, installed: Boolean = false): TermuxInstaller {
+        if (installed) {
+            File(filesDir, "usr").mkdirs()
+            File(filesDir, "termux").mkdirs()
+            File(filesDir, "termux/second-stage.done").writeText("v1")
+        }
+        return TermuxInstaller(
+            filesDir = filesDir,
+            scope = scope,
+            release = {
+                if (installed) {
+                    TermuxBootstrap.Release(
+                        version = "v1",
+                        archives = mapOf(
+                            "arm64-v8a" to TermuxBootstrap.Archive(
+                                abi = "arm64-v8a",
+                                url = "https://x.example/a.zip",
+                                sha256 = "0".repeat(64),
+                            ),
+                        ),
+                    )
+                } else {
+                    null
+                }
+            },
+            abi = if (installed) "arm64-v8a" else null,
+            networkState = network,
+            fetch = { _, _, _ -> DownloadResult.Cancelled(0) },
+            secondStage = { true },
+            dispatcher = Dispatchers.Unconfined,
+        )
+    }
+
+    private fun rootfsInstaller(scope: CoroutineScope) = RootfsInstaller(
+        filesDir = filesDir,
+        scope = scope,
+        networkState = network,
+        fetch = { _, target, onProgress ->
+            target.parentFile?.mkdirs()
+            target.writeText("archive")
+            onProgress(target.length(), target.length())
+            DownloadResult.Success(target, singleConnectionFallback = false)
+        },
+        unpack = { _, staging, _, onBytes ->
+            staging.mkdirs()
+            File(staging, "bin").mkdirs()
+            File(staging, "bin/sh").writeText("#!/bin/sh\n")
+            onBytes(12)
+            RootfsUnpack.Result.Success(files = 1)
+        },
+        setup = { rootfs ->
+            File(rootfs, "etc").mkdirs()
+            File(rootfs, "etc/resolv.conf").writeText("nameserver 8.8.8.8\n")
+        },
+        startService = {},
+        dispatcher = Dispatchers.Unconfined,
+    )
+
+    private fun backend(
+        prefs: FakePreferences = FakePreferences(emptyMap()),
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        termuxInstalled: Boolean = false,
+    ): MockEnvironmentBackend = MockEnvironmentBackend(
+        preferences = prefs,
+        termux = termuxInstaller(scope, termuxInstalled),
+        rootfsInstaller = rootfsInstaller(scope),
+        filesDir = filesDir,
+        scope = scope,
+    )
+
+    private fun source() = RootfsSource(
+        itemId = "debian-trixie",
+        url = "rootfs/debian-trixie-rootfs.tar.xz",
+        sha256 = "a".repeat(64),
+        size = 128,
+        chunkSize = null,
+        chunkSha256 = emptyList(),
+        format = "rootfs-tar",
+        compression = "xz",
+        distribution = "debian",
+        release = "trixie",
+        installedSize = 64,
+    )
+
+    private fun env(backend: MockEnvironmentBackend, id: Long) =
+        backend.snapshot.value.environments.single { it.id == id }
+
+    @Test
+    fun `setRuntime on an installed environment keeps its sessions`() {
+        val backend = backend()
+        val id = backend.createEnvironment(
+            Distribution.Other, "boxed", RuntimeKind.PRoot, null, null, source(),
+        )
+        // The synchronous installer stubs leave the rootfs Installed, so the card reads Ready.
+        assertEquals(EnvironmentStatus.Ready, env(backend, id).status)
+        val session = backend.newSession(id)
+        assertNotNull(session)
+
+        backend.setRuntime(id, RuntimeKind.ChrootNg)
+
+        val updated = env(backend, id)
+        assertEquals(RuntimeKind.ChrootNg, updated.runtime)
+        assertEquals(EnvironmentStatus.Ready, updated.status)
+        assertEquals(listOf(session), backend.snapshot.value.terminals.map { it.id })
+    }
+
+    @Test
+    fun `setRuntime on a running environment stops it first`() = runBlocking {
+        val backend = backend()
+        // No rootfs source: a plain environment that start() can move to Running.
+        val id = backend.createEnvironment(Distribution.Debian, "plain", RuntimeKind.PRoot, null, null, null)
+        backend.start(id)
+        assertEquals(EnvironmentStatus.Running, env(backend, id).status)
+        val session = backend.newSession(id)
+        assertNotNull(session)
+
+        backend.setRuntime(id, RuntimeKind.ChrootNg)
+
+        val updated = env(backend, id)
+        assertEquals(RuntimeKind.ChrootNg, updated.runtime)
+        assertEquals(EnvironmentStatus.Stopped, updated.status)
+        assertTrue(backend.snapshot.value.terminals.isEmpty())
+    }
+
+    @Test
+    fun `enabling examples keeps real Termux sessions`() {
+        val backend = backend(
+            prefs = FakePreferences(mapOf("termux_enabled" to true)),
+            termuxInstalled = true,
+        )
+        assertEquals(EnvironmentStatus.Ready, env(backend, 3L).status)
+        val termuxSession = backend.newSession(3L)
+        assertNotNull(termuxSession)
+
+        backend.resetExamples(true)
+
+        assertTrue(
+            "the Termux session must survive the examples switch",
+            backend.snapshot.value.terminals.any { it.id == termuxSession },
+        )
+        // And switching back off keeps it too.
+        backend.resetExamples(false)
+        assertTrue(backend.snapshot.value.terminals.any { it.id == termuxSession })
+    }
+
+    @Test
+    fun `concurrent session creation keeps every record with a unique id`() {
+        val backend = backend(scope = CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        val id = backend.createEnvironment(
+            Distribution.Other, "boxed", RuntimeKind.PRoot, null, null, source(),
+        )
+        // Re-create the installer on a real dispatcher is unnecessary: newSession is
+        // synchronous, so the race is between caller threads directly.
+        val threads = 8
+        val perThread = 25
+        val start = CountDownLatch(1)
+        val ids = ConcurrentLinkedQueue<Long>()
+        val workers = (1..threads).map {
+            Thread {
+                start.await()
+                repeat(perThread) {
+                    backend.newSession(id)?.let { ids.add(it) }
+                }
+            }
+        }
+        workers.forEach { it.start() }
+        start.countDown()
+        workers.forEach { it.join(10_000) }
+
+        assertEquals(threads * perThread, ids.size)
+        assertEquals(ids.size, ids.toSet().size)
+        assertEquals(threads * perThread, backend.snapshot.value.terminalsOf(id).size)
+    }
+
+    @Test
+    fun `user environment sessions survive both directions of the examples switch`() {
+        val backend = backend()
+        val id = backend.createEnvironment(
+            Distribution.Other, "boxed", RuntimeKind.PRoot, null, null, source(),
+        )
+        val session = backend.newSession(id)
+        assertNotNull(session)
+
+        backend.resetExamples(true)
+        assertTrue(backend.snapshot.value.terminals.any { it.id == session })
+        backend.resetExamples(false)
+        assertTrue(backend.snapshot.value.terminals.any { it.id == session })
+    }
+
+    @Test
+    fun `setRuntime refuses while the environment is starting`() = runBlocking {
+        val backend = backend()
+        val id = backend.createEnvironment(Distribution.Debian, "plain", RuntimeKind.PRoot, null, null, null)
+        val startJob = launch(Dispatchers.Default) { backend.start(id) }
+        // Poll until the delayed start marks it Starting.
+        val deadline = System.currentTimeMillis() + 5_000
+        while (env(backend, id).status != EnvironmentStatus.Starting &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(EnvironmentStatus.Starting, env(backend, id).status)
+
+        backend.setRuntime(id, RuntimeKind.ChrootNg)
+
+        assertEquals(RuntimeKind.PRoot, env(backend, id).runtime)
+        startJob.join()
+    }
+
+    @Test
+    fun `example environment edits stay in memory`() {
+        val prefs = FakePreferences(emptyMap())
+        val backend = backend(prefs)
+        backend.resetExamples(true)
+
+        backend.rename(1, "renamed-example")
+        backend.setProfile(1, RuntimeProfileStore.EXAMPLE_DEVELOPMENT)
+
+        // The in-memory row reflects the edits...
+        val example = env(backend, 1)
+        assertEquals("renamed-example", example.customName)
+        assertEquals(RuntimeProfileStore.EXAMPLE_DEVELOPMENT, example.profileId)
+        // ...but nothing example-scoped is written to the shared preferences.
+        assertNull(prefs.getString("example_name_1", null))
+        assertNull(prefs.getString("example_profile_1", null))
+        assertNull(prefs.getString("example_runtime_1", null))
+    }
+
+    @Test
+    fun `a runtime switch drops the example profile reference`() {
+        val backend = backend()
+        val id = backend.createEnvironment(
+            Distribution.Other, "boxed", RuntimeKind.PRoot, null,
+            RuntimeProfileStore.EXAMPLE_DEVELOPMENT, source(),
+        )
+        assertEquals(RuntimeProfileStore.EXAMPLE_DEVELOPMENT, env(backend, id).profileId)
+        backend.setRuntime(id, RuntimeKind.ChrootNg)
+        assertNull(env(backend, id).profileId)
+    }
+}

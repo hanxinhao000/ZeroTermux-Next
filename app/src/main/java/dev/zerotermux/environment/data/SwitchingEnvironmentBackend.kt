@@ -70,6 +70,15 @@ internal class SwitchingEnvironmentBackend(
         mock.resetExamples(showExamples)
     }
 
+    /**
+     * Session ids the inactive backend still holds open. Their processes must survive a
+     * mock-data switch: the visible snapshot only lists the active side's sessions, so the
+     * app's session reaper needs this set to know they are not abandoned.
+     */
+    fun dormantSessionIds(): Set<Long> =
+        (if (mockData.enabled.value) real else mock).snapshot.value.terminals
+            .mapTo(HashSet()) { it.id }
+
     override fun rename(id: Long, name: String) = active().rename(id, name)
     override fun setRuntime(id: Long, runtime: RuntimeKind) = active().setRuntime(id, runtime)
     override fun setProfile(id: Long, profileId: String?) = active().setProfile(id, profileId)
