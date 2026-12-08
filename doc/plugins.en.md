@@ -179,6 +179,8 @@ The app checks the whole package at install time; any violation rejects it:
 
 Once installed, a plugin's files live at `<plugin id>/<version>/` in the app's data directory, next to the text files `current` and `previous` naming the current and previous versions; a new version is unpacked into a `.staging-<version>` directory and renamed only when complete, a same-version reinstall moves the old directory aside before swapping, and Unix permission bits (including the execute bit) from the archive are preserved. The old version stays until the new one is confirmed usable: `current` must keep naming it across one app restart before startup cleanup deletes the old directory; rollback is always available and removes the failed version's directory. Each plugin also has a writable data directory, deleted together with the package on uninstall; at startup the app also removes every directory `current`/`previous` do not reference (staging and replaced leftovers, orphaned versions) plus data directories of uninstalled plugins.
 
+After installing, the app removes every write permission bit inside the version directory and records a content hash; every later start checks it again, and a plugin whose files no longer match is treated as turned off, with the reason shown on its details page, until it is installed again. Entries the hash cannot cover, such as symbolic links, count as a mismatch the same way.
+
 ## plugin.json
 
 The manifest is a JSON object holding exactly one value: nothing may follow it, and nesting stays under 100 levels. Required fields:
@@ -330,7 +332,9 @@ Inside the environment, the plugin's files and data directory appear as binds at
 
 `$PREFIX` in a Termux environment is `/data/data/com.termux/files/usr`.
 
-`ZT_PLUGIN_DIR` is the mount point of the package files and is treated as read-only: under chroot-ng it is a real read-only mount; under PRoot there is no read-only bind, so writes would land in the app's plugin directory. Do not write there. Put anything that must persist in `ZT_PLUGIN_DATA`, which is writable by the plugin and deleted together with it on uninstall. After a plugin update `ZT_PLUGIN_DIR` holds the new version while the data directory is unchanged.
+`ZT_PLUGIN_DIR` is the mount point of the package files and is treated as read-only: under chroot-ng it is a real read-only mount; under PRoot there is no read-only bind, so the removed write permission bits do the work and writes are refused. A script that restores the permission bits can still write, but the change is caught by the integrity check at the next start and the plugin is turned off. Put anything that must persist in `ZT_PLUGIN_DATA`, which is writable by the plugin and deleted together with it on uninstall. After a plugin update `ZT_PLUGIN_DIR` holds the new version while the data directory is unchanged.
+
+A Termux environment changes no root directory, so `ZT_PLUGIN_DIR` is just an ordinary directory: the plugin's scripts share the app's user and can read and change all of the app's data, including other plugins, settings and the integrity records themselves; a file change that does not also rewrite the records is caught at the next start.
 
 ### Shell example
 
