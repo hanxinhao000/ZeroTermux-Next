@@ -319,7 +319,7 @@
     <string name="plugin_tampered_title">プラグインが無効です</string>
     <string name="plugin_tampered_body">プラグインのファイルがインストール後に変更されたため、アプリによって無効化されました。使用するにはアンインストールして再インストールしてください。</string>
     <string name="plugin_termux_access">Termux 環境</string>
-    <string name="plugin_termux_access_body">Termux 環境では、プラグインはルートディレクトリを変更せずに実行され、アプリ自体と同じファイルアクセス権を持ちます。他のプラグイン、設定、整合性チェックの記録を含むアプリのすべてのデータを読み書きできます。他の環境では、プラグイン自身のファイルは読み取り専用です。</string>
+    <string name="plugin_termux_access_body">Termux 環境では、プラグインはルートディレクトリを変更せずに実行され、アプリ自体と同じファイルアクセス権を持ちます。他のプラグイン、設定、整合性チェックの記録を含むアプリのすべてのデータを読み書きできます。他の環境では、プラグイン自身のファイルは書き込み権限なしでインストールされ、変更がチェックされます。PRoot のフェイクルートはそれでも書き換えられ、変更があると次回起動時にプラグインは無効になります。</string>
     <string name="plugin_changes">変更内容</string>
     <string name="plugin_changes_note">開発者による申告です。インストールしたプラグインはユーザーの権限で実行されます。</string>
     <string name="plugin_changes_ui">インターフェース</string>

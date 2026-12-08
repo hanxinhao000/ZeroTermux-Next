@@ -319,7 +319,7 @@
     <string name="plugin_tampered_title">Plugin dinonaktifkan</string>
     <string name="plugin_tampered_body">Berkas plugin berubah setelah dipasang, sehingga aplikasi menonaktifkannya. Copot lalu pasang lagi untuk menggunakannya.</string>
     <string name="plugin_termux_access">Lingkungan Termux</string>
-    <string name="plugin_termux_access_body">Di lingkungan Termux, plugin berjalan tanpa mengganti direktori root dan memiliki akses berkas yang sama dengan aplikasi itu sendiri: ia dapat membaca dan mengubah semua data aplikasi, termasuk plugin lain, setelan, dan catatan integritas. Di lingkungan lain, berkas plugin bersifat hanya-baca.</string>
+    <string name="plugin_termux_access_body">Di lingkungan Termux, plugin berjalan tanpa mengganti direktori root dan memiliki akses berkas yang sama dengan aplikasi itu sendiri: ia dapat membaca dan mengubah semua data aplikasi, termasuk plugin lain, setelan, dan catatan integritas. Di lingkungan lain, berkas plugin dipasang tanpa izin tulis dan perubahannya diperiksa; root palsu PRoot tetap dapat menulis ulangnya, dan perubahan apa pun mematikan plugin pada awal berikutnya.</string>
     <string name="plugin_changes">Yang diubah</string>
     <string name="plugin_changes_note">Dinyatakan oleh pengembang. Plugin terinstal berjalan dengan izin Anda.</string>
     <string name="plugin_changes_ui">Antarmuka</string>

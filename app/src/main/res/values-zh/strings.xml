@@ -336,7 +336,7 @@
     <string name="plugin_tampered_title">插件已停用</string>
     <string name="plugin_tampered_body">插件文件在安装后被修改，应用已将其停用。请卸载后重新安装再使用。</string>
     <string name="plugin_termux_access">Termux 环境</string>
-    <string name="plugin_termux_access_body">在 Termux 环境中，插件不更换根目录，拥有与应用相同的文件权限：它能读写应用的全部数据，包括其他插件、设置和完整性校验记录。其他环境中插件自己的文件是只读的。</string>
+    <string name="plugin_termux_access_body">在 Termux 环境中，插件不更换根目录，拥有与应用相同的文件权限：它能读写应用的全部数据，包括其他插件、设置和完整性校验记录。其他环境中插件文件不带写权限并会核对改动；PRoot 的假根仍能改写它们，任何改动都会让插件在下次启动时停用。</string>
     <string name="plugin_changes">会改变什么</string>
     <string name="plugin_changes_note">以下内容由开发者声明。插件安装后以你的身份运行。</string>
     <string name="plugin_changes_ui">界面</string>
