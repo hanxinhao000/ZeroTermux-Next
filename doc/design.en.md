@@ -89,7 +89,7 @@ In order: identity area (56 dp badge, name with edit, runtime, status) and prima
 
 ## Plugins
 
-- Marketplace: search, filters (All / Installed / Updates, plus a separate "Available in my environments" checkbox). Each row: plugin icon, install state, name, summary, developer and install count, applicable environments.
+- Marketplace: search, filters (All / Installed / Updates, plus a separate "Available in my environments" checkbox). Each row: plugin icon, name, summary, developer and install count, applicable environments; the install state sits at the row's end.
 - Details: install or update button and enable switch, which environments it is installed to (changeable), applicable environments, "What it changes" (two groups, Interface and Runs, noting they are declared by the developer and that plugins run with the user's permissions), about, what's new, source (source code, report an issue, license), uninstall (with confirmation explaining that data is deleted).
 - When installing, choose which environments use the plugin. What a plugin can change and how it runs is in "Plugins" in [runtime.en.md](runtime.en.md).
 - When an update uses more extension points or execution capabilities, the additions are listed first; if the user declines, the old version stays in use.

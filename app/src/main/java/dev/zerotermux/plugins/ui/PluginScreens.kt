@@ -60,7 +60,6 @@ import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
-import dev.zerotermux.common.InlineTag
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SearchField
 import dev.zerotermux.common.SectionHeading
@@ -250,40 +249,23 @@ internal fun PluginIcon(entry: PluginEntry, size: androidx.compose.ui.unit.Dp = 
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PluginRow(entry: PluginEntry, install: PluginInstall?, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    // Install state sits under the name instead of in a trailing column, so long names keep the full width.
+    val updatable = install != null && entry.updateAvailable(install)
+    // The install state sits at the row's end like every other list's status; AppActionRow
+    // moves it under the name when the row is too narrow for a trailing column.
     val status = when {
         install == null -> null
-        entry.updateAvailable(install) -> R.string.plugin_update_available
+        updatable -> R.string.plugin_update_available
         !install.enabled -> R.string.plugin_disabled
         else -> R.string.plugin_installed
     }
-    ListItem(
-        modifier = Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(20.dp)).actionRow(onClick = onClick),
-        leadingContent = { PluginIcon(entry) },
-        headlineContent = {
-            // The official/community tag moves to the next line as a whole when the name is long.
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(entry.name.resolve(), Modifier.align(Alignment.CenterVertically))
-                entry.origin?.let { origin ->
-                    InlineTag(
-                        stringResource(originTagRes(origin)),
-                        Modifier.align(Alignment.CenterVertically),
-                    )
-                }
-            }
-        },
-        overlineContent = status?.let { label ->
-            {
-                Text(
-                    stringResource(label),
-                    color = if (label == R.string.plugin_update_available) colors.primary else colors.onSurfaceVariant,
-                )
-            }
-        },
+    AppActionRow(
+        label = entry.name.resolve(),
+        tag = entry.origin?.let { stringResource(originTagRes(it)) },
+        value = status?.let { stringResource(it) },
+        valueColor = if (updatable) colors.primary else null,
         supportingContent = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(entry.summary.resolve())
@@ -305,7 +287,10 @@ private fun PluginRow(entry: PluginEntry, install: PluginInstall?, onClick: () -
                 )
             }
         },
-        colors = ListItemDefaults.colors(containerColor = colors.surfaceContainerLow),
+        leading = { PluginIcon(entry) },
+        onClick = onClick,
+        containerColor = colors.surfaceContainerLow,
+        modifier = Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(20.dp)),
     )
 }
 

@@ -120,6 +120,10 @@ internal fun AppActionRow(
     destructive: Boolean = false,
     containerColor: Color = Color.Unspecified,
     supporting: String? = null,
+    /** Replaces [supporting] when the detail needs more than one styled line. */
+    supportingContent: (@Composable () -> Unit)? = null,
+    /** [value]'s color when the dimmed default does not fit it, such as an available update. */
+    valueColor: Color? = null,
     leading: (@Composable () -> Unit)? = null,
     /** A short qualifier set beside the label, such as "Community". */
     tag: String? = null,
@@ -130,8 +134,29 @@ internal fun AppActionRow(
         val stackValue = maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.4f
         val valueContent: (@Composable () -> Unit)? = value?.let { status ->
             {
-                Text(status, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Text(
+                    status,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = valueColor ?: colors.onSurfaceVariant,
+                )
             }
+        }
+        val detailContent: (@Composable () -> Unit)? = when {
+            supportingContent != null -> supportingContent
+            supporting != null -> { { Text(supporting, color = colors.onSurfaceVariant) } }
+            else -> null
+        }
+        // A stacked value keeps its place above the detail lines rather than disappearing.
+        val supportingSlot: (@Composable () -> Unit)? = when {
+            stackValue && valueContent != null -> {
+                {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        valueContent()
+                        detailContent?.invoke()
+                    }
+                }
+            }
+            else -> detailContent
         }
         val leadingContent: (@Composable () -> Unit)? = leading ?: icon?.let { drawable ->
             { Icon(painterResource(drawable), contentDescription = null, tint = labelColor) }
@@ -141,11 +166,7 @@ internal fun AppActionRow(
             headlineContent = { TaggedText(label, tag, color = labelColor) },
             colors = ListItemDefaults.colors(containerColor = containerColor),
             leadingContent = leadingContent,
-            supportingContent = when {
-                supporting != null -> { { Text(supporting, color = colors.onSurfaceVariant) } }
-                stackValue -> valueContent
-                else -> null
-            },
+            supportingContent = supportingSlot,
             trailingContent = if (stackValue) null else valueContent,
         )
     }
