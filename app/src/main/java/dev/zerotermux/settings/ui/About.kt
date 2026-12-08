@@ -148,7 +148,7 @@ internal fun LicenseDetailPage(
     val context = LocalContext.current
     CenteredList(modifier) {
         item(key = "summary") {
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(component.name, style = MaterialTheme.typography.titleLarge)
                     Text(
@@ -164,7 +164,7 @@ internal fun LicenseDetailPage(
         }
         component.source?.let { url ->
             item(key = "source") {
-                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     LinkRow(
                         stringResource(R.string.source_code),
                         linkDetail(url),
@@ -175,25 +175,29 @@ internal fun LicenseDetailPage(
         }
         if (component.modified) {
             item(key = "modifications") {
-                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionHeading(stringResource(R.string.license_modifications), style = MaterialTheme.typography.titleMedium)
                         component.modifications?.let {
                             Text(it.resolved(), style = MaterialTheme.typography.bodyMedium)
                         }
-                        releasePage?.let { url ->
-                            LinkRow(
-                                stringResource(R.string.license_corresponding_source),
-                                linkDetail(url),
-                                R.drawable.ic_open_in_new,
-                            ) { context.openLink(url) }
-                        }
+                    }
+                }
+            }
+            releasePage?.let { url ->
+                item(key = "corresponding-source") {
+                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        LinkRow(
+                            stringResource(R.string.license_corresponding_source),
+                            linkDetail(url),
+                            R.drawable.ic_open_in_new,
+                        ) { context.openLink(url) }
                     }
                 }
             }
         }
         item(key = "text") {
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeading(stringResource(R.string.license_full_text), style = MaterialTheme.typography.titleMedium)
                     SelectionContainer {
