@@ -138,6 +138,33 @@ class SyncStoresTest {
         assertFailure(SyncFailure.Auth) { store.write(SyncObject.Config, byteArrayOf(1)) }
     }
 
+    @Test(timeout = 30_000)
+    fun `workers missing kv binding is its own failure`() = runBlocking {
+        val server = server(webdav = false)
+        server.workersError = "missing_kv_binding"
+        val store = WorkersStore(server.base, "t", allowInsecureHttp = true)
+        // stat issues HEAD: the kind must arrive via the X-Sync-Error header, not a body.
+        assertFailure(SyncFailure.WorkerNoStorage) { store.stat(SyncObject.Config) }
+        assertFailure(SyncFailure.WorkerNoStorage) { store.write(SyncObject.Config, byteArrayOf(1)) }
+    }
+
+    @Test(timeout = 30_000)
+    fun `workers missing token is its own failure`() = runBlocking {
+        val server = server(webdav = false)
+        server.workersError = "missing_token"
+        val store = WorkersStore(server.base, "t", allowInsecureHttp = true)
+        assertFailure(SyncFailure.WorkerNoToken) { store.read(SyncObject.Keys) }
+    }
+
+    @Test(timeout = 30_000)
+    fun `workers rejected token maps to the token failure`() = runBlocking {
+        val server = server(webdav = false)
+        server.workersError = "unauthorized"
+        val store = WorkersStore(server.base, "t", allowInsecureHttp = true)
+        assertFailure(SyncFailure.WorkerBadToken) { store.stat(SyncObject.Config) }
+        assertFailure(SyncFailure.WorkerBadToken) { store.write(SyncObject.Keys, byteArrayOf(1)) }
+    }
+
     private suspend fun assertFailure(kind: SyncFailure, block: suspend () -> Unit) {
         try {
             block()

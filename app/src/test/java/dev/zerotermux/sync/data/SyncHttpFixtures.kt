@@ -47,6 +47,12 @@ internal class SyncTestServer : Closeable {
     /** WebDAV mode answers MKCOL/PROPFIND; Workers mode answers the /v1 API. */
     @Volatile var webdav = true
 
+    /**
+     * Workers mode only: when set, every request is answered with this error kind — the same
+     * `X-Sync-Error` header and `{"error": ...}` body the real Worker sends.
+     */
+    @Volatile var workersError: String? = null
+
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
@@ -189,6 +195,23 @@ internal class SyncTestServer : Closeable {
         if (webdav) webdav(out, request) else workers(out, request)
     }
 
+    private fun workerError(out: OutputStream, kind: String) {
+        val status = when (kind) {
+            "unauthorized" -> 401
+            "not_found" -> 404
+            "method_not_allowed" -> 405
+            else -> 500
+        }
+        val body = "{\"error\":\"$kind\"}".toByteArray(StandardCharsets.UTF_8)
+        writeHead(
+            out, status,
+            headers = listOf("X-Sync-Error" to kind, "Content-Type" to "application/json"),
+            contentLength = body.size.toLong(),
+        )
+        out.write(body)
+        out.flush()
+    }
+
     private fun webdav(out: OutputStream, request: Head) {
         when (request.method) {
             "MKCOL" -> {
@@ -239,6 +262,7 @@ internal class SyncTestServer : Closeable {
     }
 
     private fun workers(out: OutputStream, request: Head) {
+        workersError?.let { return workerError(out, it) }
         // The worker base URL may carry a path prefix ("/worker/v1/config"), so the object
         // name is whatever follows the last "/v1/" segment.
         val name = request.path.substringAfterLast("/v1/")
