@@ -9,6 +9,10 @@ import java.io.IOException
  * written; a block whose hash differs is queued again as its own segment so only it is
  * re-fetched. Verification is disabled during the single-stream fallback, where blocks
  * cannot be fetched individually anyway; the whole-file hash still guards the result.
+ *
+ * Coverage is tracked as written intervals per block, not summed byte counts: a redo
+ * segment or a split tail can legitimately report the same file range twice, and only
+ * distinct bytes may count toward block completion.
  */
 internal class ChunkTracker(
     private val chunkSize: Long,
@@ -19,7 +23,8 @@ internal class ChunkTracker(
     private val control: DownloadControl,
     private val maxAttempts: Int,
 ) {
-    private val filled = LongArray(expectedSha256.size)
+    /** Written sub-ranges per block, as [start, end) offsets inside the block. */
+    private val covered = Array(expectedSha256.size) { mutableListOf<Pair<Long, Long>>() }
     private val verified = BooleanArray(expectedSha256.size)
     private val attempts = IntArray(expectedSha256.size)
     private val verifying = BooleanArray(expectedSha256.size)
@@ -53,15 +58,13 @@ internal class ChunkTracker(
             var remaining = count.toLong()
             while (remaining > 0) {
                 val index = (pos / chunkSize).toInt()
-                if (index !in filled.indices) break
+                if (index !in covered.indices) break
                 val blockEnd = index * chunkSize + chunkLength(index)
                 val overlap = minOf(remaining, blockEnd - pos)
-                filled[index] += overlap
+                addCoverage(index, pos - index * chunkSize, overlap)
                 pos += overlap
                 remaining -= overlap
-                if (filled[index] >= chunkLength(index) &&
-                    !verified[index] && !verifying[index]
-                ) {
+                if (!verified[index] && !verifying[index] && isComplete(index)) {
                     verifying[index] = true
                     completed += index
                 }
@@ -69,6 +72,39 @@ internal class ChunkTracker(
         }
         return completed
     }
+
+    /** Records [offset, offset + length) as written inside block [index]. */
+    private fun addCoverage(index: Int, offset: Long, length: Long) {
+        if (length <= 0) return
+        val blockLength = chunkLength(index)
+        val start = offset.coerceIn(0, blockLength)
+        val end = (offset + length).coerceIn(0, blockLength)
+        if (end > start) covered[index] += start to end
+    }
+
+    /** Union length of the block's written intervals; overlaps count once. */
+    private fun coveredLength(index: Int): Long {
+        val ranges = covered[index]
+        if (ranges.isEmpty()) return 0
+        var total = 0L
+        var curStart = Long.MAX_VALUE
+        var curEnd = Long.MIN_VALUE
+        var open = false
+        for ((first, second) in ranges.sortedBy { it.first }) {
+            if (!open || first > curEnd) {
+                if (open) total += curEnd - curStart
+                curStart = first
+                curEnd = second
+                open = true
+            } else {
+                curEnd = maxOf(curEnd, second)
+            }
+        }
+        if (open) total += curEnd - curStart
+        return total
+    }
+
+    private fun isComplete(index: Int) = coveredLength(index) >= chunkLength(index)
 
     /** Hashes one completed block; a mismatch re-queues exactly that block's range. */
     fun verify(index: Int) {
@@ -88,7 +124,9 @@ internal class ChunkTracker(
             if (ok) {
                 verified[index] = true
             } else {
-                filled[index] = 0
+                // The recorded coverage described bytes that failed the hash; the
+                // redo must rebuild it from scratch or the same lie repeats.
+                covered[index].clear()
                 attempts[index]++
                 if (attempts[index] >= maxAttempts) {
                     failure = DownloadResult.IoError(
@@ -104,26 +142,26 @@ internal class ChunkTracker(
     }
 
     /**
-     * Rebuilds per-block fill counts from the persisted segments after a resume.
+     * Rebuilds per-block coverage from the persisted segments after a resume.
      * Blocks already full are trusted: they were verified or accepted by an earlier
      * run, and the final whole-file hash remains the authority.
      */
-    fun restoreCoverage(covered: List<Pair<Long, Long>>) {
+    fun restoreCoverage(ranges: List<Pair<Long, Long>>) {
         synchronized(lock) {
-            for ((rangeStart, rangeEnd) in covered) {
+            for ((rangeStart, rangeEnd) in ranges) {
                 var pos = rangeStart
                 while (pos < rangeEnd) {
                     val index = (pos / chunkSize).toInt()
-                    if (index !in filled.indices) break
+                    if (index !in covered.indices) break
                     val blockEnd = index * chunkSize + chunkLength(index)
                     val overlap = minOf(rangeEnd, blockEnd) - pos
                     if (overlap <= 0) break
-                    filled[index] += overlap
+                    addCoverage(index, pos - index * chunkSize, overlap)
                     pos += overlap
                 }
             }
-            for (index in filled.indices) {
-                if (filled[index] >= chunkLength(index)) verified[index] = true
+            for (index in covered.indices) {
+                if (isComplete(index)) verified[index] = true
             }
         }
     }

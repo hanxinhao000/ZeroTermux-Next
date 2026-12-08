@@ -25,6 +25,12 @@ internal class DownloadSegment(start: Long, endExclusive: Long) {
     /** The in-flight connection, so a split can drop it immediately. */
     @Volatile
     var activeConn: HttpURLConnection? = null
+    /**
+     * Serializes byte commits against tail splits: a writer holds it while a buffer
+     * lands, and [SegmentPool.split] holds it while snapshotting [done], so the
+     * split always sees every committed write and never a half-updated counter.
+     */
+    val commitLock = Any()
     val length: Long get() = endExclusive - start
 }
 
@@ -131,23 +137,29 @@ internal class SegmentPool {
 
     /**
      * Cuts [segment] at [mid]: the front keeps its progress and the back becomes a new
-     * queued segment. Safe on in-flight segments because writes are capped at the new
-     * endExclusive before the connection is dropped.
+     * queued segment. The snapshot runs under the segment's [DownloadSegment.commitLock]
+     * so it sees a consistent [DownloadSegment.done]; bytes already written past [mid]
+     * carry over to the back segment instead of being fetched again. Writes are still
+     * capped at the new endExclusive before the connection is dropped.
      */
     fun split(segment: DownloadSegment, mid: Long): Boolean {
         val front: DownloadSegment
         val back: DownloadSegment
-        synchronized(lock) {
-            if (segment.dead || segment.done.get() >= mid - segment.start ||
-                mid >= segment.endExclusive
-            ) {
+        synchronized(segment.commitLock) {
+            if (segment.dead || mid <= segment.start || mid >= segment.endExclusive) {
                 return false
             }
             val done = segment.done.get()
-            front = DownloadSegment(segment.start, mid).also { it.done.set(done) }
-            back = DownloadSegment(mid, segment.endExclusive)
+            front = DownloadSegment(segment.start, mid).also {
+                it.done.set(minOf(done, mid - segment.start))
+            }
+            back = DownloadSegment(mid, segment.endExclusive).also {
+                it.done.set((done - (mid - segment.start)).coerceIn(0L, it.length))
+            }
             segment.dead = true
             segment.endExclusive = mid
+        }
+        synchronized(lock) {
             allSegments += front
             allSegments += back
             pending.addLast(front)

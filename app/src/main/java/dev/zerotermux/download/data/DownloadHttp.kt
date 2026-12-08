@@ -124,20 +124,23 @@ internal fun copyRange(
                 if (limit <= 0) return
                 val read = input.read(buffer, 0, minOf(buffer.size.toLong(), limit).toInt())
                 if (read < 0) break
-                try {
-                    raf.write(buffer, 0, read)
-                } catch (e: IOException) {
-                    throw PermanentFailure(
-                        DownloadResult.IoError("cannot write ${ctx.partFile.path}: ${e.message}"),
-                    )
+                val completedChunks = synchronized(segment.commitLock) {
+                    // A tail split may have retired this segment while the socket
+                    // read was in flight; a dead segment commits nothing.
+                    if (segment.dead) return
+                    try {
+                        raf.write(buffer, 0, read)
+                    } catch (e: IOException) {
+                        throw PermanentFailure(
+                            DownloadResult.IoError("cannot write ${ctx.partFile.path}: ${e.message}"),
+                        )
+                    }
+                    received += read
+                    segment.done.addAndGet(read.toLong())
+                    ctx.totalDownloaded.addAndGet(read.toLong())
+                    ctx.chunkTracker?.addWritten(from + received - read, read) ?: emptyList()
                 }
-                received += read
-                segment.done.addAndGet(read.toLong())
-                ctx.totalDownloaded.addAndGet(read.toLong())
-                val tracker = ctx.chunkTracker
-                if (tracker != null) {
-                    tracker.addWritten(from + received - read, read).forEach { tracker.verify(it) }
-                }
+                completedChunks.forEach { ctx.chunkTracker?.verify(it) }
                 emitProgress(ctx, control)
                 maybePersist(control, ctx)
             }
