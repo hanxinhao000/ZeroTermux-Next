@@ -1,0 +1,393 @@
+package dev.zerotermux.environment
+
+import dev.zerotermux.environment.data.sessionDnsContent
+import dev.zerotermux.environment.data.sessionLaunch
+import dev.zerotermux.runtime.RuntimePaths
+import dev.zerotermux.runtime.data.ChrootLaunch
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SessionLaunchTest {
+
+    private val nld = "/data/app/~~abc==/dev.zerotermux-xyz==/lib/arm64"
+    private val filesDir = "/data/user/0/dev.zerotermux/files"
+    private val rootfs = "$filesDir/envs/debian/rootfs"
+    private val home = "/root"
+    private val bash = "/bin/bash"
+
+    private fun paths() = RuntimePaths(
+        nativeLibraryDir = nld,
+        filesDir = filesDir,
+        prootTempDir = "$filesDir/tmp",
+        chrootNgTempDir = "$filesDir/cng-tmp",
+        machine = "aarch64",
+        suPath = "/system/bin/su",
+    )
+
+    private fun environment(runtime: RuntimeKind) = LinuxEnvironment(
+        id = 7,
+        distribution = if (runtime == RuntimeKind.Termux) Distribution.Termux else Distribution.Debian,
+        runtime = runtime,
+        storage = "1 GB",
+        status = EnvironmentStatus.Stopped,
+    )
+
+    private fun profile(runtime: RuntimeKind) =
+        RuntimeProfile(defaultProfileId(runtime), runtime, name = null)
+
+    private fun launch(
+        runtime: RuntimeKind,
+        profile: RuntimeProfile? = profile(runtime),
+        rootfsDir: String = rootfs,
+        homeDir: String = home,
+        shell: String = bash,
+    ) = sessionLaunch(environment(runtime), profile, paths(), rootfsDir, homeDir, shell)
+
+    /** The "spec" argument of every -b option, in order. */
+    private fun bindSpecs(args: List<String>): List<String> =
+        args.windowed(2).filter { it[0] == "-b" }.map { it[1] }
+
+    /** "VAR=VAL" pairs: PRoot's env -i list or chroot-ng's -E options. */
+    private fun envMap(args: List<String>): Map<String, String> {
+        val envIndex = args.indexOf("-i").takeIf { it >= 0 } ?: return chrootNgEnv(args)
+        val pairs = args.subList(envIndex + 1, args.size - 2)
+        return pairs.associate { it.substringBefore('=') to it.substringAfter('=') }
+    }
+
+    private fun chrootNgEnv(args: List<String>): Map<String, String> =
+        args.windowed(2).filter { it[0] == "-E" }
+            .associate { it[1].substringBefore('=') to it[1].substringAfter('=') }
+
+    // region Termux
+
+    @Test
+    fun termuxEnvironmentLaunchesTheTermuxPrefixShell() {
+        val termuxShell = "/data/data/com.termux/files/usr/bin/bash"
+        val spec = launch(RuntimeKind.Termux, profile = null, shell = termuxShell)
+        assertEquals("$nld/libproot.so", spec.executable)
+        assertEquals(filesDir, spec.workingDirectory)
+        val args = spec.arguments
+        val binds = bindSpecs(args)
+        assertTrue(binds.contains("${filesDir}/usr:/data/data/com.termux/files/usr"))
+        assertTrue(binds.contains("${filesDir}/home:/data/data/com.termux/files/home"))
+        assertTrue(binds.contains("${filesDir}/tcache:/data/data/com.termux/cache"))
+        // The probed shell becomes a login shell.
+        assertEquals(termuxShell, args[args.size - 2])
+        assertEquals("-l", args.last())
+        // Termux's home is the bound prefix home; the caller's homeDir does not apply.
+        val env = envMap(args)
+        assertEquals("/data/data/com.termux/files/home", env["HOME"])
+        assertEquals(termuxShell, env["SHELL"])
+    }
+
+    // endregion
+
+    // region PRoot
+
+    @Test
+    fun prootDefaultProfile() {
+        val spec = launch(RuntimeKind.PRoot)
+        assertEquals("$nld/libproot.so", spec.executable)
+        val args = spec.arguments
+        assertTrue(args.contains("-0"))
+        assertEquals(rootfs, args[args.indexOf("-r") + 1])
+        assertEquals(home, args[args.indexOf("-w") + 1])
+        val binds = bindSpecs(args)
+        assertTrue(binds.contains("/sdcard:/sdcard"))
+        assertFalse(binds.any { it.contains("resolv.conf") })
+        // Login shell: the probed shell followed by -l.
+        assertEquals(bash, args[args.size - 2])
+        assertEquals("-l", args.last())
+        val env = envMap(args)
+        assertEquals(home, env["HOME"])
+        assertEquals("root", env["USER"])
+        assertEquals(bash, env["SHELL"])
+    }
+
+    @Test
+    fun prootProfileMapsBindsDnsFakeRootAndHome() {
+        // Same shape as the built-in "dev" example profile, plus a read-only bind.
+        val devProfile = RuntimeProfile(
+            id = "example-development", runtime = RuntimeKind.PRoot, name = "dev",
+            sharedStorage = false,
+            binds = listOf(
+                DirectoryBind("/sdcard/Projects", "/root/projects"),
+                DirectoryBind("/mnt/backup", "/mnt/backup", readOnly = true),
+            ),
+            dns = listOf("1.1.1.1", "8.8.8.8"),
+            fakeRoot = false,
+        )
+        val spec = launch(RuntimeKind.PRoot, devProfile, homeDir = "/home/dev")
+        val args = spec.arguments
+        assertFalse(args.contains("-0"))
+        val binds = bindSpecs(args)
+        assertTrue(binds.contains("/sdcard/Projects:/root/projects"))
+        // PRoot has no read-only bind: the readOnly directory mounts read-write.
+        assertTrue(binds.contains("/mnt/backup:/mnt/backup"))
+        assertFalse(binds.any { it.endsWith(":ro") })
+        assertFalse(binds.contains("/sdcard:/sdcard"))
+        // The profile's DNS servers bind the resolv.conf the caller writes.
+        assertTrue(binds.contains("$filesDir/envs/debian/resolv.conf:/etc/resolv.conf"))
+        assertEquals("/home/dev", args[args.indexOf("-w") + 1])
+        val env = envMap(args)
+        assertEquals("/home/dev", env["HOME"])
+        assertEquals(bash, env["SHELL"])
+        assertFalse(env.containsKey("USER"))
+    }
+
+    @Test
+    fun prootProfileKeepsChrootOnlySettingsUnused() {
+        // Settings a runtime does not use stay in the profile but change nothing.
+        val profile = RuntimeProfile(
+            "p-mixed", RuntimeKind.PRoot, null,
+            isolate = true, memoryLimitMb = 512, cpuLimitPercent = 25,
+            hostname = "box", readOnlyRoot = true,
+        )
+        val spec = launch(RuntimeKind.PRoot, profile)
+        val args = spec.arguments
+        assertTrue(args.contains("-0"))
+        assertFalse(args.any { it.startsWith("--") && it.contains("memory") })
+        assertEquals(setOf("HOME", "USER", "PATH", "TERM", "LANG", "SHELL"), envMap(args).keys)
+    }
+
+    // endregion
+
+    // region ChrootNg
+
+    @Test
+    fun chrootNgDefaultProfile() {
+        val spec = launch(RuntimeKind.ChrootNg)
+        assertEquals("$nld/libchrootng.so", spec.executable)
+        val args = spec.arguments
+        assertEquals("-u", args[0])
+        assertEquals("-l", args[1])
+        assertEquals(
+            listOf("/sys:/sys", "/dev/urandom:/dev/random", "/sdcard:/sdcard"),
+            bindSpecs(args),
+        )
+        val wIndex = args.indexOf("-w")
+        assertEquals(home, args[wIndex + 1])
+        // <rootfs> <program> <args> close the command line.
+        assertEquals(rootfs, args[wIndex + 2])
+        assertEquals(bash, args[wIndex + 3])
+        assertEquals("-l", args[wIndex + 4])
+        assertEquals(args.size, wIndex + 5)
+        val env = envMap(args)
+        assertEquals(home, env["HOME"])
+        assertEquals("root", env["USER"])
+        assertEquals(bash, env["SHELL"])
+        assertEquals(mapOf("TMPDIR" to "$filesDir/cng-tmp"), spec.environment)
+    }
+
+    @Test
+    fun chrootNgReadOnlyBindsGetTheRoSuffix() {
+        val profile = RuntimeProfile(
+            "p-media", RuntimeKind.ChrootNg, "media",
+            binds = listOf(
+                DirectoryBind("/sdcard/DCIM", "/photos", readOnly = true),
+                DirectoryBind("/data/share", "/share"),
+            ),
+            dns = listOf("9.9.9.9"),
+        )
+        val spec = launch(RuntimeKind.ChrootNg, profile)
+        val binds = bindSpecs(spec.arguments)
+        assertTrue(binds.contains("/sdcard/DCIM:/photos:ro"))
+        assertTrue(binds.contains("/data/share:/share"))
+        assertTrue(binds.contains("/sdcard:/sdcard"))
+        assertTrue(binds.contains("$filesDir/envs/debian/resolv.conf:/etc/resolv.conf"))
+    }
+
+    @Test
+    fun chrootNgAlwaysUsesItsFakeRoot() {
+        // The profile's fakeRoot setting belongs to PRoot; chroot-ng always runs -u.
+        val profile = RuntimeProfile("p-noroot", RuntimeKind.ChrootNg, null, fakeRoot = false)
+        assertEquals("-u", launch(RuntimeKind.ChrootNg, profile).arguments[0])
+    }
+
+    // endregion
+
+    // region Chroot
+
+    @Test
+    fun chrootDefaultProfile() {
+        val spec = launch(RuntimeKind.Chroot)
+        assertEquals("/system/bin/su", spec.executable)
+        assertEquals(filesDir, spec.workingDirectory)
+        val command = spec.arguments[1]
+        assertTrue(command.startsWith("'$nld/libruri.so' "))
+        assertTrue(command.contains("-m BIND:/sdcard /sdcard"))
+        assertTrue(command.contains("-W $home"))
+        assertTrue(command.contains("-e HOME $home"))
+        assertTrue(command.contains("-e USER root"))
+        assertTrue(command.contains("-e SHELL $bash"))
+        assertTrue(command.endsWith("$rootfs $bash -l"))
+        // The default profile does not isolate: no -u, no limits, no hostname, no -R.
+        assertFalse(command.split(" ").contains("-u"))
+        assertFalse(command.split(" ").contains("-t"))
+        assertFalse(command.split(" ").contains("-R"))
+        assertFalse(command.contains("memory="))
+        assertFalse(command.contains("cpupercent="))
+        assertFalse(command.contains("resolv.conf"))
+    }
+
+    @Test
+    fun chrootIsolatedProfileMapsEveryOption() {
+        // Same shape as the built-in "server" example profile.
+        val serverProfile = RuntimeProfile(
+            id = "example-isolated", runtime = RuntimeKind.Chroot, name = "server",
+            sharedStorage = false, isolate = true, memoryLimitMb = 2048,
+            cpuLimitPercent = 50, hostname = "build-box", readOnlyRoot = true,
+        )
+        val spec = launch(RuntimeKind.Chroot, serverProfile, homeDir = "/home/server")
+        val command = spec.arguments[1]
+        assertTrue(command.split(" ").contains("-u"))
+        assertTrue(command.contains("-t build-box"))
+        assertTrue(command.contains("-l memory=2048M"))
+        assertTrue(command.contains("-l cpupercent=50"))
+        assertTrue(command.split(" ").contains("-R"))
+        assertFalse(command.contains("BIND:/sdcard"))
+        assertTrue(command.contains("-W /home/server"))
+        assertTrue(command.contains("-e HOME /home/server"))
+        assertTrue(command.contains("-e SHELL $bash"))
+        assertTrue(command.endsWith("$rootfs $bash -l"))
+    }
+
+    @Test
+    fun chrootBindsDnsAndReadOnlyRoot() {
+        val profile = RuntimeProfile(
+            "p-chroot", RuntimeKind.Chroot, "custom",
+            binds = listOf(DirectoryBind("/data/media", "/media", readOnly = true)),
+            dns = listOf("1.1.1.1"),
+            isolate = true, readOnlyRoot = true,
+        )
+        val command = launch(RuntimeKind.Chroot, profile).arguments[1]
+        // Read-only binds become -M, writable ones -m; resolv.conf joins them.
+        assertTrue(command.contains("-M BIND:/data/media /media"))
+        assertTrue(command.contains("-m BIND:/sdcard /sdcard"))
+        assertTrue(command.contains("-m BIND:$filesDir/envs/debian/resolv.conf /etc/resolv.conf"))
+        assertTrue(command.split(" ").contains("-R"))
+    }
+
+    @Test
+    fun chrootHostnameIsDroppedWithoutIsolation() {
+        val profile = RuntimeProfile(
+            "p-hostname", RuntimeKind.Chroot, "named",
+            isolate = false, hostname = "build-box",
+        )
+        val command = launch(RuntimeKind.Chroot, profile).arguments[1]
+        assertFalse(command.split(" ").contains("-t"))
+        assertFalse(command.contains("build-box"))
+    }
+
+    // endregion
+
+    // region resolv.conf content
+
+    @Test
+    fun dnsContentFollowsTheProfile() {
+        val withDns = RuntimeProfile(
+            "p-dns", RuntimeKind.PRoot, null, dns = listOf("1.1.1.1", "8.8.8.8"),
+        )
+        assertEquals(
+            "nameserver 1.1.1.1\nnameserver 8.8.8.8\n",
+            sessionDnsContent(withDns),
+        )
+        // No DNS servers: the rootfs keeps the resolv.conf its setup wrote.
+        assertNull(sessionDnsContent(profile(RuntimeKind.PRoot)))
+        assertEquals(
+            "$filesDir/envs/debian/resolv.conf",
+            ChrootLaunch.resolvConfPath(rootfs),
+        )
+    }
+
+    @Test
+    fun dnsContentRejectsBadServers() {
+        val profile = RuntimeProfile("p-baddns", RuntimeKind.PRoot, null, dns = listOf("1.1.1.1 evil"))
+        assertThrows(IllegalArgumentException::class.java) { sessionDnsContent(profile) }
+    }
+
+    // endregion
+
+    // region paths with spaces and quotes
+
+    @Test
+    fun prootPathsWithSpacesAndQuotesStayVerbatim() {
+        val spec = launch(
+            RuntimeKind.PRoot,
+            rootfsDir = "/data/my envs/de'bian/rootfs",
+            homeDir = "/home/dev dir",
+        )
+        val args = spec.arguments
+        // execve passes arguments through: no quoting inside the spec.
+        assertEquals("/data/my envs/de'bian/rootfs", args[args.indexOf("-r") + 1])
+        assertEquals("/home/dev dir", args[args.indexOf("-w") + 1])
+    }
+
+    @Test
+    fun chrootNgPathsWithSpacesAndQuotesStayVerbatim() {
+        val spec = launch(
+            RuntimeKind.ChrootNg,
+            rootfsDir = "/data/my envs/de'bian/rootfs",
+            homeDir = "/home/dev dir",
+        )
+        val args = spec.arguments
+        val wIndex = args.indexOf("-w")
+        assertEquals("/home/dev dir", args[wIndex + 1])
+        assertEquals("/data/my envs/de'bian/rootfs", args[wIndex + 2])
+    }
+
+    @Test
+    fun chrootQuotesSpacesAndQuotesInsideTheSuCommand() {
+        val spec = launch(
+            RuntimeKind.Chroot,
+            rootfsDir = "/data/my envs/de'bian/rootfs",
+            homeDir = "/home/dev dir",
+        )
+        val command = spec.arguments[1]
+        assertTrue(command.contains("'/data/my envs/de'\\''bian/rootfs'"))
+        assertTrue(command.contains("-W '/home/dev dir'"))
+    }
+
+    // endregion
+
+    // region guards
+
+    @Test
+    fun rootfsRuntimesRequireTheirOwnProfile() {
+        assertThrows(IllegalArgumentException::class.java) {
+            launch(RuntimeKind.PRoot, profile = null)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            launch(RuntimeKind.ChrootNg, profile(RuntimeKind.PRoot))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            launch(RuntimeKind.Chroot, profile(RuntimeKind.ChrootNg))
+        }
+    }
+
+    @Test
+    fun avfHasNoSessionLaunch() {
+        assertThrows(IllegalStateException::class.java) {
+            launch(RuntimeKind.Avf, profile = null)
+        }
+    }
+
+    @Test
+    fun guestPathsMustBeAbsolute() {
+        assertThrows(IllegalArgumentException::class.java) {
+            launch(RuntimeKind.PRoot, homeDir = "relative/home")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            launch(RuntimeKind.PRoot, shell = "bin/bash")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            launch(RuntimeKind.PRoot, rootfsDir = "relative/rootfs")
+        }
+    }
+
+    // endregion
+}

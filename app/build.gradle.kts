@@ -32,12 +32,12 @@ val downloadSiteMirror = providers.gradleProperty("downloadSiteMirror")
     .orElse("")
 
 android {
-    namespace = "io.zerotermux.next"
+    namespace = "dev.zerotermux"
     compileSdk = 37
     compileSdkMinor = 1
 
     defaultConfig {
-        applicationId = "io.zerotermux.next"
+        applicationId = "dev.zerotermux"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
@@ -48,7 +48,7 @@ android {
         buildConfigField("String", "DOWNLOAD_SITE_PRIMARY", "\"${downloadSitePrimary.get()}\"")
         buildConfigField("String", "DOWNLOAD_SITE_MIRROR", "\"${downloadSiteMirror.get()}\"")
         // The pty check is a bare Instrumentation; no androidx.test dependency is added for it.
-        testInstrumentationRunner = "io.zerotermux.next.terminal.PtyShellInstrumentation"
+        testInstrumentationRunner = "dev.zerotermux.terminal.PtyShellInstrumentation"
     }
 
     // libztpty.so: the local pseudo-terminal behind terminal/data/PtyProcess.
@@ -169,30 +169,30 @@ abstract class CheckArchitectureTask : DefaultTask() {
 
     private fun checkLine(path: String, line: Int, text: String, violations: MutableList<String>) {
         val at = "$path:$line"
-        val projectImport = text.trimStart().startsWith("import io.zerotermux.next.")
-        val inApp = "/next/app/" in path || path.endsWith("/next/MainActivity.kt")
+        val projectImport = text.trimStart().startsWith("import dev.zerotermux.")
+        val inApp = "/dev/zerotermux/app/" in path || path.endsWith("/dev/zerotermux/MainActivity.kt")
         if (projectImport && ".data." in text && !inApp && "/data/" !in path) {
             violations += "$at 违反 R1：只有 app 层和数据层可以引用 data 包，界面、模型和公共代码都不行\n" +
                 "  改法：把需要的数据作为参数传入，操作改为回调，由 app 层连接到 data"
         }
-        if (projectImport && "import io.zerotermux.next.app." in text && !inApp) {
+        if (projectImport && "import dev.zerotermux.app." in text && !inApp) {
             violations += "$at 违反 R5：app 层在最上层，功能包不能引用它\n" +
                 "  改法：把被引用的类型移到所属功能包或 common，由 app 层引用它"
         }
-        val ownOrResources = "import io.zerotermux.next.common." in text ||
-            text.trim() == "import io.zerotermux.next.R" || text.trim() == "import io.zerotermux.next.BuildConfig"
-        if ("/next/common/" in path && projectImport && !ownOrResources) {
+        val ownOrResources = "import dev.zerotermux.common." in text ||
+            text.trim() == "import dev.zerotermux.R" || text.trim() == "import dev.zerotermux.BuildConfig"
+        if ("/dev/zerotermux/common/" in path && projectImport && !ownOrResources) {
             violations += "$at 违反 R6：common 在最下层，不能引用功能包\n" +
                 "  改法：把只属于某个功能的代码移到那个功能包"
         }
         val wrapsText = path.endsWith("/common/TextWrapping.kt")
         if (!wrapsText && "androidx.compose.ui.res.stringResource" in text) {
             violations += "$at 违反 R2：文字只经项目的取词函数，不能直接使用 Compose 的 stringResource\n" +
-                "  改法：改为 import io.zerotermux.next.common.stringResource"
+                "  改法：改为 import dev.zerotermux.common.stringResource"
         }
         if (!wrapsText && "androidx.compose.ui.res.pluralStringResource" in text) {
             violations += "$at 违反 R3：复数只经项目的取词函数，不能直接使用 Compose 的 pluralStringResource\n" +
-                "  改法：改为 import io.zerotermux.next.common.pluralStringResource"
+                "  改法：改为 import dev.zerotermux.common.pluralStringResource"
         }
         val allowedPrefs = "/data/" in path || path.endsWith("/app/PrototypeViewModel.kt")
         if (!allowedPrefs && "SharedPreferences" in text) {
@@ -328,7 +328,7 @@ val checkNativeAlignment = tasks.register<JavaExec>("checkNativeAlignment") {
     // .cxx from externalNativeBuild, so the debug variant is assembled first.
     dependsOn("assembleDebug", "compileDebugUnitTestKotlin")
     classpath = project.tasks.named<Test>("testDebugUnitTest").get().classpath
-    mainClass.set("io.zerotermux.next.runtime.NativeLibAlignmentKt")
+    mainClass.set("dev.zerotermux.runtime.NativeLibAlignmentKt")
     args(runtimeJniLibsDir.absolutePath, cmakeOutputDir.absolutePath)
     inputs.files(
         fileTree(runtimeJniLibsDir) { include("**/*.so") },

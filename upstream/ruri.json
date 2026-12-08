@@ -17,7 +17,7 @@
   ],
   "verify": [
     "run:python3 tools/upstream.py prepare",
-    "unittest:io.zerotermux.next.runtime.RuriLaunchTest",
+    "unittest:dev.zerotermux.runtime.RuriLaunchTest",
     "设备实测清单第 10 条至第 12 条（ruri chroot 发行版环境）"
   ],
   "notes": {

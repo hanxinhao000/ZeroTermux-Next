@@ -26,7 +26,7 @@
     "app/src/main/jniLibs/x86_64/libproot_loader.so"
   ],
   "verify": [
-    "unittest:io.zerotermux.next.runtime.RuntimeLaunchTest",
+    "unittest:dev.zerotermux.runtime.RuntimeLaunchTest",
     "设备实测清单第 4 条至第 6 条（PRoot 发行版环境）"
   ],
   "notes": {

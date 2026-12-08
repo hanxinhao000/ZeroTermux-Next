@@ -26,7 +26,7 @@ app/                 Android 应用（目前唯一的模块）
   build.gradle.kts   构建类型（debug、demo、release）与 checkArchitecture 任务
   src/main/
     AndroidManifest.xml
-    java/io/zerotermux/next/   Kotlin 源码，按功能分包，见下一节
+    java/dev/zerotermux/   Kotlin 源码，按功能分包，见下一节
     cpp/                       原生代码：libztpty.so 本地伪终端，terminal/data/PtyProcess 经 JNI 调用
     res/                       文案（values、values-zh）、图标、快捷方式、语言配置
 gradle/, gradlew     Gradle Wrapper
@@ -34,7 +34,7 @@ gradle/, gradlew     Gradle Wrapper
 
 ## 包
 
-源码根包是 `io.zerotermux.next`，其中只有 `MainActivity`。其余代码按功能分包，每个功能包内分三层：
+源码根包是 `dev.zerotermux`，其中只有 `MainActivity`。其余代码按功能分包，每个功能包内分三层：
 
 - **包根目录**：纯数据类型，例如 `LinuxEnvironment`、`SshKey`。界面和数据层都可以用。
 - **`data/`**：存储、后端和读写文件的代码，例如 `SshKeyStore`、`MockEnvironmentBackend`。

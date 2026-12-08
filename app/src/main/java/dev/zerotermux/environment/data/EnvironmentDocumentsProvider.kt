@@ -1,0 +1,389 @@
+package dev.zerotermux.environment.data
+
+import android.content.Context
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import android.provider.DocumentsContract.Root
+import android.provider.DocumentsProvider
+import android.webkit.MimeTypeMap
+import dev.zerotermux.R
+import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.label
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+private const val ALL_MIME_TYPES = "*/*"
+
+/** Must match the provider's android:authorities in AndroidManifest.xml. */
+private const val AUTHORITY_SUFFIX = ".documents"
+
+private const val ENVIRONMENTS_DIRECTORY = "environments"
+private const val HOME_DIRECTORY = "home"
+
+private val DEFAULT_ROOT_PROJECTION = arrayOf(
+    Root.COLUMN_ROOT_ID,
+    Root.COLUMN_DOCUMENT_ID,
+    Root.COLUMN_SUMMARY,
+    Root.COLUMN_FLAGS,
+    Root.COLUMN_TITLE,
+    Root.COLUMN_MIME_TYPES,
+    Root.COLUMN_AVAILABLE_BYTES,
+    Root.COLUMN_ICON,
+)
+
+private val DEFAULT_DOCUMENT_PROJECTION = arrayOf(
+    Document.COLUMN_DOCUMENT_ID,
+    Document.COLUMN_DISPLAY_NAME,
+    Document.COLUMN_SIZE,
+    Document.COLUMN_MIME_TYPE,
+    Document.COLUMN_LAST_MODIFIED,
+    Document.COLUMN_FLAGS,
+)
+
+/**
+ * The one environment backend of the process. The app and the file picker's provider both use it,
+ * so the provider's roots always match what the app shows, whether or not the app is open.
+ */
+internal object EnvironmentListing {
+    @Volatile
+    private var instance: EnvironmentBackend? = null
+
+    fun backend(context: Context): EnvironmentBackend = instance ?: synchronized(this) {
+        instance ?: MockEnvironmentBackend(
+            context.applicationContext.getSharedPreferences("mock_environments", Context.MODE_PRIVATE),
+            termuxInstaller(context.applicationContext),
+            RootfsInstalls.installer(context.applicationContext),
+            context.applicationContext.filesDir,
+        ).also { instance = it }
+    }
+}
+
+/**
+ * Exposes each environment's home directory to the system file picker (the Files app, Material
+ * Files, open and save dialogs). Every environment is one root named after it; document IDs are
+ * "<environment id>:<path inside the home>", so IDs stay stable when environments are renamed and
+ * cannot collide between environments. The home is filesDir/environments/<id>/home and is created
+ * on demand. Paths resolve lexically and are rejected when their canonical target leaves the home,
+ * so a symlink can never point outside it; copy and move stay inside one environment.
+ */
+internal class EnvironmentDocumentsProvider : DocumentsProvider() {
+
+    // Providers have no lifecycle callbacks after onCreate; the scope lives as long as the process.
+    private val providerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @Volatile
+    private var announcedRoots: Set<Long>? = null
+
+    /** ContentProvider.getContext() is nullable in the stubs; queries only run once attached. */
+    private val appContext: Context
+        get() = checkNotNull(context)
+
+    override fun onCreate(): Boolean {
+        // Queries always read the latest list; this only tells watchers when the root set changes.
+        providerScope.launch {
+            EnvironmentListing.backend(appContext).snapshot.collect { notifyIfRootSetChanged(it.environments) }
+        }
+        return true
+    }
+
+    override fun queryRoots(projection: Array<out String>?): Cursor {
+        val cursor = MatrixCursor(projection ?: DEFAULT_ROOT_PROJECTION)
+        environments().forEach { environment ->
+            val home = environmentHome(environment)
+            cursor.newRow()
+                .add(Root.COLUMN_ROOT_ID, environment.id.toString())
+                .add(Root.COLUMN_DOCUMENT_ID, documentIdFor(environment.id, ""))
+                .add(
+                    Root.COLUMN_FLAGS,
+                    Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD,
+                )
+                .add(Root.COLUMN_TITLE, displayName(environment))
+                .add(Root.COLUMN_MIME_TYPES, ALL_MIME_TYPES)
+                .add(Root.COLUMN_AVAILABLE_BYTES, home.usableSpace)
+                .add(Root.COLUMN_ICON, R.mipmap.ic_launcher)
+        }
+        return cursor
+    }
+
+    override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
+        val resolved = resolve(documentId)
+        return MatrixCursor(projection ?: DEFAULT_DOCUMENT_PROJECTION).apply { addRow(this, resolved) }
+    }
+
+    override fun queryChildDocuments(
+        parentDocumentId: String,
+        projection: Array<out String>?,
+        sortOrder: String?,
+    ): Cursor {
+        val parent = resolve(parentDocumentId)
+        if (!parent.file.isDirectory) throw FileNotFoundException(parentDocumentId)
+        val cursor = MatrixCursor(projection ?: DEFAULT_DOCUMENT_PROJECTION)
+        parent.file.listFiles()?.sortedBy { it.name }?.forEach { child ->
+            addRow(cursor, Resolved(parent.environment, childPath(parent.path, child.name), child))
+        }
+        return cursor
+    }
+
+    override fun openDocument(
+        documentId: String,
+        mode: String,
+        signal: CancellationSignal?,
+    ): ParcelFileDescriptor {
+        val resolved = resolve(documentId)
+        if (resolved.file.isDirectory) throw FileNotFoundException(documentId)
+        return ParcelFileDescriptor.open(resolved.file, ParcelFileDescriptor.parseMode(mode))
+    }
+
+    override fun getDocumentType(documentId: String): String {
+        val resolved = resolve(documentId)
+        return mimeType(resolved.file.name, effectiveDirectory(resolved.environment, resolved.file))
+    }
+
+    override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
+        val parent = resolve(parentDocumentId)
+        if (!parent.file.isDirectory) throw FileNotFoundException(parentDocumentId)
+        val file = uniqueChild(parent.file, validName(displayName))
+        val created = if (Document.MIME_TYPE_DIR == mimeType) file.mkdir() else file.createNewFile()
+        if (!created) throw FileNotFoundException(displayName)
+        return childDocumentId(parent.environment.id, parent.path, file.name)
+    }
+
+    override fun deleteDocument(documentId: String) {
+        val resolved = resolve(documentId)
+        if (resolved.path.isEmpty() || !deleteTree(resolved.file)) throw FileNotFoundException(documentId)
+    }
+
+    override fun renameDocument(documentId: String, displayName: String): String? {
+        val resolved = resolve(documentId)
+        if (resolved.path.isEmpty()) throw FileNotFoundException(documentId)
+        val name = validName(displayName)
+        if (name == resolved.file.name) return null
+        val target = File(resolved.file.parentFile, name)
+        if (target.exists()) throw FileAlreadyExistsException(target.path)
+        if (!resolved.file.renameTo(target)) throw FileNotFoundException(documentId)
+        return childDocumentId(resolved.environment.id, parentPathOf(resolved.path), name)
+    }
+
+    override fun copyDocument(sourceDocumentId: String, targetParentDocumentId: String): String {
+        val source = resolve(sourceDocumentId)
+        val targetParent = resolve(targetParentDocumentId)
+        requireSameEnvironment(source, targetParent)
+        if (source.path.isEmpty()) throw FileNotFoundException(sourceDocumentId)
+        if (!targetParent.file.isDirectory) throw FileNotFoundException(targetParentDocumentId)
+        val target = uniqueChild(targetParent.file, source.file.name)
+        try {
+            copyTree(source.file, target)
+        } catch (e: IOException) {
+            throw FileNotFoundException(sourceDocumentId)
+        }
+        return childDocumentId(targetParent.environment.id, targetParent.path, target.name)
+    }
+
+    override fun moveDocument(
+        sourceDocumentId: String,
+        sourceParentDocumentId: String,
+        targetParentDocumentId: String,
+    ): String {
+        val source = resolve(sourceDocumentId)
+        val targetParent = resolve(targetParentDocumentId)
+        requireSameEnvironment(source, targetParent)
+        if (source.path.isEmpty()) throw FileNotFoundException(sourceDocumentId)
+        if (!targetParent.file.isDirectory) throw FileNotFoundException(targetParentDocumentId)
+        val desired = File(targetParent.file, source.file.name)
+        val alreadyThere = runCatching { desired.canonicalFile == source.file.canonicalFile }
+            .getOrDefault(false)
+        if (alreadyThere) return sourceDocumentId
+        val target = uniqueChild(targetParent.file, source.file.name)
+        if (!source.file.renameTo(target)) throw FileNotFoundException(sourceDocumentId)
+        return childDocumentId(targetParent.environment.id, targetParent.path, target.name)
+    }
+
+    override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean =
+        isChildDocumentId(parentDocumentId, documentId)
+
+    private fun environments(): List<LinuxEnvironment> =
+        EnvironmentListing.backend(appContext).snapshot.value.environments
+
+    /** The environment's home directory, created on first use; the prototype keeps no real files yet. */
+    private fun environmentHome(environment: LinuxEnvironment): File =
+        File(appContext.filesDir, "$ENVIRONMENTS_DIRECTORY/${environment.id}/$HOME_DIRECTORY")
+            .apply { mkdirs() }
+
+    private fun displayName(environment: LinuxEnvironment): String =
+        environment.customName ?: appContext.getString(environment.distribution.label)
+
+    private fun resolve(documentId: String): Resolved {
+        val (environmentId, path) = parseDocumentId(documentId) ?: throw FileNotFoundException(documentId)
+        val environment = environments().find { it.id == environmentId }
+            ?: throw FileNotFoundException(documentId)
+        val file = resolveDocumentPath(environmentHome(environment), path)
+            ?: throw FileNotFoundException(documentId)
+        if (!file.exists()) throw FileNotFoundException(documentId)
+        return Resolved(environment, path, file)
+    }
+
+    private fun addRow(cursor: MatrixCursor, resolved: Resolved) {
+        val file = resolved.file
+        val directory = effectiveDirectory(resolved.environment, file)
+        var flags = 0
+        if (directory) {
+            if (file.canWrite()) flags = flags or Document.FLAG_DIR_SUPPORTS_CREATE
+        } else if (file.canWrite()) {
+            flags = flags or Document.FLAG_SUPPORTS_WRITE
+        }
+        // The environment home can be browsed and added to, but not renamed, moved, or deleted here.
+        if (resolved.path.isNotEmpty() && file.parentFile?.canWrite() == true) {
+            flags = flags or Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME or
+                Document.FLAG_SUPPORTS_COPY or Document.FLAG_SUPPORTS_MOVE
+        }
+        cursor.newRow()
+            .add(Document.COLUMN_DOCUMENT_ID, documentIdFor(resolved.environment.id, resolved.path))
+            .add(
+                Document.COLUMN_DISPLAY_NAME,
+                if (resolved.path.isEmpty()) displayName(resolved.environment) else file.name,
+            )
+            .add(Document.COLUMN_SIZE, if (directory) null else file.length())
+            .add(Document.COLUMN_MIME_TYPE, mimeType(file.name, directory))
+            .add(Document.COLUMN_LAST_MODIFIED, file.lastModified())
+            .add(Document.COLUMN_FLAGS, flags)
+    }
+
+    /** A symlinked directory counts only while its target stays inside the environment home. */
+    private fun effectiveDirectory(environment: LinuxEnvironment, file: File): Boolean {
+        if (!file.isDirectory) return false
+        if (!Files.isSymbolicLink(file.toPath())) return true
+        return isInsideRoot(environmentHome(environment), file)
+    }
+
+    /** Deletes a tree without following symlinks, so a link inside can never delete outside files. */
+    private fun deleteTree(file: File): Boolean {
+        if (file.isDirectory && !Files.isSymbolicLink(file.toPath())) {
+            file.listFiles()?.forEach { deleteTree(it) }
+        }
+        return file.delete()
+    }
+
+    private fun copyTree(source: File, target: File) {
+        if (source.isDirectory && !Files.isSymbolicLink(source.toPath())) {
+            if (!target.mkdir()) throw IOException(source.path)
+            source.listFiles()?.forEach { copyTree(it, File(target, it.name)) }
+        } else {
+            Files.copy(source.toPath(), target.toPath(), LinkOption.NOFOLLOW_LINKS)
+        }
+    }
+
+    /** Names become path segments and document ID parts, so separators and dot segments are refused. */
+    private fun validName(displayName: String): String {
+        if (displayName.isEmpty() || displayName == "." || displayName == ".." ||
+            displayName.contains('/')
+        ) {
+            throw FileNotFoundException(displayName)
+        }
+        return displayName
+    }
+
+    private fun uniqueChild(directory: File, name: String): File {
+        var candidate = File(directory, name)
+        var suffix = 2
+        while (candidate.exists()) {
+            candidate = File(directory, "$name ($suffix)")
+            suffix++
+        }
+        return candidate
+    }
+
+    /** Copy and move stay inside one environment; crossing environments goes through the app. */
+    private fun requireSameEnvironment(source: Resolved, target: Resolved) {
+        if (source.environment.id != target.environment.id) {
+            throw FileNotFoundException(source.file.name)
+        }
+    }
+
+    private fun mimeType(name: String, directory: Boolean): String {
+        if (directory) return Document.MIME_TYPE_DIR
+        val dot = name.lastIndexOf('.')
+        if (dot > 0) {
+            MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substring(dot + 1).lowercase())
+                ?.let { return it }
+        }
+        return "application/octet-stream"
+    }
+
+    private fun notifyIfRootSetChanged(environments: List<LinuxEnvironment>) {
+        val ids = environments.mapTo(mutableSetOf()) { it.id }
+        val previous = announcedRoots
+        announcedRoots = ids
+        if (previous != null && previous != ids) {
+            appContext.contentResolver.notifyChange(
+                DocumentsContract.buildRootsUri(appContext.packageName + AUTHORITY_SUFFIX),
+                null,
+            )
+        }
+    }
+}
+
+private class Resolved(val environment: LinuxEnvironment, val path: String, val file: File)
+
+/** Document IDs are "<environment id>:<path inside its home>"; the empty path is the home itself. */
+internal fun documentIdFor(environmentId: Long, relativePath: String): String =
+    "$environmentId:$relativePath"
+
+/** The inverse of [documentIdFor]; null when the ID is not one this provider issued. */
+internal fun parseDocumentId(documentId: String): Pair<Long, String>? {
+    val separator = documentId.indexOf(':')
+    if (separator <= 0) return null
+    val environmentId = documentId.substring(0, separator).toLongOrNull() ?: return null
+    if (environmentId < 0) return null
+    return environmentId to documentId.substring(separator + 1)
+}
+
+/** The ID of [name] inside the directory [parentPath] refers to within [environmentId]. */
+internal fun childDocumentId(environmentId: Long, parentPath: String, name: String): String =
+    documentIdFor(environmentId, childPath(parentPath, name))
+
+/** Whether [documentId] sits anywhere below [parentDocumentId] inside the same environment. */
+internal fun isChildDocumentId(parentDocumentId: String, documentId: String): Boolean {
+    val parent = parseDocumentId(parentDocumentId) ?: return false
+    val child = parseDocumentId(documentId) ?: return false
+    if (parent.first != child.first) return false
+    val parentPath = parent.second
+    return parentPath.isEmpty() || child.second.startsWith("$parentPath/")
+}
+
+private fun childPath(parentPath: String, name: String): String =
+    if (parentPath.isEmpty()) name else "$parentPath/$name"
+
+private fun parentPathOf(path: String): String = path.substringBeforeLast('/', "")
+
+/**
+ * Maps [relativePath] inside [root] to a file, or null when the path is malformed or resolves
+ * outside the root. The returned file keeps its lexical path so operations on a symlink in the
+ * last segment affect the link itself; the canonical check only decides whether the path is
+ * allowed at all.
+ */
+internal fun resolveDocumentPath(root: File, relativePath: String): File? {
+    if (relativePath.isEmpty()) return root
+    val segments = relativePath.split('/')
+    if (segments.any { it.isEmpty() || it == "." || it == ".." }) return null
+    val file = segments.fold(root) { directory, name -> File(directory, name) }
+    return if (isInsideRoot(root, file)) file else null
+}
+
+/** Whether [file]'s canonical location stays inside [root]; symlinks that leave are rejected. */
+internal fun isInsideRoot(root: File, file: File): Boolean {
+    val rootPath = runCatching { root.canonicalFile.toPath() }.getOrNull() ?: return false
+    val filePath = runCatching { file.canonicalFile.toPath() }.getOrNull() ?: return false
+    return filePath.startsWith(rootPath)
+}

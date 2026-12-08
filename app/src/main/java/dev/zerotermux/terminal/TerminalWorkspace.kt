@@ -1,0 +1,89 @@
+package dev.zerotermux.terminal
+
+import androidx.compose.runtime.mutableStateMapOf
+import dev.zerotermux.ai.AgentReply
+import dev.zerotermux.ai.AgentTurn
+import dev.zerotermux.ai.AiApproval
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/**
+ * What each terminal session keeps while it is open: its transport, the termlib runtime drawing
+ * it, and its AI. Held by the view model, not the terminal page, so rotating the screen or
+ * leaving the page keeps a running task and a live screen. Agents are created by [start], never
+ * while composing, so a session that never ran a task holds none.
+ */
+internal class TerminalWorkspace(private val scope: CoroutineScope) {
+    private val transports = mutableStateMapOf<String, TerminalTransport>()
+    private val runtimes = mutableMapOf<String, TerminalRuntime>()
+    private val agents = mutableStateMapOf<String, TerminalAgent>()
+    /** Sessions whose process already exited; the tab shows them ended until closed. */
+    private val ended = mutableStateMapOf<String, Boolean>()
+    private val exitJobs = mutableMapOf<String, Job>()
+
+    /** Gives [key] its byte stream; the first attach wins so a repeated sync keeps the live session. */
+    fun attach(key: String, transport: TerminalTransport) {
+        if (transports.putIfAbsent(key, transport) != null) return
+        // A real process reports its exit once; mock transports simply never do.
+        exitJobs[key] = scope.launch {
+            transport.exitStatus.first { it != null }
+            ended[key] = true
+        }
+    }
+
+    /** Whether the session's process already exited; snapshot state, safe to read in composition. */
+    fun isEnded(key: String): Boolean = ended[key] == true
+
+    /**
+     * The session's runtime for the surface to draw, created on first use; null until [attach]
+     * ran for [key]. Reading it in composition is safe: the maps only change when sessions do.
+     */
+    fun runtime(key: String): TerminalRuntime? {
+        val transport = transports[key] ?: return null
+        return runtimes.getOrPut(key) { TerminalRuntime(transport, scope).also { it.start() } }
+    }
+
+    /** The session's agent, or null before its first task; reading it creates nothing. */
+    fun existingAgent(key: String): TerminalAgent? = agents[key]
+
+    /** Whether [key]'s AI is operating its session, without creating an agent for it. */
+    fun agentActive(key: String): Boolean = agents[key]?.active == true
+
+    /** Sessions whose AI waits for the person's answer; read in composition so badges follow it. */
+    val asking: Set<String>
+        get() = agents.filterValues { it.state is AgentState.Asking }.keys
+
+    /** Starts [key]'s task, creating its agent first if the session has none yet. */
+    fun start(
+        key: String,
+        task: String,
+        next: suspend (task: String, history: List<AgentTurn>, screen: String) -> AgentReply,
+        approval: AiApproval,
+    ) {
+        val transport = transports[key] ?: return
+        agents.getOrPut(key) {
+            TerminalAgent(scope, transport) { runtimes[key]?.readScreen().orEmpty() }
+        }.start(task, next, approval)
+    }
+
+    /** Closing a session stops its AI and releases its runtime and transport. */
+    fun close(key: String) {
+        agents.remove(key)?.stop()
+        runtimes.remove(key)?.close()
+        transports.remove(key)
+        exitJobs.remove(key)?.cancel()
+        ended.remove(key)
+    }
+
+    /** The assistant was switched off: every task still running or waiting ends without a "stopped" mark. */
+    fun stopAll() {
+        agents.values.forEach { it.stopQuietly() }
+    }
+
+    /** Keeps only the sessions in [keys]; a session that is gone stops its AI and drops what it kept. */
+    fun retain(keys: Set<String>) {
+        (agents.keys + runtimes.keys + transports.keys).filterNot(keys::contains).forEach(::close)
+    }
+}

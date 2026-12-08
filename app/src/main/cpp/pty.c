@@ -58,7 +58,7 @@ static void free_launch(char *path, char **argv, int argc, char **envp, int envc
 }
 
 JNIEXPORT jint JNICALL
-Java_io_zerotermux_next_terminal_data_PtyProcess_nativeSpawn(
+Java_dev_zerotermux_terminal_data_PtyProcess_nativeSpawn(
     JNIEnv *env, jclass clazz,
     jbyteArray executable, jobjectArray arguments, jobjectArray environment,
     jbyteArray workingDirectory, jint rows, jint columns, jintArray pidOut) {
@@ -239,7 +239,7 @@ fail:
 
 /* Blocks until [pid] exits and returns the raw waitpid(2) status, or -1. */
 JNIEXPORT jint JNICALL
-Java_io_zerotermux_next_terminal_data_PtyProcess_nativeWaitPid(
+Java_dev_zerotermux_terminal_data_PtyProcess_nativeWaitPid(
     JNIEnv *env, jclass clazz, jint pid) {
     int status = 0;
     pid_t result;
@@ -252,7 +252,7 @@ Java_io_zerotermux_next_terminal_data_PtyProcess_nativeWaitPid(
 
 /* kill(2); returns 0 or the errno. */
 JNIEXPORT jint JNICALL
-Java_io_zerotermux_next_terminal_data_PtyProcess_nativeKill(
+Java_dev_zerotermux_terminal_data_PtyProcess_nativeKill(
     JNIEnv *env, jclass clazz, jint pid, jint signal) {
     if (kill((pid_t)pid, (int)signal) != 0) return errno;
     return 0;
@@ -260,7 +260,7 @@ Java_io_zerotermux_next_terminal_data_PtyProcess_nativeKill(
 
 /* ioctl(TIOCSWINSZ) on the pty master; returns 0 or the errno. */
 JNIEXPORT jint JNICALL
-Java_io_zerotermux_next_terminal_data_PtyProcess_nativeSetWindowSize(
+Java_dev_zerotermux_terminal_data_PtyProcess_nativeSetWindowSize(
     JNIEnv *env, jclass clazz, jint fd, jint rows, jint columns) {
     struct winsize ws;
     memset(&ws, 0, sizeof(ws));
@@ -272,7 +272,7 @@ Java_io_zerotermux_next_terminal_data_PtyProcess_nativeSetWindowSize(
 
 /* close(2); returns 0 or the errno. Only used to undo adoptFd on failure. */
 JNIEXPORT jint JNICALL
-Java_io_zerotermux_next_terminal_data_PtyProcess_nativeClose(
+Java_dev_zerotermux_terminal_data_PtyProcess_nativeClose(
     JNIEnv *env, jclass clazz, jint fd) {
     if (close((int)fd) != 0) return errno;
     return 0;

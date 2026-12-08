@@ -1,0 +1,121 @@
+package dev.zerotermux.environment.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
+import dev.zerotermux.R
+import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.pluralStringResource
+import dev.zerotermux.common.stringResource
+import dev.zerotermux.environment.LinuxEnvironment
+
+/** Stopping ends the environment's sessions, so the body says whether any are open. */
+@Composable
+internal fun StopEnvironmentDialog(
+    environment: LinuxEnvironment,
+    hasSessions: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.stop_confirmation, environment.displayName())) },
+        text = {
+            Text(stringResource(if (hasSessions) R.string.stop_confirmation_active else R.string.stop_confirmation_idle))
+        },
+        dismissButton = {
+            ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+        confirmButton = {
+            ActionTextButton(onClick = onConfirm) { Text(stringResource(R.string.stop)) }
+        },
+    )
+}
+
+@Composable
+internal fun DeleteEnvironmentDialog(
+    environment: LinuxEnvironment,
+    hasSessions: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.delete_environment_confirmation, environment.displayName())) },
+        text = {
+            Text(
+                stringResource(
+                    if (hasSessions) R.string.delete_environment_active else R.string.delete_environment_idle,
+                ),
+            )
+        },
+        dismissButton = {
+            ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+        confirmButton = {
+            ActionTextButton(onClick = onConfirm, contentColor = MaterialTheme.colorScheme.error) {
+                Text(stringResource(R.string.delete_environment))
+            }
+        },
+    )
+}
+
+@Composable
+internal fun BatchDeleteDialog(
+    selected: List<LinuxEnvironment>,
+    affectedSessions: Int,
+    enabled: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            // With one environment selected the dialog names it, like the single delete does.
+            Text(
+                selected.singleOrNull()?.let { stringResource(R.string.delete_environment_confirmation, it.displayName()) }
+                    ?: pluralStringResource(R.plurals.batch_delete_confirmation, selected.size, selected.size),
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.batch_delete_configs_only))
+                if (affectedSessions > 0) {
+                    Text(pluralStringResource(R.plurals.batch_delete_sessions, affectedSessions, affectedSessions))
+                }
+            }
+        },
+        dismissButton = {
+            ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+        confirmButton = {
+            ActionTextButton(enabled = enabled, onClick = onConfirm, contentColor = MaterialTheme.colorScheme.error) {
+                Text(stringResource(R.string.action_delete))
+            }
+        },
+    )
+}
+
+@Composable
+internal fun BatchExportResultDialog(exported: Int, requested: Int, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.action_export)) },
+        text = {
+            Text(
+                if (exported == requested) {
+                    pluralStringResource(R.plurals.batch_export_success, exported, exported)
+                } else {
+                    stringResource(R.string.batch_export_result, exported, requested)
+                },
+            )
+        },
+        confirmButton = {
+            ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+        },
+    )
+}

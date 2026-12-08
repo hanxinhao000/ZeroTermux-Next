@@ -1,0 +1,108 @@
+package dev.zerotermux.environment.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.dp
+import dev.zerotermux.R
+import dev.zerotermux.common.ChoiceRow
+import dev.zerotermux.common.stringResource
+import dev.zerotermux.environment.EnvironmentFailure
+import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RuntimeChecks
+import dev.zerotermux.environment.RuntimeSupport
+import dev.zerotermux.environment.ROOTFS_RUNTIMES
+import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.allows
+
+/**
+ * Picks the runtime of a rootfs environment, when creating it and when editing it. Each option opens
+ * with whether it needs root on a line of its own, since every name reads like a tool that needs
+ * root, then says what it trades. chroot-ng carries an "Experimental" tag. A runtime that can't run here, on
+ * this device or for this environment's package, stays listed but dimmed with the reason in that
+ * first line.
+ */
+@Composable
+internal fun RuntimeChoice(
+    selected: RuntimeKind,
+    onSelect: (RuntimeKind) -> Unit,
+    checks: RuntimeChecks,
+    /** Runtimes the environment's package declared; null allows all of them. */
+    declared: Set<RuntimeKind>?,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.rowBleed().selectableGroup()) {
+        ROOTFS_RUNTIMES.forEach { runtime ->
+            // A package that leaves the runtime out reads the same as an environment the check rejects.
+            val support = checks.of(runtime).takeIf { declared.allows(runtime) } ?: RuntimeSupport.EnvironmentUnsupported
+            val available = support == RuntimeSupport.Supported
+            val root = runtimeSupportText(runtime, support)
+            ChoiceRow(
+                label = stringResource(runtime.label),
+                selected = runtime == selected,
+                onClick = { onSelect(runtime) },
+                supporting = stringResource(root) + "\n" + stringResource(runtime.description),
+                tag = if (runtime == RuntimeKind.ChrootNg) stringResource(R.string.runtime_experimental) else null,
+                enabled = available,
+            )
+        }
+    }
+}
+
+private val RuntimeKind.description: Int
+    get() = when (this) {
+        RuntimeKind.PRoot -> R.string.runtime_proot_body
+        RuntimeKind.ChrootNg -> R.string.runtime_chroot_ng_body
+        RuntimeKind.Chroot -> R.string.runtime_chroot_body
+        RuntimeKind.Avf, RuntimeKind.Termux -> error("$this is not a rootfs runtime")
+    }
+
+/**
+ * List rows carry their own 16 dp inset. Reaching 16 dp past the column on each side puts their
+ * content in line with the headings and fields of a form that has no inset of its own.
+ */
+internal fun Modifier.rowBleed(): Modifier = layout { measurable, constraints ->
+    val bleed = 16.dp.roundToPx()
+    val wide = constraints.copy(
+        minWidth = constraints.minWidth + bleed * 2,
+        maxWidth = constraints.maxWidth + bleed * 2,
+    )
+    val placeable = measurable.measure(wide)
+    layout(placeable.width - bleed * 2, placeable.height) { placeable.place(-bleed, 0) }
+}
+
+/**
+ * The line that says whether a runtime needs root and, when it can't run, why. The runtime choice
+ * and a start that a check stopped use the same words, so a failure points back to the choice.
+ */
+internal fun runtimeSupportText(runtime: RuntimeKind, support: RuntimeSupport): Int {
+    val needsRoot = runtime == RuntimeKind.Chroot
+    return when (support) {
+        RuntimeSupport.Supported -> if (needsRoot) R.string.runtime_root else R.string.runtime_no_root
+        RuntimeSupport.NotRooted -> R.string.runtime_root_missing
+        RuntimeSupport.DeviceUnsupported ->
+            if (needsRoot) R.string.runtime_root_device_unsupported else R.string.runtime_no_root_device_unsupported
+        RuntimeSupport.EnvironmentUnsupported ->
+            if (needsRoot) R.string.runtime_root_environment_unsupported else R.string.runtime_no_root_environment_unsupported
+    }
+}
+
+/** The message an install failure maps to; shared by the environment card and install progress. */
+internal val EnvironmentFailure.Install.failureLabel: Int
+    get() = when (this) {
+        EnvironmentFailure.Install.NoNetwork -> R.string.failure_install_no_network
+        EnvironmentFailure.Install.Download -> R.string.failure_install_download
+        EnvironmentFailure.Install.Verify -> R.string.failure_install_verify
+        EnvironmentFailure.Install.Space -> R.string.failure_install_space
+        EnvironmentFailure.Install.Files -> R.string.failure_install_files
+    }
+
+/** Why a failed environment did not start or could not be installed: the check or download that stopped it. */
+internal val LinuxEnvironment.failureText: Int
+    get() = when (val failure = failure) {
+        is EnvironmentFailure.RuntimeCheck -> runtimeSupportText(runtime, failure.support)
+        is EnvironmentFailure.Install -> failure.failureLabel
+        null -> R.string.mock_start_failure
+    }

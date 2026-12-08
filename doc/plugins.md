@@ -2,7 +2,7 @@
 
 # 插件开发
 
-写给第一次给 ZeroTermux‑Next 写插件的人。插件能做什么、为什么这样设计，见 [runtime.md](runtime.md) 的“插件”和“下载站与清单”两节；本文按动手顺序写：能做什么、包里放什么、`plugin.json` 怎么写、脚本怎么应答、在本机怎么试、怎么发布。字段的最终判定以应用里的解析代码为准（`app/src/main/java/io/zerotermux/next/plugins/`）。
+写给第一次给 ZeroTermux‑Next 写插件的人。插件能做什么、为什么这样设计，见 [runtime.md](runtime.md) 的“插件”和“下载站与清单”两节；本文按动手顺序写：能做什么、包里放什么、`plugin.json` 怎么写、脚本怎么应答、在本机怎么试、怎么发布。字段的最终判定以应用里的解析代码为准（`app/src/main/java/dev/zerotermux/plugins/`）。
 
 ## 能做什么
 

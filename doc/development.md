@@ -15,7 +15,7 @@
 python3 tools/upstream.py prepare
 ./gradlew :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkNativeAlignment
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n io.zerotermux.next/.MainActivity
+adb shell am start -n dev.zerotermux/.MainActivity
 ```
 
 | 构建类型 | 用途 |
@@ -49,7 +49,7 @@ adb shell am start -n io.zerotermux.next/.MainActivity
 - 导入导出使用 `.ztpreview` 清单，只包含名称和发行版类型，以 `application/octet-stream` 写出以保留扩展名。
 - 环境记录用本地稳定 ID 区分；运行状态和终端会话在进程重开后重置。
 - AI 助手现在发出真实请求。`ai/data/RealAi` 是正式后端：`ai/data/AiHttp` 只负责 HTTP 传输（JDK HttpURLConnection，无第三方网络库），`ai/data/AiApi` 组装 OpenAI Chat Completions 与 Anthropic Messages 两种格式的请求并解析应答、把 HTTP 状态和服务商错误体映射为 `AiFailure` 种类，`RealAi` 组装系统提示词和用户消息（任务、可选的环境信息、每步命令与输出，含截断规则，见 design.md）。API 密钥由 `ai/data/AiKeyStore` 用 Android Keystore 封存。连接测试和模型列表走同一套请求。`ai/data/MockAiAgent` 与 `MockAiAssistant` 保留为模拟后端，接入点在 `ZeroTermuxApp` 的 `aiNext` 与 `SettingsRoute` 的 check/loadModels，目前仍接真实后端。单元测试在 `app/src/test/.../ai/data/`：`AiApiTest` 测请求组装与应答解析，`RealAiTest` 用本机 HttpServer 假服务端走 check/models/next 全流程，`AiKeyStoreTest` 用内存存储与伪封装器测密钥读写。
-- 长按图标的入口可以用 adb 直接触发，例如 `adb shell am start -a io.zerotermux.next.action.REPAIR -n io.zerotermux.next/.MainActivity`，其余动作是 `CONTINUE`、`NEW_SESSION`、`SSH`、`PLUGINS`。
+- 长按图标的入口可以用 adb 直接触发，例如 `adb shell am start -a dev.zerotermux.action.REPAIR -n dev.zerotermux/.MainActivity`，其余动作是 `CONTINUE`、`NEW_SESSION`、`SSH`、`PLUGINS`。
 
 ## 本地化
 

@@ -2,7 +2,7 @@
 
 # Plugin development
 
-For people writing their first ZeroTermux‑Next plugin. What plugins can do and why they are designed this way are in "Plugins" and "Download site and catalog" in [runtime.en.md](runtime.en.md); this document follows the order of work: what you can build, what goes in the package, how to write `plugin.json`, how scripts answer, how to try it locally, and how to publish. The parsing code in `app/src/main/java/io/zerotermux/next/plugins/` is the final authority on every field.
+For people writing their first ZeroTermux‑Next plugin. What plugins can do and why they are designed this way are in "Plugins" and "Download site and catalog" in [runtime.en.md](runtime.en.md); this document follows the order of work: what you can build, what goes in the package, how to write `plugin.json`, how scripts answer, how to try it locally, and how to publish. The parsing code in `app/src/main/java/dev/zerotermux/plugins/` is the final authority on every field.
 
 ## What you can build
 

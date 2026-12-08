@@ -26,7 +26,7 @@ app/                 Android app (currently the only module)
   build.gradle.kts   Build types (debug, demo, release) and the checkArchitecture task
   src/main/
     AndroidManifest.xml
-    java/io/zerotermux/next/   Kotlin sources, split by feature into packages; see next section
+    java/dev/zerotermux/   Kotlin sources, split by feature into packages; see next section
     cpp/                       Native code: the libztpty.so local pseudo-terminal, called from terminal/data/PtyProcess via JNI
     res/                       Copy (values, values-zh), icons, shortcuts, locale config
 gradle/, gradlew     Gradle Wrapper
@@ -34,7 +34,7 @@ gradle/, gradlew     Gradle Wrapper
 
 ## Packages
 
-The source root package is `io.zerotermux.next`, which contains only `MainActivity`. The rest of the code is split by feature; inside each feature package there are three layers:
+The source root package is `dev.zerotermux`, which contains only `MainActivity`. The rest of the code is split by feature; inside each feature package there are three layers:
 
 - **Package root**: pure data types, such as `LinuxEnvironment` and `SshKey`. Both the interface and the data layer can use them.
 - **`data/`**: storage, backends, and code that reads and writes files, such as `SshKeyStore` and `MockEnvironmentBackend`.

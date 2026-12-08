@@ -1,0 +1,217 @@
+package dev.zerotermux.runtime.data
+
+import dev.zerotermux.runtime.ChrootBind
+import dev.zerotermux.runtime.ChrootOptions
+import dev.zerotermux.runtime.ChrootTeardownStep
+import dev.zerotermux.runtime.LaunchSpec
+import dev.zerotermux.runtime.RuntimePaths
+
+/**
+ * Launch arguments for ruri (https://github.com/RuriOSS/ruri), the
+ * chroot (SU) runtime for distribution environments on rooted
+ * devices. ruri ships as a static executable named libruri.so in the native
+ * library directory and runs through `su -c`, like the other engines.
+ *
+ * The packaged build disables libcap and libseccomp (the Android NDK has
+ * neither), so ruri offers no capability or seccomp options and none are
+ * emitted here; .rurienv tracking stays enabled so `ruri -U` can undo a
+ * session.
+ */
+internal object ChrootLaunch {
+
+    /**
+     * `su -c '<libruri.so> <options> <rootfs> <program> <args>'`. ruri clears
+     * the container environment itself and presets PATH, TMPDIR, SHELL,
+     * TERM and LANG; the -e pairs then apply the same guest environment the
+     * other rootfs engines get, so the container sees only those variables.
+     * [workDir] is the guest working directory for -W; null leaves ruri's
+     * default (/).
+     */
+    fun launch(
+        paths: RuntimePaths,
+        rootfs: String,
+        options: ChrootOptions,
+        program: String,
+        args: List<String> = emptyList(),
+        extraEnv: Map<String, String> = emptyMap(),
+        workDir: String? = null,
+    ): LaunchSpec {
+        val argv = ruriArguments(rootfs, options, program, args, extraEnv, workDir)
+        val command = shellJoin(listOf(ruriPath(paths)) + argv)
+        return suSpec(paths, command)
+    }
+
+    /** `su -c '<libruri.so> -U <rootfs>'`: kills the container's processes and unmounts its mounts. */
+    fun stop(paths: RuntimePaths, rootfs: String): LaunchSpec {
+        val command = shellJoin(listOf(ruriPath(paths), "-U", normalizeRootfs(rootfs)))
+        return suSpec(paths, command)
+    }
+
+    /**
+     * The ordered steps that must run before a chroot environment's rootfs may
+     * be deleted: [ChrootTeardownStep.Stop] first undoes the session's mounts,
+     * then [ChrootTeardownStep.VerifyUnmounted] proves nothing is left under
+     * the rootfs — rm -rf follows a live bind mount and has destroyed internal
+     * storage before (doc/runtime.md). The caller runs them in order and must
+     * not delete while the mount check still reports entries.
+     */
+    fun teardownSteps(paths: RuntimePaths, rootfs: String): List<ChrootTeardownStep> =
+        listOf(
+            ChrootTeardownStep.Stop(stop(paths, rootfs)),
+            ChrootTeardownStep.VerifyUnmounted(normalizeRootfs(rootfs)),
+        )
+
+    /**
+     * The ruri command line as separate words, without the su wrapper and
+     * without quoting: options first, then the rootfs, then the guest
+     * program and its arguments — ruri treats everything after the first
+     * non-option argument as the container directory.
+     */
+    fun ruriArguments(
+        rootfs: String,
+        options: ChrootOptions,
+        program: String,
+        args: List<String>,
+        extraEnv: Map<String, String>,
+        workDir: String? = null,
+    ): List<String> {
+        val normalized = normalizeRootfs(rootfs)
+        val argv = mutableListOf<String>()
+        if (options.unshare) argv += "-u"
+        if (options.readOnlyRootfs) argv += "-R"
+        options.hostname?.let { hostname ->
+            require(options.unshare) {
+                "hostname needs unshare: ruri applies -t inside the UTS namespace only"
+            }
+            require(hostname.isNotBlank()) { "hostname must not be blank" }
+            argv += listOf("-t", hostname)
+        }
+        options.memoryLimitMb?.let {
+            require(it > 0) { "memoryLimitMb must be positive: $it" }
+            argv += listOf("-l", "memory=${it}M")
+        }
+        options.cpuPercent?.let {
+            require(it in 1..100) { "cpuPercent must be in 1..100: $it" }
+            argv += listOf("-l", "cpupercent=$it")
+        }
+        for (bind in binds(options)) {
+            require(bind.hostPath.startsWith("/")) {
+                "bind host path must be absolute: ${bind.hostPath}"
+            }
+            require(bind.guestPath.startsWith("/") && bind.guestPath != "/") {
+                "bind guest path must be absolute inside the container: ${bind.guestPath}"
+            }
+            // BIND: forces bind semantics; without it a regular file source
+            // is first probed as a disk image (losetup) before falling back.
+            argv += if (bind.readOnly) "-M" else "-m"
+            argv += listOf("BIND:${bind.hostPath}", bind.guestPath)
+        }
+        if (options.dnsServers.isNotEmpty()) {
+            options.dnsServers.forEach(::requireDnsServer)
+            argv += listOf("-m", "BIND:${resolvConfPath(normalized)}", "/etc/resolv.conf")
+        }
+        for ((key, value) in rootfsGuestEnv(true, extraEnv)) {
+            argv += listOf("-e", key, value)
+        }
+        if (workDir != null) {
+            require(workDir.startsWith("/")) {
+                "workDir must be an absolute guest path: $workDir"
+            }
+            argv += listOf("-W", workDir)
+        }
+        argv += normalized
+        argv += program
+        argv += args
+        return argv
+    }
+
+    /**
+     * Mount points from /proc/mounts text that are [rootfs] itself or inside
+     * it, with kernel octal escapes resolved. The caller must not delete the
+     * rootfs while this returns non-empty: rm -rf follows a live bind mount
+     * and deletes the mounted filesystem's contents — another project lost
+     * its whole internal storage to exactly that (doc/runtime.md). [rootfs]
+     * must be the canonical absolute path, since /proc/mounts shows resolved
+     * paths.
+     */
+    fun mountsUnder(rootfs: String, mountsText: String): List<String> {
+        val root = normalizeRootfs(rootfs)
+        val prefix = "$root/"
+        return mountsText.lineSequence()
+            .mapNotNull { line ->
+                val fields = line.trim().split(WHITESPACE)
+                if (fields.size < 2) null else unescapeMountPoint(fields[1])
+            }
+            .filter { it == root || it.startsWith(prefix) }
+            .toList()
+    }
+
+    /**
+     * Host file bound over /etc/resolv.conf when [ChrootOptions.dnsServers]
+     * is set; the caller writes [resolvConfContent] there before launch. It
+     * sits next to the rootfs so removing the environment removes it too.
+     */
+    fun resolvConfPath(rootfs: String): String =
+        "${normalizeRootfs(rootfs).substringBeforeLast('/')}/resolv.conf"
+
+    /** Content for the file [resolvConfPath] points at: one nameserver line per server. */
+    fun resolvConfContent(dnsServers: List<String>): String {
+        require(dnsServers.isNotEmpty()) { "dnsServers must not be empty" }
+        dnsServers.forEach(::requireDnsServer)
+        return dnsServers.joinToString("") { "nameserver $it\n" }
+    }
+
+    private fun suSpec(paths: RuntimePaths, command: String): LaunchSpec =
+        LaunchSpec(
+            requireNotNull(paths.suPath) { "no su on PATH" },
+            listOf("-c", command),
+            emptyMap(),
+            paths.filesDir,
+        )
+
+    private fun ruriPath(paths: RuntimePaths) = "${paths.nativeLibraryDir}/libruri.so"
+
+    private fun normalizeRootfs(rootfs: String): String {
+        require(rootfs.startsWith("/")) { "rootfs must be an absolute path: $rootfs" }
+        val trimmed = rootfs.trimEnd('/')
+        require(trimmed.isNotEmpty()) { "rootfs must not be /: $rootfs" }
+        return trimmed
+    }
+
+    private fun binds(options: ChrootOptions): List<ChrootBind> {
+        val result = options.extraBinds.toMutableList()
+        if (options.bindSharedStorage) {
+            result += ChrootBind("/sdcard", options.sharedStorageMountPoint)
+        }
+        return result
+    }
+
+    private fun requireDnsServer(server: String) {
+        // resolv.conf is line-based; a token with whitespace could smuggle in
+        // extra directives, so only a single non-blank token is accepted.
+        require(server.isNotBlank() && server.none { it.isWhitespace() }) {
+            "DNS server must be a single token: '$server'"
+        }
+    }
+
+    private val WHITESPACE = Regex("\\s+")
+    private val OCTAL_ESCAPE = Regex("\\\\([0-7]{3})")
+
+    /** /proc/mounts escapes space, tab, newline and backslash as \NNN octal. */
+    private fun unescapeMountPoint(field: String): String =
+        OCTAL_ESCAPE.replace(field) { match ->
+            match.groupValues[1].toInt(8).toChar().toString()
+        }
+
+    private val SAFE_SHELL_ARG = Regex("[A-Za-z0-9_@%+=:,./-]+")
+
+    /** POSIX single-quote escaping: safe characters pass through, the rest is wrapped in '…'. */
+    fun shellQuote(arg: String): String =
+        if (SAFE_SHELL_ARG.matches(arg)) {
+            arg
+        } else {
+            "'" + arg.replace("'", "'\\''") + "'"
+        }
+
+    private fun shellJoin(args: List<String>) = args.joinToString(" ") { shellQuote(it) }
+}

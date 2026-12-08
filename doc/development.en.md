@@ -15,7 +15,7 @@
 python3 tools/upstream.py prepare
 ./gradlew :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkNativeAlignment
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n io.zerotermux.next/.MainActivity
+adb shell am start -n dev.zerotermux/.MainActivity
 ```
 
 | Build type | Purpose |
@@ -49,7 +49,7 @@ Sources are split by feature package. What each package contains and how the par
 - Import and export use the `.ztpreview` manifest, which contains only the name and distribution type, and is written as `application/octet-stream` to preserve the extension.
 - Environment records are distinguished by a local stable ID; run state and terminal sessions reset after the process restarts.
 - The AI assistant now sends real requests. `ai/data/RealAi` is the production backend: `ai/data/AiHttp` is the only network code (JDK HttpURLConnection, no third-party HTTP library), `ai/data/AiApi` assembles requests for the OpenAI Chat Completions and Anthropic Messages formats, parses replies, and maps HTTP statuses and provider error bodies to `AiFailure` kinds, and `RealAi` assembles the system prompt and the user message (task, optional environment details, each step's command and output, with the truncation rules in design.md). The API key is sealed by `ai/data/AiKeyStore` with the Android Keystore. The connection test and model list go through the same requests. `ai/data/MockAiAgent` and `MockAiAssistant` remain as the mock backend; the wiring points are `aiNext` in `ZeroTermuxApp` and check/loadModels in `SettingsRoute`, currently wired to the real backend. Unit tests live in `app/src/test/.../ai/data/`: `AiApiTest` covers request assembly and reply parsing, `RealAiTest` runs check/models/next against a local HttpServer fake, and `AiKeyStoreTest` covers key storage with in-memory storage and a fake sealer.
-- Entries from long-pressing the icon can be triggered directly with adb, for example `adb shell am start -a io.zerotermux.next.action.REPAIR -n io.zerotermux.next/.MainActivity`; the other actions are `CONTINUE`, `NEW_SESSION`, `SSH`, `PLUGINS`.
+- Entries from long-pressing the icon can be triggered directly with adb, for example `adb shell am start -a dev.zerotermux.action.REPAIR -n dev.zerotermux/.MainActivity`; the other actions are `CONTINUE`, `NEW_SESSION`, `SSH`, `PLUGINS`.
 
 ## Localization
 

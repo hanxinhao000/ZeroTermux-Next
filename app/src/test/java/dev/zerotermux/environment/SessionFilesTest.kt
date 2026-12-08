@@ -1,0 +1,84 @@
+package dev.zerotermux.environment
+
+import dev.zerotermux.environment.data.environmentFilesPresent
+import dev.zerotermux.environment.data.environmentRootfsDir
+import dev.zerotermux.environment.data.rootfsShell
+import dev.zerotermux.environment.data.termuxShell
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/**
+ * The mock/real boundary of terminal sessions: an environment counts as installed only
+ * when its files are really on disk, and the shell probe picks bash over sh.
+ */
+class SessionFilesTest {
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    private lateinit var filesDir: File
+
+    @org.junit.Before
+    fun setUp() {
+        filesDir = temporaryFolder.newFolder("files")
+    }
+
+    private fun environment(runtime: RuntimeKind, id: Long = 7) = LinuxEnvironment(
+        id = id,
+        distribution = if (runtime == RuntimeKind.Termux) Distribution.Termux else Distribution.Debian,
+        runtime = runtime,
+        storage = "1 GB",
+        status = EnvironmentStatus.Stopped,
+    )
+
+    @Test
+    fun termuxCountsOnlyOnceItsPrefixExists() {
+        val termux = environment(RuntimeKind.Termux)
+        assertFalse(environmentFilesPresent(filesDir, termux))
+        File(filesDir, "usr").mkdirs()
+        assertTrue(environmentFilesPresent(filesDir, termux))
+    }
+
+    @Test
+    fun rootfsEnvironmentCountsOnlyOnceItsRootfsExists() {
+        val env = environment(RuntimeKind.PRoot)
+        assertFalse(environmentFilesPresent(filesDir, env))
+        environmentRootfsDir(filesDir, env).mkdirs()
+        assertTrue(environmentFilesPresent(filesDir, env))
+        // A different environment's rootfs does not count for this one.
+        assertFalse(environmentFilesPresent(filesDir, environment(RuntimeKind.PRoot, id = 8)))
+    }
+
+    @Test
+    fun avfNeverHasSessionFiles() {
+        assertFalse(environmentFilesPresent(filesDir, environment(RuntimeKind.Avf)))
+    }
+
+    @Test
+    fun rootfsDirSitsNextToTheEnvironmentHome() {
+        val dir = environmentRootfsDir(filesDir, environment(RuntimeKind.ChrootNg, id = 9))
+        assertEquals(File(filesDir, "environments/9/rootfs"), dir)
+    }
+
+    @Test
+    fun termuxShellPrefersBashInsideThePrefix() {
+        assertEquals("/data/data/com.termux/files/usr/bin/sh", termuxShell(filesDir))
+        File(filesDir, "usr/bin").mkdirs()
+        File(filesDir, "usr/bin/bash").writeText("#!/bin/sh\n")
+        assertEquals("/data/data/com.termux/files/usr/bin/bash", termuxShell(filesDir))
+    }
+
+    @Test
+    fun rootfsShellPrefersBashInsideTheRootfs() {
+        val rootfs = temporaryFolder.newFolder("rootfs")
+        assertEquals("/bin/sh", rootfsShell(rootfs))
+        File(rootfs, "bin").mkdirs()
+        File(rootfs, "bin/bash").writeText("#!/bin/sh\n")
+        assertEquals("/bin/bash", rootfsShell(rootfs))
+    }
+}

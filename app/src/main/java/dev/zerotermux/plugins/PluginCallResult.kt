@@ -1,0 +1,33 @@
+package dev.zerotermux.plugins
+
+/**
+ * The outcome of one plugin script call as the interface needs it: a usable
+ * response, a failure with a message fit for people, or "this environment cannot
+ * host plugin scripts at all".
+ */
+internal sealed interface PluginCallResult {
+    /** The script answered with a valid protocol response; [PluginResponse.ok] says whether it succeeded. */
+    data class Responded(val response: PluginResponse) : PluginCallResult
+
+    /** The call failed; [kind] is null when the launch itself failed (bad spec, spawn error). */
+    data class Failed(val kind: ScriptFailureKind?, val message: String?) : PluginCallResult
+
+    /** The environment has no files or a runtime that cannot host plugin scripts. */
+    data object Unsupported : PluginCallResult
+}
+
+/** A panel the app can draw: parsed schema plus the data panel.load returned. */
+internal data class PluginPanelData(
+    val schema: PanelSchema,
+    /** Values to prefill the form; keys match [PanelField.key]. */
+    val values: Map<String, Any?>,
+    val items: List<PanelItem>,
+)
+
+/** The outcome of loading a panel: ready to show, failed, or unsupported here. */
+internal sealed interface PluginPanelResult {
+    data class Ready(val panel: PluginPanelData) : PluginPanelResult
+    /** [message] is the script's own error or failure text when there is one. */
+    data class Failed(val message: String?) : PluginPanelResult
+    data object Unsupported : PluginPanelResult
+}

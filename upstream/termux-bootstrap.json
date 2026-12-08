@@ -21,7 +21,7 @@
   },
   "outputs": [],
   "verify": [
-    "unittest:io.zerotermux.next.runtime.TermuxBootstrapTest",
+    "unittest:dev.zerotermux.runtime.TermuxBootstrapTest",
     "设备实测清单第 1 条至第 3 条"
   ],
   "notes": {

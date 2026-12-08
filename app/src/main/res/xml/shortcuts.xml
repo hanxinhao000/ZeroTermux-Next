@@ -9,8 +9,8 @@
         android:shortcutShortLabel="@string/repair_mode"
         android:shortcutLongLabel="@string/repair_mode">
         <intent
-            android:action="io.zerotermux.next.action.REPAIR"
-            android:targetPackage="io.zerotermux.next"
-            android:targetClass="io.zerotermux.next.MainActivity" />
+            android:action="dev.zerotermux.action.REPAIR"
+            android:targetPackage="dev.zerotermux"
+            android:targetClass="dev.zerotermux.MainActivity" />
     </shortcut>
 </shortcuts>
