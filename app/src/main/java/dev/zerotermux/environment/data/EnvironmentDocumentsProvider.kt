@@ -11,6 +11,7 @@ import android.provider.DocumentsContract.Root
 import android.provider.DocumentsProvider
 import android.webkit.MimeTypeMap
 import dev.zerotermux.R
+import dev.zerotermux.common.deleteTree
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.label
@@ -159,7 +160,9 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
 
     override fun deleteDocument(documentId: String) {
         val resolved = resolve(documentId)
-        if (resolved.path.isEmpty() || !deleteTree(resolved.file)) throw FileNotFoundException(documentId)
+        if (resolved.path.isEmpty() || !deleteTree(resolved.file.toPath())) {
+            throw FileNotFoundException(documentId)
+        }
     }
 
     override fun renameDocument(documentId: String, displayName: String): String? {
@@ -271,14 +274,6 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
         if (!Files.isSymbolicLink(file.toPath())) return true
         val home = environmentHome(environment) ?: return false
         return isInsideRoot(home, file)
-    }
-
-    /** Deletes a tree without following symlinks, so a link inside can never delete outside files. */
-    private fun deleteTree(file: File): Boolean {
-        if (file.isDirectory && !Files.isSymbolicLink(file.toPath())) {
-            file.listFiles()?.forEach { deleteTree(it) }
-        }
-        return file.delete()
     }
 
     private fun copyTree(source: File, target: File) {

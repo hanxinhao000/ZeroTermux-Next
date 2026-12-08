@@ -1,11 +1,11 @@
 package dev.zerotermux.runtime.data
 
 import android.content.res.AssetManager
+import dev.zerotermux.common.deleteTree
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
-import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
@@ -170,8 +170,10 @@ internal object TermuxBootstrap {
         if (Files.exists(prefixPath)) {
             return Result.IoError("prefix already exists: ${prefix.path}")
         }
+        if (!deleteTree(stagingPath)) {
+            return Result.IoError("cannot prepare ${staging.path}")
+        }
         try {
-            if (Files.exists(stagingPath)) deleteTree(stagingPath)
             Files.createDirectories(stagingPath)
         } catch (e: IOException) {
             return Result.IoError(e.message ?: "cannot prepare ${staging.path}")
@@ -194,7 +196,7 @@ internal object TermuxBootstrap {
             Result.IoError(e.message ?: e.javaClass.simpleName)
         }
         if (result !is Result.Success) {
-            runCatching { deleteTree(stagingPath) }
+            deleteTree(stagingPath)
         }
         return result
     }
@@ -303,16 +305,6 @@ internal object TermuxBootstrap {
         }
     }
 
-
-    private fun deleteTree(root: Path) {
-        // NOFOLLOW: a symlink to a directory must be removed as a link, never walked into.
-        if (Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
-            Files.newDirectoryStream(root).use { children ->
-                for (child in children) deleteTree(child)
-            }
-        }
-        Files.deleteIfExists(root)
-    }
 
     private fun addSaturated(total: Long, size: Long): Long = when {
         size < 0 -> total

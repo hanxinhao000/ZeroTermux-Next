@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import dev.zerotermux.common.deleteTree
 import dev.zerotermux.download.DownloadChunks
 import dev.zerotermux.download.DownloadRequest
 import dev.zerotermux.download.DownloadResult
@@ -182,7 +183,7 @@ internal class RootfsInstaller(
                 ?: RootfsInstall.Phase.Download
             // Whatever the run left in staging is not resumable state; the next try starts
             // clean. It goes first so the state never shows Failed while residue remains.
-            deleteTree(stagingDir(id))
+            deleteTree(stagingDir(id).toPath())
             setState(id, RootfsInstall.Failed(EnvironmentFailure.Install.Files, phase))
         }
     }
@@ -218,7 +219,7 @@ internal class RootfsInstaller(
                         is DownloadResult.Success -> Unit
                         is DownloadResult.ChecksumMismatch -> {
                             // The archive on disk cannot be trusted; drop it and its resume state.
-                            deleteTree(downloadDir(id))
+                            deleteTree(downloadDir(id).toPath())
                             return fail(id, EnvironmentFailure.Install.Verify, RootfsInstall.Phase.Download, deterministic = true)
                         }
                         is DownloadResult.InsufficientSpace ->
@@ -241,7 +242,7 @@ internal class RootfsInstaller(
                     ),
                 )
                 checkActive()
-                deleteTree(staging)
+                deleteTree(staging.toPath())
                 val unpacked = unpack(archive, staging, source) { bytes ->
                     checkActive()
                     setState(
@@ -257,7 +258,7 @@ internal class RootfsInstaller(
                 }
                 if (unpacked !is RootfsUnpack.Result.Success) {
                     // A failed unpack leaves no resumable state; the next try starts clean.
-                    deleteTree(staging)
+                    deleteTree(staging.toPath())
                 }
                 when (unpacked) {
                     is RootfsUnpack.Result.Success -> Unit
@@ -268,11 +269,11 @@ internal class RootfsInstaller(
                     )
                 }
                 checkActive()
-                deleteTree(rootfs)
+                deleteTree(rootfs.toPath())
                 try {
                     Files.move(staging.toPath(), rootfs.toPath())
                 } catch (e: Exception) {
-                    deleteTree(staging)
+                    deleteTree(staging.toPath())
                     return fail(
                         id, EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack, deterministic = true,
                     )
@@ -300,8 +301,8 @@ internal class RootfsInstaller(
             }
             checkActive()
             // The archive and any resume state are no longer needed once the rootfs is complete.
-            deleteTree(downloadDir(id))
-            deleteTree(staging)
+            deleteTree(downloadDir(id).toPath())
+            deleteTree(staging.toPath())
             // The marker lands last: it is what "installed" means, so a kill anywhere above
             // resumes at the missing step instead of reporting a half-configured rootfs.
             runCatching { rootfsReadyMarker(filesDir, id).apply { parentFile?.mkdirs() }.writeText("") }
@@ -326,18 +327,6 @@ internal class RootfsInstaller(
         }
         setState(id, state)
         return state
-    }
-
-    private fun deleteTree(dir: File) {
-        if (!dir.exists()) return
-        dir.walkBottomUp().forEach { file ->
-            // Never follow links out of the tree; everything under envDir is ours to remove.
-            runCatching { if (file.isDirectory && !Files.isSymbolicLink(file.toPath())) {
-                file.delete()
-            } else {
-                Files.deleteIfExists(file.toPath())
-            } }
-        }
     }
 }
 

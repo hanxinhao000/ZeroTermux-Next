@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins.data
 
+import dev.zerotermux.common.deleteTree
 import dev.zerotermux.plugins.PluginManifest
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -7,7 +8,6 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.file.FileSystems
 import java.nio.file.Files
-import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermission
@@ -148,8 +148,10 @@ internal object PluginPackages {
         val pluginDir = File(pluginsRoot, manifest.id)
         val stagingPath = pluginDir.toPath().resolve("$STAGING_PREFIX${manifest.version}")
         val targetPath = pluginDir.toPath().resolve(manifest.version)
+        if (!deleteTree(stagingPath)) {
+            return PackageResult.IoError("cannot prepare ${stagingPath}")
+        }
         try {
-            if (Files.exists(stagingPath)) deleteTree(stagingPath)
             Files.createDirectories(stagingPath)
         } catch (e: IOException) {
             return PackageResult.IoError(e.message ?: "cannot prepare ${stagingPath}")
@@ -172,7 +174,7 @@ internal object PluginPackages {
             PackageResult.IoError(e.message ?: e.javaClass.simpleName)
         }
         if (result !is PackageResult.Success) {
-            runCatching { deleteTree(stagingPath) }
+            deleteTree(stagingPath)
             // A plugin directory left empty by the failed install is removed again.
             if (pluginDir.isDirectory && pluginDir.listFiles()?.isEmpty() == true) {
                 runCatching { pluginDir.delete() }
@@ -192,7 +194,9 @@ internal object PluginPackages {
             val keep = readPointer(File(dir, CURRENT_FILE)) ?: return false
             if (!File(dir, keep).isDirectory) return false
             dir.listFiles()?.forEach { child ->
-                if (child.isDirectory && child.name != keep) deleteTree(child.toPath())
+                if (child.isDirectory && child.name != keep && !deleteTree(child.toPath())) {
+                    return false
+                }
             }
             File(dir, PREVIOUS_FILE).delete()
             true
@@ -218,7 +222,7 @@ internal object PluginPackages {
             previous.delete()
             // The version that was current is now unreferenced; drop it like commit would.
             if (failed != null && failed != target && isSafeComponent(failed)) {
-                runCatching { deleteTree(File(dir, failed).toPath()) }
+                deleteTree(File(dir, failed).toPath())
             }
             true
         } catch (e: IOException) {
@@ -234,8 +238,8 @@ internal object PluginPackages {
      */
     fun uninstall(pluginsRoot: File, id: String, dataRoot: File): Boolean {
         if (!isSafeComponent(id)) return false
-        val pluginGone = runCatching { deleteTree(File(pluginsRoot, id).toPath()) }.isSuccess
-        if (pluginGone) runCatching { deleteTree(File(dataRoot, id).toPath()) }
+        val pluginGone = deleteTree(File(pluginsRoot, id).toPath())
+        if (pluginGone) deleteTree(File(dataRoot, id).toPath())
         return pluginGone
     }
 
@@ -543,7 +547,7 @@ internal object PluginPackages {
             return
         }
         val replaced = target.resolveSibling("$REPLACED_PREFIX${target.fileName}")
-        if (Files.exists(replaced)) deleteTree(replaced)
+        if (!deleteTree(replaced)) throw IOException("cannot remove ${replaced}")
         Files.move(target, replaced, StandardCopyOption.ATOMIC_MOVE)
         try {
             Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE)
@@ -551,6 +555,7 @@ internal object PluginPackages {
             runCatching { Files.move(replaced, target, StandardCopyOption.ATOMIC_MOVE) }
             throw e
         }
+        // Janitorial only: the new version is already in place, a leftover is pruned later.
         deleteTree(replaced)
     }
 
@@ -590,16 +595,6 @@ internal object PluginPackages {
 
     private fun pluginDirOrNull(pluginsRoot: File, id: String): File? =
         if (isSafeComponent(id)) File(pluginsRoot, id) else null
-
-    private fun deleteTree(root: Path) {
-        // NOFOLLOW: a symlink to a directory must be removed as a link, never walked into.
-        if (Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
-            Files.newDirectoryStream(root).use { children ->
-                for (child in children) deleteTree(child)
-            }
-        }
-        Files.deleteIfExists(root)
-    }
 
     /**
      * Ids and versions become directory names under the plugins root, so they start with a
