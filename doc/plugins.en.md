@@ -426,6 +426,8 @@ Point `ZT_PLUGIN_DIR` at the plugin directory and `ZT_PLUGIN_DATA` at a writable
 
 The top row of the plugin marketplace, "Install from file", opens the system file picker for a `.ztplugin` file. A package that passes every check is unpacked under the app's data directory as `<plugin id>/<version>/` and its detail page opens right away; a bad manifest or package shows the reason it was rejected.
 
+The marketplace also lists the plugins the download site's catalog carries: official and community entries carry a tag, and community entries name the sharer and install count. Installing or updating first fetches and verifies the `.ztplugin` through the shared downloader (progress is shown, the download can be cancelled, failures say why), and the verified file goes through the same confirm page as "Install from file"; the environments it applies to are picked there before anything installs. An entry's `runtimes` limit which backends it can be installed on; an installed older version shows as updatable, and an update takes the same flow with the confirm page listing the extension points and execution capabilities the new version adds.
+
 Once installed:
 
 - The detail page enables or disables the plugin, picks the environments it applies to, uninstalls it, and rolls back to the previous version when one is kept.
@@ -436,7 +438,7 @@ Once installed:
 
 Scripts only run in environments whose files are really on the device and whose runtime can host them (Termux, PRoot, chroot-ng); example environments and SSH sessions never run plugin scripts. To debug a script, run the protocol by hand as above first, then read the failure reason shown in the interface (timeout, too much output, exit code, and unreadable response each have their own message).
 
-The `runtimes` and `backgroundTasks` extension points are parsed from the manifest but not wired to the interface yet; the marketplace list itself (catalog.json downloads) is connected by the download feature.
+The `runtimes` (plugin-provided runtimes) and `backgroundTasks` extension points are parsed from the manifest but not wired to the interface yet.
 
 ## Publishing
 
