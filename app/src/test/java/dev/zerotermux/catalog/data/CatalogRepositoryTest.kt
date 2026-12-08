@@ -57,10 +57,10 @@ class CatalogRepositoryTest {
     }
 
     /** A catalog with one rootfs item whose id marks which site produced it. */
-    private fun catalogBytes(itemId: String): ByteArray {
+    private fun catalogBytes(itemId: String, generatedAt: Long = 1_700_000_000): ByteArray {
         val catalog = JSONObject()
             .put("schema", 1)
-            .put("generatedAt", 1700000000)
+            .put("generatedAt", generatedAt)
             .put(
                 "items",
                 org.json.JSONArray().put(
@@ -131,8 +131,7 @@ class CatalogRepositoryTest {
         }
         val state = awaitState(repository)
         assertEquals(listOf("from-b"), rootfsIds(state))
-        assertTrue(File(cacheDir, CatalogStore.CATALOG_FILE).isFile)
-        assertTrue(File(cacheDir, CatalogStore.SIGNATURE_FILE).isFile)
+        assertTrue(File(cacheDir, CatalogStore.CACHE_FILE).isFile)
     }
 
     @Test
@@ -158,7 +157,7 @@ class CatalogRepositoryTest {
         val repository = repository(listOf(siteA)) { bytes to "AAAA" }
         val state = awaitState(repository)
         assertEquals(CatalogState.Unreachable, state)
-        assertTrue(!File(cacheDir, CatalogStore.CATALOG_FILE).exists())
+        assertTrue(!File(cacheDir, CatalogStore.CACHE_FILE).exists())
     }
 
     @Test
@@ -198,8 +197,8 @@ class CatalogRepositoryTest {
     fun corruptCacheIsIgnored() = runBlocking {
         val bytes = catalogBytes("cached")
         assertTrue(CatalogStore.writeCache(cacheDir, bytes, sign(bytes), publicKey))
-        // Damage the stored catalog; the signature no longer verifies so the cache is dead.
-        File(cacheDir, CatalogStore.CATALOG_FILE).writeBytes(ByteArray(64) { 7 })
+        // Damage the stored record; the signature no longer verifies so the cache is dead.
+        File(cacheDir, CatalogStore.CACHE_FILE).writeBytes(ByteArray(64) { 7 })
         val repository = repository(listOf(siteA)) { null }
         assertEquals(CatalogState.Unreachable, awaitState(repository))
     }
@@ -214,6 +213,49 @@ class CatalogRepositoryTest {
         assertTrue(rootfsIds(state).isEmpty())
         assertEquals(1, (state as CatalogState.Ready).catalog.skipped.size)
         assertNull(state.catalog.items.firstOrNull() as? RootfsItem)
+    }
+
+    @Test
+    fun catalogWithoutGeneratedAtIsUnreachable() = runBlocking {
+        // generatedAt is required: without it there is no rollback baseline to trust,
+        // so even a validly signed catalog is refused.
+        val broken = """{"schema":1,"items":[]}""".toByteArray(Charsets.UTF_8)
+        val repository = repository(listOf(siteA)) { broken to sign(broken) }
+        assertEquals(CatalogState.Unreachable, awaitState(repository))
+        assertTrue(!File(cacheDir, CatalogStore.CACHE_FILE).exists())
+    }
+
+    @Test
+    fun olderSignedCatalogDoesNotReplaceTheCache() = runBlocking {
+        // A still-valid signature on an older catalog is a replayed rollback: it must not
+        // be adopted even though it verifies.
+        val rollback = catalogBytes("rollback", generatedAt = 1_000)
+        val current = catalogBytes("current", generatedAt = 2_000)
+        assertTrue(CatalogStore.writeCache(cacheDir, current, sign(current), publicKey))
+        val repository = repository(listOf(siteA)) { rollback to sign(rollback) }
+        val state = awaitState(repository)
+        assertEquals(listOf("current"), rootfsIds(state))
+        assertTrue((state as CatalogState.Ready).cachedAt != null)
+        // The rejected fetch finishes shortly after the state settles; the cache on disk
+        // must still hold the newer catalog.
+        delay(300)
+        assertEquals(2_000L, CatalogStore.readCache(cacheDir, publicKey)?.catalog?.generatedAt)
+    }
+
+    @Test
+    fun rollbackBaselineSurvivesCacheLoss() = runBlocking {
+        val fresh = catalogBytes("fresh", generatedAt = 2_000)
+        val first = repository(listOf(siteA)) { fresh to sign(fresh) }
+        awaitState(first) { it is CatalogState.Ready && it.cachedAt == null }
+        assertEquals(2_000L, CatalogStore.readBaseline(cacheDir))
+
+        // The cache record is gone but the baseline remains; an older replay must not
+        // come back even though there is no cached catalog left to compare against.
+        assertTrue(File(cacheDir, CatalogStore.CACHE_FILE).delete())
+        val replay = catalogBytes("replay", generatedAt = 1_000)
+        val second = repository(listOf(siteA)) { replay to sign(replay) }
+        assertEquals(CatalogState.Unreachable, awaitState(second))
+        assertTrue(!File(cacheDir, CatalogStore.CACHE_FILE).exists())
     }
 
     @Test

@@ -4,6 +4,7 @@ import dev.zerotermux.download.data.SiteSelector
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -433,5 +434,31 @@ class DownloaderTest {
         val result = withTimeout(10_000) { selector.probe() }
 
         assertEquals(SiteSelection.Unreachable, result)
+    }
+
+    @Test
+    fun cancelledSiteFetchDoesNotWaitOutTheTimeout() = runBlocking {
+        // The server stalls before answering and the client timeouts are far longer than
+        // the test is willing to wait, so only disconnecting the socket can end the fetch.
+        val stalled = fakeSite("catalog".toByteArray()) {
+            responseDelayMs = 120_000
+        }
+        val requested = CompletableDeferred<Unit>()
+        stalled.server.requestHook = { requested.complete(Unit) }
+        val selector = SiteSelector(
+            sites = listOf(stalled.site),
+            allowInsecureHttp = true,
+            connectTimeoutMs = 120_000,
+            readTimeoutMs = 120_000,
+        )
+
+        val fetch = launch { selector.get(stalled.site, "catalog.json") }
+        withTimeout(10_000) { requested.await() }
+        fetch.cancel()
+        // Before the fix the cancelled coroutine stayed parked in the socket read until
+        // the read timeout; join only returns quickly when cancellation disconnects it.
+        withTimeout(10_000) { fetch.join() }
+
+        assertTrue(fetch.isCancelled)
     }
 }

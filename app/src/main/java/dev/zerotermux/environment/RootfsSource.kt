@@ -8,7 +8,7 @@ package dev.zerotermux.environment
 internal data class RootfsSource(
     /** The catalog item's id, for diagnostics and future re-resolution. */
     val itemId: String,
-    /** Path relative to the download site root, or a full https URL. */
+    /** Path relative to the download site root (no leading slash), or a full https URL. */
     val url: String,
     /** SHA-256 of the whole archive, lowercase hex. */
     val sha256: String,

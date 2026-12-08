@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 /**
@@ -68,28 +69,45 @@ internal class SiteSelector(
         return withContext(dispatcher) { fetch(site, path) }
     }
 
-    private fun fetch(site: DownloadSite, path: String): ByteArray? {
+    private suspend fun fetch(site: DownloadSite, path: String): ByteArray? {
+        val conn = openConnection(site, path) ?: return null
+        return try {
+            suspendCancellableCoroutine { continuation ->
+                // Coroutine cancellation cannot interrupt a connect or read parked in a
+                // timeout wait; disconnecting the socket is what frees a loser of the
+                // site race instead of letting it run out the slow site's timeouts.
+                continuation.invokeOnCancellation { runCatching { conn.disconnect() } }
+                if (continuation.isActive) {
+                    continuation.resumeWith(Result.success(readResponse(conn)))
+                }
+            }
+        } finally {
+            runCatching { conn.disconnect() }
+        }
+    }
+
+    private fun openConnection(site: DownloadSite, path: String): HttpURLConnection? {
         val url = site.rootUrl.removeSuffix("/") + "/" + path.removePrefix("/")
-        val conn = try {
+        return try {
             (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = connectTimeoutMs
                 readTimeout = readTimeoutMs
             }
         } catch (e: IOException) {
-            return null
+            null
         } catch (e: ClassCastException) {
             // openConnection() only yields HttpURLConnection for http(s) URLs.
-            return null
-        }
-        return try {
-            if (conn.responseCode != 200) return null
-            if (!allowInsecureHttp && !conn.url.protocol.equals("https", ignoreCase = true)) return null
-            readCapped(conn)
-        } catch (e: IOException) {
             null
-        } finally {
-            runCatching { conn.disconnect() }
         }
+    }
+
+    /** The blocking half of [fetch]: status check, scheme check, capped body read. */
+    private fun readResponse(conn: HttpURLConnection): ByteArray? = try {
+        if (conn.responseCode != 200) return null
+        if (!allowInsecureHttp && !conn.url.protocol.equals("https", ignoreCase = true)) return null
+        readCapped(conn)
+    } catch (e: IOException) {
+        null
     }
 
     /** Reads the body but gives up past [maxContentBytes]; the signature file is tiny. */

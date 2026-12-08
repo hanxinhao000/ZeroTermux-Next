@@ -210,8 +210,15 @@ class TermuxInstallTest {
         )!!
         assertEquals("https://github.com", site.rootUrl)
         assertEquals("termux/termux-packages/releases/download/bootstrap-1/bootstrap-aarch64.zip", path)
+        // Site-relative paths and bare hosts are not absolute archive urls.
         assertEquals(null, bootstrapRequest("not-a-url"))
+        assertEquals(null, bootstrapRequest("relative/bootstrap.zip"))
         assertEquals(null, bootstrapRequest("https://example.com"))
+        assertEquals(null, bootstrapRequest("https://example.com/"))
+        // The scheme match is case-insensitive, like everywhere else.
+        val (upperSite, upperPath) = bootstrapRequest("HTTPS://Example.com/bootstrap.zip")!!
+        assertEquals("HTTPS://Example.com", upperSite.rootUrl)
+        assertEquals("bootstrap.zip", upperPath)
     }
 
     @Test

@@ -1,7 +1,9 @@
 package dev.zerotermux.catalog.data
 
 import java.io.File
-import java.net.URI
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.KeyFactory
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
@@ -17,6 +19,8 @@ import dev.zerotermux.catalog.PluginItem
 import dev.zerotermux.catalog.RootfsFormat
 import dev.zerotermux.catalog.RootfsItem
 import dev.zerotermux.catalog.SkippedItem
+import dev.zerotermux.download.DownloadUrl
+import dev.zerotermux.download.parseDownloadUrl
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.data.ManifestResult
@@ -41,7 +45,18 @@ internal object CatalogStore {
 
     const val CATALOG_FILE = "catalog.json"
     const val SIGNATURE_FILE = "catalog.json.sig"
-    private const val MAX_CATALOG_BYTES = 4 shl 20
+
+    /**
+     * The on-device cache is a single record, signature line then catalog bytes, so a
+     * reader never sees a catalog paired with another catalog's signature. The same cap
+     * bounds the network fetch in CatalogRepository, so nothing retrievable is too big
+     * to cache.
+     */
+    const val MAX_CATALOG_BYTES = 4 shl 20
+    const val CACHE_FILE = "catalog.cache"
+    const val BASELINE_FILE = "catalog.baseline"
+    private const val MAX_SIGNATURE_BYTES = 1024
+    private const val MAX_BASELINE_CHARS = 32
 
     /** Files larger than this must carry per-block checksums. */
     private const val CHUNK_THRESHOLD = 16L * 1024 * 1024
@@ -71,20 +86,17 @@ internal object CatalogStore {
 
     /**
      * Parses catalog.json. Entries that fail validation are skipped and listed in
-     * [Catalog.skipped] with the reason; broken JSON or a schema other than 1 fails the whole
-     * catalog. Plugin manifests go through the plugin manifest parser; entries it rejects, or
-     * whose manifest id or version differs from the entry's, are skipped.
+     * [Catalog.skipped] with the reason; broken JSON, a schema other than 1, or a missing
+     * or invalid `generatedAt` fails the whole catalog. Plugin manifests go through the
+     * plugin manifest parser; entries it rejects, or whose manifest id or version differs
+     * from the entry's, are skipped.
      */
     fun parse(catalogBytes: ByteArray): Catalog? {
         val root = runCatching { JSONObject(String(catalogBytes, Charsets.UTF_8)) }.getOrNull() ?: return null
         val schema = root.opt("schema")
         if (!isSchemaOne(schema)) return null
-        val generatedAtRaw = root.opt("generatedAt")
-        val generatedAt = if (generatedAtRaw == null || generatedAtRaw == JSONObject.NULL) {
-            0L
-        } else {
-            jsonLong(generatedAtRaw)?.takeIf { it >= 0 } ?: return null
-        }
+        // Rollback protection needs a timestamp: a catalog without one is not trusted.
+        val generatedAt = jsonLong(root.opt("generatedAt"))?.takeIf { it >= 0 } ?: return null
         val items = root.optJSONArray("items") ?: return null
         val parsed = mutableListOf<CatalogItem>()
         val skipped = mutableListOf<SkippedItem>()
@@ -100,9 +112,11 @@ internal object CatalogStore {
     }
 
     /**
-     * Stores the verified catalog bytes and signature in [cacheDir]. The signature is checked
-     * again here so a cache can never hold bytes that were not verified; unverified data is
-     * never written.
+     * Stores the verified catalog bytes and signature in [cacheDir] as one record —
+     * signature line, then the catalog bytes — written through a sibling temp file so a
+     * kill mid-write leaves the previous record or none, never a torn pair. The signature
+     * is checked again here so a cache can never hold bytes that were not verified;
+     * unverified data is never written.
      */
     fun writeCache(
         cacheDir: File,
@@ -110,30 +124,86 @@ internal object CatalogStore {
         signatureBase64: String,
         publicKeyBase64: String = PUBLIC_KEY,
     ): Boolean {
+        if (catalogBytes.size > MAX_CATALOG_BYTES) return false
         if (!verifySignature(catalogBytes, signatureBase64, publicKeyBase64)) return false
-        return runCatching {
-            cacheDir.mkdirs()
-            File(cacheDir, CATALOG_FILE).writeBytes(catalogBytes)
-            File(cacheDir, SIGNATURE_FILE).writeText(signatureBase64)
-        }.isSuccess
+        // One line of standard Base64 keeps the record's first line unambiguous.
+        val signature = runCatching {
+            Base64.getEncoder().encodeToString(
+                Base64.getMimeDecoder().decode(signatureBase64.trim()),
+            ).toByteArray(Charsets.UTF_8)
+        }.getOrNull() ?: return false
+        val record = signature + byteArrayOf('\n'.code.toByte()) + catalogBytes
+        return writeFileAtomic(cacheDir, CACHE_FILE, record)
     }
 
     /**
-     * The last catalog [writeCache] verified and stored, or null when there is none or it no
-     * longer verifies. The signature is checked again on every read so a damaged or tampered
-     * cache file is never trusted.
+     * The last catalog [writeCache] verified and stored, or null when there is none or it
+     * no longer verifies. The signature is checked again on every read so a damaged or
+     * tampered cache file is never trusted.
      */
     fun readCache(cacheDir: File, publicKeyBase64: String = PUBLIC_KEY): CachedCatalog? {
-        val catalogFile = File(cacheDir, CATALOG_FILE)
-        val signatureFile = File(cacheDir, SIGNATURE_FILE)
-        if (!catalogFile.isFile || !signatureFile.isFile) return null
-        if (catalogFile.length() > MAX_CATALOG_BYTES || signatureFile.length() > MAX_CATALOG_BYTES) return null
-        val catalogBytes = runCatching { catalogFile.readBytes() }.getOrNull() ?: return null
-        val signature = runCatching { signatureFile.readText(Charsets.UTF_8) }.getOrNull() ?: return null
+        val file = File(cacheDir, CACHE_FILE)
+        if (!file.isFile || file.length() > MAX_CATALOG_BYTES + MAX_SIGNATURE_BYTES) return null
+        val record = runCatching { file.readBytes() }.getOrNull() ?: return null
+        val separator = record.indexOf('\n'.code.toByte())
+        if (separator <= 0 || separator > MAX_SIGNATURE_BYTES) return null
+        val signature = String(record, 0, separator, Charsets.UTF_8)
+        val catalogBytes = record.copyOfRange(separator + 1, record.size)
+        if (catalogBytes.isEmpty() || catalogBytes.size > MAX_CATALOG_BYTES) return null
         if (!verifySignature(catalogBytes, signature, publicKeyBase64)) return null
         val catalog = parse(catalogBytes) ?: return null
-        return CachedCatalog(catalog, catalogFile.lastModified())
+        return CachedCatalog(catalog, file.lastModified())
     }
+
+    /**
+     * The newest `generatedAt` this device has accepted, in Unix seconds; 0 when nothing
+     * was recorded. Kept in its own tiny file so losing the catalog cache itself does not
+     * reset rollback protection. Unreadable content reads as 0 — the cache's own
+     * `generatedAt` still guards the common case.
+     */
+    fun readBaseline(cacheDir: File): Long {
+        val file = File(cacheDir, BASELINE_FILE)
+        if (!file.isFile || file.length() > MAX_BASELINE_CHARS) return 0L
+        return runCatching { file.readText(Charsets.UTF_8).trim().toLongOrNull() }
+            .getOrNull()?.takeIf { it >= 0 } ?: 0L
+    }
+
+    /**
+     * Records [generatedAt] as the newest accepted catalog time. Only ever moves forward:
+     * an older value leaves the file untouched and reports success, since the baseline it
+     * asks for is already in place.
+     */
+    fun writeBaseline(cacheDir: File, generatedAt: Long): Boolean {
+        if (generatedAt < 0) return false
+        if (generatedAt <= readBaseline(cacheDir)) return true
+        return writeFileAtomic(cacheDir, BASELINE_FILE, generatedAt.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    /** Writes [bytes] to [dir]/[name] atomically; readers see the old file or the new one. */
+    private fun writeFileAtomic(dir: File, name: String, bytes: ByteArray): Boolean = runCatching {
+        dir.mkdirs()
+        val temporary = File(dir, "$name.tmp")
+        try {
+            temporary.writeBytes(bytes)
+            try {
+                Files.move(
+                    temporary.toPath(),
+                    File(dir, name).toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE,
+                )
+            } catch (e: AtomicMoveNotSupportedException) {
+                // Same-directory rename is atomic on Android's filesystems anyway.
+                Files.move(
+                    temporary.toPath(),
+                    File(dir, name).toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
+        } finally {
+            temporary.delete()
+        }
+    }.isSuccess
 
     /** Plugin items whose version is newer than the installed one; uninstalled plugins are not updates. */
     fun availableUpdates(items: List<CatalogItem>, installed: Map<String, String>): List<PluginItem> =
@@ -322,15 +392,15 @@ internal object CatalogStore {
         else -> false
     }
 
-    /** Site-relative paths and full https URLs are allowed; other schemes and //host are not. */
-    private fun isCatalogUrl(url: String): Boolean = try {
-        val uri = URI(url)
-        when (uri.scheme?.lowercase()) {
-            null -> uri.host == null && !uri.path.isNullOrBlank()
-            "https" -> !uri.host.isNullOrBlank()
-            else -> false
-        }
-    } catch (e: Exception) {
-        false
+    /**
+     * Catalog urls are site-relative paths or full https addresses; the shape check is
+     * shared with the installers through [parseDownloadUrl], so an accepted url can never
+     * be rejected or misread at download time. Absolute http stays out: catalog items must
+     * not downgrade to plaintext.
+     */
+    private fun isCatalogUrl(url: String): Boolean = when (val parsed = parseDownloadUrl(url)) {
+        is DownloadUrl.Absolute -> parsed.site.rootUrl.startsWith("https://", ignoreCase = true)
+        is DownloadUrl.SitePath -> true
+        null -> false
     }
 }

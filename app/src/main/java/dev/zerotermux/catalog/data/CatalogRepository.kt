@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
 
 /**
  * The download-site catalog for the app: catalog.json plus catalog.json.sig are fetched from
@@ -34,8 +35,9 @@ internal class CatalogRepository(
     private val fetchSite: (suspend (DownloadSite) -> Pair<ByteArray, String>?)? = null,
     private val selector: SiteSelector = SiteSelector(
         sites = sites,
-        // catalog.json is capped at 4 MiB by CatalogStore; the cap here only bounds the read.
-        maxContentBytes = 5 * 1024 * 1024,
+        // The same cap CatalogStore enforces on the cache, so a catalog that verifies is
+        // never too big to store.
+        maxContentBytes = CatalogStore.MAX_CATALOG_BYTES,
     ),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
@@ -63,15 +65,25 @@ internal class CatalogRepository(
             _state.value = CatalogState.Unconfigured
             return
         }
-        val cached = kotlinx.coroutines.withContext(dispatcher) {
-            CatalogStore.readCache(cacheDir, publicKey)
+        val (cached, recordedBaseline) = withContext(dispatcher) {
+            CatalogStore.readCache(cacheDir, publicKey) to CatalogStore.readBaseline(cacheDir)
         }
         if (cached != null) _state.value = CatalogState.Ready(cached.catalog, cached.writtenAt)
-        val fresh = fetchFresh()
+        // Rollback protection: a catalog is only adopted when it is at least as new as the
+        // newest generatedAt this device accepted — the cached catalog's, or the baseline
+        // recorded on device when the cache itself is gone.
+        val baseline = maxOf(cached?.catalog?.generatedAt ?: 0L, recordedBaseline)
+        val fresh = fetchFresh(baseline)
         if (fresh != null) {
-            // writeCache verifies the signature again before storing, so a cache write can
-            // never persist unverified bytes.
-            CatalogStore.writeCache(cacheDir, fresh.bytes, fresh.signature, publicKey)
+            // Both writes run on the IO dispatcher like readCache, and writeCache
+            // verifies the signature again before storing. The baseline moves forward
+            // first: it records that this generatedAt was accepted, so a lost cache
+            // write can only make the next refresh re-adopt the same catalog, never
+            // accept an older one.
+            withContext(dispatcher) {
+                CatalogStore.writeBaseline(cacheDir, fresh.catalog.generatedAt)
+                CatalogStore.writeCache(cacheDir, fresh.bytes, fresh.signature, publicKey)
+            }
             _state.value = CatalogState.Ready(fresh.catalog, cachedAt = null)
         } else if (_state.value !is CatalogState.Ready) {
             _state.value = CatalogState.Unreachable
@@ -80,12 +92,13 @@ internal class CatalogRepository(
     }
 
     /**
-     * The first site whose catalog.json and catalog.json.sig pair arrives complete and verifies;
-     * losing sites are cancelled as soon as a winner is known.
+     * The first site whose catalog.json and catalog.json.sig pair arrives complete,
+     * verifies, and is not older than [minGeneratedAt]; losing sites are cancelled as soon
+     * as a winner is known.
      */
-    private suspend fun fetchFresh(): VerifiedCatalog? = coroutineScope {
+    private suspend fun fetchFresh(minGeneratedAt: Long): VerifiedCatalog? = coroutineScope {
         val pending = sites
-            .map { site -> async(dispatcher) { fetchVerified(site) } }
+            .map { site -> async(dispatcher) { fetchVerified(site, minGeneratedAt) } }
             .toMutableList()
         var found: VerifiedCatalog? = null
         while (found == null && pending.isNotEmpty()) {
@@ -99,11 +112,16 @@ internal class CatalogRepository(
         found
     }
 
-    /** One site's pair: both files must arrive, the signature must verify and the JSON must parse. */
-    private suspend fun fetchVerified(site: DownloadSite): VerifiedCatalog? {
+    /**
+     * One site's pair: both files must arrive, the signature must verify, the JSON must
+     * parse, and the catalog must not be older than [minGeneratedAt] — an older one is a
+     * replayed rollback, so the site counts as failed and the race moves on.
+     */
+    private suspend fun fetchVerified(site: DownloadSite, minGeneratedAt: Long): VerifiedCatalog? {
         val (bytes, sig) = fetchSite?.invoke(site) ?: fetchSitePair(site) ?: return null
         if (!CatalogStore.verifySignature(bytes, sig, publicKey)) return null
         val catalog = CatalogStore.parse(bytes) ?: return null
+        if (catalog.generatedAt < minGeneratedAt) return null
         return VerifiedCatalog(catalog, bytes, sig)
     }
 
@@ -115,9 +133,17 @@ internal class CatalogRepository(
         val signature = async(dispatcher) {
             selector.get(site, CatalogStore.SIGNATURE_FILE)?.toString(Charsets.UTF_8)
         }
-        val bytes = catalogBytes.await() ?: return@coroutineScope null
-        val sig = signature.await() ?: return@coroutineScope null
-        bytes to sig
+        // The signature is tiny and answers first; when it fails the pair is dead, so
+        // the catalog download is cancelled — its socket disconnects instead of
+        // running out the read timeout.
+        val sig = signature.await()
+        val bytes = if (sig == null) {
+            catalogBytes.cancel()
+            null
+        } else {
+            catalogBytes.await()
+        }
+        if (bytes == null || sig == null) null else bytes to sig
     }
 
     private data class VerifiedCatalog(val catalog: Catalog, val bytes: ByteArray, val signature: String)

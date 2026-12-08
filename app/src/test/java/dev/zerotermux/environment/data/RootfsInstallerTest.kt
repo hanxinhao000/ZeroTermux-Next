@@ -310,6 +310,15 @@ class RootfsInstallerTest {
         val (relativeSites, relativePath) = rootfsRequest("images/rootfs.tar.xz", sites)!!
         assertEquals(sites, relativeSites)
         assertEquals("images/rootfs.tar.xz", relativePath)
-        assertTrue(rootfsRequest("", sites) == null || rootfsRequest("/abs", sites) == null)
+        // The scheme is case-insensitive, so an uppercase HTTPS still pins its own site
+        // instead of being mistaken for a site-relative path.
+        val (upperSites, upperPath) = rootfsRequest("HTTPS://Files.Example/rootfs.tar.xz", sites)!!
+        assertEquals(listOf(DownloadSite("HTTPS://Files.Example")), upperSites)
+        assertEquals("rootfs.tar.xz", upperPath)
+        // Host-absolute paths, bare hosts and blank urls are not fetchable.
+        assertTrue(rootfsRequest("", sites) == null)
+        assertTrue(rootfsRequest("/abs", sites) == null)
+        assertTrue(rootfsRequest("https://files.example", sites) == null)
+        assertTrue(rootfsRequest("https://files.example/", sites) == null)
     }
 }

@@ -6,9 +6,11 @@ import android.util.Log
 import dev.zerotermux.download.DownloadRequest
 import dev.zerotermux.download.DownloadResult
 import dev.zerotermux.download.DownloadSite
+import dev.zerotermux.download.DownloadUrl
 import dev.zerotermux.download.NetworkState
 import dev.zerotermux.download.data.NetworkMonitor
 import dev.zerotermux.download.data.SegmentedDownloader
+import dev.zerotermux.download.parseDownloadUrl
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.TERMUX_PREFIX
@@ -204,17 +206,11 @@ internal suspend fun fetchBootstrapArchive(
 /**
  * Splits an absolute archive URL into the site root and request path that
  * [SegmentedDownloader] joins back into the same URL; null for anything that is not
- * `scheme://authority/path`.
+ * `scheme://authority/path`. The split is the shared [parseDownloadUrl], so bootstrap
+ * archives and catalog urls follow the same rules.
  */
-internal fun bootstrapRequest(url: String): Pair<DownloadSite, String>? {
-    val schemeEnd = url.indexOf("://")
-    if (schemeEnd <= 0) return null
-    val pathStart = url.indexOf('/', schemeEnd + 3)
-    if (pathStart < 0) return null
-    val path = url.substring(pathStart + 1)
-    if (path.isEmpty()) return null
-    return DownloadSite(url.substring(0, pathStart)) to path
-}
+internal fun bootstrapRequest(url: String): Pair<DownloadSite, String>? =
+    (parseDownloadUrl(url) as? DownloadUrl.Absolute)?.let { it.site to it.path }
 
 /**
  * The archive's total size from a `Range: bytes=0-0` probe: 206 answers carry it in

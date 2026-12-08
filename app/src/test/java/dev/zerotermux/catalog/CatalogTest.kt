@@ -278,13 +278,55 @@ class CatalogTest {
     }
 
     @Test
-    fun parseAcceptsMissingGeneratedAtAndEmptyItems() {
-        val catalog = CatalogStore.parse(
-            JSONObject().put("schema", 1).put("items", JSONArray()).toString().toByteArray(),
-        )
-        assertEquals(0L, catalog?.generatedAt)
-        assertEquals(0, catalog?.items?.size)
-        assertEquals(0, catalog?.skipped?.size)
+    fun parseRequiresGeneratedAt() {
+        // Rollback protection has no baseline without a timestamp, so a catalog missing
+        // generatedAt — or carrying a null, fractional or negative one — is rejected whole.
+        assertNull(CatalogStore.parse("""{"schema":1,"items":[]}""".toByteArray()))
+        assertNull(CatalogStore.parse("""{"schema":1,"generatedAt":null,"items":[]}""".toByteArray()))
+        assertNull(CatalogStore.parse("""{"schema":1,"generatedAt":"soon","items":[]}""".toByteArray()))
+        assertNull(CatalogStore.parse("""{"schema":1,"generatedAt":-5,"items":[]}""".toByteArray()))
+        assertNull(CatalogStore.parse("""{"schema":1,"generatedAt":1.5,"items":[]}""".toByteArray()))
+
+        val empty = CatalogStore.parse("""{"schema":1,"generatedAt":0,"items":[]}""".toByteArray())
+        assertEquals(0L, empty?.generatedAt)
+        assertEquals(0, empty?.items?.size)
+        assertEquals(0, empty?.skipped?.size)
+    }
+
+    @Test
+    fun itemUrlsMustBeFetchableByTheDownloader() {
+        // CatalogStore.isCatalogUrl and the installers share parseDownloadUrl, so these
+        // cases pin the contract from both ends: an accepted url must resolve at download
+        // time, and the shapes the downloader rejects never reach it.
+        fun pluginWith(url: String) = parse(catalogBytes(basePluginItem().put("url", url)))
+
+        // Site-relative paths and full https addresses are accepted, case-insensitively.
+        for (url in listOf(
+            "plugins/dev.example.plugin.ztplugin",
+            "plugins/dev.example.plugin.ztplugin?mirror=1",
+            "HTTPS://Example.com/x.ztplugin",
+            "https://example.com:8443/a/b.ztplugin",
+        )) {
+            val catalog = pluginWith(url)
+            assertEquals(url, catalog?.items?.single()?.url)
+            assertEquals(0, catalog?.skipped?.size)
+        }
+
+        // Everything the old validator accepted but the downloader could not fetch —
+        // and the reverse — is now rejected while parsing.
+        for (url in listOf(
+            "/plugins/dev.example.plugin.ztplugin",
+            "//example.com/x.ztplugin",
+            "https://example.com",
+            "https://example.com/",
+            "http://example.com/x.ztplugin",
+            "ftp://example.com/x.ztplugin",
+            "not a url",
+        )) {
+            val catalog = pluginWith(url)
+            assertEquals(emptyList<Any>(), catalog?.items)
+            assertEquals("invalid url", catalog?.skipped?.single()?.reason)
+        }
     }
 
     @Test
@@ -300,12 +342,38 @@ class CatalogTest {
         assertEquals("dev.example.plugin", cached?.catalog?.items?.first()?.id)
         assertTrue((cached?.writtenAt ?: 0L) > 0L)
 
-        val tampered = bytes.copyOf().also { it[30] = (it[30] + 1).toByte() }
-        File(dir, CatalogStore.CATALOG_FILE).writeBytes(tampered)
+        // A leftover temp file from an interrupted write is ignored.
+        File(dir, "${CatalogStore.CACHE_FILE}.tmp").writeBytes(ByteArray(64) { 3 })
+        assertEquals(1, CatalogStore.readCache(dir, publicKeyBase64)?.catalog?.items?.size)
+
+        // Damage inside the catalog payload: the signature no longer verifies.
+        val file = File(dir, CatalogStore.CACHE_FILE)
+        val tampered = file.readBytes().also { it[it.lastIndex] = (it[it.lastIndex] + 1).toByte() }
+        file.writeBytes(tampered)
         assertNull(CatalogStore.readCache(dir, publicKeyBase64))
 
+        // Damage inside the signature line fails the same way.
+        file.writeBytes(catalogRecord(bytes, "AAAA"))
+        assertNull(CatalogStore.readCache(dir, publicKeyBase64))
+    }
+
+    /** A cache record as writeCache lays it out: signature line, then catalog bytes. */
+    private fun catalogRecord(catalog: ByteArray, signature: String): ByteArray =
+        (signature.toByteArray(Charsets.UTF_8) + byteArrayOf('\n'.code.toByte()) + catalog)
+
+    @Test
+    fun cacheIgnoresTheOldTwoFileLayoutAndOversizedRecords() {
+        val dir = temporaryFolder.newFolder("cache-old")
+        val bytes = catalogBytes(basePluginItem())
+        // The previous layout stored catalog.json and catalog.json.sig separately; it is
+        // not read anymore — the next refresh simply writes the new record.
         File(dir, CatalogStore.CATALOG_FILE).writeBytes(bytes)
-        File(dir, CatalogStore.SIGNATURE_FILE).writeText(sign(tampered))
+        File(dir, CatalogStore.SIGNATURE_FILE).writeText(sign(bytes))
+        assertNull(CatalogStore.readCache(dir, publicKeyBase64))
+
+        val huge = ByteArray(CatalogStore.MAX_CATALOG_BYTES + 1) { 'x'.code.toByte() }
+        assertFalse(CatalogStore.writeCache(dir, huge, sign(huge), publicKeyBase64))
+        File(dir, CatalogStore.CACHE_FILE).writeBytes(huge)
         assertNull(CatalogStore.readCache(dir, publicKeyBase64))
     }
 
@@ -322,7 +390,7 @@ class CatalogTest {
             Base64.getEncoder().encodeToString(sign())
         }
         assertFalse(CatalogStore.writeCache(dir, bytes, signature, publicKeyBase64))
-        assertFalse(File(dir, CatalogStore.CATALOG_FILE).exists())
+        assertFalse(File(dir, CatalogStore.CACHE_FILE).exists())
     }
 
     private fun manifest(id: String, version: String) = PluginManifest(

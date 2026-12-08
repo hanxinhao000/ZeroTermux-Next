@@ -39,7 +39,7 @@ internal sealed interface CatalogItem {
     val origin: CatalogOrigin
     val version: String
 
-    /** Path relative to the download site root, or a full https URL. */
+    /** Path relative to the download site root (no leading slash), or a full https URL. */
     val url: String
 
     /** SHA-256 of the whole file, lowercase hex. */
@@ -108,12 +108,13 @@ internal data class RootfsItem(
 
 /**
  * The parsed catalog.json: when it was generated, the items that passed validation, and the
- * entries that did not with the reason each was rejected. A broken signature, broken JSON, or a
- * schema other than 1 fails the whole catalog before this exists.
+ * entries that did not with the reason each was rejected. A broken signature, broken JSON, a
+ * schema other than 1, or a missing or invalid generatedAt fails the whole catalog before
+ * this exists.
  */
 internal data class Catalog(
     val schema: Int,
-    /** Epoch seconds when the catalog was generated; 0 when the field is absent. */
+    /** Epoch seconds when the catalog was generated; a catalog without it is rejected. */
     val generatedAt: Long,
     val items: List<CatalogItem>,
     val skipped: List<SkippedItem>,

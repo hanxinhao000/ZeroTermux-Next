@@ -9,9 +9,11 @@ import dev.zerotermux.download.DownloadChunks
 import dev.zerotermux.download.DownloadRequest
 import dev.zerotermux.download.DownloadResult
 import dev.zerotermux.download.DownloadSite
+import dev.zerotermux.download.DownloadUrl
 import dev.zerotermux.download.NetworkState
 import dev.zerotermux.download.data.NetworkMonitor
 import dev.zerotermux.download.data.SegmentedDownloader
+import dev.zerotermux.download.parseDownloadUrl
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RootfsInstall
@@ -262,14 +264,15 @@ internal class RootfsInstaller(
 
 /**
  * The request [source.url] describes: a site-relative path is fetched from every configured
- * site so [SegmentedDownloader] can split across them; an absolute https URL pins one site.
+ * site so [SegmentedDownloader] can split across them; an absolute URL pins one site. The
+ * url shape comes from [parseDownloadUrl], the same definition catalog parsing validates
+ * against, so an accepted catalog url can never fail here.
  */
 internal fun rootfsRequest(url: String, sites: List<DownloadSite>): Pair<List<DownloadSite>, String>? =
-    when {
-        url.startsWith("http://") || url.startsWith("https://") ->
-            bootstrapRequest(url)?.let { (site, path) -> listOf(site) to path }
-        !url.startsWith("/") && url.isNotBlank() -> sites to url
-        else -> null
+    when (val parsed = parseDownloadUrl(url)) {
+        is DownloadUrl.Absolute -> listOf(parsed.site) to parsed.path
+        is DownloadUrl.SitePath -> sites to parsed.path
+        null -> null
     }
 
 /**
