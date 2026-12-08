@@ -461,13 +461,9 @@
     <string name="permission_reminder_title">未許可：%1$s</string>
     <string name="permissions_all_allowed">すべて許可済み</string>
     <string name="permission_group_background">バックグラウンド</string>
-    <string name="permission_group_files">ファイルとインストール</string>
-    <string name="permission_overlay">他のアプリの上に表示</string>
-    <string name="permission_overlay_purpose">バックグラウンドからターミナルを開いたり、フローティングウィンドウを表示したりできるようにします。</string>
+    <string name="permission_group_files">ファイル</string>
     <string name="permission_vendor">メーカーのバックグラウンド制限</string>
     <string name="permission_vendor_purpose">一部のスマートフォンには独自の自動起動やバックグラウンド制限があります。アプリ情報ページでバックグラウンド動作を許可してください。</string>
-    <string name="permission_install">不明なアプリのインストール</string>
-    <string name="permission_install_purpose">アプリの更新や、パッケージ形式で提供されるプラグインをインストールするために使用します。</string>
     <string name="shortcut_continue">続行</string>
     <string name="shortcut_new_session_in">%1$s で新しいセッション</string>
     <string name="shortcut_ssh">リモート SSH</string>

@@ -22,11 +22,9 @@ internal enum class AppPermission(
 ) {
     Notifications(R.string.permission_notifications, R.string.permission_notifications_purpose, PermissionGroup.Background, remind = true),
     Battery(R.string.permission_battery, R.string.permission_battery_purpose, PermissionGroup.Background, remind = true),
-    Overlay(R.string.permission_overlay, R.string.permission_overlay_purpose, PermissionGroup.Background, remind = false),
     VendorBackground(
         R.string.permission_vendor, R.string.permission_vendor_purpose, PermissionGroup.Background,
         remind = false, checkable = false,
     ),
     Storage(R.string.permission_storage, R.string.permission_storage_purpose, PermissionGroup.FilesAndInstall, remind = true),
-    InstallPackages(R.string.permission_install, R.string.permission_install_purpose, PermissionGroup.FilesAndInstall, remind = false),
 }

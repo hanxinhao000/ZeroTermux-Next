@@ -61,9 +61,7 @@ internal fun AppPermission.isGranted(context: Context): Boolean = when (this) {
     AppPermission.Notifications -> NotificationManagerCompat.from(context).areNotificationsEnabled()
     AppPermission.Battery ->
         context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
-    AppPermission.Overlay -> Settings.canDrawOverlays(context)
     AppPermission.VendorBackground -> true
-    AppPermission.InstallPackages -> context.packageManager.canRequestPackageInstalls()
     AppPermission.Storage -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         Environment.isExternalStorageManager()
     } else {
@@ -80,10 +78,8 @@ private fun AppPermission.settingsIntent(context: Context): Intent {
             .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
         @Suppress("BatteryLife")
         AppPermission.Battery -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri)
-        AppPermission.Overlay -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, packageUri)
         // Vendor autostart and background rules live on the app's own system page on most phones.
         AppPermission.VendorBackground -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
-        AppPermission.InstallPackages -> Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, packageUri)
         AppPermission.Storage -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, packageUri)
         } else {

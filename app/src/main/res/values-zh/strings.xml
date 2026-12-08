@@ -502,13 +502,9 @@
         <item quantity="other">%d 项未开启</item>
     </plurals>
     <string name="permission_group_background">后台运行</string>
-    <string name="permission_group_files">文件与安装</string>
-    <string name="permission_overlay">显示在其他应用上层</string>
-    <string name="permission_overlay_purpose">允许在后台打开终端界面，以及显示悬浮窗口。</string>
+    <string name="permission_group_files">文件</string>
     <string name="permission_vendor">厂商后台管理</string>
     <string name="permission_vendor_purpose">部分手机另有自启动和后台限制，请在应用信息页中允许后台运行。</string>
-    <string name="permission_install">安装未知应用</string>
-    <string name="permission_install_purpose">用于安装应用更新和以安装包形式提供的插件。</string>
     <string name="shortcut_continue">继续使用</string>
     <string name="shortcut_new_session_in">在 %1$s 中新建会话</string>
     <string name="shortcut_ssh">远程 SSH</string>

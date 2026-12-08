@@ -461,13 +461,9 @@
     <string name="permission_reminder_title">Non autorisé : %1$s</string>
     <string name="permissions_all_allowed">Toutes autorisées</string>
     <string name="permission_group_background">Arrière-plan</string>
-    <string name="permission_group_files">Fichiers et installations</string>
-    <string name="permission_overlay">Affichage par-dessus les autres applications</string>
-    <string name="permission_overlay_purpose">Permet au terminal de s\'ouvrir depuis l\'arrière-plan et d\'afficher des fenêtres flottantes.</string>
+    <string name="permission_group_files">Fichiers</string>
     <string name="permission_vendor">Restrictions d\'arrière-plan du fabricant</string>
     <string name="permission_vendor_purpose">Certains téléphones ajoutent leurs propres limites de démarrage automatique et d\'arrière-plan. Autorisez l\'activité en arrière-plan sur la page d\'informations de l\'application.</string>
-    <string name="permission_install">Installer des applications inconnues</string>
-    <string name="permission_install_purpose">Sert à installer les mises à jour de l\'application et les plugins fournis sous forme de paquets.</string>
     <string name="shortcut_continue">Continuer</string>
     <string name="shortcut_new_session_in">Nouvelle session dans %1$s</string>
     <string name="shortcut_ssh">SSH distant</string>

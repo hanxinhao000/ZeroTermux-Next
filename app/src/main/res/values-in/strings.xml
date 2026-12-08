@@ -461,13 +461,9 @@
     <string name="permission_reminder_title">Tidak diizinkan: %1$s</string>
     <string name="permissions_all_allowed">Semua diizinkan</string>
     <string name="permission_group_background">Latar belakang</string>
-    <string name="permission_group_files">File dan instalasi</string>
-    <string name="permission_overlay">Tampilkan di atas aplikasi lain</string>
-    <string name="permission_overlay_purpose">Memungkinkan terminal terbuka dari latar belakang dan menampilkan jendela mengambang.</string>
+    <string name="permission_group_files">File</string>
     <string name="permission_vendor">Aturan latar belakang produsen ponsel</string>
     <string name="permission_vendor_purpose">Sebagian ponsel memiliki pembatasan mulai otomatis dan latar belakang tersendiri. Izinkan aktivitas latar belakang di halaman info aplikasi.</string>
-    <string name="permission_install">Instal aplikasi tidak dikenal</string>
-    <string name="permission_install_purpose">Digunakan untuk menginstal pembaruan aplikasi dan plugin yang dikemas sebagai paket.</string>
     <string name="shortcut_continue">Lanjutkan</string>
     <string name="shortcut_new_session_in">Sesi baru di %1$s</string>
     <string name="shortcut_ssh">SSH jarak jauh</string>

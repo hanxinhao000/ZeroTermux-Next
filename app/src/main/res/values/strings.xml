@@ -533,13 +533,9 @@
         <item quantity="other">%d not allowed</item>
     </plurals>
     <string name="permission_group_background">Background</string>
-    <string name="permission_group_files">Files and installs</string>
-    <string name="permission_overlay">Display over other apps</string>
-    <string name="permission_overlay_purpose">Lets the terminal open from the background and show floating windows.</string>
+    <string name="permission_group_files">Files</string>
     <string name="permission_vendor">Phone maker background rules</string>
     <string name="permission_vendor_purpose">Some phones add their own autostart and background limits. Allow background activity on the app info page.</string>
-    <string name="permission_install">Install unknown apps</string>
-    <string name="permission_install_purpose">Used to install app updates and plugins that ship as packages.</string>
     <string name="shortcut_continue">Continue</string>
     <string name="shortcut_new_session_in">New session in %1$s</string>
     <string name="shortcut_ssh">Remote SSH</string>
