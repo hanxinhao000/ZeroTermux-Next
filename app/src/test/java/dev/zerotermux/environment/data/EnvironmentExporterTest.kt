@@ -1,0 +1,214 @@
+package dev.zerotermux.environment.data
+
+import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentStatus
+import dev.zerotermux.environment.ExportJob
+import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.runtime.ElfArchitecture
+import dev.zerotermux.runtime.RuntimePaths
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import org.apache.commons.compress.archivers.tar.TarConstants
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.tukaani.xz.XZInputStream
+
+/**
+ * The exporter's contract: the tar stream it pipes into xz is a readable backup package, and
+ * cancel kills the packer instead of leaving a half-written file looking finished.
+ */
+class EnvironmentExporterTest {
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    private lateinit var filesDir: File
+
+    @Before
+    fun setUp() {
+        filesDir = temporaryFolder.newFolder("files")
+    }
+
+    private fun paths() = RuntimePaths(
+        nativeLibraryDir = "/nonexistent",
+        filesDir = filesDir.path,
+        prootTempDir = File(filesDir, "tmp").path,
+        chrootNgTempDir = File(filesDir, "cng-tmp").path,
+        machine = "aarch64",
+        suPath = null,
+    )
+
+    private fun environment(id: Long = 99L) = LinuxEnvironment(
+        id = id,
+        distribution = Distribution.Alpine,
+        runtime = RuntimeKind.PRoot,
+        storage = "",
+        status = EnvironmentStatus.Stopped,
+    )
+
+    /** An input stream that serves [payload] then either ends or blocks until closed. */
+    private class FakeInput(
+        private val payload: ByteArray,
+        private val block: Boolean,
+    ) : java.io.InputStream() {
+        private var pos = 0
+        @Volatile var closed = false
+
+        override fun read(): Int {
+            val one = ByteArray(1)
+            val n = read(one, 0, 1)
+            return if (n < 0) -1 else one[0].toInt() and 0xFF
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            while (!closed && pos >= payload.size && block) Thread.sleep(5)
+            if (closed || pos >= payload.size) return -1
+            val n = minOf(len, payload.size - pos)
+            System.arraycopy(payload, pos, b, off, n)
+            pos += n
+            return n
+        }
+
+        override fun close() {
+            closed = true
+        }
+    }
+
+    /** A process whose stdout is [payload]; [eof] decides whether it then ends or stalls. */
+    private class FakeProcess(payload: ByteArray, eof: Boolean) : Process() {
+        private val input = FakeInput(payload, block = !eof)
+        private val done = CountDownLatch(1)
+        @Volatile var destroyed = false
+
+        init {
+            if (eof) done.countDown()
+        }
+
+        override fun getInputStream() = input
+        override fun getOutputStream() = ByteArrayOutputStream()
+        override fun getErrorStream() = ByteArrayInputStream(ByteArray(0))
+        override fun waitFor(): Int {
+            done.await(30, TimeUnit.SECONDS)
+            return if (destroyed) 143 else 0
+        }
+        override fun waitFor(timeout: Long, unit: TimeUnit): Boolean {
+            done.await(timeout, unit)
+            return true
+        }
+        override fun exitValue(): Int = if (destroyed) 143 else 0
+        override fun destroy() {
+            destroyed = true
+            input.close()
+            done.countDown()
+        }
+        override fun destroyForcibly(): Process = also { destroy() }
+    }
+
+    private fun tarBytes(entries: List<Pair<String, ByteArray>>): ByteArray {
+        val out = ByteArrayOutputStream()
+        TarArchiveOutputStream(out).use { tar ->
+            entries.forEach { (name, content) ->
+                val entry = TarArchiveEntry(name).apply { size = content.size.toLong() }
+                tar.putArchiveEntry(entry)
+                tar.write(content)
+                tar.closeArchiveEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun exporter(
+        launch: (dev.zerotermux.runtime.LaunchSpec) -> Process,
+    ) = EnvironmentExporter(
+        filesDir = filesDir,
+        paths = paths(),
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        appVersion = "test",
+        deviceArch = ElfArchitecture.Arm64,
+        startService = {},
+        readMounts = { "" },
+        launch = launch,
+        dispatcher = Dispatchers.IO,
+    )
+
+    private fun rootfsEnv() {
+        val rootfs = File(filesDir, "environments/99/rootfs")
+        File(rootfs, "bin").mkdirs()
+        File(rootfs, "bin/tar").writeText("#!/bin/sh\n")
+        File(rootfs, "etc").mkdirs()
+        File(rootfs, "etc/os-release").writeText("ID=alpine\n")
+    }
+
+    @Test
+    fun exportWritesAXzPackageTheProbeCanRead() = runBlocking {
+        rootfsEnv()
+        val payload = tarBytes(
+            listOf(
+                "zerotermux-next.json" to """{"format":"zerotermux-rootfs","name":"Alpine"}""".toByteArray(),
+                "rootfs/bin/sh" to "#!/bin/sh\n".toByteArray(),
+            ),
+        )
+        val exporter = exporter { FakeProcess(payload, eof = true) }
+        val out = File(filesDir, "out.tar.xz")
+        val ok = exporter.export(environment(), "Alpine") { FileOutputStream(out) }
+        assertTrue("export state: ${exporter.states.value}", ok)
+        // The package unpacks to the same members the fake process emitted.
+        val names = mutableListOf<String>()
+        XZInputStream(out.inputStream().buffered()).use { xz ->
+            TarArchiveInputStream(xz).use { tar ->
+                var entry = tar.nextEntry
+                while (entry != null) {
+                    names += entry.name
+                    entry = tar.nextEntry
+                }
+            }
+        }
+        assertTrue(names.contains("zerotermux-next.json"))
+        assertTrue(names.contains("rootfs/bin/sh"))
+    }
+
+    @Test
+    fun cancelStopsTheExportAndReportsCancelled() = runBlocking {
+        rootfsEnv()
+        // The pipe stays open: without cancel the read would block forever.
+        val exporter = exporter { FakeProcess(byteArrayOf(1, 2, 3), eof = false) }
+        val out = File(filesDir, "out-cancel.tar.xz")
+        val job = async {
+            exporter.export(environment(), "Alpine") { FileOutputStream(out) }
+        }
+        withTimeout(10_000) {
+            while (!exporter.exporting(99L)) kotlinx.coroutines.delay(10)
+        }
+        exporter.cancel(99L)
+        assertEquals(false, job.await())
+        val state = exporter.states.value[99L]
+        assertTrue(state is ExportJob.Failed && state.reason == ExportJob.Reason.Cancelled)
+    }
+
+    @Test
+    fun exportWithoutRootfsIsUnsupported() = runBlocking {
+        val exporter = exporter { error("must not launch") }
+        val ok = exporter.export(environment(), "Alpine") { FileOutputStream(File(filesDir, "x")) }
+        assertEquals(false, ok)
+        val state = exporter.states.value[99L]
+        assertTrue(state is ExportJob.Failed && state.reason == ExportJob.Reason.Unsupported)
+    }
+}

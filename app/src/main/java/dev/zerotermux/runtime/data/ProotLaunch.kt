@@ -24,6 +24,7 @@ internal object ProotLaunch {
         program: String,
         args: List<String>,
         extraEnv: Map<String, String> = emptyMap(),
+        binds: List<ChrootBind> = emptyList(),
     ): LaunchSpec {
         val guestEnv = linkedMapOf(
             "HOME" to TERMUX_HOME,
@@ -42,9 +43,21 @@ internal object ProotLaunch {
             "-b", "${paths.filesDir}/usr:$TERMUX_PREFIX",
             "-b", "${paths.filesDir}/home:$TERMUX_HOME",
             "-b", "${paths.filesDir}/tcache:$TERMUX_CACHE",
-            "-w", TERMUX_HOME,
-            "$TERMUX_PREFIX/bin/env", "-i",
         )
+        for (bind in binds) {
+            require(bind.hostPath.startsWith("/")) {
+                "bind host path must be absolute: ${bind.hostPath}"
+            }
+            require(bind.guestPath.startsWith("/") && bind.guestPath != "/") {
+                "bind guest path must be absolute: ${bind.guestPath}"
+            }
+            argv += "-b"
+            argv += "${bind.hostPath}:${bind.guestPath}"
+        }
+        argv += "-w"
+        argv += TERMUX_HOME
+        argv += "$TERMUX_PREFIX/bin/env"
+        argv += "-i"
         argv += guestEnv.map { "${it.key}=${it.value}" }
         argv += program
         argv += args

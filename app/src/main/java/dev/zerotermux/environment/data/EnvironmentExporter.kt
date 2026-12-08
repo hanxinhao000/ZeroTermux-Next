@@ -1,0 +1,477 @@
+package dev.zerotermux.environment.data
+
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.util.Log
+import androidx.core.content.ContextCompat
+import dev.zerotermux.common.deleteTree
+import dev.zerotermux.environment.ExportJob
+import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.runtime.ChrootBind
+import dev.zerotermux.runtime.ElfArchitecture
+import dev.zerotermux.runtime.LaunchSpec
+import dev.zerotermux.runtime.RuntimePaths
+import dev.zerotermux.runtime.TERMUX_PREFIX
+import dev.zerotermux.runtime.data.ChrootLaunch
+import dev.zerotermux.runtime.data.ChrootNgLaunch
+import dev.zerotermux.runtime.data.ProotLaunch
+import dev.zerotermux.runtime.data.runtimePaths
+import java.io.File
+import java.io.OutputStream
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
+import org.json.JSONObject
+import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream
+
+/**
+ * Writes a real backup package for an environment (doc/runtime.md, "备份的导入与导出"):
+ * a stopped distro environment is packed by tar running inside its own runtime — PRoot and
+ * chroot-ng through the engine with fake root, chroot through su on the host so root-owned
+ * files and special bits survive — while the Termux environment packs its usr/home prefix
+ * through its usual PRoot launch. The tar stream is xz-compressed into the destination the
+ * person picked; progress counts the uncompressed bytes and [cancel] kills the packer.
+ *
+ * The package layout matches what [BackupProbe] reads back on import: zerotermux-next.json
+ * at the root plus rootfs/ for a distro, or the original data/data/com.termux/files tree
+ * for Termux.
+ */
+internal class EnvironmentExporter(
+    private val filesDir: File,
+    private val paths: RuntimePaths,
+    private val scope: CoroutineScope,
+    private val appVersion: String,
+    private val deviceArch: ElfArchitecture,
+    private val startService: () -> Unit,
+    private val readMounts: () -> String? = { procMounts() },
+    private val launch: (LaunchSpec) -> Process = { spec ->
+        ProcessBuilder(listOf(spec.executable) + spec.arguments).apply {
+            environment().clear()
+            environment().putAll(spec.environment)
+            directory(File(spec.workingDirectory))
+        }.start()
+    },
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
+    /** Where one environment's export stands; terminal states stay until the next export. */
+    private val _states = MutableStateFlow<Map<Long, ExportJob>>(emptyMap())
+    val states: StateFlow<Map<Long, ExportJob>> = _states
+
+    private val _activeJobs = MutableStateFlow(0)
+    val activeJobs: StateFlow<Int> = _activeJobs
+
+    private class JobHandle {
+        @Volatile var process: Process? = null
+        @Volatile var cancelled = false
+        val done = CompletableDeferred<Unit>()
+    }
+
+    private val jobs = ConcurrentHashMap<Long, JobHandle>()
+
+    private fun setState(id: Long, job: ExportJob?) {
+        _states.update { if (job == null) it - id else it + (id to job) }
+    }
+
+    /** Whether an export for [id] is still running. */
+    fun exporting(id: Long): Boolean = jobs[id]?.done?.isCompleted == false
+
+    /** Signals [id]'s running export to stop; the partial destination file is the caller's to drop. */
+    fun cancel(id: Long) {
+        jobs[id]?.let {
+            it.cancelled = true
+            it.process?.destroy()
+        }
+    }
+
+    /** Ids with an export still running; the install service's timeout cancels them all. */
+    fun activeIds(): List<Long> = jobs.filterValues { !it.done.isCompleted }.keys.toList()
+
+    /**
+     * Exports [environment] to the stream [openOutput] opens (a SAF document in the app).
+     * Returns false when the export could not run or was cancelled; the reason is in [states].
+     */
+    suspend fun export(
+        environment: LinuxEnvironment,
+        displayName: String,
+        openOutput: () -> OutputStream?,
+    ): Boolean {
+        val id = environment.id
+        if (exporting(id)) return false
+        _activeJobs.update { it + 1 }
+        try {
+            startService()
+            return withContext(dispatcher) { runExport(environment, displayName, openOutput) }
+        } finally {
+            _activeJobs.update { it - 1 }
+        }
+    }
+
+    private suspend fun runExport(
+        environment: LinuxEnvironment,
+        displayName: String,
+        openOutput: () -> OutputStream?,
+    ): Boolean {
+        val id = environment.id
+        val context = coroutineContext
+        fun checkActive() {
+            if (!context.isActive) throw CancellationException()
+        }
+        val plan = try {
+            exportPlan(environment, displayName)
+        } catch (e: Exception) {
+            runCatching { Log.w(TAG, "export plan failed for environment ${environment.id}", e) }
+            null
+        } ?: run {
+            setState(id, ExportJob.Failed(ExportJob.Reason.Unsupported))
+            return false
+        }
+        val handle = JobHandle()
+        jobs[id] = handle
+        val out = try {
+            openOutput()
+        } catch (e: Exception) {
+            null
+        }
+        if (out == null) {
+            plan.cleanup()
+            jobs.remove(id)
+            setState(id, ExportJob.Failed(ExportJob.Reason.Io))
+            return false
+        }
+        setState(id, ExportJob.Running(0))
+        var packed = 0L
+        try {
+            val process = launch(plan.spec)
+            handle.process = process
+            val stderr = File(filesDir, "export-$id.log")
+            val input = process.inputStream
+            val error = runCatching { process.errorStream }.getOrNull()
+            val errorJob = error?.let {
+                scope.launch(dispatcher) {
+                    runCatching {
+                        it.buffered().use { s -> s.copyTo(java.io.FileOutputStream(stderr)) }
+                    }
+                }
+            }
+            val ok = try {
+                XZCompressorOutputStream(out.buffered()).use { xz ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        checkActive()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        xz.write(buffer, 0, read)
+                        packed += read
+                        setState(id, ExportJob.Running(packed))
+                    }
+                }
+                process.waitFor()
+                process.exitValue() == 0
+            } catch (e: CancellationException) {
+                process.destroy()
+                throw e
+            } catch (e: Exception) {
+                runCatching { Log.w(TAG, "export pipe failed for environment $id", e) }
+                false
+            } finally {
+                runCatching { input.close() }
+                runCatching { errorJob?.join() }
+            }
+            if (!ok) {
+                setState(
+                    id,
+                    ExportJob.Failed(if (handle.cancelled) ExportJob.Reason.Cancelled else ExportJob.Reason.Io),
+                )
+                return false
+            }
+            setState(id, ExportJob.Done)
+            return true
+        } catch (e: CancellationException) {
+            setState(id, ExportJob.Failed(ExportJob.Reason.Cancelled))
+            return false
+        } catch (e: Exception) {
+            // A launch that cannot start (missing engine, refused exec) is an export failure,
+            // not a crash; kill the packer if one did start and drop the partial destination.
+            runCatching { Log.w(TAG, "export failed for environment $id", e) }
+            runCatching { handle.process?.destroy() }
+            setState(id, ExportJob.Failed(ExportJob.Reason.Io))
+            return false
+        } finally {
+            jobs.remove(id)
+            plan.cleanup()
+            handle.done.complete(Unit)
+            runCatching { out.close() }
+        }
+    }
+
+    /** What one export needs on disk while it runs; [cleanup] removes the scratch files. */
+    private inner class ExportPlan(
+        val spec: LaunchSpec,
+        private val scratch: List<File>,
+    ) {
+        fun cleanup() {
+            scratch.forEach { runCatching { deleteTree(it.toPath()) } }
+        }
+    }
+
+    /**
+     * The launch that produces this environment's tar stream, or null when the runtime cannot
+     * pack (AVF, a plugin runtime, a missing tar binary, chroot without su).
+     */
+    private fun exportPlan(environment: LinuxEnvironment, displayName: String): ExportPlan? =
+        when (environment.runtime) {
+            RuntimeKind.Termux -> termuxPlan(environment, displayName)
+            RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> distroPlan(environment, displayName)
+            RuntimeKind.Avf, RuntimeKind.Plugin -> null
+        }
+
+    // ---- distro environments ----------------------------------------------------
+
+    /**
+     * envDir holds rootfs/ plus the install bookkeeping; the package wants only
+     * zerotermux-next.json and rootfs/, so the manifest is written next to rootfs and tar
+     * names exactly those two. Top-level entries that are mounts or pseudo-filesystems stay
+     * out; a leftover mount under rootfs refuses the export instead of packing it.
+     */
+    private fun distroPlan(environment: LinuxEnvironment, displayName: String): ExportPlan? {
+        val id = environment.id
+        val envDir = File(filesDir, "environments/$id")
+        val rootfs = File(envDir, "rootfs")
+        if (!rootfs.isDirectory) return null
+        val mounts = readMounts() ?: return null
+        if (ChrootLaunch.mountsUnder(rootfs.canonicalPath, mounts).isNotEmpty()) return null
+        val manifest = File(envDir, MANIFEST_NAME)
+        manifest.writeText(
+            distroManifestJson(
+                name = displayName,
+                distributionId = environment.rootfs?.distribution
+                    ?: environment.distribution.name.lowercase(),
+                release = environment.rootfs?.release.orEmpty(),
+                arch = archId(deviceArch),
+                runtime = environment.runtime,
+                createdAt = System.currentTimeMillis(),
+                appVersion = appVersion,
+            ),
+        )
+        val tops = rootfsTopEntries(rootfs)
+        val members = listOf(MANIFEST_NAME) + tops.map { "rootfs/$it" }
+        val scratch = mutableListOf<File>(manifest)
+        return when (environment.runtime) {
+            RuntimeKind.Chroot -> {
+                if (paths.suPath == null) return null
+                val command = buildString {
+                    append("cd ").append(ChrootLaunch.shellQuote(envDir.path))
+                    append(" && tar -cf -")
+                    members.forEach { append(' ').append(ChrootLaunch.shellQuote(it)) }
+                }
+                ExportPlan(ChrootLaunch.suSpec(paths, command), scratch)
+            }
+            RuntimeKind.PRoot, RuntimeKind.ChrootNg -> {
+                val tar = guestTar(rootfs) ?: return null
+                // The guest sees envDir at /ztpkg: the manifest sits at its root and
+                // rootfs/ is the environment's own filesystem. Both engines bind for
+                // real, so the guest path needs a directory inside the rootfs to land on.
+                val metaDir = File(rootfs, EXPORT_META_DIR)
+                metaDir.mkdirs()
+                scratch += metaDir
+                val args = mutableListOf("-cf", "-", "-C", GUEST_META)
+                args += members
+                val binds = listOf(ChrootBind(envDir.path, GUEST_META))
+                val spec = when (environment.runtime) {
+                    RuntimeKind.PRoot -> ProotLaunch.rootfsLaunch(
+                        paths = paths,
+                        rootfs = rootfs.path,
+                        program = tar,
+                        args = args,
+                        fakeRoot = true,
+                        binds = binds,
+                        workDir = "/",
+                    )
+                    else -> ChrootNgLaunch.rootfsLaunch(
+                        paths = paths,
+                        rootfs = rootfs.path,
+                        program = tar,
+                        args = args,
+                        fakeRoot = true,
+                        binds = binds,
+                        workDir = "/",
+                    )
+                }
+                ExportPlan(spec, scratch)
+            }
+            else -> null
+        }
+    }
+
+    /** The tar binary inside the rootfs, as a guest path; null when the image has none. */
+    private fun guestTar(rootfs: File): String? = when {
+        File(rootfs, "bin/tar").isFile -> "/bin/tar"
+        File(rootfs, "usr/bin/tar").isFile -> "/usr/bin/tar"
+        else -> null
+    }
+
+    /**
+     * Top-level names under [rootfs] that belong in the package: everything except the
+     * pseudo-filesystems runtime.md keeps out and the export meta dir itself.
+     */
+    private fun rootfsTopEntries(rootfs: File): List<String> =
+        rootfs.listFiles()
+            ?.map { it.name }
+            ?.filter { it !in EXPORT_EXCLUDED_TOP }
+            ?.sorted()
+            .orEmpty()
+
+    // ---- the Termux environment -------------------------------------------------
+
+    /**
+     * usr/ and home/ are bound into the guest at their fixed com.termux paths; the manifest
+     * rides in tcache — already bound at the guest's cache dir and never packed — so no
+     * extra bind (and no guest path that might not exist) is needed.
+     */
+    private fun termuxPlan(environment: LinuxEnvironment, displayName: String): ExportPlan? {
+        val usr = File(filesDir, "usr")
+        val home = File(filesDir, "home")
+        if (!usr.isDirectory || !home.isDirectory) return null
+        if (!File(usr, "bin/tar").isFile) return null
+        val tcache = File(filesDir, "tcache")
+        tcache.mkdirs()
+        val manifest = File(tcache, MANIFEST_NAME)
+        manifest.writeText(
+            termuxManifestJson(displayName, System.currentTimeMillis(), appVersion),
+        )
+        val spec = ProotLaunch.termuxLaunch(
+            paths = paths,
+            program = "$TERMUX_PREFIX/bin/tar",
+            args = listOf(
+                "-cf", "-",
+                "-C", TERMUX_CACHE_GUEST, MANIFEST_NAME,
+                "-C", "/", "$TERMUX_FILES/usr", "$TERMUX_FILES/home",
+            ),
+            extraEnv = emptyMap(),
+        )
+        return ExportPlan(spec, listOf(manifest))
+    }
+
+    private companion object {
+        const val TAG = "EnvExport"
+        const val MANIFEST_NAME = "zerotermux-next.json"
+        const val GUEST_META = "/ztpkg"
+        const val EXPORT_META_DIR = "ztpkg"
+        const val TERMUX_FILES = "/data/data/com.termux/files"
+        const val TERMUX_CACHE_GUEST = "/data/data/com.termux/cache"
+        val EXPORT_EXCLUDED_TOP = setOf("proc", "sys", "dev", "tmp", "run", EXPORT_META_DIR)
+    }
+}
+
+private fun archId(arch: ElfArchitecture): String = when (arch) {
+    ElfArchitecture.Arm64 -> "arm64"
+    ElfArchitecture.Arm -> "arm"
+    ElfArchitecture.X86_64 -> "x86_64"
+    ElfArchitecture.X86 -> "x86"
+    ElfArchitecture.Unknown -> "unknown"
+}
+
+/** zerotermux-next.json for a distro export, per doc/runtime.md. */
+internal fun distroManifestJson(
+    name: String,
+    distributionId: String,
+    release: String,
+    arch: String,
+    runtime: RuntimeKind,
+    createdAt: Long,
+    appVersion: String,
+): String = JSONObject()
+    .put("format", "zerotermux-rootfs")
+    .put("schema", 1)
+    .put("name", name)
+    .put("distribution", distributionId)
+    .put("release", release)
+    .put("arch", arch)
+    .put("runtime", runtimeManifestName(runtime))
+    .put("createdAt", createdAt)
+    .put("appVersion", appVersion)
+    .toString()
+
+/** zerotermux-next.json for a Termux export; the original layout plus our manifest. */
+internal fun termuxManifestJson(name: String, createdAt: Long, appVersion: String): String =
+    JSONObject()
+        .put("format", "zerotermux-backup")
+        .put("schema", 1)
+        .put("name", name)
+        .put("createdAt", createdAt)
+        .put("runtime", "termux")
+        .put("appVersion", appVersion)
+        .toString()
+
+internal fun runtimeManifestName(runtime: RuntimeKind): String = when (runtime) {
+    RuntimeKind.PRoot -> "proot"
+    RuntimeKind.ChrootNg -> "chroot-ng"
+    RuntimeKind.Chroot -> "chroot"
+    RuntimeKind.Termux -> "termux"
+    RuntimeKind.Avf -> "avf"
+    RuntimeKind.Plugin -> "plugin"
+}
+
+/**
+ * The process-wide [EnvironmentExporter]: the details page and the batch bar drive exports,
+ * and [RootfsInstallService] keeps the process alive while one runs — they must share this
+ * one instance.
+ */
+internal object EnvironmentExports {
+    private const val TAG = "EnvExport"
+
+    @Volatile
+    private var instance: EnvironmentExporter? = null
+
+    fun exporter(context: Context): EnvironmentExporter = instance ?: synchronized(this) {
+        instance ?: create(context.applicationContext).also { instance = it }
+    }
+
+    private fun create(app: Context): EnvironmentExporter {
+        val paths = runtimePaths(app)
+        return EnvironmentExporter(
+            filesDir = app.filesDir,
+            paths = paths,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            appVersion = runCatching {
+                app.packageManager.getPackageInfo(app.packageName, 0).versionName
+            }.getOrNull().orEmpty(),
+            deviceArch = deviceArch(),
+            startService = {
+                try {
+                    ContextCompat.startForegroundService(
+                        app,
+                        Intent(app, RootfsInstallService::class.java),
+                    )
+                } catch (e: IllegalStateException) {
+                    Log.w(TAG, "export service start refused", e)
+                }
+            },
+        )
+    }
+
+    /** The device CPU in the same terms the backup inspection compares against. */
+    internal fun deviceArch(): ElfArchitecture = when (Build.SUPPORTED_ABIS.firstOrNull()) {
+        "arm64-v8a" -> ElfArchitecture.Arm64
+        "armeabi-v7a", "armeabi" -> ElfArchitecture.Arm
+        "x86_64" -> ElfArchitecture.X86_64
+        "x86" -> ElfArchitecture.X86
+        else -> ElfArchitecture.Unknown
+    }
+
+    /** The probe-time arch read used by backup inspection before an exporter exists. */
+    fun deviceArchProbe(context: Context): ElfArchitecture = deviceArch()
+}

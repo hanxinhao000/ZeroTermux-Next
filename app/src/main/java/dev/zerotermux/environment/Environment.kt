@@ -17,6 +17,12 @@ internal enum class RuntimeKind {
 
     /** Runs a distribution's root filesystem; such environments can move between the rootfs runtimes. */
     val rootfs: Boolean get() = this == PRoot || this == ChrootNg || this == Chroot
+
+    /**
+     * Whether the app can pack such an environment into a backup. AVF keeps its disk inside the
+     * VM, and a plugin runtime decides ownership and layout in its own scripts.
+     */
+    val exportable: Boolean get() = this != Avf && this != Plugin
 }
 
 /** Which runtime of which plugin an environment with [RuntimeKind.Plugin] refers to. */
@@ -143,7 +149,7 @@ internal data class LinuxEnvironment(
     val activity: EnvironmentActivity? = null,
 ) {
     val canRename: Boolean get() = distribution != Distribution.Termux
-    /** Termux native is the base every other environment runs on; it can't be exported or removed. */
+    /** Termux native is the base every other environment runs on; it can't be removed. */
     val canDelete: Boolean get() = distribution != Distribution.Termux
     val isUserCreated: Boolean get() = id >= FIRST_USER_ENVIRONMENT_ID
 }
