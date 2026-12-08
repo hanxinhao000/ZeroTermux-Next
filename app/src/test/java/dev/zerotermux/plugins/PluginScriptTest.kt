@@ -10,7 +10,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import dev.zerotermux.plugins.data.DecodedResponse
 import dev.zerotermux.plugins.data.PluginScriptLaunch
 import dev.zerotermux.plugins.data.PluginScriptProtocol
@@ -535,6 +539,49 @@ class PluginScriptTest {
         assertTrue(tail.contains("stderrline9000"))
         assertFalse(tail.contains("stderrline1\n"))
         assertNull(failed.failure.response)
+    }
+
+    @Test
+    fun runnerTimeoutKillsTheWholeProcessTree() = runBlocking {
+        // The subshell would write the marker ~2s in; killing only the engine leaves it alive.
+        val marker = File.createTempFile("zt-grandchild-", null)
+        marker.delete()
+        val result = PluginScriptRunner.run(
+            shSpec("( sleep 2; touch '${marker.path}' ) & exec sleep 30"),
+            request(),
+            timeoutMs = 500,
+        )
+        val failed = result as PluginScriptResult.Failed
+        assertEquals(ScriptFailureKind.Timeout, failed.failure.kind)
+        // Give any surviving grandchild room to fire; the killed tree never does.
+        delay(3_000)
+        assertFalse(marker.exists())
+    }
+
+    @Test
+    fun runnerReturnsWhenAGrandchildHoldsThePipes() = runBlocking {
+        // The engine exits 0 at once; the background sleep inherits both pipes and would
+        // keep them open for 30s. The readers give up after their grace period instead of
+        // hanging the call.
+        val result = PluginScriptRunner.run(
+            shSpec("""printf '%s' '{"ok":true,"text":"done"}'; (sleep 30) & exit 0"""),
+            request(),
+            timeoutMs = 10_000,
+        )
+        val responded = result as PluginScriptResult.Responded
+        assertEquals("done", responded.response.text)
+    }
+
+    @Test
+    fun runnerCancellationKillsTheProcess() = runBlocking {
+        val job = launch {
+            PluginScriptRunner.run(shSpec("sleep 30"), request(), timeoutMs = 60_000)
+        }
+        delay(300)
+        // Cancelling must unwind the wait and kill the process; a blocking waitFor would
+        // swallow the cancel and hang this join forever.
+        withTimeout(10_000) { job.cancelAndJoin() }
+        assertTrue(job.isCancelled)
     }
 
     // endregion

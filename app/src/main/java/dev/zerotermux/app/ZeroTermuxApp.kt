@@ -639,25 +639,30 @@ internal fun ZeroTermuxApp(
             }
             var openPluginPanel by remember { mutableStateOf<TerminalPluginAction?>(null) }
             var pluginActionResult by remember { mutableStateOf<PluginCallResult?>(null) }
+            // One script action at a time: the menu marks the running entry and refuses the rest.
+            var runningPluginAction by remember { mutableStateOf<String?>(null) }
+            fun pluginActionKey(action: TerminalPluginAction) = "${action.plugin.id}/${action.action.id}"
             val pluginAction by model.pluginActionResult.collectAsStateWithLifecycle()
             LaunchedEffect(pluginAction) {
                 val result = pluginAction ?: return@LaunchedEffect
                 model.pluginActionResult.value = null
-                val hasText = when (result) {
-                    is PluginCallResult.Responded -> !result.response.ok ||
-                        result.response.message != null || result.response.text != null
-                    else -> true
-                }
-                if (hasText) pluginActionResult = result
+                runningPluginAction = null
+                // Every outcome gets the dialog: text or error when the script gave one,
+                // the "done" line when it answered silently.
+                pluginActionResult = result
             }
             fun runPluginAction(action: TerminalPluginAction) {
                 val panel = action.panel
                 val script = action.action.script
                 when {
                     panel != null -> openPluginPanel = action
-                    script != null -> model.runPluginAction(
-                        action.plugin, terminalEnvironment, profiles.profileFor(terminalEnvironment), script,
-                    )
+                    script != null -> {
+                        if (runningPluginAction != null) return
+                        runningPluginAction = pluginActionKey(action)
+                        model.runPluginAction(
+                            action.plugin, terminalEnvironment, profiles.profileFor(terminalEnvironment), script,
+                        )
+                    }
                 }
             }
             TerminalScreen(
@@ -695,6 +700,7 @@ internal fun ZeroTermuxApp(
                 terminalColors = terminalColors,
                 pluginActions = pluginActions,
                 onPluginAction = ::runPluginAction,
+                pluginActionRunning = { pluginActionKey(it) == runningPluginAction },
                 onBack = ::closePage,
                 onSelect = { key ->
                     model.backend.touchSession(key.toLong())

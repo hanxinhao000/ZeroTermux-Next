@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -162,6 +163,8 @@ internal fun TerminalScreen(
     pluginActions: List<TerminalPluginAction> = emptyList(),
     /** Runs a plugin action: a script call or a panel, decided by the app layer. */
     onPluginAction: (TerminalPluginAction) -> Unit = {},
+    /** Whether a plugin action's script is still running; running entries show progress and refuse re-entry. */
+    pluginActionRunning: (TerminalPluginAction) -> Boolean = { false },
 ) {
     val current = tabs.find { it.key == currentKey } ?: return
     // An ended session keeps its last screen but is as good as disconnected for input.
@@ -328,8 +331,20 @@ internal fun TerminalScreen(
                             },
                         )
                         pluginActions.forEach { pluginAction ->
+                            val running = pluginActionRunning(pluginAction)
                             DropdownMenuItem(
                                 text = { Text(pluginAction.action.title.resolve()) },
+                                enabled = !running,
+                                trailingIcon = if (running) {
+                                    {
+                                        CircularProgressIndicator(
+                                            Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
                                 onClick = {
                                     showMenu = false
                                     onPluginAction(pluginAction)
