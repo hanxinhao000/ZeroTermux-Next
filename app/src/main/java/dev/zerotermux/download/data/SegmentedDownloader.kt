@@ -176,18 +176,41 @@ internal class SegmentedDownloader(
             stored.size == request.size &&
             partFile.isFile &&
             tilesFile(stored.segments, request.size)
-        val holes = if (resumable) {
-            remainingHoles(stored!!.segments)
-        } else {
-            if (request.size > 0) listOf(0L to request.size) else emptyList()
-        }
-        // Coverage the stored state vouches for; kept in the persisted tiling so a
-        // resumed-then-cancelled download does not have to re-fetch it again.
-        val resumeCoverage = if (resumable) {
+        val storedCovered = if (resumable) {
             stored!!.segments.mapNotNull { segment ->
                 val coveredEnd = segment.start + segment.done
                 if (coveredEnd > segment.start) segment.start to coveredEnd else null
             }
+        } else {
+            emptyList()
+        }
+        // Chunk blocks the state claims complete still get one hash check: bytes
+        // that failed verification may sit in the stored coverage, and trusting
+        // them would surface only as a whole-file mismatch that wipes the download.
+        val chunks = request.chunks
+        val rejectedBlocks = if (resumable && chunks != null) {
+            rejectedBlockRanges(
+                covered = storedCovered,
+                chunkSize = chunks.chunkSize,
+                expectedSha256 = chunks.sha256,
+                fileSize = request.size,
+                partFile = partFile,
+            )
+        } else {
+            emptyList()
+        }
+        val holes = mergeHoles(
+            if (resumable) {
+                remainingHoles(stored!!.segments) + rejectedBlocks
+            } else {
+                if (request.size > 0) listOf(0L to request.size) else emptyList()
+            },
+        )
+        // Coverage the stored state vouches for, minus the rejected blocks; kept in
+        // the persisted tiling so a resumed-then-cancelled download does not have
+        // to re-fetch it again.
+        val resumeCoverage = if (resumable) {
+            subtractRanges(mergeHoles(storedCovered), rejectedBlocks)
         } else {
             emptyList()
         }
@@ -229,9 +252,7 @@ internal class SegmentedDownloader(
         if (holes.isNotEmpty()) {
             // Bytes the stored segments already cover let chunk checks resume mid-file.
             if (resumable && ctx.chunkTracker != null) {
-                ctx.chunkTracker.restoreCoverage(
-                    stored!!.segments.map { it.start to it.start + it.done },
-                )
+                ctx.chunkTracker.restoreCoverage(resumeCoverage)
             }
             // Below the small-file threshold the whole remaining hole is one segment,
             // which keeps small downloads on a single connection as documented.

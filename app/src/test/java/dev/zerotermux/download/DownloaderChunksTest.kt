@@ -147,6 +147,48 @@ class DownloaderChunksTest {
     }
 
     @Test
+    fun aBlockThatFailsVerificationIsNotTrustedOnResume() = runBlocking {
+        val data = testContent(1024 * 1024, seed = 113)
+        val chunkSize = 256L * 1024
+        val blockStart = chunkSize
+        val blockEnd = chunkSize * 2
+        val chunks = chunksFor(data, chunkSize)
+        val server = site(data)
+        val downloader = testDownloader(listOf(server.site))
+        val target = targetFile()
+
+        // A saved state claims the whole file is covered, but block 1's bytes on
+        // disk are wrong — the shape a persisted bad block leaves behind. Resume
+        // must hash-check covered blocks instead of trusting the coverage blindly.
+        val corrupted = data.copyOf()
+        for (i in blockStart.toInt() until blockEnd.toInt()) {
+            corrupted[i] = (corrupted[i].toInt() xor 0xFF).toByte()
+        }
+        File(target.parentFile, target.name + ".part").writeBytes(corrupted)
+        File(target.parentFile, target.name + ".part.json").writeText(
+            """{"sha256":"${testSha256(data)}","size":${data.size},""" +
+                """"segments":[{"s":0,"e":${data.size},"d":${data.size}}]}""",
+        )
+
+        val result = withTimeout(30_000) {
+            downloader.download(
+                testRequestFor(data, chunks = chunks),
+                target,
+            ).await()
+        }
+
+        assertTrue(result is DownloadResult.Success)
+        assertArrayEquals(data, target.readBytes())
+        // Only the bad block may be fetched again.
+        assertEquals(1, server.requests.size)
+        assertTrue(
+            server.requests[0].hasRange &&
+                server.requests[0].rangeStart == blockStart &&
+                server.requests[0].rangeEnd == blockEnd - 1,
+        )
+    }
+
+    @Test
     fun chunksThatDoNotTileTheFileAreRejectedBeforeAnyRequest() = runBlocking {
         val data = testContent(1024 * 1024, seed = 107)
         val server = site(data)

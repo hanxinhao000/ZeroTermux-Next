@@ -126,6 +126,73 @@ internal fun tilingSegments(ctx: DownloadContext): List<DownloadSegment> {
     return result
 }
 
+/**
+ * Chunk blocks the persisted coverage claims complete get one hash check before
+ * resume trusts them: bytes that failed verification may still sit in the stored
+ * segments, and trusting them blindly would surface only as a whole-file mismatch
+ * that wipes the download. Returns the file ranges of blocks whose bytes do not
+ * match; they go back into the hole list and are fetched again.
+ */
+internal fun rejectedBlockRanges(
+    covered: List<Pair<Long, Long>>,
+    chunkSize: Long,
+    expectedSha256: List<String>,
+    fileSize: Long,
+    partFile: File,
+): List<Pair<Long, Long>> {
+    val trusted = mergeHoles(covered)
+    fun coversBlock(start: Long, end: Long): Boolean =
+        trusted.any { it.first <= start && it.second >= end }
+    val rejected = mutableListOf<Pair<Long, Long>>()
+    var index = 0
+    while (index * chunkSize < fileSize && index < expectedSha256.size) {
+        val start = index * chunkSize
+        val end = minOf(start + chunkSize, fileSize)
+        if (coversBlock(start, end) &&
+            !blockHashMatches(partFile, start, end - start, expectedSha256[index])
+        ) {
+            rejected += start to end
+        }
+        index++
+    }
+    return rejected
+}
+
+private fun blockHashMatches(
+    partFile: File,
+    start: Long,
+    length: Long,
+    expected: String,
+): Boolean = try {
+    sha256Range(partFile, start, length).equals(expected, ignoreCase = true)
+} catch (e: IOException) {
+    false
+}
+
+/** Removes the sorted [cuts] ranges from sorted, merged [covered] intervals. */
+internal fun subtractRanges(
+    covered: List<Pair<Long, Long>>,
+    cuts: List<Pair<Long, Long>>,
+): List<Pair<Long, Long>> {
+    if (cuts.isEmpty()) return covered
+    val result = mutableListOf<Pair<Long, Long>>()
+    var cutIndex = 0
+    for ((start, end) in covered) {
+        var position = start
+        while (cutIndex < cuts.size && cuts[cutIndex].second <= position) cutIndex++
+        var i = cutIndex
+        while (i < cuts.size && cuts[i].first < end) {
+            val cut = cuts[i]
+            if (cut.first > position) result += position to minOf(cut.first, end)
+            position = maxOf(position, cut.second)
+            if (position >= end) break
+            i++
+        }
+        if (position < end) result += position to end
+    }
+    return result
+}
+
 internal fun persistState(ctx: DownloadContext, control: DownloadControl) {
     synchronized(ctx.stateLock) {
         val segments = if (control.inStreamPhase.get()) {
