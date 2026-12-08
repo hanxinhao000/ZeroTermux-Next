@@ -1,5 +1,7 @@
 package dev.zerotermux.terminal.data
 
+import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.terminal.ScriptedTransport
 import dev.zerotermux.terminal.TerminalAi
 import dev.zerotermux.terminal.TerminalDirectory
@@ -597,3 +599,18 @@ internal class MockShellTransport(
         const val ansiReset = "\u001b[39m"
     }
 }
+
+/**
+ * The `user@host` the mock shell's prompt shows for [environment]: Termux's fixed app uid on
+ * localhost, the image's own short name on the named distributions, and the rootfs catalog
+ * entry's distribution id for "other" images — "linux" when the environment never came from
+ * the catalog.
+ */
+internal fun mockShellIdentity(environment: LinuxEnvironment): Pair<String, String> =
+    when (environment.distribution) {
+        Distribution.Termux -> "u0_a312" to "localhost"
+        Distribution.Debian -> "dev" to "debian"
+        Distribution.Ubuntu -> "dev" to "ubuntu"
+        Distribution.Alpine -> "root" to "alpine"
+        Distribution.Other -> "dev" to (environment.rootfs?.distribution ?: "linux")
+    }

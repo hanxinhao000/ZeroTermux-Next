@@ -259,17 +259,6 @@ internal object RealSessions {
         instance ?: SessionHost(context.applicationContext).also { instance = it }
     }
 
-    /** The session's real transport, or null when its environment has no files on this device. */
-    fun transport(
-        context: Context,
-        session: TerminalSession,
-        environment: LinuxEnvironment,
-        profile: RuntimeProfile?,
-    ): TerminalTransport? = host(context).transport(session, environment, profile)
-
-    /** Ends the session's process; called when its tab closes. */
-    fun close(context: Context, sessionId: Long) = host(context).close(sessionId)
-
     /** A transport that reports the session ended at once, for envs that cannot run for real. */
     fun endedTransport(): TerminalTransport = FailedTransport()
 }

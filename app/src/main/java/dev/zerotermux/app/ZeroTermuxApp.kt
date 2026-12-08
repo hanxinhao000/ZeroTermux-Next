@@ -67,7 +67,6 @@ import dev.zerotermux.common.AppTopBar
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.plainText
 import dev.zerotermux.common.stringResource
-import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
@@ -122,8 +121,6 @@ import dev.zerotermux.sync.SyncConfiguration
 import dev.zerotermux.terminal.TerminalScreen
 import dev.zerotermux.terminal.TerminalTab
 import dev.zerotermux.terminal.ExtraKeyRows
-import dev.zerotermux.terminal.data.MockShellTransport
-import dev.zerotermux.terminal.data.RealSessions
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -638,23 +635,12 @@ internal fun ZeroTermuxApp(
             // Each session attaches once: a real pty when the environment's files are on the
             // device, the mock shell otherwise; a repeated sync keeps the live one.
             LaunchedEffect(envSessions) {
-                val (user, host) = when (terminalEnvironment.distribution) {
-                    Distribution.Termux -> "u0_a312" to "localhost"
-                    Distribution.Debian -> "dev" to "debian"
-                    Distribution.Ubuntu -> "dev" to "ubuntu"
-                    Distribution.Alpine -> "root" to "alpine"
-                    Distribution.Other -> "dev" to (terminalEnvironment.rootfs?.distribution ?: "linux")
-                }
+                val profile = profiles.profileFor(terminalEnvironment)
                 envSessions.forEach { session ->
-                    val transport = RealSessions.transport(
-                        context, session, terminalEnvironment, profiles.profileFor(terminalEnvironment),
-                    ) ?: if (snapshot.showExamples) {
-                        MockShellTransport(user, host, session.directory, session.lastCommand)
-                    } else {
-                        // No real process and no example data: the tab shows the session ended.
-                        RealSessions.endedTransport()
-                    }
-                    model.workspace.attach(session.id.toString(), transport)
+                    model.workspace.attach(
+                        session.id.toString(),
+                        model.terminalTransport(session, terminalEnvironment, profile),
+                    )
                 }
             }
             // Plugin contributions only reach sessions whose environment can really host scripts.
@@ -783,9 +769,7 @@ internal fun ZeroTermuxApp(
             // reconnects; example sessions keep the mock shell.
             LaunchedEffect(hostSessions) {
                 hostSessions.forEach { session ->
-                    val transport = model.ssh.transport(session.id)
-                        ?: MockShellTransport(sshHost.username, sshHost.address.substringBefore('.'), "~", null)
-                    model.workspace.attach(session.id, transport)
+                    model.workspace.attach(session.id, model.sshTransport(session.id, sshHost))
                 }
             }
             TerminalScreen(

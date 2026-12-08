@@ -72,6 +72,7 @@ import dev.zerotermux.settings.AppearanceSettings
 import dev.zerotermux.settings.HomeDisplaySettings
 import dev.zerotermux.settings.NavigationSettings
 import dev.zerotermux.ssh.SshConnection
+import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.data.MockSshAuthenticator
 import dev.zerotermux.ssh.data.MockSshBackend
 import dev.zerotermux.ssh.data.RealSshBackend
@@ -81,7 +82,11 @@ import dev.zerotermux.sync.SyncAppConfig
 import dev.zerotermux.sync.data.AndroidSyncSecrets
 import dev.zerotermux.sync.data.LocalSyncSettings
 import dev.zerotermux.sync.data.SyncService
+import dev.zerotermux.terminal.TerminalTransport
 import dev.zerotermux.terminal.TerminalWorkspace
+import dev.zerotermux.terminal.data.MockShellTransport
+import dev.zerotermux.terminal.data.RealSessions
+import dev.zerotermux.terminal.data.mockShellIdentity
 import dev.zerotermux.terminal.workspaceSessionKeys
 
 internal class PrototypeViewModel(application: Application) : AndroidViewModel(application) {
@@ -157,6 +162,8 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         exportConfig = { exportSyncConfig() },
         importConfig = { applySyncConfig(it) },
     )
+    /** The process-lived session host the environment backend and the service share. */
+    private val sessions = RealSessions.host(application)
     /** Each terminal session's command line and AI, kept here so they survive the terminal page. */
     val workspace = TerminalWorkspace(viewModelScope, screenTextEnabled = { ai.settings.value.ready }).also { workspace ->
         // An SSH session only takes the AI's input while its link is up; a dropped link means
@@ -469,6 +476,32 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
             }
         }
     }
+
+    /**
+     * The transport [session] attaches: its real pty while the environment's files are on the
+     * device, the mock shell while example data is on, and an already-ended transport when
+     * neither applies — the boundary is the files on disk, not a flag.
+     */
+    fun terminalTransport(
+        session: TerminalSession,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+    ): TerminalTransport =
+        sessions.transport(session, environment, profile)
+            ?: if (backend.snapshot.value.showExamples) {
+                val (user, host) = mockShellIdentity(environment)
+                MockShellTransport(user, host, session.directory, session.lastCommand)
+            } else {
+                RealSessions.endedTransport()
+            }
+
+    /**
+     * The transport an SSH session attaches: the session host's wrapper for a real session —
+     * which survives reconnects — or the mock shell for example sessions, which have no link.
+     */
+    fun sshTransport(sessionId: String, host: SshHost): TerminalTransport =
+        ssh.transport(sessionId)
+            ?: MockShellTransport(host.username, host.address.substringBefore('.'), "~", null)
 
     /** Set from a launcher shortcut's intent; the app performs it once and clears it. */
     val shortcutRequest = MutableStateFlow<ShortcutRequest?>(null)
