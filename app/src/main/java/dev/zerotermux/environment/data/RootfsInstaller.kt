@@ -9,11 +9,10 @@ import dev.zerotermux.download.DownloadChunks
 import dev.zerotermux.download.DownloadRequest
 import dev.zerotermux.download.DownloadResult
 import dev.zerotermux.download.DownloadSite
-import dev.zerotermux.download.DownloadUrl
 import dev.zerotermux.download.NetworkState
 import dev.zerotermux.download.data.NetworkMonitor
-import dev.zerotermux.download.data.SegmentedDownloader
-import dev.zerotermux.download.parseDownloadUrl
+import dev.zerotermux.download.data.fetchDownload
+import dev.zerotermux.download.data.resolveDownloadTarget
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RootfsInstall
@@ -28,19 +27,16 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Downloads and installs the rootfs a catalog environment points at, following
- * doc/runtime.md: the archive is fetched through [SegmentedDownloader] (resumable `.part`
+ * doc/runtime.md: the archive is fetched through the shared downloader (resumable `.part`
  * files, per-block and whole-file SHA-256), unpacked by [RootfsUnpack] into a staging
  * directory that only becomes the environment's rootfs through a rename, and finished by
  * [RootfsSetup]. Progress, pause on lost network, failure and retry reuse the environment
@@ -356,20 +352,16 @@ internal fun rootfsReadyMarker(filesDir: File, id: Long): File =
 
 /**
  * The request [source.url] describes: a site-relative path is fetched from every configured
- * site so [SegmentedDownloader] can split across them; an absolute URL pins one site. The
- * url shape comes from [parseDownloadUrl], the same definition catalog parsing validates
- * against, so an accepted catalog url can never fail here.
+ * site so the downloader can split across them; an absolute URL pins one site. The url
+ * shape is the shared [resolveDownloadTarget] rule, the same definition catalog parsing
+ * validates against, so an accepted catalog url can never fail here.
  */
 internal fun rootfsRequest(url: String, sites: List<DownloadSite>): Pair<List<DownloadSite>, String>? =
-    when (val parsed = parseDownloadUrl(url)) {
-        is DownloadUrl.Absolute -> listOf(parsed.site) to parsed.path
-        is DownloadUrl.SitePath -> sites to parsed.path
-        null -> null
-    }
+    resolveDownloadTarget(url, sites)
 
 /**
  * Fetches the catalog archive into [target]: the size and checksums come from the catalog
- * entry itself (no probing needed), then [SegmentedDownloader] does the verified, resumable
+ * entry itself (no probing needed), then the shared downloader does the verified, resumable
  * fetch. [onProgress] gets (downloaded, total) byte counts.
  */
 internal suspend fun fetchRootfsArchive(
@@ -382,31 +374,14 @@ internal suspend fun fetchRootfsArchive(
     val (siteList, path) = rootfsRequest(source.url, sites)
         ?: return DownloadResult.IoError("bad catalog url: ${source.url}")
     if (siteList.isEmpty()) return DownloadResult.IoError("no download sites configured")
-    val downloader = SegmentedDownloader(
-        sites = siteList,
-        networkState = networkState,
-    )
     val chunks = source.chunkSize?.let { DownloadChunks(chunkSize = it, sha256 = source.chunkSha256) }
-    val session = downloader.download(
-        DownloadRequest(path = path, sha256 = source.sha256, size = source.size, chunks = chunks),
-        target,
+    return fetchDownload(
+        sites = siteList,
+        request = DownloadRequest(path = path, sha256 = source.sha256, size = source.size, chunks = chunks),
+        target = target,
+        networkState = networkState,
+        onProgress = onProgress,
     )
-    return coroutineScope {
-        val progress = launch {
-            session.progress.collect { onProgress(it.downloadedBytes, it.totalBytes) }
-        }
-        try {
-            session.await()
-        } catch (e: CancellationException) {
-            session.cancel()
-            // Let the workers drain before the install reports itself stopped, so nothing
-            // keeps writing after a delete has removed the download directory.
-            runCatching { withContext(NonCancellable) { session.await() } }
-            throw e
-        } finally {
-            progress.cancel()
-        }
-    }
 }
 
 private const val TAG = "RootfsInstaller"
