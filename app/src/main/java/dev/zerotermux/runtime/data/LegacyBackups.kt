@@ -430,17 +430,4 @@ private fun firstElfArchitecture(
 }
 
 
-/** Entries an export writes, identical to the original layout so ZeroTermux can restore it too. */
-internal val exportLayout = listOf(TERMUX_USR_ENTRY, TERMUX_HOME_ENTRY)
-
 internal const val MANIFEST_FILE_NAME = "zerotermux-next.json"
-private const val MANIFEST_FORMAT = "zerotermux-backup"
-
-/**
- * Manifest placed at the package root for this app to read on import; the original ZeroTermux
- * ignores unknown files during restore. [runtime] is the engine name (for example "proot"), kept
- * as a plain string so this layer does not depend on the launch-spec types.
- */
-internal fun exportManifest(name: String, runtime: String, createdAt: Long): String =
-    "{\"format\":\"$MANIFEST_FORMAT\",\"name\":${JSONObject.quote(name)}," +
-        "\"createdAt\":$createdAt,\"runtime\":${JSONObject.quote(runtime)}}"

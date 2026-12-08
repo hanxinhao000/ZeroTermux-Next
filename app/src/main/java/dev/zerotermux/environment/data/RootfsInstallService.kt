@@ -13,6 +13,7 @@ import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import dev.zerotermux.R
 import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.ExportJob
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.label
 import kotlinx.coroutines.CoroutineScope
@@ -64,13 +65,25 @@ internal class RootfsInstallService : Service() {
         scope.launch {
             val rootfs = RootfsInstalls.installer(this@RootfsInstallService)
             val termux = TermuxInstalls.installer(this@RootfsInstallService)
-            combine(
-                rootfs.activeJobs,
-                rootfs.states,
-                termux.activeJobs,
-                termux.state,
-            ) { jobs, states, termuxJobs, termuxState ->
-                InstallActivity(jobs > 0, states, termuxJobs > 0, termuxState)
+            val imports = BackupImportJobs.imports(this@RootfsInstallService)
+            val exporter = EnvironmentExports.exporter(this@RootfsInstallService)
+            // Each job source is one pair flow (active count + states); four of those fit
+            // combine's typed arity, eight raw flows would not.
+            val rootfsActivity = combine(rootfs.activeJobs, rootfs.states) { jobs, states -> jobs to states }
+            val termuxActivity = combine(termux.activeJobs, termux.state) { jobs, state -> jobs to state }
+            val importActivity = combine(imports.activeJobs, imports.states) { jobs, states -> jobs to states }
+            val exportActivity = combine(exporter.activeJobs, exporter.states) { jobs, states -> jobs to states }
+            combine(rootfsActivity, termuxActivity, importActivity, exportActivity) { r, t, i, e ->
+                InstallActivity(
+                    rootfsActive = r.first > 0,
+                    rootfsStates = r.second,
+                    termuxActive = t.first > 0,
+                    termuxState = t.second,
+                    importActive = i.first > 0,
+                    importStates = i.second,
+                    exportActive = e.first > 0,
+                    exportStates = e.second,
+                )
             }.collectLatest { show(it) }
         }
     }
@@ -96,6 +109,10 @@ internal class RootfsInstallService : Service() {
         val rootfs = RootfsInstalls.installer(this)
         rootfs.activeIds().forEach(rootfs::cancel)
         TermuxInstalls.installer(this).cancel()
+        val imports = BackupImportJobs.imports(this)
+        imports.activeIds().forEach(imports::cancel)
+        val exporter = EnvironmentExports.exporter(this)
+        exporter.activeIds().forEach(exporter::cancel)
         stopSelf(startId)
     }
 
@@ -107,11 +124,17 @@ internal class RootfsInstallService : Service() {
     private fun currentActivity(): InstallActivity {
         val rootfs = RootfsInstalls.installer(this)
         val termux = TermuxInstalls.installer(this)
+        val imports = BackupImportJobs.imports(this)
+        val exporter = EnvironmentExports.exporter(this)
         return InstallActivity(
             rootfsActive = rootfs.activeJobs.value > 0,
             rootfsStates = rootfs.states.value,
             termuxActive = termux.activeJobs.value > 0,
             termuxState = termux.state.value,
+            importActive = imports.activeJobs.value > 0,
+            importStates = imports.states.value,
+            exportActive = exporter.activeJobs.value > 0,
+            exportStates = exporter.states.value,
         )
     }
 
@@ -160,6 +183,26 @@ internal class RootfsInstallService : Service() {
                 termuxEnvironmentId(),
                 "termux:${termuxInstalling.phase}",
                 termuxProgressText(termuxInstalling),
+            )
+        }
+        val importInstalling = activity.importStates.entries
+            .firstOrNull { it.value is RootfsInstall.Installing }
+        if (importInstalling != null) {
+            val install = importInstalling.value as RootfsInstall.Installing
+            return Triple(
+                importInstalling.key,
+                "import:${install.phase}",
+                progressText(install),
+            )
+        }
+        val exportRunning = activity.exportStates.entries
+            .firstOrNull { it.value is ExportJob.Running }
+        if (exportRunning != null) {
+            val job = exportRunning.value as ExportJob.Running
+            return Triple(
+                exportRunning.key,
+                "export",
+                getString(R.string.export_in_progress) + " · ${bytesText(job.packedBytes)}",
             )
         }
         // A job is running but has not published its phase yet.
@@ -226,14 +269,18 @@ internal class RootfsInstallService : Service() {
         else -> "$bytes B"
     }
 
-    /** A point-in-time read of both installers, for the collector and the start placeholder. */
+    /** A point-in-time read of the installers and the backup jobs, for collector and start. */
     private data class InstallActivity(
         val rootfsActive: Boolean,
         val rootfsStates: Map<Long, RootfsInstall>,
         val termuxActive: Boolean,
         val termuxState: TermuxInstaller.State,
+        val importActive: Boolean = false,
+        val importStates: Map<Long, RootfsInstall> = emptyMap(),
+        val exportActive: Boolean = false,
+        val exportStates: Map<Long, ExportJob> = emptyMap(),
     ) {
-        val anyActive: Boolean get() = rootfsActive || termuxActive
+        val anyActive: Boolean get() = rootfsActive || termuxActive || importActive || exportActive
     }
 
     private companion object {

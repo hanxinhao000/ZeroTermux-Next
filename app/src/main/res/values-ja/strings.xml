@@ -252,8 +252,10 @@
     <string name="from_local">ファイルからインポート</string>
     <string name="termux_default_environment">Termux ネイティブ環境</string>
     <string name="confirm_environment">環境を確認</string>
-    <string name="local_import_preview">以前にエクスポートした環境のバックアップを選択してください。</string>
-    <string name="unsupported_import">このファイルは ZeroTermux がエクスポートした環境バックアップではありません。別のファイルを選択してください。</string>
+    <string name="local_import_preview">環境のバックアップファイルを選択してください。このアプリからのエクスポート、元の ZeroTermux バックアップ、または rootfs パッケージです。</string>
+    <string name="unsupported_import">このファイルはこのアプリで復元できる環境バックアップではありません。別のファイルを選択してください。</string>
+    <string name="import_arch_mismatch">このバックアップは %1$s デバイス向けで、この %2$s デバイスでは実行できません。</string>
+    <string name="import_termux_along">このバックアップ内の Termux 環境も復元する</string>
     <string name="choose_file">ファイルを選択</string>
     <string name="reading_manifest">ファイル情報を読み取り中</string>
     <string name="preview_download_size">ダウンロードサイズ：約 %1$s</string>
@@ -268,8 +270,11 @@
     <string name="export_in_progress">環境をエクスポート中</string>
     <string name="export_config_saved">環境をエクスポートしました</string>
     <string name="export_config_only">このファイルを別のデバイスで「ファイルからインポート」で開くと、環境を復元できます。</string>
+    <string name="export_cancel">エクスポートをキャンセル</string>
+    <string name="export_packed_bytes">%1$s パック済み</string>
     <string name="export_failed">エクスポートできませんでした</string>
     <string name="export_failed_body">ファイルを書き込めませんでした。別の場所を選んで再試行してください。</string>
+    <string name="export_stop_running">この環境は実行中です。バックアップの内容を一貫させるため、エクスポート前に停止してください。</string>
     <string name="select_environment_for">%1$s を選択</string>
     <string name="exit_selection">選択を終了</string>
     <string name="select_all">すべて選択</string>

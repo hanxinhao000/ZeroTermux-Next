@@ -2,16 +2,10 @@ package dev.zerotermux.environment
 
 import dev.zerotermux.common.plainText
 
-internal const val PREVIEW_EXTENSION = ".ztpreview"
+/** The MIME the backup picker offers; xz content inside a tar keeps a generic type honest. */
+internal const val BACKUP_MIME = "application/x-tar"
 
-internal data class PreviewManifest(val distribution: Distribution, val name: String, val filename: String)
-
-/**
- * A generic binary type, so the system file picker keeps the .ztpreview name as written instead of
- * appending ".json" and showing a different extension from the one the app describes.
- */
-internal const val PREVIEW_MIME = "application/octet-stream"
-
-internal fun previewFilename(name: String): String =
+/** The backup package's suggested file name: <env>.ztbackup.tar.xz. */
+internal fun backupFilename(name: String): String =
     name.plainText().map { if (it.isLetterOrDigit() || it in " -_.") it else '_' }
-        .joinToString("").trim().take(72).trim('.').ifBlank { "ZeroTermux" } + PREVIEW_EXTENSION
+        .joinToString("").trim().take(72).trim('.').ifBlank { "backup" } + ".ztbackup.tar.xz"

@@ -98,22 +98,26 @@ internal fun simulatedInstallPhases(tick: Int, fromCloud: Boolean, totalMb: Int)
     }
 }
 
-private val ROOTFS_PHASE_LABELS = listOf(
-    R.string.install_phase_download,
+private fun rootfsPhaseLabels(fromCloud: Boolean) = listOf(
+    if (fromCloud) R.string.install_phase_download else R.string.install_phase_read,
     R.string.install_phase_extract,
     R.string.install_phase_configure,
 )
 
-/** A real catalog install's phases; [RootfsInstall.Failed] marks the step it stopped in. */
+/**
+ * A real install's phases, from the catalog or from an imported backup ([fromCloud] false, whose
+ * first step reads the local file); [RootfsInstall.Failed] marks the step it stopped in.
+ */
 @Composable
-internal fun rootfsInstallPhases(install: RootfsInstall): List<InstallPhase> {
+internal fun rootfsInstallPhases(install: RootfsInstall, fromCloud: Boolean): List<InstallPhase> {
+    val labels = rootfsPhaseLabels(fromCloud)
     val current = when (install) {
         is RootfsInstall.Installing -> install.phase.ordinal
         is RootfsInstall.Failed -> install.phase.ordinal
-        RootfsInstall.Installed -> ROOTFS_PHASE_LABELS.size
+        RootfsInstall.Installed -> labels.size
         RootfsInstall.Idle -> 0
     }
-    return ROOTFS_PHASE_LABELS.mapIndexed { index, label ->
+    return labels.mapIndexed { index, label ->
         val state = when {
             install is RootfsInstall.Failed && index == install.phase.ordinal -> PhaseState.Failed
             index < current -> PhaseState.Done

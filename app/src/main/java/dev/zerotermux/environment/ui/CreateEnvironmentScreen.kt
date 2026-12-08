@@ -25,11 +25,13 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.key
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -43,8 +45,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import dev.zerotermux.environment.PreviewManifest
+import dev.zerotermux.environment.BackupInspection
+import dev.zerotermux.environment.ProbedBackup
+import dev.zerotermux.environment.toSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import dev.zerotermux.R
@@ -57,6 +63,7 @@ import dev.zerotermux.common.AppTopBar
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SearchField
 import dev.zerotermux.common.SectionHeading
+import dev.zerotermux.common.actionCheckbox
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.plainText
@@ -105,8 +112,10 @@ internal fun CreateEnvironmentScreen(
     onResumeInstall: (Long) -> Unit,
     /** Stops a catalog install; the environment and its partial download stay for a retry. */
     onCancelInstall: (Long) -> Unit,
-    /** Reads an exported manifest; returns null when the file is not one. */
-    readManifest: suspend (Uri) -> PreviewManifest?,
+    /** Copies the picked backup into the cache and classifies it; null when unreadable. */
+    probeBackup: suspend (Uri) -> ProbedBackup?,
+    /** Restores a Termux backup into the Termux environment; progress shows on its card. */
+    onImportTermux: (ProbedBackup) -> Unit = {},
     checks: RuntimeChecks,
     /** Asks for root when the chroot option is picked while unasked or refused. */
     onRequestRoot: () -> Unit = {},
@@ -121,7 +130,7 @@ internal fun CreateEnvironmentScreen(
     catalogState: CatalogState,
     /** False when the build has no download sites: the cloud source is not offered at all. */
     catalogConfigured: Boolean,
-    /** False while example data is off: importing a .ztpreview is a mock feature, not offered. */
+    /** False while the mock backend is on: a real backup import only makes sense on real files. */
     localImport: Boolean,
     onRefreshCatalog: () -> Unit,
     /** Install progress per environment id, for packages that really download. */
@@ -171,6 +180,15 @@ internal fun CreateEnvironmentScreen(
     }
     var filename by rememberSaveable { mutableStateOf("") }
     var fileError by rememberSaveable { mutableStateOf(false) }
+    // An arch mismatch is its own refusal: the package's binaries cannot run here.
+    var archMismatch by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // The probed distro import: its RootfsSource is built at startTransfer from the cached file.
+    var probedDistro by remember { mutableStateOf<ProbedBackup?>(null) }
+    // The probed Termux backup; startTransfer hands it to the restore and leaves.
+    var probedTermux by remember { mutableStateOf<ProbedBackup?>(null) }
+    // A legacy backup carrying both a distro and a Termux tree offers the Termux half as a
+    // second, optional restore; unchecked by default because the distro is the point.
+    var alsoTermux by rememberSaveable { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
     var progress by rememberSaveable { mutableIntStateOf(0) }
     var createdId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -183,30 +201,65 @@ internal fun CreateEnvironmentScreen(
     var packageSizeMb by rememberSaveable { mutableIntStateOf(initialPackage?.let { sizeMb(it.sizeBytes) } ?: 0) }
     var installedSizeMb by rememberSaveable { mutableIntStateOf(initialPackage?.let { sizeMb(it.installedSizeBytes) } ?: 0) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    // acceptProbed resolves fallback names outside composition; a plain LocalContext misses
+    // configuration changes, so resource reads go through a context that tracks them.
+    val configuration = LocalConfiguration.current
+    val localizedContext = remember(context, configuration) {
+        context.createConfigurationContext(configuration)
+    }
     val selectedName = chosenPackage?.takeIf { source == CreationSource.Cloud }?.name
         ?: stringResource(distribution.label)
     /** Packages with a [RootfsSource] download for real; the rest simulate the transfer. */
     /** The distribution id a report carries: the catalog's when there is one. */
     val reportDistribution = chosenPackage?.source?.distribution ?: distribution.name.lowercase()
 
-    fun acceptManifest(manifest: PreviewManifest) {
-        source = CreationSource.Local
-        distribution = manifest.distribution
-        name = uniqueName(manifest.name)
-        filename = manifest.filename
+    fun acceptProbed(probed: ProbedBackup) {
         fileError = false
-        stage = CreationStage.Review
+        archMismatch = null
+        probedDistro = null
+        probedTermux = null
+        alsoTermux = false
+        when (val inspection = probed.inspection) {
+            is BackupInspection.Distro -> {
+                source = CreationSource.Local
+                distribution = inspection.distribution
+                name = uniqueName(inspection.name ?: localizedContext.getString(inspection.distribution.label))
+                filename = probed.displayName
+                installedSizeMb = sizeMb(inspection.installedSize)
+                runtime = inspection.runtime ?: defaultRuntime(checks, declaredRuntimes)
+                probedDistro = probed
+                stage = CreationStage.Review
+            }
+            is BackupInspection.TermuxEnv -> {
+                // A Termux backup restores into the single Termux environment; the review
+                // page's confirm kicks the import and leaves for the environment list.
+                source = CreationSource.Local
+                distribution = Distribution.Termux
+                name = uniqueName(inspection.name ?: localizedContext.getString(Distribution.Termux.label))
+                filename = probed.displayName
+                probedTermux = probed
+                stage = CreationStage.Review
+            }
+            is BackupInspection.ArchMismatch -> {
+                archMismatch = inspection.packageArch.name.lowercase() to
+                    inspection.deviceArch.name.lowercase()
+                fileError = false
+            }
+            BackupInspection.Unsupported -> fileError = true
+        }
     }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             reading = true
             fileError = false
+            archMismatch = null
             scope.launch {
-                val manifest = readManifest(uri)
+                val probed = probeBackup(uri)
                 reading = false
                 if (stage == CreationStage.LocalFile) {
-                    if (manifest == null) fileError = true else acceptManifest(manifest)
+                    if (probed == null) fileError = true else acceptProbed(probed)
                 }
             }
         }
@@ -231,9 +284,17 @@ internal fun CreateEnvironmentScreen(
 
     fun startTransfer() {
         progress = 0
+        // A Termux backup goes straight to its restore; there is no environment to create.
+        probedTermux?.let {
+            onImportTermux(it)
+            onExit()
+            return
+        }
+        val inspection = (probedDistro?.inspection as? BackupInspection.Distro)
         val packageSource = chosenPackage?.takeIf { source == CreationSource.Cloud }?.source
+            ?: inspection?.toSource(probedDistro!!.file)
         realInstall = packageSource != null
-        // Plugin runtimes only exist where real files land: a real catalog download.
+        // Plugin runtimes only exist where real files land: a catalog download or an imported package.
         val pluginRuntime = pickedPluginRuntime.takeIf { packageSource != null }
         val effectiveRuntime = if (pluginRuntime != null) RuntimeKind.Plugin else runtime
         if (packageSource != null) {
@@ -241,6 +302,9 @@ internal fun CreateEnvironmentScreen(
             createdId = onCreate(
                 distribution, name, effectiveRuntime, declaredRuntimes, profileId, packageSource, pluginRuntime,
             )
+            // The same archive still holds the Termux tree; its restore runs alongside the
+            // distro install and reports on the Termux environment's own card.
+            if (alsoTermux) probedDistro?.let(onImportTermux)
         }
         stage = CreationStage.Transfer
     }
@@ -251,12 +315,21 @@ internal fun CreateEnvironmentScreen(
     }
 
     BackHandler(onBack = ::goBack)
-    // The local source exists only while example data is on; if the switch went off mid-flow,
-    // the saved stage would otherwise stay on a source that no longer exists.
+    // The local source exists only while the real backend is active; if the switch went on
+    // mid-flow, the saved stage would otherwise stay on a source that no longer exists.
     LaunchedEffect(localImport) {
         if (!localImport && source == CreationSource.Local) {
             source = CreationSource.Cloud
             stage = CreationStage.Sources
+        }
+    }
+    // The probed file does not survive process death; a restored Review would otherwise
+    // fall into the simulated path and create an environment with no files behind it.
+    LaunchedEffect(stage, source, probedDistro, probedTermux) {
+        if (stage == CreationStage.Review && source == CreationSource.Local &&
+            probedDistro == null && probedTermux == null
+        ) {
+            stage = CreationStage.LocalFile
         }
     }
     LaunchedEffect(stage) {
@@ -426,6 +499,12 @@ internal fun CreateEnvironmentScreen(
                 CreationStage.LocalFile -> item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.local_import_preview), style = MaterialTheme.typography.bodyMedium)
+                        archMismatch?.let { (pkg, dev) ->
+                            Text(
+                                stringResource(R.string.import_arch_mismatch, pkg, dev),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                         if (fileError) {
                             Text(stringResource(R.string.unsupported_import), color = MaterialTheme.colorScheme.error)
                         }
@@ -494,6 +573,18 @@ internal fun CreateEnvironmentScreen(
                             Text(stringResource(R.string.preview_download_size, amount))
                         } else {
                             Text(stringResource(R.string.selected_backup_file, filename))
+                            if ((probedDistro?.inspection as? BackupInspection.Distro)?.termuxOffered == true) {
+                                Row(
+                                    Modifier.fillMaxWidth().actionCheckbox(alsoTermux) { alsoTermux = !alsoTermux },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(checked = alsoTermux, onCheckedChange = null)
+                                    Text(
+                                        stringResource(R.string.import_termux_along),
+                                        Modifier.padding(start = 8.dp),
+                                    )
+                                }
+                            }
                         }
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                             Button(onClick = ::startTransfer, enabled = name.isNotBlank(), elevation = null) {
@@ -512,7 +603,7 @@ internal fun CreateEnvironmentScreen(
                             name = name,
                             distribution = distribution,
                             sizeText = installSizeText(installedSizeMb),
-                            phases = rootfsInstallPhases(install),
+                            phases = rootfsInstallPhases(install, fromCloud = source == CreationSource.Cloud),
                             finished = install == RootfsInstall.Installed,
                             failureText = failure?.let { stringResource(it.reason.failureLabel) },
                             onRetry = { createdId?.let(onResumeInstall) },

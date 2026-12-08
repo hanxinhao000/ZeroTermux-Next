@@ -252,8 +252,10 @@
     <string name="from_local">Impor dari file</string>
     <string name="termux_default_environment">Termux native</string>
     <string name="confirm_environment">Konfirmasi lingkungan</string>
-    <string name="local_import_preview">Pilih cadangan lingkungan yang Anda ekspor sebelumnya.</string>
-    <string name="unsupported_import">File ini bukan cadangan lingkungan yang diekspor oleh ZeroTermux. Pilih file lain.</string>
+    <string name="local_import_preview">Pilih file cadangan lingkungan: ekspor dari aplikasi ini, cadangan ZeroTermux asli, atau paket rootfs.</string>
+    <string name="unsupported_import">File ini bukan cadangan lingkungan yang dapat dipulihkan aplikasi ini. Pilih file lain.</string>
+    <string name="import_arch_mismatch">Cadangan ini untuk perangkat %1$s dan tidak dapat berjalan di perangkat %2$s ini.</string>
+    <string name="import_termux_along">Pulihkan juga lingkungan Termux dalam cadangan ini</string>
     <string name="choose_file">Pilih file</string>
     <string name="reading_manifest">Membaca informasi file</string>
     <string name="preview_download_size">Ukuran unduhan: sekitar %1$s</string>
@@ -268,8 +270,11 @@
     <string name="export_in_progress">Mengekspor lingkungan</string>
     <string name="export_config_saved">Lingkungan diekspor</string>
     <string name="export_config_only">Buka file ini dengan “Impor dari file” di perangkat lain untuk memulihkan lingkungan.</string>
+    <string name="export_cancel">Batalkan ekspor</string>
+    <string name="export_packed_bytes">Dikemas %1$s</string>
     <string name="export_failed">Gagal mengekspor</string>
     <string name="export_failed_body">Tidak dapat menulis file. Pilih lokasi lain lalu coba lagi.</string>
+    <string name="export_stop_running">Lingkungan ini sedang berjalan. Hentikan sebelum mengekspor agar cadangan konsisten.</string>
     <string name="select_environment_for">Pilih %1$s</string>
     <string name="exit_selection">Keluar dari mode pilih</string>
     <string name="select_all">Pilih semua</string>

@@ -3,8 +3,8 @@ package dev.zerotermux.ssh.data
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
-import android.provider.OpenableColumns
 import com.google.crypto.tink.subtle.Ed25519Sign
+import dev.zerotermux.common.documentDisplayName
 import dev.zerotermux.ssh.IdentityResult
 import dev.zerotermux.ssh.KeyImportResult
 import dev.zerotermux.ssh.SshIdentity
@@ -344,12 +344,6 @@ internal class SshKeyStore(
     }
 }
 
-/** The picked key file's display name, used as the imported key's name. */
-internal fun keyFileName(context: Context, uri: Uri): String =
-    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) cursor.getString(0) else null
-    } ?: uri.lastPathSegment.orEmpty()
-
 /** Reads the picked key file and hands its bytes to the key store under the file's name. */
 internal suspend fun importSshKey(
     context: Context,
@@ -360,5 +354,5 @@ internal suspend fun importSshKey(
     val bytes = withContext(Dispatchers.IO) {
         context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
     } ?: return KeyImportResult.Unreadable
-    return store.importKey(keyFileName(context, uri).ifBlank { "imported-key" }, bytes, passphrase)
+    return store.importKey(documentDisplayName(context, uri).ifBlank { "imported-key" }, bytes, passphrase)
 }

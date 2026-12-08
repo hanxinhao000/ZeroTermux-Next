@@ -38,7 +38,6 @@ import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.catalog.PluginItem
 import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.environment.profileUsage
-import dev.zerotermux.environment.data.readPreviewManifest
 import dev.zerotermux.environment.ui.BatchDeleteDialog
 import dev.zerotermux.environment.ui.BatchExportResultDialog
 import dev.zerotermux.environment.ui.DeleteEnvironmentDialog
@@ -66,8 +65,6 @@ import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.TerminalSession
-import dev.zerotermux.environment.PreviewManifest
-import dev.zerotermux.environment.previewFilename
 import dev.zerotermux.environment.profileFor
 import dev.zerotermux.environment.ui.CreateEnvironmentScreen
 import dev.zerotermux.environment.ui.EnvironmentBatchBar
@@ -318,11 +315,7 @@ internal fun ZeroTermuxApp(
         val requested = snapshot.environments.filter { it.id in exportRequestedIds }
         exportRequestedIds = emptyList()
         if (uri != null && requested.isNotEmpty()) {
-            val manifests = requested.map { environment ->
-                val name = exportNames.getValue(environment.id)
-                PreviewManifest(environment.distribution, name, previewFilename(name))
-            }
-            model.exportManifests(uri, manifests)
+            model.exportEnvironments(uri, requested, exportNames)
         }
     }
     val parentTitle = when (nav.destination) {
@@ -808,13 +801,15 @@ internal fun ZeroTermuxApp(
                 catalog = catalogItems,
                 catalogState = catalogState,
                 catalogConfigured = model.catalogRepository.configured,
-                localImport = snapshot.showExamples,
+                // Backup import writes real files; it is only offered while the real backend is active.
+                localImport = !snapshot.showExamples,
                 onRefreshCatalog = model.catalogRepository::refresh,
                 installStates = model.rootfsInstalls.states,
                 pluginRuntimes = pluginRuntimeOptions,
                 onSendReport = if (reportConfigured) { draft -> openReport(draft) } else null,
                 onEnableTermux = { openTerminal(model.backend.enableTermux()) },
-                readManifest = { uri -> withContext(Dispatchers.IO) { readPreviewManifest(context, uri) } },
+                probeBackup = model::probeBackup,
+                onImportTermux = model::importTermuxBackup,
                 onResumeInstall = model::start,
                 onCancelInstall = { id -> scope.launch { model.backend.cancelInstall(id) } },
                 onStart = { id ->
@@ -872,8 +867,9 @@ internal fun ZeroTermuxApp(
                     label = "bottom bar",
                 ) { batch -> if (batch) {
                     EnvironmentBatchBar(
-                        showExport = snapshot.showExamples,
-                        canExport = canBatchExport && !batchExportRunning && exportRequestedIds.isEmpty(),
+                        // Example environments have no files to pack; export is a real-backend feature.
+                        canExport = !snapshot.showExamples && canBatchExport &&
+                            !batchExportRunning && exportRequestedIds.isEmpty(),
                         canDelete = canBatchDelete && !batchExportRunning,
                         onExport = {
                             if (exportRequestedIds.isEmpty()) {
@@ -960,8 +956,10 @@ internal fun ZeroTermuxApp(
                         profileActions = model.profileActions,
                         onProfile = { model.backend.setProfile(environment.id, it) },
                         showExamples = snapshot.showExamples,
+                        exportJobs = model.exportJobs,
+                        onCancelExport = model::cancelExport,
                         onExport = { uri, name ->
-                            model.exportManifest(environment.id, uri, environment.distribution, name)
+                            model.exportEnvironment(environment.id, uri, name)
                         },
                         manifestExport = model.manifestExport.result,
                         onExportResultHandled = model.manifestExport::consume,

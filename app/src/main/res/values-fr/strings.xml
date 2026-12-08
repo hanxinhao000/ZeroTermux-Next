@@ -252,8 +252,10 @@
     <string name="from_local">Importer depuis un fichier</string>
     <string name="termux_default_environment">Termux natif</string>
     <string name="confirm_environment">Confirmer l\'environnement</string>
-    <string name="local_import_preview">Choisissez une sauvegarde d\'environnement exportée précédemment.</string>
-    <string name="unsupported_import">Ce fichier n\'est pas une sauvegarde d\'environnement exportée par ZeroTermux. Choisissez un autre fichier.</string>
+    <string name="local_import_preview">Choisissez un fichier de sauvegarde d\'environnement : un export de cette application, une sauvegarde ZeroTermux d\'origine ou une archive rootfs.</string>
+    <string name="unsupported_import">Ce fichier n\'est pas une sauvegarde d\'environnement que cette application peut restaurer. Choisissez un autre fichier.</string>
+    <string name="import_arch_mismatch">Cette sauvegarde est destinée aux appareils %1$s et ne peut pas s\'exécuter sur cet appareil %2$s.</string>
+    <string name="import_termux_along">Restaurer également l\'environnement Termux de cette sauvegarde</string>
     <string name="choose_file">Choisir un fichier</string>
     <string name="reading_manifest">Lecture des informations du fichier</string>
     <string name="preview_download_size">Taille du téléchargement : environ %1$s</string>
@@ -268,8 +270,11 @@
     <string name="export_in_progress">Export de l\'environnement</string>
     <string name="export_config_saved">Environnement exporté</string>
     <string name="export_config_only">Ouvrez ce fichier avec « Importer depuis un fichier » sur un autre appareil pour restaurer l\'environnement.</string>
+    <string name="export_cancel">Annuler l\'exportation</string>
+    <string name="export_packed_bytes">%1$s empaquetés</string>
     <string name="export_failed">Échec de l\'exportation</string>
     <string name="export_failed_body">Impossible d\'écrire le fichier. Choisissez un autre emplacement et réessayez.</string>
+    <string name="export_stop_running">Cet environnement est en cours d\'exécution. Arrêtez-le avant l\'exportation pour que la sauvegarde soit cohérente.</string>
     <string name="select_environment_for">Sélectionner %1$s</string>
     <string name="exit_selection">Quitter la sélection</string>
     <string name="select_all">Tout sélectionner</string>

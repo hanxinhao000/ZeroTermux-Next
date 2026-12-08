@@ -2,8 +2,6 @@ package dev.zerotermux.runtime
 
 import dev.zerotermux.runtime.data.candidateDirectories
 import dev.zerotermux.runtime.data.elfArchitecture
-import dev.zerotermux.runtime.data.exportLayout
-import dev.zerotermux.runtime.data.exportManifest
 import dev.zerotermux.runtime.data.recognize
 import dev.zerotermux.runtime.data.requiredEntries
 import java.time.LocalDateTime
@@ -105,14 +103,6 @@ class LegacyBackupTest {
     }
 
     @Test
-    fun exportUsesTheSameOriginalEntryPaths() {
-        assertEquals(
-            listOf("data/data/com.termux/files/usr", "data/data/com.termux/files/home"),
-            exportLayout,
-        )
-    }
-
-    @Test
     fun readsElfMachineForEachArchitecture() {
         assertEquals(ElfArchitecture.Arm64, elfArchitecture(elfHeader(2, 1, 183)))
         assertEquals(ElfArchitecture.Arm, elfArchitecture(elfHeader(1, 1, 40)))
@@ -142,22 +132,6 @@ class LegacyBackupTest {
         assertEquals(ElfArchitecture.Unknown, elfArchitecture(elfHeader(2, 3, 183)))
         assertEquals(ElfArchitecture.Unknown, elfArchitecture(elfHeader(2, 1, 8)))
         assertEquals(ElfArchitecture.Unknown, elfArchitecture(elfHeader(2, 1, 243)))
-    }
-
-    @Test
-    fun writesManifestJson() {
-        assertEquals(
-            """{"format":"zerotermux-backup","name":"Debian box","createdAt":1700000000000,"runtime":"proot"}""",
-            exportManifest("Debian box", "proot", 1700000000000),
-        )
-    }
-
-    @Test
-    fun escapesManifestStrings() {
-        assertEquals(
-            """{"format":"zerotermux-backup","name":"a\"b\\c\nd","createdAt":1,"runtime":"r"}""",
-            exportManifest("a\"b\\c\nd", "r", 1),
-        )
     }
 
     private fun elfHeader(elfClass: Int, byteOrder: Int, machine: Int): ByteArray {

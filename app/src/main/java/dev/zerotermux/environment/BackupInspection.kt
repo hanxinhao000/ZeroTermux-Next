@@ -65,10 +65,12 @@ internal sealed interface BackupInspection {
 /**
  * A probed backup plus the local copy the import pipeline reads: the SAF pick is copied into
  * the app's cache once, and every later step (source URL, unpack, retry) points at that file.
+ * [displayName] is the picked document's own name, which the review page shows.
  */
 internal data class ProbedBackup(
     val inspection: BackupInspection,
     val file: File,
+    val displayName: String,
 )
 
 /** The [RootfsSource] a distro inspection installs through; the file is already on-device. */

@@ -2,6 +2,13 @@ package dev.zerotermux.app
 
 import android.app.Application
 import android.net.Uri
+import dev.zerotermux.common.documentDisplayName
+import dev.zerotermux.environment.data.TermuxInstalls
+import dev.zerotermux.environment.data.BackupProbe
+import dev.zerotermux.environment.data.BackupImportJobs
+import dev.zerotermux.environment.ProbedBackup
+import dev.zerotermux.environment.BackupInspection
+import android.provider.DocumentsContract
 import dev.zerotermux.R
 import android.content.Context
 import androidx.core.content.edit
@@ -17,12 +24,16 @@ import dev.zerotermux.catalog.data.CatalogRepository
 import dev.zerotermux.download.DownloadSite
 import dev.zerotermux.download.data.NetworkMonitor
 import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
-import dev.zerotermux.environment.PreviewManifest
+import dev.zerotermux.environment.BACKUP_MIME
+import dev.zerotermux.environment.ExportJob
+import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.environment.backupFilename
+import dev.zerotermux.environment.data.EnvironmentExports
 import dev.zerotermux.environment.data.ManifestExportResults
-import dev.zerotermux.environment.data.writePreviewManifest
-import dev.zerotermux.environment.data.writePreviewManifests
+import dev.zerotermux.environment.label
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginEntry
@@ -436,28 +447,152 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         PluginTasks.setTaskStopped(getApplication(), pluginId, taskId, stopped)
     }
 
-    /** A batch manifest export in flight or finished; [BatchExport.exported] stays null while it runs. */
+    /** A batch export in flight or finished; [BatchExport.exported] stays null while it runs. */
     val batchExport = MutableStateFlow<BatchExport?>(null)
 
-    fun exportManifests(uri: Uri, manifests: List<PreviewManifest>) {
-        batchExport.value = BatchExport(manifests.size)
-        viewModelScope.launch {
-            val written = withContext(Dispatchers.IO) {
-                writePreviewManifests(getApplication(), uri, manifests)
-            }
-            batchExport.value = BatchExport(manifests.size, written)
+    /** The details page's export result, keyed by environment id; consumed once shown. */
+    val manifestExport = ManifestExportResults()
+
+    /** Export progress per environment id, shared with the details page's inline indicator. */
+    val exportJobs = EnvironmentExports.exporter(getApplication()).states
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /** Cancels [environmentId]'s running export. */
+    fun cancelExport(environmentId: Long) {
+        EnvironmentExports.exporter(getApplication()).cancel(environmentId)
+    }
+
+    /**
+     * Copies the picked backup into the app's cache and classifies it; the creation page's
+     * review prefills from the inspection and the import pipeline reads the same cached file.
+     * Stale probe copies are swept first: an hour is far longer than any install takes to pick
+     * the file up, so a copy an in-flight install still needs is never swept.
+     */
+    suspend fun probeBackup(uri: Uri): ProbedBackup? = withContext(Dispatchers.IO) {
+        val context = getApplication<Application>()
+        val dir = File(context.cacheDir, "backup-probe")
+        dir.mkdirs()
+        val cutoff = System.currentTimeMillis() - 3_600_000L
+        dir.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
+        val file = File(dir, "picked-${System.currentTimeMillis()}.tar")
+        val copied = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                file.outputStream().use { input.copyTo(it) }
+            } != null
+        }.getOrDefault(false)
+        if (!copied || file.length() == 0L) {
+            file.delete()
+            return@withContext null
+        }
+        val compression = BackupProbe.detectCompression(file)
+        val inspection = BackupProbe.probe(file, compression, EnvironmentExports.deviceArchProbe(context))
+        if (inspection is BackupInspection.Unsupported) {
+            file.delete()
+            null
+        } else {
+            ProbedBackup(inspection, file, documentDisplayName(context, uri).ifBlank { file.name })
         }
     }
 
-    /** The details page's single-manifest export result, keyed by environment id. */
-    val manifestExport = ManifestExportResults()
+    /**
+     * Restores the already-copied backup [probed] points at; its progress shows on the Termux
+     * environment's card. The probe copy is deleted when the import ends: it is a cache file,
+     * not the user's document.
+     */
+    fun importTermuxBackup(probed: ProbedBackup) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val context = getApplication<Application>()
+            val file = probed.file
+            val existing = backend.snapshot.value.environments
+                .firstOrNull { it.distribution == Distribution.Termux }
+            val id = existing?.id ?: backend.enableTermux()
+            // enableTermux() starts the bootstrap download when the prefix is missing and a
+            // previous import may still run; the restore replaces the prefix wholesale, so both
+            // must stop first.
+            TermuxInstalls.installer(context).cancelAndWait()
+            val imports = BackupImportJobs.imports(context)
+            imports.cancelAndWait(id)
+            val compression = BackupProbe.detectCompression(file)
+            // A distro inspection means the same file also feeds a rootfs install; deleting it
+            // the moment the Termux half finishes could beat that install's link into its
+            // download slot. The probe sweeper collects it instead. A pure Termux backup has
+            // no other reader.
+            val soleOwner = probed.inspection is BackupInspection.TermuxEnv
+            imports.importTermux(id, file, compression) { if (soleOwner) file.delete() }
+        }
+    }
 
-    fun exportManifest(environmentId: Long, uri: Uri, distribution: Distribution, name: String) {
+    /**
+     * Exports one environment's real backup package into the SAF document [uri] points at.
+     * The environment must be stopped — running sessions would make the tar inconsistent.
+     */
+    fun exportEnvironment(environmentId: Long, uri: Uri, name: String) {
+        val environment = backend.snapshot.value.environments.find { it.id == environmentId }
+            ?: run {
+                manifestExport.publish(environmentId, false)
+                return
+            }
         viewModelScope.launch {
             val succeeded = withContext(Dispatchers.IO) {
-                writePreviewManifest(getApplication(), uri, distribution, name)
+                val resolver = getApplication<Application>().contentResolver
+                EnvironmentExports.exporter(getApplication()).export(
+                    environment = environment,
+                    displayName = name,
+                ) {
+                    runCatching { resolver.openOutputStream(uri, "w") }.getOrNull()
+                }
             }
             manifestExport.publish(environmentId, succeeded)
+        }
+    }
+
+    /**
+     * Exports several environments into the SAF folder [treeUri] points at: each gets its own
+     * document created inside it, packed one after another so progress stays readable.
+     */
+    fun exportEnvironments(treeUri: Uri, environments: List<LinuxEnvironment>, names: Map<Long, String>) {
+        batchExport.value = BatchExport(environments.size)
+        viewModelScope.launch {
+            var written = 0
+            withContext(Dispatchers.IO) {
+                val app = getApplication<Application>()
+                val resolver = app.contentResolver
+                val exporter = EnvironmentExports.exporter(app)
+                for (environment in environments) {
+                    // A live filesystem cannot be packed consistently; running environments
+                    // are skipped and the result count tells the user what was written. AVF
+                    // has no in-guest tar to pack with, so it is skipped the same way.
+                    if (environment.status == EnvironmentStatus.Running ||
+                        environment.status == EnvironmentStatus.Starting ||
+                        environment.runtime == RuntimeKind.Avf
+                    ) {
+                        continue
+                    }
+                    val displayName = names[environment.id]
+                        ?: environment.customName
+                        ?: getApplication<Application>().getString(environment.distribution.label)
+                    val doc = runCatching {
+                        DocumentsContract.createDocument(
+                            resolver, treeUri,
+                            BACKUP_MIME, backupFilename(displayName),
+                        )
+                    }.getOrNull()
+                    if (doc == null) break
+                    val ok = exporter.export(environment, displayName) {
+                        runCatching { resolver.openOutputStream(doc, "w") }.getOrNull()
+                    }
+                    if (!ok) {
+                        // An environment that cannot be packed at all (no rootfs yet, no tar
+                        // inside, no su) is skipped like a running one; a real write failure
+                        // stops the batch so the rest is not silently dropped.
+                        val failed = exporter.states.value[environment.id] as? ExportJob.Failed
+                        if (failed?.reason != ExportJob.Reason.Unsupported) break
+                        continue
+                    }
+                    written++
+                }
+            }
+            batchExport.value = BatchExport(environments.size, written)
         }
     }
 
@@ -580,7 +715,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     }
 }
 
-/** A batch manifest export in flight or finished; [exported] stays null while it runs. */
+/** A batch export in flight or finished; [exported] stays null while it runs. */
 internal data class BatchExport(val requested: Int, val exported: Int? = null)
 
 /** What a connect attempt produced; the page opens the session, signs in, or edits the host. */

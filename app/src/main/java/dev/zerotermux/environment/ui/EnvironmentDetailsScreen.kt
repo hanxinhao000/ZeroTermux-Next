@@ -51,8 +51,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.environment.ManifestExport
-import dev.zerotermux.environment.PREVIEW_MIME
-import dev.zerotermux.environment.previewFilename
+import dev.zerotermux.environment.BACKUP_MIME
+import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.backupFilename
+import dev.zerotermux.environment.ExportJob
 import kotlin.math.sin
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
@@ -112,11 +114,15 @@ internal fun EnvironmentDetails(
     profileUsage: Map<String, Int>,
     profileActions: RuntimeProfileActions,
     onProfile: (String) -> Unit,
-    /** Example data is on: the .ztpreview export and the sample activity readings exist only then. */
+    /** Example data is on: the sample activity readings exist only then. */
     showExamples: Boolean,
-    /** Starts writing this environment's manifest to the chosen file; the result arrives via [manifestExport]. */
+    /** Real export progress per environment id; the row shows it and offers cancel. */
+    exportJobs: StateFlow<Map<Long, ExportJob>>,
+    /** Stops [environmentId]'s running export. */
+    onCancelExport: (Long) -> Unit,
+    /** Starts writing this environment's backup package to the chosen file; the result arrives via [manifestExport]. */
     onExport: (Uri, String) -> Unit,
-    /** The pending manifest-export result; the page consumes it through [onExportResultHandled] once shown. */
+    /** The pending export result; the page consumes it through [onExportResultHandled] once shown. */
     manifestExport: StateFlow<ManifestExport?>,
     /** Frees [manifestExport]'s result after it was shown, so re-entering the page never replays it. */
     onExportResultHandled: () -> Unit,
@@ -132,7 +138,14 @@ internal fun EnvironmentDetails(
     // and a saved outcome would replay its dialog on every re-entry.
     var exporting by remember(environment.id) { mutableStateOf(false) }
     var exportSucceeded by remember(environment.id) { mutableStateOf<Boolean?>(null) }
+    // Exporting a running environment would pack a live filesystem; the dialog asks to stop it
+    // first and the picker opens once the environment reports stopped.
+    var confirmStopExport by remember(environment.id) { mutableStateOf(false) }
+    var exportAfterStop by remember(environment.id) { mutableStateOf(false) }
     val exportResult by manifestExport.collectAsStateWithLifecycle()
+    val exportJob by exportJobs.collectAsStateWithLifecycle()
+    val job = exportJob[environment.id]
+    val jobRunning = job is ExportJob.Running
     LaunchedEffect(exportResult, environment.id) {
         val result = exportResult
         if (result != null && result.environmentId == environment.id) {
@@ -142,14 +155,32 @@ internal fun EnvironmentDetails(
         }
     }
     val exportPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument(PREVIEW_MIME),
+        ActivityResultContracts.CreateDocument(BACKUP_MIME),
     ) { uri ->
-        if (uri != null && !exporting) {
+        if (uri != null && !exporting && !jobRunning) {
             exporting = true
             onExport(uri, name)
         }
     }
+    LaunchedEffect(environment.status, exportAfterStop) {
+        if (exportAfterStop && environment.status != EnvironmentStatus.Running &&
+            environment.status != EnvironmentStatus.Starting
+        ) {
+            exportAfterStop = false
+            exportPicker.launch(backupFilename(name))
+        }
+    }
     val running = environment.status == EnvironmentStatus.Running || environment.status == EnvironmentStatus.Ready
+    val exportBusy = environment.status == EnvironmentStatus.Running ||
+        environment.status == EnvironmentStatus.Starting
+    fun requestExport() {
+        if (exporting || jobRunning) return
+        if (exportBusy) {
+            confirmStopExport = true
+        } else {
+            exportPicker.launch(backupFilename(name))
+        }
+    }
 
     CenteredList(modifier) {
         item(key = "identity") {
@@ -339,12 +370,28 @@ internal fun EnvironmentDetails(
                             icon = R.drawable.ic_settings,
                         )
                     }
-                    if (showExamples) {
+                    // Export packs the real files on disk; example environments have none.
+                    if (!showExamples && environment.runtime.exportable) {
                         AppActionRow(
-                            stringResource(if (exporting) R.string.export_in_progress else R.string.export_environment),
-                            onClick = { if (!exporting) exportPicker.launch(previewFilename(name)) },
+                            stringResource(
+                                if (jobRunning || exporting) {
+                                    R.string.export_in_progress
+                                } else {
+                                    R.string.export_environment
+                                },
+                            ),
+                            onClick = ::requestExport,
                             icon = R.drawable.ic_export,
+                            supporting = (job as? ExportJob.Running)
+                                ?.let { stringResource(R.string.export_packed_bytes, formatBytes(it.packedBytes)) },
                         )
+                        if (jobRunning) {
+                            AppActionRow(
+                                stringResource(R.string.export_cancel),
+                                onClick = { onCancelExport(environment.id) },
+                                icon = R.drawable.ic_close,
+                            )
+                        }
                     }
                     if (environment.canDelete) {
                         AppActionRow(
@@ -356,7 +403,54 @@ internal fun EnvironmentDetails(
                     }
                 }
             }
+        } else if (!showExamples && environment.runtime.exportable) {
+            // The Termux environment has no runtime settings or delete row, but it exports
+            // like any other: its backup is the original ZeroTermux layout.
+            item(key = "manage") {
+                Column(Modifier.animateItem()) {
+                    HomeGroupHeading(stringResource(R.string.details_manage))
+                    AppActionRow(
+                        stringResource(
+                            if (jobRunning || exporting) {
+                                R.string.export_in_progress
+                            } else {
+                                R.string.export_environment
+                            },
+                        ),
+                        onClick = ::requestExport,
+                        icon = R.drawable.ic_export,
+                        supporting = (job as? ExportJob.Running)
+                            ?.let { stringResource(R.string.export_packed_bytes, formatBytes(it.packedBytes)) },
+                    )
+                    if (jobRunning) {
+                        AppActionRow(
+                            stringResource(R.string.export_cancel),
+                            onClick = { onCancelExport(environment.id) },
+                            icon = R.drawable.ic_close,
+                        )
+                    }
+                }
+            }
         }
+    }
+    if (confirmStopExport) {
+        AlertDialog(
+            onDismissRequest = { confirmStopExport = false },
+            title = { Text(stringResource(R.string.export_environment)) },
+            text = { Text(stringResource(R.string.export_stop_running)) },
+            confirmButton = {
+                ActionTextButton(onClick = {
+                    confirmStopExport = false
+                    exportAfterStop = true
+                    onStop()
+                }) { Text(stringResource(R.string.stop_environment)) }
+            },
+            dismissButton = {
+                ActionTextButton(onClick = { confirmStopExport = false }) {
+                    Text(stringResource(R.string.close))
+                }
+            },
+        )
     }
     if (exportSucceeded != null) {
         AlertDialog(

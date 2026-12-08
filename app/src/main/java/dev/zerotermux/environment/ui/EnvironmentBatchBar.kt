@@ -23,8 +23,6 @@ import dev.zerotermux.common.stringResource
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EnvironmentBatchBar(
-    /** The .ztpreview export is a mock feature; it is not offered while example data is off. */
-    showExport: Boolean,
     canExport: Boolean,
     canDelete: Boolean,
     onExport: () -> Unit,
@@ -36,11 +34,9 @@ internal fun EnvironmentBatchBar(
                 .padding(horizontal = 16.dp, vertical = 4.dp),
         ) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (showExport) {
-                    ActionTextButton(onClick = onExport, enabled = canExport, modifier = Modifier.heightIn(min = 48.dp)) {
-                        AppIcon(R.drawable.ic_export, modifier = Modifier.padding(end = 8.dp))
-                        Text(stringResource(R.string.action_export))
-                    }
+                ActionTextButton(onClick = onExport, enabled = canExport, modifier = Modifier.heightIn(min = 48.dp)) {
+                    AppIcon(R.drawable.ic_export, modifier = Modifier.padding(end = 8.dp))
+                    Text(stringResource(R.string.action_export))
                 }
                 ActionTextButton(
                     onClick = onDelete,
