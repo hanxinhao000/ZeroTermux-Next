@@ -24,8 +24,8 @@ import dev.zerotermux.settings.Destination
 /** Every screen above the three top-level destinations. */
 internal enum class Page {
     Settings, Debug, HomeDisplay, StartPage, Language, Permissions, Repair, Sync, SshKeys, SshKeyDetail,
-    About, Licenses, LicenseDetail, Ai, Details, Terminal, SshTerminal, Creation, PluginDetail, RuntimeProfiles,
-    TerminalSettings, ProblemReport,
+    About, Licenses, LicenseDetail, Ai, Details, Terminal, SshTerminal, Creation, PluginDetail, PluginImport,
+    RuntimeProfiles, TerminalSettings, ProblemReport,
 }
 
 /** Identifies one screen; a change of key is a page transition, anything else updates in place. */

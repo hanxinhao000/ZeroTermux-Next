@@ -392,6 +392,11 @@
     <string name="plugin_import_missing_file">Il manque au paquet un fichier nécessaire.</string>
     <string name="plugin_import_io_error">Le fichier n\'a pas pu être lu.</string>
     <string name="plugin_import_needs_newer">Ce plugin nécessite une version plus récente de l\'application.</string>
+    <string name="plugin_import_title">Installer un plugin</string>
+    <string name="plugin_import_upgrade">Mise à jour de la version %1$s vers %2$s</string>
+    <string name="plugin_import_downgrade">Rétrogradation de la version %1$s vers %2$s</string>
+    <string name="plugin_import_same_version">La version %1$s est déjà installée ; l\'installation la remplace.</string>
+    <string name="plugin_import_added">Ajouts de cette version</string>
     <string name="plugin_kind_color_scheme">Palettes de couleurs</string>
     <string name="plugin_kind_extra_keys">Dispositions de touches supplémentaires</string>
     <string name="plugin_kind_terminal_action">Éléments du menu du terminal</string>

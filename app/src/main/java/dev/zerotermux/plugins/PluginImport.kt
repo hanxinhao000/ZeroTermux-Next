@@ -15,6 +15,20 @@ internal sealed interface PluginImportResult {
     data class NeedsNewerApp(val minAppVersion: Int) : PluginImportResult
 }
 
+/**
+ * What checking a picked `.ztplugin` file found, shown on the confirm page before anything
+ * is installed: [Ready] carries the manifest and the plugin it would update, when there is
+ * one; the other variants are the same outcomes [PluginImportResult] reports after a failed
+ * install attempt.
+ */
+internal sealed interface PluginInspection {
+    data class Ready(val manifest: PluginManifest, val existing: InstalledPlugin?) : PluginInspection
+
+    data class Rejected(val reason: PluginRejectReason) : PluginInspection
+
+    data class NeedsNewerApp(val minAppVersion: Int) : PluginInspection
+}
+
 /** Why a `.ztplugin` package was rejected, one value per check in doc/plugins.md. */
 internal enum class PluginRejectReason {
     NotAZip,

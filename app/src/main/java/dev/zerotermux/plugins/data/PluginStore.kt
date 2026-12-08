@@ -10,6 +10,7 @@ import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.Plugin
 import dev.zerotermux.plugins.PluginColorSchemeEntry
 import dev.zerotermux.plugins.PluginImportResult
+import dev.zerotermux.plugins.PluginInspection
 import dev.zerotermux.plugins.PluginInstall
 import dev.zerotermux.plugins.PluginKeyLayoutEntry
 import dev.zerotermux.plugins.PluginManifest
@@ -255,6 +256,23 @@ internal class PluginStore(
         val ok = PluginPackages.rollback(pluginsRoot, id)
         if (ok) rescan()
         ok
+    }
+
+    /**
+     * Checks a `.ztplugin` file without installing it; the confirm page shows the manifest
+     * and what the update would change before [importPackage] runs.
+     */
+    suspend fun inspectPackage(file: File): PluginInspection = withContext(Dispatchers.IO) {
+        ready.await()
+        when (val inspected = PluginPackages.inspect(file, ::parseManifest)) {
+            is PluginPackages.PackageResult.Success -> PluginInspection.Ready(
+                manifest = inspected.manifest,
+                existing = _plugins.value.firstOrNull { it.id == inspected.manifest.id },
+            )
+            is PluginPackages.PackageResult.NewerAppRequired ->
+                PluginInspection.NeedsNewerApp(inspected.minAppVersion)
+            else -> PluginInspection.Rejected(inspected.rejectReason)
+        }
     }
 
     /**

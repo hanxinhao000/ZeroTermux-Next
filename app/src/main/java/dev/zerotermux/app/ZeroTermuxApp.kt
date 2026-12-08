@@ -53,6 +53,7 @@ import dev.zerotermux.ssh.ui.SshAuthenticationDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.ActionTextButton
@@ -78,10 +79,14 @@ import dev.zerotermux.environment.ui.EnvironmentHome
 import dev.zerotermux.environment.ui.EditEnvironmentDialog
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginImportResult
+import dev.zerotermux.plugins.PluginInspection
+import dev.zerotermux.plugins.PluginKind
+import dev.zerotermux.plugins.PluginRejectReason
 import dev.zerotermux.plugins.TerminalPluginAction
 import dev.zerotermux.plugins.data.PluginCatalog
 import dev.zerotermux.plugins.terminalActionsFor
 import dev.zerotermux.plugins.ui.PluginDetail
+import dev.zerotermux.plugins.ui.PluginImportConfirm
 import dev.zerotermux.plugins.ui.PluginImportErrorDialog
 import dev.zerotermux.plugins.ui.PluginMarket
 import dev.zerotermux.plugins.ui.PluginPanelSheet
@@ -209,6 +214,71 @@ internal fun ZeroTermuxApp(
     var pluginImportError by remember { mutableStateOf<PluginImportResult?>(null) }
     val pluginImport by model.pluginImportResult.collectAsStateWithLifecycle()
     val sshConnect by model.sshConnectResult.collectAsStateWithLifecycle()
+    // The picked package waits in the cache until the confirm page installs or discards it;
+    // the path is saveable so a restored confirm page re-reads the same file.
+    var pendingPluginImport by rememberSaveable { mutableStateOf<String?>(null) }
+    var pluginInspection by remember { mutableStateOf<PluginInspection?>(null) }
+    var pluginImportBusy by remember { mutableStateOf(false) }
+    LaunchedEffect(pendingPluginImport) {
+        pluginInspection = null
+        pluginImportBusy = false
+        val path = pendingPluginImport
+        pluginInspection = if (path == null) {
+            null
+        } else {
+            runCatching { model.plugins.inspectPackage(File(path)) }
+                .getOrNull() ?: PluginInspection.Rejected(PluginRejectReason.IoError)
+        }
+    }
+    fun clearPendingPluginImport() {
+        pendingPluginImport?.let { path -> runCatching { File(path).delete() } }
+        pendingPluginImport = null
+        pluginInspection = null
+        pluginImportBusy = false
+    }
+    fun closePage() {
+        // Leaving the import confirm any way but a finished install drops the pending package.
+        if (nav.page == Page.PluginImport) clearPendingPluginImport()
+        nav.back(environmentExists = environment != null)
+    }
+    fun importPlugin(uri: Uri) {
+        scope.launch {
+            val file = withContext(Dispatchers.IO) { copyPluginPackage(context, uri) }
+            if (file == null) {
+                pluginImportError = PluginImportResult.Rejected(PluginRejectReason.IoError)
+            } else {
+                pendingPluginImport = file.absolutePath
+                nav.page = Page.PluginImport
+            }
+        }
+    }
+    fun confirmPluginImport() {
+        val path = pendingPluginImport ?: return
+        pluginImportBusy = true
+        scope.launch {
+            val file = File(path)
+            val result = try {
+                model.plugins.importPackage(file)
+            } finally {
+                // The cache copy is single-use; the sweep in copyPluginPackage covers crashes.
+                file.delete()
+            }
+            pluginImportBusy = false
+            pendingPluginImport = null
+            pluginInspection = null
+            when (result) {
+                is PluginImportResult.Installed -> {
+                    nav.pluginId = result.pluginId
+                    nav.pluginFromDetails = false
+                    nav.page = Page.PluginDetail
+                }
+                else -> {
+                    closePage()
+                    pluginImportError = result
+                }
+            }
+        }
+    }
 
     // Sessions whose environment files are really on the device run as pty processes; the
     // host starts the foreground service on the first one and it stops itself at the last.
@@ -239,7 +309,6 @@ internal fun ZeroTermuxApp(
         Destination.Sessions -> R.string.sessions
         Destination.Plugins -> R.string.plugin_market
     }
-    fun closePage() = nav.back(environmentExists = environment != null)
 
     /** A failure surface's report draft becomes the preview page; back returns to this page. */
     fun openReport(draft: ProblemReportDraft) {
@@ -526,6 +595,7 @@ internal fun ZeroTermuxApp(
             Page.Creation -> stringResource(R.string.create_environment_title)
             Page.Details -> stringResource(R.string.environment_details)
             Page.PluginDetail -> stringResource(R.string.plugin_details)
+            Page.PluginImport -> stringResource(R.string.plugin_import_title)
             Page.ProblemReport -> stringResource(R.string.problem_report)
             Page.Terminal -> environment?.displayName()
                 ?: stringResource(parentTitle)
@@ -899,6 +969,15 @@ internal fun ZeroTermuxApp(
                     )
                 }
                 Page.Terminal, Page.SshTerminal -> Unit
+                Page.PluginImport -> pendingPluginImport?.let {
+                    PluginImportConfirm(
+                        inspection = pluginInspection,
+                        busy = pluginImportBusy,
+                        onConfirm = ::confirmPluginImport,
+                        onCancel = ::closePage,
+                        modifier = modifier,
+                    )
+                } ?: LaunchedEffect(Unit) { closePage() }
                 Page.ProblemReport -> latestNonNull(reportSession)?.let { session ->
                     ProblemReportScreen(
                         report = session.report,

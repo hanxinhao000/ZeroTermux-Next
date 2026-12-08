@@ -427,6 +427,11 @@
     <string name="plugin_import_missing_file">安装包缺少所需文件。</string>
     <string name="plugin_import_io_error">无法读取该文件。</string>
     <string name="plugin_import_needs_newer">此插件需要更新版本的应用。</string>
+    <string name="plugin_import_title">安装插件</string>
+    <string name="plugin_import_upgrade">将从 %1$s 版更新到 %2$s 版</string>
+    <string name="plugin_import_downgrade">将从 %1$s 版降级到 %2$s 版</string>
+    <string name="plugin_import_same_version">已安装 %1$s 版，安装将替换现有版本。</string>
+    <string name="plugin_import_added">此版本新增</string>
     <string name="plugin_kind_color_scheme">配色方案</string>
     <string name="plugin_kind_extra_keys">扩展按键布局</string>
     <string name="plugin_kind_terminal_action">终端菜单项</string>

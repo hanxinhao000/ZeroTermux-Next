@@ -392,6 +392,11 @@
     <string name="plugin_import_missing_file">패키지에 필요한 파일이 없습니다.</string>
     <string name="plugin_import_io_error">파일을 읽을 수 없습니다.</string>
     <string name="plugin_import_needs_newer">이 플러그인에는 더 새로운 버전의 앱이 필요합니다.</string>
+    <string name="plugin_import_title">플러그인 설치</string>
+    <string name="plugin_import_upgrade">%1$s 버전에서 %2$s 버전으로 업데이트</string>
+    <string name="plugin_import_downgrade">%1$s 버전에서 %2$s 버전으로 다운그레이드</string>
+    <string name="plugin_import_same_version">%1$s 버전이 이미 설치되어 있습니다. 설치하면 기존 버전이 교체됩니다.</string>
+    <string name="plugin_import_added">이 버전에서 추가됨</string>
     <string name="plugin_kind_color_scheme">색상 테마</string>
     <string name="plugin_kind_extra_keys">추가 키 레이아웃</string>
     <string name="plugin_kind_terminal_action">터미널 메뉴 항목</string>

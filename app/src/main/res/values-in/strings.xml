@@ -392,6 +392,11 @@
     <string name="plugin_import_missing_file">Paket kekurangan file yang diperlukan.</string>
     <string name="plugin_import_io_error">File tidak dapat dibaca.</string>
     <string name="plugin_import_needs_newer">Plugin ini memerlukan versi aplikasi yang lebih baru.</string>
+    <string name="plugin_import_title">Pasang plugin</string>
+    <string name="plugin_import_upgrade">Pembaruan dari versi %1$s ke %2$s</string>
+    <string name="plugin_import_downgrade">Downgrade dari versi %1$s ke %2$s</string>
+    <string name="plugin_import_same_version">Versi %1$s sudah terpasang; pemasangan akan menggantinya.</string>
+    <string name="plugin_import_added">Ditambahkan dalam versi ini</string>
     <string name="plugin_kind_color_scheme">Skema warna</string>
     <string name="plugin_kind_extra_keys">Tata letak tombol ekstra</string>
     <string name="plugin_kind_terminal_action">Item menu terminal</string>

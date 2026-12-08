@@ -392,6 +392,11 @@
     <string name="plugin_import_missing_file">パッケージに必要なファイルがありません。</string>
     <string name="plugin_import_io_error">ファイルを読み取れませんでした。</string>
     <string name="plugin_import_needs_newer">このプラグインには新しいバージョンのアプリが必要です。</string>
+    <string name="plugin_import_title">プラグインをインストール</string>
+    <string name="plugin_import_upgrade">バージョン %1$s から %2$s へ更新</string>
+    <string name="plugin_import_downgrade">バージョン %1$s から %2$s へダウングレード</string>
+    <string name="plugin_import_same_version">バージョン %1$s はインストール済みです。インストールすると既存のバージョンが置き換えられます。</string>
+    <string name="plugin_import_added">このバージョンで追加</string>
     <string name="plugin_kind_color_scheme">配色</string>
     <string name="plugin_kind_extra_keys">追加キーレイアウト</string>
     <string name="plugin_kind_terminal_action">ターミナルメニュー項目</string>

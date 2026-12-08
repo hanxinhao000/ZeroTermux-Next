@@ -74,6 +74,7 @@ import dev.zerotermux.environment.ui.displayName
 import dev.zerotermux.environment.ui.shortLabel
 import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.PluginImportResult
+import dev.zerotermux.plugins.PluginInspection
 import dev.zerotermux.plugins.PluginInstall
 import dev.zerotermux.plugins.PluginRejectReason
 import dev.zerotermux.plugins.capabilityChanges
@@ -542,6 +543,182 @@ internal fun PluginImportErrorDialog(result: PluginImportResult, onDismiss: () -
             ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
         },
     )
+}
+
+/**
+ * The step between picking a `.ztplugin` file and installing it: the parsed manifest, what it
+ * declares it changes, and — when the same plugin id is already installed — how the new version
+ * relates to it and which capabilities and contribution kinds are new. Nothing is installed
+ * until [onConfirm]; [onCancel] leaves without touching the disk.
+ */
+@Composable
+internal fun PluginImportConfirm(
+    inspection: PluginInspection?,
+    busy: Boolean,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    CenteredList(modifier) {
+        when (val result = inspection) {
+            null -> item {
+                Text(
+                    stringResource(R.string.plugin_panel_loading),
+                    modifier = Modifier.padding(16.dp),
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            is PluginInspection.Rejected -> item {
+                Text(
+                    pluginImportErrorText(PluginImportResult.Rejected(result.reason)),
+                    modifier = Modifier.padding(16.dp),
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            is PluginInspection.NeedsNewerApp -> item {
+                Text(
+                    stringResource(R.string.plugin_import_needs_newer),
+                    modifier = Modifier.padding(16.dp),
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            is PluginInspection.Ready -> {
+                val manifest = result.manifest
+                val existing = result.existing
+                val changes = declaredChanges(manifest)
+                item {
+                    val name = manifest.name.resolve()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = colors.primary.copy(alpha = 0.14f),
+                        ) {
+                            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                                Text(name.take(1), style = MaterialTheme.typography.titleMedium, color = colors.primary)
+                            }
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            SectionHeading(name, style = MaterialTheme.typography.headlineSmall)
+                            Text(
+                                facts(
+                                    manifest.developer,
+                                    stringResource(R.string.plugin_version, manifest.version),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                item {
+                    Text(manifest.summary.resolve(), style = MaterialTheme.typography.bodyMedium)
+                }
+                if (existing != null) {
+                    val relation = compareVersions(manifest.version, existing.manifest.version)
+                    item {
+                        Text(
+                            when {
+                                relation > 0 -> stringResource(
+                                    R.string.plugin_import_upgrade,
+                                    existing.manifest.version, manifest.version,
+                                )
+                                relation < 0 -> stringResource(
+                                    R.string.plugin_import_downgrade,
+                                    existing.manifest.version, manifest.version,
+                                )
+                                else -> stringResource(R.string.plugin_import_same_version, manifest.version)
+                            },
+                            color = if (relation < 0) colors.error else colors.onSurfaceVariant,
+                        )
+                    }
+                }
+                val added = existing?.let { capabilityChanges(it.manifest, manifest) }
+                val addedItems = added?.let {
+                    it.addedCapabilities.map { capability -> capability.labelRes } +
+                        it.addedContributions.map { kind -> kind.labelRes }
+                }.orEmpty()
+                if (addedItems.isNotEmpty()) {
+                    item {
+                        DetailSection(stringResource(R.string.plugin_import_added)) {
+                            addedItems.forEach { label ->
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Box(
+                                        Modifier.padding(top = 8.dp).size(5.dp)
+                                            .background(colors.primary, CircleShape),
+                                    )
+                                    Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    }
+                }
+                item {
+                    DetailSection(stringResource(R.string.plugin_changes)) {
+                        Text(
+                            stringResource(R.string.plugin_changes_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                        if (changes.ui.isNotEmpty()) {
+                            ChangeGroup(
+                                stringResource(R.string.plugin_changes_ui),
+                                changes.ui.map { it.labelRes },
+                            )
+                        }
+                        if (changes.exec.isNotEmpty()) {
+                            ChangeGroup(
+                                stringResource(R.string.plugin_changes_exec),
+                                changes.exec.map { it.labelRes },
+                            )
+                        }
+                    }
+                }
+                item {
+                    DetailSection(stringResource(R.string.plugin_works_in)) {
+                        Text(
+                            manifest.environments
+                                ?.map { stringResource(it.distribution.label) }
+                                ?.joinToString(stringResource(R.string.list_separator))
+                                ?: stringResource(R.string.all_environments),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onConfirm,
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                            elevation = null,
+                        ) {
+                            Text(
+                                if (existing != null &&
+                                    compareVersions(manifest.version, existing.manifest.version) > 0
+                                ) {
+                                    stringResource(R.string.update_to, manifest.version)
+                                } else {
+                                    stringResource(R.string.install)
+                                },
+                            )
+                        }
+                        ActionTextButton(
+                            onClick = onCancel,
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(stringResource(R.string.cancel)) }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

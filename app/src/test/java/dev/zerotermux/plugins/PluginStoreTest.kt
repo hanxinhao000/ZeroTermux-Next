@@ -294,4 +294,26 @@ class PluginStoreTest {
         store.refresh()
         assertTrue(store.plugins.value.isEmpty())
     }
+
+    @Test
+    fun inspectPackageReportsReadyExistingAndNewerApp() = runBlocking {
+        val store = newStore()
+        store.refresh()
+        store.importPackage(pluginZip("1.0.0"))
+
+        val ready = store.inspectPackage(pluginZip("2.0.0"))
+        assertTrue(ready is PluginInspection.Ready)
+        val inspection = ready as PluginInspection.Ready
+        assertEquals("2.0.0", inspection.manifest.version)
+        assertEquals("1.0.0", inspection.existing?.manifest?.version)
+
+        val newer = store.inspectPackage(pluginZip("1.1.0", minAppVersion = Int.MAX_VALUE))
+        assertTrue(newer is PluginInspection.NeedsNewerApp)
+        assertEquals(Int.MAX_VALUE, (newer as PluginInspection.NeedsNewerApp).minAppVersion)
+
+        val notAZip = File(temporaryFolder.root, "bad.ztplugin").apply { writeText("not a zip") }
+        val rejected = store.inspectPackage(notAZip)
+        assertTrue(rejected is PluginInspection.Rejected)
+        assertEquals(PluginRejectReason.NotAZip, (rejected as PluginInspection.Rejected).reason)
+    }
 }

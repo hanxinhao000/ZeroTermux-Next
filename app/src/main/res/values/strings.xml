@@ -450,6 +450,11 @@
     <string name="plugin_import_missing_file">The package is missing a file it needs.</string>
     <string name="plugin_import_io_error">The file could not be read.</string>
     <string name="plugin_import_needs_newer">This plugin needs a newer version of the app.</string>
+    <string name="plugin_import_title">Install plugin</string>
+    <string name="plugin_import_upgrade">Updates from version %1$s to %2$s</string>
+    <string name="plugin_import_downgrade">Downgrades from version %1$s to %2$s</string>
+    <string name="plugin_import_same_version">Version %1$s is already installed; installing replaces it.</string>
+    <string name="plugin_import_added">Added in this version</string>
     <string name="plugin_kind_color_scheme">Color schemes</string>
     <string name="plugin_kind_extra_keys">Extra keys layouts</string>
     <string name="plugin_kind_terminal_action">Terminal menu items</string>
