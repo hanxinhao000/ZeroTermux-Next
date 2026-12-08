@@ -405,4 +405,112 @@ class RootfsInstallerTest {
         assertTrue(rootfsRequest("https://files.example", sites) == null)
         assertTrue(rootfsRequest("https://files.example/", sites) == null)
     }
+
+    @Test
+    fun `concurrent installs of one environment fetch once`() {
+        // startService parks both callers before the job is registered; without an atomic
+        // check-and-set both would launch a job and fetch the archive twice.
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val fetches = java.util.concurrent.atomic.AtomicInteger()
+        val installer = RootfsInstaller(
+            filesDir = filesDir,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            networkState = network,
+            fetch = { _, target, _ ->
+                fetches.incrementAndGet()
+                Thread.sleep(150)
+                target.parentFile?.mkdirs()
+                target.writeText("archive")
+                DownloadResult.Success(target, singleConnectionFallback = false)
+            },
+            unpack = { _, staging, _, _ ->
+                staging.mkdirs()
+                File(staging, "bin").mkdirs()
+                File(staging, "bin/sh").writeText("#!/bin/sh\n")
+                RootfsUnpack.Result.Success(files = 1)
+            },
+            setup = {},
+            startService = { gate.await() },
+            dispatcher = Dispatchers.Default,
+        )
+        val env = environment()
+        val first = Thread { installer.install(env) }
+        val second = Thread { installer.install(env) }
+        first.start()
+        second.start()
+        Thread.sleep(300)
+        gate.countDown()
+        first.join(10_000)
+        second.join(10_000)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (installer.stateOf(env.id) !is RootfsInstall.Installed &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(RootfsInstall.Installed, installer.stateOf(env.id))
+        assertEquals(1, fetches.get())
+    }
+
+    @Test
+    fun `a failed unpack removes the staging directory`() = runBlocking {
+        val installer = RootfsInstaller(
+            filesDir = filesDir,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            networkState = network,
+            fetch = { _, target, _ ->
+                target.parentFile?.mkdirs()
+                target.writeText("archive")
+                DownloadResult.Success(target, singleConnectionFallback = false)
+            },
+            unpack = { _, staging, _, _ ->
+                staging.mkdirs()
+                File(staging, "partial").writeText("half-written")
+                RootfsUnpack.Result.Unsafe
+            },
+            setup = {},
+            startService = {},
+        )
+        val env = environment()
+        installer.install(env)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (installer.stateOf(env.id) !is RootfsInstall.Failed &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertTrue(installer.stateOf(env.id) is RootfsInstall.Failed)
+        assertFalse(File(filesDir, "environments/42/rootfs.tmp").exists())
+    }
+
+    @Test
+    fun `an unpack exception removes the staging directory`() = runBlocking {
+        val installer = RootfsInstaller(
+            filesDir = filesDir,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            networkState = network,
+            fetch = { _, target, _ ->
+                target.parentFile?.mkdirs()
+                target.writeText("archive")
+                DownloadResult.Success(target, singleConnectionFallback = false)
+            },
+            unpack = { _, staging, _, _ ->
+                staging.mkdirs()
+                File(staging, "partial").writeText("half-written")
+                throw IllegalStateException("corrupt header")
+            },
+            setup = {},
+            startService = {},
+        )
+        val env = environment()
+        installer.install(env)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (installer.stateOf(env.id) !is RootfsInstall.Failed &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertTrue(installer.stateOf(env.id) is RootfsInstall.Failed)
+        assertFalse(File(filesDir, "environments/42/rootfs.tmp").exists())
+    }
 }

@@ -101,15 +101,19 @@ internal class RootfsInstaller(
      */
     fun install(environment: LinuxEnvironment) {
         val source = environment.rootfs ?: return
-        if (jobs[environment.id]?.isActive == true) return
-        if (rootfsReady(environment.id)) {
-            setState(environment.id, RootfsInstall.Installed)
-            return
+        // The check and the registration must be one step: two callers racing here would
+        // otherwise both pass the check and fetch the archive twice.
+        val job = synchronized(jobs) {
+            if (jobs[environment.id]?.isActive == true) return
+            if (rootfsReady(environment.id)) {
+                setState(environment.id, RootfsInstall.Installed)
+                return
+            }
+            _activeJobs.update { it + 1 }
+            startService()
+            scope.launch(dispatcher) { runInstall(environment, source) }
+                .also { jobs[environment.id] = it }
         }
-        _activeJobs.update { it + 1 }
-        startService()
-        val job = scope.launch(dispatcher) { runInstall(environment, source) }
-        jobs[environment.id] = job
         // invokeOnCompletion — not a finally inside the coroutine — because a job cancelled
         // before its first dispatch never runs its body, and the count must still balance.
         job.invokeOnCompletion {
@@ -176,9 +180,13 @@ internal class RootfsInstaller(
             setState(id, RootfsInstall.Idle)
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "rootfs install failed for environment $id", e)
+            // Logging must never keep the cleanup below from running.
+            runCatching { Log.w(TAG, "rootfs install failed for environment $id", e) }
             val phase = (_states.value[id] as? RootfsInstall.Installing)?.phase
                 ?: RootfsInstall.Phase.Download
+            // Whatever the run left in staging is not resumable state; the next try starts
+            // clean. It goes first so the state never shows Failed while residue remains.
+            deleteTree(stagingDir(id))
             setState(id, RootfsInstall.Failed(EnvironmentFailure.Install.Files, phase))
         }
     }
@@ -238,7 +246,7 @@ internal class RootfsInstaller(
                 )
                 checkActive()
                 deleteTree(staging)
-                when (val unpacked = unpack(archive, staging, source) { bytes ->
+                val unpacked = unpack(archive, staging, source) { bytes ->
                     checkActive()
                     setState(
                         id,
@@ -250,7 +258,12 @@ internal class RootfsInstaller(
                             unpackedTotal = source.installedSize,
                         ),
                     )
-                }) {
+                }
+                if (unpacked !is RootfsUnpack.Result.Success) {
+                    // A failed unpack leaves no resumable state; the next try starts clean.
+                    deleteTree(staging)
+                }
+                when (unpacked) {
                     is RootfsUnpack.Result.Success -> Unit
                     RootfsUnpack.Result.NoSpace -> return fail(id, EnvironmentFailure.Install.Space, RootfsInstall.Phase.Unpack)
                     // Unsupported, Unsafe and Failed all mean this archive cannot become a rootfs.
@@ -421,11 +434,13 @@ internal object RootfsInstalls {
                 fetchRootfsArchive(
                     source, target, DownloadSite.ALL, monitor.state, onProgress,
                 ).also { result ->
-                    if (result !is DownloadResult.Success) Log.w(TAG, "rootfs fetch failed: $result")
+                    if (result !is DownloadResult.Success) {
+                        runCatching { Log.w(TAG, "rootfs fetch failed: $result") }
+                    }
                 }
             },
             unpack = { archive, staging, source, onBytes ->
-                RootfsUnpack.unpack(archive, staging, source, onBytes)
+                RootfsUnpack.unpack(archive, staging, source, onBytes = onBytes)
             },
             setup = { RootfsSetup.configure(it) },
             startService = {

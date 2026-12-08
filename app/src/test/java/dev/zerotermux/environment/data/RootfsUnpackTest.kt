@@ -47,6 +47,8 @@ class RootfsUnpackTest {
         val hardlink: String? = null,
         val dir: Boolean = false,
         val mode: Int = 0b111_101_101,
+        /** Tar typeflag for entries that are not files, dirs, or links (device nodes, fifos). */
+        val type: Byte? = null,
     )
 
     private fun tar(entries: List<Entry>, gzip: Boolean = false): File {
@@ -56,6 +58,7 @@ class RootfsUnpackTest {
         out.use { tar ->
             entries.forEach { e ->
                 val entry = when {
+                    e.type != null -> TarArchiveEntry(e.name, e.type)
                     e.dir -> TarArchiveEntry(e.name, TarConstants.LF_DIR)
                     e.link != null -> TarArchiveEntry(e.name, TarConstants.LF_SYMLINK).apply { linkName = e.link }
                     e.hardlink != null -> TarArchiveEntry(e.name, TarConstants.LF_LINK).apply { linkName = e.hardlink }
@@ -257,16 +260,25 @@ class RootfsUnpackTest {
     }
 
     @Test
-    fun escapingSymlinkIsUnsafe() {
+    fun escapingSymlinkIsClampedToTheGuestRoot() {
         assumePosix()
+        // In the guest, /a/../../etc/passwd resolves to /etc/passwd — ".." cannot climb above
+        // the root. The stored link must resolve the same way inside the staging root instead
+        // of being refused or pointing outside it on the host.
         val archive = tar(
             listOf(
                 Entry("a/", dir = true),
+                Entry("etc/passwd", "root:x:0:0::/root:/bin/sh\n".toByteArray()),
                 Entry("a/link", link = "../../etc/passwd", mode = 0b111_111_111),
             ),
         )
-        val (result, _) = unpack(archive)
-        assertEquals(RootfsUnpack.Result.Unsafe, result)
+        val (result, staging) = unpack(archive)
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+        val stored = Files.readSymbolicLink(File(staging, "a/link").toPath()).toString()
+        assertEquals("../etc/passwd", stored)
+        // Resolve the stored link textually from its directory: it must land inside staging.
+        val resolved = File(staging, "a").toPath().resolve(stored).normalize()
+        assertEquals(File(staging, "etc/passwd").toPath(), resolved)
     }
 
     @Test
@@ -329,5 +341,69 @@ class RootfsUnpackTest {
         val result = RootfsUnpack.unpack(archive, staging, source("rootfs-tar")) { last = it }
         assertEquals(RootfsUnpack.Result.Success(2), result)
         assertEquals(12L, last)
+    }
+
+    @Test
+    fun deviceNodesAndFifosAreSkipped() {
+        assumePosix()
+        // A userspace rootfs cannot host device nodes or fifos; they are skipped outright
+        // instead of becoming regular files.
+        val archive = tar(
+            listOf(
+                Entry("dev/", dir = true),
+                Entry("dev/null", type = TarConstants.LF_CHR),
+                Entry("dev/zero", type = TarConstants.LF_CHR),
+                Entry("run/", dir = true),
+                Entry("run/initctl", type = TarConstants.LF_FIFO),
+                Entry("bin/sh", "sh".toByteArray()),
+            ),
+        )
+        val (result, staging) = unpack(archive)
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+        assertTrue(File(staging, "bin/sh").isFile)
+        assertTrue(!File(staging, "dev/null").exists())
+        assertTrue(!File(staging, "dev/zero").exists())
+        assertTrue(!File(staging, "run/initctl").exists())
+    }
+
+    @Test
+    fun unpackedSizeIsCapped() {
+        val archive = tar(
+            listOf(
+                Entry("a", "aaaa".toByteArray()),
+                Entry("b", "bbbbbbbb".toByteArray()),
+            ),
+        )
+        val staging = File(work, "staging-capped")
+        // A cap below the archive's real content fails deterministically instead of writing it.
+        val result = RootfsUnpack.unpack(
+            archive, staging, source("rootfs-tar"), maxUnpackedBytes = 10,
+        )
+        assertTrue(result is RootfsUnpack.Result.Failed)
+        // And the declared size alone can trip the cap before any bytes are written.
+        val huge = tar(listOf(Entry("big", ByteArray(64) { 'x'.code.toByte() })))
+        val capped = RootfsUnpack.unpack(
+            huge, File(work, "staging-capped-2"), source("rootfs-tar"), maxUnpackedBytes = 8,
+        )
+        assertTrue(capped is RootfsUnpack.Result.Failed)
+    }
+
+    @Test
+    fun malformedArchivesNeverThrow() {
+        // Whatever the tar reader makes of a broken archive, unpack must return a Result —
+        // a thrown header error would crash the install instead of failing it cleanly.
+        listOf(
+            "garbage-not-a-tar".toByteArray(),
+            ByteArray(512) { (it % 251).toByte() },
+            ByteArray(600) { 'a'.code.toByte() },
+        ).forEach { bytes ->
+            val archive = File(temporaryFolder.root, "bad-${System.nanoTime()}.tar")
+            archive.writeBytes(bytes)
+            val result = RootfsUnpack.unpack(archive, File(work, "staging-${System.nanoTime()}"), source("rootfs-tar"))
+            assertTrue(
+                "malformed archive must not succeed: $result",
+                result !is RootfsUnpack.Result.Success,
+            )
+        }
     }
 }

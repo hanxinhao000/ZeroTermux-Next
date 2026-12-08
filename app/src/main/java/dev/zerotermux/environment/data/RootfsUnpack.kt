@@ -65,24 +65,33 @@ internal object RootfsUnpack {
     /**
      * Extracts the rootfs part of [archive] into [staging], which must not exist yet or be
      * empty; [onBytes] receives the running count of uncompressed file bytes written.
+     * [maxUnpackedBytes] caps the total file bytes written — a corrupt or hostile archive
+     * cannot fill the device.
      */
     fun unpack(
         archive: File,
         staging: File,
         source: RootfsSource,
+        maxUnpackedBytes: Long = MAX_UNPACKED_BYTES,
         onBytes: (Long) -> Unit = {},
     ): Result {
         val tar = try {
             tarStream(archive, source.compression)
         } catch (e: IOException) {
             return if (e.isNoSpace()) Result.NoSpace else Result.Failed(e.message ?: "io")
+        } catch (e: Exception) {
+            return Result.Failed(e.message ?: e.javaClass.simpleName)
         } ?: return Result.Unsupported
         return try {
-            extract(tar, staging.toPath().toAbsolutePath().normalize(), source, onBytes)
+            extract(tar, staging.toPath().toAbsolutePath().normalize(), source, onBytes, maxUnpackedBytes)
         } catch (e: UnsafeArchive) {
             Result.Unsafe
         } catch (e: IOException) {
             if (e.isNoSpace()) Result.NoSpace else Result.Failed(e.message ?: "io")
+        } catch (e: Exception) {
+            // Header damage and invalid paths surface as runtime exceptions; like an Unsafe
+            // verdict they mean this archive cannot become the rootfs — deterministically.
+            Result.Failed(e.message ?: e.javaClass.simpleName)
         } finally {
             runCatching { tar.close() }
         }
@@ -93,6 +102,7 @@ internal object RootfsUnpack {
         root: Path,
         source: RootfsSource,
         onBytes: (Long) -> Unit,
+        maxUnpackedBytes: Long,
     ): Result {
         Files.createDirectories(root)
         var files = 0
@@ -127,7 +137,15 @@ internal object RootfsUnpack {
                     }
                     entry.isSymbolicLink -> writeLink(root, target, entry.linkName)
                     entry.isLink -> hardlinks += target to (entry.linkName ?: "")
+                    // Device nodes and fifos have no place in a userspace rootfs; writing
+                    // them as regular files would only create misleading empty paths.
+                    entry.isCharacterDevice() || entry.isBlockDevice() || entry.isFIFO() -> Unit
                     else -> {
+                        // The declared size is what writeFile reads, so checking it here caps
+                        // the total before a single oversized member can fill the disk.
+                        if (entry.size > maxUnpackedBytes - written) {
+                            return Result.Failed("unpacked archive exceeds the size limit")
+                        }
                         Files.createDirectories(target.parent)
                         written += writeFile(tar, target, entry.size)
                         entry.mode?.let { applyMode(target, it) }
@@ -139,6 +157,8 @@ internal object RootfsUnpack {
             entry = tar.nextEntry
         }
         if (fixedPrefix == null && backupPrefix == null) return Result.Unsupported
+        // A tar skeleton with no files is not a rootfs either.
+        if (files == 0) return Result.Unsupported
         // Hard links resolve after every regular file exists; their linkName is an archive
         // member path, so it goes through the same prefix mapping as entry names.
         for ((link, archiveTarget) in hardlinks) {
@@ -220,17 +240,21 @@ internal object RootfsUnpack {
     }
 
     /**
-     * A symlink is stored as a path relative to its own directory — absolute guest targets like
-     * "/usr/lib" become the equivalent "../usr/lib" — so the link can never point outside [root]
-     * on the host while resolving identically inside the guest.
+     * A symlink is stored as a path relative to its own directory, resolved the way the guest
+     * resolves it: an absolute target names a guest path, a relative one is taken from the
+     * link's directory, and ".." never climbs above the guest root. Mapping that guest path
+     * back under [root] keeps the stored link inside on the host even when the archive's own
+     * resolution would escape — inside the guest the link behaves exactly as written.
      */
     private fun writeLink(root: Path, link: Path, rawTarget: String?) {
         val target = rawTarget?.takeIf { it.isNotBlank() } ?: throw UnsafeArchive()
-        val resolved = if (target.startsWith("/")) {
-            root.resolve(target.removePrefix("/")).normalize()
-        } else {
-            link.parent.resolve(target).normalize()
+        val guestDir = link.parent.relativize(root).toString().replace('\\', '/')
+        val guestPath = when {
+            target.startsWith("/") -> target.removePrefix("/")
+            guestDir.isEmpty() -> target
+            else -> "$guestDir/$target"
         }
+        val resolved = root.resolve(normalizeGuestPath(guestPath)).normalize()
         if (!resolved.startsWith(root)) throw UnsafeArchive()
         val stored = link.parent.relativize(resolved).toString().replace('\\', '/')
             .ifEmpty { "." }
@@ -240,6 +264,23 @@ internal object RootfsUnpack {
         } catch (e: IOException) {
             throw UnsafeArchive()
         }
+    }
+
+    /**
+     * [path] as the guest resolves it: "." and empty segments drop and ".." pops a segment but
+     * never climbs above "/". Backslashes are refused like in member names.
+     */
+    private fun normalizeGuestPath(path: String): String {
+        if (path.contains('\\')) throw UnsafeArchive()
+        val segments = mutableListOf<String>()
+        path.split('/').forEach { segment ->
+            when (segment) {
+                "", "." -> Unit
+                ".." -> if (segments.isNotEmpty()) segments.removeAt(segments.lastIndex)
+                else -> segments += segment
+            }
+        }
+        return segments.joinToString("/")
     }
 
     private fun writeFile(tar: TarArchiveInputStream, target: Path, size: Long): Long {
@@ -277,4 +318,7 @@ internal object RootfsUnpack {
 
     private fun IOException.isNoSpace(): Boolean =
         message?.contains("ENOSPC") == true || message?.contains("No space", ignoreCase = true) == true
+
+    /** Unpacked rootfs images stay far below this; the cap only stops runaway archives. */
+    private const val MAX_UNPACKED_BYTES = 8L * 1024 * 1024 * 1024
 }
