@@ -19,6 +19,10 @@
       "sha256": "4d921259207f8eb12e454771de21591427233a8a06cdd1352a33673d658d0eef"
     }
   },
+  "archive": {
+    "aarch64": "https://github.com/hanxinhao000/ZeroTermux-Next/releases/download/runtime-2026-12-08/proot_5.1.107.104_aarch64.deb",
+    "x86_64": "https://github.com/hanxinhao000/ZeroTermux-Next/releases/download/runtime-2026-12-08/proot_5.1.107.104_x86_64.deb"
+  },
   "source_archive": {
     "url": "https://github.com/termux/proot/archive/refs/tags/v5.1.107.104.zip",
     "sha256": "7d4886c519b743afcdb30a0b796038c7bf58ecd3447e9edb517062ba3ca15de8"

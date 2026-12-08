@@ -31,6 +31,14 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
+      # The pinned packages are fetched once per registry change; prepare still checks
+      # every cached file against its recorded sha256.
+      - name: Cache upstream downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: build/upstream-cache
+          key: upstream-${{ hashFiles('upstream/*.json') }}
+
       - name: Prepare runtime libraries
         run: python3 tools/upstream.py prepare
 
