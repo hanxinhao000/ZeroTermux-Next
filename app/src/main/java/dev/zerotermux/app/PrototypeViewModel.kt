@@ -18,9 +18,9 @@ import dev.zerotermux.download.DownloadSite
 import dev.zerotermux.download.data.NetworkMonitor
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.LinuxEnvironment
-import dev.zerotermux.environment.ManifestExport
 import dev.zerotermux.environment.PreviewManifest
 import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.environment.data.ManifestExportResults
 import dev.zerotermux.environment.data.writePreviewManifest
 import dev.zerotermux.environment.data.writePreviewManifests
 import dev.zerotermux.plugins.InstalledPlugin
@@ -386,14 +386,14 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     }
 
     /** The details page's single-manifest export result, keyed by environment id. */
-    val manifestExport = MutableStateFlow<ManifestExport?>(null)
+    val manifestExport = ManifestExportResults()
 
     fun exportManifest(environmentId: Long, uri: Uri, distribution: Distribution, name: String) {
         viewModelScope.launch {
             val succeeded = withContext(Dispatchers.IO) {
                 writePreviewManifest(getApplication(), uri, distribution, name)
             }
-            manifestExport.value = ManifestExport(environmentId, succeeded)
+            manifestExport.publish(environmentId, succeeded)
         }
     }
 

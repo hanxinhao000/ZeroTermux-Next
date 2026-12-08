@@ -37,7 +37,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,23 +116,27 @@ internal fun EnvironmentDetails(
     showExamples: Boolean,
     /** Starts writing this environment's manifest to the chosen file; the result arrives via [manifestExport]. */
     onExport: (Uri, String) -> Unit,
-    /** Latest manifest-export result; survives rotation because the write runs above the page. */
+    /** The pending manifest-export result; the page consumes it through [onExportResultHandled] once shown. */
     manifestExport: StateFlow<ManifestExport?>,
+    /** Frees [manifestExport]'s result after it was shown, so re-entering the page never replays it. */
+    onExportResultHandled: () -> Unit,
     /** Null when the build has no report endpoint: the failure then shows no report entry. */
     onSendReport: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val name = environment.displayName()
     val now = rememberNow()
-    // Not saveable: a process death mid-export would restore "running" with no result coming.
+    // Not saveable: a process death mid-export would restore "running" with no result coming,
+    // and a saved outcome would replay its dialog on every re-entry.
     var exporting by remember(environment.id) { mutableStateOf(false) }
-    var exportSucceeded by rememberSaveable(environment.id) { mutableStateOf<Boolean?>(null) }
+    var exportSucceeded by remember(environment.id) { mutableStateOf<Boolean?>(null) }
     val exportResult by manifestExport.collectAsStateWithLifecycle()
     LaunchedEffect(exportResult, environment.id) {
         val result = exportResult
         if (result != null && result.environmentId == environment.id) {
             exporting = false
             exportSucceeded = result.succeeded
+            onExportResultHandled()
         }
     }
     val exportPicker = rememberLauncherForActivityResult(

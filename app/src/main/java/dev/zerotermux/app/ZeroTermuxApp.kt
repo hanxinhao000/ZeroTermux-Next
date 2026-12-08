@@ -1011,7 +1011,8 @@ internal fun ZeroTermuxApp(
                         onExport = { uri, name ->
                             model.exportManifest(environment.id, uri, environment.distribution, name)
                         },
-                        manifestExport = model.manifestExport,
+                        manifestExport = model.manifestExport.result,
+                        onExportResultHandled = model.manifestExport::consume,
                         onSendReport = if (reportConfigured) {
                             { openReport(environmentReportDraft(environment)) }
                         } else {
