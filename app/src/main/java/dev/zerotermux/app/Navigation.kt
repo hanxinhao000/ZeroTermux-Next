@@ -123,14 +123,18 @@ internal class AppNavigation(startPage: Destination) {
         page = Page.SshTerminal
     }
 
-    /** What a launcher shortcut starts from: the top level, nothing open. */
+    /** What a launcher shortcut starts from: the top level, nothing open, no dialogs. */
     fun resetToTop() {
         page = null
         environmentId = null
         terminalSessionId = null
         sshSessionId = null
         pluginId = null
+        sshKeyId = null
         licenseId = null
+        createFor = null
+        permissionsFromSettings = false
+        terminalFromDetails = false
         pluginFromDetails = false
         reportOrigin = null
     }

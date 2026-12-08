@@ -430,7 +430,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     }
 
     /** Set from a launcher shortcut's intent; the app performs it once and clears it. */
-    val shortcutRequest = MutableStateFlow<ShortcutAction?>(null)
+    val shortcutRequest = MutableStateFlow<ShortcutRequest?>(null)
 
     override fun onCleared() {
         // The workspace's runtimes and agents die with the view model; sessions themselves are

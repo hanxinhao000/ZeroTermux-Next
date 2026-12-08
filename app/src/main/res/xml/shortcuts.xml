@@ -11,6 +11,6 @@
         <intent
             android:action="dev.zerotermux.action.REPAIR"
             android:targetPackage="dev.zerotermux"
-            android:targetClass="dev.zerotermux.MainActivity" />
+            android:targetClass="dev.zerotermux.app.ShortcutActivity" />
     </shortcut>
 </shortcuts>

@@ -13,7 +13,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zerotermux.app.PrototypeViewModel
-import dev.zerotermux.app.ShortcutAction
+import dev.zerotermux.app.ShortcutRequest
 import dev.zerotermux.app.ZeroTermuxApp
 import dev.zerotermux.common.ThemeMode
 import dev.zerotermux.common.ZeroTermuxTheme
@@ -23,7 +23,7 @@ import dev.zerotermux.app.LanguageTransition
 class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        ShortcutAction.from(intent)?.let {
+        ShortcutRequest.from(intent)?.let {
             ViewModelProvider(this)[PrototypeViewModel::class.java].shortcutRequest.value = it
         }
     }
@@ -36,7 +36,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val model = ViewModelProvider(this)[PrototypeViewModel::class.java]
-        if (savedInstanceState == null) model.shortcutRequest.value = ShortcutAction.from(intent)
+        // A relaunch from the history stack still carries the shortcut's intent; firing it again
+        // would reopen a page the person already left.
+        val freshLaunch = savedInstanceState == null &&
+            intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+        if (freshLaunch) model.shortcutRequest.value = ShortcutRequest.from(intent)
         val isDebugBuild = BuildConfig.SAMPLE_TOOLS
         setContent {
             val snapshot by model.backend.snapshot.collectAsStateWithLifecycle()

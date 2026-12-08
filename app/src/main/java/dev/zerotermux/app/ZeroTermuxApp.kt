@@ -350,22 +350,46 @@ internal fun ZeroTermuxApp(
     LaunchedEffect(shortcutRequest) {
         val request = shortcutRequest ?: return@LaunchedEffect
         model.shortcutRequest.value = null
-        // Each shortcut starts from the top level, the way the launcher icon itself would.
+        // Each shortcut starts from the top level, the way the launcher icon itself would, with
+        // every page argument and dialog the previous state left behind cleared.
         nav.resetToTop()
         stopSelecting()
-        when (request) {
+        stopTarget = null
+        editTarget = null
+        deleteTarget = null
+        showAdd = false
+        showAddSsh = false
+        editSshId = null
+        authHostId = null
+        reauthSessionId = null
+        showBatchDelete = false
+        exportRequestedIds = emptyList()
+        when (request.action) {
             ShortcutAction.Continue -> {
                 nav.destination = Destination.Environments
-                snapshot.latest?.let(::resume)
+                // The shortcut names its environment; on a cold start there is no session to
+                // resume, so a new one opens in that environment instead.
+                val environmentId = request.environmentId ?: snapshot.latest?.environmentId
+                val session = snapshot.terminals
+                    .filter { it.environmentId == environmentId }
+                    .maxByOrNull { it.lastActiveAt }
+                when {
+                    session != null -> resume(session)
+                    environmentId != null ->
+                        model.backend.newSession(environmentId)?.let { showTerminal(environmentId, it) }
+                }
             }
             ShortcutAction.NewSession -> {
                 nav.destination = Destination.Environments
-                val environment = snapshot.latest?.environmentId
-                if (environment != null) model.backend.newSession(environment)?.let { showTerminal(environment, it) }
+                val environmentId = request.environmentId ?: snapshot.latest?.environmentId
+                if (environmentId != null) {
+                    model.backend.newSession(environmentId)?.let { showTerminal(environmentId, it) }
+                }
             }
             ShortcutAction.Ssh -> {
                 nav.destination = Destination.Environments
-                val host = ssh.hosts.filter { it.lastConnectedAt != null }.maxByOrNull { it.lastConnectedAt!! }
+                val host = request.hostId?.let { id -> ssh.hosts.find { it.id == id } }
+                    ?: ssh.hosts.filter { it.lastConnectedAt != null }.maxByOrNull { it.lastConnectedAt!! }
                     ?: ssh.hosts.firstOrNull()
                 if (host != null) connectToSshHost(host.id) else showAddSsh = true
             }
