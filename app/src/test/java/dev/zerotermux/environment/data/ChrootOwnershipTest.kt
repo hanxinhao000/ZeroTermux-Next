@@ -1,17 +1,28 @@
 package dev.zerotermux.environment.data
 
 import dev.zerotermux.runtime.RuntimePaths
+import java.io.File
+import java.nio.file.FileSystems
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /**
  * The ownership manifest round-trip and the su scripts built from it: the restore must
- * chown the whole tree before any chmod (chown clears setuid bits), and both scripts must
- * refuse to exist without su on the device.
+ * chown the whole tree before any chmod (chown clears setuid bits), every chown must be
+ * link-safe because the script runs as root on the host, and both scripts must refuse to
+ * exist without su on the device.
  */
 class ChrootOwnershipTest {
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
 
     private fun paths(su: String? = "/system/bin/su") = RuntimePaths(
         nativeLibraryDir = "/data/app/lib/arm64",
@@ -21,6 +32,13 @@ class ChrootOwnershipTest {
         machine = "aarch64",
         suPath = su,
     )
+
+    private fun assumePosix() {
+        assumeTrue(
+            "symlinks need a POSIX filesystem",
+            FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        )
+    }
 
     @Test
     fun manifestRoundTripsEntries() {
@@ -33,24 +51,114 @@ class ChrootOwnershipTest {
     }
 
     @Test
-    fun restoreScriptChownsEverythingBeforeChmodding() {
-        val script = ChrootOwnership.restoreScript(
-            "/data/data/dev.zerotermux/files/envs/debian/rootfs",
+    fun restorePlanChownsEverythingBeforeChmodding() {
+        val rootfs = temporaryFolder.newFolder("rootfs")
+        File(rootfs, "bin").mkdirs()
+        File(rootfs, "bin/sudo").writeText("x")
+        File(rootfs, "var/log").mkdirs()
+        val plan = ChrootOwnership.planRestore(
+            rootfs,
             listOf(
                 ChrootOwnership.Entry("bin/sudo", uid = 0, gid = 0, mode = 0b100_111_101_101),
                 ChrootOwnership.Entry("var/log", uid = 1, gid = 2, mode = 0b010_111_101_000),
             ),
         )
-        val lines = script.lines().filter { it.isNotBlank() }
+        assertTrue(plan.dropped.isEmpty())
+        val lines = plan.script.lines().filter { it.isNotBlank() }
         assertEquals("set -e", lines.first())
-        assertTrue(lines[1].startsWith("chown -R 0:0 "))
+        assertTrue(lines[1].startsWith("chown -R -h 0:0 "))
         // Every chown precedes every chmod: chown would strip the bits chmod restores.
         val lastChown = lines.indexOfLast { it.startsWith("chown ") }
         val firstChmod = lines.indexOfFirst { it.startsWith("chmod ") }
         assertTrue(lastChown in 1 until firstChmod)
-        assertTrue(lines.any { it == "chown 1:2 /data/data/dev.zerotermux/files/envs/debian/rootfs/var/log" })
+        assertTrue(lines.any { it == "chown -h 1:2 ${rootfs.path}/var/log" })
         assertTrue(lines.any { it.startsWith("chmod 4755 ") })
         assertTrue(lines.any { it.startsWith("chmod 2750 ") })
+    }
+
+    @Test
+    fun everyChownInTheScriptIsLinkSafe() {
+        val rootfs = temporaryFolder.newFolder("rootfs")
+        File(rootfs, "bin/sudo").apply { parentFile.mkdirs() }.writeText("x")
+        File(rootfs, "var/log").mkdirs()
+        val plan = ChrootOwnership.planRestore(
+            rootfs,
+            listOf(
+                ChrootOwnership.Entry("bin/sudo", uid = 0, gid = 1, mode = 0b100_111_101_101),
+                ChrootOwnership.Entry("var/log", uid = 1, gid = 2, mode = 0b111_101_101),
+            ),
+        )
+        val chowns = plan.script.lines().filter { it.startsWith("chown ") }
+        assertTrue(chowns.isNotEmpty())
+        chowns.forEach {
+            assertTrue("chown without -h: $it", it.startsWith("chown -h ") || it.startsWith("chown -R -h "))
+        }
+    }
+
+    @Test
+    fun linkEntryKeepsChownButNeverGetsChmod() {
+        assumePosix()
+        val rootfs = temporaryFolder.newFolder("rootfs")
+        File(rootfs, "etc").mkdirs()
+        val outside = temporaryFolder.newFile("outside-passwd")
+        Files.createSymbolicLink(File(rootfs, "etc/mtab").toPath(), outside.toPath())
+        val entry = ChrootOwnership.Entry(
+            "etc/mtab", uid = 1, gid = 2, mode = 0b100_111_101_101,
+        )
+        val plan = ChrootOwnership.planRestore(rootfs, listOf(entry))
+        assertTrue(plan.dropped.isEmpty())
+        val lines = plan.script.lines()
+        // -h makes the chown land on the link itself; chmod has no such form, so the
+        // entry's special bits are simply never restored.
+        assertTrue(lines.any { it == "chown -h 1:2 ${rootfs.path}/etc/mtab" })
+        assertFalse(lines.any { it.startsWith("chmod ") && it.contains("etc/mtab") })
+        assertFalse("the script must never name the link's target", plan.script.contains(outside.path))
+    }
+
+    @Test
+    fun entryBelowASymlinkedDirectoryIsDropped() {
+        assumePosix()
+        val rootfs = temporaryFolder.newFolder("rootfs")
+        val outside = temporaryFolder.newFolder("outside")
+        File(outside, "x").writeText("host file")
+        // usr/lib is a planted absolute link: chown/chmod on usr/lib/x would hit the host.
+        Files.createSymbolicLink(File(rootfs, "usr").toPath(), outside.toPath())
+        val entry = ChrootOwnership.Entry("usr/x", uid = 1, gid = 1, mode = 0b111_111_101_101)
+        val plan = ChrootOwnership.planRestore(rootfs, listOf(entry))
+        assertEquals(listOf(entry), plan.dropped)
+        assertFalse(plan.script.contains("usr/x"))
+        assertFalse(plan.script.contains(outside.path))
+    }
+
+    @Test
+    fun entryBelowALinkStayingInsideRootfsIsStillDropped() {
+        assumePosix()
+        val rootfs = temporaryFolder.newFolder("rootfs")
+        File(rootfs, "real/bin").mkdirs()
+        File(rootfs, "real/bin/tool").writeText("x")
+        // Even a link whose target stays inside the root is refused: the rule is
+        // "no symlinked parent", not "resolve and hope".
+        Files.createSymbolicLink(File(rootfs, "usr").toPath(), File(rootfs, "real").toPath())
+        val entry = ChrootOwnership.Entry("usr/bin/tool", uid = 1, gid = 1, mode = 0)
+        val plan = ChrootOwnership.planRestore(rootfs, listOf(entry))
+        assertEquals(listOf(entry), plan.dropped)
+    }
+
+    @Test
+    fun missingAndEscapingPathsAreDropped() {
+        val rootfs = temporaryFolder.newFolder("rootfs")
+        File(rootfs, "present").writeText("x")
+        val entries = listOf(
+            ChrootOwnership.Entry("gone", uid = 1, gid = 1, mode = 0),
+            ChrootOwnership.Entry("../escape", uid = 1, gid = 1, mode = 0),
+            ChrootOwnership.Entry("/absolute", uid = 1, gid = 1, mode = 0),
+            ChrootOwnership.Entry("a//b", uid = 1, gid = 1, mode = 0),
+            ChrootOwnership.Entry("a/./b", uid = 1, gid = 1, mode = 0),
+            ChrootOwnership.Entry("back\\slash", uid = 1, gid = 1, mode = 0),
+        )
+        val plan = ChrootOwnership.planRestore(rootfs, entries)
+        assertEquals(entries.toSet(), plan.dropped.toSet())
+        assertTrue(plan.script.lines().none { it.contains("gone") || it.contains("escape") })
     }
 
     @Test

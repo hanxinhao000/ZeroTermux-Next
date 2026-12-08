@@ -1,6 +1,7 @@
 package dev.zerotermux.environment.data
 
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.core.content.edit
 import dev.zerotermux.common.RepairMode
 import dev.zerotermux.common.deleteTree
@@ -409,9 +410,9 @@ internal class RealEnvironmentBackend(
         // chowns everything it walks, so leftovers are undone and the mounts table verified
         // empty first — chowning through a live bind mount would rewrite that filesystem.
         runChrootTeardown(env, verify = false)
-        val rootfs = environmentRootfsDir(filesDir, env).path
+        val rootfsDir = environmentRootfsDir(filesDir, env)
         val mounts = withContext(Dispatchers.IO) { procMounts() }
-        if (!mountsAllowDelete(rootfs, mounts)) {
+        if (!mountsAllowDelete(rootfsDir.path, mounts)) {
             failStart(env.id, EnvironmentFailure.RuntimeCheck(RuntimeSupport.RootFailed))
             return false
         }
@@ -435,9 +436,14 @@ internal class RealEnvironmentBackend(
         val restored = withContext(Dispatchers.IO) {
             try {
                 dir.mkdirs()
-                File(dir, ChrootOwnership.SCRIPT_NAME).writeText(
-                    ChrootOwnership.restoreScript(rootfs, entries),
-                )
+                // The script runs as root on the host; entries that no longer name a
+                // plain file inside the rootfs — a session can have replaced one with an
+                // absolute link — are dropped here rather than followed there.
+                val plan = ChrootOwnership.planRestore(rootfsDir, entries)
+                plan.dropped.forEach {
+                    Log.w(TAG, "ownership restore skips '${it.path}': not a plain file inside the rootfs")
+                }
+                File(dir, ChrootOwnership.SCRIPT_NAME).writeText(plan.script)
             } catch (e: Exception) {
                 return@withContext false
             }
@@ -751,6 +757,7 @@ internal class RealEnvironmentBackend(
         }
 
     private companion object {
+        const val TAG = "RealEnvironmentBackend"
         const val TERMUX_ENVIRONMENT_ID = 3L
         const val FIRST_SESSION_ID = 1_000_000L
         const val STORAGE_SCAN_MS = 20_000L

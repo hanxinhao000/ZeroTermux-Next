@@ -3,6 +3,9 @@ package dev.zerotermux.environment.data
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.data.ChrootLaunch
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -54,21 +57,79 @@ internal object ChrootOwnership {
         }
     }
 
+    /** What [planRestore] produced: the script text plus the entries it refused to touch. */
+    data class RestorePlan(val script: String, val dropped: List<Entry>)
+
+    /** An entry that passed [checkEntry], with whether chmod may still touch it. */
+    private class CheckedEntry(val entry: Entry, val chmodable: Boolean)
+
     /**
-     * The restore script for [rootfs]: a bulk `chown -R 0:0` first — safe because unpack
-     * only ever writes links whose targets stay inside the root — then the recorded
-     * exceptions. chown clears the setuid/setgid bits, so every chmod line comes after
+     * Plans the restore script for [rootfsDir] against the live filesystem. The script runs
+     * as root on the host, and a rootfs session can plant absolute symlinks anywhere inside
+     * it (`etc/mtab -> /proc/self/mounts`), so every entry is checked on disk before a line
+     * is written: no ancestor may be a symlink — chown and chmod both resolve parents, and
+     * one planted link would turn a guest path into a host path — the resolved path must
+     * stay inside the resolved rootfs, and the file must still exist. Entries that fail
+     * are dropped and reported so the caller can log them.
+     *
+     * Every chown carries `-h` (lchown): the bulk pass is `chown -R -h`, verified on-device
+     * to never enter symlinked directories, and a per-entry link gets its own ownership
+     * changed without its target ever being touched. chmod has no no-dereference form, so
+     * it only ever names a real file or directory — a link entry keeps its chown but loses
+     * its chmod. chown clears the setuid/setgid bits, so every chmod line comes after
      * every chown line.
      */
-    fun restoreScript(rootfs: String, entries: List<Entry>): String = buildString {
+    fun planRestore(rootfsDir: File, entries: List<Entry>): RestorePlan {
+        val root = runCatching { rootfsDir.canonicalFile }.getOrNull() ?: rootfsDir.absoluteFile
+        val kept = mutableListOf<CheckedEntry>()
+        val dropped = mutableListOf<Entry>()
+        entries.forEach { entry ->
+            val checked = checkEntry(rootfsDir, root, entry)
+            if (checked != null) kept += checked else dropped += entry
+        }
+        return RestorePlan(script(rootfsDir.path, kept), dropped)
+    }
+
+    /**
+     * The on-disk verdict for one manifest entry, or null when it must be dropped. The
+     * final component is deliberately not resolved for the containment check: a symlink
+     * entry is allowed (its chown is `-h`-safe and its chmod is skipped), while resolving
+     * it would report the target's location instead of the link's own.
+     */
+    private fun checkEntry(rootfsDir: File, root: File, entry: Entry): CheckedEntry? {
+        val rel = entry.path
+        if (rel.isEmpty() || rel.startsWith("/") || rel.contains('\\')) return null
+        if (rel.split('/').any { it.isEmpty() || it == "." || it == ".." }) return null
+        val file = File(rootfsDir, rel)
+        var dir = file.parentFile
+        while (dir != null && dir != rootfsDir) {
+            if (Files.isSymbolicLink(dir.toPath())) return null
+            dir = dir.parentFile
+        }
+        val parent = file.parentFile ?: return null
+        val resolved = runCatching {
+            parent.canonicalFile.resolve(file.name).toPath()
+        }.getOrNull() ?: return null
+        if (resolved == root.toPath() || !resolved.startsWith(root.toPath())) return null
+        val path = file.toPath()
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return null
+        val chmodable = Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) ||
+            Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
+        return CheckedEntry(entry, chmodable)
+    }
+
+    private fun script(rootfs: String, kept: List<CheckedEntry>): String = buildString {
         append("set -e\n")
-        append("chown -R 0:0 ${ChrootLaunch.shellQuote(rootfs)}\n")
-        entries.filter { it.uid != 0 || it.gid != 0 }.forEach { entry ->
-            append("chown ${entry.uid}:${entry.gid} ${ChrootLaunch.shellQuote("$rootfs/${entry.path}")}\n")
+        append("chown -R -h 0:0 ${ChrootLaunch.shellQuote(rootfs)}\n")
+        kept.filter { it.entry.uid != 0 || it.entry.gid != 0 }.forEach { checked ->
+            val entry = checked.entry
+            append("chown -h ${entry.uid}:${entry.gid} ${ChrootLaunch.shellQuote("$rootfs/${entry.path}")}\n")
         }
-        entries.filter { it.mode and 0b111_000_000_000 != 0 }.forEach { entry ->
-            append("chmod ${Integer.toOctalString(entry.mode)} ${ChrootLaunch.shellQuote("$rootfs/${entry.path}")}\n")
-        }
+        kept.filter { it.chmodable && it.entry.mode and 0b111_000_000_000 != 0 }
+            .forEach { checked ->
+                val entry = checked.entry
+                append("chmod ${Integer.toOctalString(entry.mode)} ${ChrootLaunch.shellQuote("$rootfs/${entry.path}")}\n")
+            }
     }
 
     /** `su -c 'sh <script>'` running [scriptPath]; null when the device has no su. */
