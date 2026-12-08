@@ -1,17 +1,19 @@
 package dev.zerotermux.ssh.data
 
+import dev.zerotermux.ssh.HostKey
 import dev.zerotermux.ssh.SshHost
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The host list's storage: concurrent writers must not lose each other's changes, and what one
- * update persists is the list the flow published, not a stale intermediate write.
+ * The host list's storage: concurrent writers must not lose each other's changes, and hosts
+ * migrated from the prototype's mock storage must not carry its fabricated host keys.
  */
 class SshHostStoreTest {
 
@@ -75,6 +77,27 @@ class SshHostStoreTest {
         // Every update was applied to the latest list; the surviving timestamp is one of them.
         val last = store.hosts.value.single().lastConnectedAt
         assertTrue("unexpected lastConnectedAt $last", last != null && last % 100L == 0L && last < 800L)
+    }
+
+    @Test
+    fun `legacy mock hosts migrate without their fabricated host keys`() {
+        val storage = MemoryStorage()
+        val legacy = MemoryStorage()
+        legacy.putString(
+            "hosts",
+            SshHostJson.encode(
+                listOf(
+                    host("real").copy(hostKey = HostKey("ED25519", "SHA256:fake")),
+                    host("example-nas").copy(hostKey = HostKey("ED25519", "SHA256:fake")),
+                ),
+            ),
+        )
+        val store = SshHostStore(storage, legacy)
+        val migrated = store.hosts.value
+        assertEquals(listOf("real"), migrated.map { it.id })
+        assertNull(migrated.single().hostKey)
+        // The migrated list is what later reads and sync exports see.
+        assertNull(SshHostJson.decode(storage.getString("hosts")).single().hostKey)
     }
 
     @Test

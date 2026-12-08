@@ -46,6 +46,9 @@ internal class SshHostStore(
     private fun migrateLegacyHosts(): List<SshHost> {
         val hosts = SshHostJson.decode(legacyStorage.getString(KEY_HOSTS))
             .filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
+            // The mock's host keys were fabricated for the prototype; carrying them over would
+            // make the first real connection report a changed key instead of first trust.
+            .map { it.copy(hostKey = null) }
         if (hosts.isEmpty()) return emptyList()
         storage.putString(KEY_HOSTS, SshHostJson.encode(hosts))
         return hosts
