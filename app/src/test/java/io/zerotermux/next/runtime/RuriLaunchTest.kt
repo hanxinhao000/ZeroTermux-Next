@@ -1,6 +1,7 @@
 package io.zerotermux.next.runtime
 
 import io.zerotermux.next.runtime.data.ChrootLaunch
+import io.zerotermux.next.runtime.data.findOnPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -19,6 +20,7 @@ class RuriLaunchTest {
         prootTempDir = "$filesDir/tmp",
         chrootNgTempDir = "$filesDir/cng-tmp",
         machine = "aarch64",
+        suPath = "/system/bin/su",
     )
 
     private fun launch(
@@ -67,7 +69,7 @@ class RuriLaunchTest {
     @Test
     fun launchWrapsRuriInSuCommand() {
         val spec = launch()
-        assertEquals("su", spec.executable)
+        assertEquals("/system/bin/su", spec.executable)
         assertEquals(filesDir, spec.workingDirectory)
         assertTrue(spec.environment.isEmpty())
         assertEquals(
@@ -295,7 +297,7 @@ class RuriLaunchTest {
     @Test
     fun stopBuildsRuriUmount() {
         val spec = ChrootLaunch.stop(paths(), rootfs)
-        assertEquals("su", spec.executable)
+        assertEquals("/system/bin/su", spec.executable)
         assertEquals(filesDir, spec.workingDirectory)
         assertEquals(listOf("-c", "'$nld/libruri.so' -U $rootfs"), spec.arguments)
     }
@@ -391,6 +393,22 @@ class RuriLaunchTest {
         assertEquals(rootfs, verify.rootfs)
         expectIllegalArgument { ChrootLaunch.teardownSteps(paths(), "relative/rootfs") }
         expectIllegalArgument { ChrootLaunch.teardownSteps(paths(), "/") }
+    }
+
+    @Test
+    fun launchWithoutSuOnPathIsRefused() {
+        expectIllegalArgument {
+            ChrootLaunch.launch(paths().copy(suPath = null), rootfs, ChrootOptions(), "/bin/bash", emptyList(), emptyMap(), null)
+        }
+    }
+
+    @Test
+    fun suIsTakenFromTheFirstPathDirectoryThatHasIt() {
+        // Magisk injects su into /system_ext/bin, ahead of an emulator's shell-only /system/xbin/su.
+        val present = setOf("/system_ext/bin/su", "/system/xbin/su")
+        val found = findOnPath("su", "/product/bin::/system_ext/bin:/system/bin:/system/xbin") { it.path in present }
+        assertEquals("/system_ext/bin/su", found)
+        assertEquals(null, findOnPath("su", "/system/bin:/vendor/bin") { false })
     }
 
     // endregion

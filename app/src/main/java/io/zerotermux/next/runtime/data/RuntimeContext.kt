@@ -26,8 +26,20 @@ internal fun runtimePaths(context: Context): RuntimePaths {
         prootTempDir = prootTemp.path,
         chrootNgTempDir = chrootNgTemp.path,
         machine = runtimeMachine(Build.SUPPORTED_ABIS.firstOrNull()),
+        suPath = findOnPath("su", System.getenv("PATH").orEmpty()) { it.canExecute() },
     )
 }
+
+/**
+ * The first [name] in the colon-separated [path] that [isExecutable] accepts, as a shell
+ * would pick it; null when no directory has one.
+ */
+internal fun findOnPath(name: String, path: String, isExecutable: (File) -> Boolean): String? =
+    path.split(':')
+        .filter { it.isNotEmpty() }
+        .map { File(it, name) }
+        .firstOrNull(isExecutable)
+        ?.path
 
 /** uname -m style name for a packaged ABI; anything unrecognized passes through verbatim. */
 internal fun runtimeMachine(abi: String?): String = when (abi) {

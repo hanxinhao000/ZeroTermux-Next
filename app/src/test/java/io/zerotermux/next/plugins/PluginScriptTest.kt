@@ -30,6 +30,7 @@ class PluginScriptTest {
         prootTempDir = "$filesDir/tmp",
         chrootNgTempDir = "$filesDir/cng-tmp",
         machine = "aarch64",
+        suPath = "/system/bin/su",
     )
 
     private fun plugin() = PluginScriptLaunch.PluginFiles(

@@ -162,7 +162,12 @@ internal object ChrootLaunch {
     }
 
     private fun suSpec(paths: RuntimePaths, command: String): LaunchSpec =
-        LaunchSpec("su", listOf("-c", command), emptyMap(), paths.filesDir)
+        LaunchSpec(
+            requireNotNull(paths.suPath) { "no su on PATH" },
+            listOf("-c", command),
+            emptyMap(),
+            paths.filesDir,
+        )
 
     private fun ruriPath(paths: RuntimePaths) = "${paths.nativeLibraryDir}/libruri.so"
 

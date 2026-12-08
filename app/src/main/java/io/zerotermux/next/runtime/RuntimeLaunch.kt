@@ -41,6 +41,12 @@ internal data class RuntimePaths(
     val chrootNgTempDir: String,
     /** uname -m style machine name ("aarch64", "x86_64") for PRoot's --kernel-release. */
     val machine: String,
+    /**
+     * Host path of the su the app's PATH resolves to, or null when there is none. Root
+     * managers put theirs in a PATH directory (Magisk under /system_ext/bin or /system/bin),
+     * and the pty spawn uses execve, which does no PATH search of its own.
+     */
+    val suPath: String?,
 )
 
 // The fake kernel identity is shared by PRoot's --kernel-release and the fake

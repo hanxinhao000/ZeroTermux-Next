@@ -25,6 +25,7 @@ class SessionLaunchTest {
         prootTempDir = "$filesDir/tmp",
         chrootNgTempDir = "$filesDir/cng-tmp",
         machine = "aarch64",
+        suPath = "/system/bin/su",
     )
 
     private fun environment(runtime: RuntimeKind) = LinuxEnvironment(
@@ -214,7 +215,7 @@ class SessionLaunchTest {
     @Test
     fun chrootDefaultProfile() {
         val spec = launch(RuntimeKind.Chroot)
-        assertEquals("su", spec.executable)
+        assertEquals("/system/bin/su", spec.executable)
         assertEquals(filesDir, spec.workingDirectory)
         val command = spec.arguments[1]
         assertTrue(command.startsWith("'$nld/libruri.so' "))
