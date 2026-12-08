@@ -122,10 +122,18 @@ internal class RuntimeProbe(context: Context) {
         scope.launch { rootAccessController.state.collect { updateChecks() } }
     }
 
-    /** The cached device checks; waits for the one-time chroot-ng probe when it is still running. */
+    /**
+     * The cached device checks; waits for the one-time chroot-ng probe when it is still
+     * running. The chroot verdict is read live rather than from [_checks]: that flow only
+     * refreshes through a collector, so right after [requestRoot] returns it can still say
+     * Checking and a start would fail on a stale answer.
+     */
     suspend fun checksNow(): RuntimeChecks {
         probeDeferred.await()
-        return _checks.value
+        return RuntimeChecks(
+            chrootNg = if (deviceProbed) chrootNgSupport else RuntimeSupport.Checking,
+            chroot = chrootSupport(),
+        )
     }
 
     /**
