@@ -46,13 +46,8 @@ import dev.zerotermux.environment.ui.DistributionIcon
 import dev.zerotermux.environment.ui.StopEnvironmentDialog
 import dev.zerotermux.environment.ui.displayName
 import dev.zerotermux.settings.Destination
-import dev.zerotermux.ssh.KeyImportResult
-import dev.zerotermux.ssh.SshKeyActions
-import dev.zerotermux.ssh.data.MockSshAuthenticator
-import dev.zerotermux.environment.data.MockRuntimeProbe
 import dev.zerotermux.environment.data.RuntimeProfileStore
 import dev.zerotermux.ssh.data.SshKeyStore
-import dev.zerotermux.ssh.data.keyFileName
 import dev.zerotermux.ssh.ui.SshAuthenticationDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -88,8 +83,6 @@ import dev.zerotermux.plugins.PluginInspection
 import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginRejectReason
 import dev.zerotermux.plugins.TerminalPluginAction
-import dev.zerotermux.plugins.data.PluginCatalog
-import dev.zerotermux.plugins.data.PluginTasks
 import dev.zerotermux.plugins.pluginsInstalledFor
 import dev.zerotermux.plugins.runtimeContributions
 import dev.zerotermux.plugins.terminalActionsFor
@@ -153,7 +146,7 @@ internal fun ZeroTermuxApp(
     val catalogItems = environmentCatalog(catalogState, snapshot.showExamples)
     val recommendedPackage = firstRunRecommendation(catalogItems)
     // The download-interrupt fault switch only exists while mock data is on.
-    val downloadInterrupted by MockRuntimeProbe.downloadInterrupted.collectAsStateWithLifecycle()
+    val downloadInterrupted by model.downloadInterrupted.collectAsStateWithLifecycle()
     var showAdd by rememberSaveable { mutableStateOf(false) }
     val installedPlugins by model.plugins.installed.collectAsStateWithLifecycle()
     val realPlugins by model.plugins.plugins.collectAsStateWithLifecycle()
@@ -164,14 +157,7 @@ internal fun ZeroTermuxApp(
     val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val licenseCatalog = remember { LicenseAssets.load(context.assets) }
-    val keyActions = remember(model) {
-        SshKeyActions(
-            generate = model.sshKeys::generateKey,
-            import = { uri, passphrase -> importSshKey(context, model.sshKeys, uri, passphrase) },
-            registerSecurityKey = model.sshKeys::registerSecurityKey,
-            authenticator = MockSshAuthenticator,
-        )
-    }
+    val keyActions = model.keyActions
     val permissionStates = rememberPermissionStates()
     val requestPermission = rememberPermissionRequester()
     val dismissedReminders by model.permissionReminders.dismissed.collectAsStateWithLifecycle()
@@ -222,7 +208,7 @@ internal fun ZeroTermuxApp(
     val pluginEntries = pluginMarketEntries(
         catalogPluginItems,
         realPlugins,
-        if (snapshot.showExamples) PluginCatalog.map { it.toEntry() } else emptyList(),
+        if (snapshot.showExamples) model.pluginCatalog.map { it.toEntry() } else emptyList(),
     )
     // Enabled plugins offer their runtimes in the creation flow; every installed plugin's
     // runtime names resolve wherever a plugin environment is shown, so a disabled plugin's
@@ -560,7 +546,7 @@ internal fun ZeroTermuxApp(
     LaunchedEffect(nav.page, nav.pluginId, realPlugins, catalogPluginItems) {
         if (nav.page == Page.PluginDetail &&
             catalogPluginItems.none { it.id == nav.pluginId } &&
-            PluginCatalog.none { it.id == nav.pluginId } && realPlugins.none { it.id == nav.pluginId }
+            model.pluginCatalog.none { it.id == nav.pluginId } && realPlugins.none { it.id == nav.pluginId }
         ) {
             closePage()
         }
@@ -1022,7 +1008,7 @@ internal fun ZeroTermuxApp(
                         onRollback = { model.rollbackPlugin(entry.id) },
                         tasks = pluginTaskStates[entry.id].orEmpty(),
                         onTaskStop = { taskId, stopped ->
-                            PluginTasks.setTaskStopped(context, entry.id, taskId, stopped)
+                            model.setPluginTaskStopped(entry.id, taskId, stopped)
                         },
                         modifier = modifier,
                     )
@@ -1249,17 +1235,4 @@ internal fun ZeroTermuxApp(
             )
         }
     }
-}
-
-/** Reads the picked key file and hands its bytes to the key store under the file's name. */
-private suspend fun importSshKey(
-    context: android.content.Context,
-    store: SshKeyStore,
-    uri: android.net.Uri,
-    passphrase: String?,
-): KeyImportResult {
-    val bytes = withContext(Dispatchers.IO) {
-        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-    } ?: return KeyImportResult.Unreadable
-    return store.importKey(keyFileName(context, uri).ifBlank { "imported-key" }, bytes, passphrase)
 }

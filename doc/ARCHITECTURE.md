@@ -96,7 +96,7 @@ flowchart TD
 
 **后端。** `EnvironmentBackend` 有真实与模拟两个实现，由 `SwitchingEnvironmentBackend` 按调试工具的「模拟数据」开关（默认关）统一转发；两者共用同一份环境记录。SSH 主机的真实连接已接入（示例主机仍走模拟），AI 助手由 `AiBackends` 按同一开关在真实与模拟后端间选择，同步由 `sync/data/SyncService` 提供真实实现（WebDAV、Workers、SFTP 三种传输）。
 
-与进程同寿命、比 ViewModel 活得久的宿主是进程级单例：环境后端 `EnvironmentListing`、Termux 与 rootfs 安装器 `TermuxInstalls`/`RootfsInstalls`、运行方式探测 `RuntimeProbes`、本地会话 `RealSessions`、SSH 会话 `SshSessions`。`ZeroTermuxApp` 需要时直接按 `Context` 取用。
+与进程同寿命、比 ViewModel 活得久的宿主是进程级单例：环境后端 `EnvironmentListing`、Termux 与 rootfs 安装器 `TermuxInstalls`/`RootfsInstalls`、运行方式探测 `RuntimeProbes`、本地会话 `RealSessions`、SSH 会话 `SshSessions`、插件宿主 `PluginHosts` 与任务调度 `PluginTasks` 等。`PrototypeViewModel` 按 `Context` 各取一次并持有引用；`ZeroTermuxApp` 与页面只从 ViewModel 读状态、调函数，不直接访问这些单例。
 
 ## 约束
 

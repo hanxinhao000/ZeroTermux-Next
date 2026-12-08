@@ -75,11 +75,13 @@ import dev.zerotermux.settings.HomeDisplaySettings
 import dev.zerotermux.settings.NavigationSettings
 import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.ssh.SshHost
+import dev.zerotermux.ssh.SshKeyActions
 import dev.zerotermux.ssh.data.MockSshAuthenticator
 import dev.zerotermux.ssh.data.MockSshBackend
 import dev.zerotermux.ssh.data.RealSshBackend
 import dev.zerotermux.ssh.data.SshBackends
 import dev.zerotermux.ssh.data.SshKeyStore
+import dev.zerotermux.ssh.data.importSshKey
 import dev.zerotermux.sync.SyncAppConfig
 import dev.zerotermux.sync.data.AndroidSyncSecrets
 import dev.zerotermux.sync.data.LocalSyncSettings
@@ -107,9 +109,18 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     )
     /** Rootfs download/install progress per environment id, shared with the environment backend. */
     val rootfsInstalls = RootfsInstalls.installer(application)
+    /** The mock probe's download-interrupt fault; the creation page reads it while mock data is on. */
+    val downloadInterrupted: StateFlow<Boolean> = MockRuntimeProbe.downloadInterrupted
     val sshKeys = SshKeyStore(
         application.getSharedPreferences("ssh_keys", Context.MODE_PRIVATE),
         showExamples = backend.snapshot.value.showExamples,
+    )
+    /** The key screens' actions, wired to the store and the mock authenticator. */
+    val keyActions = SshKeyActions(
+        generate = sshKeys::generateKey,
+        import = { uri, passphrase -> importSshKey(application, sshKeys, uri, passphrase) },
+        registerSecurityKey = sshKeys::registerSecurityKey,
+        authenticator = MockSshAuthenticator,
     )
     /** Example hosts and sessions go to the mock; hosts the person added connect for real. */
     val ssh = SshBackends(
@@ -131,6 +142,8 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val pluginRuntime = PluginRuntime(application)
     /** Plugin background-task states by plugin id, for the detail page's task section. */
     val pluginTasks = PluginTasks.states
+    /** The built-in example plugins the market merges in while mock data is on. */
+    val pluginCatalog = PluginCatalog
     val profiles = RuntimeProfiles.store(
         application,
         showExamples = backend.snapshot.value.showExamples,
@@ -424,6 +437,11 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         viewModelScope.launch {
             pluginActionResult.value = pluginRuntime.call(plugin, environment, profile, PluginKind.Action, script)
         }
+    }
+
+    /** The detail page's task switch; the scheduler reads the same process-wide store. */
+    fun setPluginTaskStopped(pluginId: String, taskId: String, stopped: Boolean) {
+        PluginTasks.setTaskStopped(getApplication(), pluginId, taskId, stopped)
     }
 
     /** A batch manifest export in flight or finished; [BatchExport.exported] stays null while it runs. */

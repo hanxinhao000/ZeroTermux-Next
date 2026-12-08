@@ -349,3 +349,16 @@ internal fun keyFileName(context: Context, uri: Uri): String =
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
         if (cursor.moveToFirst()) cursor.getString(0) else null
     } ?: uri.lastPathSegment.orEmpty()
+
+/** Reads the picked key file and hands its bytes to the key store under the file's name. */
+internal suspend fun importSshKey(
+    context: Context,
+    store: SshKeyStore,
+    uri: Uri,
+    passphrase: String?,
+): KeyImportResult {
+    val bytes = withContext(Dispatchers.IO) {
+        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+    } ?: return KeyImportResult.Unreadable
+    return store.importKey(keyFileName(context, uri).ifBlank { "imported-key" }, bytes, passphrase)
+}

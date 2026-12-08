@@ -96,7 +96,7 @@ flowchart TD
 
 **Backends.** `EnvironmentBackend` has real and mock implementations, forwarded uniformly by `SwitchingEnvironmentBackend` through the debug tools' "Mock data" switch (off by default); both share the same environment records. Real SSH connections are connected for user hosts (example hosts still go through the mock), the AI assistant's `AiBackends` picks between the real and mock backends on the same switch, and sync has a real implementation in `sync/data/SyncService` (WebDAV, Workers and SFTP).
 
-Hosts that live as long as the process — longer than the ViewModel — are process-wide singletons: the environment backend `EnvironmentListing`, the Termux and rootfs installers `TermuxInstalls`/`RootfsInstalls`, the runtime probe `RuntimeProbes`, local sessions `RealSessions`, and SSH sessions `SshSessions`. `ZeroTermuxApp` fetches them by `Context` whenever it needs them.
+Hosts that live as long as the process — longer than the ViewModel — are process-wide singletons: the environment backend `EnvironmentListing`, the Termux and rootfs installers `TermuxInstalls`/`RootfsInstalls`, the runtime probe `RuntimeProbes`, local sessions `RealSessions`, SSH sessions `SshSessions`, the plugin host `PluginHosts`, and the task scheduler `PluginTasks`, among others. `PrototypeViewModel` fetches each once by `Context` and holds the reference; `ZeroTermuxApp` and the pages only read state and call functions through the ViewModel and never touch these singletons directly.
 
 ## Constraints
 
