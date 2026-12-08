@@ -209,7 +209,7 @@ internal fun EnvironmentDetails(
         }
         item(key = "activity") {
             AnimatedVisibility(
-                visible = environment.status == EnvironmentStatus.Running,
+                visible = activitySectionVisible(environment, showExamples),
                 enter = fadeIn(tween(SHORT_UI_TRANSITION_MS * 2)) + expandVertically(tween(SHORT_UI_TRANSITION_MS * 2)),
                 exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
             ) {
@@ -363,7 +363,8 @@ internal fun EnvironmentDetails(
 /**
  * Uptime, memory and CPU with a short trend line. The real backend fills `environment.activity`
  * from /proc; while example data is on, environments without real readings keep the stable
- * sample series, and with it off missing readings stay empty rather than showing invented ones.
+ * sample series. [activitySectionVisible] keeps the whole section away when there is nothing
+ * honest to show, so this panel never renders a card of dashes.
  */
 @Composable
 private fun ActivityPanel(environment: LinuxEnvironment, now: Long, showExamples: Boolean) {
@@ -404,23 +405,33 @@ private fun ActivityPanel(environment: LinuxEnvironment, now: Long, showExamples
     }
 }
 
+/**
+ * The activity section exists only while it has something honest to show: readings the backend
+ * really sampled, or the mock's stable series while example data is on. A running environment
+ * with neither shows no card — an idle section is not a state.
+ */
+internal fun activitySectionVisible(environment: LinuxEnvironment, showExamples: Boolean): Boolean =
+    environment.status == EnvironmentStatus.Running && (environment.activity != null || showExamples)
+
 /** What the activity card can honestly show for [environment] under the current data mode. */
 internal data class ActivityReadings(val memory: String, val cpu: String, val trend: List<Float>)
 
 /**
  * Real readings whenever the backend sampled them; the mock's stable sample series and its
- * placeholder memory only while example data is on. With it off, missing readings stay "—"
- * and no trend is drawn — a running environment shows real numbers or nothing.
+ * placeholder memory only while example data is on and nothing real was sampled. A real
+ * sample — even a one-point trend — is never padded with invented points; with it off,
+ * missing readings stay "—" and no trend is drawn.
  */
 internal fun activityReadings(environment: LinuxEnvironment, showExamples: Boolean): ActivityReadings {
     val activity = environment.activity
+    val mock = activity == null && showExamples
     val trend = activity?.cpuTrend?.takeIf { it.size >= 2 }
-        ?: sampleSeries(environment.id).takeIf { showExamples }
+        ?: sampleSeries(environment.id).takeIf { mock }
         ?: emptyList()
     return ActivityReadings(
         memory = activity?.let {
             "${formatBytes(it.memoryBytes)} / ${formatBytes(it.memoryTotalBytes)}"
-        } ?: if (showExamples) MOCK_MEMORY else "—",
+        } ?: MOCK_MEMORY.takeIf { mock } ?: "—",
         cpu = activity?.let { "${it.cpuPercent.toInt()}%" }
             ?: trend.lastOrNull()?.let { "${(it * 100).toInt()}%" }
             ?: "—",

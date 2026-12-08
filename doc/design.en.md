@@ -58,7 +58,7 @@ Sorted by most recent use, in two groups: "Local sessions" and "Remote SSH sessi
 
 ## Environment details
 
-In order: identity area (56 dp badge, name with edit, runtime, status) and primary actions (continue or open terminal, new session, stop); when running, runtime information is shown (uptime, memory, CPU, and trend line); this environment's sessions (directory and last command); plugins installed to this environment; manage (export, delete). Each environment's home directory also appears in the system file picker, so its files can be viewed and edited outside the app.
+In order: identity area (56 dp badge, name with edit, runtime, status) and primary actions (continue or open terminal, new session, stop); when running, runtime information is shown (uptime, memory, CPU, and trend line; the whole block stays away when there are no real readings); this environment's sessions (directory and last command); plugins installed to this environment; manage (export, delete). Each environment's home directory also appears in the system file picker, so its files can be viewed and edited outside the app.
 
 ## Create environment
 
