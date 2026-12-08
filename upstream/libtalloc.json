@@ -4,7 +4,7 @@
     "en": "PRoot dependency: talloc memory management",
     "zh": "PRoot 的依赖库：talloc 内存管理"
   },
-  "license": "LGPL-3.0",
+  "license": "LGPL-3.0-or-later",
   "source": "https://github.com/samba-team/samba/tree/master/lib/talloc",
   "homepage": "https://www.samba.org/",
   "kind": "termux-package",
@@ -18,6 +18,10 @@
       "url": "https://packages.termux.dev/apt/termux-main/pool/main/libt/libtalloc/libtalloc_2.5.0_x86_64.deb",
       "sha256": "b8c6d95f20075dc1f9ec6573575b2444e8d526e48e0d8d6d5cf4e071e6e06530"
     }
+  },
+  "source_archive": {
+    "url": "https://www.samba.org/ftp/talloc/talloc-2.5.0.tar.gz",
+    "sha256": "912afa237510ae542a7733998eb18a12bcda35ab6729c8e2ddb43e8d0ebab007"
   },
   "outputs": [
     "app/src/main/jniLibs/arm64-v8a/libtalloc.so",

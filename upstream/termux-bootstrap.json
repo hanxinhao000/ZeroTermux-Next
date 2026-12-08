@@ -19,6 +19,10 @@
       "sha256": "4a4cb1ac0401148587add11d3eb38e94933c846dea750be9e9459f84b1986e21"
     }
   },
+  "source_archive": {
+    "url": "https://codeload.github.com/termux/termux-packages/tar.gz/3713573421c06236cf8f538867183ecc6bd70ba5",
+    "sha256": "38084c931f411866973f1a60269400e0a173deb30ec45e1679052831cca6f18e"
+  },
   "outputs": [],
   "verify": [
     "unittest:dev.zerotermux.runtime.TermuxBootstrapTest",

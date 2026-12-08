@@ -10,6 +10,7 @@ flow). This script is the single entry point:
     update <name> [--version V]  pin a new version, verify checksums, regenerate
     prepare                      regenerate all build artifacts from the registry
     verify <name>                run the locally runnable parts of its verify list
+    source [name] [--out DIR]    pack upstream source + build scripts for release
 
 Preparing git-source upstreams cross-compiles them with the Android NDK, which
 is located through ANDROID_NDK_HOME, ANDROID_NDK_LATEST_HOME or the newest
@@ -31,14 +32,17 @@ import struct
 import subprocess
 import sys
 import tarfile
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 UPSTREAM_DIR = ROOT / "upstream"
 CACHE_DIR = ROOT / "build" / "upstream-cache"
+SOURCE_OUT_DIR = ROOT / "build" / "source-packages"
 JNILIBS_DIR = ROOT / "app" / "src" / "main" / "jniLibs"
 
 USER_AGENT = "zerotermux-next-upstream"
@@ -1145,6 +1149,136 @@ def cmd_verify(args):
 
 
 # ---------------------------------------------------------------------------
+# source packages (corresponding source for release upload)
+
+
+def source_archive_for(reg):
+    """(url, sha256) of the upstream source archive matching the pinned inputs."""
+    if reg["kind"] == "git-source":
+        repo = github_repo(reg["source"])
+        return codeload_tarball_url(repo, reg["commit"]), reg["tarball_sha256"]
+    entry = reg.get("source_archive") or {}
+    url = entry.get("url")
+    sha = entry.get("sha256")
+    if not url or not re.fullmatch(r"[0-9a-f]{64}", sha or ""):
+        fail(f"{reg['name']}: 'source_archive' needs a url and a sha256")
+    return url, sha
+
+
+def extract_source_archive(archive_path, dest):
+    """Extract a .zip or .tar.* into [dest]; returns the source root inside it."""
+    with open(archive_path, "rb") as probe:
+        zipped = probe.read(2) == b"PK"
+    if zipped:
+        with zipfile.ZipFile(archive_path) as archive:
+            for member in archive.infolist():
+                rel = safe_member_name(member.filename)
+                target = dest.joinpath(*rel.split("/"))
+                if member.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(archive.read(member))
+    else:
+        with tarfile.open(archive_path, "r:*") as archive:
+            members = archive.getmembers()
+            for member in members:
+                safe_member_name(member.name)
+            for member in members:
+                rel = safe_member_name(member.name)
+                target = dest.joinpath(*rel.split("/"))
+                if member.isdir():
+                    target.mkdir(parents=True, exist_ok=True)
+                elif member.isfile():
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    content = archive.extractfile(member)
+                    if content is None:
+                        fail(f"cannot read {member.name!r} from the source archive")
+                    target.write_bytes(content.read())
+    entries = [path for path in dest.iterdir()]
+    if len(entries) == 1 and entries[0].is_dir():
+        return entries[0]
+    return dest
+
+
+def source_readme(reg):
+    """The README.txt explaining what a source package contains."""
+    kind = reg["kind"]
+    if kind == "termux-package":
+        built = ("The Termux .deb packages listed in upstream/" + reg["name"] + ".json were "
+                 "unpacked and their ELF entries rewritten by tools/upstream.py.")
+    elif kind == "git-source":
+        built = ("The sources were cross-compiled for Android with the NDK by "
+                 "tools/upstream.py (see GIT_SOURCE_BUILD).")
+    else:
+        built = "The release assets listed in upstream/" + reg["name"] + ".json are shipped as-is."
+    return f"""Corresponding source for {reg['name']} {reg.get('version', '')}, as distributed
+by ZeroTermux-Next.
+
+Layout:
+  upstream/            {reg['name']} source, unmodified
+  zerotermux-next/     this project's build scripts that turn it into the
+                       shipped binaries (tools/upstream.py and this README)
+
+{built} The full process is documented in doc/upstreams.md of the project
+repository: https://github.com/hanxinhao000/ZeroTermux-Next
+
+License: {localized(reg, 'license', 'en') or reg.get('license', '')}
+Upstream: {reg.get('source', '')}
+"""
+
+
+def package_version(reg):
+    version = re.sub(r"[^A-Za-z0-9._-]+", "-", reg.get("version", "")).strip("-.")
+    return version or "unknown"
+
+
+def build_source_package(reg, out_dir):
+    """Download the pinned upstream source and pack it with the build scripts."""
+    name = reg["name"]
+    url, sha = source_archive_for(reg)
+    suffix = Path(urllib.parse.urlparse(url).path).suffix or ".bin"
+    archive = download(url, CACHE_DIR / f"{name}-src{suffix}", sha)
+    version = package_version(reg)
+    prefix = f"{name}-{version}-src"
+    with tempfile.TemporaryDirectory(prefix="source-pkg-", dir=ROOT / "build") as tmp:
+        work = Path(tmp)
+        extracted = work / "extracted"
+        extracted.mkdir()
+        src_root = extract_source_archive(archive, extracted)
+        readme = work / "README.txt"
+        readme.write_text(source_readme(reg), encoding="utf-8")
+        scripts = work / "upstream.py"
+        scripts.write_bytes((ROOT / "tools" / "upstream.py").read_bytes())
+        target = out_dir / f"{prefix}.tar.gz"
+        with tarfile.open(target, "w:gz") as tar:
+            for path in sorted(src_root.rglob("*")):
+                if path.is_file():
+                    tar.add(path, arcname=f"{prefix}/upstream/{path.relative_to(src_root).as_posix()}",
+                            recursive=False)
+            tar.add(scripts, arcname=f"{prefix}/zerotermux-next/tools/upstream.py", recursive=False)
+            tar.add(readme, arcname=f"{prefix}/zerotermux-next/README.txt", recursive=False)
+    print(f"{name}: {target}")
+    return target
+
+
+def cmd_source(args):
+    registries = load_registries()
+    if args.name:
+        registries = [find_registry(args.name)]
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    failures = 0
+    for reg in registries:
+        try:
+            build_source_package(reg, out_dir)
+        except UpstreamError as error:
+            failures += 1
+            print(f"upstream: {reg['name']} 源码包失败: {error}", file=sys.stderr)
+    return 1 if failures else 0
+
+
+# ---------------------------------------------------------------------------
 
 
 def main():
@@ -1181,6 +1315,13 @@ def main():
     verify_parser = sub.add_parser("verify", help="run locally runnable verifications")
     verify_parser.add_argument("name", help="upstream name")
     verify_parser.set_defaults(func=cmd_verify)
+
+    source_parser = sub.add_parser(
+        "source", help="pack upstream source and build scripts for release upload")
+    source_parser.add_argument("name", nargs="?", help="only this upstream")
+    source_parser.add_argument("--out", default=str(SOURCE_OUT_DIR),
+                               help="output directory for the .tar.gz packages")
+    source_parser.set_defaults(func=cmd_source)
 
     args = parser.parse_args()
     try:

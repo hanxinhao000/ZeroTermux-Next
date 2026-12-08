@@ -28,6 +28,7 @@
   - `termux-package`、`release-asset` 用 `files`：每个 abi 一个条目，含 `url` 与 `sha256`。abi 用 termux-packages 的架构名（`aarch64`、`x86_64`）。
   - `git-source` 用 `commit`（完整 40 位提交哈希）与 `tarball_sha256`（该提交源码包的 sha256）。
 - `archive`（可选）：本项目发布页上的存档地址，每个 abi 一个。填写后生成产物只用存档地址，sha256 校验不变。见「存档到发行页」。
+- `source_archive`：对应源码包用的上游源码归档，含 `url` 与 `sha256`；`termux-package` 与 `release-asset` 必填，`source` 子命令据此打包。`git-source` 不需要，直接用 `commit` 对应的 codeload 源码包。
 - `outputs`：生成到仓库里的产物路径。
 - `verify`：验证条目，写法见下。
 - `notes`：特殊情况，同样是 `en`/`zh` 对象。
@@ -117,11 +118,15 @@ gh release upload runtime-2026-12-07 \
 | --- | --- | --- | --- | --- |
 | `libproot.so` | `proot` 软件包 | 见 `upstream/proot.json` | GPL-2.0-only | <https://github.com/termux/proot> |
 | `libproot_loader.so` | `proot` 软件包 | 见 `upstream/proot.json` | GPL-2.0-only | <https://github.com/termux/proot> |
-| `libtalloc.so` | `libtalloc` 软件包 | 见 `upstream/libtalloc.json` | LGPL-3.0 | <https://github.com/samba-team/samba/tree/master/lib/talloc> |
+| `libtalloc.so` | `libtalloc` 软件包 | 见 `upstream/libtalloc.json` | LGPL-3.0-or-later | <https://github.com/samba-team/samba/tree/master/lib/talloc> |
 | `libandroid-shmem.so` | `libandroid-shmem` 软件包 | 见 `upstream/libandroid-shmem.json` | BSD-3-Clause | <https://github.com/termux/libandroid-shmem> |
 | `libchrootng.so` | `chroot-ng` 源码编译 | 见 `upstream/chroot-ng.json` | Apache-2.0 | <https://github.com/sylirre/fake-chroot-ng> |
 | `libruri.so` | `ruri` 源码编译 | 见 `upstream/ruri.json` | MIT | <https://github.com/RuriOSS/ruri> |
 
-前四个库由 Termux 官方软件包生成。许可证以各包内 `usr/share/doc/<包名>/copyright` 为准：proot 的 copyright 链接到 GPL-2.0 文本，libtalloc 上游声明为 LGPL-3.0（包内 copyright 链接到 GPL-3.0 文本，LGPL-3.0 是在 GPL-3.0 上附加条款），libandroid-shmem 的 copyright 为 BSD 三条款。
+前四个库由 Termux 官方软件包生成，`prepare` 时 `tools/upstream.py` 改写其中的 ELF 条目（依赖名与库搜索路径）；具体改动在应用「开源许可」页逐项说明。
 
-GPL-2.0-only 与 LGPL-3.0 对随二进制分发有对应义务：发布 APK 时需随包提供上述源码的获取方式或对应源码本身。
+许可证以各包内 `usr/share/doc/<包名>/copyright` 为准：proot 的 copyright 链接到 GPL-2.0 文本，libtalloc 上游声明为 LGPL-3.0-or-later（包内 copyright 链接到 GPL-3.0 文本，LGPL-3.0 是在 GPL-3.0 上附加条款），libandroid-shmem 的 copyright 为 BSD 三条款。
+
+`app/src/main/assets/licenses.json` 登记随包分发的全部组件（运行库与 `app/build.gradle.kts` 的运行时依赖），「开源许可」页列出它们并内置各许可证全文；`LicenseManifestTest` 保证清单与 `upstream/*.json`、Gradle 依赖保持一致，缺项即测试失败。
+
+GPL-2.0-only 与 LGPL-3.0-or-later 对随二进制分发有对应义务：发布 APK 前运行 `python3 tools/upstream.py source`，为每个上游生成对应源码包（上游源码 + `tools/upstream.py` 与说明 README，输出到 `build/source-packages/<名称>-<版本>-src.tar.gz`），与 .deb 存档一起上传到发布页；许可证页的「对应源码」链接指向该发布页。
