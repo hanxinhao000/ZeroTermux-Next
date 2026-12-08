@@ -62,7 +62,7 @@ internal val PluginCatalog = listOf(
         listOf(R.string.plugin_backup_ui), listOf(R.string.plugin_backup_exec1, R.string.plugin_backup_exec2),
         R.string.plugin_backup_whatsnew, R.drawable.ic_history,
         // Leaves out chroot-ng, so a listed distribution running on it is not a target.
-        runtimes = setOf(RuntimeKind.Avf, RuntimeKind.PRoot),
+        runtimes = setOf(RuntimeKind.PRoot, RuntimeKind.Chroot),
     ),
 )
 

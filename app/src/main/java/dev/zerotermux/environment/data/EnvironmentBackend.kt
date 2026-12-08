@@ -70,7 +70,7 @@ internal class MockEnvironmentBackend(
     private val loadedAt = System.currentTimeMillis()
     private val initial = listOf(
         LinuxEnvironment(
-            1, Distribution.Debian, RuntimeKind.Avf, "12.4 GB", EnvironmentStatus.Running,
+            1, Distribution.Debian, RuntimeKind.PRoot, "12.4 GB", EnvironmentStatus.Running,
             startedAt = loadedAt - 42 * MINUTE, lastUsedAt = loadedAt - 6 * MINUTE,
         ),
         // Refers to the example "dev" profile, so editing a profile shared by environments can be tried.
