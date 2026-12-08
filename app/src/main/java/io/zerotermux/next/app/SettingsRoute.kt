@@ -7,7 +7,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import io.zerotermux.next.R
 import io.zerotermux.next.ai.AiSettings
-import io.zerotermux.next.ai.data.MockAiAssistant
 import io.zerotermux.next.ai.ui.AiSettingsPage
 import io.zerotermux.next.common.stringResource
 import io.zerotermux.next.environment.RuntimeProfile
@@ -195,8 +194,9 @@ internal fun SettingsRoute(
             onApproval = model.ai::setApproval,
             onSave = model.ai::saveConnection,
             onRemove = model.ai::removeConnection,
-            check = MockAiAssistant::check,
-            loadModels = MockAiAssistant::models,
+            // The real client until the mock-data switch picks the backend here.
+            check = model.aiClient::check,
+            loadModels = model.aiClient::models,
             modifier = modifier,
         )
         else -> error("$page is not a settings page")

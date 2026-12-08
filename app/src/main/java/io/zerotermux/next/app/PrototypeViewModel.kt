@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.zerotermux.next.ai.data.AiKeyStore
 import io.zerotermux.next.ai.data.AiSettingsStore
+import io.zerotermux.next.ai.data.RealAi
 import io.zerotermux.next.catalog.data.CatalogRepository
 import io.zerotermux.next.settings.Destination
 import io.zerotermux.next.settings.data.PermissionReminders
@@ -72,6 +73,8 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     )
     val aiKeys = AiKeyStore(application.getSharedPreferences("ai", Context.MODE_PRIVATE))
     val ai = AiSettingsStore(application.getSharedPreferences("ai", Context.MODE_PRIVATE), aiKeys)
+    /** The real assistant backend; the mock-data switch will pick between this and the mocks. */
+    val aiClient = RealAi(aiKeys, ai.settings)
     val permissionReminders = PermissionReminders(
         application.getSharedPreferences("permissions", Context.MODE_PRIVATE),
     )

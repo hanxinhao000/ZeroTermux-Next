@@ -32,7 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.zerotermux.next.ai.data.MockAiAgent
+import io.zerotermux.next.ai.AgentContext
+import io.zerotermux.next.ai.AgentTurn
 import io.zerotermux.next.common.pluralStringResource
 import io.zerotermux.next.environment.profileUsage
 import io.zerotermux.next.environment.data.readPreviewManifest
@@ -477,7 +478,16 @@ internal fun ZeroTermuxApp(
                     ?: terminalEnvironment.distribution.name.lowercase(),
                 aiEnabled = ai.ready,
                 aiNext = if (ai.ready) {
-                    { task, history, _ -> MockAiAgent.next(task, history, terminalEnvironment.distribution) }
+                    val context = AgentContext(
+                        system = terminalEnvironment.rootfs?.distribution
+                            ?: terminalEnvironment.distribution.name.lowercase(),
+                        directory = terminalSession.directory,
+                    )
+                    // Real requests until the mock-data switch picks the backend here.
+                    val next = suspend { task: String, history: List<AgentTurn>, _: String ->
+                        model.aiClient.next(task, history, context)
+                    }
+                    next
                 } else {
                     null
                 },
@@ -560,7 +570,16 @@ internal fun ZeroTermuxApp(
                 aiSendsContext = ai.sendContext,
                 aiSystem = sshHost.system?.id,
                 aiEnabled = ai.ready,
-                aiNext = if (ai.ready) { task, history, _ -> MockAiAgent.next(task, history, null) } else null,
+                aiNext = if (ai.ready) {
+                    val context = AgentContext(system = sshHost.system?.id, directory = "~")
+                    // Real requests until the mock-data switch picks the backend here.
+                    val next = suspend { task: String, history: List<AgentTurn>, _: String ->
+                        model.aiClient.next(task, history, context)
+                    }
+                    next
+                } else {
+                    null
+                },
                 aiApproval = ai.approval,
                 workspace = model.workspace,
                 aiWaiting = model.workspace.asking,
