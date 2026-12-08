@@ -41,7 +41,11 @@ internal class NetworkMonitor(context: Context) {
         val available = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         return NetworkState(
             available = available,
-            networkId = if (available) System.identityHashCode(network).toString() else "",
+            // Network.hashCode() derives from the stable netId; ConnectivityManager may
+            // hand out a fresh Network wrapper per callback, so identityHashCode would
+            // report a network change on every capabilities update and needlessly
+            // rebuild every download connection.
+            networkId = if (available && network != null) network.hashCode().toString() else "",
         )
     }
 }

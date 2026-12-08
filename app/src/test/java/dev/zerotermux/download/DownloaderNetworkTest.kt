@@ -3,6 +3,7 @@ package dev.zerotermux.download
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -137,6 +138,46 @@ class DownloaderNetworkTest {
         assertTrue(
             "the network change must force fresh connections",
             server.requests.size > requestsBeforeSwitch,
+        )
+    }
+
+    @Test
+    fun repeatedSameNetworkIdDoesNotRebuildConnections() = runBlocking {
+        val data = testContent(3 * 1024 * 1024, seed = 79)
+        val server = site(data).apply { bytesPerSecond = 768L * 1024 }
+        // A healthy monitor republishes the same id on every capabilities callback;
+        // the downloader must treat those as the same network, not a switch. A plain
+        // flow is used because MutableStateFlow conflates equal values.
+        val network = flow {
+            while (true) {
+                emit(NetworkState(available = true, networkId = "wifi"))
+                delay(120)
+            }
+        }
+        val downloader = testDownloader(
+            listOf(server.site),
+            networkState = network,
+            speedCheckIntervalMs = 60_000,
+        )
+        val target = targetFile()
+
+        val session = downloader.download(testRequestFor(data), target)
+        withTimeout(10_000) {
+            while (server.requests.isEmpty()) delay(20)
+        }
+        delay(400)
+        val requestsBefore = server.requests.size
+        // Several identical emissions land inside this window.
+        delay(1_000)
+
+        val result = withTimeout(20_000) { session.await() }
+
+        assertTrue(result is DownloadResult.Success)
+        assertArrayEquals(data, target.readBytes())
+        assertEquals(
+            "an unchanged networkId must not force fresh connections",
+            requestsBefore,
+            server.requests.size,
         )
     }
 }
