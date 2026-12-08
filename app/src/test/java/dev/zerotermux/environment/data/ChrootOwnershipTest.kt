@@ -73,6 +73,8 @@ class ChrootOwnershipTest {
         val firstChmod = lines.indexOfFirst { it.startsWith("chmod ") }
         assertTrue(lastChown in 1 until firstChmod)
         assertTrue(lines.any { it == "chown -h 1:2 ${rootfs.path}/var/log" })
+        // The app-private top directory must end world-traversable once root-owned.
+        assertTrue(lines.any { it == "chmod 755 ${rootfs.path}" })
         assertTrue(lines.any { it.startsWith("chmod 4755 ") })
         assertTrue(lines.any { it.startsWith("chmod 2750 ") })
     }

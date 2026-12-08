@@ -125,6 +125,10 @@ internal object ChrootOwnership {
             val entry = checked.entry
             append("chown -h ${entry.uid}:${entry.gid} ${ChrootLaunch.shellQuote("$rootfs/${entry.path}")}\n")
         }
+        // The unpacker creates the rootfs directory itself with app-private permissions, so
+        // the bulk chown leaves a mode-700 top owned by root: the app could no longer read
+        // its own environment and no guest user could traverse "/". Canonical 755 fixes both.
+        append("chmod 755 ${ChrootLaunch.shellQuote(rootfs)}\n")
         kept.filter { it.chmodable && it.entry.mode and 0b111_000_000_000 != 0 }
             .forEach { checked ->
                 val entry = checked.entry
