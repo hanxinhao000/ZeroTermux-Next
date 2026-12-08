@@ -19,6 +19,8 @@ internal data class PluginManifest(
     /** SPDX identifier. */
     val license: String,
     val sourceUrl: String,
+    /** Issue tracker or feedback page; null hides the row on the detail page. */
+    val feedbackUrl: String? = null,
     /** null means every environment. */
     val environments: Set<PluginEnvironment>?,
     val capabilities: Set<PluginCapability>,
@@ -28,7 +30,13 @@ internal data class PluginManifest(
 /** Text in the languages the app offers; English is required and used when Chinese is missing. */
 internal data class LocalizedText(val en: String, val zh: String?)
 
-internal enum class PluginEnvironment { Termux, Debian, Ubuntu, Alpine }
+/**
+ * The plugin id format shared by the manifest parser and the script launcher: 3 to 100
+ * characters of lowercase letters, digits, `.`, `-` and `_`, starting with a letter or digit.
+ */
+internal val PLUGIN_ID = Regex("[a-z0-9][a-z0-9._-]{2,99}")
+
+internal enum class PluginEnvironment { Termux, Debian, Ubuntu, Alpine, Other }
 
 /** What a plugin's scripts may do beyond reading; shown to people before install and on updates. */
 internal enum class PluginCapability { Network, ModifyFiles, Background }

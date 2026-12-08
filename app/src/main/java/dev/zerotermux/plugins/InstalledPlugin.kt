@@ -55,12 +55,27 @@ internal data class PluginInfoRow(
     val result: PluginCallResult?,
 )
 
-/** The manifest's distribution names map one-to-one onto the app's; both enums share the names. */
+/**
+ * The manifest's distribution names map onto the app's buckets one to one; both enums share
+ * the names, and [PluginEnvironment.Other] covers every distribution without its own bucket.
+ */
 internal val PluginEnvironment.distribution: Distribution
-    get() = Distribution.valueOf(name)
+    get() = when (this) {
+        PluginEnvironment.Termux -> Distribution.Termux
+        PluginEnvironment.Debian -> Distribution.Debian
+        PluginEnvironment.Ubuntu -> Distribution.Ubuntu
+        PluginEnvironment.Alpine -> Distribution.Alpine
+        PluginEnvironment.Other -> Distribution.Other
+    }
 
 internal val Distribution.pluginEnvironment: PluginEnvironment
-    get() = PluginEnvironment.valueOf(name)
+    get() = when (this) {
+        Distribution.Termux -> PluginEnvironment.Termux
+        Distribution.Debian -> PluginEnvironment.Debian
+        Distribution.Ubuntu -> PluginEnvironment.Ubuntu
+        Distribution.Alpine -> PluginEnvironment.Alpine
+        Distribution.Other -> PluginEnvironment.Other
+    }
 
 /** Runtimes whose engines can host plugin scripts; AVF and chroot have no script launch path. */
 internal val SCRIPT_HOST_RUNTIMES = setOf(RuntimeKind.Termux, RuntimeKind.PRoot, RuntimeKind.ChrootNg)

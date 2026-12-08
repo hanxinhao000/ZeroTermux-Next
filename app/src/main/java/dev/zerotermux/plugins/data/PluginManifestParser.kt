@@ -3,7 +3,6 @@ package dev.zerotermux.plugins.data
 import java.net.URI
 import org.json.JSONArray
 import org.json.JSONObject
-import org.json.JSONTokener
 import dev.zerotermux.plugins.BackgroundTaskContribution
 import dev.zerotermux.plugins.ColorSchemeContribution
 import dev.zerotermux.plugins.ExtraKeysContribution
@@ -16,6 +15,7 @@ import dev.zerotermux.plugins.PluginCapability
 import dev.zerotermux.plugins.PluginContributions
 import dev.zerotermux.plugins.PluginEnvironment
 import dev.zerotermux.plugins.PluginManifest
+import dev.zerotermux.plugins.PLUGIN_ID
 import dev.zerotermux.plugins.RuntimeContribution
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.plugins.isSemanticVersion
@@ -42,10 +42,11 @@ internal sealed interface ManifestResult {
  * points, each contribution needs a unique id and package-relative file paths.
  */
 internal fun parsePluginManifest(json: String): ManifestResult {
-    val document = try {
-        JSONTokener(json).nextValue()
-    } catch (e: Exception) {
-        return ManifestResult.Failure(listOf(ManifestProblem(Kind.InvalidJson, "")))
+    val document = when (val parsed = parseJsonDocument(json)) {
+        is JsonDocument.Invalid -> {
+            return ManifestResult.Failure(listOf(ManifestProblem(Kind.InvalidJson, "")))
+        }
+        is JsonDocument.Parsed -> parsed.value
     }
     if (document !is JSONObject) {
         return ManifestResult.Failure(listOf(ManifestProblem(Kind.NotObject, "")))
@@ -86,6 +87,10 @@ private fun readManifest(document: JSONObject, problems: MutableList<ManifestPro
     if (source != null && !isHttpsUrl(source)) {
         problems += ManifestProblem(Kind.InvalidSource, "source")
     }
+    val feedback = readOptionalString(document, "feedback", "feedback", problems)
+    if (feedback != null && !isHttpsUrl(feedback)) {
+        problems += ManifestProblem(Kind.InvalidSource, "feedback")
+    }
 
     return PluginManifest(
         id = id.orEmpty(),
@@ -97,6 +102,7 @@ private fun readManifest(document: JSONObject, problems: MutableList<ManifestPro
         developer = developer.orEmpty(),
         license = license.orEmpty(),
         sourceUrl = source.orEmpty(),
+        feedbackUrl = feedback,
         environments = readEnvironments(document, problems),
         capabilities = readCapabilities(document, problems),
         contributions = readContributions(document, problems),
@@ -482,7 +488,6 @@ private fun isHttpsUrl(value: String): Boolean = try {
     false
 }
 
-private val PLUGIN_ID = Regex("[a-z0-9._-]{3,100}")
 private val CONTRIBUTION_ID = Regex("[a-z0-9_-]{1,100}")
 private const val MIN_BACKGROUND_MINUTES = 15
 
@@ -491,6 +496,7 @@ private val ENVIRONMENTS = mapOf(
     "debian" to PluginEnvironment.Debian,
     "ubuntu" to PluginEnvironment.Ubuntu,
     "alpine" to PluginEnvironment.Alpine,
+    "other" to PluginEnvironment.Other,
 )
 
 private val CAPABILITIES = mapOf(

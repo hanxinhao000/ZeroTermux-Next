@@ -16,7 +16,10 @@ internal data class Plugin(
     val version: String,
     val installs: String,
     val license: String,
+    /** Full https URL of the source or homepage. */
     val sourceUrl: String,
+    /** Full https URL of the issue tracker; null hides the feedback row. */
+    val feedbackUrl: String? = null,
     /** null means every environment. */
     val worksIn: List<Distribution>?,
     val uiChanges: List<Int>,

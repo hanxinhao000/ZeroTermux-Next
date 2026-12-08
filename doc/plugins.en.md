@@ -131,11 +131,11 @@ The app checks the whole package at install time; any violation rejects it:
 - At most 2000 entries; each file at most 20 MiB unpacked, 50 MiB for all files together (measured in bytes actually unpacked).
 - Every file the manifest references (color schemes, key layouts, scripts, panel structures) must be in the package.
 
-Once installed, a plugin's files live at `<plugin id>/<version>/` in the app's data directory, next to the text files `current` and `previous` naming the current and previous versions; a new version is unpacked into a staging directory and renamed only when complete, and the old version stays for rollback until the new one is confirmed. Each plugin also has a writable data directory; uninstalling the plugin deletes both.
+Once installed, a plugin's files live at `<plugin id>/<version>/` in the app's data directory, next to the text files `current` and `previous` naming the current and previous versions; a new version is unpacked into a `.staging-<version>` directory and renamed only when complete, a same-version reinstall moves the old directory aside before swapping, and Unix permission bits (including the execute bit) from the archive are preserved. The old version stays until the new one is confirmed usable: `current` must keep naming it across one app restart before startup cleanup deletes the old directory; rollback is always available and removes the failed version's directory. Each plugin also has a writable data directory, deleted together with the package on uninstall; at startup the app also removes every directory `current`/`previous` do not reference (staging and replaced leftovers, orphaned versions) plus data directories of uninstalled plugins.
 
 ## plugin.json
 
-The manifest is a JSON object. Required fields:
+The manifest is a JSON object holding exactly one value: nothing may follow it, and nesting stays under 100 levels. Required fields:
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -148,8 +148,9 @@ The manifest is a JSON object. Required fields:
 | `description` | text object | Full description on the details page |
 | `developer` | string | Developer name, non-empty |
 | `license` | string | License, non-empty; an SPDX identifier such as `Apache-2.0`, `MIT`, `GPL-3.0-only` |
-| `source` | string | Source code or homepage URL, must be https |
-| `environments` | string array | Optional. Environments the plugin applies to: `termux`, `debian`, `ubuntu`, `alpine`; omitted means all environments |
+| `source` | string | Source code or homepage URL, must be a full https link |
+| `feedback` | string | Optional. Issue tracker or feedback page URL, must be a full https link; the details page shows a feedback row only when present |
+| `environments` | string array | Optional. Environments the plugin applies to: `termux`, `debian`, `ubuntu`, `alpine`, `other` (covers distributions without their own bucket); omitted means all environments |
 | `capabilities` | string array | Optional. Execution capabilities the scripts need: `network` (reach the network), `modify-files` (change files in the environment), `background` (keep running after the app closes); omitted means none declared |
 | `contributes` | object | Optional. Extension point contributions, keyed by the seven names above, each an array of entries |
 
@@ -231,7 +232,7 @@ Standard input is one JSON object, which the app closes after writing:
 
 - `protocol`: protocol version, currently `1`.
 - `kind`: the call kind: `action`, `panel.load`, `panel.submit`, `info`, `runtime.create`, `runtime.start`, `runtime.stop`, `runtime.status`, or `task.run`.
-- `environment`: where the script runs. `id` is the app's record number for the environment; `distribution` is the distribution name, one of `termux`, `debian`, `ubuntu`, `alpine`.
+- `environment`: where the script runs. `id` is the app's record number for the environment; `distribution` is the distribution name, one of `termux`, `debian`, `ubuntu`, `alpine`, `other`.
 - `values`: the call's argument object: the form values on panel submit, parameters for terminal actions, input for background tasks; an empty object when unused. Values may be strings, numbers, booleans, null, objects, and arrays.
 
 Branch on `kind`; the same script may receive several kinds (a panel's `script` answers both `panel.load` and `panel.submit`).

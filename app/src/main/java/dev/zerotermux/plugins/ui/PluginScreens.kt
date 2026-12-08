@@ -415,7 +415,9 @@ internal fun PluginDetail(
         item {
             DetailSection(stringResource(R.string.plugin_source)) {
                 InfoLine(stringResource(R.string.source_code), entry.sourceUrl, link = true)
-                InfoLine(stringResource(R.string.plugin_feedback), entry.sourceUrl + "/issues", link = true)
+                entry.feedbackUrl?.let { feedback ->
+                    InfoLine(stringResource(R.string.plugin_feedback), feedback, link = true)
+                }
                 InfoLine(stringResource(R.string.plugin_license), entry.license)
             }
         }
@@ -561,7 +563,7 @@ private fun InfoLine(label: String, value: String, link: Boolean = false) {
     // Links open in the browser; the value is drawn as a link so it reads as one.
     val row = if (link) {
         Modifier.actionRow(onClick = {
-            context.startActivity(Intent(Intent.ACTION_VIEW, "https://$value".toUri()))
+            context.startActivity(Intent(Intent.ACTION_VIEW, value.toUri()))
         })
     } else {
         Modifier

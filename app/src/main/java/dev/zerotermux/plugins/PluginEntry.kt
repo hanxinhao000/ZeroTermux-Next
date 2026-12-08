@@ -21,7 +21,10 @@ internal data class PluginEntry(
     /** Install count like "18k"; null when the source has none (installed plugins). */
     val installs: String?,
     val license: String,
+    /** Full https URL of the source or homepage. */
     val sourceUrl: String,
+    /** Full https URL of the issue tracker; null hides the feedback row. */
+    val feedbackUrl: String?,
     /** Drawable resource of the plugin icon; null shows the name's first letter. */
     val icon: Int?,
     /** null means every environment. */

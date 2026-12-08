@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins.data
 
+import dev.zerotermux.plugins.PLUGIN_ID
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.TERMUX_PREFIX
 
@@ -149,10 +150,8 @@ internal object PluginScriptLaunch {
         return "$pluginDir/$script"
     }
 
-    /** The id becomes a path segment and an env value; keep it a plain segment. */
+    /** The id becomes a path segment and an env value; the manifest's own format keeps it a plain segment. */
     private fun requireSafeId(id: String) {
-        require(ID_SEGMENT.matches(id)) { "bad plugin id: $id" }
+        require(PLUGIN_ID.matches(id)) { "bad plugin id: $id" }
     }
-
-    private val ID_SEGMENT = Regex("[A-Za-z0-9][A-Za-z0-9._-]*")
 }

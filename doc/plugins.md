@@ -131,11 +131,11 @@ mirror.ztplugin
 - 条目总数不超过 2000 个；单个文件解压后不超过 20 MiB，全部文件解压后合计不超过 50 MiB（按实际解压出的字节计）。
 - `plugin.json` 里引用的每个文件（配色、按键、各脚本、面板结构）都必须在包里。
 
-装好以后，插件的文件放在应用数据目录的 `<插件标识>/<版本>/` 下，旁边有 `current` 和 `previous` 两个文本文件记录当前与上一个版本；新版本先解到暂存目录、全部写完才改名生效，确认可用前保留旧版供回退。每个插件另有一个可写的数据目录，卸载插件时两个目录一起删除。
+装好以后，插件的文件放在应用数据目录的 `<插件标识>/<版本>/` 下，旁边有 `current` 和 `previous` 两个文本文件记录当前与上一个版本；新版本先解到 `.staging-<版本>` 暂存目录、全部写完才改名生效，同版本重装先把旧目录挪到一边再换入，归档里的 Unix 权限位（含可执行位）在解包时保留。旧版本保留到新版本确认可用：`current` 持续指向新版本并熬过应用的一次重启后，启动清理才删除旧目录；也可随时手动回退，回退后失败版本的目录一并删除。每个插件另有一个可写的数据目录，卸载插件时两个目录一起删除；应用启动时还会清理所有未被 `current`/`previous` 引用的目录（暂存与替换残留、孤儿版本）以及已卸载插件的数据目录。
 
 ## plugin.json
 
-清单是一个 JSON 对象。必填字段：
+清单是一个 JSON 对象：整个文件只含这一个值，值之后不允许有多余内容，嵌套不超过 100 层。必填字段：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -148,8 +148,9 @@ mirror.ztplugin
 | `description` | 文本对象 | 详情页的完整介绍 |
 | `developer` | 字符串 | 开发者名称，非空 |
 | `license` | 字符串 | 许可证，非空，写 SPDX 标识，如 `Apache-2.0`、`MIT`、`GPL-3.0-only` |
-| `source` | 字符串 | 源码或主页地址，必须是 https |
-| `environments` | 字符串数组 | 可选。适用的环境，取值 `termux`、`debian`、`ubuntu`、`alpine`；省略表示所有环境 |
+| `source` | 字符串 | 源码或主页地址，必须是完整的 https 链接 |
+| `feedback` | 字符串 | 可选。问题反馈或工单页面地址，必须是完整的 https 链接；详情页只在提供时显示反馈入口 |
+| `environments` | 字符串数组 | 可选。适用的环境，取值 `termux`、`debian`、`ubuntu`、`alpine`、`other`（覆盖没有单独归类的发行版）；省略表示所有环境 |
 | `capabilities` | 字符串数组 | 可选。脚本需要的执行能力，取值 `network`（访问网络）、`modify-files`（修改环境中的文件）、`background`（应用关闭后继续运行）；省略表示不声明 |
 | `contributes` | 对象 | 可选。扩展点贡献，键为上面七节的名字，值是条目数组 |
 
@@ -231,7 +232,7 @@ mirror.ztplugin
 
 - `protocol`：协议版本，当前为 `1`。
 - `kind`：调用种类，取值 `action`、`panel.load`、`panel.submit`、`info`、`runtime.create`、`runtime.start`、`runtime.stop`、`runtime.status`、`task.run`。
-- `environment`：脚本运行在哪个环境里。`id` 是应用记录的环境编号，`distribution` 是发行版名，取值 `termux`、`debian`、`ubuntu`、`alpine`。
+- `environment`：脚本运行在哪个环境里。`id` 是应用记录的环境编号，`distribution` 是发行版名，取值 `termux`、`debian`、`ubuntu`、`alpine`、`other`。
 - `values`：调用带的参数对象。面板提交时是用户填的表单值，终端操作可带参数，后台任务可带输入；不需要时是空对象。值可以是字符串、数字、布尔、null、对象和数组。
 
 脚本按 `kind` 分支处理；同一份脚本可能收到多种 `kind`（例如面板的 `script` 同时应答 `panel.load` 与 `panel.submit`）。

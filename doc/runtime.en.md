@@ -84,7 +84,7 @@ Not adopted: one catalog each for plugins and rootfs (two nearly identical forma
 
 ## Plugins
 
-- A plugin is a `.ztplugin` file (zip) with the manifest `plugin.json` at its root; the rest is scripts, data files, and translations. The manifest states the id, name, version, developer, license, source URL, minimum app version, applicable environments, extension points used, execution capabilities needed (network, changing files in the environment, running in the background), and Chinese and English text.
+- A plugin is a `.ztplugin` file (zip) with the manifest `plugin.json` at its root; the rest is scripts, data files, and translations. The manifest states the id, name, version, developer, license, source URL, feedback URL, minimum app version, applicable environments, extension points used, execution capabilities needed (network, changing files in the environment, running in the background), and Chinese and English text.
 - Plugins contain no Android code and the app loads no plugin code. Everything a plugin does is done by scripts running in the environment as the user, started through the runtime engine with the same permissions as commands the user runs in the terminal. This avoids the security problems and store policies around dynamic code loading, plugin authors only need shell or Python, and plugins can use the packages in the environment directly.
 - Plugins can only fill fixed extension points, which the app displays with its own components, so plugin content matches the native interface and the terminal does not get crowded:
 

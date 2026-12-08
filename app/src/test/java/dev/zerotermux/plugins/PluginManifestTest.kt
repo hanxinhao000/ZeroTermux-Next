@@ -403,6 +403,55 @@ class PluginManifestTest {
     }
 
     @Test
+    fun otherEnvironmentAndFeedbackUrlAreAccepted() {
+        val m = manifest {
+            put("environments", JSONArray().put("other"))
+            put("feedback", "https://github.com/example/mirror/issues")
+        }
+        assertEquals(setOf(PluginEnvironment.Other), m.environments)
+        assertEquals("https://github.com/example/mirror/issues", m.feedbackUrl)
+
+        val absent = manifest { remove("feedback") }
+        assertNull(absent.feedbackUrl)
+    }
+
+    @Test
+    fun feedbackMustBeAnHttpsUrlWhenPresent() {
+        val wrongType = validManifest().apply { put("feedback", 7) }
+        assertProblems(parse(wrongType), ProblemKind.WrongType to "feedback")
+        for (bad in listOf("http://example.com/issues", "not a url", "")) {
+            val document = validManifest().apply { put("feedback", bad) }
+            assertProblems(parse(document), ProblemKind.InvalidSource to "feedback")
+        }
+    }
+
+    @Test
+    fun documentMustBeASingleJsonValue() {
+        // Trailing content after the value is not a manifest.
+        assertProblems(
+            parsePluginManifest(validManifest().toString() + " garbage"),
+            ProblemKind.InvalidJson to "",
+        )
+        // Whitespace after the value is fine: manifest files end with a newline.
+        // JSONTokener.more() does not skip it on Android, so the end check must
+        // not rely on it.
+        assertTrue(
+            parsePluginManifest(validManifest().toString() + "\n  \n") is ManifestResult.Success,
+        )
+        // Nesting deeper than the parser's recursion budget is rejected before parsing.
+        val deep = "[".repeat(200) + "]".repeat(200)
+        assertProblems(parsePluginManifest(deep), ProblemKind.InvalidJson to "")
+    }
+
+    @Test
+    fun pluginIdCannotStartWithADotOrDash() {
+        for (bad in listOf(".dev.example", "-dev.example", "_dev.example")) {
+            val document = validManifest().apply { put("id", bad) }
+            assertProblems(parse(document), ProblemKind.InvalidId to "id")
+        }
+    }
+
+    @Test
     fun declaredChangesListsInterfaceAndExecution() {
         val changes = declaredChanges(manifest())
         assertEquals(

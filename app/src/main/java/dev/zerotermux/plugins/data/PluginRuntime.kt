@@ -66,15 +66,15 @@ internal class PluginRuntime(context: Context) {
         } catch (e: RuntimeException) {
             return PluginCallResult.Failed(kind = null, message = null)
         } ?: return PluginCallResult.Unsupported
-        val request = PluginRequest(
-            kind = kind,
-            environment = PluginEnvironmentInfo(environment.id, environment.distribution.pluginEnvironment),
-            values = values,
-        )
         // Only the kinds with a protocol timeout reach this call; runtime and task scripts
         // set their own and are not wired yet.
-        val timeout = checkNotNull(PluginScriptProtocol.defaultTimeoutMs(kind)) { "no timeout for $kind" }
         return try {
+            val request = PluginRequest(
+                kind = kind,
+                environment = PluginEnvironmentInfo(environment.id, environment.distribution.pluginEnvironment),
+                values = values,
+            )
+            val timeout = checkNotNull(PluginScriptProtocol.defaultTimeoutMs(kind)) { "no timeout for $kind" }
             when (val result = PluginScriptRunner.run(spec, request, timeout)) {
                 is PluginScriptResult.Responded -> PluginCallResult.Responded(result.response)
                 is PluginScriptResult.Failed -> PluginCallResult.Failed(
@@ -83,6 +83,8 @@ internal class PluginRuntime(context: Context) {
                 )
             }
         } catch (e: IOException) {
+            PluginCallResult.Failed(kind = null, message = null)
+        } catch (e: RuntimeException) {
             PluginCallResult.Failed(kind = null, message = null)
         }
     }
