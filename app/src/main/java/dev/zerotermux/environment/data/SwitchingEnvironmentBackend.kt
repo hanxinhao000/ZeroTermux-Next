@@ -5,6 +5,7 @@ import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.terminal.data.RealSessions
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +39,23 @@ internal class SwitchingEnvironmentBackend(
     ) { enabled, mockSnapshot, realSnapshot ->
         (if (enabled) mockSnapshot else realSnapshot).copy(showExamples = enabled)
     }.stateIn(scope, SharingStarted.Eagerly, initialSnapshot())
+
+    /**
+     * The inactive backend's open sessions as state. The visible [snapshot] only lists the
+     * active side's sessions, so the app's reapers need this flow to know a hidden session —
+     * and the pty process behind it — is not abandoned.
+     */
+    val dormantTerminals: StateFlow<List<TerminalSession>> = combine(
+        mockData.enabled,
+        mock.snapshot,
+        real.snapshot,
+    ) { enabled, mockSnapshot, realSnapshot ->
+        (if (enabled) realSnapshot else mockSnapshot).terminals
+    }.stateIn(
+        scope,
+        SharingStarted.Eagerly,
+        (if (mockData.enabled.value) real.snapshot.value else mock.snapshot.value).terminals,
+    )
 
     private fun initialSnapshot(): EnvironmentSnapshot =
         (if (mockData.enabled.value) mock.snapshot.value else real.snapshot.value)
@@ -76,8 +94,7 @@ internal class SwitchingEnvironmentBackend(
      * app's session reaper needs this set to know they are not abandoned.
      */
     fun dormantSessionIds(): Set<Long> =
-        (if (mockData.enabled.value) real else mock).snapshot.value.terminals
-            .mapTo(HashSet()) { it.id }
+        dormantTerminals.value.mapTo(HashSet()) { it.id }
 
     override fun rename(id: Long, name: String) = active().rename(id, name)
     override fun setRuntime(id: Long, runtime: RuntimeKind) = active().setRuntime(id, runtime)

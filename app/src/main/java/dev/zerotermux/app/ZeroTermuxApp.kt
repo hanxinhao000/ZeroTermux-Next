@@ -562,7 +562,12 @@ internal fun ZeroTermuxApp(
 
     // Sessions can leave the lists without the terminal's close action: stopping or deleting an
     // environment, switching example data, an SSH session going away. Whatever they kept goes too.
-    val terminalSessionKeys = snapshot.terminals.mapTo(mutableSetOf<String>()) { it.id.toString() }
+    // Sessions the inactive backend still holds stay: their processes outlive the switch.
+    val dormantTerminalIds = (model.backend as? SwitchingEnvironmentBackend)
+        ?.dormantTerminals?.collectAsStateWithLifecycle()?.value
+        .orEmpty().mapTo(mutableSetOf()) { it.id.toString() }
+    val terminalSessionKeys = snapshot.terminals.mapTo(mutableSetOf<String>()) { it.id.toString() } +
+        dormantTerminalIds
     val sshSessionKeys = ssh.sessions.mapTo(mutableSetOf()) { it.id }
     LaunchedEffect(terminalSessionKeys, sshSessionKeys) {
         model.workspace.retain(terminalSessionKeys + sshSessionKeys)
