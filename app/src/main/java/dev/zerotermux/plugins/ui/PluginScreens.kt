@@ -76,6 +76,12 @@ import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.PluginImportResult
 import dev.zerotermux.plugins.PluginInstall
 import dev.zerotermux.plugins.PluginRejectReason
+import dev.zerotermux.plugins.capabilityChanges
+import dev.zerotermux.plugins.compareVersions
+import dev.zerotermux.plugins.dataOnly
+import dev.zerotermux.plugins.declaredChanges
+import dev.zerotermux.plugins.distribution
+import dev.zerotermux.plugins.labelRes
 
 private enum class PluginFilter(val label: Int) { All(R.string.filter_all), Installed(R.string.filter_installed), Updates(R.string.filter_updates) }
 
@@ -264,7 +270,10 @@ internal fun PluginDetail(
     var confirmUninstall by rememberSaveable { mutableStateOf(false) }
     var choosingTargets by rememberSaveable { mutableStateOf(false) }
     val targets = environments.filter { entry.appliesTo(it) }
-    val needsChoice = entry.worksIn != null || entry.runtimes != null
+    // A real plugin that only contributes data files ignores environment scope, so offering
+    // "installed in" would promise a choice that changes nothing.
+    val scopeMatters = entry.installed?.manifest?.dataOnly != true
+    val needsChoice = scopeMatters && (entry.worksIn != null || entry.runtimes != null)
     val isReal = entry.installed != null
     fun requestInstall() {
         if (needsChoice) choosingTargets = true else onInstall(null)
@@ -333,7 +342,7 @@ internal fun PluginDetail(
                         }
                     }
                     // A real plugin can always be narrowed; a catalog example only once it has a scope.
-                    if (isReal || install.environments != null) {
+                    if (scopeMatters && (isReal || install.environments != null)) {
                         val chosen = install.environments
                         val names = if (chosen == null) {
                             stringResource(R.string.all_environments)
@@ -443,6 +452,10 @@ internal fun PluginDetail(
         var chosen by rememberSaveable {
             mutableStateOf((install?.environments ?: targets.map { it.id }.toSet()).toList())
         }
+        val targetIds = targets.mapTo(HashSet()) { it.id }
+        // Saved or restored choices can name environments that no longer exist; only live
+        // targets count toward "all" and the submitted scope.
+        val chosenIds = chosen.filterTo(LinkedHashSet()) { it in targetIds }
         AlertDialog(
             onDismissRequest = { choosingTargets = false },
             title = { Text(stringResource(R.string.plugin_install_to)) },
@@ -468,11 +481,11 @@ internal fun PluginDetail(
             },
             confirmButton = {
                 ActionTextButton(
-                    enabled = chosen.isNotEmpty(),
+                    enabled = chosenIds.isNotEmpty(),
                     onClick = {
                         choosingTargets = false
-                        val scope = if (chosen.size == targets.size) null else chosen.toSet()
-                        if (isReal) onScope(scope) else onInstall(chosen.toSet())
+                        val scope = if (chosenIds.size == targetIds.size) null else chosenIds
+                        if (isReal) onScope(scope) else onInstall(chosenIds)
                     },
                 ) { Text(stringResource(if (install == null) R.string.install else R.string.save)) }
             },

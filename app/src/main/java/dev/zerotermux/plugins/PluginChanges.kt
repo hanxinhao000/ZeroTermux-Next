@@ -83,6 +83,14 @@ internal val PluginExecChange.labelRes: Int
         PluginExecChange.RunScripts -> R.string.plugin_exec_scripts
     }
 
+/** The text for one declared capability; capabilities share the "Runs" group's wording. */
+internal val PluginCapability.labelRes: Int
+    get() = when (this) {
+        PluginCapability.Network -> R.string.plugin_exec_network
+        PluginCapability.ModifyFiles -> R.string.plugin_exec_modify_files
+        PluginCapability.Background -> R.string.plugin_exec_background
+    }
+
 /**
  * What [manifest] declares it changes, for the "What it changes" section of the plugin page
  * (doc/runtime.md, Plugins): [DeclaredChanges.ui] lists the extension points in use and
@@ -128,6 +136,17 @@ private fun contributionKinds(contributions: PluginContributions): Set<Contribut
     if (contributions.runtimes.isNotEmpty()) add(ContributionKind.Runtime)
     if (contributions.backgroundTasks.isNotEmpty()) add(ContributionKind.BackgroundTask)
 }
+
+/**
+ * True when every contribution is a data file the app reads itself (color schemes, key
+ * layouts): environment scope cannot affect such a plugin, so the detail page does not offer
+ * it. A plugin with no contributions at all counts as data-only too.
+ */
+internal val PluginManifest.dataOnly: Boolean
+    get() = contributions.let {
+        it.terminalActions.isEmpty() && it.panels.isEmpty() && it.infoRows.isEmpty() &&
+            it.runtimes.isEmpty() && it.backgroundTasks.isEmpty()
+    }
 
 /** Color schemes and key layouts are data the app reads; every other contribution runs scripts. */
 private fun runsScripts(contributions: PluginContributions): Boolean =
