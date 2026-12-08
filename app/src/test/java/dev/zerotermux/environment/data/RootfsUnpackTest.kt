@@ -49,6 +49,8 @@ class RootfsUnpackTest {
         val mode: Int = 0b111_101_101,
         /** Tar typeflag for entries that are not files, dirs, or links (device nodes, fifos). */
         val type: Byte? = null,
+        val uid: Int = 0,
+        val gid: Int = 0,
     )
 
     private fun tar(entries: List<Entry>, gzip: Boolean = false): File {
@@ -65,6 +67,8 @@ class RootfsUnpackTest {
                     else -> TarArchiveEntry(e.name).apply { size = e.content!!.size.toLong() }
                 }
                 entry.mode = e.mode
+                entry.setUserId(e.uid)
+                entry.setGroupId(e.gid)
                 tar.putArchiveEntry(entry)
                 e.content?.let { tar.write(it) }
                 tar.closeArchiveEntry()
@@ -326,6 +330,48 @@ class RootfsUnpackTest {
         val (result, staging) = unpack(archive, source("rootfs-tar"))
         assertEquals(RootfsUnpack.Result.Success(1), result)
         assertEquals("binary", File(staging, "usr/bin/tool").readText())
+    }
+
+    @Test
+    fun ownershipManifestRecordsOnlyTheExceptions() {
+        // The manifest is what the chroot ownership restore replays through su: only entries
+        // whose owner or special mode bits differ from plain root:root rwx may appear.
+        val archive = tar(
+            listOf(
+                Entry("bin/", dir = true),
+                Entry("bin/sh", "sh".toByteArray()),
+                Entry("bin/sudo", "sudo".toByteArray(), mode = 0b100_111_101_101), // 4755 setuid
+                Entry("var/", dir = true, gid = 1),
+                Entry("var/log", "x".toByteArray(), uid = 1, gid = 2),
+            ),
+        )
+        val staging = File(work, "staging-own")
+        val owners = File(work, "owners.json")
+        val result = RootfsUnpack.unpack(archive, staging, source("rootfs-tar"), owners)
+        assertEquals(RootfsUnpack.Result.Success(3), result)
+        val entries = ChrootOwnership.manifestEntries(owners.readText())
+        assertEquals(3, entries.size)
+        assertTrue(entries.any { it.path == "bin/sudo" && it.uid == 0 && it.gid == 0 && it.mode == 0b100_111_101_101 })
+        assertTrue(entries.any { it.path == "var" && it.gid == 1 })
+        assertTrue(entries.any { it.path == "var/log" && it.uid == 1 && it.gid == 2 })
+        assertTrue(entries.none { it.path == "bin/sh" || it.path == "bin" })
+    }
+
+    @Test
+    fun unsafeEntriesNeverReachTheOwnershipManifest() {
+        // An entry the boundary checks refuse aborts the unpack before the manifest is
+        // written, so nothing rejected can be replayed through su on a later chroot start.
+        val archive = tar(
+            listOf(
+                Entry("bin/../escape", "evil".toByteArray(), uid = 1, gid = 2, mode = 0b100_111_101_101),
+            ),
+        )
+        val owners = File(work, "owners-unsafe.json")
+        val result = RootfsUnpack.unpack(
+            archive, File(work, "staging-unsafe-own"), source("rootfs-tar"), owners,
+        )
+        assertEquals(RootfsUnpack.Result.Unsafe, result)
+        assertTrue(!owners.exists())
     }
 
     @Test

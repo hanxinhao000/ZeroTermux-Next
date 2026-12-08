@@ -11,6 +11,7 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.attribute.PosixFilePermission
 import java.util.zip.GZIPInputStream
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.tukaani.xz.XZInputStream
 
@@ -67,11 +68,15 @@ internal object RootfsUnpack {
      * empty; [onBytes] receives the running count of uncompressed file bytes written.
      * [maxUnpackedBytes] caps the total file bytes written — a corrupt or hostile archive
      * cannot fill the device.
+     * When [ownershipFile] is given, the entries whose tar owner or special mode bits differ
+     * from plain root:root rwx are recorded there as JSON for the chroot ownership restore
+     * (doc/runtime.md); other runtimes pass null and skip the file.
      */
     fun unpack(
         archive: File,
         staging: File,
         source: RootfsSource,
+        ownershipFile: File? = null,
         maxUnpackedBytes: Long = MAX_UNPACKED_BYTES,
         onBytes: (Long) -> Unit = {},
     ): Result {
@@ -83,7 +88,7 @@ internal object RootfsUnpack {
             return Result.Failed(e.message ?: e.javaClass.simpleName)
         } ?: return Result.Unsupported
         return try {
-            extract(tar, staging.toPath().toAbsolutePath().normalize(), source, onBytes, maxUnpackedBytes)
+            extract(tar, staging.toPath().toAbsolutePath().normalize(), source, ownershipFile, onBytes, maxUnpackedBytes)
         } catch (e: UnsafeArchive) {
             Result.Unsafe
         } catch (e: IOException) {
@@ -101,6 +106,7 @@ internal object RootfsUnpack {
         tar: TarArchiveInputStream,
         root: Path,
         source: RootfsSource,
+        ownershipFile: File?,
         onBytes: (Long) -> Unit,
         maxUnpackedBytes: Long,
     ): Result {
@@ -117,6 +123,7 @@ internal object RootfsUnpack {
         }
         val hardlinks = mutableListOf<Pair<Path, String>>()
         val dirModes = mutableListOf<Pair<Path, Int>>()
+        val ownership = mutableListOf<ChrootOwnership.Entry>()
         var entry = tar.nextEntry
         while (entry != null) {
             val name = normalizeEntryName(entry.name)
@@ -134,6 +141,7 @@ internal object RootfsUnpack {
                     entry.isDirectory -> {
                         Files.createDirectories(target)
                         entry.mode?.let { dirModes += target to it }
+                        recordOwnership(ownership, rel, entry)
                     }
                     entry.isSymbolicLink -> writeLink(root, target, entry.linkName)
                     entry.isLink -> hardlinks += target to (entry.linkName ?: "")
@@ -151,6 +159,7 @@ internal object RootfsUnpack {
                         entry.mode?.let { applyMode(target, it) }
                         files++
                         onBytes(written)
+                        recordOwnership(ownership, rel, entry)
                     }
                 }
             }
@@ -171,7 +180,29 @@ internal object RootfsUnpack {
             Files.createLink(link, target)
         }
         for ((dir, mode) in dirModes) applyMode(dir, mode)
+        if (ownershipFile != null) {
+            ownershipFile.parentFile?.mkdirs()
+            ownershipFile.writeText(ChrootOwnership.manifestJson(ownership))
+        }
         return Result.Success(files)
+    }
+
+    /**
+     * Links and hard links share their target's inode, so only real directories and files
+     * are recorded; an entry joins the manifest only when its owner or special mode bits
+     * differ from the plain root:root rwx the unpacker writes.
+     */
+    private fun recordOwnership(
+        ownership: MutableList<ChrootOwnership.Entry>,
+        rel: String,
+        entry: TarArchiveEntry,
+    ) {
+        val uid = entry.userId
+        val gid = entry.groupId
+        val mode = entry.mode?.and(0xFFF) ?: 0
+        if (uid != 0 || gid != 0 || mode and 0b111_000_000_000 != 0) {
+            ownership += ChrootOwnership.Entry(rel, uid, gid, mode)
+        }
     }
 
     /** [name] with [prefix] removed, or null when the member sits outside that subtree. */

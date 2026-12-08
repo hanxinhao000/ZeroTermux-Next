@@ -151,6 +151,9 @@ internal class RealEnvironmentBackend(
             startFailures.remove(id)
             startingIds -= id
         }
+        // A chroot rootfs needs its recorded owners and special mode bits restored through su
+        // once, before the first session can run with them wrong.
+        if (env.runtime == RuntimeKind.Chroot && !prepareChrootRootfs(env)) return
         val session = sessionForStart(env)
         val profile = profiles.profiles.value.profileFor(env)
         val spawned = withContext(Dispatchers.IO) { sessions.ensure(session, env, profile) }
@@ -337,6 +340,67 @@ internal class RealEnvironmentBackend(
             ids.forEach { id -> File(filesDir, "environments/$id").deleteRecursively() }
         }
         refresh()
+        return true
+    }
+
+    /**
+     * The one-time ownership restore a chroot rootfs needs before it first runs: the unpack
+     * records only the entries whose tar owner or special mode bits differ from plain
+     * root:root rwx, and this pass rewrites the whole tree through su — a bulk chown plus
+     * the recorded exceptions. The marker in the environment directory makes it run once;
+     * a failed pass leaves no marker, so the next start retries.
+     */
+    private suspend fun prepareChrootRootfs(env: LinuxEnvironment): Boolean {
+        val dir = environmentDir(env)
+        if (File(dir, ChrootOwnership.RESTORED_NAME).isFile) return true
+        // A crashed earlier session can leave mounts under the rootfs; the ownership pass
+        // chowns everything it walks, so leftovers are undone and the mounts table verified
+        // empty first — chowning through a live bind mount would rewrite that filesystem.
+        runChrootTeardown(env, verify = false)
+        val rootfs = environmentRootfsDir(filesDir, env).path
+        val mounts = withContext(Dispatchers.IO) { procMounts() }
+        if (!mountsAllowDelete(rootfs, mounts)) {
+            failStart(env.id, EnvironmentFailure.RuntimeCheck(RuntimeSupport.RootFailed))
+            return false
+        }
+        val manifest = File(dir, ChrootOwnership.MANIFEST_NAME)
+        val entries = try {
+            withContext(Dispatchers.IO) {
+                if (manifest.isFile) ChrootOwnership.manifestEntries(manifest.readText()) else emptyList()
+            }
+        } catch (e: Exception) {
+            failStart(env.id, EnvironmentFailure.RuntimeCheck(RuntimeSupport.RootFailed))
+            return false
+        }
+        val spec = ChrootOwnership.restoreSpec(
+            paths,
+            File(dir, ChrootOwnership.SCRIPT_NAME).absolutePath,
+        )
+        if (spec == null) {
+            failStart(env.id, EnvironmentFailure.RuntimeCheck(RuntimeSupport.RootFailed))
+            return false
+        }
+        val restored = withContext(Dispatchers.IO) {
+            try {
+                dir.mkdirs()
+                File(dir, ChrootOwnership.SCRIPT_NAME).writeText(
+                    ChrootOwnership.restoreScript(rootfs, entries),
+                )
+            } catch (e: Exception) {
+                return@withContext false
+            }
+            if (!runLaunchSpec(spec, RESTORE_TIMEOUT_MS)) return@withContext false
+            try {
+                File(dir, ChrootOwnership.RESTORED_NAME).writeText("")
+            } catch (e: Exception) {
+                return@withContext false
+            }
+            true
+        }
+        if (!restored) {
+            failStart(env.id, EnvironmentFailure.RuntimeCheck(RuntimeSupport.RootFailed))
+            return false
+        }
         return true
     }
 
@@ -641,6 +705,7 @@ internal class RealEnvironmentBackend(
         const val ACTIVITY_SAMPLE_MS = 2_000L
         const val TREND_POINTS = 40
         const val TEARDOWN_TIMEOUT_MS = 30_000L
+        const val RESTORE_TIMEOUT_MS = 120_000L
     }
 }
 

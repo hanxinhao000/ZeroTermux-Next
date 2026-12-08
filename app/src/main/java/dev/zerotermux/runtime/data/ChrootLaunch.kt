@@ -162,7 +162,8 @@ internal object ChrootLaunch {
         return dnsServers.joinToString("") { "nameserver $it\n" }
     }
 
-    private fun suSpec(paths: RuntimePaths, command: String): LaunchSpec =
+    /** The `su -c <command>` wrapper every ruri invocation shares; also used by ownership scripts. */
+    fun suSpec(paths: RuntimePaths, command: String): LaunchSpec =
         LaunchSpec(
             requireNotNull(paths.suPath) { "no su on PATH" },
             listOf("-c", command),

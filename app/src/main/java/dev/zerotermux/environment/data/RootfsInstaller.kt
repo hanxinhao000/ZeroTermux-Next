@@ -53,7 +53,7 @@ internal class RootfsInstaller(
     private val scope: CoroutineScope,
     private val networkState: StateFlow<NetworkState>?,
     private val fetch: suspend (RootfsSource, File, (Long, Long) -> Unit) -> DownloadResult,
-    private val unpack: suspend (File, File, RootfsSource, (Long) -> Unit) -> RootfsUnpack.Result,
+    private val unpack: suspend (File, File, RootfsSource, File?, (Long) -> Unit) -> RootfsUnpack.Result,
     private val setup: (File) -> Unit,
     private val startService: () -> Unit,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -164,6 +164,7 @@ internal class RootfsInstaller(
     private fun stagingDir(id: Long) = File(envDir(id), "rootfs.tmp")
     private fun archiveFile(id: Long) = File(downloadDir(id), "rootfs")
     private fun failureMarker(id: Long) = File(envDir(id), ".install-failed")
+    private fun ownershipFile(id: Long) = File(envDir(id), ChrootOwnership.MANIFEST_NAME)
 
     /** Written only after setup ran; "installed" means the rootfs dir and this marker. */
     private fun rootfsReady(id: Long) =
@@ -243,7 +244,7 @@ internal class RootfsInstaller(
                 )
                 checkActive()
                 deleteTree(staging.toPath())
-                val unpacked = unpack(archive, staging, source) { bytes ->
+                val unpacked = unpack(archive, staging, source, ownershipFile(id)) { bytes ->
                     checkActive()
                     setState(
                         id,
@@ -403,8 +404,8 @@ internal object RootfsInstalls {
                     }
                 }
             },
-            unpack = { archive, staging, source, onBytes ->
-                RootfsUnpack.unpack(archive, staging, source, onBytes = onBytes)
+            unpack = { archive, staging, source, ownershipFile, onBytes ->
+                RootfsUnpack.unpack(archive, staging, source, ownershipFile = ownershipFile, onBytes = onBytes)
             },
             setup = { RootfsSetup.configure(it) },
             startService = {

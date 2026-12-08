@@ -12,6 +12,8 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RootfsSource
 import java.io.File
+import java.nio.file.FileSystems
+import java.nio.file.Files
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,6 +23,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -69,7 +72,7 @@ class RootfsInstallerTest {
                     DownloadResult.Success(target, singleConnectionFallback = false)
                 }
             },
-            unpack = { _, staging, _, onBytes ->
+            unpack = { _, staging, _, _, onBytes ->
                 unpackCalls++
                 unpackResult ?: run {
                     staging.mkdirs()
@@ -234,6 +237,36 @@ class RootfsInstallerTest {
             RootfsInstall.Failed(EnvironmentFailure.Install.Verify, RootfsInstall.Phase.Download),
             installer.stateOf(env.id),
         )
+    }
+
+    @Test
+    fun downloadCleanupNeverFollowsSymlinks() = runBlocking {
+        assumeTrue(
+            "symlinks need a POSIX filesystem",
+            FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        )
+        val installer = installer()
+        val env = environment()
+        // A leftover download tree can hold a link planted by an earlier run; cleaning it up
+        // must remove the link, never the files it points at outside the environment.
+        val outside = temporaryFolder.newFolder("outside")
+        val sentinel = File(outside, "keep.txt").apply { writeText("not ours") }
+        val download = File(envDir(env.id), "download").apply { mkdirs() }
+        Files.createSymbolicLink(File(download, "escape").toPath(), outside.toPath())
+        fetchResult = { _, _ -> DownloadResult.ChecksumMismatch("a", "b") }
+        installer.install(env)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (installer.stateOf(env.id) !is RootfsInstall.Failed &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(
+            RootfsInstall.Failed(EnvironmentFailure.Install.Verify, RootfsInstall.Phase.Download),
+            installer.stateOf(env.id),
+        )
+        assertTrue("cleanup followed the link out of the tree", sentinel.isFile)
+        assertFalse(File(download, "escape").exists())
     }
 
     @Test
@@ -423,7 +456,7 @@ class RootfsInstallerTest {
                 target.writeText("archive")
                 DownloadResult.Success(target, singleConnectionFallback = false)
             },
-            unpack = { _, staging, _, _ ->
+            unpack = { _, staging, _, _, _ ->
                 staging.mkdirs()
                 File(staging, "bin").mkdirs()
                 File(staging, "bin/sh").writeText("#!/bin/sh\n")
@@ -463,7 +496,7 @@ class RootfsInstallerTest {
                 target.writeText("archive")
                 DownloadResult.Success(target, singleConnectionFallback = false)
             },
-            unpack = { _, staging, _, _ ->
+            unpack = { _, staging, _, _, _ ->
                 staging.mkdirs()
                 File(staging, "partial").writeText("half-written")
                 RootfsUnpack.Result.Unsafe
@@ -494,7 +527,7 @@ class RootfsInstallerTest {
                 target.writeText("archive")
                 DownloadResult.Success(target, singleConnectionFallback = false)
             },
-            unpack = { _, staging, _, _ ->
+            unpack = { _, staging, _, _, _ ->
                 staging.mkdirs()
                 File(staging, "partial").writeText("half-written")
                 throw IllegalStateException("corrupt header")

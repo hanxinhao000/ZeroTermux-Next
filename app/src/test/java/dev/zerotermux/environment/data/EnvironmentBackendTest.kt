@@ -87,7 +87,7 @@ class EnvironmentBackendTest {
             onProgress(target.length(), target.length())
             DownloadResult.Success(target, singleConnectionFallback = false)
         },
-        unpack = { _, staging, _, onBytes ->
+        unpack = { _, staging, _, _, onBytes ->
             staging.mkdirs()
             File(staging, "bin").mkdirs()
             File(staging, "bin/sh").writeText("#!/bin/sh\n")
