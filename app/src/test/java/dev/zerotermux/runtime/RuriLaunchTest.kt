@@ -2,13 +2,22 @@ package dev.zerotermux.runtime
 
 import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.findOnPath
+import java.io.File
+import java.nio.file.FileSystems
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class RuriLaunchTest {
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
 
     private val nld = "/data/app/~~abc==/dev.zerotermux-xyz==/lib/arm64"
     private val filesDir = "/data/user/0/dev.zerotermux/files"
@@ -358,6 +367,26 @@ class RuriLaunchTest {
             tmpfs ${rootfs}/proc proc rw 0 0
         """.trimIndent()
         assertEquals(listOf("${rootfs}/proc"), mountsUnder(rootfs, text))
+    }
+
+    @Test
+    fun mountsUnderResolvesSymlinkedRootfs() {
+        assumeTrue(
+            "symlinks need a POSIX filesystem",
+            FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        )
+        // /proc/mounts always lists resolved paths, while callers hand over the path they
+        // stored — on device /data/user/0/<pkg> is a symlink to /data/data/<pkg>. The mount
+        // check must compare canonical paths or a live mount reads as absent.
+        val base = temporaryFolder.newFolder("base")
+        val real = File(base, "real/rootfs").apply { mkdirs() }
+        Files.createSymbolicLink(File(base, "link").toPath(), File(base, "real").toPath())
+        val realRoot = real.canonicalPath
+        val text = "dev $realRoot/proc proc rw,relatime 0 0\ndev $realRoot-sibling tmpfs rw 0 0\n"
+        assertEquals(
+            listOf("$realRoot/proc"),
+            mountsUnder(File(base, "link/rootfs").path, text),
+        )
     }
 
     @Test

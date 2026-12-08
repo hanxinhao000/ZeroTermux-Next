@@ -28,7 +28,7 @@
 - 已 root 的设备还有第三种运行方式“需要 root · chroot”，引擎是 [ruri](https://github.com/RuriOSS/ruri)：经 `su -c` 以 root 身份运行，rootfs 是真正的根目录，不靠 PRoot 的系统调用拦截。和其他引擎一样按固定提交从源码用 Android NDK 交叉编译成静态可执行文件，打进 APK。
 - chroot 的 su 按应用进程 PATH 解析（`runtimePaths` 的 `suPath`，`RuntimeProbe` 用同一个结果），Magisk 把 su 放在 PATH 里的位置不必是默认值。root 的申请时机与状态流转由 `RuntimeProbe.requestRoot` 负责：打开应用不执行 su，只在选择 chroot 运行方式（创建、编辑）或启动 chroot 环境时跑 `su -c id`；允许、拒绝、超时都是进程内状态，每次启动重新验证，界面文案规则见 design.md。
 - chroot 的可调项（额外绑定、共享存储、unshare、cgroup 内存与 CPU 限制、DNS 服务器、主机名、只读 rootfs）由环境的运行配置方案提供、随环境保存；本构建没有 libcap 和 libseccomp，能力增删与 seccomp 过滤不可用。
-- chroot 环境停止或删除前必须先让 ruri 卸载干净（`ruri -U`），再确认 /proc/mounts 里 rootfs 下没有残留挂载点；别的项目出现过卸载不干净时递归删除连带删光内部存储的事故，所以有挂载点就拒绝删除。
+- chroot 环境停止或删除前必须先让 ruri 卸载干净（`ruri -U`），再确认 /proc/mounts 里 rootfs 下没有残留挂载点；别的项目出现过卸载不干净时递归删除连带删光内部存储的事故，所以有挂载点就拒绝删除。挂载点按解析符号链接后的真实路径比对：/proc/mounts 记的是解析后的路径，而应用保存的 rootfs 路径可能经过 `/data/user/0` 这类别名。
 
 不采用：
 

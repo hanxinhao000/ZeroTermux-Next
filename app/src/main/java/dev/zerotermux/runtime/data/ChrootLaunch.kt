@@ -5,6 +5,7 @@ import dev.zerotermux.runtime.ChrootOptions
 import dev.zerotermux.runtime.ChrootTeardownStep
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
+import java.io.File
 
 /**
  * Launch arguments for ruri (https://github.com/RuriOSS/ruri), the
@@ -175,7 +176,10 @@ internal object ChrootLaunch {
         require(rootfs.startsWith("/")) { "rootfs must be an absolute path: $rootfs" }
         val trimmed = rootfs.trimEnd('/')
         require(trimmed.isNotEmpty()) { "rootfs must not be /: $rootfs" }
-        return trimmed
+        // /proc/mounts and ruri's own tracking both record resolved paths; the stored path may
+        // reach the same directory through a symlink (/data/user/0/<pkg> -> /data/data/<pkg>),
+        // so every consumer compares canonical paths.
+        return runCatching { File(trimmed).canonicalPath }.getOrDefault(trimmed)
     }
 
     private fun binds(options: ChrootOptions): List<ChrootBind> {
