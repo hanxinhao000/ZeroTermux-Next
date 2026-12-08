@@ -563,10 +563,8 @@ internal class RealEnvironmentBackend(
                 }
                 is ChrootTeardownStep.VerifyUnmounted -> {
                     if (!verify) continue
-                    val mounts = withContext(Dispatchers.IO) {
-                        runCatching { File("/proc/mounts").readText() }.getOrDefault("")
-                    }
-                    if (ChrootLaunch.mountsUnder(step.rootfs, mounts).isNotEmpty()) return false
+                    val mounts = withContext(Dispatchers.IO) { procMounts() }
+                    if (!mountsAllowDelete(step.rootfs, mounts)) return false
                 }
             }
         }
@@ -605,6 +603,22 @@ internal class RealEnvironmentBackend(
         const val TEARDOWN_TIMEOUT_MS = 30_000L
     }
 }
+
+/**
+ * /proc/mounts as text, or null when it cannot be read. Null is not "no mounts": the caller
+ * must refuse the delete, since an unreadable table cannot prove the rootfs is unmounted.
+ */
+internal fun procMounts(mountsFile: File = File("/proc/mounts")): String? =
+    runCatching { mountsFile.readText() }.getOrNull()
+
+/**
+ * The delete-time mount verdict over [procMounts]' result: null refuses outright, otherwise
+ * [ChrootLaunch.mountsUnder] must come back empty. rm -rf through a leftover bind mount
+ * deletes the mounted filesystem's contents — another project lost its whole internal
+ * storage to exactly that (doc/runtime.md).
+ */
+internal fun mountsAllowDelete(rootfs: String, mounts: String?): Boolean =
+    mounts != null && ChrootLaunch.mountsUnder(rootfs, mounts).isEmpty()
 
 /**
  * Total bytes under [root], without following symlinks — the same rule the documents provider
