@@ -4,18 +4,19 @@ import android.os.ParcelFileDescriptor
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
-import android.system.StructPollfd
 import android.util.Log
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.terminal.TerminalTransport
 import java.io.FileDescriptor
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.delay
@@ -26,6 +27,14 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+/**
+ * The reader and the waitpid reaper park for the session's whole life; giving them a
+ * dedicated pool keeps Dispatchers.IO free for real IO however many sessions run.
+ */
+internal val ptyDispatcher: CoroutineDispatcher = Executors
+    .newCachedThreadPool { runnable -> Thread(runnable, "zt-pty").apply { isDaemon = true } }
+    .asCoroutineDispatcher()
 
 /** Largest winsize dimension; ws_row/ws_col are unsigned shorts. */
 internal const val MAX_WINDOW_SIZE = 65535
@@ -80,7 +89,7 @@ internal class PtyProcess private constructor(
     // would otherwise close the fd out from under the reader and writer.
     private val masterPfd: ParcelFileDescriptor = ParcelFileDescriptor.adoptFd(fd)
     private val masterFileDescriptor: FileDescriptor = masterPfd.fileDescriptor
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + ptyDispatcher)
     private val outputChannel = Channel<ByteArray>(OUTPUT_CHANNEL_CAPACITY)
     private val exitStatusFlow = MutableStateFlow<Int?>(null)
     /** Serializes whole write() calls so one call's bytes cannot interleave with another's. */
@@ -115,9 +124,12 @@ internal class PtyProcess private constructor(
         private const val TAG = "PtyProcess"
         private const val OUTPUT_READ_SIZE = 16 * 1024
         private const val OUTPUT_CHANNEL_CAPACITY = 64
-        private const val POLL_TIMEOUT_MS = 100
         private const val WRITE_RETRY_DELAY_MS = 10L
+        private const val READ_RETRY_DELAY_MS = 20L
         private const val FORCE_KILL_DELAY_MS = 2_000L
+        private const val READ_CLOSED = -1
+        private const val READ_AGAIN = -2
+        private const val READ_INTERRUPTED = -3
         private const val WRITE_CLOSED = -1
         private const val WRITE_RETRY = -2
         private const val WRITE_FULL = -3
@@ -176,35 +188,36 @@ internal class PtyProcess private constructor(
         private external fun nativeClose(fd: Int): Int
     }
 
-    /** Drains the master fd until hangup or [closing]; always releases the fd. */
+    /**
+     * Drains the master fd until hangup or [close]; always releases the fd. The master is
+     * O_NONBLOCK (writes rely on EAGAIN), so an empty read parks the coroutine on
+     * [delay] instead of a thread; [close] still shuts the fd so the loop ends at once.
+     */
     private suspend fun readOutput() {
         val buffer = ByteArray(OUTPUT_READ_SIZE)
-        val pollFd = StructPollfd().apply {
-            fd = masterFileDescriptor
-            events = OsConstants.POLLIN.toShort()
-        }
-        val pollFds = arrayOf(pollFd)
         try {
             while (!closing) {
-                val ready = try {
-                    Os.poll(pollFds, POLL_TIMEOUT_MS)
-                } catch (e: ErrnoException) {
-                    if (e.errno == OsConstants.EINTR) continue else break
+                val n = synchronized(inputLock) {
+                    if (!fdOpen) {
+                        READ_CLOSED
+                    } else {
+                        try {
+                            Os.read(masterFileDescriptor, buffer, 0, buffer.size)
+                        } catch (e: InterruptedIOException) {
+                            READ_INTERRUPTED
+                        } catch (e: ErrnoException) {
+                            // EAGAIN means the nonblocking fd has no data yet; EIO once the
+                            // slave side is gone and EBADF once close() shut the fd both end it.
+                            if (e.errno == OsConstants.EAGAIN) READ_AGAIN else READ_CLOSED
+                        }
+                    }
                 }
-                if (ready <= 0) continue
-                val revents = pollFd.revents.toInt()
-                val events = OsConstants.POLLIN or OsConstants.POLLHUP or
-                    OsConstants.POLLERR or OsConstants.POLLNVAL
-                if (revents and events == 0) continue
-                val n = try {
-                    Os.read(masterFileDescriptor, buffer, 0, buffer.size)
-                } catch (e: InterruptedIOException) {
-                    continue
-                } catch (e: ErrnoException) {
-                    break // EIO once the slave side is gone: the session's output ended
+                when (n) {
+                    READ_INTERRUPTED -> continue
+                    READ_AGAIN -> delay(READ_RETRY_DELAY_MS)
+                    READ_CLOSED, 0 -> break
+                    else -> outputChannel.send(buffer.copyOf(n))
                 }
-                if (n <= 0) break
-                outputChannel.send(buffer.copyOf(n))
             }
         } catch (e: ClosedSendChannelException) {
             // close() ended the channel while a send was parked.
@@ -274,9 +287,15 @@ internal class PtyProcess private constructor(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         closing = true
-        // Closing the channel releases a send parked on a full buffer; the
-        // reader then exits its loop and closes the fd itself.
+        // Closing the channel releases a send parked on a full buffer; closing the fd
+        // releases the blocking read parked on it. Either way the reader winds down.
         outputChannel.close()
+        synchronized(inputLock) {
+            if (fdOpen) {
+                fdOpen = false
+                runCatching { masterPfd.close() }
+            }
+        }
         if (exitStatusFlow.value == null) {
             nativeKill(pid, OsConstants.SIGHUP)
             scope.launch {
