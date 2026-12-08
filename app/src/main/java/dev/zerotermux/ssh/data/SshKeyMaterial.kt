@@ -140,16 +140,18 @@ internal object SshKeyMaterial {
     }
 
     /**
-     * Reverses [protectPayload]. A payload without the magic is already plain private material.
-     * Throws [WrongPassphraseException] when the passphrase cannot open the payload.
+     * Reverses [protectPayload] when the store recorded the key as passphrase-protected
+     * ([protectedPayload], the `passphrase` flag on the stored key); an unprotected payload
+     * returns unchanged. The flag decides, not a sniff of the leading bytes — raw private
+     * material that happens to start with [PROTECTED_MAGIC] must not be mistaken for a
+     * protected payload. Throws [WrongPassphraseException] when the passphrase cannot open it.
      */
-    fun unprotectPayload(payload: ByteArray, passphrase: String?): ByteArray {
-        if (payload.size < PROTECTED_MAGIC.size ||
-            !payload.copyOfRange(0, PROTECTED_MAGIC.size).contentEquals(PROTECTED_MAGIC)
-        ) {
-            return payload
-        }
-        require(payload.size > PROTECTED_HEADER_LENGTH) { "truncated protected payload" }
+    fun unprotectPayload(payload: ByteArray, passphrase: String?, protectedPayload: Boolean): ByteArray {
+        if (!protectedPayload) return payload
+        require(
+            payload.size > PROTECTED_HEADER_LENGTH &&
+                payload.copyOfRange(0, PROTECTED_MAGIC.size).contentEquals(PROTECTED_MAGIC),
+        ) { "malformed protected payload" }
         if (passphrase.isNullOrEmpty()) throw WrongPassphraseException()
         val salt = payload.copyOfRange(PROTECTED_MAGIC.size, PROTECTED_MAGIC.size + SALT_LENGTH)
         val ivOffset = PROTECTED_MAGIC.size + SALT_LENGTH

@@ -132,7 +132,11 @@ internal class SshKeyStore(
         unlocked[keyId]?.let { return@withContext IdentityResult.Ready(it) }
         val sealed = sealedKeys[keyId] ?: return@withContext IdentityResult.Unavailable
         val payload = try {
-            SshKeyMaterial.unprotectPayload(sealer.open(sealed), passphrase?.takeIf { it.isNotEmpty() })
+            SshKeyMaterial.unprotectPayload(
+                sealer.open(sealed),
+                passphrase?.takeIf { it.isNotEmpty() },
+                key.passphrase,
+            )
         } catch (e: WrongPassphraseException) {
             return@withContext IdentityResult.WrongPassphrase
         } catch (e: Exception) {

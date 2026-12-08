@@ -1,5 +1,6 @@
 package dev.zerotermux.ssh.data
 
+import com.google.crypto.tink.subtle.Ed25519Sign
 import dev.zerotermux.ssh.IdentityResult
 import dev.zerotermux.ssh.KeyImportResult
 import dev.zerotermux.ssh.SshIdentity
@@ -13,6 +14,8 @@ import java.security.spec.RSAPublicKeySpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -214,6 +217,32 @@ class SshKeyStoreTest {
             KeyImportResult.Unreadable,
             runBlocking { store.importKey("empty", ByteArray(0), null) },
         )
+    }
+
+    /**
+     * A raw Ed25519 seed whose first bytes spell the passphrase-protection magic must still
+     * open: whether the payload is protected is the key's recorded flag, not a byte sniff —
+     * sniffing would answer WrongPassphrase for a key that has no passphrase at all.
+     */
+    @Test
+    fun unprotectedKeyWhosePayloadStartsWithTheMagicStillOpens() {
+        val storage = MemoryStorage()
+        val seed = "ZTK1".toByteArray(Charsets.US_ASCII) +
+            ByteArray(Ed25519Sign.SECRET_KEY_LEN - 4)
+        storage.putString(
+            "keys",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", "k1").put("name", "k1").put("type", "Ed25519")
+                    .put("origin", "Generated").put("passphrase", false).put("pin", false)
+                    .put("createdAt", 1L)
+                    .put("blob", Base64.getEncoder().encodeToString(ByteArray(16)))
+                    .put("sealed", Base64.getEncoder().encodeToString(seed)),
+            ).toString(),
+        )
+        val store = newStore(storage)
+        val result = runBlocking { store.identity("k1", null) }
+        assertTrue("expected Ready, got $result", result is IdentityResult.Ready)
     }
 
     @Test
