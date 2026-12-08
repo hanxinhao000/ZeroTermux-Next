@@ -2,6 +2,7 @@ package dev.zerotermux.environment.data
 
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import dev.zerotermux.common.RepairMode
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentActivity
 import dev.zerotermux.environment.EnvironmentFailure
@@ -104,6 +105,9 @@ internal class RealEnvironmentBackend(
     }
 
     override fun resumeInstalls() {
+        // Repair mode leaves every install alone: resuming one is exactly what a broken
+        // setup must not do, and the flag was set from the launch intent before this ran.
+        if (RepairMode.requested) return
         if (termuxEnabled) termux.install()
         records.filter { it.rootfs != null }.forEach(rootfsInstaller::autoResume)
     }

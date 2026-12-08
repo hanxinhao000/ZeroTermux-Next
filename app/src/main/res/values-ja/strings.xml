@@ -475,14 +475,18 @@
     <string name="shortcut_ssh">リモート SSH</string>
     <string name="shortcut_connect_to">%1$s に接続</string>
     <string name="repair_mode">修復モード</string>
-    <string name="repair_notice">プラグインは読み込まれず、環境の起動スクリプトも実行されませんでした。修復後は「修復モードを終了」をタップして通常どおり使ってください。</string>
+    <string name="repair_notice">このセッションではプラグインを読み込まず、未完了の環境インストールも一時停止のままです。修復後は「修復モードを終了」をタップして通常どおり使ってください。</string>
     <string name="repair_environments">環境</string>
     <string name="repair_env_ok">正常</string>
     <string name="repair_env_failed">前回の起動に失敗</string>
     <string name="repair_env_repaired">修復済み、起動できます</string>
     <string name="repair_action">修復</string>
     <string name="repair_plugins">プラグイン</string>
-    <string name="repair_plugins_none">有効なプラグインはありません</string>
+    <string name="repair_plugins_session">このセッションではプラグインを読み込みません</string>
+    <string name="repair_plugins_session_detail">修復モードを終了すると再び読み込まれます。</string>
+    <string name="repair_plugins_all">すべてのプラグイン</string>
+    <string name="repair_plugins_disable_detail">無効にすると、今後すべての起動で読み込まれません。</string>
+    <string name="repair_plugins_disabled">すべてのプラグインが無効です</string>
     <string name="repair_exit">修復モードを終了</string>
     <string name="repair_action_disable">すべて無効にする</string>
     <string name="ssh_key_generated">生成：%1$s</string>
@@ -716,9 +720,6 @@
     </plurals>
     <plurals name="permissions_missing">
         <item quantity="other">%d 項目が未許可</item>
-    </plurals>
-    <plurals name="repair_plugins_on">
-        <item quantity="other">%d 個のプラグインが有効です</item>
     </plurals>
     <plurals name="ssh_key_used_by">
         <item quantity="other">%d 台のホストで使用中</item>

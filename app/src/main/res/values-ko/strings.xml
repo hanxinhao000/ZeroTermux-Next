@@ -475,14 +475,18 @@
     <string name="shortcut_ssh">원격 SSH</string>
     <string name="shortcut_connect_to">%1$s에 연결</string>
     <string name="repair_mode">복구 모드</string>
-    <string name="repair_notice">플러그인이 로드되지 않았고 환경 시작 스크립트가 실행되지 않았습니다. 복구 후 “복구 모드 종료”를 탭하면 정상적으로 사용할 수 있습니다.</string>
+    <string name="repair_notice">이번 세션은 플러그인 없이 실행되며, 완료되지 않은 환경 설치도 일시 중지 상태로 유지됩니다. 복구 후 “복구 모드 종료”를 탭하면 정상적으로 사용할 수 있습니다.</string>
     <string name="repair_environments">환경</string>
     <string name="repair_env_ok">정상</string>
     <string name="repair_env_failed">지난번 시작 실패</string>
     <string name="repair_env_repaired">복구됨, 시작 가능</string>
     <string name="repair_action">복구</string>
     <string name="repair_plugins">플러그인</string>
-    <string name="repair_plugins_none">사용 중인 플러그인 없음</string>
+    <string name="repair_plugins_session">이번 세션에서는 플러그인이 꺼져 있습니다</string>
+    <string name="repair_plugins_session_detail">복구 모드가 끝나면 다시 로드됩니다.</string>
+    <string name="repair_plugins_all">모든 플러그인</string>
+    <string name="repair_plugins_disable_detail">끄면 이후 모든 실행에서 로드되지 않습니다.</string>
+    <string name="repair_plugins_disabled">모든 플러그인이 꺼져 있습니다</string>
     <string name="repair_exit">복구 모드 종료</string>
     <string name="repair_action_disable">모두 끄기</string>
     <string name="ssh_key_generated">%1$s 생성됨</string>
@@ -716,9 +720,6 @@
     </plurals>
     <plurals name="permissions_missing">
         <item quantity="other">%d개 허용되지 않음</item>
-    </plurals>
-    <plurals name="repair_plugins_on">
-        <item quantity="other">플러그인 %d개 사용 중</item>
     </plurals>
     <plurals name="ssh_key_used_by">
         <item quantity="other">호스트 %d개에서 사용 중</item>

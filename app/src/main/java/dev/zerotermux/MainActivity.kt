@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zerotermux.app.PrototypeViewModel
 import dev.zerotermux.app.ShortcutRequest
 import dev.zerotermux.app.ZeroTermuxApp
+import dev.zerotermux.common.RepairMode
 import dev.zerotermux.common.ThemeMode
 import dev.zerotermux.common.ZeroTermuxTheme
 import dev.zerotermux.settings.data.AppLanguages
@@ -23,6 +24,9 @@ import dev.zerotermux.app.LanguageTransition
 class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // A repair launch on a warm start cannot rebuild the backends; the plugin
+        // store toggles at runtime instead, driven by the app layer.
+        RepairMode.requested = ShortcutAction.from(intent) == ShortcutAction.Repair
         ShortcutRequest.from(intent)?.let {
             ViewModelProvider(this)[PrototypeViewModel::class.java].shortcutRequest.value = it
         }
@@ -35,6 +39,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Must precede the view model: it builds the backends that read the flag.
+        RepairMode.requested = ShortcutAction.from(intent) == ShortcutAction.Repair
         val model = ViewModelProvider(this)[PrototypeViewModel::class.java]
         // A relaunch from the history stack still carries the shortcut's intent; firing it again
         // would reopen a page the person already left.

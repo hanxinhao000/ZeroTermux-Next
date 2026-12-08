@@ -475,14 +475,18 @@
     <string name="shortcut_ssh">SSH jarak jauh</string>
     <string name="shortcut_connect_to">Hubungkan ke %1$s</string>
     <string name="repair_mode">Mode perbaikan</string>
-    <string name="repair_notice">Plugin tidak dimuat dan skrip awal lingkungan tidak dijalankan. Setelah diperbaiki, ketuk “Keluar dari mode perbaikan” untuk menggunakan aplikasi seperti biasa.</string>
+    <string name="repair_notice">Sesi ini berjalan tanpa plugin, dan pemasangan lingkungan yang belum selesai tetap dijeda. Setelah diperbaiki, ketuk “Keluar dari mode perbaikan” untuk menggunakan aplikasi seperti biasa.</string>
     <string name="repair_environments">Lingkungan</string>
     <string name="repair_env_ok">OK</string>
     <string name="repair_env_failed">Gagal dimulai terakhir kali</string>
     <string name="repair_env_repaired">Diperbaiki, siap dimulai</string>
     <string name="repair_action">Perbaiki</string>
     <string name="repair_plugins">Plugin</string>
-    <string name="repair_plugins_none">Tidak ada plugin aktif</string>
+    <string name="repair_plugins_session">Plugin nonaktif untuk sesi ini</string>
+    <string name="repair_plugins_session_detail">Plugin akan dimuat kembali saat mode perbaikan berakhir.</string>
+    <string name="repair_plugins_all">Semua plugin</string>
+    <string name="repair_plugins_disable_detail">Menonaktifkannya berlaku untuk setiap pembukaan berikutnya.</string>
+    <string name="repair_plugins_disabled">Semua plugin nonaktif</string>
     <string name="repair_exit">Keluar dari mode perbaikan</string>
     <string name="repair_action_disable">Nonaktifkan semua</string>
     <string name="ssh_key_generated">Dibuat %1$s</string>
@@ -716,9 +720,6 @@
     </plurals>
     <plurals name="permissions_missing">
         <item quantity="other">%d tidak diizinkan</item>
-    </plurals>
-    <plurals name="repair_plugins_on">
-        <item quantity="other">%d plugin aktif</item>
     </plurals>
     <plurals name="ssh_key_used_by">
         <item quantity="other">Digunakan oleh %d host</item>

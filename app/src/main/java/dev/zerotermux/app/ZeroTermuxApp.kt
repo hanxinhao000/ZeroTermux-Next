@@ -415,6 +415,7 @@ internal fun ZeroTermuxApp(
     )
 
     var repairedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
+    var pluginsDisabled by rememberSaveable { mutableStateOf(false) }
     val shortcutRequest by model.shortcutRequest.collectAsStateWithLifecycle()
     LaunchedEffect(shortcutRequest) {
         val request = shortcutRequest ?: return@LaunchedEffect
@@ -465,6 +466,10 @@ internal fun ZeroTermuxApp(
             ShortcutAction.Plugins -> nav.destination = Destination.Plugins
             ShortcutAction.Repair -> {
                 repairedIds = emptyList()
+                pluginsDisabled = false
+                // A cold repair launch already built the store dormant; on a warm start
+                // this unloads every plugin for the session without touching saved choices.
+                model.plugins.enterRepair()
                 nav.page = Page.Repair
             }
         }
@@ -926,13 +931,19 @@ internal fun ZeroTermuxApp(
                 Page.Repair -> RepairPage(
                     environments = snapshot.environments,
                     repaired = repairedIds.toSet(),
-                    enabledPlugins = installedPlugins.values.count { it.enabled },
+                    pluginsDisabled = pluginsDisabled,
                     onRepair = {
                         model.backend.repair(it)
                         repairedIds = repairedIds + it
                     },
-                    onDisablePlugins = model.plugins::disableAll,
-                    onExit = ::closePage,
+                    onDisablePlugins = {
+                        model.plugins.disableAll()
+                        pluginsDisabled = true
+                    },
+                    onExit = {
+                        model.plugins.exitRepair()
+                        closePage()
+                    },
                     modifier = modifier,
                 )
                 Page.Details -> if (environment != null) {

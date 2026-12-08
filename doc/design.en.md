@@ -160,7 +160,7 @@ Failures show one sentence per kind: unreachable, authentication refused, wrong 
 
 ## Long-press icon and repair mode
 
-Long-pressing the app icon: continue using an environment, new session in that environment, connect to the most recent SSH host ("Add SSH host" when there are no hosts), plugin marketplace. These four entries are generated dynamically with state; repair mode is a fixed entry that stays reachable even when the app cannot start normally. Repair mode is a static shortcut because it must not depend on the app having run once. Launcher3 shows at most 4 items, with static entries first, so the plugin marketplace does not appear on Pixel; this trade-off is accepted. Repair mode does not load plugins or run startup scripts; it can reset environments that failed to start and disable all plugins.
+Long-pressing the app icon: continue using an environment, new session in that environment, connect to the most recent SSH host ("Add SSH host" when there are no hosts), plugin marketplace. These four entries are generated dynamically with state; repair mode is a fixed entry that stays reachable even when the app cannot start normally. Repair mode is a static shortcut because it must not depend on the app having run once. Launcher3 shows at most 4 items, with static entries first, so the plugin marketplace does not appear on Pixel; this trade-off is accepted. Repair mode does not load plugins or resume unfinished installs, and it can reset environments that failed to start; plugins come back as they were on exit, and the repair page offers a separate permanent "turn all plugins off" action.
 
 ## About and icon
 

@@ -79,12 +79,14 @@ internal class PluginStore(
     private val dataRoot: File,
     private val state: PluginStateStore,
     showExamples: Boolean,
+    repairMode: Boolean = false,
 ) {
-    constructor(context: Context, showExamples: Boolean) : this(
+    constructor(context: Context, showExamples: Boolean, repairMode: Boolean = false) : this(
         File(context.filesDir, PluginDirs.ROOT),
         File(context.filesDir, PluginDirs.DATA),
         SharedPluginStateStore(context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)),
         showExamples,
+        repairMode,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -138,16 +140,43 @@ internal class PluginStore(
     /** Completed once the first disk scan finished; mutations wait for it so they never race it. */
     private val ready = CompletableDeferred<Unit>()
 
+    /**
+     * Repair mode: nothing is scanned, committed or published — a startup crash a plugin
+     * could cause cannot happen while repairing. Saved choices stay untouched, so
+     * [exitRepair] brings every plugin back exactly as it was.
+     */
+    @Volatile
+    private var repairSession = repairMode
+
     init {
         scope.launch {
-            // An update that survived until the next start counts as confirmed; the version it
-            // replaced is no longer needed for rollback and its directory is reclaimed. Prune
-            // then removes staging/replaced leftovers and versions no pointer references.
-            commitPendingUpdates()
-            PluginPackages.prune(pluginsRoot, dataRoot)
-            rescan()
+            if (!repairSession) {
+                // An update that survived until the next start counts as confirmed; the version it
+                // replaced is no longer needed for rollback and its directory is reclaimed. Prune
+                // then removes staging/replaced leftovers and versions no pointer references.
+                commitPendingUpdates()
+                PluginPackages.prune(pluginsRoot, dataRoot)
+                rescan()
+            }
             ready.complete(Unit)
         }
+    }
+
+    /**
+     * Repair mode entered on a warm start, where the store was built normally: every plugin
+     * disappears for the session without touching saved choices.
+     */
+    fun enterRepair() {
+        if (repairSession) return
+        repairSession = true
+        publish()
+    }
+
+    /** Leaves repair mode: the plugins root is scanned again and everything republishes. */
+    fun exitRepair() {
+        if (!repairSession) return
+        repairSession = false
+        scope.launch { rescan() }
     }
 
     /** Example data covers each state: installed everywhere, update available, scoped to some environments, turned off. */
@@ -322,6 +351,13 @@ internal class PluginStore(
     }
 
     private fun publish() {
+        if (repairSession) {
+            _plugins.value = emptyList()
+            _installed.value = emptyMap()
+            _colorSchemes.value = emptyList()
+            _keyLayouts.value = emptyList()
+            return
+        }
         val plugins = diskPlugins.map { disk ->
             val saved = savedStates[disk.manifest.id]
             InstalledPlugin(

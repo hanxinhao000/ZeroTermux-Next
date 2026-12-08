@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import dev.zerotermux.common.RepairMode
 import dev.zerotermux.common.ThemeColor
 import dev.zerotermux.common.ThemeMode
 import dev.zerotermux.common.supportsSystemColors
@@ -102,7 +103,11 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         real = RealSshBackend(application, sshKeys, viewModelScope),
         scope = viewModelScope,
     )
-    val plugins = PluginStore(application, showExamples = backend.snapshot.value.showExamples)
+    val plugins = PluginStore(
+        application,
+        showExamples = backend.snapshot.value.showExamples,
+        repairMode = RepairMode.requested,
+    )
     val pluginRuntime = PluginRuntime(application)
     val profiles = RuntimeProfiles.store(
         application,

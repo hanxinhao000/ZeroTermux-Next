@@ -296,6 +296,40 @@ class PluginStoreTest {
     }
 
     @Test
+    fun repairModeNeverScansAndEnterExitToggles() = runBlocking {
+        // A plugin already on disk before the store exists.
+        val installer = newStore()
+        installer.refresh()
+        installer.importPackage(pluginZip("1.0.0", styleContributes, styleFiles))
+
+        // A store built in repair mode publishes nothing: no plugins, no styles.
+        val repairStore = PluginStore(pluginsRoot, dataRoot, states, showExamples = false, repairMode = true)
+        repairStore.refresh()
+        assertTrue(repairStore.plugins.value.isEmpty())
+        assertTrue(repairStore.installed.value.isEmpty())
+        assertTrue(repairStore.colorSchemes.value.isEmpty())
+        assertTrue(repairStore.keyLayouts.value.isEmpty())
+
+        // Leaving repair mode scans and republishes exactly what was there.
+        repairStore.exitRepair()
+        withTimeout(5_000) {
+            repairStore.plugins.first { it.isNotEmpty() }
+        }
+        assertEquals("dev.example.test", repairStore.plugins.value.single().id)
+        assertEquals(1, repairStore.colorSchemes.value.size)
+
+        // Entering again hides everything without touching saved choices.
+        repairStore.enterRepair()
+        assertTrue(repairStore.plugins.value.isEmpty())
+        assertTrue(repairStore.colorSchemes.value.isEmpty())
+        repairStore.exitRepair()
+        withTimeout(5_000) {
+            repairStore.plugins.first { it.isNotEmpty() }
+        }
+        assertTrue(states.states["dev.example.test"]?.enabled != false)
+    }
+
+    @Test
     fun inspectPackageReportsReadyExistingAndNewerApp() = runBlocking {
         val store = newStore()
         store.refresh()

@@ -26,7 +26,6 @@ import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
-import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
@@ -35,13 +34,15 @@ import dev.zerotermux.environment.ui.displayName
 
 /**
  * Opened from the launcher's "Repair mode" shortcut. The app starts without plugins and without
- * environment startup scripts, and offers the repairs that bring a broken setup back.
+ * environment startup scripts, and offers the repairs that bring a broken setup back. Leaving
+ * repair mode restores plugins exactly as they were; disabling them all is a separate,
+ * permanent action.
  */
 @Composable
 internal fun RepairPage(
     environments: List<LinuxEnvironment>,
     repaired: Set<Long>,
-    enabledPlugins: Int,
+    pluginsDisabled: Boolean,
     onRepair: (Long) -> Unit,
     onDisablePlugins: () -> Unit,
     onExit: () -> Unit,
@@ -84,16 +85,33 @@ internal fun RepairPage(
             Column {
                 HomeGroupHeading(stringResource(R.string.repair_plugins))
                 RepairCard {
+                    // Session state first: repair mode unloads plugins without touching
+                    // their saved choices, so they come back on exit.
                     RepairRow(
                         leading = null,
-                        title = if (enabledPlugins > 0) {
-                            pluralStringResource(R.plurals.repair_plugins_on, enabledPlugins, enabledPlugins)
-                        } else {
-                            stringResource(R.string.repair_plugins_none)
-                        },
-                        detail = null,
+                        title = stringResource(R.string.repair_plugins_session),
+                        detail = stringResource(R.string.repair_plugins_session_detail),
                         detailColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        action = if (enabledPlugins > 0) R.string.repair_action_disable else null,
+                        action = null,
+                        onAction = {},
+                    )
+                    // The permanent half: an explicit choice that survives the next launch.
+                    RepairRow(
+                        leading = null,
+                        title = stringResource(R.string.repair_plugins_all),
+                        detail = stringResource(
+                            if (pluginsDisabled) {
+                                R.string.repair_plugins_disabled
+                            } else {
+                                R.string.repair_plugins_disable_detail
+                            },
+                        ),
+                        detailColor = if (pluginsDisabled) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        action = if (pluginsDisabled) null else R.string.repair_action_disable,
                         onAction = onDisablePlugins,
                     )
                 }

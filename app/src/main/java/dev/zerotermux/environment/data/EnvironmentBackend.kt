@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import dev.zerotermux.common.DAY
 import dev.zerotermux.common.HOUR
 import dev.zerotermux.common.MINUTE
+import dev.zerotermux.common.RepairMode
 import dev.zerotermux.common.plainText
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
@@ -142,6 +143,9 @@ internal class MockEnvironmentBackend(
     }
 
     override fun resumeInstalls() {
+        // Repair mode leaves every install alone: resuming one is exactly what a broken
+        // setup must not do, and the flag was set from the launch intent before this ran.
+        if (RepairMode.requested) return
         if (termuxEnabled) termux.install()
         savedEnvironments.filter { it.rootfs != null }.forEach(rootfsInstaller::autoResume)
     }

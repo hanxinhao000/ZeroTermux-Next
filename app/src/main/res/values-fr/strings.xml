@@ -475,14 +475,18 @@
     <string name="shortcut_ssh">SSH distant</string>
     <string name="shortcut_connect_to">Se connecter à %1$s</string>
     <string name="repair_mode">Mode réparation</string>
-    <string name="repair_notice">Les plugins n\'ont pas été chargés et les scripts de démarrage des environnements ne se sont pas exécutés. Après la réparation, touchez « Quitter le mode réparation » pour utiliser l\'application normalement.</string>
+    <string name="repair_notice">Cette session s\'exécute sans plugins et les installations d\'environnements inachevées restent en pause. Après la réparation, touchez « Quitter le mode réparation » pour utiliser l\'application normalement.</string>
     <string name="repair_environments">Environnements</string>
     <string name="repair_env_ok">OK</string>
     <string name="repair_env_failed">Échec du dernier démarrage</string>
     <string name="repair_env_repaired">Réparé, prêt à démarrer</string>
     <string name="repair_action">Réparer</string>
     <string name="repair_plugins">Plugins</string>
-    <string name="repair_plugins_none">Aucun plugin activé</string>
+    <string name="repair_plugins_session">Les plugins sont désactivés pour cette session</string>
+    <string name="repair_plugins_session_detail">Ils sont de nouveau chargés à la fin du mode réparation.</string>
+    <string name="repair_plugins_all">Tous les plugins</string>
+    <string name="repair_plugins_disable_detail">Les désactiver vaut pour tous les démarrages suivants.</string>
+    <string name="repair_plugins_disabled">Tous les plugins sont désactivés</string>
     <string name="repair_exit">Quitter le mode réparation</string>
     <string name="repair_action_disable">Tout désactiver</string>
     <string name="ssh_key_generated">Générée %1$s</string>
@@ -744,11 +748,6 @@
         <item quantity="one">%d non autorisée</item>
         <item quantity="many">%d non autorisées</item>
         <item quantity="other">%d non autorisées</item>
-    </plurals>
-    <plurals name="repair_plugins_on">
-        <item quantity="one">%d plugin activé</item>
-        <item quantity="many">%d de plugins activés</item>
-        <item quantity="other">%d plugins activés</item>
     </plurals>
     <plurals name="ssh_key_used_by">
         <item quantity="one">Utilisée par %d hôte</item>

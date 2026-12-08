@@ -516,18 +516,19 @@
     <string name="shortcut_ssh">远程 SSH</string>
     <string name="shortcut_connect_to">连接 %1$s</string>
     <string name="repair_mode">修复模式</string>
-    <string name="repair_notice">本次打开未加载插件，也未执行环境的启动脚本。修复后点“退出修复模式”恢复正常使用。</string>
+    <string name="repair_notice">本次打开不加载插件，未完成的环境安装也保持暂停。修复后点“退出修复模式”恢复正常使用。</string>
     <string name="repair_environments">环境</string>
     <string name="repair_env_ok">正常</string>
     <string name="repair_env_failed">上次启动失败</string>
     <string name="repair_env_repaired">已修复，可以重新启动</string>
     <string name="repair_action">修复</string>
     <string name="repair_plugins">插件</string>
-    <string name="repair_plugins_none">没有启用的插件</string>
+    <string name="repair_plugins_session">本次未加载插件</string>
+    <string name="repair_plugins_session_detail">退出修复模式后恢复加载。</string>
+    <string name="repair_plugins_all">全部插件</string>
+    <string name="repair_plugins_disable_detail">停用后以后每次打开都不加载。</string>
+    <string name="repair_plugins_disabled">全部插件已停用</string>
     <string name="repair_exit">退出修复模式</string>
-    <plurals name="repair_plugins_on">
-        <item quantity="other">已启用 %d 个插件</item>
-    </plurals>
     <string name="repair_action_disable">全部停用</string>
     <string name="ssh_key_generated">%1$s生成</string>
     <string name="ssh_key_imported">%1$s导入</string>
