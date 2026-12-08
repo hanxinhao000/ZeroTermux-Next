@@ -65,6 +65,8 @@ class SshSessionHostTest {
 
         override suspend fun readOsRelease() = null
 
+        override suspend fun openSftp(): SshFileStore = throw UnsupportedOperationException()
+
         override suspend fun disconnect() {
             disconnects.incrementAndGet()
         }
