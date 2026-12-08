@@ -24,6 +24,8 @@ internal class DownloadContext(
 
     val totalDownloaded = AtomicLong(0)
     val streamDone = AtomicLong(0)
+    /** Farthest offset any stream attempt has reached; retries restart at zero. */
+    val streamBestOffset = AtomicLong(0)
     val lastSpeedBytesPerSecond = AtomicLong(0)
     val stateLock = Any()
 

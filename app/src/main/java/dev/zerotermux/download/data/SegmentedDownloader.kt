@@ -473,15 +473,15 @@ internal class SegmentedDownloader(
     ) {
         var targetConnections = initialConnections
         var lastBytes = ctx.totalDownloaded.get()
-        var lastTickMs = System.currentTimeMillis()
+        var lastTickMs = System.nanoTime()
         var previousPeriodSpeed = -1.0
         try {
             while (!control.rangedStopped() && !ctx.pool.allDone()) {
                 delay(TICKER_WAKE_SLICE_MS)
                 if (control.rangedStopped() || ctx.pool.allDone()) break
                 maybeSplitTail(control, ctx)
-                val nowMs = System.currentTimeMillis()
-                val elapsedMs = nowMs - lastTickMs
+                val nowMs = System.nanoTime()
+                val elapsedMs = (nowMs - lastTickMs) / 1_000_000
                 if (elapsedMs < speedCheckIntervalMs) continue
                 lastTickMs = nowMs
                 val nowBytes = ctx.totalDownloaded.get()
@@ -528,20 +528,28 @@ internal class SegmentedDownloader(
     /**
      * Stops the download when no byte arrives for [noProgressTimeoutMs] while the network
      * is up. Time spent offline does not count: the download is paused, not stalled.
+     * The stream fallback is judged by the farthest offset reached, not bytes fetched:
+     * a retry restarts at zero, so raw totals would keep growing on doomed attempts.
      */
     private suspend fun stallWatchdog(control: DownloadControl, ctx: DownloadContext) {
         var stallMs = 0L
-        var lastBytes = ctx.totalDownloaded.get()
-        var lastCheckMs = System.currentTimeMillis()
-        while (!control.stopped() && !ctx.pool.allDone()) {
+        var lastBytes = progressBytes(control, ctx)
+        var lastCheckMs = System.nanoTime()
+        while (!control.stopped()) {
             delay(stallCheckIntervalMs)
-            val nowMs = System.currentTimeMillis()
-            val elapsedMs = nowMs - lastCheckMs
+            val nowMs = System.nanoTime()
+            val elapsedMs = (nowMs - lastCheckMs) / 1_000_000
             lastCheckMs = nowMs
-            if (control.stopped() || ctx.pool.allDone()) break
+            if (control.stopped()) break
+            // allDone cannot see a chunk redo coming: the hash check that re-queues
+            // it runs after the last byte lands, and the stream phase has no pool
+            // work at all. Only a fully idle, verify-free pool ends the watch;
+            // streamFallback stays set through the single-stream phase.
+            val verifying = ctx.chunkTracker?.hasInFlightVerifies() == true
+            if (!control.streamFallback.get() && ctx.pool.allDone() && !verifying) break
             if (!control.networkAvailable.get()) continue
-            val bytes = ctx.totalDownloaded.get()
-            if (bytes != lastBytes) {
+            val bytes = progressBytes(control, ctx)
+            if (bytes != lastBytes || verifying) {
                 lastBytes = bytes
                 stallMs = 0
             } else {
@@ -564,6 +572,14 @@ internal class SegmentedDownloader(
             }
         }
     }
+
+    /** The stall signal: real fetch traffic in ranged mode, best offset in stream mode. */
+    private fun progressBytes(control: DownloadControl, ctx: DownloadContext): Long =
+        if (control.inStreamPhase.get()) {
+            ctx.streamBestOffset.get()
+        } else {
+            ctx.totalDownloaded.get()
+        }
 
     // endregion
 

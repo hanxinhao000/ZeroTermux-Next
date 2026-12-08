@@ -38,6 +38,12 @@ internal class ChunkTracker(
         enabled = false
     }
 
+    /**
+     * True while a completed block is being hashed. Its failure may still re-queue
+     * the block as a segment, so the pool alone cannot call the download done.
+     */
+    fun hasInFlightVerifies(): Boolean = synchronized(lock) { verifying.any { it } }
+
     private fun chunkLength(index: Int): Long =
         minOf(chunkSize, fileSize - index * chunkSize)
 

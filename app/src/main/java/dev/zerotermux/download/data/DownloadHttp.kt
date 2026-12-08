@@ -194,6 +194,7 @@ internal fun copyStream(control: DownloadControl, ctx: DownloadContext, conn: Ht
                 }
                 received += read
                 ctx.streamDone.set(received)
+                ctx.streamBestOffset.updateAndGet { maxOf(it, received) }
                 ctx.totalDownloaded.addAndGet(read.toLong())
                 emitProgress(ctx, control)
                 maybePersist(control, ctx)

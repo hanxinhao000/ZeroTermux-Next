@@ -3,6 +3,7 @@ package dev.zerotermux.download.data
 import dev.zerotermux.download.DownloadSite
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -103,6 +104,22 @@ class ChunkTrackerTest {
         assertEquals(80L, live[0].done.get())
         assertEquals(10L, live[1].done.get())
         assertTrue(segment.dead)
+    }
+
+    @Test
+    fun inFlightVerificationIsVisibleUntilResolved() {
+        val tracker = tracker(
+            chunkSize = 4,
+            hashes = listOf("00".repeat(32)),
+            fileSize = 4,
+        )
+
+        assertEquals(listOf(0), tracker.addWritten(0, 4))
+        // The block is queued for hashing but not resolved yet: a redo may still
+        // come out of this window, so watchers must not call the pool done.
+        assertTrue(tracker.hasInFlightVerifies())
+        tracker.verify(0)
+        assertFalse(tracker.hasInFlightVerifies())
     }
 
     @Test

@@ -192,4 +192,32 @@ class DownloaderResilienceTest {
             server.requests.all { it.rangeStart >= data.size / 2 },
         )
     }
+
+    @Test
+    fun aStreamRetryThatNeverPassesTheBestOffsetStops() = runBlocking {
+        val data = testContent(2 * 1024 * 1024, seed = 71)
+        // No Range support forces the single-stream fallback; every attempt
+        // redelivers the same prefix and then stalls, so the best offset the
+        // stream ever reached never advances and the watchdog must fire.
+        val server = site(data) {
+            ignoreRange = true
+            stallAfterBytes = 256L * 1024
+            stallMs = 60_000L
+        }
+        val downloader = testDownloader(
+            listOf(server.site),
+            readTimeoutMs = 400,
+            retryBaseDelayMs = 50,
+            retryMaxDelayMs = 200,
+            noProgressTimeoutMs = 1_500,
+            stallCheckIntervalMs = 100,
+        )
+        val target = targetFile()
+
+        val result = withTimeout(20_000) {
+            downloader.download(testRequestFor(data), target).await()
+        }
+
+        assertTrue(result is DownloadResult.NoProgress)
+    }
 }
