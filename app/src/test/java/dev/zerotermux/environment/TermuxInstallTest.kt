@@ -9,11 +9,14 @@ import dev.zerotermux.environment.data.fetchBootstrapArchive
 import dev.zerotermux.runtime.data.TermuxBootstrap
 import java.io.File
 import java.nio.file.FileSystems
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -201,6 +204,39 @@ class TermuxInstallTest {
         stageResult = true
         installer.install()
         assertEquals(TermuxInstaller.State.Installed, installer.state.value)
+    }
+
+    @Test
+    fun homeAndTcacheExistBeforeThePrefixCanLaunch() {
+        assumePosix()
+        // An install killed between the prefix rename and the directory creation must not
+        // leave a prefix whose binds point at missing directories: install() recreates them.
+        File(filesDir, "usr").mkdirs()
+        File(filesDir, "termux").mkdirs()
+        File(filesDir, "termux/second-stage.done").writeText("test-1")
+        val fixture = fixture(release("https://example.com/bootstrap-aarch64.zip"))
+        fixture.installer.install()
+        assertEquals(TermuxInstaller.State.Installed, fixture.installer.state.value)
+        assertTrue(File(filesDir, "home").isDirectory)
+        assertTrue(File(filesDir, "tcache").isDirectory)
+        assertTrue(fixture.fetchCalls.isEmpty())
+    }
+
+    @Test
+    fun cancelStopsTheInstallAndReturnsToIdle() {
+        val fetchStarted = CountDownLatch(1)
+        val fixture = fixture(
+            release("https://example.com/bootstrap-aarch64.zip"),
+            fetch = { _, _, _ ->
+                fetchStarted.countDown()
+                awaitCancellation()
+            },
+        )
+        fixture.installer.install()
+        assertTrue(fetchStarted.await(5, TimeUnit.SECONDS))
+        runBlocking { fixture.installer.cancelAndWait() }
+        assertEquals(TermuxInstaller.State.Idle, fixture.installer.state.value)
+        assertEquals(0, fixture.installer.activeJobs.value)
     }
 
     @Test

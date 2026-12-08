@@ -107,6 +107,37 @@ class DownloaderNetworkTest {
     }
 
     @Test
+    fun cancelWhileOfflineStopsWithoutWaitingForTheNetwork() = runBlocking {
+        val data = testContent(3 * 1024 * 1024, seed = 83)
+        val server = site(data).apply { bytesPerSecond = 1024L * 1024 }
+        val network = MutableStateFlow(NetworkState(available = true, networkId = "wifi"))
+        val downloader = testDownloader(
+            listOf(server.site),
+            networkState = network,
+            readTimeoutMs = 2_000,
+            retryBaseDelayMs = 50,
+            retryMaxDelayMs = 200,
+            noProgressTimeoutMs = NO_PROGRESS_TIMEOUT_MS,
+            stallCheckIntervalMs = 100,
+        )
+        val target = targetFile()
+
+        val session = downloader.download(testRequestFor(data), target)
+        withTimeout(10_000) {
+            while (server.bytesSent.get() < 256 * 1024) delay(20)
+        }
+        network.value = NetworkState(available = false, networkId = "wifi")
+        awaitRequestQuiescence(server)
+        // Workers are parked in awaitNetwork; before the fix a cancel could not reach them
+        // and await() only returned once the network came back.
+        session.cancel()
+
+        val result = withTimeout(10_000) { session.await() }
+
+        assertTrue(result is DownloadResult.Cancelled)
+    }
+
+    @Test
     fun networkIdChangeRebuildsConnectionsWithoutWaitingOutTheBackoff() = runBlocking {
         val data = testContent(4 * 1024 * 1024, seed = 73)
         val server = site(data).apply { bytesPerSecond = 512L * 1024 }

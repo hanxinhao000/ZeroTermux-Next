@@ -63,6 +63,13 @@ import dev.zerotermux.terminal.TerminalWorkspace
 
 internal class PrototypeViewModel(application: Application) : AndroidViewModel(application) {
     val backend: EnvironmentBackend = EnvironmentListing.backend(application)
+
+    init {
+        // Installs only resume once the app is really in front: the backend may have been
+        // built earlier by the documents provider while the process was in the background,
+        // where starting a foreground service is not allowed.
+        backend.resumeInstalls()
+    }
     /** The download-site catalog for the creation page; empty-site builds report Unconfigured. */
     val catalogRepository = CatalogRepository(
         cacheDir = File(application.cacheDir, "catalog"),

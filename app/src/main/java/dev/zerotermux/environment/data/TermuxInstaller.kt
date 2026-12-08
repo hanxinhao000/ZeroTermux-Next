@@ -1,8 +1,10 @@
 package dev.zerotermux.environment.data
 
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.util.Log
+import androidx.core.content.ContextCompat
 import dev.zerotermux.download.DownloadRequest
 import dev.zerotermux.download.DownloadResult
 import dev.zerotermux.download.DownloadSite
@@ -23,15 +25,20 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -56,7 +63,9 @@ internal class TermuxInstaller(
     private val networkState: StateFlow<NetworkState>?,
     private val fetch: suspend (TermuxBootstrap.Archive, File, (Long, Long) -> Unit) -> DownloadResult,
     private val secondStage: suspend () -> Boolean,
+    private val startService: () -> Unit = {},
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val offlinePauseLimitMs: Long = OFFLINE_INSTALL_LIMIT_MS,
 ) {
 
     /** The install's position; the environment snapshot maps it onto Starting/Ready/Failed. */
@@ -76,15 +85,64 @@ internal class TermuxInstaller(
 
     private val _state = MutableStateFlow(initialState())
     val state: StateFlow<State> = _state
+
+    /**
+     * Running install jobs, counted separately from [state]: a job exists from the moment
+     * [install] launches it, before the first Installing state is published, which is what the
+     * foreground service keys its start/stop decision on.
+     */
+    private val _activeJobs = MutableStateFlow(0)
+    val activeJobs: StateFlow<Int> = _activeJobs
+
+    @Volatile
     private var job: Job? = null
+
+    init {
+        // A download parked on a dead network would hold the foreground service open
+        // indefinitely; past the limit the install stops and keeps its partial file.
+        watchOfflineInstallLimit(networkState, scope, offlinePauseLimitMs) {
+            if ((_state.value as? State.Installing)?.phase == Phase.Download) cancel()
+        }
+    }
 
     /** Whether the prefix exists on disk; sessions may only attach a real process then. */
     fun installed(): Boolean = prefixDir().isDirectory
 
-    /** Starts (or resumes) the install; a no-op while one is already running. */
+    /**
+     * Starts (or resumes) the install; a no-op while one is already running or the prefix is
+     * fully installed. Raises the foreground service first so the download survives the app
+     * going to the background.
+     */
     fun install() {
         if (job?.isActive == true) return
-        job = scope.launch(dispatcher) { runInstall() }
+        // The prefix binds expect these directories before the first launch; creating them
+        // ahead of the prefix — and on every attempt — also repairs installs that were
+        // killed between the prefix rename and their creation.
+        File(filesDir, "home").mkdirs()
+        File(filesDir, "tcache").mkdirs()
+        if (_state.value is State.Installed) return
+        _activeJobs.update { it + 1 }
+        startService()
+        val newJob = scope.launch(dispatcher) { runInstall() }
+        job = newJob
+        // invokeOnCompletion — not a finally inside the coroutine — because a job cancelled
+        // before its first dispatch never runs its body, and the count must still balance.
+        newJob.invokeOnCompletion {
+            if (job === newJob) job = null
+            _activeJobs.update { it - 1 }
+        }
+    }
+
+    /** Signals the running install to stop; the partial download stays for a later resume. */
+    fun cancel() {
+        job?.cancel()
+    }
+
+    /** [cancel] plus a wait for the install coroutine — and its download — to fully stop. */
+    suspend fun cancelAndWait() {
+        val current = job ?: return
+        current.cancel()
+        current.join()
     }
 
     private fun initialState(): State = when {
@@ -97,6 +155,8 @@ internal class TermuxInstaller(
         _state.value = try {
             installSteps()
         } catch (e: CancellationException) {
+            // A cancelled install reads as nothing running; its partial files stay for resume.
+            _state.value = State.Idle
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "termux install failed", e)
@@ -105,6 +165,10 @@ internal class TermuxInstaller(
     }
 
     private suspend fun installSteps(): State {
+        val context = coroutineContext
+        fun checkActive() {
+            if (!context.isActive) throw CancellationException()
+        }
         val release = release()
         val archive = abi?.let { release?.archives?.get(it) }
         if (release == null || archive == null) return State.Failed(EnvironmentFailure.Install.Files)
@@ -115,8 +179,10 @@ internal class TermuxInstaller(
             }
             _state.value = State.Installing(Phase.Download, 0, 0)
             val result = fetch(archive, zipFile()) { downloaded, total ->
+                checkActive()
                 _state.value = State.Installing(Phase.Download, downloaded, total)
             }
+            checkActive()
             when (result) {
                 is DownloadResult.Success -> Unit
                 is DownloadResult.ChecksumMismatch ->
@@ -134,15 +200,13 @@ internal class TermuxInstaller(
                     return State.Failed(EnvironmentFailure.Install.Space)
                 else -> return State.Failed(EnvironmentFailure.Install.Files)
             }
+            checkActive()
             // The unpacked prefix is what sessions need; the archive itself is not kept.
             runCatching { zipFile().delete() }
             runCatching {
                 File(zipFile().parentFile, zipFile().name + ".part").delete()
                 File(zipFile().parentFile, zipFile().name + ".part.json").delete()
             }
-            // The prefix binds expect these directories to exist before the first launch.
-            File(filesDir, "home").mkdirs()
-            File(filesDir, "tcache").mkdirs()
         }
 
         if (!secondStageDone(release.version)) {
@@ -197,6 +261,12 @@ internal suspend fun fetchBootstrapArchive(
         }
         try {
             session.await()
+        } catch (e: CancellationException) {
+            session.cancel()
+            // Let the workers drain before the install reports itself stopped, so nothing
+            // keeps writing after a delete has removed the download directory.
+            runCatching { withContext(NonCancellable) { session.await() } }
+            throw e
         } finally {
             progress.cancel()
         }
@@ -283,41 +353,85 @@ private suspend fun runTermuxSecondStage(paths: RuntimePaths): Boolean {
         } catch (e: IOException) {
             return@withContext false
         }
-        val finished = process.waitFor(SECOND_STAGE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-        if (!finished) {
+        try {
+            awaitSecondStage(process)
+        } finally {
+            if (process.isAlive) {
+                process.destroyForcibly()
+                runCatching { process.waitFor(10, TimeUnit.SECONDS) }
+            }
+        }
+    }
+}
+
+/**
+ * Polls [process] until it exits or the timeout hits, killing it on timeout. [delay] keeps
+ * the wait cancellable: a cancelled install destroys the script instead of holding the job
+ * until the full timeout.
+ */
+private suspend fun awaitSecondStage(process: Process): Boolean {
+    val deadline = System.currentTimeMillis() + SECOND_STAGE_TIMEOUT_MS
+    while (true) {
+        if (process.waitFor(SECOND_STAGE_POLL_MS, TimeUnit.MILLISECONDS)) {
+            return process.exitValue() == 0
+        }
+        if (System.currentTimeMillis() >= deadline) {
             process.destroyForcibly()
             process.waitFor(10, TimeUnit.SECONDS)
+            return false
         }
-        !process.isAlive && process.exitValue() == 0
+        delay(SECOND_STAGE_POLL_MS)
     }
 }
 
 private const val SECOND_STAGE_TIMEOUT_MS = 240_000L
+private const val SECOND_STAGE_POLL_MS = 200L
 private const val TAG = "TermuxInstaller"
 
 /** The unpacked Termux prefix inside the app's files directory. */
 internal fun termuxPrefixDir(filesDir: File): File = File(filesDir, "usr")
 
 /**
- * The process-wide [TermuxInstaller]: the environment backend drives it and the session
- * side asks [TermuxInstaller.installed] whether real processes may attach.
+ * The process-wide [TermuxInstaller]: the environment backend drives it and
+ * [RootfsInstallService] watches [TermuxInstaller.activeJobs] — they must share this one
+ * instance, so a second one can never double-start an install or miss the service count.
  */
-internal fun termuxInstaller(context: Context): TermuxInstaller {
-    val app = context.applicationContext
-    val monitor = NetworkMonitor(app)
-    val paths = runtimePaths(app)
-    return TermuxInstaller(
-        filesDir = app.filesDir,
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-        release = { TermuxBootstrap.load(app.assets) },
-        abi = termuxAbi(Build.SUPPORTED_ABIS.toList()),
-        networkState = monitor.state,
-        fetch = { archive, target, onProgress ->
-            fetchBootstrapArchive(archive, target, monitor.state, allowInsecureHttp = false, onProgress)
-                .also { result ->
-                    if (result !is DownloadResult.Success) Log.w(TAG, "bootstrap fetch failed: $result")
+internal object TermuxInstalls {
+    @Volatile
+    private var instance: TermuxInstaller? = null
+
+    fun installer(context: Context): TermuxInstaller = instance ?: synchronized(this) {
+        instance ?: create(context.applicationContext).also { instance = it }
+    }
+
+    private fun create(app: Context): TermuxInstaller {
+        val monitor = NetworkMonitor(app)
+        val paths = runtimePaths(app)
+        return TermuxInstaller(
+            filesDir = app.filesDir,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            release = { TermuxBootstrap.load(app.assets) },
+            abi = termuxAbi(Build.SUPPORTED_ABIS.toList()),
+            networkState = monitor.state,
+            fetch = { archive, target, onProgress ->
+                fetchBootstrapArchive(archive, target, monitor.state, allowInsecureHttp = false, onProgress)
+                    .also { result ->
+                        if (result !is DownloadResult.Success) Log.w(TAG, "bootstrap fetch failed: $result")
+                    }
+            },
+            secondStage = { runTermuxSecondStage(paths) },
+            startService = {
+                try {
+                    ContextCompat.startForegroundService(
+                        app,
+                        Intent(app, RootfsInstallService::class.java),
+                    )
+                } catch (e: IllegalStateException) {
+                    // A background start is refused on Android 12+; the install still runs
+                    // and the service comes up on the next foreground trigger.
+                    Log.w(TAG, "install service start refused", e)
                 }
-        },
-        secondStage = { runTermuxSecondStage(paths) },
-    )
+            },
+        )
+    }
 }

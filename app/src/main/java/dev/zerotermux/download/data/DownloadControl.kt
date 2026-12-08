@@ -71,12 +71,15 @@ internal class DownloadControl(
     fun cancel() {
         cancelled.set(true)
         epoch.incrementAndGet()
+        // Workers parked in awaitNetwork must wake to see the stop.
+        restoreDeferred.complete(Unit)
         closeConnections()
     }
 
     fun fail(result: DownloadResult) {
         failed.compareAndSet(null, result)
         epoch.incrementAndGet()
+        restoreDeferred.complete(Unit)
         closeConnections()
     }
 
@@ -132,9 +135,9 @@ internal class DownloadControl(
         closeStaleConnections()
     }
 
-    /** Suspends while the network is reported unavailable. */
+    /** Suspends while the network is reported unavailable; a stop ends the wait. */
     suspend fun awaitNetwork() {
-        while (!networkAvailable.get()) {
+        while (!networkAvailable.get() && !stopped()) {
             restoreDeferred.await()
         }
     }

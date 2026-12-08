@@ -2,6 +2,7 @@ package dev.zerotermux.environment
 
 import dev.zerotermux.environment.data.environmentFilesPresent
 import dev.zerotermux.environment.data.environmentRootfsDir
+import dev.zerotermux.environment.data.rootfsReadyMarker
 import dev.zerotermux.environment.data.rootfsShell
 import dev.zerotermux.environment.data.termuxShell
 import java.io.File
@@ -45,10 +46,14 @@ class SessionFilesTest {
     }
 
     @Test
-    fun rootfsEnvironmentCountsOnlyOnceItsRootfsExists() {
+    fun rootfsEnvironmentCountsOnlyOnceItsRootfsIsReady() {
         val env = environment(RuntimeKind.PRoot)
         assertFalse(environmentFilesPresent(filesDir, env))
         environmentRootfsDir(filesDir, env).mkdirs()
+        // The directory alone is not enough: setup may never have run on it, and a session
+        // must not attach to a half-configured rootfs.
+        assertFalse(environmentFilesPresent(filesDir, env))
+        rootfsReadyMarker(filesDir, env.id).writeText("")
         assertTrue(environmentFilesPresent(filesDir, env))
         // A different environment's rootfs does not count for this one.
         assertFalse(environmentFilesPresent(filesDir, environment(RuntimeKind.PRoot, id = 8)))

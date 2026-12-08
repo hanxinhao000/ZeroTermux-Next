@@ -76,6 +76,8 @@ internal class SwitchingEnvironmentBackend(
     override fun forgetProfile(profileId: String) = active().forgetProfile(profileId)
     override suspend fun delete(id: Long): Boolean = active().delete(id)
     override suspend fun deleteAll(ids: Set<Long>): Boolean = active().deleteAll(ids)
+    override suspend fun cancelInstall(id: Long) = active().cancelInstall(id)
+    override fun resumeInstalls() = active().resumeInstalls()
 
     companion object {
         /** Wires both backends over the app's shared stores; the installers are singletons. */
@@ -83,7 +85,7 @@ internal class SwitchingEnvironmentBackend(
             val app = context.applicationContext
             val preferences = app.getSharedPreferences("mock_environments", Context.MODE_PRIVATE)
             val mockData = MockData.settings(app)
-            val termux = termuxInstaller(app)
+            val termux = TermuxInstalls.installer(app)
             val rootfs = RootfsInstalls.installer(app)
             val mock = MockEnvironmentBackend(preferences, termux, rootfs, app.filesDir)
             val real = RealEnvironmentBackend(

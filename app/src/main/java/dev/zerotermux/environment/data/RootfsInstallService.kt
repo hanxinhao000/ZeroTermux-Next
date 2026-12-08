@@ -9,8 +9,10 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import dev.zerotermux.R
+import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.label
 import kotlinx.coroutines.CoroutineScope
@@ -18,14 +20,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
- * Keeps the process alive while a rootfs download or install runs, so leaving the creation
- * screen or switching apps never kills a multi-hundred-megabyte fetch. The service has no
- * work of its own: it mirrors [RootfsInstaller.states] into a progress notification and stops
- * itself when the last install ends. The foreground type is `dataSync` — moving catalog data
- * to the device is exactly what that type describes.
+ * Keeps the process alive while a rootfs or Termux download/install runs, so leaving the
+ * creation screen or switching apps never kills a multi-hundred-megabyte fetch. The service
+ * has no work of its own: it mirrors the installers' active-job counts and progress into a
+ * notification and stops itself when the last job ends. The foreground type is `dataSync` —
+ * moving catalog data to the device is exactly what that type describes — and [onTimeout]
+ * stops the installs when the system's dataSync budget runs out.
  */
 internal class RootfsInstallService : Service() {
 
@@ -39,6 +43,13 @@ internal class RootfsInstallService : Service() {
             0
         }
 
+    /** The newest startId delivered; stopSelf uses it so a stale stop never kills fresh work. */
+    private var lastStartId: Int? = null
+
+    /** Notification rebuild bookkeeping: at most one rebuild per [NOTIFY_INTERVAL_MS]. */
+    private var lastNotifyAt = 0L
+    private var lastNotifyStep: String? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -51,40 +62,41 @@ internal class RootfsInstallService : Service() {
             ),
         )
         scope.launch {
-            RootfsInstalls.installer(this@RootfsInstallService).states.collectLatest { states ->
-                val active = states.entries.firstOrNull { it.value is RootfsInstall.Installing }
-                if (active == null) {
-                    ServiceCompat.stopForeground(
-                        this@RootfsInstallService,
-                        ServiceCompat.STOP_FOREGROUND_REMOVE,
-                    )
-                    stopSelf()
-                } else {
-                    ServiceCompat.startForeground(
-                        this@RootfsInstallService,
-                        NOTIFICATION_ID,
-                        notification(active.key, active.value as RootfsInstall.Installing),
-                        foregroundType,
-                    )
-                }
-            }
+            val rootfs = RootfsInstalls.installer(this@RootfsInstallService)
+            val termux = TermuxInstalls.installer(this@RootfsInstallService)
+            combine(
+                rootfs.activeJobs,
+                rootfs.states,
+                termux.activeJobs,
+                termux.state,
+            ) { jobs, states, termuxJobs, termuxState ->
+                InstallActivity(jobs > 0, states, termuxJobs > 0, termuxState)
+            }.collectLatest { show(it) }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // startForegroundService gives a few seconds; the collector above posts the real one.
-        val states = RootfsInstalls.installer(this).states.value
-        val active = states.entries.firstOrNull { it.value is RootfsInstall.Installing }
+        lastStartId = startId
+        // startForegroundService gives a few seconds; post a placeholder now, the collector refines it.
+        val (envId, _, text) = describe(currentActivity())
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            notification(
-                active?.key,
-                active?.value as? RootfsInstall.Installing,
-            ),
+            notification(envId, text),
             foregroundType,
         )
         return START_NOT_STICKY
+    }
+
+    /**
+     * The dataSync budget ran out: stop the installs — their partial downloads stay for a
+     * later resume — and stop the service, which the system expects once the limit hits.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        val rootfs = RootfsInstalls.installer(this)
+        rootfs.activeIds().forEach(rootfs::cancel)
+        TermuxInstalls.installer(this).cancel()
+        stopSelf(startId)
     }
 
     override fun onDestroy() {
@@ -92,10 +104,73 @@ internal class RootfsInstallService : Service() {
         super.onDestroy()
     }
 
-    private fun notification(
-        activeId: Long?,
-        active: RootfsInstall.Installing?,
-    ): Notification {
+    private fun currentActivity(): InstallActivity {
+        val rootfs = RootfsInstalls.installer(this)
+        val termux = TermuxInstalls.installer(this)
+        return InstallActivity(
+            rootfsActive = rootfs.activeJobs.value > 0,
+            rootfsStates = rootfs.states.value,
+            termuxActive = termux.activeJobs.value > 0,
+            termuxState = termux.state.value,
+        )
+    }
+
+    private fun show(activity: InstallActivity) {
+        if (!activity.anyActive) {
+            ServiceCompat.stopForeground(
+                this,
+                ServiceCompat.STOP_FOREGROUND_REMOVE,
+            )
+            val id = lastStartId
+            if (id == null) stopSelf() else stopSelf(id)
+            return
+        }
+        val (envId, step, text) = describe(activity)
+        val now = SystemClock.elapsedRealtime()
+        if (step != lastNotifyStep || now - lastNotifyAt >= NOTIFY_INTERVAL_MS) {
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                notification(envId, text),
+                foregroundType,
+            )
+            lastNotifyAt = now
+            lastNotifyStep = step
+        }
+    }
+
+    /**
+     * What the notification shows: the environment id (null while nothing is known yet), a
+     * step signature used for throttling, and the progress text.
+     */
+    private fun describe(activity: InstallActivity): Triple<Long?, String, String> {
+        val rootfsInstalling = activity.rootfsStates.entries
+            .firstOrNull { it.value is RootfsInstall.Installing }
+        if (rootfsInstalling != null) {
+            val install = rootfsInstalling.value as RootfsInstall.Installing
+            return Triple(
+                rootfsInstalling.key,
+                "rootfs:${install.phase}",
+                progressText(install),
+            )
+        }
+        val termuxInstalling = activity.termuxState as? TermuxInstaller.State.Installing
+        if (termuxInstalling != null) {
+            return Triple(
+                termuxEnvironmentId(),
+                "termux:${termuxInstalling.phase}",
+                termuxProgressText(termuxInstalling),
+            )
+        }
+        // A job is running but has not published its phase yet.
+        return Triple(null, "pending", getString(R.string.install_phase_download))
+    }
+
+    private fun termuxEnvironmentId(): Long? =
+        EnvironmentListing.backend(this).snapshot.value.environments
+            .firstOrNull { it.distribution == Distribution.Termux }?.id
+
+    private fun notification(environmentId: Long?, text: String): Notification {
         val launch = packageManager.getLaunchIntentForPackage(packageName)
         val pending = launch?.let {
             PendingIntent.getActivity(
@@ -103,14 +178,12 @@ internal class RootfsInstallService : Service() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         }
-        val env = activeId?.let { id ->
+        val env = environmentId?.let { id ->
             EnvironmentListing.backend(this).snapshot.value.environments.firstOrNull { it.id == id }
         }
         val title = env?.customName
             ?: env?.let { getString(it.distribution.label) }
             ?: getString(R.string.app_name)
-        val text = active?.let { progressText(it) }
-            ?: getString(R.string.install_phase_download)
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_terminal)
             .setContentTitle(title)
@@ -136,6 +209,16 @@ internal class RootfsInstallService : Service() {
         return "$phase · ${bytesText(done)} / ${bytesText(total)}"
     }
 
+    private fun termuxProgressText(state: TermuxInstaller.State.Installing): String {
+        val phase = when (state.phase) {
+            TermuxInstaller.Phase.Download -> getString(R.string.install_phase_download)
+            TermuxInstaller.Phase.Install -> getString(R.string.install_phase_extract)
+            TermuxInstaller.Phase.SecondStage -> getString(R.string.install_phase_configure)
+        }
+        if (state.phase != TermuxInstaller.Phase.Download || state.totalBytes <= 0) return phase
+        return "$phase · ${bytesText(state.downloadedBytes)} / ${bytesText(state.totalBytes)}"
+    }
+
     private fun bytesText(bytes: Long): String = when {
         bytes >= 1L shl 30 -> String.format(java.util.Locale.US, "%.1f GB", bytes / (1L shl 30).toDouble())
         bytes >= 1L shl 20 -> "${bytes shr 20} MB"
@@ -143,8 +226,19 @@ internal class RootfsInstallService : Service() {
         else -> "$bytes B"
     }
 
+    /** A point-in-time read of both installers, for the collector and the start placeholder. */
+    private data class InstallActivity(
+        val rootfsActive: Boolean,
+        val rootfsStates: Map<Long, RootfsInstall>,
+        val termuxActive: Boolean,
+        val termuxState: TermuxInstaller.State,
+    ) {
+        val anyActive: Boolean get() = rootfsActive || termuxActive
+    }
+
     private companion object {
         const val CHANNEL_ID = "rootfs_installs"
         const val NOTIFICATION_ID = 2
+        const val NOTIFY_INTERVAL_MS = 1_000L
     }
 }

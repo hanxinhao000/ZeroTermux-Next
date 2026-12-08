@@ -91,10 +91,21 @@ internal class RealEnvironmentBackend(
         scope.launch { termux.state.collect { refresh() } }
         scope.launch { rootfsInstaller.states.collect { refresh() } }
         scope.launch { sessions.changes.collect { refresh() } }
-        if (termuxEnabled) termux.install()
-        records.filter { it.rootfs != null }.forEach(rootfsInstaller::autoResume)
         scope.launch { storageLoop() }
         scope.launch { activityLoop() }
+    }
+
+    override suspend fun cancelInstall(id: Long) {
+        val env = currentEnvironment(id) ?: return
+        when {
+            env.distribution == Distribution.Termux -> termux.cancelAndWait()
+            env.rootfs != null -> rootfsInstaller.cancelAndWait(id)
+        }
+    }
+
+    override fun resumeInstalls() {
+        if (termuxEnabled) termux.install()
+        records.filter { it.rootfs != null }.forEach(rootfsInstaller::autoResume)
     }
 
     // -- lifecycle ---------------------------------------------------------
@@ -304,6 +315,11 @@ internal class RealEnvironmentBackend(
             }
         }
         persist()
+        // Stop installs still writing into these directories and wait for them to drain;
+        // the cancelled jobs keep their partial files, which the delete then removes.
+        for (env in eligible) {
+            if (env.rootfs != null) rootfsInstaller.cancelAndWait(env.id)
+        }
         withContext(Dispatchers.IO) {
             ids.forEach { id -> File(filesDir, "environments/$id").deleteRecursively() }
         }

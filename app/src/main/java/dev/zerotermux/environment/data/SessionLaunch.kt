@@ -29,14 +29,16 @@ internal fun environmentRootfsDir(filesDir: File, environment: LinuxEnvironment)
 /**
  * Whether the environment's own files really sit on this device — the line between a real
  * pty session and the prototype's mock shell. Termux counts once its bootstrap prefix is
- * unpacked; a rootfs environment counts once its rootfs directory exists (nothing installs
- * one yet, so they stay mock); AVF has no files to check and never qualifies.
+ * unpacked; a rootfs environment counts once its rootfs is fully installed (directory plus
+ * the setup marker, so a session never attaches to a half-configured rootfs); AVF has no
+ * files to check and never qualifies.
  */
 internal fun environmentFilesPresent(filesDir: File, environment: LinuxEnvironment): Boolean =
     when (environment.runtime) {
         RuntimeKind.Termux -> termuxPrefixDir(filesDir).isDirectory
         RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot ->
-            environmentRootfsDir(filesDir, environment).isDirectory
+            environmentRootfsDir(filesDir, environment).isDirectory &&
+                rootfsReadyMarker(filesDir, environment.id).isFile
         RuntimeKind.Avf -> false
     }
 

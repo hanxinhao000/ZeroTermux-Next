@@ -58,6 +58,8 @@ private class StubBackend(val tag: String) : EnvironmentBackend {
     override fun forgetProfile(profileId: String) { calls += "forget:$profileId" }
     override suspend fun delete(id: Long): Boolean { calls += "delete:$id"; return true }
     override suspend fun deleteAll(ids: Set<Long>): Boolean { calls += "deleteAll"; return true }
+    override suspend fun cancelInstall(id: Long) { calls += "cancel:$id" }
+    override fun resumeInstalls() { calls += "resume" }
 }
 
 class MockDataTest {

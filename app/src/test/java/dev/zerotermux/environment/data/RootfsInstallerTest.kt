@@ -15,6 +15,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -50,12 +51,16 @@ class RootfsInstallerTest {
         filesDir = temporaryFolder.newFolder("files")
     }
 
-    private fun installer(scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)) =
+    private fun installer(
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        offlinePauseLimitMs: Long = OFFLINE_INSTALL_LIMIT_MS,
+    ) =
         RootfsInstaller(
             filesDir = filesDir,
             scope = scope,
             networkState = network,
             sites = listOf(DownloadSite("https://downloads.example")),
+            offlinePauseLimitMs = offlinePauseLimitMs,
             fetch = { _, target, onProgress ->
                 fetchCalls++
                 fetchResult?.invoke(target, onProgress) ?: run {
@@ -306,6 +311,79 @@ class RootfsInstallerTest {
             RootfsInstall.Failed(EnvironmentFailure.Install.Space, RootfsInstall.Phase.Download),
             installer.stateOf(env.id),
         )
+    }
+
+    @Test
+    fun cancelStopsTheInstallAndReturnsToIdle() = runBlocking {
+        val installer = installer()
+        val env = environment()
+        // A fetch that never returns on its own: the install can only end through cancel().
+        fetchResult = { _, _ -> awaitCancellation() }
+        installer.install(env)
+        assertEquals(1, installer.activeJobs.value)
+        installer.cancelAndWait(env.id)
+        assertEquals(RootfsInstall.Idle, installer.stateOf(env.id))
+        assertEquals(0, installer.activeJobs.value)
+        // The partial state is kept: a later install() resumes instead of failing outright.
+        fetchResult = null
+        installer.install(env)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (installer.stateOf(env.id) !is RootfsInstall.Installed &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(RootfsInstall.Installed, installer.stateOf(env.id))
+    }
+
+    @Test
+    fun rootfsDirWithoutReadyMarkerOnlyRerunsSetup() = runBlocking {
+        val installer = installer()
+        val env = environment()
+        // A rootfs moved into place but never set up — killed mid-setup or predating the
+        // marker — must not count as installed: setup runs again, the marker lands, and
+        // nothing is re-downloaded or re-unpacked.
+        val rootfs = rootfsDir(env.id)
+        File(rootfs, "bin").mkdirs()
+        File(rootfs, "bin/sh").writeText("#!/bin/sh\n")
+        installer.install(env)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (installer.stateOf(env.id) !is RootfsInstall.Installed &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(RootfsInstall.Installed, installer.stateOf(env.id))
+        assertEquals(0, fetchCalls)
+        assertEquals(0, unpackCalls)
+        assertEquals(1, setupCalls)
+        assertTrue(File(envDir(env.id), ".rootfs-ready").isFile)
+        assertTrue(File(rootfs, "etc/resolv.conf").isFile)
+    }
+
+    @Test
+    fun offlinePastTheLimitCancelsTheDownload() = runBlocking {
+        val installer = installer(offlinePauseLimitMs = 200)
+        val env = environment()
+        fetchResult = { _, _ -> awaitCancellation() }
+        installer.install(env)
+        // Let the job reach the download phase, then cut the network: past the limit the
+        // install must stop on its own instead of holding the foreground service forever.
+        val installingDeadline = System.currentTimeMillis() + 10_000
+        while (installer.stateOf(env.id) !is RootfsInstall.Installing &&
+            System.currentTimeMillis() < installingDeadline
+        ) {
+            Thread.sleep(10)
+        }
+        network.value = NetworkState(available = false, networkId = "none")
+        val idleDeadline = System.currentTimeMillis() + 10_000
+        while (installer.stateOf(env.id) !is RootfsInstall.Idle &&
+            System.currentTimeMillis() < idleDeadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(RootfsInstall.Idle, installer.stateOf(env.id))
+        assertEquals(0, installer.activeJobs.value)
     }
 
     @Test

@@ -59,6 +59,14 @@ internal interface EnvironmentBackend {
     /** Suspending because a real delete may have to unmount a chroot rootfs first. */
     suspend fun delete(id: Long): Boolean
     suspend fun deleteAll(ids: Set<Long>): Boolean
+    /** Stops [id]'s file install, keeping partial progress for a later resume. */
+    suspend fun cancelInstall(id: Long)
+    /**
+     * The app entered the foreground: resume installs that were waiting for it. Kept out of
+     * the backend's constructor because the backend may be built by the documents provider
+     * while the process is in the background, where a foreground service cannot start.
+     */
+    fun resumeInstalls()
 }
 
 internal class MockEnvironmentBackend(
@@ -120,9 +128,21 @@ internal class MockEnvironmentBackend(
         // The install state drives the Termux environment's card status; a process restart
         // mid-install resumes it because the downloader keeps its partial file.
         scope.launch { termux.state.collect(::applyTermuxInstall) }
-        if (termuxEnabled) termux.install()
-        // Rootfs environments follow their install the same way; unfinished ones resume.
+        // Rootfs environments follow their install the same way; unfinished ones resume via
+        // resumeInstalls once the app is really in front.
         scope.launch { rootfsInstaller.states.collect { applyRootfsInstalls() } }
+    }
+
+    override suspend fun cancelInstall(id: Long) {
+        val env = state.value.environments.find { it.id == id } ?: return
+        when {
+            env.distribution == Distribution.Termux -> termux.cancelAndWait()
+            env.rootfs != null -> rootfsInstaller.cancelAndWait(id)
+        }
+    }
+
+    override fun resumeInstalls() {
+        if (termuxEnabled) termux.install()
         savedEnvironments.filter { it.rootfs != null }.forEach(rootfsInstaller::autoResume)
     }
 
@@ -324,6 +344,11 @@ internal class MockEnvironmentBackend(
             environments = remaining,
             terminals = current.terminals.filterNot { it.environmentId in ids },
         )
+        // Stop installs still writing into these directories and wait for them to drain;
+        // the cancelled jobs keep their partial files, which the delete then removes.
+        for (env in eligible) {
+            if (env.rootfs != null) rootfsInstaller.cancelAndWait(env.id)
+        }
         // A deleted environment's files — rootfs, home, partial downloads — go with it.
         ids.forEach { id -> File(filesDir, "environments/$id").deleteRecursively() }
         return true

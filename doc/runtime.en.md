@@ -123,6 +123,7 @@ Not adopted:
   - every response's status code and `Content-Range` must match the request and the content must not be a web page; otherwise it counts as a failure and is never written to the file;
   - with `chunks`, each block is verified as soon as it completes and only bad blocks are downloaded again; the whole file and `size` are still verified at the end;
   - large downloads run in a foreground service with a notification, so moving to the background does not interrupt them.
+- Environment installs (the rootfs and the initial Termux file pack) can be cancelled at any time: downloaded segments are kept and a later run resumes where it stopped, and an install parked offline for more than 30 minutes stops on its own so the foreground service is not held forever. A rootfs directory counts as installed only after first-time setup writes the `.rootfs-ready` marker, and Termux's home and tcache are created before the prefix lands, so a session never attaches to a half-configured system.
 
 Not adopted: one catalog each for plugins and rootfs (two nearly identical formats and code paths); reading images.linuxcontainers.org directly in the app (depends on a third-party page structure and cannot list the original rootfs packages).
 
