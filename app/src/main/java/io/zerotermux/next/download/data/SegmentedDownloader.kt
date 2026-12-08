@@ -655,10 +655,12 @@ internal class SegmentedDownloader(
      * Tail phase: fewer incomplete segments than idle workers means connections would
      * drain early, so the segment with the most bytes left is cut in half and its back
      * half joins the queue for a waiting worker. Each side stays at least
-     * [minSplitPartBytes].
+     * [minSplitPartBytes]. Files below [smallFileThresholdBytes] stay on the single
+     * connection they were planned with, whatever the machine's speed.
      */
     private fun maybeSplitTail(control: Control, ctx: Context) {
         if (control.stopped()) return
+        if (ctx.request.size < smallFileThresholdBytes) return
         val incomplete = ctx.pool.incompleteCount()
         val idle = ctx.pool.idleCount()
         if (incomplete >= idle) return

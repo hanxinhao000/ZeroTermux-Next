@@ -120,6 +120,22 @@ class DownloaderTest {
     // endregion
 
     @Test
+    fun slowSmallFileIsNotSplitAcrossIdleConnections() = runBlocking {
+        // A slow transfer leaves the other workers idle long enough for the tail split to
+        // run; below the small-file threshold it must still keep the single connection.
+        val data = content(1024 * 1024, seed = 8)
+        val site = fakeSite(data) { bytesPerSecond = 512L * 1024 }
+        val downloader = downloaderOf(listOf(site))
+        val target = targetFile()
+
+        val result = withTimeout(20_000) { downloader.download(requestFor(data), target).await() }
+
+        assertTrue(result is DownloadResult.Success)
+        assertArrayEquals(data, target.readBytes())
+        assertEquals(1, site.requests.get())
+    }
+
+    @Test
     fun smallFileDownloadsOverOneConnection() = runBlocking {
         val data = content(1024 * 1024, seed = 7)
         val site = fakeSite(data)
