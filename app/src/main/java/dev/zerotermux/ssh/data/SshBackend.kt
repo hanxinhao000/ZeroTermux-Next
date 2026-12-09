@@ -183,6 +183,16 @@ internal class MockSshBackend(
         val current = state.value
         state.value = current.copy(sessions = current.sessions.filterNot { it.id == sessionId })
     }
+
+    /** Deletes an example host with its sessions and their retries; nothing here is persisted. */
+    fun delete(hostId: String) {
+        val current = state.value
+        current.sessions.filter { it.hostId == hostId }.forEach { reconnecting.remove(it.id)?.cancel() }
+        state.value = current.copy(
+            hosts = current.hosts.filterNot { it.id == hostId },
+            sessions = current.sessions.filterNot { it.hostId == hostId },
+        )
+    }
 }
 
 private fun sampleSystem(address: String): RemoteSystem = when {

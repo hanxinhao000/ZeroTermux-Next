@@ -43,6 +43,9 @@ internal class SshBackends(
     val reauthRequest = MutableStateFlow<SshReauthRequest?>(null)
     private var reauthSeq = 0L
 
+    /** The host the running [authFlow] signs in to, so deleting that host can end the attempt. */
+    private var authHostId: String? = null
+
     init {
         real.onReauthNeeded = { sessionId, hostId ->
             reauthRequest.value = SshReauthRequest(sessionId, hostId, ++reauthSeq)
@@ -55,6 +58,7 @@ internal class SshBackends(
     fun beginAuth(host: SshHost, key: SshKey?) {
         // Only one attempt runs at a time; a stale one would keep connecting unseen.
         authFlow.value?.cancel()
+        authHostId = host.id
         authFlow.value = if (host.id.startsWith(EXAMPLE_PREFIX)) {
             mock.authFlow(host, key)
         } else {
@@ -68,6 +72,7 @@ internal class SshBackends(
      */
     fun beginReauth(host: SshHost, key: SshKey?, sessionId: String) {
         authFlow.value?.cancel()
+        authHostId = host.id
         authFlow.value = if (host.id.startsWith(EXAMPLE_PREFIX)) {
             mock.authFlow(host, key)
         } else {
@@ -82,6 +87,20 @@ internal class SshBackends(
     fun clearAuth() {
         authFlow.value?.cancel()
         authFlow.value = null
+        authHostId = null
+    }
+
+    /**
+     * Deletes [hostId] on the backend that owns it, then drops the sign-in state aimed at
+     * it: an open dialog's attempt is cancelled and a pending re-auth forgotten, since
+     * both would otherwise finish into a host that no longer exists. The attempt ends
+     * first so a connection completing mid-delete cannot slip a pending connection past
+     * the backend's sweep.
+     */
+    fun delete(hostId: String) {
+        if (authHostId == hostId) clearAuth()
+        if (reauthRequest.value?.hostId == hostId) reauthRequest.value = null
+        if (hostId.startsWith(EXAMPLE_PREFIX)) mock.delete(hostId) else real.delete(hostId)
     }
 
     /**

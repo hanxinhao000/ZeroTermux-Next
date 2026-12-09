@@ -650,6 +650,14 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     }
 
     /**
+     * Deletes the SSH host [hostId]: the backend closes its sessions and drops everything
+     * keyed to it — trusted host key, remembered password, pending sign-in. The host, its
+     * sessions and the workspace entries they kept leave the lists through the same flows
+     * a manual close uses, so the home, sessions and shortcut state need no second step.
+     */
+    fun deleteSshHost(hostId: String) = ssh.delete(hostId)
+
+    /**
      * The transport [session] attaches: its real pty while the environment's files are on the
      * device, the mock shell while example data is on, and an already-ended transport when
      * neither applies — the boundary is the files on disk, not a flag.

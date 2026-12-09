@@ -26,20 +26,30 @@ import kotlinx.coroutines.launch
  * sign-in used is remembered per host so later sessions on the same host connect silently.
  */
 internal class RealSshBackend(
-    context: Context,
+    private val hostStore: SshHostStore,
     private val keyStore: SshKeyStore,
+    private val sessions: SshSessionHost,
     private val scope: CoroutineScope,
 ) {
-    private val appContext = context.applicationContext
-    private val hostStore = SshHostStore(
-        PreferencesKeyValueStorage(
-            appContext.getSharedPreferences(SshHostStore.PREFERENCES_NAME, Context.MODE_PRIVATE),
+    constructor(context: Context, keyStore: SshKeyStore, scope: CoroutineScope) : this(
+        SshHostStore(
+            PreferencesKeyValueStorage(
+                context.applicationContext.getSharedPreferences(
+                    SshHostStore.PREFERENCES_NAME,
+                    Context.MODE_PRIVATE,
+                ),
+            ),
+            PreferencesKeyValueStorage(
+                context.applicationContext.getSharedPreferences(
+                    SshHostStore.LEGACY_PREFERENCES,
+                    Context.MODE_PRIVATE,
+                ),
+            ),
         ),
-        PreferencesKeyValueStorage(
-            appContext.getSharedPreferences(SshHostStore.LEGACY_PREFERENCES, Context.MODE_PRIVATE),
-        ),
+        keyStore,
+        SshSessions.host(context.applicationContext),
+        scope,
     )
-    private val sessions = SshSessions.host(appContext)
 
     private val hosts = hostStore.hosts
     private val pendingConnections = mutableMapOf<String, PendingConnection>()
@@ -129,8 +139,35 @@ internal class RealSshBackend(
         } else {
             sessions.open(host, passwords[hostId], keyStore) ?: return null
         }
+        // A delete can land while the connect above was in flight; the session it produced
+        // belongs to a host that is gone, so it is dropped like a refused adoption.
+        if (hosts.value.none { it.id == hostId }) {
+            sessions.close(sessionId)
+            return null
+        }
         recordConnected(hostId)
         return sessionId
+    }
+
+    /**
+     * Deletes [hostId] and what belongs to it: its sessions close — the record leaves and
+     * the connection drops — a finished sign-in's unclaimed connection and the remembered
+     * password go, and the host record itself, trusted host key included, leaves the
+     * store. A key the host signed in with stays in the key store for the hosts and the
+     * SFTP sync that still use it.
+     */
+    fun delete(hostId: String) {
+        sessions.records.value.filter { it.hostId == hostId }.forEach { sessions.close(it.id) }
+        pendingConnections.remove(hostId)?.session?.let { stale ->
+            scope.launch {
+                try {
+                    stale.disconnect()
+                } catch (_: Exception) {
+                }
+            }
+        }
+        passwords.remove(hostId)
+        hostStore.update { list -> list.filterNot { it.id == hostId } }
     }
 
     /** The transport the workspace attaches for a real session; null for anything else. */
@@ -221,7 +258,5 @@ internal class RealSshBackend(
 
     companion object {
         const val EXAMPLE_PREFIX = "example-"
-        private const val PREFERENCES_NAME = "ssh_hosts"
-        private const val LEGACY_PREFERENCES = "mock_ssh"
     }
 }
