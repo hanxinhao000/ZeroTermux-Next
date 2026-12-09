@@ -245,7 +245,7 @@ internal object RootfsUnpack {
                             currentEntry = pending.member
                             val link = safeChild(root, pending.rel)
                             Files.createDirectories(link.parent)
-                            runCatching { Files.deleteIfExists(link) }
+                            Files.deleteIfExists(link)
                             val stored = link.parent.relativize(resolved)
                                 .toString().replace('\\', '/').ifEmpty { "." }
                             Files.createSymbolicLink(link, Paths.get(stored))
@@ -285,7 +285,7 @@ internal object RootfsUnpack {
                             currentEntry = pending.member
                             val link = safeChild(root, pending.rel)
                             Files.createDirectories(link.parent)
-                            runCatching { Files.deleteIfExists(link) }
+                            Files.deleteIfExists(link)
                             Files.createSymbolicLink(link, Paths.get(indFinal))
                             recordOwnership(ownership, pending.rel, pending.entry)
                         }
@@ -427,7 +427,7 @@ internal object RootfsUnpack {
         if (!resolved.startsWith(root)) throw UnsafeArchive()
         val stored = link.parent.relativize(resolved).toString().replace('\\', '/')
             .ifEmpty { "." }
-        runCatching { Files.deleteIfExists(link) }
+        Files.deleteIfExists(link)
         Files.createSymbolicLink(link, Paths.get(stored))
     }
 
