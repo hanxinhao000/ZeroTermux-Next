@@ -74,25 +74,25 @@
 
 同步文件由两个对象组成，三种传输方式只是存放它们的不同位置：
 
-- `config.json`：明文 JSON。顶层有 `format`（`zerotermux-sync`）、`schema`（格式版本号）与 `modifiedAt`（写入方的本地时间，Unix 毫秒）；`config` 段按小节组织（`sshHosts`、`runtimeProfiles`、`plugins`、`appearance`、`navigation`、`language`），小节缺省即不同步该项。读到不认识的 `format` 或 `schema` 直接拒绝，不认识的小节忽略，以后加内容不破坏旧版本。
-- `keys.ztenc`：私钥列表的 JSON 明文，用同步口令派生的密钥做 AES-GCM 加密后装进一个同样带 `format`、`schema`、`kdf`、`iterations`、`salt`、`iv`、`modifiedAt`、`data` 的 JSON 封套。KDF 用 PBKDF2-HMAC-SHA256（当前 210000 次迭代、16 字节盐），与 SSH 私钥口令保护同一套 JDK 自带算法，不引入新依赖；参数写在封套头部，以后可以调高迭代次数而不影响已写出的文件。GCM 同时负责完整性，口令错误与文件被改动报同一种失败。同步口令本身不保存、不上传，只在一次同步运行期间存在于内存；WebDAV 密码与 Workers 令牌用 Android Keystore 封存（与私钥材料同一机制、不同别名），界面上只显示“已设置”。
+- `config.json`：明文 JSON。顶层有 `format`（`zerotermux-sync`）、`schema`（格式版本号）与 `modifiedAt`（写入方的本地时间，Unix 毫秒）；`config` 段按小节组织（`sshHosts`、`runtimeProfiles`、`plugins`、`appearance`、`navigation`、`language`），小节缺省即不同步该项。读到无法识别的 `format` 或 `schema` 直接拒绝，无法识别的小节忽略，以后加内容不破坏旧版本。
+- `keys.ztenc`：私钥列表的 JSON 明文，用同步口令派生的密钥做 AES-GCM 加密后装入一个同样带 `format`、`schema`、`kdf`、`iterations`、`salt`、`iv`、`modifiedAt`、`data` 的 JSON 封套。KDF 用 PBKDF2-HMAC-SHA256（当前 210000 次迭代、16 字节盐），与 SSH 私钥口令保护同一套 JDK 自带算法，不引入新依赖；参数写在封套头部，以后可以调高迭代次数而不影响已写出的文件。GCM 同时负责完整性，口令错误与文件被改动报同一种失败。同步口令本身不保存、不上传，只在一次同步运行期间存在于内存；WebDAV 密码与 Workers 令牌用 Android Keystore 封存（与私钥材料同一机制、不同别名），界面上只显示“已设置”。
 
 传输方式：
 
 - **WebDAV**：标准的 MKCOL/PROPFIND/GET/PUT 与 HTTP 基本认证，只走 https；http 只在本地测试服务器上由应用内部的开关放开，用户配置拒绝它。
 - **SFTP**：复用 SSH 连接的认证流程（`ssh/` 包），含主机密钥确认、主密钥被拒后依次尝试用户其他密钥并把被接受者记为主机认证密钥的规则；文件放在用户指定的目录下，目录不存在时逐级创建。
-- **Workers**：`tools/sync-worker/` 里的最小 Cloudflare Worker，以 Bearer 令牌认证，对两个对象提供 GET/HEAD/PUT，版本与修改时间放在响应头。缺 KV 绑定、缺令牌、令牌不对分别返回 `missing_kv_binding`、`missing_token` 与 401 `unauthorized`（错误同时带 `X-Sync-Error` 头，HEAD 回复没有 body 也能读到），应用映射成各自的失败文案。应用端只依赖这组接口契约，不绑定 Cloudflare，任何实现同样协议的服务都能用。部署有三种方式：
-  - **Deploy to Cloudflare 按钮**：应用同步设置里选 Workers 时出现“部署到 Cloudflare”一行，点开即 Cloudflare 的部署页；同一链接也可以直接打开 `https://deploy.workers.cloudflare.com/?url=https://github.com/hanxinhao000/ZeroTermux-Next/tree/main/tools/sync-worker`。部署页把 `tools/sync-worker/` 子目录当作仓库根目录，按其中的 `wrangler.toml` 自动创建 KV 命名空间并绑定 `SYNC_KV`，并在部署时询问 Secret `SYNC_TOKEN` 的值：填一段长随机字符串（例如 `openssl rand -hex 32` 生成的），同一个值填进应用。仓库必须公开。
+- **Workers**：`tools/sync-worker/` 里的最小 Cloudflare Worker，以 Bearer 令牌认证，对两个对象提供 GET/HEAD/PUT，版本与修改时间放在响应头。缺 KV 绑定、缺令牌、令牌不对分别返回 `missing_kv_binding`、`missing_token` 与 401 `unauthorized`（错误同时带 `X-Sync-Error` 头，HEAD 响应不含正文时也能读取），应用映射成各自的失败文案。应用端只依赖这组接口契约，不绑定 Cloudflare，任何实现同样协议的服务都能用。部署有三种方式：
+  - **Deploy to Cloudflare 按钮**：应用同步设置里选 Workers 时出现“部署到 Cloudflare”一行，点开即 Cloudflare 的部署页；同一链接也可以直接打开 `https://deploy.workers.cloudflare.com/?url=https://github.com/hanxinhao000/ZeroTermux-Next/tree/main/tools/sync-worker`。部署页把 `tools/sync-worker/` 子目录当作仓库根目录，按其中的 `wrangler.toml` 自动创建 KV 命名空间并绑定 `SYNC_KV`，并在部署时询问 Secret `SYNC_TOKEN` 的值：填一段长随机字符串（例如 `openssl rand -hex 32` 生成的），同一个值填入应用。仓库必须公开。
   - **控制台粘贴**：不需要 wrangler、npm 或构建：
     1. Cloudflare 控制台进入 Workers & Pages，点 Create，选 Hello World 模板并部署；
     2. 打开新建的 Worker，进入代码编辑器，删掉默认代码，粘贴 `worker.js` 全文，点 Deploy；
     3. 在 Storage & Databases 的 KV 里新建一个命名空间（名字随意，例如 SYNC_KV）；
     4. 回到 Worker 的 Settings → Bindings，添加 KV namespace 绑定：变量名必须是 `SYNC_KV`，命名空间选刚建的那个；
-    5. 在 Worker 的 Settings → Variables and Secrets 里添加 Secret：名称 `SYNC_TOKEN`，值是一段长随机字符串，同时记下填进应用；
+    5. 在 Worker 的 Settings → Variables and Secrets 里添加 Secret：名称 `SYNC_TOKEN`，值是一段长随机字符串，同时记下并填入应用；
     6. 复制 Worker 的地址（`https://<名字>.<子域>.workers.dev`），在应用同步设置里选 Workers，填地址与同一个令牌。
   - **wrangler**：在 `tools/sync-worker/` 目录执行 `wrangler deploy`（自动创建资源需要 Wrangler 4.45.0 以上），首次部署创建 KV 命名空间并把 ID 写回 `wrangler.toml`；`SYNC_TOKEN` 用 `wrangler secret put SYNC_TOKEN` 设置，值与上面相同。
 
-冲突规则：同步是三方合并，不再比较修改时间。应用把上次完成交换时两边一致的内容按同步目标存为基准（`files/sync-baselines/` 下每个目标一个文件，文件名是目标标识的 SHA-256 摘要；目标标识由同步方式与定位信息组成——WebDAV 与 Workers 是地址，SFTP 是主机、端口、用户与目录，不含密码、令牌等凭据，地址与目录先规范化，大小写、默认端口与末尾斜杠不影响同一性；私钥只存每把的 id 与内容指纹，不存密钥本体）。只保留当前目标的基准：写入新目标的基准时删除其余目标的文件，没有基准的目标按首次同步处理（远端为空则上传，远端有内容按基准为空合并）。每次同步把本机、远端与该目标的基准逐项比较：只有一方相对基准有改动时该方生效；两边都改了且结果不同的条目成为冲突，由同步对话框逐项选择保留哪一边，全部选完才写入。删除对编辑按冲突处理，删除对未改动则静默生效。远端缺失的文件视为仍是基准的内容，不会被当成“远端删掉了一切”。同步方向由界面上的操作决定：“立即同步”按合并结果双向交换，“从远端恢复”总是让远端整体覆盖本机；任何一方要覆盖对方之前，确认框分别列出本机将接收与远端将接收的小节。每次要覆盖一方内容前，当前内容先存为同步前的版本（`files/sync-snapshots/`，每侧最多保留 5 份），设置页可把这些版本恢复到本机（不上传）。写入一律是条件写入：应用把先前读到的版本标记（Workers 的版本号、WebDAV 的 ETag、SFTP 的内容哈希）随写入回传，远端在读与写之间被改动时写入被拒绝，本轮重读合并一次，再被拒绝则本次同步失败；无法提供版本标记的存储（如不返回 ETag 的 WebDAV）报不支持。SFTP 没有原生条件写入，用“写临时文件、复核目标哈希、再改名”近似，复核与改名之间仍有无法消除的极窄窗口。`modifiedAt` 只用于展示，不再决定方向。界面规则见 design.md。
+冲突规则：同步是三方合并，不再比较修改时间。应用把上次完成交换时两边一致的内容按同步目标存为基准（`files/sync-baselines/` 下每个目标一个文件，文件名是目标标识的 SHA-256 摘要；目标标识由同步方式与定位信息组成：WebDAV 与 Workers 是地址，SFTP 是主机、端口、用户与目录，不含密码、令牌等凭据，地址与目录先规范化，大小写、默认端口与末尾斜杠不影响同一性；私钥只存每把的 id 与内容指纹，不存密钥本体）。只保留当前目标的基准：写入新目标的基准时删除其余目标的文件，没有基准的目标按首次同步处理（远端为空则上传，远端有内容按基准为空合并）。每次同步把本机、远端与该目标的基准逐项比较：只有一方相对基准有改动时该方生效；两边都改了且结果不同的条目成为冲突，由同步对话框逐项选择保留哪一边，全部选完才写入。删除对编辑按冲突处理，删除对未改动则静默生效。远端缺失的文件视为仍是基准的内容，不会被当成“远端删掉了一切”。同步方向由界面上的操作决定：“立即同步”按合并结果双向交换，“从远端恢复”总是让远端整体覆盖本机；任何一方要覆盖对方之前，确认框分别列出本机将接收与远端将接收的小节。每次要覆盖一方内容前，当前内容先存为同步前的版本（`files/sync-snapshots/`，每侧最多保留 5 份），设置页可把这些版本恢复到本机（不上传）。写入一律是条件写入：应用把先前读到的版本标记（Workers 的版本号、WebDAV 的 ETag、SFTP 的内容哈希）随写入回传，远端在读与写之间被改动时写入被拒绝，本轮重读合并一次，再被拒绝则本次同步失败；无法提供版本标记的存储（如不返回 ETag 的 WebDAV）报不支持。SFTP 没有原生条件写入，用“写临时文件、复核目标哈希、再改名”近似，复核与改名之间仍有无法消除的极窄窗口。`modifiedAt` 只用于展示，不再决定方向。界面规则见 design.md。
 
 自动同步由设置页的“自动同步配置”开关控制，默认关；关着时行为与只有手动同步时完全一样。规则：
 
@@ -103,7 +103,7 @@
 
 不采用：
 
-- 私钥与配置放进同一个文件：配置是明文，私钥必须加密，分开后口令只保护需要保护的部分，配置也能在不设口令时照常同步。
+- 私钥与配置放入同一个文件：配置是明文，私钥必须加密，分开后口令只保护需要保护的部分，配置也能在不设口令时照常同步。
 - 用 Android Keystore 直接加密同步文件：Keystore 的密钥不可导出，换机或重装后旧文件无法解密；同步口令是用户自己记住的秘密，才是跨设备的钥匙。
 - 全自动的后台同步：不定时唤醒，也不自动下载远端较新的内容；自动同步只覆盖“本机较新则上传”这一种情况，见上文。
 

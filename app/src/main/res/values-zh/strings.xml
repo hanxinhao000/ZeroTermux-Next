@@ -180,12 +180,12 @@
     <string name="sync_fail_local">同步失败</string>
     <string name="sync_fail_worker_no_storage">Worker 没有绑定存储</string>
     <string name="sync_fail_worker_no_token">Worker 没有设置令牌</string>
-    <string name="sync_fail_worker_bad_token">令牌不对</string>
-    <string name="sync_fail_needs_input">自动同步需要你的输入</string>
-    <string name="sync_fail_remote_changed">远端正在被修改，请稍后再试</string>
-    <string name="sync_fail_unsupported">该同步位置无法保证写入安全</string>
+    <string name="sync_fail_worker_bad_token">令牌不正确</string>
+    <string name="sync_fail_needs_input">自动同步无法在无人操作时完成，请手动同步一次</string>
+    <string name="sync_fail_remote_changed">远端内容在同步过程中发生变化，请稍后重试</string>
+    <string name="sync_fail_unsupported">该同步位置不支持安全写入</string>
     <string name="sync_key_sync">私钥同步</string>
-    <string name="sync_key_sync_hint">SSH 私钥用同步口令加密后一起同步</string>
+    <string name="sync_key_sync_hint">SSH 私钥使用同步口令加密后随配置一同同步</string>
     <string name="sync_key_sync_set">已设置</string>
     <string name="sync_key_sync_enable">设置同步口令</string>
     <string name="sync_key_sync_change">修改</string>
@@ -227,7 +227,7 @@
     <string name="sync_workers_deploy">部署到 Cloudflare</string>
     <string name="sync_workers_deploy_hint">部署时需设置令牌，部署完成后请将同一令牌填入下方的 %1$s。</string>
     <string name="sync_auto">自动同步配置</string>
-    <string name="sync_auto_hint">应用回到前台时检查：远端未变化时配置改动每 24 小时最多上传一次，远端有变化只报告不下载，也不同步私钥。</string>
+    <string name="sync_auto_hint">应用回到前台时检查：远端未变化时，配置改动每 24 小时最多上传一次；远端有变化时只提示，不下载，也不同步私钥。</string>
     <string name="sync_snapshots">同步前的版本</string>
     <string name="sync_snapshots_empty">暂无记录</string>
     <string name="sync_snapshot_origin_local">本机</string>
