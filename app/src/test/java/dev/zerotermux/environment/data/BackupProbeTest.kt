@@ -1,6 +1,7 @@
 package dev.zerotermux.environment.data
 
 import dev.zerotermux.environment.BackupInspection
+import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.runtime.ElfArchitecture
@@ -206,6 +207,21 @@ class BackupProbeTest {
         val distro = result as BackupInspection.Distro
         assertEquals("zerotermux-rootfs", distro.format)
         assertEquals("debian", distro.distributionId)
+    }
+
+    @Test
+    fun osReleaseArchIsDetectedAsArch() {
+        val archive = tar(
+            listOf(
+                Entry("etc/", dir = true),
+                Entry("etc/os-release", osRelease("arch", "2026.01.0", "Arch Linux")),
+                Entry("bin/", dir = true),
+                Entry("bin/sh", arm64),
+            ),
+        )
+        val distro = probe(archive) as BackupInspection.Distro
+        assertEquals(Distribution.Arch, distro.distribution)
+        assertEquals("arch", distro.distributionId)
     }
 
     // ---- architecture refusal ---------------------------------------------------

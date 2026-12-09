@@ -1,6 +1,7 @@
 package dev.zerotermux.ssh
 
 import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.distributionOfId
 
 internal data class SshHost(
     val id: String,
@@ -41,13 +42,12 @@ internal sealed interface SshConnection {
 
 /** `ID` and `PRETTY_NAME` from os-release. */
 internal data class RemoteSystem(val id: String, val prettyName: String) {
-    /** Distributions with a bundled logo; anything else shows the generic server icon. */
-    val distribution: Distribution? get() = when (id) {
-        "debian", "raspbian" -> Distribution.Debian
-        "ubuntu" -> Distribution.Ubuntu
-        "alpine" -> Distribution.Alpine
-        else -> null
-    }
+    /**
+     * The shared id table's bucket for the host's os-release `ID`; ids it does not know stay
+     * unmarked, and a remote host is never Termux — that bucket belongs to environments.
+     */
+    val distribution: Distribution? get() =
+        distributionOfId(id)?.takeUnless { it == Distribution.Termux }
 }
 
 internal data class SshHostDraft(

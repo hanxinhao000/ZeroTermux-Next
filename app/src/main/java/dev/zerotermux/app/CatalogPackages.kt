@@ -15,6 +15,7 @@ import dev.zerotermux.environment.DistributionPackage
 import dev.zerotermux.environment.PackageOrigin
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.data.distributionCatalog
+import dev.zerotermux.environment.distributionOfId
 import dev.zerotermux.plugins.LocalizedText
 
 /**
@@ -41,20 +42,8 @@ private fun LocalizedText.localized(): String {
 }
 
 /** The icon bucket a catalog `distribution` id falls into; unknown ids share the generic one. */
-internal fun catalogBucket(distribution: String): Distribution = when (distribution.lowercase()) {
-    "debian" -> Distribution.Debian
-    "ubuntu" -> Distribution.Ubuntu
-    "alpine" -> Distribution.Alpine
-    "kali" -> Distribution.Kali
-    "archlinux" -> Distribution.Arch
-    "fedora" -> Distribution.Fedora
-    "rockylinux" -> Distribution.Rocky
-    "opensuse" -> Distribution.OpenSuse
-    "openeuler" -> Distribution.OpenEuler
-    "voidlinux" -> Distribution.Void
-    "termux" -> Distribution.Termux
-    else -> Distribution.Other
-}
+internal fun catalogBucket(distribution: String): Distribution =
+    distributionOfId(distribution) ?: Distribution.Other
 
 private fun RootfsFormat.catalogName(): String = when (this) {
     RootfsFormat.ZerotermuxBackup -> "zerotermux-backup"

@@ -1,6 +1,9 @@
 package dev.zerotermux.ssh
 
+import dev.zerotermux.environment.Distribution
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,5 +34,19 @@ class SshHostTest {
         assertFalse(hosts.hasSameEndpoint("a", "nas.local", "admin", 22))
         // Editing it onto another host's endpoint still conflicts.
         assertTrue(listOf(host("a"), host("b", address = "pi.local")).hasSameEndpoint("a", "pi.local", "admin", 22))
+    }
+
+    @Test
+    fun `a remote system is bucketed by the shared id table`() {
+        assertEquals(Distribution.Debian, RemoteSystem("raspbian", "Raspberry Pi OS").distribution)
+        assertEquals(Distribution.Arch, RemoteSystem("arch", "Arch Linux").distribution)
+        assertEquals(Distribution.OpenSuse, RemoteSystem("opensuse-leap", "openSUSE Leap").distribution)
+        assertEquals(Distribution.OpenEuler, RemoteSystem("openEuler", "openEuler").distribution)
+    }
+
+    @Test
+    fun `an unknown remote system stays unmarked and never Termux`() {
+        assertNull(RemoteSystem("linuxmint", "Linux Mint").distribution)
+        assertNull(RemoteSystem("termux", "Termux").distribution)
     }
 }

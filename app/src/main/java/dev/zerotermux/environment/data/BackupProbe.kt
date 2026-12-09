@@ -3,6 +3,7 @@ package dev.zerotermux.environment.data
 import dev.zerotermux.environment.BackupInspection
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.distributionOfId
 import dev.zerotermux.runtime.ElfArchitecture
 import dev.zerotermux.runtime.data.MANIFEST_FILE_NAME
 import dev.zerotermux.runtime.data.TERMUX_HOME_ENTRY
@@ -403,13 +404,7 @@ internal object BackupProbe {
         return ElfArchitecture.Unknown
     }
 
-    private fun distributionOf(id: String?): Distribution = when (id?.lowercase()) {
-        "debian" -> Distribution.Debian
-        "ubuntu" -> Distribution.Ubuntu
-        "alpine" -> Distribution.Alpine
-        "termux" -> Distribution.Termux
-        else -> Distribution.Other
-    }
+    private fun distributionOf(id: String?): Distribution = distributionOfId(id) ?: Distribution.Other
 
     private fun runtimeOf(name: String?): RuntimeKind? = when (name?.lowercase()) {
         "proot" -> RuntimeKind.PRoot
