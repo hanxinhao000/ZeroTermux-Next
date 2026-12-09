@@ -15,8 +15,8 @@
     <string name="runtime_chroot_ng">chroot-ng 环境（User）</string>
     <string name="runtime_chroot">chroot 环境（SU）</string>
     <string name="runtime_proot_body">兼容性最好，启动程序和读写文件较慢。</string>
-    <string name="runtime_chroot_ng_body">启动程序和读写文件快得多，部分程序可能无法运行。</string>
-    <string name="runtime_chroot_body">接近原生速度，挂载由 su 完成；以 root 身份做的改动可能影响 Android。</string>
+    <string name="runtime_chroot_ng_body">启动程序和读写文件明显更快，但部分程序可能无法运行。</string>
+    <string name="runtime_chroot_body">接近原生速度，挂载由 su 完成；以 root 身份进行的修改可能影响 Android 系统。</string>
     <string name="runtime_plugin">插件运行时</string>
     <string name="runtime_plugin_provided">由 %1$s 提供</string>
     <string name="runtime_root">需要 root</string>
@@ -52,14 +52,14 @@
     <string name="profile_dns">DNS 服务器</string>
     <string name="profile_dns_hint">用逗号分隔；留空则跟随网络</string>
     <string name="profile_fake_root">模拟 root 身份</string>
-    <string name="profile_fake_root_body">程序以为自己是 root，软件包管理器需要这样。</string>
+    <string name="profile_fake_root_body">让程序视当前为 root 身份，软件包管理器通常需要此项。</string>
     <string name="profile_isolate">独立命名空间</string>
     <string name="profile_isolate_body">进程、挂载和主机名与 Android 分开。</string>
     <string name="profile_memory">内存上限（MB）</string>
     <string name="profile_cpu">CPU 上限（1 到 100%）</string>
     <string name="profile_no_limit">不限</string>
     <string name="profile_hostname">主机名</string>
-    <string name="profile_hostname_hint">留空则沿用设备的</string>
+    <string name="profile_hostname_hint">留空则沿用设备主机名</string>
     <string name="profile_read_only_root">系统目录只读</string>
     <string name="profile_read_only_root_body">只有添加的目录可以写入。</string>
     <string name="debug_rooted">设备已 root</string>
@@ -95,7 +95,7 @@
     <string name="stop">停止</string>
     <string name="stop_environment">停止环境</string>
     <string name="stop_confirmation">停止 %1$s？</string>
-    <string name="stop_confirmation_active">此环境中有 1 个终端会话。停止环境也会结束它。</string>
+    <string name="stop_confirmation_active">此环境中有 1 个终端会话，停止环境将同时结束该会话。</string>
     <string name="stop_confirmation_idle">下次使用时，需要重新启动此环境。</string>
     <string name="cancel">取消</string>
     <string name="environment_details">环境详情</string>
@@ -285,7 +285,7 @@
     <string name="clear_selection">清除全选</string>
     <string name="action_export">导出</string>
     <string name="action_delete">删除</string>
-    <string name="batch_export_result">已导出 %2$d 个环境中的 %1$d 个。</string>
+    <string name="batch_export_result">共 %2$d 个环境，已导出 %1$d 个。</string>
     <string name="batch_delete_configs_only">所选环境中的文件将一并删除，无法恢复。</string>
     <plurals name="selection_count">
         <item quantity="other">已选 %d 项</item>
@@ -348,8 +348,8 @@
     <string name="plugin_tampered_title">插件已停用</string>
     <string name="plugin_tampered_body">插件文件在安装后被修改，应用已将其停用。请卸载后重新安装再使用。</string>
     <string name="plugin_termux_access">Termux 环境</string>
-    <string name="plugin_termux_access_body">在 Termux 环境中，插件不更换根目录，拥有与应用相同的文件权限：它能读写应用的全部数据，包括其他插件、设置和完整性校验记录。其他环境中插件文件不带写权限并会核对改动；PRoot 的假根仍能改写它们，任何改动都会让插件在下次启动时停用。</string>
-    <string name="plugin_changes">会改变什么</string>
+    <string name="plugin_termux_access_body">在 Termux 环境中，插件与应用共享文件权限，可读写应用全部数据（包括其他插件、设置和完整性校验记录）。其他环境中插件文件为只读并会校验完整性；PRoot 模拟的 root 仍可能修改这些文件，一旦检测到改动，插件将在下次启动时停用。</string>
+    <string name="plugin_changes">影响范围</string>
     <string name="plugin_changes_note">以下内容由开发者声明。插件安装后以你的身份运行。</string>
     <string name="plugin_changes_ui">界面</string>
     <string name="plugin_changes_exec">执行</string>
@@ -361,7 +361,7 @@
     <string name="plugin_verified">已验证身份</string>
     <string name="plugin_details">插件详情</string>
     <string name="uninstall_confirm">卸载 %1$s？</string>
-    <string name="uninstall_body">插件的设置和数据会一并删除。只想暂时不用，可以关闭“启用”。</string>
+    <string name="uninstall_body">插件的设置和数据会一并删除。若仅需暂时停用，可关闭“启用”。</string>
     <string name="plugin_no_results">没有符合条件的插件</string>
     <string name="all_environments">所有环境</string>
     <string name="plugin_installs">%1$s 次安装</string>
@@ -446,7 +446,7 @@
     <string name="plugin_task_ok">成功</string>
     <string name="plugin_task_failed">失败</string>
     <string name="plugin_install_from_file">从文件安装</string>
-    <string name="plugin_install_from_file_body">选择文件中的 .ztplugin 安装包。</string>
+    <string name="plugin_install_from_file_body">从本机选择 .ztplugin 安装包。</string>
     <string name="plugin_rollback">回退版本</string>
     <string name="plugin_import_failed">无法安装插件</string>
     <string name="plugin_import_not_zip">此文件不是 .ztplugin 安装包。</string>
@@ -477,7 +477,7 @@
     <string name="plugin_exec_background">在后台运行</string>
     <string name="plugin_exec_scripts">在环境中运行脚本</string>
     <string name="close_session_confirm">关闭会话 %1$d？</string>
-    <string name="close_session_running">%1$s 仍在运行，关闭会话会结束它。</string>
+    <string name="close_session_running">%1$s 仍在运行，关闭会话将终止该进程。</string>
     <string name="plugin_extra_keys_whatsnew">1.2.0：按键布局可按环境分别保存。</string>
     <string name="plugin_colors_whatsnew">2.1.0：新增 8 套浅色配色，修正深色背景下的选中文字颜色。</string>
     <string name="plugin_mirror_whatsnew">0.9.4：测速改为并行进行，结果按延迟排序。</string>
@@ -550,7 +550,7 @@
     <string name="shortcut_ssh">远程 SSH</string>
     <string name="shortcut_connect_to">连接 %1$s</string>
     <string name="repair_mode">修复模式</string>
-    <string name="repair_notice">本次打开不加载插件，未完成的环境安装也保持暂停。修复后点“退出修复模式”恢复正常使用。</string>
+    <string name="repair_notice">本次打开不加载插件，未完成的环境安装也保持暂停。修复后点击“退出修复模式”恢复正常使用。</string>
     <string name="repair_environments">环境</string>
     <string name="repair_env_ok">正常</string>
     <string name="repair_env_failed">上次启动失败</string>
@@ -560,7 +560,7 @@
     <string name="repair_plugins_session">本次未加载插件</string>
     <string name="repair_plugins_session_detail">退出修复模式后恢复加载。</string>
     <string name="repair_plugins_all">全部插件</string>
-    <string name="repair_plugins_disable_detail">停用后以后每次打开都不加载。</string>
+    <string name="repair_plugins_disable_detail">停用后，后续启动应用将不再加载。</string>
     <string name="repair_plugins_disabled">全部插件已停用</string>
     <string name="repair_exit">退出修复模式</string>
     <string name="repair_action_disable">全部停用</string>
@@ -577,7 +577,7 @@
     <string name="ssh_key_passphrase_optional">口令（可选）</string>
     <string name="ssh_key_passphrase_purpose">设置后，每次使用这个密钥都需要输入口令。</string>
     <string name="ssh_key_generate_action">生成</string>
-    <string name="ssh_key_register_body">先连接安全密钥，点“注册”后按提示触摸它。</string>
+    <string name="ssh_key_register_body">先连接安全密钥，点击“注册”后按提示触碰安全密钥。</string>
     <string name="ssh_key_require_pin">使用时需要输入 PIN</string>
     <string name="ssh_key_register_action">注册</string>
     <string name="ssh_keys_empty">还没有 SSH 密钥。生成或导入后，可用于连接 SSH 主机和 SFTP 同步。</string>
@@ -614,7 +614,7 @@
     </plurals>
     <string name="ai_assistant">AI 助手</string>
     <string name="ai_enable">启用 AI 助手</string>
-    <string name="ai_enable_body">让 AI 在终端里替你完成任务，你可以随时停止。</string>
+    <string name="ai_enable_body">允许 AI 在终端中协助执行任务，可随时中止。</string>
     <string name="ai_off">未开启</string>
     <string name="ai_no_connection">未设置连接</string>
     <string name="ai_connection">连接方式</string>
@@ -647,10 +647,10 @@
     <string name="ssh_connecting">正在连接</string>
     <string name="ssh_signing_in">正在登录</string>
     <string name="ssh_host_key_new">确认主机</string>
-    <string name="ssh_host_key_new_body">这是第一次连接这台主机。请向主机的管理员核对下面的指纹，一致再连接。</string>
+    <string name="ssh_host_key_new_body">首次连接该主机。请向管理员核对下方指纹，确认一致后再连接。</string>
     <string name="ssh_host_key_trust">信任并连接</string>
     <string name="ssh_host_key_changed">主机指纹已改变</string>
-    <string name="ssh_host_key_changed_body">这台主机出示的指纹与上次连接时不同。可能是系统重装过，也可能是另一台机器在冒充它。弄清原因之前不要连接。</string>
+    <string name="ssh_host_key_changed_body">这台主机出示的指纹与上次连接时不同。可能是系统重装过，也可能是另一台机器在冒充它。确认原因前请勿连接。</string>
     <string name="ssh_host_key_previous">上次连接</string>
     <string name="ssh_host_key_current">这次连接</string>
     <string name="ssh_host_key_dont_connect">不连接</string>
@@ -688,7 +688,7 @@
     <string name="ai_fail_rate_limited">请求过于频繁，请稍后再试。</string>
     <string name="ai_fail_rejected">服务拒绝了这次请求。</string>
     <string name="ai_fail_server">服务返回了错误。</string>
-    <string name="ai_fail_malformed">无法读取服务的回答。</string>
+    <string name="ai_fail_malformed">无法解析服务响应。</string>
     <string name="ai_fail_unexpected">出现错误，请重试。</string>
     <string name="ai_key_not_set">未设置</string>
     <string name="ai_done_step_limit">已执行 %1$d 步后停止，任务可能尚未完成。</string>
@@ -700,8 +700,8 @@
     <string name="ai_send_context">附带环境信息</string>
     <string name="ai_send_context_body">发行版和当前目录，用来给出适合这个环境的命令。</string>
     <string name="ai_includes">附带：%1$s</string>
-    <string name="ai_command_output">AI 运行的命令的输出</string>
-    <string name="ai_task_hint">让 AI 做什么</string>
+    <string name="ai_command_output">AI 执行命令的输出</string>
+    <string name="ai_task_hint">输入要交给 AI 的任务</string>
     <string name="ai_start">开始</string>
     <string name="ai_agent_working">AI 正在操作终端</string>
     <string name="ai_agent_thinking">正在决定下一步</string>
@@ -709,11 +709,11 @@
     <string name="ai_run">运行</string>
     <string name="ai_skip">跳过</string>
     <string name="ai_stop">停止</string>
-    <string name="ai_agent_stopped">已停止，终端交还给你。</string>
+    <string name="ai_agent_stopped">已停止，终端已恢复手动控制。</string>
     <string name="ai_agent_session_ended">会话已结束或连接中断，任务没有完成。</string>
     <string name="ai_agent_done">完成</string>
     <string name="ai_waiting_confirmation">AI 等待确认</string>
-    <string name="ai_close_session_body">AI 正在操作这个会话，关闭会停止它。</string>
+    <string name="ai_close_session_body">AI 正在操作此会话，关闭将中止当前任务。</string>
     <string name="ai_approval">执行前确认</string>
     <string name="ai_approval_read_only">只读命令直接运行，其余先确认</string>
     <string name="ai_approval_every">每条命令都先确认</string>
@@ -730,13 +730,13 @@
     <string name="ai_done_upgrade">软件包已全部升级到最新版本。</string>
     <string name="ai_done_disk">根分区已用 41%%，剩余 18 GB；当前目录中占用最多的是 projects，2.1 GB。</string>
     <string name="ai_done_memory">内存共 3.8 GB，已用 1.2 GB。</string>
-    <string name="ai_done_unknown">没能理解这个任务。换一种说法，或描述要完成的具体操作。</string>
-    <string name="ai_done_install_skipped">没有安装 %1$s：安装这一步被跳过了。</string>
+    <string name="ai_done_unknown">无法理解该任务。请换一种表述，或说明具体要执行的操作。</string>
+    <string name="ai_done_install_skipped">未安装 %1$s：已跳过安装步骤。</string>
     <string name="ai_done_install_unverified">已安装 %1$s，没有确认版本。</string>
-    <string name="ai_done_upgrade_skipped">软件包没有升级：升级这一步被跳过了。</string>
-    <string name="ai_done_check_skipped">没有完成：查看这一步被跳过了。</string>
+    <string name="ai_done_upgrade_skipped">软件包未升级：已跳过升级步骤。</string>
+    <string name="ai_done_check_skipped">任务未完成：已跳过查看步骤。</string>
     <plurals name="runtime_profile_shared">
-        <item quantity="other">有 %1$d 个环境使用这个方案，修改会同时影响它们。</item>
+        <item quantity="other">有 %1$d 个环境使用此方案，修改将同时应用于这些环境。</item>
     </plurals>
     <plurals name="runtime_profile_used_by">
         <item quantity="other">%1$d 个环境使用</item>
@@ -747,7 +747,7 @@
     <string name="problem_report">问题报告</string>
     <string name="problem_report_entry">发送问题报告</string>
     <string name="problem_report_preview">报告包含以下内容，发送前可以核对。</string>
-    <string name="problem_report_field_problem">出了什么问题</string>
+    <string name="problem_report_field_problem">问题类型</string>
     <string name="problem_report_field_time">时间</string>
     <string name="problem_report_field_device">设备</string>
     <string name="problem_report_field_android">Android 版本</string>
@@ -765,7 +765,7 @@
     <string name="problem_report_failed">问题报告发送失败。请检查网络后重试。</string>
     <string name="problem_report_done">完成</string>
     <string name="problem_report_privacy">报告不包含终端内容、命令、文件名、主机地址、用户名、密钥和任何输入的内容。</string>
-    <string name="problem_report_crash_title">上次运行时应用崩溃了</string>
+    <string name="problem_report_crash_title">上次运行时应用发生崩溃</string>
     <string name="problem_report_crash_body">已保存一份崩溃报告。可以查看报告内容并发送，帮助定位问题。</string>
     <string name="problem_report_crash_send">查看并发送</string>
     <string name="problem_report_crash_decline">不发送</string>
