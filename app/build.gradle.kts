@@ -349,6 +349,10 @@ abstract class CheckMinifiedMappingTask : DefaultTask() {
         "dev.zerotermux.terminal.data.PtyProcess" to setOf(
             "nativeSpawn", "nativeWaitPid", "nativeKill", "nativeSetWindowSize", "nativeClose",
         ),
+        // libztpty.so binds Java_dev_zerotermux_environment_data_AndroidGroups_<method>.
+        "dev.zerotermux.environment.data.AndroidGroups" to setOf(
+            "nativeUserName", "nativeGroupIds",
+        ),
         // termlib's libvterm binds Java_org_connectbot_terminal_TerminalNative_<method>.
         "org.connectbot.terminal.TerminalNative" to setOf(
             "nativeInit", "nativeDestroy", "nativeWriteInputBuffer", "nativeWriteInputArray",
