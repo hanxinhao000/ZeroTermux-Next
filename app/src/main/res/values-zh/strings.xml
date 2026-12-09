@@ -363,11 +363,11 @@
     <string name="other_ways">其他方式</string>
     <string name="home_empty_title">没有可显示的内容</string>
     <string name="home_empty_body">本地环境和 SSH 主机在显示设置中被隐藏，或者还没有添加。</string>
-    <string name="enable_termux">启用 Termux 原生环境</string>
+    <string name="add_termux">添加 Termux 原生环境</string>
     <string name="other_distributions">下载其他发行版</string>
     <string name="from_cloud_body">下载 Ubuntu、Debian 等发行版。需要联网。</string>
     <string name="from_local_body">从之前导出的备份文件恢复环境。</string>
-    <string name="termux_default_body">使用 Termux 自带的命令行环境，首次使用时下载官方基础包。</string>
+    <string name="termux_default_body">Termux 的命令行环境与软件包管理器，随应用附带，不需要下载。</string>
     <string name="plugin_search">搜索插件</string>
     <string name="filter_all">全部</string>
     <string name="filter_installed">已安装</string>

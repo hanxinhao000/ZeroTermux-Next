@@ -105,7 +105,7 @@ internal fun EnvironmentHome(
     onInstallRecommended: (CatalogRootfs) -> Unit,
     /** False when the build has no download sites: the first-run card offers no download entry. */
     catalogConfigured: Boolean,
-    onEnableTermux: () -> Unit,
+    onAddTermux: () -> Unit,
     onResume: (TerminalSession) -> Unit,
     missingPermissions: List<AppPermission>,
     onDismissPermissions: () -> Unit,
@@ -170,7 +170,7 @@ internal fun EnvironmentHome(
                         recommended = recommended,
                         onInstallRecommended = onInstallRecommended,
                         onOtherDistribution = onCreate,
-                        onEnableTermux = onEnableTermux,
+                        onAddTermux = onAddTermux,
                         onAddSsh = onAddSsh,
                         catalogConfigured = catalogConfigured,
                     ) }
@@ -300,7 +300,7 @@ private fun FirstRunCard(
     recommended: CatalogRootfs?,
     onInstallRecommended: (CatalogRootfs) -> Unit,
     onOtherDistribution: () -> Unit,
-    onEnableTermux: () -> Unit,
+    onAddTermux: () -> Unit,
     onAddSsh: () -> Unit,
     catalogConfigured: Boolean,
 ) {
@@ -342,7 +342,7 @@ private fun FirstRunCard(
                 icon = R.drawable.ic_layers,
             )
         }
-        AppActionRow(stringResource(R.string.enable_termux), onEnableTermux, icon = R.drawable.ic_terminal)
+        AppActionRow(stringResource(R.string.add_termux), onAddTermux, icon = R.drawable.ic_terminal)
         AppActionRow(stringResource(R.string.add_ssh_host), onAddSsh, icon = R.drawable.ic_add)
     }
 }

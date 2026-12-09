@@ -340,11 +340,11 @@
     <string name="other_ways">Autres options</string>
     <string name="home_empty_title">Aucun élément à afficher</string>
     <string name="home_empty_body">Les environnements locaux et les hôtes SSH sont masqués dans les paramètres d\'affichage, ou il n\'y en a pas encore.</string>
-    <string name="enable_termux">Activer Termux natif</string>
+    <string name="add_termux">Ajouter Termux natif</string>
     <string name="other_distributions">Télécharger une autre distribution</string>
     <string name="from_cloud_body">Téléchargez Ubuntu, Debian ou une autre distribution. Connexion Internet requise.</string>
     <string name="from_local_body">Restaurez un environnement depuis une sauvegarde exportée précédemment.</string>
-    <string name="termux_default_body">Utilisez l\'environnement en ligne de commande intégré à Termux. Télécharge le paquet de base officiel à la première utilisation.</string>
+    <string name="termux_default_body">L\'environnement en ligne de commande de Termux et son gestionnaire de paquets. Fourni avec l\'application, aucun téléchargement n\'est nécessaire.</string>
     <string name="plugin_search">Rechercher des plugins</string>
     <string name="filter_all">Tous</string>
     <string name="filter_installed">Installés</string>

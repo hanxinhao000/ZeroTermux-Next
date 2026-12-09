@@ -340,11 +340,11 @@
     <string name="other_ways">その他の方法</string>
     <string name="home_empty_title">表示するものがありません</string>
     <string name="home_empty_body">ローカル環境と SSH ホストは表示設定で非表示になっているか、まだ追加されていません。</string>
-    <string name="enable_termux">Termux ネイティブ環境を有効にする</string>
+    <string name="add_termux">Termux ネイティブ環境を追加</string>
     <string name="other_distributions">別のディストリビューションをダウンロード</string>
     <string name="from_cloud_body">Ubuntu、Debian などのディストリビューションをダウンロードします。インターネット接続が必要です。</string>
     <string name="from_local_body">以前にエクスポートしたバックアップから環境を復元します。</string>
-    <string name="termux_default_body">Termux に内蔵のコマンドライン環境を使います。初回使用時に公式の基本パッケージをダウンロードします。</string>
+    <string name="termux_default_body">Termux のコマンドライン環境とパッケージマネージャーです。アプリに含まれているため、ダウンロードは不要です。</string>
     <string name="plugin_search">プラグインを検索</string>
     <string name="filter_all">すべて</string>
     <string name="filter_installed">インストール済み</string>

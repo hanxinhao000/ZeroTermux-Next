@@ -390,11 +390,11 @@
     <string name="other_ways">Other options</string>
     <string name="home_empty_title">Nothing to show</string>
     <string name="home_empty_body">Local environments and SSH hosts are hidden in display settings, or there are none yet.</string>
-    <string name="enable_termux">Enable Native Termux</string>
+    <string name="add_termux">Add Native Termux</string>
     <string name="other_distributions">Download another distribution</string>
     <string name="from_cloud_body">Download Ubuntu, Debian, or another distribution. Requires internet.</string>
     <string name="from_local_body">Restore an environment from a backup you exported earlier.</string>
-    <string name="termux_default_body">Use the command-line environment built into Termux. Downloads the official base package on first use.</string>
+    <string name="termux_default_body">The Termux command-line environment and its package manager. Included with the app, so no download is needed.</string>
     <string name="plugin_search">Search plugins</string>
     <string name="filter_all">All</string>
     <string name="filter_installed">Installed</string>

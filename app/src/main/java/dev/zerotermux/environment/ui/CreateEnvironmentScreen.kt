@@ -106,7 +106,7 @@ internal fun CreateEnvironmentScreen(
      *  the catalog entry to download — null for local imports and example packages — and the
      *  plugin runtime when [RuntimeKind.Plugin] was picked. */
     onCreate: (Distribution, String, RuntimeKind, Set<RuntimeKind>?, String?, RootfsSource?, PluginRuntimeRef?) -> Long,
-    onEnableTermux: () -> Unit,
+    onAddTermux: () -> Unit,
     onStart: (Long) -> Unit,
     /** Resumes a catalog install that failed; the environment card's Start does the same. */
     onResumeInstall: (Long) -> Unit,
@@ -421,7 +421,7 @@ internal fun CreateEnvironmentScreen(
                     }
                     AppActionRow(
                         stringResource(R.string.termux_default_environment),
-                        onClick = onEnableTermux,
+                        onClick = onAddTermux,
                         icon = R.drawable.ic_terminal,
                         supporting = stringResource(R.string.termux_default_body),
                     )
