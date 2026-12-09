@@ -33,6 +33,7 @@ import dev.zerotermux.environment.backupFilename
 import dev.zerotermux.environment.data.EnvironmentExports
 import dev.zerotermux.environment.data.ManifestExportResults
 import dev.zerotermux.environment.data.PickedBackups
+import dev.zerotermux.environment.data.PendingExportDocuments
 import dev.zerotermux.environment.data.deleteExportDocument
 import dev.zerotermux.environment.label
 import dev.zerotermux.plugins.InstalledPlugin
@@ -119,6 +120,8 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         // still point at the ones an interrupted install has to stage again.
         viewModelScope.launch(Dispatchers.IO) {
             PickedBackups.sweep(application.filesDir, backend.snapshot.value.environments)
+            // Export documents a killed process was still writing are partial packages.
+            PendingExportDocuments.sweep(application)
         }
     }
     /** The download-site catalog for the creation page; empty-site builds report Unconfigured. */
@@ -552,13 +555,19 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         viewModelScope.launch {
             val exporter = EnvironmentExports.exporter(getApplication())
             val succeeded = withContext(Dispatchers.IO) {
-                val resolver = getApplication<Application>().contentResolver
-                exporter.export(
-                    environment = environment,
-                    displayName = name,
-                    openOutput = { runCatching { resolver.openOutputStream(uri, "w") }.getOrNull() },
-                    deleteOutput = { deleteExportDocument(resolver, uri) },
-                )
+                val app = getApplication<Application>()
+                val resolver = app.contentResolver
+                PendingExportDocuments.track(app, uri)
+                try {
+                    exporter.export(
+                        environment = environment,
+                        displayName = name,
+                        openOutput = { runCatching { resolver.openOutputStream(uri, "w") }.getOrNull() },
+                        deleteOutput = { deleteExportDocument(resolver, uri) },
+                    )
+                } finally {
+                    PendingExportDocuments.settle(app, uri)
+                }
             }
             // The person stopped it themselves: there is nothing to report, so no result dialog.
             val cancelled = exporter.states.value[environmentId] == ExportJob.Failed(ExportJob.Reason.Cancelled)
@@ -598,12 +607,17 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                         )
                     }.getOrNull()
                     if (doc == null) break
-                    val ok = exporter.export(
-                        environment,
-                        displayName,
-                        openOutput = { runCatching { resolver.openOutputStream(doc, "w") }.getOrNull() },
-                        deleteOutput = { deleteExportDocument(resolver, doc) },
-                    )
+                    PendingExportDocuments.track(app, doc)
+                    val ok = try {
+                        exporter.export(
+                            environment,
+                            displayName,
+                            openOutput = { runCatching { resolver.openOutputStream(doc, "w") }.getOrNull() },
+                            deleteOutput = { deleteExportDocument(resolver, doc) },
+                        )
+                    } finally {
+                        PendingExportDocuments.settle(app, doc)
+                    }
                     if (!ok) {
                         // An environment that cannot be packed at all (no rootfs yet, no tar
                         // inside, no su) is skipped like a running one; a real write failure
