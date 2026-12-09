@@ -6,7 +6,6 @@ import dev.zerotermux.ai.AgentTurn
 import dev.zerotermux.ai.AiCheck
 import dev.zerotermux.ai.AiConnection
 import dev.zerotermux.ai.AiFormat
-import dev.zerotermux.environment.Distribution
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -27,17 +26,16 @@ internal class AiBackends(
 
     /**
      * One agent step. The real backend reads the live settings and sends [context]; the mock
-     * scripts its answer from the task and picks package commands by [distribution] — null for
-     * SSH hosts, whose system the mock does not know.
+     * scripts its answer from the task and picks package commands by the context's
+     * distribution — null for an unknown or uncategorized system.
      */
     suspend fun next(
         task: String,
         history: List<AgentTurn>,
         context: AgentContext,
-        distribution: Distribution?,
     ): AgentReply =
         if (mockData.value) {
-            MockAiAgent.next(task, history, distribution)
+            MockAiAgent.next(task, history, context.distribution)
         } else {
             real.next(task, history, context)
         }

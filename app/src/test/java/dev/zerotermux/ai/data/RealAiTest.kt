@@ -12,6 +12,7 @@ import dev.zerotermux.ai.AiConnection
 import dev.zerotermux.ai.AiFailure
 import dev.zerotermux.ai.AiFormat
 import dev.zerotermux.ai.AiSettings
+import dev.zerotermux.environment.Distribution
 import dev.zerotermux.ssh.data.KeyValueStorage
 import dev.zerotermux.ssh.data.PrivateKeySealer
 import java.net.InetSocketAddress
@@ -199,6 +200,31 @@ class RealAiTest {
         assertTrue(user.contains("uname -a"))
         assertTrue(user.contains("Linux test 6.1"))
         assertTrue(user.contains("skipped by the user"))
+    }
+
+    @Test
+    fun nextNamesThePackageManagerForAKnownDistribution() = runBlocking {
+        responder = { 200 to """{"choices":[{"message":{"content":"{\"action\":\"done\",\"summary\":\"ok\"}"}}]}""" }
+        ai().next(
+            "task", emptyList(),
+            AgentContext(system = "archlinux", directory = "/root", distribution = Distribution.Arch),
+        )
+        val user = JSONObject(requests[0].body).getJSONArray("messages").getJSONObject(1).getString("content")
+        assertTrue(user.contains("- system: archlinux"))
+        assertTrue(user.contains("- package manager: pacman"))
+        assertTrue(user.contains("- directory: /root"))
+    }
+
+    @Test
+    fun nextOmitsThePackageManagerForOtherAndUnknown() = runBlocking {
+        responder = { 200 to """{"choices":[{"message":{"content":"{\"action\":\"done\",\"summary\":\"ok\"}"}}]}""" }
+        ai().next("task", emptyList(), AgentContext("other", "/root", Distribution.Other))
+        ai().next("task", emptyList(), AgentContext("debian", "/root"))
+        assertEquals(2, requests.size)
+        requests.forEach { request ->
+            val user = JSONObject(request.body).getJSONArray("messages").getJSONObject(1).getString("content")
+            assertTrue(!user.contains("package manager"))
+        }
     }
 
     @Test

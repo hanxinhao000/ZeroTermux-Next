@@ -10,6 +10,7 @@ import dev.zerotermux.ai.AiConnection
 import dev.zerotermux.ai.AiFailure
 import dev.zerotermux.ai.AiFormat
 import dev.zerotermux.ai.AiSettings
+import dev.zerotermux.ai.PackageManager
 import dev.zerotermux.ai.isValidAiAddress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
@@ -131,10 +132,12 @@ internal class RealAi(
         append("Task: ").append(task.take(MAX_TASK_CHARS)).append('\n')
         if (sendContext) {
             append("\nEnvironment:\n")
-            if (context.system == null && context.directory == null) {
+            val packageManager = PackageManager.of(context.distribution)
+            if (context.system == null && context.directory == null && packageManager == null) {
                 append("- (unknown)\n")
             } else {
                 context.system?.let { append("- system: ").append(it).append('\n') }
+                packageManager?.let { append("- package manager: ").append(it.tool).append('\n') }
                 context.directory?.let { append("- directory: ").append(it).append('\n') }
             }
         }

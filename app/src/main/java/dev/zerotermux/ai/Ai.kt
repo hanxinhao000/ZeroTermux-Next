@@ -2,6 +2,7 @@ package dev.zerotermux.ai
 
 import androidx.annotation.StringRes
 import dev.zerotermux.R
+import dev.zerotermux.environment.Distribution
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URI
@@ -94,8 +95,16 @@ internal sealed interface AgentReply {
     data class Failed(val failure: AiFailure) : AgentReply
 }
 
-/** Where a task runs; sent only while "environment details" is on, and each part may be absent. */
-internal data class AgentContext(val system: String?, val directory: String?)
+/**
+ * Where a task runs; sent only while "environment details" is on, and each part may be absent.
+ * [distribution] is the environment's bucket — it names the package manager in the request —
+ * and stays null for an unknown or uncategorized system.
+ */
+internal data class AgentContext(
+    val system: String?,
+    val directory: String?,
+    val distribution: Distribution? = null,
+)
 
 /**
  * Why talking to the AI service failed. The UI maps each kind to its own wording, so no raw

@@ -5,6 +5,7 @@ import dev.zerotermux.ai.AgentReply
 import dev.zerotermux.ai.AgentStep
 import dev.zerotermux.ai.AgentText
 import dev.zerotermux.ai.AgentTurn
+import dev.zerotermux.ai.PackageManager
 import dev.zerotermux.environment.Distribution
 import kotlinx.coroutines.delay
 
@@ -17,10 +18,10 @@ import kotlinx.coroutines.delay
 internal object MockAiAgent {
     private const val THINKING_MS = 900L
 
-    /** [distribution] is null for SSH hosts, whose system is not known yet; apt is the common case there. */
+    /** [distribution] picks the package commands; an unknown system falls back to apt, the common case. */
     suspend fun next(task: String, history: List<AgentTurn>, distribution: Distribution?): AgentReply {
         delay(THINKING_MS)
-        val script = script(task.lowercase(), PackageManager.of(distribution))
+        val script = script(task.lowercase(), PackageManager.of(distribution) ?: PackageManager.Apt)
         val skipped = history.zip(script.steps).firstOrNull { (turn, planned) -> !turn.ran && planned.essential }
         if (skipped != null) return skipped.second.skipped ?: script.done
         return script.steps.getOrNull(history.size)?.let { AgentReply.Run(it.step) } ?: script.done
@@ -126,24 +127,6 @@ internal object MockAiAgent {
                 done = done(R.string.ai_done_memory),
             )
             else -> Script(emptyList(), done(R.string.ai_done_unknown))
-        }
-    }
-}
-
-/** The package manager the scripted commands use, from the environment's distribution. */
-private enum class PackageManager(val refresh: String, val install: String, val upgrade: String) {
-    Apt("sudo apt update", "sudo apt install -y", "sudo apt upgrade -y"),
-    Apk("apk update", "apk add", "apk upgrade"),
-    Pkg("pkg update", "pkg install -y", "pkg upgrade -y"),
-    ;
-
-    companion object {
-        fun of(distribution: Distribution?): PackageManager = when (distribution) {
-            Distribution.Alpine -> Apk
-            Distribution.Termux -> Pkg
-            // apt covers Debian-likes and the generic bucket the catalog's other distros land in.
-            Distribution.Debian, Distribution.Ubuntu, Distribution.Other, null -> Apt
-            Distribution.Kali, Distribution.Arch, Distribution.Fedora, Distribution.Rocky, Distribution.OpenSuse, Distribution.OpenEuler, Distribution.Void -> Apt
         }
     }
 }
