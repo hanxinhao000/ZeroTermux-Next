@@ -213,10 +213,40 @@ abstract class CheckDocsTask : DefaultTask() {
     fun run() {
         val root = repositoryRoot.get()
         val problems = mutableListOf<String>()
-        documents.files
+        val paths = documents.files
             .map { root.toPath().relativize(it.toPath()).toString().replace('\\', '/') }
             .filter { it.endsWith(".md") }
             .sorted()
+
+        val readmeFile = File(root, "README.md")
+        val localizedReadmes = paths.filter { it.startsWith("doc/readme/README.") && it.endsWith(".md") }
+        if (readmeFile.isFile && localizedReadmes.isNotEmpty()) {
+            val baseShape = documentShape(readmeFile)
+            if (baseShape.contentLines == 0) {
+                problems += "README.md: document has no content"
+            }
+            if (!File(root, "doc/readme/README.zh.md").isFile) {
+                problems += "README.md -> doc/readme/README.zh.md"
+            }
+            localizedReadmes.forEach { path ->
+                val shape = documentShape(File(root, path))
+                if (shape.contentLines == 0) {
+                    problems += "$path: document has no content"
+                } else if (shape.headings != baseShape.headings) {
+                    problems += "README.md and $path: heading counts differ " +
+                        "(${baseShape.headings} vs ${shape.headings})"
+                }
+            }
+        }
+
+        val skipForReadmeGroup = if (localizedReadmes.isNotEmpty()) {
+            localizedReadmes.toSet() + "README.md"
+        } else {
+            emptySet()
+        }
+
+        paths
+            .filterNot { it in skipForReadmeGroup }
             .forEach { path ->
                 val counterpart = if (path.endsWith(".en.md")) {
                     path.removeSuffix(".en.md") + ".md"
