@@ -92,6 +92,11 @@ import dev.zerotermux.plugins.distribution
 import dev.zerotermux.plugins.labelRes
 import java.text.DateFormat
 import java.util.Date
+import dev.zerotermux.common.FACT_SEPARATOR
+import dev.zerotermux.common.RollingNumber
+import dev.zerotermux.common.formatTransferRate
+import dev.zerotermux.common.rememberTransferRate
+import androidx.compose.animation.AnimatedVisibility
 
 private enum class PluginFilter(val label: Int) { All(R.string.filter_all), Installed(R.string.filter_installed), Updates(R.string.filter_updates) }
 
@@ -372,15 +377,30 @@ internal fun PluginDetail(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Text(
-                        stringResource(
-                            R.string.install_bytes,
-                            formatBytes(download.downloadedBytes),
-                            formatBytes(download.totalBytes),
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
+                    val rate = rememberTransferRate(download.downloadedBytes)
+                    Row {
+                        RollingNumber(
+                            text = stringResource(
+                                R.string.install_bytes,
+                                formatBytes(download.downloadedBytes),
+                                formatBytes(download.totalBytes),
+                            ),
+                            value = download.downloadedBytes,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                        AnimatedVisibility(visible = rate != null, enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)), exit = fadeOut(tween(SHORT_UI_TRANSITION_MS))) {
+                            Row {
+                                Text(FACT_SEPARATOR, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                RollingNumber(
+                                    text = formatTransferRate(rate ?: 0L),
+                                    value = rate ?: 0L,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                     ActionTextButton(onClick = onCancelDownload) {
                         Text(stringResource(R.string.cancel))
                     }

@@ -43,9 +43,13 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.common.StatusGreen
 import kotlin.math.roundToInt
 import dev.zerotermux.R
+import dev.zerotermux.common.formatTransferRate
+import dev.zerotermux.common.rememberTransferRate
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
+import dev.zerotermux.common.FACT_SEPARATOR
+import dev.zerotermux.common.RollingNumber
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.Distribution
@@ -66,6 +70,8 @@ internal data class InstallPhase(
     val state: PhaseState,
     val fraction: Float,
     val detail: String? = null,
+    /** Bytes per second while this phase transfers, shown after [detail] as a rolling number. */
+    val rate: Long? = null,
 )
 
 /** The simulated transfer's phases at [tick]; example packages and local imports use these. */
@@ -112,6 +118,8 @@ private fun rootfsPhaseLabels(fromCloud: Boolean) = listOf(
 @Composable
 internal fun rootfsInstallPhases(install: RootfsInstall, fromCloud: Boolean): List<InstallPhase> {
     val labels = rootfsPhaseLabels(fromCloud)
+    val downloading = (install as? RootfsInstall.Installing)?.takeIf { it.phase == RootfsInstall.Phase.Download }
+    val downloadRate = rememberTransferRate(downloading?.downloadedBytes)
     val current = when (install) {
         is RootfsInstall.Installing -> install.phase.ordinal
         is RootfsInstall.Interrupted -> install.phase.ordinal
@@ -139,7 +147,9 @@ internal fun rootfsInstallPhases(install: RootfsInstall, fromCloud: Boolean): Li
             install is RootfsInstall.Failed && index == install.phase.ordinal -> 0f to null
             else -> 0f to null
         }
-        InstallPhase(label = label, state = state, fraction = fraction, detail = detail)
+        // The download is the step whose speed people watch; unpacking speed says nothing useful.
+        val rate = downloadRate?.takeIf { downloading != null && index == downloading.phase.ordinal }
+        InstallPhase(label = label, state = state, fraction = fraction, detail = detail, rate = rate)
     }
 }
 
@@ -192,6 +202,7 @@ internal fun InstallProgress(
                         state = phase.state,
                         fraction = phase.fraction,
                         detail = phase.detail,
+                        rate = phase.rate,
                     )
                 }
             }
@@ -244,7 +255,7 @@ internal fun InstallProgress(
 }
 
 @Composable
-private fun PhaseRow(label: String, state: PhaseState, fraction: Float, detail: String?) {
+private fun PhaseRow(label: String, state: PhaseState, fraction: Float, detail: String?, rate: Long?) {
     val colors = MaterialTheme.colorScheme
     val animatedFraction by animateFloatAsState(fraction, tween(INSTALL_TICK_MS.toInt()), label = "phase progress")
     val textColor by animateColorAsState(
@@ -306,7 +317,26 @@ private fun PhaseRow(label: String, state: PhaseState, fraction: Float, detail: 
             Column(Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.bodyLarge, color = textColor)
                 if (detail != null) {
-                    Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    Row {
+                        // The counter only grows while a phase runs, so its fraction gives the roll direction.
+                        RollingNumber(
+                            text = detail,
+                            value = (fraction * 1_000_000).toLong(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                        AnimatedVisibility(visible = rate != null, enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)), exit = fadeOut(tween(SHORT_UI_TRANSITION_MS))) {
+                            Row {
+                                Text(FACT_SEPARATOR, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                                RollingNumber(
+                                    text = formatTransferRate(rate ?: 0L),
+                                    value = rate ?: 0L,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

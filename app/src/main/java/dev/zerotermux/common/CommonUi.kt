@@ -268,7 +268,8 @@ private fun breaksBetweenCharacters(char: Char): Boolean =
 /** Up to three words, such as a number with its unit or "3 days ago", stay together. */
 private const val SHORT_FACT_SPACES = 2
 
-private const val FACT_SEPARATOR = " · "
+/** Between facts on one line; also used where one fact is drawn apart, such as a rolling number. */
+internal const val FACT_SEPARATOR = " · "
 private const val NO_BREAK_SPACE = '\u00A0'
 private const val WORD_JOINER = '\u2060'
 
