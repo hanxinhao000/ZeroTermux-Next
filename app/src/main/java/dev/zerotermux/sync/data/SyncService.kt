@@ -116,8 +116,16 @@ internal class SyncService(
 
     fun confirmPlan() = engine.confirmPlan()
     fun dismissPlan() = engine.dismissPlan()
-    fun resolveConflicts(choices: Map<String, SyncConflictChoice>) = engine.resolveConflicts(choices)
-    fun dismissConflicts() = engine.dismissConflicts()
+    // The example dialog stands in for a paused run, so answering it either way only closes it.
+    fun resolveConflicts(choices: Map<String, SyncConflictChoice>) {
+        exampleConflicts.value = null
+        engine.resolveConflicts(choices)
+    }
+
+    fun dismissConflicts() {
+        exampleConflicts.value = null
+        engine.dismissConflicts()
+    }
 
     fun refreshSnapshots() {
         scope.launch {
