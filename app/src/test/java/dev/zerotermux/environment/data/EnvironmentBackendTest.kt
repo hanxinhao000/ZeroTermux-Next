@@ -565,4 +565,113 @@ class EnvironmentBackendTest {
         // The name is part of the persisted record, not a session-only edit.
         assertTrue(prefs.getString("environments", "").orEmpty().contains("build box"))
     }
+
+    @Test
+    fun `a Termux environment that never installed reads Idle`() {
+        val backend = backend()
+        // createEnvironment does not install; only addTermuxEnvironment does.
+        val id = backend.createEnvironment(
+            Distribution.Termux, "idle", RuntimeKind.Termux, null, null, null,
+        )
+
+        val environment = env(backend, id)
+        assertEquals(RootfsInstall.Idle, environment.install)
+        assertEquals(EnvironmentStatus.Stopped, environment.status)
+    }
+
+    @Test
+    fun `a failed Termux install reports Failed with the unpack phase`() {
+        // The stub installer has no release, so the install fails before unpacking.
+        val backend = backend()
+        val id = backend.addTermuxEnvironment()
+
+        val environment = env(backend, id)
+        assertEquals(
+            RootfsInstall.Failed(EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack),
+            environment.install,
+        )
+        assertEquals(EnvironmentStatus.Failed, environment.status)
+        assertEquals(EnvironmentFailure.Install.Files, environment.failure)
+    }
+
+    @Test
+    fun `a failed Termux install keeps its phase across a restart`() {
+        val prefs = FakePreferences(emptyMap())
+        val first = backend(prefs)
+        val id = first.addTermuxEnvironment()
+
+        // A new backend over the same files and records is the restarted process: the
+        // marker's phase survives, so the card still reads the failed unpack step.
+        val second = backend(prefs)
+        val environment = env(second, id)
+        assertEquals(
+            RootfsInstall.Failed(EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack),
+            environment.install,
+        )
+        assertEquals(EnvironmentStatus.Failed, environment.status)
+    }
+
+    @Test
+    fun `a Termux install killed mid-run reads as interrupted install`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val prefs = FakePreferences(emptyMap())
+        // The archive copy parks forever — the killed-process stand-in — after the
+        // in-progress marker already named the unpack step.
+        val parked = TermuxInstaller(
+            filesDir = filesDir,
+            scope = scope,
+            release = {
+                TermuxBootstrap.Release(
+                    version = "v1",
+                    archives = mapOf(
+                        "arm64-v8a" to TermuxBootstrap.Archive(
+                            abi = "arm64-v8a",
+                            url = "https://x.example/a.zip",
+                            sha256 = "0".repeat(64),
+                        ),
+                    ),
+                )
+            },
+            abi = "arm64-v8a",
+            bundledArchive = { _, _ -> awaitCancellation() },
+            secondStage = { true },
+            dispatcher = Dispatchers.Unconfined,
+        )
+        val first = MockEnvironmentBackend(
+            preferences = prefs,
+            termux = parked,
+            rootfsInstaller = rootfsInstaller(scope),
+            filesDir = filesDir,
+            scope = scope,
+        )
+        val id = first.addTermuxEnvironment()
+        assertTrue(File(filesDir, "environments/$id/termux/.installing").isFile)
+        assertEquals(
+            RootfsInstall.Installing(RootfsInstall.Phase.Unpack),
+            env(first, id).install,
+        )
+
+        // The restarted backend reads the leftover marker as interrupted, not failed.
+        val restarted = backend(prefs)
+        val environment = env(restarted, id)
+        assertEquals(
+            RootfsInstall.Interrupted(RootfsInstall.Phase.Unpack),
+            environment.install,
+        )
+        assertEquals(EnvironmentStatus.Stopped, environment.status)
+    }
+
+    @Test
+    fun `an installed Termux environment reports Installed`() {
+        val backend = backend(
+            prefs = FakePreferences(mapOf("termux_enabled" to true)),
+            termuxInstalled = true,
+        )
+        val termux = backend.snapshot.value.environments.single {
+            it.isUserCreated && it.runtime == RuntimeKind.Termux
+        }
+
+        assertEquals(RootfsInstall.Installed, termux.install)
+        assertEquals(EnvironmentStatus.Ready, termux.status)
+    }
 }

@@ -153,10 +153,11 @@ internal data class LinuxEnvironment(
     /** Why the last start or install failed; null for any other failure. */
     val failure: EnvironmentFailure? = null,
     /**
-     * For an environment with a catalog rootfs, where its file install stands — including a
-     * failure or interruption the last process recorded on disk. Null for environments
-     * without a file install (Termux, imports, examples): [status] and [failure] already
-     * carry everything the card needs for those. Derived by the backend, never persisted.
+     * For an environment with a file install — a catalog rootfs or the Termux bootstrap —
+     * where that install stands, including a failure or interruption the last process
+     * recorded on disk. Null for environments without one (examples): [status] and
+     * [failure] already carry everything the card needs for those. Derived by the
+     * backend, never persisted.
      */
     val install: RootfsInstall? = null,
     /** What the runtime measured while the environment runs; null when nothing real was sampled. */

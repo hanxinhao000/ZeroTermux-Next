@@ -19,6 +19,7 @@ import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.TerminalSession
+import dev.zerotermux.environment.cardStatus
 import dev.zerotermux.environment.formatBytes
 import dev.zerotermux.environment.profileFor
 import dev.zerotermux.plugins.InstalledPlugin
@@ -671,11 +672,11 @@ internal class RealEnvironmentBackend(
     private fun derive(env: LinuxEnvironment, liveEnvIds: Set<Long>): LinuxEnvironment {
         if (env.runtime == RuntimeKind.Plugin) return derivePlugin(env, liveEnvIds)
         val running = env.id in liveEnvIds
-        val rootfsInstall = if (env.rootfs != null) rootfsInstaller.stateOf(env.id) else null
+        val install = installState(env)
         val (installStatus, installFailure) = if (running) {
             EnvironmentStatus.Running to null
         } else {
-            idleStatus(env, rootfsInstall)
+            idleStatus(env, install)
         }
         val startFailure = synchronized(lock) { startFailures[env.id] }
         val starting = synchronized(lock) { env.id in startingIds }
@@ -693,48 +694,40 @@ internal class RealEnvironmentBackend(
             status = status,
             failure = failure,
             startedAt = if (running) synchronized(lock) { runningSince[env.id] } else null,
-            install = rootfsInstall,
+            install = install,
             activity = activity,
         )
     }
 
-    /** Status from the installers when no process is alive; files decide Stopped vs Ready. */
+    /**
+     * The file install the card reads for [env]: a Termux environment's bootstrap install —
+     * or the backup restore that owns its prefix while one runs — and a rootfs
+     * environment's catalog install. Environments with neither have no file install.
+     */
+    private fun installState(env: LinuxEnvironment): RootfsInstall? = when {
+        env.runtime == RuntimeKind.Termux -> {
+            // A backup restore owns the prefix while it runs; the card reads it like an install.
+            when (val import = imports.stateOf(env.id)) {
+                is RootfsInstall.Installing, is RootfsInstall.Failed -> import
+                else -> termux.stateOf(env.id).toRootfsInstall()
+            }
+        }
+        env.rootfs != null -> rootfsInstaller.stateOf(env.id)
+        else -> null
+    }
+
+    /** Status from the install state when no process is alive; files decide Stopped vs Ready. */
     private fun idleStatus(
         env: LinuxEnvironment,
-        rootfsInstall: RootfsInstall?,
+        install: RootfsInstall?,
     ): Pair<EnvironmentStatus, EnvironmentFailure?> {
-        if (env.runtime == RuntimeKind.Termux) {
-            // A running backup restore owns the prefix; the card reads Starting/Failed from it
-            // and start() stays out of the way until it ends.
-            when (val import = imports.stateOf(env.id)) {
-                is RootfsInstall.Installing -> return EnvironmentStatus.Starting to null
-                is RootfsInstall.Failed -> return EnvironmentStatus.Failed to import.reason
-                else -> Unit
-            }
-            return when (val install = termux.stateOf(env.id)) {
-                TermuxInstaller.State.Installed -> EnvironmentStatus.Ready to null
-                is TermuxInstaller.State.Failed -> EnvironmentStatus.Failed to install.reason
-                is TermuxInstaller.State.Installing -> EnvironmentStatus.Starting to null
-                is TermuxInstaller.State.Interrupted -> EnvironmentStatus.Stopped to null
-                TermuxInstaller.State.Idle ->
-                    if (termux.installed(env.id)) EnvironmentStatus.Ready to null else EnvironmentStatus.Stopped to null
-            }
+        if (install == null) return EnvironmentStatus.Stopped to null
+        val onDisk = when {
+            env.runtime == RuntimeKind.Termux -> termux.installed(env.id)
+            env.rootfs != null -> rootfsInstaller.installed(env)
+            else -> false
         }
-        if (env.rootfs != null && rootfsInstall != null) {
-            return when (rootfsInstall) {
-                RootfsInstall.Installed -> installedStatus(env)
-                is RootfsInstall.Failed -> EnvironmentStatus.Failed to rootfsInstall.reason
-                is RootfsInstall.Installing -> EnvironmentStatus.Starting to null
-                is RootfsInstall.Interrupted -> EnvironmentStatus.Stopped to null
-                RootfsInstall.Idle ->
-                    if (rootfsInstaller.installed(env)) {
-                        installedStatus(env)
-                    } else {
-                        EnvironmentStatus.Stopped to null
-                    }
-            }
-        }
-        return EnvironmentStatus.Stopped to null
+        return install.cardStatus(onDisk, installedStatus(env))
     }
 
     /**
@@ -1065,8 +1058,8 @@ internal class RealEnvironmentBackend(
         val starting = synchronized(lock) {
             env.id in startingIds || env.id in pluginCallsInFlight
         }
-        val rootfsInstall = if (env.rootfs != null) rootfsInstaller.stateOf(env.id) else null
-        val (installStatus, installFailure) = idleStatus(env, rootfsInstall)
+        val install = installState(env)
+        val (installStatus, installFailure) = idleStatus(env, install)
         val startFailure = synchronized(lock) { startFailures[env.id] }
         val (status, failure) = when {
             resolved == null -> EnvironmentStatus.Failed to EnvironmentFailure.PluginUnavailable
@@ -1088,7 +1081,7 @@ internal class RealEnvironmentBackend(
             status = status,
             failure = failure,
             startedAt = if (pluginUp) synchronized(lock) { pluginRunningSince[env.id] } else null,
-            install = rootfsInstall,
+            install = install,
             activity = activity,
         )
     }

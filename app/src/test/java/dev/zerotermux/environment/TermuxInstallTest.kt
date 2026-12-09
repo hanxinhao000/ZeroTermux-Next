@@ -3,6 +3,7 @@ package dev.zerotermux.environment
 import dev.zerotermux.common.deleteTree
 import dev.zerotermux.environment.data.TermuxInstaller
 import dev.zerotermux.environment.data.termuxEnvDir
+import dev.zerotermux.environment.data.toRootfsInstall
 import dev.zerotermux.runtime.data.TermuxBootstrap
 import java.io.File
 import java.nio.file.FileSystems
@@ -160,7 +161,13 @@ class TermuxInstallTest {
         fixture.installer.install(7)
         val state = fixture.installer.stateOf(7)
         assertTrue(state is TermuxInstaller.State.Failed)
-        assertEquals(EnvironmentFailure.Install.Files, (state as TermuxInstaller.State.Failed).reason)
+        val failed = state as TermuxInstaller.State.Failed
+        assertEquals(EnvironmentFailure.Install.Files, failed.reason)
+        assertEquals(TermuxInstaller.Phase.Install, failed.phase)
+        assertEquals(
+            "Files:Install",
+            File(termuxEnvDir(filesDir, 7), "termux/.install-failed").readText(),
+        )
         assertFalse(File(termuxEnvDir(filesDir, 7), "usr").exists())
     }
 
@@ -170,7 +177,9 @@ class TermuxInstallTest {
         fixture.installer.install(7)
         val state = fixture.installer.stateOf(7)
         assertTrue(state is TermuxInstaller.State.Failed)
-        assertEquals(EnvironmentFailure.Install.Verify, (state as TermuxInstaller.State.Failed).reason)
+        val failed = state as TermuxInstaller.State.Failed
+        assertEquals(EnvironmentFailure.Install.Verify, failed.reason)
+        assertEquals(TermuxInstaller.Phase.Install, failed.phase)
         assertFalse(File(termuxEnvDir(filesDir, 7), "usr").exists())
     }
 
@@ -180,7 +189,12 @@ class TermuxInstallTest {
         var stageResult = false
         val fixture = fixture(secondStageResult = { stageResult })
         fixture.installer.install(7)
-        assertTrue(fixture.installer.stateOf(7) is TermuxInstaller.State.Failed)
+        val failed = fixture.installer.stateOf(7) as TermuxInstaller.State.Failed
+        assertEquals(TermuxInstaller.Phase.SecondStage, failed.phase)
+        assertEquals(
+            "Files:SecondStage",
+            File(termuxEnvDir(filesDir, 7), "termux/.install-failed").readText(),
+        )
         assertTrue(File(termuxEnvDir(filesDir, 7), "usr/bin/real-tool").isFile) // prefix stays
         stageResult = true
         fixture.installer.install(7)
@@ -188,6 +202,49 @@ class TermuxInstallTest {
         // The second attempt reused the unpacked prefix: the archive was copied once.
         assertEquals(1, fixture.archiveCalls.size)
         assertEquals(2, fixture.secondStageCalls.size)
+    }
+
+    @Test
+    fun failurePhaseIsWrittenIntoTheMarkerAndReadBackAfterRestart() {
+        assumePosix()
+        // The second stage fails: .install-failed records the phase it died in, and a
+        // fresh installer over the same files — the restarted process — reads the same
+        // Failed(reason, phase) back.
+        var stageResult = false
+        val fixture = fixture(secondStageResult = { stageResult })
+        fixture.installer.install(7)
+        val failed = fixture.installer.stateOf(7) as TermuxInstaller.State.Failed
+        assertEquals(TermuxInstaller.Phase.SecondStage, failed.phase)
+        assertEquals(failed, fixture().installer.stateOf(7))
+    }
+
+    @Test
+    fun termuxStatesMapOntoTheSharedInstallValues() {
+        assertEquals(RootfsInstall.Idle, TermuxInstaller.State.Idle.toRootfsInstall())
+        assertEquals(
+            RootfsInstall.Installing(RootfsInstall.Phase.Unpack),
+            TermuxInstaller.State.Installing(TermuxInstaller.Phase.Install).toRootfsInstall(),
+        )
+        assertEquals(
+            RootfsInstall.Installing(RootfsInstall.Phase.Setup),
+            TermuxInstaller.State.Installing(TermuxInstaller.Phase.SecondStage).toRootfsInstall(),
+        )
+        assertEquals(
+            RootfsInstall.Interrupted(RootfsInstall.Phase.Unpack),
+            TermuxInstaller.State.Interrupted(TermuxInstaller.Phase.Install).toRootfsInstall(),
+        )
+        assertEquals(
+            RootfsInstall.Interrupted(RootfsInstall.Phase.Setup),
+            TermuxInstaller.State.Interrupted(TermuxInstaller.Phase.SecondStage).toRootfsInstall(),
+        )
+        assertEquals(
+            RootfsInstall.Failed(EnvironmentFailure.Install.Verify, RootfsInstall.Phase.Setup),
+            TermuxInstaller.State.Failed(
+                EnvironmentFailure.Install.Verify,
+                TermuxInstaller.Phase.SecondStage,
+            ).toRootfsInstall(),
+        )
+        assertEquals(RootfsInstall.Installed, TermuxInstaller.State.Installed.toRootfsInstall())
     }
 
     @Test
@@ -293,8 +350,11 @@ class TermuxInstallTest {
 
         val state = fixture.installer.stateOf(7)
         assertTrue(state is TermuxInstaller.State.Failed)
-        assertEquals(EnvironmentFailure.Install.Files, (state as TermuxInstaller.State.Failed).reason)
+        val failed = state as TermuxInstaller.State.Failed
+        assertEquals(EnvironmentFailure.Install.Files, failed.reason)
+        // The marker write threw after the second stage ran, so the recorded phase is SecondStage.
+        assertEquals(TermuxInstaller.Phase.SecondStage, failed.phase)
         // A fresh installer reads the recorded failure too, not a half-installed prefix.
-        assertTrue(fixture().installer.stateOf(7) is TermuxInstaller.State.Failed)
+        assertEquals(failed, fixture().installer.stateOf(7))
     }
 }

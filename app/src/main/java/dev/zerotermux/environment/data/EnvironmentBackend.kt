@@ -30,6 +30,7 @@ import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.TerminalSession
+import dev.zerotermux.environment.cardStatus
 import java.io.File
 
 
@@ -142,7 +143,7 @@ internal class MockEnvironmentBackend(
     private val state = MutableStateFlow(
         EnvironmentSnapshot(
             environments = visibleBuiltIns(examplesEnabled) +
-                savedEnvironments.map(::withTermuxInstallState),
+                savedEnvironments.map(::withInstallState),
             terminals = if (examplesEnabled) exampleTerminals else emptyList(),
             showExamples = examplesEnabled,
             recordsFailure = recordsFailure,
@@ -158,12 +159,13 @@ internal class MockEnvironmentBackend(
     private var generation = 0L
 
     init {
-        // The install state drives each Termux environment's card status; a process restart
-        // mid-install resumes it because the installer keeps its staged archive.
-        scope.launch { termux.states.collect { applyTermuxInstalls() } }
-        // Rootfs environments follow their install the same way; unfinished ones resume via
-        // resumeInstalls once the app is really in front.
-        scope.launch { rootfsInstaller.states.collect { applyRootfsInstalls() } }
+        // The install state drives each environment's card status; a process restart
+        // mid-install resumes it because the installer keeps its staged files, and
+        // unfinished ones resume via resumeInstalls once the app is really in front.
+        scope.launch { termux.states.collect { applyInstallStates() } }
+        scope.launch { rootfsInstaller.states.collect { applyInstallStates() } }
+        // A backup restore reads as the Termux environment's install while it runs.
+        imports?.let { jobs -> scope.launch { jobs.states.collect { applyInstallStates() } } }
     }
 
     override suspend fun cancelInstall(id: Long) {
@@ -345,12 +347,11 @@ internal class MockEnvironmentBackend(
         state.update { current -> current.copy(environments = current.environments + environment) }
         persistEnvironmentRecords(preferences, state.value.environments, nextId.get(), recordsFailure)
         // A catalog package's install starts with its environment; example packages pass null.
-        if (rootfs != null) {
-            rootfsInstaller.install(environment)
-            // install() can already be done; the states collector only applies it on its
-            // next dispatch, so apply it now — the real backend's refresh() does the same.
-            applyRootfsInstalls()
-        }
+        if (rootfs != null) rootfsInstaller.install(environment)
+        // install() can already be done and a new Termux record already reads Idle; the
+        // states collector only applies it on its next dispatch, so apply it now — the
+        // real backend's refresh() does the same.
+        applyInstallStates()
         return environment.id
     }
 
@@ -364,7 +365,7 @@ internal class MockEnvironmentBackend(
         termux.install(id)
         // Same as createEnvironment: apply the install state now, not on the collector's
         // next dispatch.
-        applyTermuxInstalls()
+        applyInstallStates()
         return id
     }
 
@@ -543,55 +544,37 @@ internal class MockEnvironmentBackend(
     private val LinuxEnvironment.isNativeTermux: Boolean
         get() = isUserCreated && runtime == RuntimeKind.Termux
 
-    /** The install state drives the Termux environment's card status, like the real backend's. */
-    private fun withTermuxInstallState(env: LinuxEnvironment): LinuxEnvironment {
-        if (!env.isNativeTermux) return env
-        return when (val install = termux.stateOf(env.id)) {
-            TermuxInstaller.State.Installed -> env.copy(status = EnvironmentStatus.Ready, failure = null)
-            is TermuxInstaller.State.Failed -> env.copy(
-                status = EnvironmentStatus.Failed,
-                failure = install.reason,
-            )
-            is TermuxInstaller.State.Installing -> env.copy(status = EnvironmentStatus.Starting, failure = null)
-            is TermuxInstaller.State.Interrupted -> env.copy(status = EnvironmentStatus.Stopped, failure = null)
-            TermuxInstaller.State.Idle ->
-                if (termux.installed(env.id)) env.copy(status = EnvironmentStatus.Ready, failure = null) else env
-        }
-    }
-
-    private fun applyTermuxInstalls() {
-        state.update { current ->
-            val updated = current.environments.map { env ->
-                if (env.isNativeTermux) withTermuxInstallState(env) else env
-            }
-            if (updated != current.environments) current.copy(environments = updated) else current
-        }
-    }
-
-    /** The install state drives a rootfs environment's card status, like the Termux one. */
-    private fun withRootfsInstallState(env: LinuxEnvironment): LinuxEnvironment {
-        if (env.rootfs == null) return env
-        val install = rootfsInstaller.stateOf(env.id)
-        val (status, failure) = when (install) {
-            RootfsInstall.Installed -> EnvironmentStatus.Ready to null
-            is RootfsInstall.Failed -> EnvironmentStatus.Failed to install.reason
-            is RootfsInstall.Installing -> EnvironmentStatus.Starting to null
-            is RootfsInstall.Interrupted -> EnvironmentStatus.Stopped to null
-            RootfsInstall.Idle ->
-                if (rootfsInstaller.installed(env)) {
-                    EnvironmentStatus.Ready to null
-                } else {
-                    EnvironmentStatus.Stopped to null
+    /**
+     * The install state drives the environment's card status and its [LinuxEnvironment.install],
+     * like the real backend's: a native Termux environment follows its bootstrap install, any
+     * other environment with a rootfs follows the catalog install, and the rest have none.
+     */
+    private fun withInstallState(env: LinuxEnvironment): LinuxEnvironment {
+        val install = when {
+            env.isNativeTermux -> {
+                // A backup restore owns the prefix while it runs; the card reads it like an install.
+                when (val import = imports?.stateOf(env.id)) {
+                    is RootfsInstall.Installing, is RootfsInstall.Failed -> import
+                    else -> termux.stateOf(env.id).toRootfsInstall()
                 }
+            }
+            env.rootfs != null -> rootfsInstaller.stateOf(env.id)
+            else -> return env
         }
+        // A running environment's status is its own; the install state only fills the field.
+        if (env.status == EnvironmentStatus.Running) return env.copy(install = install)
+        val onDisk = if (env.isNativeTermux) {
+            termux.installed(env.id)
+        } else {
+            rootfsInstaller.installed(env)
+        }
+        val (status, failure) = install.cardStatus(onDisk, EnvironmentStatus.Ready to null)
         return env.copy(status = status, failure = failure, install = install)
     }
 
-    private fun applyRootfsInstalls() {
+    private fun applyInstallStates() {
         state.update { current ->
-            val updated = current.environments.map { env ->
-                if (env.rootfs != null) withRootfsInstallState(env) else env
-            }
+            val updated = current.environments.map(::withInstallState)
             if (updated != current.environments) current.copy(environments = updated) else current
         }
     }

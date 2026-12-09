@@ -77,7 +77,7 @@ internal class RootfsInstallService : Service() {
                     rootfsActive = r.first > 0,
                     rootfsStates = r.second,
                     termuxActive = t.first > 0,
-                    termuxStates = t.second,
+                    termuxStates = t.second.mapValues { it.value.toRootfsInstall() },
                     importActive = i.first > 0,
                     importStates = i.second,
                     exportActive = e.first > 0,
@@ -130,7 +130,7 @@ internal class RootfsInstallService : Service() {
             rootfsActive = rootfs.activeJobs.value > 0,
             rootfsStates = rootfs.states.value,
             termuxActive = termux.activeJobs.value > 0,
-            termuxStates = termux.states.value,
+            termuxStates = termux.states.value.mapValues { it.value.toRootfsInstall() },
             importActive = imports.activeJobs.value > 0,
             importStates = imports.states.value,
             exportActive = exporter.activeJobs.value > 0,
@@ -178,13 +178,13 @@ internal class RootfsInstallService : Service() {
             )
         }
         val termuxInstalling = activity.termuxStates.entries
-            .firstOrNull { it.value is TermuxInstaller.State.Installing }
+            .firstOrNull { it.value is RootfsInstall.Installing }
         if (termuxInstalling != null) {
-            val install = termuxInstalling.value as TermuxInstaller.State.Installing
+            val install = termuxInstalling.value as RootfsInstall.Installing
             return Triple(
                 termuxInstalling.key,
                 "termux:${install.phase}",
-                termuxProgressText(install),
+                progressText(install),
             )
         }
         val importInstalling = activity.importStates.entries
@@ -250,14 +250,6 @@ internal class RootfsInstallService : Service() {
         return "$phase · ${bytesText(done)} / ${bytesText(total)}"
     }
 
-    private fun termuxProgressText(state: TermuxInstaller.State.Installing): String {
-        // The bundled archive installs locally, so there is no download phase to report.
-        return when (state.phase) {
-            TermuxInstaller.Phase.Install -> getString(R.string.install_phase_extract)
-            TermuxInstaller.Phase.SecondStage -> getString(R.string.install_phase_configure)
-        }
-    }
-
     private fun bytesText(bytes: Long): String = when {
         bytes >= 1L shl 30 -> String.format(java.util.Locale.US, "%.1f GB", bytes / (1L shl 30).toDouble())
         bytes >= 1L shl 20 -> "${bytes shr 20} MB"
@@ -270,7 +262,7 @@ internal class RootfsInstallService : Service() {
         val rootfsActive: Boolean,
         val rootfsStates: Map<Long, RootfsInstall>,
         val termuxActive: Boolean,
-        val termuxStates: Map<Long, TermuxInstaller.State>,
+        val termuxStates: Map<Long, RootfsInstall>,
         val importActive: Boolean = false,
         val importStates: Map<Long, RootfsInstall> = emptyMap(),
         val exportActive: Boolean = false,

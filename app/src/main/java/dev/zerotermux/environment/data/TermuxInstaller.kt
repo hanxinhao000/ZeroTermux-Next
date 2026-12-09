@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.zerotermux.common.deleteTree
 import dev.zerotermux.environment.EnvironmentFailure
+import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.TERMUX_PREFIX
 import dev.zerotermux.runtime.data.ProotLaunch
@@ -67,7 +68,7 @@ internal class TermuxInstaller(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
-    /** The install's position; the environment snapshot maps it onto Starting/Ready/Failed. */
+    /** The install's position; the environment card reads it through [toRootfsInstall]. */
     sealed interface State {
         /** Nothing is running; the prefix may or may not be installed yet. */
         data object Idle : State
@@ -84,7 +85,8 @@ internal class TermuxInstaller(
          */
         data class Interrupted(val phase: Phase) : State
 
-        data class Failed(val reason: EnvironmentFailure.Install) : State
+        /** [phase] is the step the run died in, persisted into `.install-failed` like rootfs's. */
+        data class Failed(val reason: EnvironmentFailure.Install, val phase: Phase) : State
     }
 
     enum class Phase { Install, SecondStage }
@@ -134,10 +136,13 @@ internal class TermuxInstaller(
     private fun readFailure(id: Long): State.Failed? {
         val marker = failureMarker(id)
         if (!marker.isFile) return null
-        val name = marker.readText().trim()
-        val reason = EnvironmentFailure.Install.entries.firstOrNull { it.name == name }
+        val parts = runCatching { marker.readText().trim() }.getOrNull().orEmpty().split(':')
+        val reason = EnvironmentFailure.Install.entries.firstOrNull { it.name == parts.getOrNull(0) }
             ?: EnvironmentFailure.Install.Files
-        return State.Failed(reason)
+        // A marker written before the phase was recorded reads as the first step.
+        val phase = Phase.entries.firstOrNull { it.name == parts.getOrNull(1) }
+            ?: Phase.Install
+        return State.Failed(reason, phase)
     }
 
     /** `.installing` survives only when the process died mid-install; the phase is its content. */
@@ -229,7 +234,8 @@ internal class TermuxInstaller(
             throw e
         } catch (e: Exception) {
             logWarn("termux install failed for environment $id", e)
-            setState(id, fail(id, EnvironmentFailure.Install.Files))
+            val phase = (_states.value[id] as? State.Installing)?.phase ?: pendingPhase(id)
+            setState(id, fail(id, EnvironmentFailure.Install.Files, phase))
         }
     }
 
@@ -243,7 +249,9 @@ internal class TermuxInstaller(
         failureMarker(id).delete()
         val release = release()
         val archive = abi?.let { release?.archives?.get(it) }
-        if (release == null || archive == null) return fail(id, EnvironmentFailure.Install.Files)
+        if (release == null || archive == null) {
+            return fail(id, EnvironmentFailure.Install.Files, pendingPhase(id))
+        }
 
         if (!installed(id)) {
             // The in-progress marker names the phase a kill would leave behind; it is
@@ -253,14 +261,14 @@ internal class TermuxInstaller(
             // The bundled archive is copied out of the assets first: TermuxBootstrap works
             // on files, and the copy doubles as the space the unpack then needs accounted for.
             if (!bundledArchive(archive, zipFile(id))) {
-                return fail(id, EnvironmentFailure.Install.Files)
+                return fail(id, EnvironmentFailure.Install.Files, Phase.Install)
             }
             checkActive()
             when (val verify = TermuxBootstrap.verify(zipFile(id), archive)) {
                 TermuxBootstrap.Result.Success -> Unit
                 is TermuxBootstrap.Result.ChecksumMismatch ->
-                    return fail(id, EnvironmentFailure.Install.Verify)
-                else -> return fail(id, EnvironmentFailure.Install.Files)
+                    return fail(id, EnvironmentFailure.Install.Verify, Phase.Install)
+                else -> return fail(id, EnvironmentFailure.Install.Files, Phase.Install)
             }
             when (val install = TermuxBootstrap.install(
                 zipFile(id),
@@ -269,10 +277,10 @@ internal class TermuxInstaller(
             )) {
                 TermuxBootstrap.Result.Success -> Unit
                 is TermuxBootstrap.Result.ChecksumMismatch ->
-                    return fail(id, EnvironmentFailure.Install.Verify)
+                    return fail(id, EnvironmentFailure.Install.Verify, Phase.Install)
                 is TermuxBootstrap.Result.InsufficientSpace ->
-                    return fail(id, EnvironmentFailure.Install.Space)
-                else -> return fail(id, EnvironmentFailure.Install.Files)
+                    return fail(id, EnvironmentFailure.Install.Space, Phase.Install)
+                else -> return fail(id, EnvironmentFailure.Install.Files, Phase.Install)
             }
             checkActive()
             // The unpacked prefix is what sessions need; the archive itself is not kept.
@@ -283,7 +291,9 @@ internal class TermuxInstaller(
         if (!secondStageDone(id, release.version)) {
             markPhase(id, Phase.SecondStage)
             setState(id, State.Installing(Phase.SecondStage))
-            if (!secondStage(id)) return fail(id, EnvironmentFailure.Install.Files)
+            if (!secondStage(id)) {
+                return fail(id, EnvironmentFailure.Install.Files, Phase.SecondStage)
+            }
             // The marker is the second stage's proof: an unwritable one fails the install
             // like any other file failure instead of leaving a prefix that reads installed.
             markerFile(id).apply { parentFile?.mkdirs() }.writeText(release.version)
@@ -292,20 +302,25 @@ internal class TermuxInstaller(
     }
 
     /**
-     * Records [reason] in `.install-failed` and drops `.installing` before the caller
-     * publishes [State.Failed] — once Failed is visible, a restarted process reports it
+     * Records [reason] and the [phase] it died in — `reason:phase` in `.install-failed`,
+     * the same shape rootfs's marker uses — and drops `.installing` before the caller
+     * publishes [State.Failed]: once Failed is visible, a restarted process reports it
      * too. A marker that cannot be written must not keep the failure itself from being
      * recorded, so the write is best-effort and logged.
      */
-    private fun fail(id: Long, reason: EnvironmentFailure.Install): State.Failed {
+    private fun fail(id: Long, reason: EnvironmentFailure.Install, phase: Phase): State.Failed {
         try {
             installingMarker(id).delete()
-            failureMarker(id).apply { parentFile?.mkdirs() }.writeText(reason.name)
+            failureMarker(id).apply { parentFile?.mkdirs() }.writeText("${reason.name}:$phase")
         } catch (e: Exception) {
             logWarn("termux install failure marker unwritable for environment $id", e)
         }
-        return State.Failed(reason)
+        return State.Failed(reason, phase)
     }
+
+    /** The step the next run enters: unpack without a prefix, the second stage with one. */
+    private fun pendingPhase(id: Long): Phase =
+        if (installed(id)) Phase.SecondStage else Phase.Install
 
     private fun markPhase(id: Long, phase: Phase) {
         installingMarker(id).apply { parentFile?.mkdirs() }.writeText(phase.name)
@@ -334,6 +349,25 @@ internal class TermuxInstaller(
     private fun failureMarker(id: Long) = File(termuxStateDir(filesDir, id), ".install-failed")
 
     private fun installingMarker(id: Long) = File(termuxStateDir(filesDir, id), ".installing")
+}
+
+/**
+ * The Termux install in the shared [RootfsInstall] vocabulary the environment card reads:
+ * the bootstrap unpack is the Unpack step and the second stage is Setup — the bundled
+ * archive is no download, so no byte counts are reported.
+ */
+internal fun TermuxInstaller.State.toRootfsInstall(): RootfsInstall = when (this) {
+    TermuxInstaller.State.Idle -> RootfsInstall.Idle
+    is TermuxInstaller.State.Installing -> RootfsInstall.Installing(phase.toRootfsPhase())
+    TermuxInstaller.State.Installed -> RootfsInstall.Installed
+    is TermuxInstaller.State.Interrupted -> RootfsInstall.Interrupted(phase.toRootfsPhase())
+    is TermuxInstaller.State.Failed -> RootfsInstall.Failed(reason, phase.toRootfsPhase())
+}
+
+/** Termux's two steps on the shared three-step scale: no download, so Install unpacks and SecondStage sets up. */
+private fun TermuxInstaller.Phase.toRootfsPhase(): RootfsInstall.Phase = when (this) {
+    TermuxInstaller.Phase.Install -> RootfsInstall.Phase.Unpack
+    TermuxInstaller.Phase.SecondStage -> RootfsInstall.Phase.Setup
 }
 
 /**
