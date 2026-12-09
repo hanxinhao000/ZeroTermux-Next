@@ -266,12 +266,13 @@ internal class RootfsInstaller(
             if (!rootfs.isDirectory) {
                 if (!archive.isFile) {
                     // A backup import points its source at a local file:// URL: the archive is
-                    // already on the device, so it is linked into the download slot instead of
-                    // fetched — every later step (unpack, setup, marker, cleanup) is shared.
+                    // already on the device, so it is moved or copied into the download slot
+                    // instead of fetched — every later step (unpack, setup, marker, cleanup)
+                    // is shared.
                     if (localImport) {
-                        val staged = stageLocalArchive(source, archive)
-                        // The download slot's link carries the bytes from here on, so the
-                        // picked copy is released whether staging worked or not.
+                        val staged = stageLocalArchive(id, source, archive)
+                        // The download slot carries the bytes from here on, so the picked
+                        // copy is released whether staging worked or not.
                         PickedBackups.releaseDistro(filesDir, id)
                         if (!staged) {
                             // A missing or mismatched local archive is a file problem, not
@@ -415,20 +416,19 @@ internal class RootfsInstaller(
     }
 
     /**
-     * A backup import's archive is already a file on the device: it is hard-linked into the
-     * download slot (a copy when the filesystem refuses links) so the rest of the pipeline —
-     * space check, unpack, setup, marker — runs unchanged, and a retry still finds it there.
+     * A backup import's archive is already a file on the device: the picked copy moves
+     * into the download slot when this install holds its only claim — same filesystem,
+     * so a large backup is never held twice while it unpacks — and is copied when a
+     * Termux restore or another install still reads the original path. Either way the
+     * rest of the pipeline — space check, unpack, setup, marker — runs unchanged, and a
+     * retry still finds the archive in the slot.
      */
-    private fun stageLocalArchive(source: RootfsSource, archive: File): Boolean {
-        val path = source.url.removePrefix(LOCAL_FILE_PREFIX)
-        val local = File(path)
+    private fun stageLocalArchive(id: Long, source: RootfsSource, archive: File): Boolean {
+        val local = File(source.url.removePrefix(LOCAL_FILE_PREFIX))
         if (!local.isFile || local.length() != source.size) return false
         archive.parentFile?.mkdirs()
-        if (runCatching {
-                java.nio.file.Files.createLink(archive.toPath(), local.toPath())
-            }.isSuccess
-        ) {
-            return true
+        if (PickedBackups.distroIsSoleClaimant(id, local)) {
+            return local.renameTo(archive)
         }
         return runCatching {
             local.copyTo(archive, overwrite = true)

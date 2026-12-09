@@ -14,6 +14,7 @@ import dev.zerotermux.environment.RootfsSource
 import java.io.File
 import java.nio.file.FileSystems
 import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -644,11 +645,79 @@ class RootfsInstallerTest {
         }
         assertEquals(RootfsInstall.Installed, installer.stateOf(env.id))
         assertTrue(rootfsDir(env.id).isDirectory)
-        // Staging consumed the copy: the download slot's hard link carried the bytes, so
-        // the picked file itself is gone once the install is done.
+        // Staging consumed the copy: the picked file moved into the download slot,
+        // so the picked path itself is gone once the install is done.
         assertFalse(picked.exists())
         assertEquals(0, fetchCalls)
         assertEquals(1, unpackCalls)
+    }
+
+    @Test
+    fun soleClaimantLocalArchiveMovesIntoTheDownloadSlot() = runBlocking {
+        // Unpack parks forever so the staged archive can be inspected mid-install.
+        val installer = RootfsInstaller(
+            filesDir = filesDir,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            networkState = network,
+            fetch = { _, _, _ -> DownloadResult.IoError("local imports never fetch") },
+            unpack = { _, _, _, _, _ -> awaitCancellation() },
+            setup = {},
+            startService = {},
+        )
+        val picked = pickedArchive(content = "x".repeat(8192))
+        val pickedKey =
+            Files.readAttributes(picked.toPath(), BasicFileAttributes::class.java).fileKey()
+        val pickedSize = picked.length()
+        val env = localEnvironment(archive = picked)
+        installer.install(env)
+        val archive = File(envDir(env.id), "download/rootfs")
+        val stagedDeadline = System.currentTimeMillis() + 10_000
+        while (!archive.isFile && System.currentTimeMillis() < stagedDeadline) {
+            Thread.sleep(10)
+        }
+        assertTrue(archive.isFile)
+        assertEquals(pickedSize, archive.length())
+        assertFalse("the only claimant's copy moved; the picked path is gone", picked.exists())
+        // The slot file is the picked file itself — moved, not copied then deleted.
+        assertEquals(
+            pickedKey,
+            Files.readAttributes(archive.toPath(), BasicFileAttributes::class.java).fileKey(),
+        )
+        installer.cancelAndWait(env.id)
+    }
+
+    @Test
+    fun sharedLocalArchiveIsCopiedIntoTheDownloadSlot() = runBlocking {
+        val installer = RootfsInstaller(
+            filesDir = filesDir,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            networkState = network,
+            fetch = { _, _, _ -> DownloadResult.IoError("local imports never fetch") },
+            unpack = { _, _, _, _, _ -> awaitCancellation() },
+            setup = {},
+            startService = {},
+        )
+        val picked = pickedArchive(content = "y".repeat(8192))
+        val pickedSize = picked.length()
+        // A Termux restore of the same backup still reads the picked path, so the
+        // distro install copies the archive into the slot and leaves it in place.
+        PickedBackups.claimTermux(picked)
+        val env = localEnvironment(archive = picked)
+        installer.install(env)
+        val archive = File(envDir(env.id), "download/rootfs")
+        val stagedDeadline = System.currentTimeMillis() + 10_000
+        while (!archive.isFile && System.currentTimeMillis() < stagedDeadline) {
+            Thread.sleep(10)
+        }
+        assertTrue(archive.isFile)
+        assertEquals(pickedSize, archive.length())
+        assertTrue("the Termux claim still reads the picked path", picked.isFile)
+        // A second file, not another name for the picked one: the other claimant
+        // keeps reading the original while the slot unpacks its own copy.
+        assertFalse(Files.isSameFile(picked.toPath(), archive.toPath()))
+        installer.cancelAndWait(env.id)
+        PickedBackups.releaseTermux(filesDir, picked)
+        assertFalse(picked.exists())
     }
 
     @Test

@@ -44,6 +44,19 @@ internal object PickedBackups {
     }
 
     /**
+     * Whether distro install [id]'s claim is [file]'s only one. A copy a Termux
+     * restore or another environment's install also claims must stay at its path
+     * for them, so the archive is then copied into the download slot rather than
+     * moved.
+     */
+    fun distroIsSoleClaimant(id: Long, file: File): Boolean = synchronized(lock) {
+        val path = file.absolutePath
+        distroClaims[id] == path &&
+            path !in termuxClaims &&
+            distroClaims.none { (claimId, claimPath) -> claimId != id && claimPath == path }
+    }
+
+    /**
      * Deletes every copy in [dir] that no claim and no environment record still needs. An
      * environment whose install has not staged its archive yet — including one a killed
      * process left interrupted — keeps its copy, because install() reads it again then.

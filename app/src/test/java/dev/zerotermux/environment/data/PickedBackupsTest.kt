@@ -88,6 +88,29 @@ class PickedBackupsTest {
     }
 
     @Test
+    fun theSoleClaimantQueryCountsEveryClaimOnTheCopy() {
+        val solo = picked("solo.tar")
+        val termuxShared = picked("termux-shared.tar")
+        val distroShared = picked("distro-shared.tar")
+        PickedBackups.claimDistro(1, solo)
+        PickedBackups.claimDistro(2, termuxShared)
+        PickedBackups.claimTermux(termuxShared)
+        PickedBackups.claimDistro(3, distroShared)
+        PickedBackups.claimDistro(4, distroShared)
+        assertTrue(PickedBackups.distroIsSoleClaimant(1, solo))
+        assertFalse("a Termux claim shares the copy", PickedBackups.distroIsSoleClaimant(2, termuxShared))
+        assertFalse("a second distro claim shares the copy", PickedBackups.distroIsSoleClaimant(3, distroShared))
+        // The claim must be this install's own: another id's, or none at all, is not sole.
+        assertFalse(PickedBackups.distroIsSoleClaimant(4, solo))
+        assertFalse(PickedBackups.distroIsSoleClaimant(9, solo))
+        PickedBackups.releaseDistro(filesDir, 1)
+        PickedBackups.releaseDistro(filesDir, 2)
+        PickedBackups.releaseDistro(filesDir, 3)
+        PickedBackups.releaseDistro(filesDir, 4)
+        PickedBackups.releaseTermux(filesDir, termuxShared)
+    }
+
+    @Test
     fun aReleaseOnlyDeletesCopiesInsideThePickedDir() {
         val outside = File(filesDir, "elsewhere.tar").apply { writeText("x") }
         PickedBackups.claimTermux(outside)
