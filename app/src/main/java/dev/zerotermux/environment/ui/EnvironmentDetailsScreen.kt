@@ -225,19 +225,13 @@ internal fun EnvironmentDetails(
                 ) { status ->
                     if (status != EnvironmentStatus.Starting) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // Continue and stop sit side by side: they act on the environment.
+                            // A new session belongs to the sessions it joins, so it lives there.
                             EnvironmentAction(status, onPrimary, sessions.isNotEmpty())
-                            if (status == EnvironmentStatus.Running || status == EnvironmentStatus.Ready) {
-                                if (sessions.isNotEmpty()) {
-                                    ActionTextButton(onClick = onNewSession, modifier = Modifier.heightIn(min = 48.dp)) {
-                                        AppIcon(R.drawable.ic_add, modifier = Modifier.padding(end = 8.dp).size(20.dp))
-                                        Text(stringResource(R.string.new_session))
-                                    }
-                                }
-                            }
                             if (status == EnvironmentStatus.Running) {
                                 ActionTextButton(onClick = onStop, modifier = Modifier.heightIn(min = 48.dp)) {
                                     AppIcon(R.drawable.ic_stop, modifier = Modifier.padding(end = 8.dp).size(20.dp))
-                                    Text(stringResource(R.string.stop_environment))
+                                    Text(stringResource(R.string.stop))
                                 }
                             }
                         }
@@ -283,6 +277,12 @@ internal fun EnvironmentDetails(
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             )
                         }
+                        AppActionRow(
+                            stringResource(R.string.new_session),
+                            onNewSession,
+                            icon = R.drawable.ic_add,
+                            containerColor = Color.Transparent,
+                        )
                     }
                 }
             }
