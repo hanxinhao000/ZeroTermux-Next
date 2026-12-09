@@ -1164,6 +1164,12 @@ internal fun ZeroTermuxApp(
                 showAddSsh = false
                 editSshId = null
             },
+            onDelete = editingHost?.let { host ->
+                {
+                    model.deleteSshHost(host.id)
+                    editSshId = null
+                }
+            },
         )
     }
     val flow = authFlow

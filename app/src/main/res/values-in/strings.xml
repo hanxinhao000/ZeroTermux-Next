@@ -239,6 +239,9 @@
     <string name="ssh_auth_fido">Kunci keamanan (FIDO2)</string>
     <string name="ssh_password_preview">Anda memasukkan kata sandi saat menghubungkan. ZeroTermux tidak menyimpannya.</string>
     <string name="edit_ssh_host">Edit host SSH</string>
+    <string name="ssh_host_delete">Hapus host</string>
+    <string name="ssh_host_delete_title">Hapus %1$s?</string>
+    <string name="ssh_host_delete_body">Sesinya berakhir dan kunci host tepercayanya dihapus. Kunci yang dipakainya untuk masuk tetap ada di Kunci SSH.</string>
     <string name="edit_ssh_host_for">Edit host SSH %1$s</string>
     <string name="ssh_passphrase_prompt">Frasa sandi kunci SSH</string>
     <string name="ssh_passphrase_body">Kunci “%1$s” dilindungi frasa sandi. Masukkan untuk melanjutkan.</string>

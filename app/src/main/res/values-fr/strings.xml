@@ -239,6 +239,9 @@
     <string name="ssh_auth_fido">Clé de sécurité (FIDO2)</string>
     <string name="ssh_password_preview">Vous saisissez le mot de passe lors de la connexion. ZeroTermux ne l\'enregistre pas.</string>
     <string name="edit_ssh_host">Modifier l\'hôte SSH</string>
+    <string name="ssh_host_delete">Supprimer l\'hôte</string>
+    <string name="ssh_host_delete_title">Supprimer %1$s ?</string>
+    <string name="ssh_host_delete_body">Ses sessions se terminent et sa clé d\'hôte approuvée est supprimée. Les clés qu\'il utilise pour se connecter restent dans Clés SSH.</string>
     <string name="edit_ssh_host_for">Modifier l\'hôte SSH %1$s</string>
     <string name="ssh_passphrase_prompt">Phrase secrète de la clé SSH</string>
     <string name="ssh_passphrase_body">La clé « %1$s » est protégée par une phrase secrète. Saisissez-la pour continuer.</string>

@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.actionRow
@@ -94,7 +95,10 @@ internal fun SshHostDialog(
     securityKeyAuth: Boolean,
     onDismiss: () -> Unit,
     onSave: (SshHostDraft) -> Unit,
+    /** Deletes the host being edited; null while adding a new one, which has nothing to delete. */
+    onDelete: (() -> Unit)? = null,
 ) {
+    var confirmDelete by rememberSaveable(host?.id) { mutableStateOf(false) }
     var name by rememberSaveable(host?.id) { mutableStateOf(host?.name.orEmpty()) }
     var address by rememberSaveable(host?.id) { mutableStateOf(host?.address.orEmpty()) }
     var username by rememberSaveable(host?.id) { mutableStateOf(host?.username.orEmpty()) }
@@ -150,6 +154,16 @@ internal fun SshHostDialog(
                     method = selection.method
                     keyId = selection.keyId
                 }
+                if (onDelete != null) {
+                    AppActionRow(
+                        stringResource(R.string.ssh_host_delete),
+                        onClick = { confirmDelete = true },
+                        icon = R.drawable.ic_delete,
+                        destructive = true,
+                        containerColor = Color.Transparent,
+                        alignToContainer = true,
+                    )
+                }
             }
         },
         dismissButton = {
@@ -168,6 +182,21 @@ internal fun SshHostDialog(
             }
         },
     )
+    if (confirmDelete && host != null && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.ssh_host_delete_title, keepTogether(host.name))) },
+            text = { Text(stringResource(R.string.ssh_host_delete_body)) },
+            dismissButton = {
+                ActionTextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) }
+            },
+            confirmButton = {
+                ActionTextButton(onClick = onDelete) {
+                    Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+        )
+    }
 }
 
 internal fun SshHost.endpoint(): String {

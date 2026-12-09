@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.layout
 import dev.zerotermux.R
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -127,10 +128,24 @@ internal fun AppActionRow(
     leading: (@Composable () -> Unit)? = null,
     /** A short qualifier set beside the label, such as "Community". */
     tag: String? = null,
+    /**
+     * For a row inside a container that already has its own side padding, such as a dialog:
+     * the row reaches past that padding by the list item's own inset, so its icon and label
+     * line up with the fields above while its press area still spans the row.
+     */
+    alignToContainer: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val labelColor = if (destructive) colors.error else colors.onSurface
-    BoxWithConstraints(modifier.fillMaxWidth()) {
+    val bleed = if (alignToContainer) Modifier.layout { measurable, constraints ->
+        val inset = ListItemInset.roundToPx()
+        val placeable = measurable.measure(constraints.copy(
+            minWidth = constraints.minWidth + inset * 2,
+            maxWidth = constraints.maxWidth + inset * 2,
+        ))
+        layout(placeable.width - inset * 2, placeable.height) { placeable.place(-inset, 0) }
+    } else Modifier
+    BoxWithConstraints(modifier.then(bleed).fillMaxWidth()) {
         val stackValue = maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.4f
         val valueContent: (@Composable () -> Unit)? = value?.let { status ->
             {
@@ -267,6 +282,9 @@ private fun breaksBetweenCharacters(char: Char): Boolean =
 
 /** Up to three words, such as a number with its unit or "3 days ago", stay together. */
 private const val SHORT_FACT_SPACES = 2
+
+/** The side padding Material's list item puts around its content. */
+private val ListItemInset = 16.dp
 
 /** Between facts on one line; also used where one fact is drawn apart, such as a rolling number. */
 internal const val FACT_SEPARATOR = " · "

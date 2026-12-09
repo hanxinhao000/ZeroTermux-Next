@@ -269,6 +269,9 @@
     <string name="ssh_auth_fido">Security key (FIDO2)</string>
     <string name="ssh_password_preview">You enter the password when connecting. ZeroTermux does not store it.</string>
     <string name="edit_ssh_host">Edit SSH host</string>
+    <string name="ssh_host_delete">Delete host</string>
+    <string name="ssh_host_delete_title">Delete %1$s?</string>
+    <string name="ssh_host_delete_body">Its sessions end and its trusted host key is removed. The keys it signs in with stay in SSH keys.</string>
     <string name="edit_ssh_host_for">Edit SSH host %1$s</string>
     <string name="ssh_passphrase_prompt">SSH key passphrase</string>
     <string name="ssh_passphrase_body">The key “%1$s” is protected by a passphrase. Enter it to continue.</string>

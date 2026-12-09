@@ -239,6 +239,9 @@
     <string name="ssh_auth_fido">セキュリティキー（FIDO2）</string>
     <string name="ssh_password_preview">パスワードは接続時に入力します。ZeroTermux には保存されません。</string>
     <string name="edit_ssh_host">SSH ホストを編集</string>
+    <string name="ssh_host_delete">ホストを削除</string>
+    <string name="ssh_host_delete_title">%1$s を削除しますか？</string>
+    <string name="ssh_host_delete_body">このホストのセッションは終了し、信頼済みのホスト鍵は削除されます。ログインに使う鍵は「SSH 鍵」に残ります。</string>
     <string name="edit_ssh_host_for">SSH ホスト %1$s を編集</string>
     <string name="ssh_passphrase_prompt">SSH 鍵のパスフレーズ</string>
     <string name="ssh_passphrase_body">鍵「%1$s」はパスフレーズで保護されています。続行するには入力してください。</string>

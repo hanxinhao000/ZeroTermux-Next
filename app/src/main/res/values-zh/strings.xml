@@ -247,6 +247,9 @@
     <string name="ssh_auth_fido">安全密钥（FIDO2）</string>
     <string name="ssh_password_preview">连接时输入密码，ZeroTermux 不保存密码。</string>
     <string name="edit_ssh_host">编辑 SSH 主机</string>
+    <string name="ssh_host_delete">删除主机</string>
+    <string name="ssh_host_delete_title">删除 %1$s？</string>
+    <string name="ssh_host_delete_body">这台主机的会话会结束，已信任的主机指纹会删除。它登录用的密钥保留在“SSH 密钥”中。</string>
     <string name="edit_ssh_host_for">编辑 SSH 主机 %1$s</string>
     <string name="ssh_passphrase_prompt">SSH 密钥口令</string>
     <string name="ssh_passphrase_body">密钥“%1$s”有口令保护，输入口令后继续。</string>
