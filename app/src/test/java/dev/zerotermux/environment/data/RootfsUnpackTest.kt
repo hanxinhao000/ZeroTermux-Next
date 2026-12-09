@@ -1,6 +1,7 @@
 package dev.zerotermux.environment.data
 
 import dev.zerotermux.environment.RootfsSource
+import dev.zerotermux.environment.UnpackFailure
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
@@ -149,7 +150,7 @@ class RootfsUnpackTest {
     fun unknownCompressionIsUnsupported() {
         val archive = tar(listOf(Entry("file.txt", "x".toByteArray())))
         val (result, _) = unpack(archive, source("rootfs-tar", "rar"))
-        assertEquals(RootfsUnpack.Result.Unsupported, result)
+        assertEquals(RootfsUnpack.Result.Failure(UnpackFailure.Unsupported), result)
     }
 
     @Test
@@ -198,7 +199,7 @@ class RootfsUnpackTest {
             archive,
             source("zerotermux-backup", entryPrefix = "data/data/com.termux/files/home/debian"),
         )
-        assertEquals(RootfsUnpack.Result.Unsupported, result)
+        assertEquals(RootfsUnpack.Result.Failure(UnpackFailure.Unsupported), result)
     }
 
     @Test
@@ -211,7 +212,10 @@ class RootfsUnpackTest {
             ),
         )
         val (result, staging) = unpack(archive)
-        assertEquals(RootfsUnpack.Result.Unsafe, result)
+        assertEquals(
+            RootfsUnpack.Result.Failure(UnpackFailure.Unsafe, entry = "bin/../escape"),
+            result,
+        )
         assertTrue(!File(staging, "escape").exists())
     }
 
@@ -222,16 +226,33 @@ class RootfsUnpackTest {
         // The tar reader may strip the leading slash before the unpacker sees the name; either
         // way the file can only land inside the staging root, never on the host's /etc.
         assertTrue(
-            result == RootfsUnpack.Result.Unsafe || File(staging, "etc/passwd").isFile,
+            (result as? RootfsUnpack.Result.Failure)?.kind == UnpackFailure.Unsafe ||
+                File(staging, "etc/passwd").isFile,
         )
         assertTrue(!File(work, "etc").exists())
     }
 
     @Test
-    fun backslashNameIsUnsafe() {
-        val archive = tar(listOf(Entry("bin\\evil", "x".toByteArray())))
-        val (result, _) = unpack(archive)
-        assertEquals(RootfsUnpack.Result.Unsafe, result)
+    fun backslashInNameIsAnOrdinaryCharacter() {
+        // systemd escapes '-' as \x2d inside unit names, so real rootfs archives (Ubuntu
+        // 26.04's usr/lib/systemd/system/) carry members like
+        // system-systemd\x2dcryptsetup.slice. On Linux a backslash is just a filename
+        // character; refusing it failed the whole install deterministically.
+        val archive = tar(
+            listOf(
+                Entry("usr/lib/systemd/system/", dir = true),
+                Entry(
+                    "usr/lib/systemd/system/system-systemd\\x2dcryptsetup.slice",
+                    "[Unit]\n".toByteArray(),
+                ),
+            ),
+        )
+        val (result, staging) = unpack(archive)
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+        assertEquals(
+            "[Unit]\n",
+            File(staging, "usr/lib/systemd/system/system-systemd\\x2dcryptsetup.slice").readText(),
+        )
     }
 
     @Test
@@ -332,7 +353,10 @@ class RootfsUnpackTest {
             ),
         )
         val (result, _) = unpack(archive)
-        assertEquals(RootfsUnpack.Result.Unsafe, result)
+        assertEquals(
+            RootfsUnpack.Result.Failure(UnpackFailure.Unsafe, entry = "d/l"),
+            result,
+        )
         assertTrue(!File(work, "x").exists())
     }
 
@@ -406,7 +430,10 @@ class RootfsUnpackTest {
         val result = RootfsUnpack.unpack(
             archive, File(work, "staging-unsafe-own"), source("rootfs-tar"), owners,
         )
-        assertEquals(RootfsUnpack.Result.Unsafe, result)
+        assertEquals(
+            RootfsUnpack.Result.Failure(UnpackFailure.Unsafe, entry = "bin/../escape"),
+            result,
+        )
         assertTrue(!owners.exists())
     }
 
@@ -537,13 +564,25 @@ class RootfsUnpackTest {
         val result = RootfsUnpack.unpack(
             archive, staging, source("rootfs-tar"), maxUnpackedBytes = 10,
         )
-        assertTrue(result is RootfsUnpack.Result.Failed)
+        assertEquals(
+            RootfsUnpack.Result.Failure(
+                UnpackFailure.TooLarge, entry = "b",
+                message = "unpacked archive exceeds the size limit",
+            ),
+            result,
+        )
         // And the declared size alone can trip the cap before any bytes are written.
         val huge = tar(listOf(Entry("big", ByteArray(64) { 'x'.code.toByte() })))
         val capped = RootfsUnpack.unpack(
             huge, File(work, "staging-capped-2"), source("rootfs-tar"), maxUnpackedBytes = 8,
         )
-        assertTrue(capped is RootfsUnpack.Result.Failed)
+        assertEquals(
+            RootfsUnpack.Result.Failure(
+                UnpackFailure.TooLarge, entry = "big",
+                message = "unpacked archive exceeds the size limit",
+            ),
+            capped,
+        )
     }
 
     @Test

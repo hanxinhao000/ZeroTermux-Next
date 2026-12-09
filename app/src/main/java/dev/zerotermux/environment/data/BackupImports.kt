@@ -8,6 +8,7 @@ import dev.zerotermux.common.deleteTree
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RootfsSource
+import dev.zerotermux.environment.UnpackFailure
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -144,14 +145,23 @@ internal class BackupImports(
             checkActive()
             if (result !is RootfsUnpack.Result.Success) {
                 deleteTree(staging.toPath())
+                val failure = result as RootfsUnpack.Result.Failure
+                runCatching {
+                    Log.w(
+                        TAG,
+                        "backup import unpack failed: kind=${failure.kind} entry=${failure.entry} " +
+                            "message=${failure.message}",
+                    )
+                }
                 setState(
                     id,
                     RootfsInstall.Failed(
-                        when (result) {
-                            RootfsUnpack.Result.NoSpace -> EnvironmentFailure.Install.Space
+                        when (failure.kind) {
+                            UnpackFailure.NoSpace -> EnvironmentFailure.Install.Space
                             else -> EnvironmentFailure.Install.Files
                         },
                         RootfsInstall.Phase.Unpack,
+                        unpackFailure = failure.kind,
                     ),
                 )
                 return false

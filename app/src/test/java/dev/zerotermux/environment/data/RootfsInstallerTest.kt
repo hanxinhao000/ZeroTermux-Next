@@ -11,6 +11,7 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RootfsSource
+import dev.zerotermux.environment.UnpackFailure
 import java.io.File
 import java.nio.file.FileSystems
 import java.nio.file.Files
@@ -299,7 +300,7 @@ class RootfsInstallerTest {
     fun unsafeArchiveIsDeterministicFailure() = runBlocking {
         val installer = installer()
         val env = environment()
-        unpackResult = RootfsUnpack.Result.Unsafe
+        unpackResult = RootfsUnpack.Result.Failure(UnpackFailure.Unsafe, entry = "bin/../x")
         installer.install(env)
         val deadline = System.currentTimeMillis() + 10_000
         while (installer.stateOf(env.id) !is RootfsInstall.Failed &&
@@ -308,13 +309,22 @@ class RootfsInstallerTest {
             Thread.sleep(10)
         }
         assertEquals(
-            RootfsInstall.Failed(EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack),
+            RootfsInstall.Failed(
+                EnvironmentFailure.Install.Files,
+                RootfsInstall.Phase.Unpack,
+                unpackFailure = UnpackFailure.Unsafe,
+            ),
             installer.stateOf(env.id),
         )
         assertFalse(rootfsDir(env.id).isDirectory)
-        assertEquals("Files:Unpack", File(envDir(env.id), ".install-failed").readText())
+        // The kind rides the marker's third field, so a restarted installer reports it too.
+        assertEquals("Files:Unpack:Unsafe", File(envDir(env.id), ".install-failed").readText())
         assertEquals(
-            RootfsInstall.Failed(EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack),
+            RootfsInstall.Failed(
+                EnvironmentFailure.Install.Files,
+                RootfsInstall.Phase.Unpack,
+                unpackFailure = UnpackFailure.Unsafe,
+            ),
             installer().stateOf(env.id),
         )
     }
@@ -614,7 +624,7 @@ class RootfsInstallerTest {
             unpack = { _, staging, _, _, _ ->
                 staging.mkdirs()
                 File(staging, "partial").writeText("half-written")
-                RootfsUnpack.Result.Unsafe
+                RootfsUnpack.Result.Failure(UnpackFailure.Unsafe)
             },
             setup = {},
             startService = {},

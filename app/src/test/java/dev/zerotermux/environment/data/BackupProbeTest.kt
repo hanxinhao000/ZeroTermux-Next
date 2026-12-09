@@ -4,6 +4,7 @@ import dev.zerotermux.environment.BackupInspection
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.UnpackFailure
 import dev.zerotermux.runtime.ElfArchitecture
 import java.io.File
 import java.io.FileOutputStream
@@ -369,7 +370,10 @@ class BackupProbeTest {
         val result = RootfsUnpack.unpack(
             archive, staging, unpackSource("zerotermux-backup"),
         )
-        assertEquals(RootfsUnpack.Result.Unsupported, result)
+        assertEquals(
+            RootfsUnpack.Result.Failure(UnpackFailure.Unsupported),
+            result,
+        )
     }
 
     @Test

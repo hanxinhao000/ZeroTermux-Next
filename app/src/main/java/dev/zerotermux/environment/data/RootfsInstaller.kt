@@ -18,6 +18,7 @@ import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RootfsSource
+import dev.zerotermux.environment.UnpackFailure
 import dev.zerotermux.runtime.data.RootfsSetup
 import java.io.File
 import java.nio.file.Files
@@ -199,7 +200,11 @@ internal class RootfsInstaller(
             ?: EnvironmentFailure.Install.Files
         val phase = RootfsInstall.Phase.entries.firstOrNull { it.name == parts.getOrNull(1) }
             ?: RootfsInstall.Phase.Download
-        return RootfsInstall.Failed(reason, phase)
+        // A marker written before the kind was recorded has only two fields; the unpack
+        // verdict then reads as absent rather than as a guessed kind.
+        val unpackFailure = parts.getOrNull(2)
+            ?.let { name -> UnpackFailure.entries.firstOrNull { it.name == name } }
+        return RootfsInstall.Failed(reason, phase, unpackFailure)
     }
 
     /** `.installing` survives only when the process died mid-install; the phase is its content. */
@@ -344,11 +349,27 @@ internal class RootfsInstaller(
                 }
                 when (unpacked) {
                     is RootfsUnpack.Result.Success -> Unit
-                    RootfsUnpack.Result.NoSpace -> return fail(id, EnvironmentFailure.Install.Space, RootfsInstall.Phase.Unpack)
-                    // Unsupported, Unsafe and Failed all mean this archive cannot become a rootfs.
-                    else -> return fail(
-                        id, EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack,
-                    )
+                    is RootfsUnpack.Result.Failure -> {
+                        // Every unpack verdict is logged with its kind and the member that
+                        // caused it; this is the only place the archive path is still known.
+                        runCatching {
+                            Log.w(
+                                TAG,
+                                "rootfs unpack failed for environment $id: kind=${unpacked.kind} " +
+                                    "entry=${unpacked.entry} message=${unpacked.message}",
+                            )
+                        }
+                        return fail(
+                            id,
+                            if (unpacked.kind == UnpackFailure.NoSpace) {
+                                EnvironmentFailure.Install.Space
+                            } else {
+                                EnvironmentFailure.Install.Files
+                            },
+                            RootfsInstall.Phase.Unpack,
+                            unpackFailure = unpacked.kind,
+                        )
+                    }
                 }
                 checkActive()
                 deleteTree(rootfs.toPath())
@@ -401,15 +422,18 @@ internal class RootfsInstaller(
         id: Long,
         reason: EnvironmentFailure.Install,
         phase: RootfsInstall.Phase,
+        unpackFailure: UnpackFailure? = null,
     ): RootfsInstall {
-        val state = RootfsInstall.Failed(reason, phase)
+        val state = RootfsInstall.Failed(reason, phase, unpackFailure)
         // The markers land before the state does: once Failed is visible, stateOf already
         // reports it — including to a process that restarts before the next install. The
         // phase marker goes so a later interrupted run cannot be mistaken for this failure.
         // envDir may not exist yet when the download itself failed before creating it.
         runCatching {
             installingMarker(id).delete()
-            failureMarker(id).apply { parentFile?.mkdirs() }.writeText("${reason.name}:$phase")
+            val kind = unpackFailure?.let { ":${it.name}" } ?: ""
+            failureMarker(id).apply { parentFile?.mkdirs() }
+                .writeText("${reason.name}:$phase$kind")
         }
         setState(id, state)
         return state
@@ -526,7 +550,7 @@ internal object RootfsInstalls {
                 val resolved = if (source.format == "zerotermux-backup" && source.entryPrefix == null) {
                     val prefix = BackupProbe.embeddedRootfsPrefix(archive, source.compression)
                     if (prefix == null) {
-                        RootfsUnpack.Result.Unsupported
+                        RootfsUnpack.Result.Failure(UnpackFailure.Unsupported)
                     } else {
                         RootfsUnpack.unpack(
                             archive, staging, source.copy(entryPrefix = prefix),

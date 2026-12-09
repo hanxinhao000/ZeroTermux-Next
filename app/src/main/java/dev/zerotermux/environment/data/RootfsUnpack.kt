@@ -1,6 +1,7 @@
 package dev.zerotermux.environment.data
 
 import dev.zerotermux.environment.RootfsSource
+import dev.zerotermux.environment.UnpackFailure
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -10,8 +11,10 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermission
 import java.util.zip.GZIPInputStream
+import kotlinx.coroutines.CancellationException
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
@@ -31,19 +34,35 @@ internal object RootfsUnpack {
         /** [files] regular files were written. */
         data class Success(val files: Int) : Result
 
-        /** The format or compression is one this build does not unpack. */
-        data object Unsupported : Result
-
-        /** An entry would land outside the root, or the archive is malformed. */
-        data object Unsafe : Result
-
-        /** The filesystem reported it is out of space. */
-        data object NoSpace : Result
-
-        data class Failed(val message: String) : Result
+        /**
+         * The archive cannot become the rootfs: [kind] is the failure kind, [entry] the
+         * member being processed when the failure is entry-scoped, [message] the underlying
+         * error text. Callers log the whole result so logcat names the kind and the member.
+         */
+        data class Failure(
+            val kind: UnpackFailure,
+            val entry: String? = null,
+            val message: String? = null,
+        ) : Result
     }
 
+    /** The archive's structure says a member cannot be written inside the root. */
     private class UnsafeArchive : Exception()
+
+    /** A member declares more data than the archive holds; the package is damaged. */
+    private class TruncatedArchive : Exception()
+
+    /**
+     * A hard link member deferred until every regular file exists. [member] is the raw
+     * archive name for failure reporting, [rel] its rootfs-relative path, [archiveTarget]
+     * the member it points at and [entry] the member itself for mode and ownership.
+     */
+    private class PendingHardlink(
+        val member: String,
+        val rel: String,
+        val archiveTarget: String,
+        val entry: TarArchiveEntry,
+    )
 
     /** Streams the archive's [compression] into a tar reader; null means unsupported. */
     private fun tarStream(archive: File, compression: String): TarArchiveInputStream? {
@@ -86,20 +105,16 @@ internal object RootfsUnpack {
         val tar = try {
             tarStream(archive, source.compression)
         } catch (e: IOException) {
-            return if (e.isNoSpace()) Result.NoSpace else Result.Failed(e.message ?: "io")
+            return if (e.isNoSpace()) {
+                Result.Failure(UnpackFailure.NoSpace)
+            } else {
+                Result.Failure(UnpackFailure.Io, message = e.message ?: "io")
+            }
         } catch (e: Exception) {
-            return Result.Failed(e.message ?: e.javaClass.simpleName)
-        } ?: return Result.Unsupported
+            return Result.Failure(UnpackFailure.Malformed, message = e.message ?: e.javaClass.simpleName)
+        } ?: return Result.Failure(UnpackFailure.Unsupported)
         return try {
             extract(tar, staging.toPath().toAbsolutePath().normalize(), source, ownershipFile, onBytes, maxUnpackedBytes)
-        } catch (e: UnsafeArchive) {
-            Result.Unsafe
-        } catch (e: IOException) {
-            if (e.isNoSpace()) Result.NoSpace else Result.Failed(e.message ?: "io")
-        } catch (e: Exception) {
-            // Header damage and invalid paths surface as runtime exceptions; like an Unsafe
-            // verdict they mean this archive cannot become the rootfs — deterministically.
-            Result.Failed(e.message ?: e.javaClass.simpleName)
         } finally {
             runCatching { tar.close() }
         }
@@ -113,75 +128,122 @@ internal object RootfsUnpack {
         onBytes: (Long) -> Unit,
         maxUnpackedBytes: Long,
     ): Result {
-        Files.createDirectories(root)
-        var files = 0
-        var written = 0L
-        // Backup archives hide the distro under home/<name>/; the prefix comes from the
-        // archive's own inspection (os-release, launcher scripts) and is carried on the
-        // source, never guessed from directory order.
-        val fixedPrefix = when (source.format) {
-            "rootfs-tar" -> ""
-            "zerotermux-rootfs" -> "rootfs/"
-            "zerotermux-backup" -> source.entryPrefix?.let(::backupPrefix) ?: return Result.Unsupported
-            else -> return Result.Unsupported
-        }
-        val hardlinks = mutableListOf<Pair<Path, String>>()
-        val dirModes = mutableListOf<Pair<Path, Int>>()
-        val ownership = mutableListOf<ChrootOwnership.Entry>()
-        var entry = tar.nextEntry
-        while (entry != null) {
-            val name = normalizeEntryName(entry.name)
-            val rel = underPrefix(name, fixedPrefix)
-            if (rel != null && rel.isNotEmpty()) {
-                val target = safeChild(root, rel)
-                when {
-                    entry.isDirectory -> {
-                        Files.createDirectories(target)
-                        entry.mode?.let { dirModes += target to it }
-                        recordOwnership(ownership, rel, entry)
-                    }
-                    entry.isSymbolicLink -> writeLink(root, target, entry.linkName)
-                    entry.isLink -> hardlinks += target to (entry.linkName ?: "")
-                    // Device nodes and fifos have no place in a userspace rootfs; writing
-                    // them as regular files would only create misleading empty paths.
-                    entry.isCharacterDevice() || entry.isBlockDevice() || entry.isFIFO() -> Unit
-                    else -> {
-                        // The declared size is what writeFile reads, so checking it here caps
-                        // the total before a single oversized member can fill the disk.
-                        if (entry.size > maxUnpackedBytes - written) {
-                            return Result.Failed("unpacked archive exceeds the size limit")
+        // The member being processed; every failure reports it so a bad archive names its
+        // culprit. Null between members: a header the reader rejects has no name to give.
+        var currentEntry: String? = null
+        return try {
+            Files.createDirectories(root)
+            var files = 0
+            var written = 0L
+            // Backup archives hide the distro under home/<name>/; the prefix comes from the
+            // archive's own inspection (os-release, launcher scripts) and is carried on the
+            // source, never guessed from directory order.
+            val fixedPrefix = when (source.format) {
+                "rootfs-tar" -> ""
+                "zerotermux-rootfs" -> "rootfs/"
+                "zerotermux-backup" -> source.entryPrefix?.let(::backupPrefix) ?: return Result.Failure(UnpackFailure.Unsupported)
+                else -> return Result.Failure(UnpackFailure.Unsupported)
+            }
+            val hardlinks = mutableListOf<PendingHardlink>()
+            val dirModes = mutableListOf<Pair<Path, Int>>()
+            val ownership = mutableListOf<ChrootOwnership.Entry>()
+            var entry = tar.nextEntry
+            while (entry != null) {
+                currentEntry = entry.name
+                val name = normalizeEntryName(entry.name)
+                val rel = underPrefix(name, fixedPrefix)
+                if (rel != null && rel.isNotEmpty()) {
+                    val target = safeChild(root, rel)
+                    when {
+                        entry.isDirectory -> {
+                            Files.createDirectories(target)
+                            entry.mode?.let { dirModes += target to it }
+                            recordOwnership(ownership, rel, entry)
                         }
-                        Files.createDirectories(target.parent)
-                        written += writeFile(tar, target, entry.size)
-                        entry.mode?.let { applyMode(target, it) }
-                        files++
-                        onBytes(written)
-                        recordOwnership(ownership, rel, entry)
+                        entry.isSymbolicLink -> writeLink(root, target, entry.linkName)
+                        entry.isLink ->
+                            hardlinks += PendingHardlink(entry.name, rel, entry.linkName ?: "", entry)
+                        // Device nodes and fifos have no place in a userspace rootfs; writing
+                        // them as regular files would only create misleading empty paths.
+                        entry.isCharacterDevice() || entry.isBlockDevice() || entry.isFIFO() -> Unit
+                        else -> {
+                            // The declared size is what writeFile reads, so checking it here caps
+                            // the total before a single oversized member can fill the disk.
+                            if (entry.size > maxUnpackedBytes - written) {
+                                return Result.Failure(
+                                    UnpackFailure.TooLarge, entry.name,
+                                    "unpacked archive exceeds the size limit",
+                                )
+                            }
+                            Files.createDirectories(target.parent)
+                            written += writeFile(tar, target, entry.size)
+                            entry.mode?.let { applyMode(target, it) }
+                            files++
+                            onBytes(written)
+                            recordOwnership(ownership, rel, entry)
+                        }
                     }
                 }
+                currentEntry = null
+                entry = tar.nextEntry
             }
-            entry = tar.nextEntry
+            // A tar skeleton with no files is not a rootfs either.
+            if (files == 0) return Result.Failure(UnpackFailure.Unsupported)
+            // Hard links resolve after every regular file exists; their linkName is an archive
+            // member path, so it goes through the same prefix mapping as entry names.
+            for (pending in hardlinks) {
+                currentEntry = pending.member
+                val targetRel = mapArchiveName(pending.archiveTarget, fixedPrefix)
+                    ?: throw UnsafeArchive()
+                val target = safeChild(root, targetRel)
+                if (!Files.exists(target)) throw UnsafeArchive()
+                // Re-checked here: an entry later in the archive may have turned a parent
+                // directory into a symlink since the link path was first validated.
+                val link = safeChild(root, pending.rel)
+                val size = Files.size(target)
+                if (size > maxUnpackedBytes - written) {
+                    return Result.Failure(
+                        UnpackFailure.TooLarge, pending.member,
+                        "unpacked archive exceeds the size limit",
+                    )
+                }
+                Files.createDirectories(link.parent)
+                // SELinux refuses hard links anywhere under /data, so the member is
+                // materialized as a copy of its target — the same thing PRoot's
+                // --link2symlink already does for guest-side link(2) calls.
+                Files.copy(target, link, StandardCopyOption.REPLACE_EXISTING)
+                pending.entry.mode?.let { applyMode(link, it) }
+                recordOwnership(ownership, pending.rel, pending.entry)
+                written += size
+                onBytes(written)
+            }
+            currentEntry = null
+            for ((dir, mode) in dirModes) applyMode(dir, mode)
+            ensureMountPoints(root, ownership)
+            if (ownershipFile != null) {
+                ownershipFile.parentFile?.mkdirs()
+                ownershipFile.writeText(ChrootOwnership.manifestJson(ownership))
+            }
+            Result.Success(files)
+        } catch (e: CancellationException) {
+            // The progress callback's checkActive lands here; a cancelled install is not an
+            // archive verdict and must not be recorded as a deterministic failure.
+            throw e
+        } catch (e: UnsafeArchive) {
+            Result.Failure(UnpackFailure.Unsafe, currentEntry)
+        } catch (e: TruncatedArchive) {
+            Result.Failure(UnpackFailure.Malformed, currentEntry)
+        } catch (e: IOException) {
+            if (e.isNoSpace()) {
+                Result.Failure(UnpackFailure.NoSpace, currentEntry)
+            } else {
+                Result.Failure(UnpackFailure.Io, currentEntry, e.message ?: "io")
+            }
+        } catch (e: Exception) {
+            // Header damage and invalid paths surface as runtime exceptions; like an Unsafe
+            // verdict they mean this archive cannot become the rootfs — deterministically.
+            Result.Failure(UnpackFailure.Malformed, currentEntry, e.message ?: e.javaClass.simpleName)
         }
-        // A tar skeleton with no files is not a rootfs either.
-        if (files == 0) return Result.Unsupported
-        // Hard links resolve after every regular file exists; their linkName is an archive
-        // member path, so it goes through the same prefix mapping as entry names.
-        for ((link, archiveTarget) in hardlinks) {
-            val targetRel = mapArchiveName(archiveTarget, fixedPrefix)
-                ?: throw UnsafeArchive()
-            val target = safeChild(root, targetRel)
-            if (!Files.exists(target)) throw UnsafeArchive()
-            Files.createDirectories(link.parent)
-            Files.deleteIfExists(link)
-            Files.createLink(link, target)
-        }
-        for ((dir, mode) in dirModes) applyMode(dir, mode)
-        ensureMountPoints(root, ownership)
-        if (ownershipFile != null) {
-            ownershipFile.parentFile?.mkdirs()
-            ownershipFile.writeText(ChrootOwnership.manifestJson(ownership))
-        }
-        return Result.Success(files)
     }
 
     /**
@@ -224,8 +286,11 @@ internal object RootfsUnpack {
 
     /**
      * The member name with a leading "./" run removed and the trailing slash of directory
-     * entries trimmed. Absolute paths and backslashes are refused outright: they either escape
-     * the root or hide one behind a separator the host does not treat as one.
+     * entries trimmed. Absolute paths are refused outright: they name the host's root, not a
+     * place inside the package. A backslash is an ordinary filename character on Android —
+     * nothing treats it as a separator — so names like systemd's
+     * `system-systemd\x2dcryptsetup.slice` stay literal; the '/'-segment checks in
+     * [safeChild] still guard every traversal.
      */
     private fun normalizeEntryName(raw: String): String {
         var name = raw
@@ -233,7 +298,7 @@ internal object RootfsUnpack {
         // "./" and "." name the archive root itself; callers skip the empty result like any
         // member outside the declared subtree.
         if (name.isEmpty() || name == ".") return ""
-        if (name.startsWith("/") || name.contains('\\')) throw UnsafeArchive()
+        if (name.startsWith("/")) throw UnsafeArchive()
         return name.trimEnd('/')
     }
 
@@ -283,19 +348,15 @@ internal object RootfsUnpack {
         val stored = link.parent.relativize(resolved).toString().replace('\\', '/')
             .ifEmpty { "." }
         runCatching { Files.deleteIfExists(link) }
-        try {
-            Files.createSymbolicLink(link, Paths.get(stored))
-        } catch (e: IOException) {
-            throw UnsafeArchive()
-        }
+        Files.createSymbolicLink(link, Paths.get(stored))
     }
 
     /**
      * [path] as the guest resolves it: "." and empty segments drop and ".." pops a segment but
-     * never climbs above "/". Backslashes are refused like in member names.
+     * never climbs above "/". A backslash is literal here for the same reason it is in member
+     * names.
      */
     private fun normalizeGuestPath(path: String): String {
-        if (path.contains('\\')) throw UnsafeArchive()
         val segments = mutableListOf<String>()
         path.split('/').forEach { segment ->
             when (segment) {
@@ -314,7 +375,7 @@ internal object RootfsUnpack {
             val buffer = ByteArray(64 * 1024)
             while (written < size) {
                 val read = tar.read(buffer, 0, minOf(buffer.size.toLong(), size - written).toInt())
-                if (read < 0) throw UnsafeArchive()
+                if (read < 0) throw TruncatedArchive()
                 out.write(buffer, 0, read)
                 written += read
             }

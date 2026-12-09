@@ -98,7 +98,9 @@ internal object ChrootOwnership {
      */
     private fun checkEntry(rootfsDir: File, root: File, entry: Entry): CheckedEntry? {
         val rel = entry.path
-        if (rel.isEmpty() || rel.startsWith("/") || rel.contains('\\')) return null
+        // A backslash is an ordinary filename character on Android — nothing resolves it as
+        // a separator — so names like systemd's system-systemd\x2d*.slice pass like any other.
+        if (rel.isEmpty() || rel.startsWith("/")) return null
         if (rel.split('/').any { it.isEmpty() || it == "." || it == ".." }) return null
         val file = File(rootfsDir, rel)
         var dir = file.parentFile
