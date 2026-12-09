@@ -77,6 +77,48 @@ class EnvironmentRecordsTest {
     }
 
     @Test
+    fun `local import rootfs survives the record round trip without a hash`() {
+        // Backup imports point at a file already on the device, so they store no sha256;
+        // dropping the source on decode would hide the install state and break install().
+        val source = RootfsSource(
+            itemId = "backup",
+            url = "file:///sdcard/Download/env-backup.tar",
+            sha256 = "",
+            size = 3_160_228,
+            chunkSize = null,
+            chunkSha256 = emptyList(),
+            format = "zerotermux-backup",
+            compression = "xz",
+            distribution = "alpine",
+            release = "3.22",
+            installedSize = 9_000_000,
+            entryPrefix = "data/data/com.termux/files/home/Alpine",
+        )
+        val env = newEnvironmentRecord(7, Distribution.Alpine).copy(rootfs = source)
+        assertEquals(source, decode(encodeEnvironmentRecords(listOf(env))).single().rootfs)
+    }
+
+    @Test
+    fun `remote rootfs without a hash is not a valid record`() {
+        val env = newEnvironmentRecord(7, Distribution.Alpine).copy(
+            rootfs = RootfsSource(
+                itemId = "debian-13",
+                url = "debian/dists/trixie/main/binary/arm64/rootfs.tar.zst",
+                sha256 = "",
+                size = 100,
+                chunkSize = null,
+                chunkSha256 = emptyList(),
+                format = "rootfs-tar",
+                compression = "zstd",
+                distribution = "debian",
+                release = "trixie",
+                installedSize = 300,
+            ),
+        )
+        assertNull(decode(encodeEnvironmentRecords(listOf(env))).single().rootfs)
+    }
+
+    @Test
     fun `plugin runtime records round trip with their ref`() {
         val env = newEnvironmentRecord(9, Distribution.Ubuntu).copy(
             runtime = RuntimeKind.Plugin,

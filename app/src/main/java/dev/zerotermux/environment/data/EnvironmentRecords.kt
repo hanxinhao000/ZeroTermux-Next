@@ -168,7 +168,9 @@ private fun readRootfs(record: JSONObject): RootfsSource? {
     val value = record.optJSONObject("rootfs") ?: return null
     val url = value.optString("url")
     val sha256 = value.optString("sha256")
-    if (url.isBlank() || sha256.isBlank()) return null
+    // A file:// source is already on the device, so imports store no catalog hash for it;
+    // every fetched source still needs one or the download cannot be verified.
+    if (url.isBlank() || (sha256.isBlank() && !url.startsWith(LOCAL_FILE_PREFIX))) return null
     val chunks = value.optJSONArray("chunkSha256")
     return RootfsSource(
         itemId = value.optString("itemId"),
