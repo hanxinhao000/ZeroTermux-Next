@@ -3,7 +3,6 @@ package dev.zerotermux.app
 import android.app.Application
 import android.net.Uri
 import dev.zerotermux.common.documentDisplayName
-import dev.zerotermux.environment.data.TermuxInstalls
 import dev.zerotermux.environment.data.BackupProbe
 import dev.zerotermux.environment.data.BackupImportJobs
 import dev.zerotermux.environment.ProbedBackup
@@ -509,26 +508,31 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     }
 
     /**
-     * Restores the already-copied backup [probed] points at; its progress shows on the Termux
-     * environment's card. The copy is claimed here, before the coroutine's waits: a distro
-     * install sharing the file may finish staging and release its own claim while this job
-     * is still queueing, and the last release is what deletes the file. The import claims it
-     * again until it ends — set semantics make the early claim and the job's one the same.
+     * Restores the already-copied backup [probed] points at into a new Termux environment —
+     * a backup never overwrites an existing one. Its progress shows on the new
+     * environment's card. The copy is claimed under the new environment's id before the
+     * job queues: a distro install sharing the file may finish staging and release its own
+     * claim while this job waits, and the last release is what deletes the file.
      */
     fun importTermuxBackup(probed: ProbedBackup) {
-        PickedBackups.claimTermux(probed.file)
+        val context = getApplication<Application>()
+        val file = probed.file
+        val inspection = probed.inspection
+        // The name follows the creation screen's duplicate rule: the backup's own
+        // suggestion when it has one, else the distribution label, numbered on clashes.
+        val base = (inspection as? BackupInspection.TermuxEnv)?.name?.ifBlank { null }
+            ?: context.getString(Distribution.Termux.label)
+        val taken = backend.snapshot.value.environments.map { env ->
+            env.customName ?: context.getString(env.distribution.label)
+        }.toSet()
+        val name = if (base !in taken) base
+            else generateSequence(2) { it + 1 }.map { "$base ($it)" }.first { it !in taken }
+        val id = backend.createEnvironment(
+            Distribution.Termux, name, RuntimeKind.Termux, null, null, null,
+        )
+        PickedBackups.claimTermux(id, file)
         viewModelScope.launch(Dispatchers.IO) {
-            val context = getApplication<Application>()
-            val file = probed.file
-            val existing = backend.snapshot.value.environments
-                .firstOrNull { it.distribution == Distribution.Termux }
-            val id = existing?.id ?: backend.enableTermux()
-            // enableTermux() starts the bootstrap download when the prefix is missing and a
-            // previous import may still run; the restore replaces the prefix wholesale, so both
-            // must stop first.
-            TermuxInstalls.installer(context).cancelAndWait()
             val imports = BackupImportJobs.imports(context)
-            imports.cancelAndWait(id)
             val compression = BackupProbe.detectCompression(file)
             imports.importTermux(id, file, compression)
         }

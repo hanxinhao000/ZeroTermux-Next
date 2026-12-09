@@ -41,8 +41,10 @@ class SessionFilesTest {
     fun termuxCountsOnlyOnceItsPrefixExists() {
         val termux = environment(RuntimeKind.Termux)
         assertFalse(environmentFilesPresent(filesDir, termux))
-        File(filesDir, "usr").mkdirs()
+        File(filesDir, "environments/7/usr").mkdirs()
         assertTrue(environmentFilesPresent(filesDir, termux))
+        // Another Termux environment's prefix does not count for this one.
+        assertFalse(environmentFilesPresent(filesDir, environment(RuntimeKind.Termux, id = 8)))
     }
 
     @Test
@@ -72,10 +74,10 @@ class SessionFilesTest {
 
     @Test
     fun termuxShellPrefersBashInsideThePrefix() {
-        assertEquals("/data/data/com.termux/files/usr/bin/sh", termuxShell(filesDir))
-        File(filesDir, "usr/bin").mkdirs()
-        File(filesDir, "usr/bin/bash").writeText("#!/bin/sh\n")
-        assertEquals("/data/data/com.termux/files/usr/bin/bash", termuxShell(filesDir))
+        assertEquals("/data/data/com.termux/files/usr/bin/sh", termuxShell(filesDir, 7))
+        File(filesDir, "environments/7/usr/bin").mkdirs()
+        File(filesDir, "environments/7/usr/bin/bash").writeText("#!/bin/sh\n")
+        assertEquals("/data/data/com.termux/files/usr/bin/bash", termuxShell(filesDir, 7))
     }
 
     @Test

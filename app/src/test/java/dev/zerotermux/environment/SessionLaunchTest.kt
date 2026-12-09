@@ -72,9 +72,10 @@ class SessionLaunchTest {
         assertEquals(filesDir, spec.workingDirectory)
         val args = spec.arguments
         val binds = bindSpecs(args)
-        assertTrue(binds.contains("${filesDir}/usr:/data/data/com.termux/files/usr"))
-        assertTrue(binds.contains("${filesDir}/home:/data/data/com.termux/files/home"))
-        assertTrue(binds.contains("${filesDir}/tcache:/data/data/com.termux/cache"))
+        // The environment's own directory is bound onto the fixed com.termux paths.
+        assertTrue(binds.contains("$filesDir/environments/7/usr:/data/data/com.termux/files/usr"))
+        assertTrue(binds.contains("$filesDir/environments/7/home:/data/data/com.termux/files/home"))
+        assertTrue(binds.contains("$filesDir/environments/7/tcache:/data/data/com.termux/cache"))
         // The probed shell becomes a login shell.
         assertEquals(termuxShell, args[args.size - 2])
         assertEquals("-l", args.last())

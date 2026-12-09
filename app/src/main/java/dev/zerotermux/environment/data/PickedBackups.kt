@@ -18,8 +18,8 @@ internal object PickedBackups {
     private val lock = Any()
     /** environment id -> picked copy path, claimed until the install stages the archive. */
     private val distroClaims = HashMap<Long, String>()
-    /** picked copy paths a Termux restore is reading. */
-    private val termuxClaims = HashSet<String>()
+    /** environment id -> picked copy path a Termux restore is reading until its job ends. */
+    private val termuxClaims = HashMap<Long, String>()
 
     fun dir(filesDir: File): File = File(filesDir, DIR_NAME)
 
@@ -28,8 +28,9 @@ internal object PickedBackups {
         synchronized(lock) { distroClaims[id] = file.absolutePath }
     }
 
-    fun claimTermux(file: File) {
-        synchronized(lock) { termuxClaims += file.absolutePath }
+    /** A Termux restore claims its picked copy under the environment it restores into. */
+    fun claimTermux(id: Long, file: File) {
+        synchronized(lock) { termuxClaims[id] = file.absolutePath }
     }
 
     fun releaseDistro(filesDir: File, id: Long) {
@@ -37,9 +38,8 @@ internal object PickedBackups {
         deleteIfUnclaimed(filesDir, path)
     }
 
-    fun releaseTermux(filesDir: File, file: File) {
-        val path = file.absolutePath
-        synchronized(lock) { termuxClaims.remove(path) }
+    fun releaseTermux(filesDir: File, id: Long) {
+        val path = synchronized(lock) { termuxClaims.remove(id) } ?: return
         deleteIfUnclaimed(filesDir, path)
     }
 
@@ -52,7 +52,7 @@ internal object PickedBackups {
     fun distroIsSoleClaimant(id: Long, file: File): Boolean = synchronized(lock) {
         val path = file.absolutePath
         distroClaims[id] == path &&
-            path !in termuxClaims &&
+            path !in termuxClaims.values &&
             distroClaims.none { (claimId, claimPath) -> claimId != id && claimPath == path }
     }
 
@@ -75,7 +75,7 @@ internal object PickedBackups {
         }
         synchronized(lock) {
             needed += distroClaims.values
-            needed += termuxClaims
+            needed += termuxClaims.values
         }
         dir(filesDir).listFiles()?.forEach { file ->
             if (file.absolutePath !in needed) file.delete()
@@ -85,7 +85,7 @@ internal object PickedBackups {
     /** Deletes [path] once no consumer claims it; only files inside the picked dir qualify. */
     private fun deleteIfUnclaimed(filesDir: File, path: String) {
         val claimed = synchronized(lock) {
-            path in termuxClaims || path in distroClaims.values
+            path in termuxClaims.values || path in distroClaims.values
         }
         if (claimed) return
         val file = File(path)

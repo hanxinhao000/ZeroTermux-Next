@@ -1,8 +1,6 @@
 package dev.zerotermux.environment.data
 
 import dev.zerotermux.environment.UnpackFailure
-import dev.zerotermux.download.DownloadResult
-import dev.zerotermux.download.NetworkState
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RootfsSource
 import java.io.File
@@ -10,7 +8,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -44,8 +41,7 @@ class BackupImportsTest {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             release = { null },
             abi = "aarch64",
-            networkState = MutableStateFlow(NetworkState(available = true, networkId = "test")),
-            fetch = { _, _, _ -> DownloadResult.IoError("imports never fetch") },
+            bundledArchive = { _, _ -> false },
             secondStage = { true },
         )
         return BackupImports(

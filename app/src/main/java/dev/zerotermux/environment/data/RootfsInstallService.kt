@@ -12,7 +12,6 @@ import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import dev.zerotermux.R
-import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.ExportJob
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.label
@@ -70,7 +69,7 @@ internal class RootfsInstallService : Service() {
             // Each job source is one pair flow (active count + states); four of those fit
             // combine's typed arity, eight raw flows would not.
             val rootfsActivity = combine(rootfs.activeJobs, rootfs.states) { jobs, states -> jobs to states }
-            val termuxActivity = combine(termux.activeJobs, termux.state) { jobs, state -> jobs to state }
+            val termuxActivity = combine(termux.activeJobs, termux.states) { jobs, states -> jobs to states }
             val importActivity = combine(imports.activeJobs, imports.states) { jobs, states -> jobs to states }
             val exportActivity = combine(exporter.activeJobs, exporter.states) { jobs, states -> jobs to states }
             combine(rootfsActivity, termuxActivity, importActivity, exportActivity) { r, t, i, e ->
@@ -78,7 +77,7 @@ internal class RootfsInstallService : Service() {
                     rootfsActive = r.first > 0,
                     rootfsStates = r.second,
                     termuxActive = t.first > 0,
-                    termuxState = t.second,
+                    termuxStates = t.second,
                     importActive = i.first > 0,
                     importStates = i.second,
                     exportActive = e.first > 0,
@@ -108,7 +107,8 @@ internal class RootfsInstallService : Service() {
     override fun onTimeout(startId: Int, fgsType: Int) {
         val rootfs = RootfsInstalls.installer(this)
         rootfs.activeIds().forEach(rootfs::cancel)
-        TermuxInstalls.installer(this).cancel()
+        val termux = TermuxInstalls.installer(this)
+        termux.activeIds().forEach(termux::cancel)
         val imports = BackupImportJobs.imports(this)
         imports.activeIds().forEach(imports::cancel)
         val exporter = EnvironmentExports.exporter(this)
@@ -130,7 +130,7 @@ internal class RootfsInstallService : Service() {
             rootfsActive = rootfs.activeJobs.value > 0,
             rootfsStates = rootfs.states.value,
             termuxActive = termux.activeJobs.value > 0,
-            termuxState = termux.state.value,
+            termuxStates = termux.states.value,
             importActive = imports.activeJobs.value > 0,
             importStates = imports.states.value,
             exportActive = exporter.activeJobs.value > 0,
@@ -177,12 +177,14 @@ internal class RootfsInstallService : Service() {
                 progressText(install),
             )
         }
-        val termuxInstalling = activity.termuxState as? TermuxInstaller.State.Installing
+        val termuxInstalling = activity.termuxStates.entries
+            .firstOrNull { it.value is TermuxInstaller.State.Installing }
         if (termuxInstalling != null) {
+            val install = termuxInstalling.value as TermuxInstaller.State.Installing
             return Triple(
-                termuxEnvironmentId(),
-                "termux:${termuxInstalling.phase}",
-                termuxProgressText(termuxInstalling),
+                termuxInstalling.key,
+                "termux:${install.phase}",
+                termuxProgressText(install),
             )
         }
         val importInstalling = activity.importStates.entries
@@ -208,10 +210,6 @@ internal class RootfsInstallService : Service() {
         // A job is running but has not published its phase yet.
         return Triple(null, "pending", getString(R.string.install_phase_download))
     }
-
-    private fun termuxEnvironmentId(): Long? =
-        EnvironmentListing.backend(this).snapshot.value.environments
-            .firstOrNull { it.distribution == Distribution.Termux }?.id
 
     private fun notification(environmentId: Long?, text: String): Notification {
         val launch = packageManager.getLaunchIntentForPackage(packageName)
@@ -253,13 +251,11 @@ internal class RootfsInstallService : Service() {
     }
 
     private fun termuxProgressText(state: TermuxInstaller.State.Installing): String {
-        val phase = when (state.phase) {
-            TermuxInstaller.Phase.Download -> getString(R.string.install_phase_download)
+        // The bundled archive installs locally, so there is no download phase to report.
+        return when (state.phase) {
             TermuxInstaller.Phase.Install -> getString(R.string.install_phase_extract)
             TermuxInstaller.Phase.SecondStage -> getString(R.string.install_phase_configure)
         }
-        if (state.phase != TermuxInstaller.Phase.Download || state.totalBytes <= 0) return phase
-        return "$phase · ${bytesText(state.downloadedBytes)} / ${bytesText(state.totalBytes)}"
     }
 
     private fun bytesText(bytes: Long): String = when {
@@ -274,7 +270,7 @@ internal class RootfsInstallService : Service() {
         val rootfsActive: Boolean,
         val rootfsStates: Map<Long, RootfsInstall>,
         val termuxActive: Boolean,
-        val termuxState: TermuxInstaller.State,
+        val termuxStates: Map<Long, TermuxInstaller.State>,
         val importActive: Boolean = false,
         val importStates: Map<Long, RootfsInstall> = emptyMap(),
         val exportActive: Boolean = false,

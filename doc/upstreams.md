@@ -29,7 +29,7 @@
   - `git-source` 用 `commit`（完整 40 位提交哈希）与 `tarball_sha256`（该提交源码包的 sha256）。
 - `archive`（可选）：本项目发布页上的存档地址，每个 abi 一个。填写后生成产物只用存档地址，sha256 校验不变。见「存档到发行页」。
 - `source_archive`：对应源码包用的上游源码归档，含 `url` 与 `sha256`；`termux-package` 与 `release-asset` 必填，`source` 子命令据此打包。`git-source` 不需要，直接用 `commit` 对应的 codeload 源码包。
-- `outputs`：生成到仓库里的产物路径。
+- `outputs`：生成到仓库相对路径的产物路径。产物可以不入库：`app/src/main/assets/upstream/` 在 `.gitignore` 中排除，打进 APK assets 的文件（如 Termux 初始文件包）由 `prepare` 每次生成。
 - `verify`：验证条目，写法见下。
 - `notes`：特殊情况，同样是 `en`/`zh` 对象。
 

@@ -96,7 +96,7 @@
     {
       "id": "termux-bootstrap",
       "name": "Termux bootstrap",
-      "purpose": { "en": "Base filesystems and package archives", "zh": "基础文件系统与软件包归档" },
+      "purpose": { "en": "Base filesystems and package archives bundled inside the app", "zh": "随应用分发的基础文件系统与软件包归档" },
       "license": { "en": "Varies by component", "zh": "各组件不同" },
       "licenseText": "termux-bootstrap.txt",
       "source": "https://github.com/termux/termux-packages",

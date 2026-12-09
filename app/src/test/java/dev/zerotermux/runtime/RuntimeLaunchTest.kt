@@ -15,6 +15,7 @@ class RuntimeLaunchTest {
     private val nld = "/data/app/~~abc==/dev.zerotermux-xyz==/lib/arm64"
     private val filesDir = "/data/user/0/dev.zerotermux/files"
     private val rootfs = "/data/user/0/dev.zerotermux/files/envs/debian/rootfs"
+    private val termuxDir = "$filesDir/environments/7"
 
     private fun paths() = RuntimePaths(
         nativeLibraryDir = nld,
@@ -41,16 +42,16 @@ class RuntimeLaunchTest {
     @Test
     fun termuxLaunchBindsTheTermuxPrefix() {
         val spec = ProotLaunch.termuxLaunch(
-            paths(), "/data/data/com.termux/files/usr/bin/bash", listOf("-c", "uname -a"),
+            paths(), termuxDir, "/data/data/com.termux/files/usr/bin/bash", listOf("-c", "uname -a"),
         )
         assertEquals("$nld/libproot.so", spec.executable)
         assertEquals(filesDir, spec.workingDirectory)
         assertEquals(
             listOf(
                 "--kill-on-exit",
-                "-b", "$filesDir/usr:/data/data/com.termux/files/usr",
-                "-b", "$filesDir/home:/data/data/com.termux/files/home",
-                "-b", "$filesDir/tcache:/data/data/com.termux/cache",
+                "-b", "$termuxDir/usr:/data/data/com.termux/files/usr",
+                "-b", "$termuxDir/home:/data/data/com.termux/files/home",
+                "-b", "$termuxDir/tcache:/data/data/com.termux/cache",
                 "-w", "/data/data/com.termux/files/home",
                 "/data/data/com.termux/files/usr/bin/env", "-i",
             ),
@@ -60,7 +61,7 @@ class RuntimeLaunchTest {
 
     @Test
     fun termuxLaunchSetsTheTermuxEnvironment() {
-        val spec = ProotLaunch.termuxLaunch(paths(), "/data/data/com.termux/files/usr/bin/true", emptyList())
+        val spec = ProotLaunch.termuxLaunch(paths(), termuxDir, "/data/data/com.termux/files/usr/bin/true", emptyList())
         val envIndex = spec.arguments.indexOf("-i")
         val envPairs = spec.arguments.subList(envIndex + 1, spec.arguments.size - 1)
         assertEquals(
@@ -83,7 +84,7 @@ class RuntimeLaunchTest {
     @Test
     fun termuxLaunchExtraEnvOverridesAndAdds() {
         val spec = ProotLaunch.termuxLaunch(
-            paths(), "/data/data/com.termux/files/usr/bin/true", emptyList(),
+            paths(), termuxDir, "/data/data/com.termux/files/usr/bin/true", emptyList(),
             mapOf("TERM" to "xterm", "LC_ALL" to "C.UTF-8"),
         )
         val envIndex = spec.arguments.indexOf("-i")
@@ -95,7 +96,7 @@ class RuntimeLaunchTest {
 
     @Test
     fun termuxLaunchEnvironmentOnlyCarriesEngineVariables() {
-        val spec = ProotLaunch.termuxLaunch(paths(), "/data/data/com.termux/files/usr/bin/true", emptyList())
+        val spec = ProotLaunch.termuxLaunch(paths(), termuxDir, "/data/data/com.termux/files/usr/bin/true", emptyList())
         assertEquals(
             mapOf(
                 "LD_LIBRARY_PATH" to nld,

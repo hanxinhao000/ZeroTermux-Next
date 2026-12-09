@@ -16,16 +16,22 @@ internal object ProotLaunch {
 
     /**
      * Termux environment: the official prefix is used as is, and PRoot binds the
-     * app's directories onto the fixed com.termux paths the packages expect.
-     * [program] is a guest path inside the bound prefix.
+     * environment's own directories onto the fixed com.termux paths the packages
+     * expect — [termuxDir] holds usr/, home/ and tcache/, so several Termux
+     * environments run side by side without sharing files. [program] is a guest
+     * path inside the bound prefix.
      */
     fun termuxLaunch(
         paths: RuntimePaths,
+        termuxDir: String,
         program: String,
         args: List<String>,
         extraEnv: Map<String, String> = emptyMap(),
         binds: List<ChrootBind> = emptyList(),
     ): LaunchSpec {
+        require(termuxDir.startsWith("/")) {
+            "termuxDir must be an absolute host path: $termuxDir"
+        }
         val guestEnv = linkedMapOf(
             "HOME" to TERMUX_HOME,
             "PREFIX" to TERMUX_PREFIX,
@@ -40,9 +46,9 @@ internal object ProotLaunch {
 
         val argv = mutableListOf(
             "--kill-on-exit",
-            "-b", "${paths.filesDir}/usr:$TERMUX_PREFIX",
-            "-b", "${paths.filesDir}/home:$TERMUX_HOME",
-            "-b", "${paths.filesDir}/tcache:$TERMUX_CACHE",
+            "-b", "$termuxDir/usr:$TERMUX_PREFIX",
+            "-b", "$termuxDir/home:$TERMUX_HOME",
+            "-b", "$termuxDir/tcache:$TERMUX_CACHE",
         )
         for (bind in binds) {
             require(bind.hostPath.startsWith("/")) {

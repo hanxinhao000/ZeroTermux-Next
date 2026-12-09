@@ -98,7 +98,7 @@ internal enum class Distribution { Debian, Ubuntu, Alpine, Kali, Arch, Fedora, R
 /**
  * Why an environment's last start or install failed; null while it is healthy or running.
  * [RuntimeCheck] is a runtime probe refusing the start; [Install] is downloading or unpacking
- * the environment's own files (today only the Termux bootstrap does this).
+ * the environment's own files.
  */
 internal sealed interface EnvironmentFailure {
     data class RuntimeCheck(val support: RuntimeSupport) : EnvironmentFailure
@@ -162,9 +162,10 @@ internal data class LinuxEnvironment(
     /** What the runtime measured while the environment runs; null when nothing real was sampled. */
     val activity: EnvironmentActivity? = null,
 ) {
-    val canRename: Boolean get() = distribution != Distribution.Termux
-    /** Termux native is the base every other environment runs on; it can't be removed. */
-    val canDelete: Boolean get() = distribution != Distribution.Termux
+    /** Every environment can be renamed; the details page asks for the new name first. */
+    val canRename: Boolean get() = true
+    /** Every environment can be deleted, Termux included: its prefix goes like any other files. */
+    val canDelete: Boolean get() = true
     val isUserCreated: Boolean get() = id >= FIRST_USER_ENVIRONMENT_ID
 }
 

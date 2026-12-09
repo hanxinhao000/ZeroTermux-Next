@@ -991,6 +991,30 @@ def install_outputs(binary, outputs):
         print(f"{output}: {target.stat().st_size} bytes")
 
 
+def prepare_release_asset(reg):
+    """Download the pinned release assets and install the outputs naming each ABI.
+
+    The verified files stay in the cache under their release file names; an output
+    path that contains the abi name (bootstrap-aarch64.zip) receives that abi's file,
+    which is how termux-bootstrap lands in the app's bundled assets.
+    """
+    outputs = reg.get("outputs", [])
+    claimed = set()
+    for abi, entry in reg.get("files", {}).items():
+        url = file_url(reg, abi)
+        cached = download(
+            url,
+            CACHE_DIR / Path(urllib.parse.urlparse(url).path).name,
+            entry["sha256"],
+        )
+        targets = [output for output in outputs if abi in output]
+        claimed.update(targets)
+        install_outputs(cached, targets)
+    unmatched = [output for output in outputs if output not in claimed]
+    if unmatched:
+        fail(f"{reg['name']}: outputs match no registered ABI: {unmatched}")
+
+
 def prepare_git_source(reg):
     """Download the pinned source tarball and cross-compile it with the NDK."""
     name = reg["name"]
@@ -1037,6 +1061,8 @@ def prepare_registries(registries):
         try:
             if reg["kind"] == "termux-package":
                 prepare_termux_package(reg)
+            elif reg["kind"] == "release-asset":
+                prepare_release_asset(reg)
             elif reg["kind"] == "git-source":
                 prepare_git_source(reg)
             elif reg.get("outputs"):
@@ -1126,8 +1152,9 @@ def update_release_asset(reg, tag):
         if not url:
             fail(f"{reg['name']}: asset {asset.get('name')} 没有下载地址")
         official = asset_sha256(asset)
-        suffix = posixpath.splitext(urllib.parse.urlparse(url).path)[1]
-        cache_name = f"{reg['name']}-{target_tag}-{abi}{suffix}"
+        # The cache name is the release file name, the same one prepare_release_asset uses,
+        # so the prepare that follows this update reuses the verified download.
+        cache_name = Path(urllib.parse.urlparse(url).path).name
         download(url, CACHE_DIR / cache_name, official)
         files[abi] = {"url": url, "sha256": official}
     previous = reg.get("version")
@@ -1135,9 +1162,8 @@ def update_release_asset(reg, tag):
     reg["files"] = files
     drop_stale_archive(reg, previous)
     write_registry(reg)
-    print(f"{reg['name']}: 已锁定 {target_tag}")
-    if reg.get("outputs"):
-        print(f"{reg['name']}: 该类上游的产物由对应构建步骤生成，请按 doc/upstreams.md 验证")
+    print(f"{reg['name']}: 已锁定 {target_tag}，开始生成产物")
+    prepare_release_asset(reg)
 
 
 def update_git_source(reg, ref, explicit_ref):

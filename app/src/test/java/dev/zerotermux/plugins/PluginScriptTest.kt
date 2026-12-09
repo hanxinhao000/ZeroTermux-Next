@@ -271,7 +271,7 @@ class PluginScriptTest {
     @Test
     fun termuxProotAddsBindsEnvAndScript() {
         val base = ProotLaunch.termuxLaunch(
-            paths(), "/data/data/com.termux/files/usr/bin/bash", listOf("-l"),
+            paths(), "$filesDir/environments/7", "/data/data/com.termux/files/usr/bin/bash", listOf("-l"),
         )
         val spec = PluginScriptLaunch.termuxProot(base, plugin(), "scripts/switch.sh")
         val args = spec.arguments

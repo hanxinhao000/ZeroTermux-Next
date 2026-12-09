@@ -44,8 +44,7 @@ class MockEnvironmentBackendTest {
                 scope = scope,
                 release = { null },
                 abi = null,
-                networkState = null,
-                fetch = { _, _, _ -> DownloadResult.IoError("unused") },
+                bundledArchive = { _, _ -> false },
                 secondStage = { false },
             ),
             rootfsInstaller = RootfsInstaller(

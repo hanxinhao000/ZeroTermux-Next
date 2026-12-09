@@ -886,7 +886,7 @@ internal fun ZeroTermuxApp(
                     installStates = model.rootfsInstalls.states,
                     pluginRuntimes = pluginRuntimeOptions,
                     onSendReport = if (reportConfigured) { draft -> openReport(draft) } else null,
-                    onEnableTermux = { openTerminal(model.backend.enableTermux()) },
+                    onEnableTermux = { openTerminal(model.backend.addTermuxEnvironment()) },
                     probeBackup = model::probeBackup,
                     onImportTermux = model::importTermuxBackup,
                     onResumeInstall = model.backend::install,
@@ -1110,7 +1110,7 @@ internal fun ZeroTermuxApp(
                                 nav.page = Page.Creation
                             },
                             catalogConfigured = model.catalogRepository.configured,
-                            onEnableTermux = { openTerminal(model.backend.enableTermux()) },
+                            onEnableTermux = { openTerminal(model.backend.addTermuxEnvironment()) },
                             onResume = ::resume,
                             missingPermissions = remindPermissions,
                             onDismissPermissions = {

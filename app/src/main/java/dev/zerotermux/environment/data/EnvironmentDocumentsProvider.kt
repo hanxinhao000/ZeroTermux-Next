@@ -397,8 +397,8 @@ internal fun isInsideRoot(root: File, file: File): Boolean {
  */
 internal fun environmentHomeDir(filesDir: File, environment: LinuxEnvironment, fakeRoot: Boolean): File? =
     when (environment.runtime) {
-        // Termux's home sits next to its unpacked prefix.
-        RuntimeKind.Termux -> File(filesDir, "home").takeIf { it.isDirectory }
+        // Termux's home sits next to its unpacked prefix in the environment's own directory.
+        RuntimeKind.Termux -> termuxHomeDir(filesDir, environment.id).takeIf { it.isDirectory }
         RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot, RuntimeKind.Plugin -> {
             val rootfs = environmentRootfsDir(filesDir, environment)
             if (!rootfs.isDirectory) {

@@ -1,9 +1,10 @@
 Termux bootstrap is a collection of base filesystems and package archives
 published by the Termux project. It is not a single work under one license;
 each file keeps the license of the package or project it came from. The
-bootstrap download bundles packages from the Termux repositories, most of
-which are licensed under the GPL family (GPL-2.0, GPL-3.0, LGPL) together with
-BSD/MIT-style licenses for many libraries.
+bootstrap bundles packages from the Termux repositories, most of which are
+licensed under the GPL family (GPL-2.0, GPL-3.0, LGPL) together with
+BSD/MIT-style licenses for many libraries. This app distributes the pinned
+bootstrap archive inside the APK, unmodified.
 
 Upstream source: https://github.com/termux/termux-packages
 

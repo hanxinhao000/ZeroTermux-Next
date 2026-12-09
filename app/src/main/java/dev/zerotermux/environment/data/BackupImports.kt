@@ -24,11 +24,13 @@ import kotlinx.coroutines.launch
 import kotlin.coroutines.coroutineContext
 
 /**
- * Restores a Termux backup package into the app's Termux prefix: the archive's
+ * Restores a Termux backup package into a Termux environment's prefix: the archive's
  * data/data/com.termux/files tree is unpacked through [RootfsUnpack] with the files/ directory
  * as its prefix, then usr/ and home/ replace the live ones — the same "restore" the original
- * ZeroTermux performed. States publish as [RootfsInstall] under the Termux environment id so
- * the creation screen and the install service treat the job like any other install.
+ * ZeroTermux performed. Every import targets its own environment id, so a backup always
+ * becomes a new environment and never overwrites an existing one. States publish as
+ * [RootfsInstall] under that id so the creation screen and the install service treat the
+ * job like any other install.
  */
 internal class BackupImports(
     private val filesDir: File,
@@ -38,7 +40,7 @@ internal class BackupImports(
     private val unpack: suspend (File, File, File, RootfsSource, File?, (Long) -> Unit) -> RootfsUnpack.Result,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    /** Import position per job key; the Termux environment id is the only key used. */
+    /** Import position per job key; the environment id is the only key used. */
     private val _states = MutableStateFlow<Map<Long, RootfsInstall>>(emptyMap())
     val states: StateFlow<Map<Long, RootfsInstall>> = _states
 
@@ -50,19 +52,20 @@ internal class BackupImports(
     fun stateOf(id: Long): RootfsInstall =
         _states.value[id] ?: RootfsInstall.Idle
 
-    /** Whether a Termux import is running. */
+    /** Whether an import into [id] is running. */
     fun importing(id: Long): Boolean = jobs[id]?.isActive == true
 
     /**
      * Starts the restore of [archive] (the app-owned copy a backup pick staged under
-     * filesDir) into the Termux prefix. A no-op while one is already running; [onDone]
-     * receives the terminal state. The copy is claimed until the job ends — a distro
-     * install sharing it keeps it alive past this job's finish.
+     * filesDir) into environment [id]'s prefix. A no-op while one is already running for
+     * that environment; [onDone] receives the terminal state. The copy is claimed under
+     * [id] until the job ends — a distro install sharing it keeps it alive past this
+     * job's finish.
      */
     fun importTermux(id: Long, archive: File, compression: String, onDone: (Boolean) -> Unit = {}) {
         val job = synchronized(jobs) {
             if (jobs[id]?.isActive == true) return
-            PickedBackups.claimTermux(archive)
+            PickedBackups.claimTermux(id, archive)
             _activeJobs.update { it + 1 }
             startService()
             scope.launch(dispatcher) {
@@ -77,7 +80,7 @@ internal class BackupImports(
         job.invokeOnCompletion {
             jobs.remove(id, job)
             _activeJobs.update { it - 1 }
-            PickedBackups.releaseTermux(filesDir, archive)
+            PickedBackups.releaseTermux(filesDir, id)
         }
     }
 
@@ -105,7 +108,7 @@ internal class BackupImports(
         fun checkActive() {
             if (!context.isActive) throw CancellationException()
         }
-        val staging = File(filesDir, ".termux-import")
+        val staging = termuxImportStagingDir(filesDir, id)
         try {
             setState(
                 id,
@@ -129,9 +132,10 @@ internal class BackupImports(
                 entryPrefix = TERMUX_FILES_PREFIX,
             )
             deleteTree(staging.toPath())
-            // usr/ and home/ move under filesDir itself, so a member's rel path
-            // ("usr/bin/x", "home/y") resolves under filesDir once the import lands.
-            val result = unpack(archive, staging, filesDir, source, null) { bytes ->
+            // usr/ and home/ move under the environment's own directory, so a member's
+            // rel path ("usr/bin/x", "home/y") resolves under it once the import lands —
+            // the unpacker spells hard-link groups against that final root.
+            val result = unpack(archive, staging, termuxEnvDir(filesDir, id), source, null) { bytes ->
                 checkActive()
                 setState(
                     id,
@@ -176,25 +180,29 @@ internal class BackupImports(
                 return false
             }
             // The restore replaces the prefix wholesale, like the original app's move.
-            val prefix = termuxPrefixDir(filesDir)
+            val envDir = termuxEnvDir(filesDir, id)
+            envDir.mkdirs()
+            val prefix = termuxPrefixDir(filesDir, id)
+            val targetHome = termuxHomeDir(filesDir, id)
             if (prefix.exists()) {
                 deleteTree(prefix.toPath())
-                deleteTree(File(filesDir, "home").toPath())
+                deleteTree(targetHome.toPath())
             }
             usr.renameTo(prefix) || run {
+                prefix.parentFile?.mkdirs()
                 usr.copyRecursively(prefix, overwrite = false)
                 deleteTree(usr.toPath())
             }
-            home.renameTo(File(filesDir, "home")) || run {
-                home.copyRecursively(File(filesDir, "home"), overwrite = false)
+            home.renameTo(targetHome) || run {
+                targetHome.parentFile?.mkdirs()
+                home.copyRecursively(targetHome, overwrite = false)
                 deleteTree(home.toPath())
             }
-            File(filesDir, "home").mkdirs()
-            File(filesDir, "tcache").mkdirs()
+            termuxCacheDir(filesDir, id).mkdirs()
             deleteTree(staging.toPath())
             // The restored prefix is already configured; the bootstrap's second stage does
             // not apply to it, so the marker keeps install() from trying to run it.
-            termux.markRestored()
+            termux.markRestored(id)
             setState(id, RootfsInstall.Installed)
             return true
         } catch (e: CancellationException) {

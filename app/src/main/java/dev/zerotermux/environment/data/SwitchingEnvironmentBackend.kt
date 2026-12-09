@@ -8,6 +8,7 @@ import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.TerminalSession
+import dev.zerotermux.environment.label
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.runtime.data.runtimePaths
@@ -24,8 +25,8 @@ import kotlinx.coroutines.launch
 /**
  * The one [EnvironmentBackend] the app sees: it forwards every call to the mock while the
  * debug page's "mock data" switch is on and to the real backend while it is off. Both share
- * the same preference file for user-created environment records and the Termux-enabled flag,
- * so environments created in one mode are still there after switching.
+ * the same preference file for user-created environment records, so environments created in
+ * one mode are still there after switching.
  *
  * [snapshot] always reports the active backend's list with `showExamples` set to the switch —
  * catalog examples, plugin entries and the debug page all key off that one flag.
@@ -120,7 +121,7 @@ internal class SwitchingEnvironmentBackend(
         distribution, name, runtime, declaredRuntimes, profileId, rootfs, pluginRuntime,
     )
 
-    override fun enableTermux(): Long = active().enableTermux()
+    override fun addTermuxEnvironment(): Long = active().addTermuxEnvironment()
 
     override fun resetExamples(showExamples: Boolean) {
         mockData.setEnabled(showExamples)
@@ -147,13 +148,19 @@ internal class SwitchingEnvironmentBackend(
             val mockData = MockData.settings(app)
             val termux = TermuxInstalls.installer(app)
             val rootfs = RootfsInstalls.installer(app)
-            val mock = MockEnvironmentBackend(preferences, termux, rootfs, app.filesDir)
             val sessions = RealSessions.host(app)
+            val imports = BackupImportJobs.imports(app)
+            // The quick-add row names each new Termux environment after the distribution
+            // label, numbered on duplicates like the creation screen's own rule.
+            val termuxBaseName = app.getString(Distribution.Termux.label)
+            val mock = MockEnvironmentBackend(
+                preferences, termux, rootfs, app.filesDir, imports, termuxBaseName,
+            )
             val real = RealEnvironmentBackend(
                 preferences = preferences,
                 termux = termux,
                 rootfsInstaller = rootfs,
-                imports = BackupImportJobs.imports(app),
+                imports = imports,
                 paths = runtimePaths(app),
                 sessions = sessions,
                 profiles = RuntimeProfiles.store(app, showExamples = mockData.enabled.value),
@@ -161,6 +168,7 @@ internal class SwitchingEnvironmentBackend(
                 pluginRuntime = PluginRuntime(app),
                 plugins = PluginHosts.store(app).plugins,
                 totalMemoryBytes = deviceTotalMemory(app),
+                termuxBaseName = termuxBaseName,
             )
             return SwitchingEnvironmentBackend(
                 mockData, mock, real,

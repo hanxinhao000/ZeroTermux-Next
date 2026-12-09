@@ -2,18 +2,26 @@ package dev.zerotermux.environment.data
 
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentRecordsFailure
+import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.FIRST_USER_ENVIRONMENT_ID
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RootfsSource
+import java.io.File
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class EnvironmentRecordsTest {
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
 
     /** The readable half of [decodeEnvironmentRecords]; unreadable input fails the cast loudly. */
     private fun decode(saved: String?, created: String = ""): List<LinuxEnvironment> =
@@ -199,5 +207,112 @@ class EnvironmentRecordsTest {
         val envs = decode(saved = json)
         assertEquals(1, envs.size)
         assertNull(envs.single().profileId)
+    }
+
+    // -- the legacy Termux environment --------------------------------------------
+
+    @Test
+    fun `the legacy termux flag becomes a record and its files move under its id`() {
+        val filesDir = temporaryFolder.newFolder("files")
+        // The old layout kept everything at the files root.
+        File(filesDir, "usr/bin").mkdirs()
+        File(filesDir, "home").mkdirs()
+        File(filesDir, "tcache").mkdirs()
+        File(filesDir, "termux").mkdirs()
+        File(filesDir, "termux/second-stage.done").writeText("v9")
+        val prefs = FakePreferences(mapOf("termux_enabled" to true))
+
+        migrateTermuxEnvironment(prefs, filesDir)
+
+        val envs = decode(saved = prefs.getString("environments", null))
+        assertEquals(1, envs.size)
+        val env = envs.single()
+        assertEquals(FIRST_USER_ENVIRONMENT_ID, env.id)
+        assertEquals(Distribution.Termux, env.distribution)
+        assertEquals(RuntimeKind.Termux, env.runtime)
+        assertFalse(prefs.getBoolean("termux_enabled", false))
+        assertEquals(FIRST_USER_ENVIRONMENT_ID + 1, prefs.getLong("next_environment_id", 0))
+        // The files moved under environments/<id>/; the files root is clean.
+        val envDir = File(filesDir, "environments/${env.id}")
+        assertTrue(File(envDir, "usr/bin").isDirectory)
+        assertTrue(File(envDir, "home").isDirectory)
+        assertTrue(File(envDir, "tcache").isDirectory)
+        assertEquals("v9", File(envDir, "termux/second-stage.done").readText())
+        assertFalse(File(filesDir, "usr").exists())
+        assertFalse(File(filesDir, "termux").exists())
+    }
+
+    @Test
+    fun `an existing Termux record absorbs the flag without duplicating`() {
+        // A record already on disk (a newer build wrote it) means the flag only marks
+        // "this install predates records": its files still move, under the earliest id.
+        val filesDir = temporaryFolder.newFolder("files")
+        File(filesDir, "usr").mkdirs()
+        File(filesDir, "home").mkdirs()
+        val existing = encodeEnvironmentRecords(
+            listOf(
+                newEnvironmentRecord(6, Distribution.Termux).copy(
+                    runtime = RuntimeKind.Termux, customName = "old",
+                ),
+                newEnvironmentRecord(7, Distribution.Termux).copy(
+                    runtime = RuntimeKind.Termux, customName = "new",
+                ),
+            ),
+        )
+        val prefs = FakePreferences(
+            mapOf("environments" to existing, "termux_enabled" to true),
+        )
+
+        migrateTermuxEnvironment(prefs, filesDir)
+
+        val envs = decode(saved = prefs.getString("environments", null))
+        assertEquals(listOf(6L, 7L), envs.map { it.id })
+        // Only the earliest Termux record gets the files-root move.
+        assertTrue(File(filesDir, "environments/6/usr").isDirectory)
+        assertTrue(File(filesDir, "environments/6/home").isDirectory)
+        assertFalse(File(filesDir, "environments/7").exists())
+        assertFalse(File(filesDir, "usr").exists())
+        assertFalse(prefs.getBoolean("termux_enabled", false))
+    }
+
+    @Test
+    fun `a flag with no installable record writes nothing when records are unreadable`() {
+        val filesDir = temporaryFolder.newFolder("files")
+        val prefs = FakePreferences(
+            mapOf("environments" to "corrupt{", "termux_enabled" to true),
+        )
+
+        migrateTermuxEnvironment(prefs, filesDir)
+
+        // The unreadable store keeps both the value and the flag for the next launch.
+        assertEquals("corrupt{", prefs.getString("environments", null))
+        assertTrue(prefs.getBoolean("termux_enabled", true))
+    }
+
+    @Test
+    fun `uniqueTermuxName numbers duplicates like the creation screen`() {
+        fun env(id: Long, name: String?, distribution: Distribution = Distribution.Termux) =
+            LinuxEnvironment(
+                id, distribution, RuntimeKind.Termux, "0 MB", EnvironmentStatus.Stopped,
+                customName = name,
+            )
+
+        assertEquals("Termux", uniqueTermuxName(emptyList(), "Termux"))
+        // A Termux record without a custom name already shows the base label: taken.
+        assertEquals("Termux (2)", uniqueTermuxName(listOf(env(4, null)), "Termux"))
+        assertEquals(
+            "Termux (3)",
+            uniqueTermuxName(listOf(env(4, null), env(5, "Termux (2)")), "Termux"),
+        )
+        // Every custom name counts, whichever environment carries it.
+        assertEquals(
+            "Termux (2)",
+            uniqueTermuxName(listOf(env(4, "Termux", Distribution.Debian)), "Termux"),
+        )
+        // The base itself is still free when only numbered duplicates are taken.
+        assertEquals(
+            "Termux",
+            uniqueTermuxName(listOf(env(4, "Termux (2)")), "Termux"),
+        )
     }
 }

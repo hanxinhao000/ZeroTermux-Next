@@ -48,8 +48,8 @@ class RealSessionIdsTest {
         lastActiveAt = 0,
     )
 
-    private fun installTermux() {
-        File(filesDir, "usr").mkdirs()
+    private fun installTermux(environment: LinuxEnvironment) {
+        File(filesDir, "environments/${environment.id}/usr").mkdirs()
     }
 
     private fun installRootfs(environment: LinuxEnvironment) {
@@ -63,7 +63,7 @@ class RealSessionIdsTest {
         val rootfs = environment(2, RuntimeKind.PRoot)
         val missing = environment(3, RuntimeKind.PRoot)
         val avf = environment(4, RuntimeKind.Avf)
-        installTermux()
+        installTermux(termux)
         installRootfs(rootfs)
 
         val ids = realSessionIds(
@@ -81,7 +81,7 @@ class RealSessionIdsTest {
     @Test
     fun dropsSessionsWhoseEnvironmentIsNotListed() {
         val installed = environment(1)
-        installTermux()
+        installTermux(installed)
 
         val ids = realSessionIds(
             sessions = listOf(session(10, 1), session(20, 99)),
@@ -97,7 +97,7 @@ class RealSessionIdsTest {
     fun keepIdsSurviveWithoutEnvironmentOrFiles() {
         val installed = environment(1)
         val missing = environment(2, RuntimeKind.PRoot)
-        installTermux()
+        installTermux(installed)
 
         val ids = realSessionIds(
             sessions = listOf(session(10, 1), session(30, 2)),

@@ -69,10 +69,19 @@ internal class RealEnvironmentBackend(
     private val pluginRuntime: PluginRuntime,
     private val plugins: StateFlow<List<InstalledPlugin>>,
     private val totalMemoryBytes: Long,
+    /** The name a new Termux environment starts with before numbering; resolved once by the caller. */
+    private val termuxBaseName: String = "Termux",
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : EnvironmentBackend {
 
     private val filesDir = File(paths.filesDir)
+
+    init {
+        // The legacy termux_enabled flag becomes a normal record and its files-root
+        // directories move under that id's directory before the records are read.
+        migrateTermuxEnvironment(preferences, filesDir)
+    }
+
     private val loadedRecords = readEnvironmentRecords(preferences)
     private val recordsFailure = (loadedRecords as? EnvironmentRecords.Unreadable)
         ?.let { EnvironmentRecordsFailure.Unreadable }
@@ -80,9 +89,6 @@ internal class RealEnvironmentBackend(
         (loadedRecords as? EnvironmentRecords.Loaded)?.environments.orEmpty(),
     )
     private val terminals = CopyOnWriteArrayList<TerminalSession>()
-    private var termuxEnabled = preferences.getBoolean("termux_enabled", false)
-    private var termuxLastUsedAt: Long? =
-        preferences.getLong("termux_last_used_at", 0L).takeIf { it != 0L }
     private var nextSessionId = FIRST_SESSION_ID
     private var nextId = maxOf(
         preferences.getLong("next_environment_id", FIRST_USER_ENVIRONMENT_ID),
@@ -120,7 +126,7 @@ internal class RealEnvironmentBackend(
     override val snapshot: StateFlow<EnvironmentSnapshot> = _snapshot
 
     init {
-        scope.launch { termux.state.collect { refresh() } }
+        scope.launch { termux.states.collect { refresh() } }
         scope.launch { rootfsInstaller.states.collect { refresh() } }
         scope.launch { imports.states.collect { refresh() } }
         scope.launch { sessions.changes.collect { refresh() } }
@@ -134,9 +140,9 @@ internal class RealEnvironmentBackend(
     override suspend fun cancelInstall(id: Long) {
         val env = currentEnvironment(id) ?: return
         when {
-            env.distribution == Distribution.Termux -> {
+            env.runtime == RuntimeKind.Termux -> {
                 // A backup restore replaces the prefix; both jobs write the same files.
-                termux.cancelAndWait()
+                termux.cancelAndWait(id)
                 imports.cancelAndWait(id)
             }
             env.rootfs != null -> rootfsInstaller.cancelAndWait(id)
@@ -152,21 +158,17 @@ internal class RealEnvironmentBackend(
         records.filter { it.rootfs != null }
             .filter { rootfsInstaller.stateOf(it.id) is RootfsInstall.Interrupted }
             .forEach { install(it.id) }
-        // A recorded failure waits for the explicit install() retry, like the rootfs side.
-        if (termuxEnabled &&
-            !imports.importing(TERMUX_ENVIRONMENT_ID) &&
-            termux.state.value !is TermuxInstaller.State.Failed
-        ) {
-            termux.install()
-        }
+        records.filter { it.runtime == RuntimeKind.Termux }
+            .filter { termux.stateOf(it.id) !is TermuxInstaller.State.Failed }
+            .forEach { install(it.id) }
     }
 
     override fun install(id: Long) {
         val env = currentEnvironment(id) ?: return
         when {
-            env.distribution == Distribution.Termux -> {
+            env.runtime == RuntimeKind.Termux -> {
                 // A backup restore owns the prefix while it runs; installing over it would clash.
-                if (!imports.importing(env.id)) termux.install()
+                if (!imports.importing(env.id)) termux.install(id)
             }
             env.rootfs != null -> rootfsInstaller.install(env)
         }
@@ -177,9 +179,9 @@ internal class RealEnvironmentBackend(
     override suspend fun start(id: Long) {
         val env = currentEnvironment(id) ?: return
         if (synchronized(lock) { id in deletingIds }) return
-        if (env.distribution == Distribution.Termux) {
+        if (env.runtime == RuntimeKind.Termux) {
             if (env.status in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed, EnvironmentStatus.Ready)) {
-                termux.install()
+                termux.install(id)
             }
             return
         }
@@ -300,7 +302,7 @@ internal class RealEnvironmentBackend(
         }
         synchronized(lock) { startFailures.remove(id) }
         when {
-            env.distribution == Distribution.Termux -> termux.install()
+            env.runtime == RuntimeKind.Termux -> termux.install(id)
             env.rootfs != null -> rootfsInstaller.reset(id)
         }
         refresh()
@@ -376,12 +378,15 @@ internal class RealEnvironmentBackend(
         return id
     }
 
-    override fun enableTermux(): Long {
-        termuxEnabled = true
-        preferences.edit { putBoolean("termux_enabled", true) }
-        termux.install()
-        refresh()
-        return TERMUX_ENVIRONMENT_ID
+    override fun addTermuxEnvironment(): Long {
+        // Every call adds another Termux environment, numbered like any duplicate name;
+        // the install itself is idempotent per environment, so it runs right away.
+        val id = createEnvironment(
+            Distribution.Termux, uniqueTermuxName(records, termuxBaseName),
+            RuntimeKind.Termux, null, null, null, null,
+        )
+        termux.install(id)
+        return id
     }
 
     override fun resetExamples(showExamples: Boolean) = Unit
@@ -451,7 +456,13 @@ internal class RealEnvironmentBackend(
         // Stop installs still writing into these directories and wait for them to drain;
         // the cancelled jobs keep their partial files, which the delete then removes.
         for (env in eligible) {
-            if (env.rootfs != null) rootfsInstaller.cancelAndWait(env.id)
+            when {
+                env.runtime == RuntimeKind.Termux -> {
+                    termux.cancelAndWait(env.id)
+                    imports.cancelAndWait(env.id)
+                }
+                env.rootfs != null -> rootfsInstaller.cancelAndWait(env.id)
+            }
         }
         val envById = eligible.associateBy { it.id }
         // Files go first: the records drop only when every directory is really gone, so a
@@ -594,12 +605,7 @@ internal class RealEnvironmentBackend(
     }
 
     private fun markUsed(id: Long, now: Long) {
-        if (id == TERMUX_ENVIRONMENT_ID) {
-            termuxLastUsedAt = now
-            preferences.edit { putLong("termux_last_used_at", now) }
-        } else {
-            updateRecord(id) { it.copy(lastUsedAt = now) }
-        }
+        updateRecord(id) { it.copy(lastUsedAt = now) }
     }
 
     private fun persist() = persistEnvironmentRecords(preferences, records, nextId, recordsFailure)
@@ -659,20 +665,7 @@ internal class RealEnvironmentBackend(
             (runningSince.keys - liveEnvIds).forEach { runningSince.remove(it) }
             activityState.keys.filterNot(liveEnvIds::contains).forEach(activityState::remove)
         }
-        return buildList {
-            records.forEach { add(derive(it, liveEnvIds)) }
-            if (termuxEnabled) {
-                add(
-                    derive(
-                        newEnvironmentRecord(TERMUX_ENVIRONMENT_ID, Distribution.Termux).copy(
-                            runtime = RuntimeKind.Termux,
-                            lastUsedAt = termuxLastUsedAt,
-                        ),
-                        liveEnvIds,
-                    ),
-                )
-            }
-        }
+        return records.map { derive(it, liveEnvIds) }
     }
 
     private fun derive(env: LinuxEnvironment, liveEnvIds: Set<Long>): LinuxEnvironment {
@@ -710,7 +703,7 @@ internal class RealEnvironmentBackend(
         env: LinuxEnvironment,
         rootfsInstall: RootfsInstall?,
     ): Pair<EnvironmentStatus, EnvironmentFailure?> {
-        if (env.distribution == Distribution.Termux) {
+        if (env.runtime == RuntimeKind.Termux) {
             // A running backup restore owns the prefix; the card reads Starting/Failed from it
             // and start() stays out of the way until it ends.
             when (val import = imports.stateOf(env.id)) {
@@ -718,13 +711,13 @@ internal class RealEnvironmentBackend(
                 is RootfsInstall.Failed -> return EnvironmentStatus.Failed to import.reason
                 else -> Unit
             }
-            return when (val install = termux.state.value) {
+            return when (val install = termux.stateOf(env.id)) {
                 TermuxInstaller.State.Installed -> EnvironmentStatus.Ready to null
                 is TermuxInstaller.State.Failed -> EnvironmentStatus.Failed to install.reason
                 is TermuxInstaller.State.Installing -> EnvironmentStatus.Starting to null
                 is TermuxInstaller.State.Interrupted -> EnvironmentStatus.Stopped to null
                 TermuxInstaller.State.Idle ->
-                    if (termux.installed()) EnvironmentStatus.Ready to null else EnvironmentStatus.Stopped to null
+                    if (termux.installed(env.id)) EnvironmentStatus.Ready to null else EnvironmentStatus.Stopped to null
             }
         }
         if (env.rootfs != null && rootfsInstall != null) {
@@ -1116,9 +1109,8 @@ internal class RealEnvironmentBackend(
     private suspend fun scanStorage() {
         val sizes = withContext(Dispatchers.IO) {
             buildMap {
-                records.forEach { env -> put(env.id, directorySizeBytes(environmentDir(env))) }
-                if (termuxEnabled) {
-                    put(TERMUX_ENVIRONMENT_ID, termuxStorageBytes())
+                records.forEach { env ->
+                    put(env.id, directorySizeBytes(environmentDir(env)))
                 }
             }
         }
@@ -1135,10 +1127,6 @@ internal class RealEnvironmentBackend(
 
     private fun environmentDir(env: LinuxEnvironment): File =
         File(filesDir, "environments/${env.id}")
-
-    /** The Termux environment's files are the app's own prefix dirs, not an environments/<id> one. */
-    private fun termuxStorageBytes(): Long =
-        listOf("usr", "home", "tcache").sumOf { directorySizeBytes(File(filesDir, it)) }
 
     // -- activity ----------------------------------------------------------
 
@@ -1245,7 +1233,6 @@ internal class RealEnvironmentBackend(
 
     private companion object {
         const val TAG = "RealEnvironmentBackend"
-        const val TERMUX_ENVIRONMENT_ID = 3L
         const val FIRST_SESSION_ID = 1_000_000L
         const val STORAGE_SCAN_MS = 20_000L
         const val ACTIVITY_SAMPLE_MS = 2_000L

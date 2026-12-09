@@ -11,8 +11,41 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
+
+/**
+ * One-time migration for the pre-record Termux environment: it used to live behind the
+ * "termux_enabled" flag with no record at all, and its files sat at the files root instead
+ * of an environments/<id> directory. The flag becomes a regular environment record — same
+ * id space and the same rules as every other environment — the files move under that id's
+ * directory, and the flag is then removed. Runs before either backend loads its records so
+ * both see the migrated list; an unreadable store keeps the flag for the next launch
+ * instead of risking a half-written record. The file move itself stays retryable: it runs
+ * for the earliest Termux record on every launch and stops finding anything once the old
+ * directories are gone.
+ */
+internal fun migrateTermuxEnvironment(preferences: SharedPreferences, filesDir: File) {
+    val loaded = readEnvironmentRecords(preferences) as? EnvironmentRecords.Loaded ?: return
+    var termux = loaded.environments.filter { it.runtime == RuntimeKind.Termux }
+    if (preferences.getBoolean("termux_enabled", false) && termux.isEmpty()) {
+        val nextId = maxOf(
+            preferences.getLong("next_environment_id", FIRST_USER_ENVIRONMENT_ID),
+            (loaded.environments.maxOfOrNull { it.id } ?: (FIRST_USER_ENVIRONMENT_ID - 1L)) + 1L,
+        )
+        val record = newEnvironmentRecord(nextId, Distribution.Termux)
+            .copy(runtime = RuntimeKind.Termux)
+        persistEnvironmentRecords(preferences, loaded.environments + record, nextId + 1L, null)
+        termux = listOf(record)
+    }
+    // The migrated environment is always the earliest Termux record: records created after
+    // it never had files at the files root, and the move skips anything already in place.
+    termux.firstOrNull()?.let { migrateTermuxFiles(filesDir, it.id) }
+    if (preferences.getBoolean("termux_enabled", false)) {
+        preferences.edit { remove("termux_enabled") }
+    }
+}
 
 /**
  * The on-disk form of a person-created environment, shared by the mock and the real backend so
@@ -90,11 +123,12 @@ private fun decodeEnvironmentRecord(
     val runtimeName = record.optString("runtime")
     return newEnvironmentRecord(id, distribution).copy(
         customName = record.optString("name").ifBlank { null },
-        // A plugin runtime is stored by name; its ref decides availability later.
-        runtime = if (pluginRuntime != null || runtimeName == RuntimeKind.Plugin.name) {
-            RuntimeKind.Plugin
-        } else {
-            savedRuntime(runtimeName) ?: RuntimeKind.PRoot
+        // A plugin runtime is stored by name; its ref decides availability later. Termux is
+        // the one non-rootfs runtime a record may carry: the native environment's record.
+        runtime = when {
+            pluginRuntime != null || runtimeName == RuntimeKind.Plugin.name -> RuntimeKind.Plugin
+            runtimeName == RuntimeKind.Termux.name -> RuntimeKind.Termux
+            else -> savedRuntime(runtimeName) ?: RuntimeKind.PRoot
         },
         pluginRuntime = pluginRuntime,
         declaredRuntimes = record.optJSONArray("declaredRuntimes")?.let { list ->
@@ -205,3 +239,17 @@ private fun rootfsJson(source: RootfsSource): JSONObject = JSONObject()
 
 /** Trims a name the way every backend accepts it; blank means "no custom name". */
 internal fun normalizedName(name: String): String? = name.plainText().trim().ifBlank { null }
+
+/**
+ * The name for the next Termux environment, following the creation screen's duplicate
+ * rule: [base] itself while it is free, then "base (2)", "base (3)", … A Termux
+ * distribution record without a custom name already shows [base], so it counts as taken;
+ * every custom name counts too, whichever environment carries it.
+ */
+internal fun uniqueTermuxName(environments: List<LinuxEnvironment>, base: String): String {
+    val taken = environments.mapNotNull { env ->
+        env.customName ?: base.takeIf { env.distribution == Distribution.Termux }
+    }.toSet()
+    if (base !in taken) return base
+    return generateSequence(2) { it + 1 }.map { "$base ($it)" }.first { it !in taken }
+}

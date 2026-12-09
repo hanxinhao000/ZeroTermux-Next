@@ -35,7 +35,7 @@ internal fun environmentRootfsDir(filesDir: File, environment: LinuxEnvironment)
  */
 internal fun environmentFilesPresent(filesDir: File, environment: LinuxEnvironment): Boolean =
     when (environment.runtime) {
-        RuntimeKind.Termux -> termuxPrefixDir(filesDir).isDirectory
+        RuntimeKind.Termux -> termuxPrefixDir(filesDir, environment.id).isDirectory
         RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot, RuntimeKind.Plugin ->
             environmentRootfsDir(filesDir, environment).isDirectory &&
                 rootfsReadyMarker(filesDir, environment.id).isFile
@@ -69,8 +69,8 @@ internal object PluginSessionCommands {
  * The shell a Termux session starts: the guest path of bash when the bootstrap installed it,
  * sh otherwise. The prefix location inside the guest is fixed by [ProotLaunch.termuxLaunch].
  */
-internal fun termuxShell(filesDir: File): String {
-    return if (File(termuxPrefixDir(filesDir), "bin/bash").isFile) {
+internal fun termuxShell(filesDir: File, id: Long): String {
+    return if (File(termuxPrefixDir(filesDir, id), "bin/bash").isFile) {
         "$TERMUX_PREFIX/bin/bash"
     } else {
         "$TERMUX_PREFIX/bin/sh"
@@ -87,7 +87,8 @@ internal fun rootfsShell(rootfsDir: File): String =
  * path of its bash when present, sh otherwise, and [homeDir] is the
  * guest-absolute home directory the shell starts in and gets as HOME.
  * [rootfsDir] is the host path of the environment's rootfs; Termux ignores it
- * together with [homeDir] and [profile] because its prefix layout is fixed.
+ * together with [homeDir] and [profile] because its prefix layout is fixed — its
+ * own `environments/<id>` directory supplies the bound usr/, home/ and tcache/.
  *
  * A non-empty [sessionDnsContent] result means the caller must write it to
  * [ChrootLaunch.resolvConfPath] before launch: every engine binds that file
@@ -106,7 +107,9 @@ internal fun sessionLaunch(
     require(homeDir.startsWith("/")) { "homeDir must be an absolute guest path: $homeDir" }
     return when (environment.runtime) {
         RuntimeKind.Termux -> ProotLaunch.termuxLaunch(
-            paths, shell, LOGIN_SHELL_ARGS, mapOf("SHELL" to shell),
+            paths,
+            termuxEnvDir(File(paths.filesDir), environment.id).path,
+            shell, LOGIN_SHELL_ARGS, mapOf("SHELL" to shell),
         )
         RuntimeKind.Avf -> error("AVF environments have no session launch yet")
         RuntimeKind.Plugin -> error("plugin runtimes build their launch in environmentLaunchSpec")
@@ -139,7 +142,7 @@ internal fun environmentLaunchSpec(
     RuntimeKind.Termux -> sessionLaunch(
         environment, null, paths,
         rootfsDir = "", homeDir = "/",
-        shell = termuxShell(filesDir),
+        shell = termuxShell(filesDir, environment.id),
     )
     RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> {
         val rootfs = environmentRootfsDir(filesDir, environment)

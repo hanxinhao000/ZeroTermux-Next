@@ -69,10 +69,10 @@ class PickedBackupsTest {
     @Test
     fun aTermuxClaimDeletesTheCopyWhenItsJobEnds() {
         val file = picked("termux.tar")
-        PickedBackups.claimTermux(file)
+        PickedBackups.claimTermux(9, file)
         PickedBackups.sweep(filesDir, emptyList())
         assertTrue("a claimed copy must survive the sweep", file.isFile)
-        PickedBackups.releaseTermux(filesDir, file)
+        PickedBackups.releaseTermux(filesDir, 9)
         assertFalse(file.exists())
     }
 
@@ -80,10 +80,21 @@ class PickedBackupsTest {
     fun aSharedCopySurvivesUntilTheLastClaimReleases() {
         val file = picked("shared.tar")
         PickedBackups.claimDistro(7, file)
-        PickedBackups.claimTermux(file)
-        PickedBackups.releaseTermux(filesDir, file)
+        PickedBackups.claimTermux(9, file)
+        PickedBackups.releaseTermux(filesDir, 9)
         assertTrue("the distro install still reads the copy", file.isFile)
         PickedBackups.releaseDistro(filesDir, 7)
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun twoTermuxClaimsOnOneCopyReleaseIndependently() {
+        val file = picked("two-termux.tar")
+        PickedBackups.claimTermux(9, file)
+        PickedBackups.claimTermux(10, file)
+        PickedBackups.releaseTermux(filesDir, 9)
+        assertTrue("the other environment's import still reads the copy", file.isFile)
+        PickedBackups.releaseTermux(filesDir, 10)
         assertFalse(file.exists())
     }
 
@@ -94,7 +105,7 @@ class PickedBackupsTest {
         val distroShared = picked("distro-shared.tar")
         PickedBackups.claimDistro(1, solo)
         PickedBackups.claimDistro(2, termuxShared)
-        PickedBackups.claimTermux(termuxShared)
+        PickedBackups.claimTermux(8, termuxShared)
         PickedBackups.claimDistro(3, distroShared)
         PickedBackups.claimDistro(4, distroShared)
         assertTrue(PickedBackups.distroIsSoleClaimant(1, solo))
@@ -107,14 +118,14 @@ class PickedBackupsTest {
         PickedBackups.releaseDistro(filesDir, 2)
         PickedBackups.releaseDistro(filesDir, 3)
         PickedBackups.releaseDistro(filesDir, 4)
-        PickedBackups.releaseTermux(filesDir, termuxShared)
+        PickedBackups.releaseTermux(filesDir, 8)
     }
 
     @Test
     fun aReleaseOnlyDeletesCopiesInsideThePickedDir() {
         val outside = File(filesDir, "elsewhere.tar").apply { writeText("x") }
-        PickedBackups.claimTermux(outside)
-        PickedBackups.releaseTermux(filesDir, outside)
+        PickedBackups.claimTermux(9, outside)
+        PickedBackups.releaseTermux(filesDir, 9)
         assertTrue(outside.isFile)
     }
 

@@ -53,7 +53,11 @@ internal interface EnvironmentBackend {
         rootfs: RootfsSource?,
         pluginRuntime: PluginRuntimeRef? = null,
     ): Long
-    fun enableTermux(): Long
+    /**
+     * Adds another Termux environment — every call creates one, named like any duplicate —
+     * and starts its install. Returns the new environment's id.
+     */
+    fun addTermuxEnvironment(): Long
     fun resetExamples(showExamples: Boolean)
     fun rename(id: Long, name: String)
     /**
@@ -92,8 +96,17 @@ internal class MockEnvironmentBackend(
     private val termux: TermuxInstaller,
     private val rootfsInstaller: RootfsInstaller,
     private val filesDir: File,
+    private val imports: BackupImports? = null,
+    /** The name a new Termux environment starts with before numbering; resolved once by the caller. */
+    private val termuxBaseName: String = "Termux",
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : EnvironmentBackend {
+    init {
+        // The legacy termux_enabled flag becomes a normal record and its files-root
+        // directories move under that id's directory before the records are read.
+        migrateTermuxEnvironment(preferences, filesDir)
+    }
+
     private val loadedAt = System.currentTimeMillis()
     private val initial = listOf(
         LinuxEnvironment(
@@ -126,10 +139,10 @@ internal class MockEnvironmentBackend(
         ?.let { EnvironmentRecordsFailure.Unreadable }
     private val savedEnvironments = (loadedRecords as? EnvironmentRecords.Loaded)?.environments.orEmpty()
     private val examplesEnabled = preferences.getBoolean("examples", false)
-    private var termuxEnabled = preferences.getBoolean("termux_enabled", false)
     private val state = MutableStateFlow(
         EnvironmentSnapshot(
-            environments = visibleBuiltIns(examplesEnabled) + savedEnvironments,
+            environments = visibleBuiltIns(examplesEnabled) +
+                savedEnvironments.map(::withTermuxInstallState),
             terminals = if (examplesEnabled) exampleTerminals else emptyList(),
             showExamples = examplesEnabled,
             recordsFailure = recordsFailure,
@@ -145,9 +158,9 @@ internal class MockEnvironmentBackend(
     private var generation = 0L
 
     init {
-        // The install state drives the Termux environment's card status; a process restart
-        // mid-install resumes it because the downloader keeps its partial file.
-        scope.launch { termux.state.collect(::applyTermuxInstall) }
+        // The install state drives each Termux environment's card status; a process restart
+        // mid-install resumes it because the installer keeps its staged archive.
+        scope.launch { termux.states.collect { applyTermuxInstalls() } }
         // Rootfs environments follow their install the same way; unfinished ones resume via
         // resumeInstalls once the app is really in front.
         scope.launch { rootfsInstaller.states.collect { applyRootfsInstalls() } }
@@ -156,7 +169,11 @@ internal class MockEnvironmentBackend(
     override suspend fun cancelInstall(id: Long) {
         val env = state.value.environments.find { it.id == id } ?: return
         when {
-            env.distribution == Distribution.Termux -> termux.cancelAndWait()
+            env.isNativeTermux -> {
+                // A backup restore replaces the prefix; both jobs write the same files.
+                termux.cancelAndWait(id)
+                imports?.cancelAndWait(id)
+            }
             env.rootfs != null -> rootfsInstaller.cancelAndWait(id)
         }
     }
@@ -165,28 +182,31 @@ internal class MockEnvironmentBackend(
         // Repair mode leaves every install alone: resuming one is exactly what a broken
         // setup must not do, and the flag was set from the launch intent before this ran.
         if (RepairMode.requested) return
-        // Only an interrupted install resumes by itself, through the same install() a
-        // manual retry uses; a recorded failure waits for that retry instead.
+        // Only an install the last process left mid-run resumes by itself, through the
+        // same install() a manual retry uses; a recorded failure waits for that retry.
         state.value.environments
             .filter { it.rootfs != null }
             .filter { rootfsInstaller.stateOf(it.id) is RootfsInstall.Interrupted }
             .forEach { install(it.id) }
-        if (termuxEnabled && termux.state.value !is TermuxInstaller.State.Failed) termux.install()
+        state.value.environments
+            .filter { it.isNativeTermux }
+            .filter { termux.stateOf(it.id) !is TermuxInstaller.State.Failed }
+            .forEach { install(it.id) }
     }
 
     override fun install(id: Long) {
         val env = state.value.environments.find { it.id == id } ?: return
         when {
-            env.distribution == Distribution.Termux -> if (termuxEnabled) termux.install()
+            env.isNativeTermux -> if (imports?.importing(id) != true) termux.install(id)
             env.rootfs != null -> rootfsInstaller.install(env)
         }
     }
 
     override suspend fun start(id: Long) {
         val environment = state.value.environments.find { it.id == id } ?: return
-        if (environment.distribution == Distribution.Termux) {
+        if (environment.isNativeTermux) {
             if (environment.status in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed, EnvironmentStatus.Ready)) {
-                termux.install()
+                termux.install(id)
             }
             return
         }
@@ -216,10 +236,8 @@ internal class MockEnvironmentBackend(
         val environment = state.value.environments.find { it.id == id } ?: return
         if (environment.status != EnvironmentStatus.Failed) return
         when {
-            environment.distribution == Distribution.Termux -> {
-                // The example Termux row must not trigger a real bootstrap install.
-                if (termuxEnabled) termux.install()
-            }
+            // The example Termux row is not a real install, so only user records retry.
+            environment.isNativeTermux -> termux.install(id)
             environment.rootfs != null -> rootfsInstaller.reset(id)
         }
         update(id) { it.copy(status = EnvironmentStatus.Stopped, failure = null) }
@@ -336,25 +354,18 @@ internal class MockEnvironmentBackend(
         return environment.id
     }
 
-    override fun enableTermux(): Long {
-        termuxEnabled = true
-        preferences.edit { putBoolean("termux_enabled", true) }
-        state.update { current ->
-            if (current.environments.none { it.id == 3L }) {
-                current.copy(environments = current.environments + termuxEnvironment())
-            } else {
-                current.copy(
-                    environments = current.environments.map {
-                        if (it.id == 3L) withTermuxInstallState(it) else it
-                    },
-                )
-            }
-        }
-        termux.install()
+    override fun addTermuxEnvironment(): Long {
+        // Every call adds another Termux environment, numbered like any duplicate name;
+        // the install itself is idempotent per environment, so it runs right away.
+        val id = createEnvironment(
+            Distribution.Termux, uniqueTermuxName(state.value.environments, termuxBaseName),
+            RuntimeKind.Termux, null, null, null, null,
+        )
+        termux.install(id)
         // Same as createEnvironment: apply the install state now, not on the collector's
         // next dispatch.
-        applyTermuxInstall(termux.state.value)
-        return 3L
+        applyTermuxInstalls()
+        return id
     }
 
     override fun resetExamples(showExamples: Boolean) {
@@ -363,13 +374,10 @@ internal class MockEnvironmentBackend(
             current.copy(
                 environments = visibleBuiltIns(showExamples) +
                     current.environments.filter { it.isUserCreated },
-                // Both directions keep the same sessions: user environments' and, while
-                // Termux is enabled, its real sessions — they run real processes.
+                // Both directions keep the same sessions: user environments' — including a
+                // real Termux environment's, whose id is an ordinary record id now.
                 terminals = (if (showExamples) exampleTerminals else emptyList()) +
-                    current.terminals.filter {
-                        it.environmentId >= FIRST_USER_ENVIRONMENT_ID ||
-                            (it.environmentId == 3L && termuxEnabled)
-                    },
+                    current.terminals.filter { it.environmentId >= FIRST_USER_ENVIRONMENT_ID },
                 showExamples = showExamples,
             )
         }
@@ -490,12 +498,21 @@ internal class MockEnvironmentBackend(
         // Stop installs still writing into these directories and wait for them to drain;
         // the cancelled jobs keep their partial files, which the delete then removes.
         for (env in eligible) {
-            if (env.rootfs != null) rootfsInstaller.cancelAndWait(env.id)
+            when {
+                env.isNativeTermux -> {
+                    termux.cancelAndWait(env.id)
+                    imports?.cancelAndWait(env.id)
+                }
+                env.rootfs != null -> rootfsInstaller.cancelAndWait(env.id)
+            }
         }
         // Files go first like the real backend: the record drops only when every directory
-        // is really gone, so a failed delete stays listed and retryable.
+        // is really gone, so a failed delete stays listed and retryable. A Termux
+        // environment's files sit in the same environments/<id> directory as any other.
         val deleted = withContext(Dispatchers.IO) {
-            ids.all { id -> deleteTree(File(filesDir, "environments/$id").toPath()) }
+            ids.all { id ->
+                deleteTree(File(filesDir, "environments/$id").toPath())
+            }
         }
         if (!deleted) return false
         val remaining = current.environments.filterNot { it.id in ids }
@@ -515,24 +532,21 @@ internal class MockEnvironmentBackend(
         }
     }
 
-    private fun demoEnvironments() = initial.map { env ->
-        // With examples on, id 3 doubles as the real Termux environment once it is enabled.
-        // Example edits live in memory only, so the built-in values are always what shows.
-        withTermuxInstallState(env)
-    }
+    private fun visibleBuiltIns(showExamples: Boolean): List<LinuxEnvironment> =
+        if (showExamples) initial else emptyList()
 
-    private fun visibleBuiltIns(showExamples: Boolean): List<LinuxEnvironment> = when {
-        showExamples -> demoEnvironments()
-        termuxEnabled -> listOf(termuxEnvironment())
-        else -> emptyList()
-    }
+    /**
+     * The real Termux environment is a user record like any other; the built-in id-3
+     * example shares its runtime but is fake data, so only user-created rows follow the
+     * real install state.
+     */
+    private val LinuxEnvironment.isNativeTermux: Boolean
+        get() = isUserCreated && runtime == RuntimeKind.Termux
 
-    /** The real Termux environment's row: its status follows the install, not a mock timer. */
-    private fun termuxEnvironment(): LinuxEnvironment = withTermuxInstallState(initial.last())
-
+    /** The install state drives the Termux environment's card status, like the real backend's. */
     private fun withTermuxInstallState(env: LinuxEnvironment): LinuxEnvironment {
-        if (env.distribution != Distribution.Termux || !termuxEnabled) return env
-        return when (val install = termux.state.value) {
+        if (!env.isNativeTermux) return env
+        return when (val install = termux.stateOf(env.id)) {
             TermuxInstaller.State.Installed -> env.copy(status = EnvironmentStatus.Ready, failure = null)
             is TermuxInstaller.State.Failed -> env.copy(
                 status = EnvironmentStatus.Failed,
@@ -541,12 +555,17 @@ internal class MockEnvironmentBackend(
             is TermuxInstaller.State.Installing -> env.copy(status = EnvironmentStatus.Starting, failure = null)
             is TermuxInstaller.State.Interrupted -> env.copy(status = EnvironmentStatus.Stopped, failure = null)
             TermuxInstaller.State.Idle ->
-                if (termux.installed()) env.copy(status = EnvironmentStatus.Ready, failure = null) else env
+                if (termux.installed(env.id)) env.copy(status = EnvironmentStatus.Ready, failure = null) else env
         }
     }
 
-    private fun applyTermuxInstall(install: TermuxInstaller.State) {
-        update(3L) { withTermuxInstallState(it) }
+    private fun applyTermuxInstalls() {
+        state.update { current ->
+            val updated = current.environments.map { env ->
+                if (env.isNativeTermux) withTermuxInstallState(env) else env
+            }
+            if (updated != current.environments) current.copy(environments = updated) else current
+        }
     }
 
     /** The install state drives a rootfs environment's card status, like the Termux one. */

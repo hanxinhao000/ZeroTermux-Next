@@ -133,10 +133,10 @@ class EnvironmentDocumentsProviderTest {
         fun env(id: Long, runtime: RuntimeKind) = LinuxEnvironment(
             id, Distribution.Other, runtime, "1 GB", EnvironmentStatus.Ready,
         )
-        // Termux's home is the bootstrap prefix's sibling directory.
-        File(filesDir, "home").mkdirs()
+        // Termux's home sits next to its unpacked prefix in the environment's own directory.
+        File(filesDir, "environments/3/home").mkdirs()
         assertEquals(
-            File(filesDir, "home"),
+            File(filesDir, "environments/3/home"),
             environmentHomeDir(filesDir, env(3, RuntimeKind.Termux), fakeRoot = true),
         )
         // A rootfs environment exposes /root; without fake root the guest's "/" is the rootfs.

@@ -726,7 +726,7 @@ class RootfsInstallerTest {
         val pickedSize = picked.length()
         // A Termux restore of the same backup still reads the picked path, so the
         // distro install copies the archive into the slot and leaves it in place.
-        PickedBackups.claimTermux(picked)
+        PickedBackups.claimTermux(9, picked)
         val env = localEnvironment(archive = picked)
         installer.install(env)
         val archive = File(envDir(env.id), "download/rootfs")
@@ -741,7 +741,7 @@ class RootfsInstallerTest {
         // keeps reading the original while the slot unpacks its own copy.
         assertFalse(Files.isSameFile(picked.toPath(), archive.toPath()))
         installer.cancelAndWait(env.id)
-        PickedBackups.releaseTermux(filesDir, picked)
+        PickedBackups.releaseTermux(filesDir, 9)
         assertFalse(picked.exists())
     }
 

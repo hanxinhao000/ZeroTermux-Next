@@ -20,18 +20,26 @@ import org.json.JSONObject
 
 /**
  * The official Termux bootstrap archive: the pinned release is read from the
- * upstream registry bundled as an asset, then integrity verification and
- * extraction into the Termux prefix work on local files only.
+ * upstream registry bundled as an asset, the archive itself ships inside the app
+ * as an asset installed by `tools/upstream.py prepare`, and integrity
+ * verification plus extraction into the Termux prefix work on local files only.
  *
- * The caller downloads the archive, runs [verify], checks the space with
- * [requiredSpace] and then calls [install]. Extraction goes to a staging directory
- * first and only becomes the prefix through an atomic rename once every entry is
- * written, so an interrupted or malformed install never leaves a half-written prefix.
+ * The caller copies the bundled archive out of the assets, runs [verify],
+ * checks the space with [requiredSpace] and then calls [install]. Extraction
+ * goes to a staging directory first and only becomes the prefix through an
+ * atomic rename once every entry is written, so an interrupted or malformed
+ * install never leaves a half-written prefix.
  */
 internal object TermuxBootstrap {
 
     /** Asset path of the registry file Gradle copies from upstream/ at build time. */
     const val REGISTRY_ASSET = "upstream/termux-bootstrap.json"
+
+    /**
+     * Asset directory the pinned archives are installed into; each registry output
+     * under app/src/main/assets/ lands here, named after the release file.
+     */
+    const val ARCHIVE_ASSET_DIR = "upstream/termux-bootstrap"
 
     /**
      * Second-stage script inside the prefix, relative to the prefix root. The runtime
@@ -53,7 +61,13 @@ internal object TermuxBootstrap {
     private val EXECUTABLE_PERMISSIONS = PosixFilePermissions.fromString("rwx------")
 
     /** One pinned bootstrap archive; [abi] is the termux-packages arch name. */
-    data class Archive(val abi: String, val url: String, val sha256: String)
+    data class Archive(val abi: String, val url: String, val sha256: String) {
+        /**
+         * The bundled asset holding this archive: prepare installs each release file
+         * under [ARCHIVE_ASSET_DIR] under its own name, which is the file name of [url].
+         */
+        val asset: String get() = "$ARCHIVE_ASSET_DIR/" + url.substringAfterLast('/')
+    }
 
     /** The pinned bootstrap release: the tag plus one archive per ABI. */
     data class Release(val version: String, val archives: Map<String, Archive>)

@@ -353,11 +353,12 @@ internal class EnvironmentExporter(
      * extra bind (and no guest path that might not exist) is needed.
      */
     private fun termuxPlan(environment: LinuxEnvironment, displayName: String): ExportPlan? {
-        val usr = File(filesDir, "usr")
-        val home = File(filesDir, "home")
+        val envDir = termuxEnvDir(filesDir, environment.id)
+        val usr = File(envDir, "usr")
+        val home = File(envDir, "home")
         if (!usr.isDirectory || !home.isDirectory) return null
         if (!File(usr, "bin/tar").isFile) return null
-        val tcache = File(filesDir, "tcache")
+        val tcache = File(envDir, "tcache")
         tcache.mkdirs()
         val manifest = File(tcache, MANIFEST_NAME)
         manifest.writeText(
@@ -365,6 +366,7 @@ internal class EnvironmentExporter(
         )
         val spec = ProotLaunch.termuxLaunch(
             paths = paths,
+            termuxDir = envDir.path,
             program = "$TERMUX_PREFIX/bin/tar",
             args = listOf(
                 "-cf", "-",

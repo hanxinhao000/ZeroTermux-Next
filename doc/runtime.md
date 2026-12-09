@@ -9,7 +9,9 @@
 - 运行引擎用 [termux/proot](https://github.com/termux/proot)，Termux 环境和发行版共用。引擎放在后端接口之后，界面和环境管理不依赖 PRoot 的参数，以后可以替换或增加引擎。
 - PRoot、它的加载器和依赖库作为原生库打包进 APK（`lib*.so`），在原生库目录执行；环境里的程序由加载器载入，不直接执行。从 Android 10 起，targetSdk 29 及以上的应用不能执行数据目录里的程序，本项目是 35。依赖库的名称在打包时改写，不在运行时用符号链接指向原生库目录，因为应用更新后这个目录的路径会变。
 - 原生库用 `useLegacyPackaging` 打包：安装时解压到原生库目录，PRoot 的加载器是按路径执行的静态程序，必须是磁盘上的真实文件。16 KB 页设备和应用商店的要求不因此放宽：包里每个 `.so` 的 LOAD 段都要按 16 KB 对齐，由 `checkNativeAlignment` 在构建时检查。
-- Termux 环境原样使用官方初始文件包和官方软件源，保留 `/data/data/com.termux/files/usr` 前缀：PRoot 把应用目录绑定到 `.../files/usr`、`.../files/home` 和 `/data/data/com.termux/cache`，进入前清空宿主的环境变量，安装后运行初始文件包自带的第二阶段脚本。不必维护改写流程，原版 ZeroTermux 的备份也能直接运行。
+- Termux 环境原样使用官方初始文件包和官方软件源，保留 `/data/data/com.termux/files/usr` 前缀：PRoot 把应用目录绑定到环境目录下的 `usr`、`home` 和 `tcache`（`environments/<id>/`），进入前清空宿主的环境变量，安装后运行初始文件包自带的第二阶段脚本。不必维护改写流程，原版 ZeroTermux 的备份也能直接运行。
+- 初始文件包随 APK 分发：`tools/upstream.py prepare` 按 `upstream/termux-bootstrap.json` 登记的 release 资产下载并校验 sha256，产物打进 `assets/upstream/termux-bootstrap/`（不压缩），安装时从 assets 解出，不再联网下载。运行时没有下载、续传和网络失败路径。
+- Termux 环境与发行版一样是普通环境记录：可以有多个，各自有独立的环境记录与 `environments/<id>/` 目录（前缀、home、tcache、安装状态分开）；每次“添加 Termux 环境”新建一个，名称按现有重名规则编号；可以重命名、删除，删除清掉该环境的全部目录后可重新创建。备份导入恒建为新环境。旧版的单例布局（`files/` 根下的 `usr`、`home`、`tcache`、`termux`）在首次启动时迁入第一个 Termux 环境的目录。
 - 发行版以 rootfs 为根启动，参数参照 proot-distro（假 root、`--link2symlink`、`--sysvipc`、`--kill-on-exit`，绑定 `/dev`、`/proc`、`/sys`、`/dev/shm` 等）；Android 不让应用读取的 `/proc` 文件用假文件代替。
 - 实测（Android 15 模拟器，arm64）：Termux 环境 33 个常用包连同依赖共 126 个包安装后都能运行，C、Go、Rust、Java 能编译，npm、pip 能联网安装；Debian 13 中 apt、gcc、HTTPS、切换用户都正常。代价是启动进程慢：Debian 中启动 1000 个进程 5.7 秒，configure 脚本和大型构建明显变慢，纯计算基本不受影响。
 
@@ -61,7 +63,7 @@
 - 直接打包本机上的 rootfs 目录：会带上 PRoot 的硬链接替身和替代文件。
 - 说明文件放入 rootfs：会在用户的系统里多出一个文件。
 
-待验证：原版用户用 proot-distro 装的发行版在新版中能否正常导入；很旧的备份导入后第一次 `apt upgrade` 能否完成；多个 Termux 环境时的界面调整。
+待验证：原版用户用 proot-distro 装的发行版在新版中能否正常导入；很旧的备份导入后第一次 `apt upgrade` 能否完成。
 
 ## 应用同步
 
@@ -127,7 +129,7 @@
   - 每个响应都核对状态码、`Content-Range` 与请求一致且内容不是网页，不一致就当作失败，绝不写入文件；
   - 有 `chunks` 时每完成一块就校验，仅重新下载校验不通过的块，最后仍校验整个文件和 `size`；
   - 大文件在带通知的前台服务里下载，切到后台不中断。
-- 环境安装（rootfs 与 Termux 初始文件包）可随时取消：已下载的分段保留，重新开始时续传；离线暂停超过 30 分钟自动停止，避免前台服务一直占用。rootfs 目录要等首次配置写完 `.rootfs-ready` 标记才算安装完成，Termux 的 home 与 tcache 在前缀写入磁盘前创建，会话不会连上配置了一半的系统。
+- 环境安装（rootfs 下载与 Termux 初始文件包解包）可随时取消：rootfs 已下载的分段保留，重新开始时续传，离线暂停超过 30 分钟自动停止，避免前台服务一直占用；Termux 初始文件包随包分发，没有下载阶段，解包中断后重新开始。rootfs 目录要等首次配置写完 `.rootfs-ready` 标记才算安装完成，Termux 的 home 与 tcache 在前缀写入磁盘前创建，会话不会连上配置了一半的系统。
 - 两种安装的进度与结果都记在文件里：失败写 `.install-failed`（原因与所处步骤），进行中写 `.installing`（当前步骤）。进程重启后，写了 `.install-failed` 的安装读作失败，等用户重试，不会自动续跑；只剩 `.installing` 的是被打断的安装，正常启动时自动续跑并显示为安装中；修复模式启动不续跑，读作被打断，等退出修复模式后的正常启动再续；rootfs 环境在文件装完前不能启动，启动也不顺带安装。
 - rootfs 包解包到暂存目录、全部写完才改名为环境的 rootfs：条目路径不得越出包根（含符号链接父目录），绝对路径拒绝，反斜杠按普通文件名字符处理（systemd 单元名里的 `\x2d` 转义即此类）；设备节点与 FIFO 直接跳过；符号链接按容器内路径语义解析：绝对目标映射到包内对应路径，相对目标从链接所在目录解析且 ".." 不越过包根，存储为相对链接；硬链接成员在 /data 上无法创建（SELinux 拒绝 link），解包按 PRoot `--link2symlink` 的落盘格式写：组内每个名字是指向同目录 `.l2s.<名字><四位序号>` 间接链接的符号链接，间接链接指向带链接数后缀的数据文件 `.l2s.<名字><序号>.<计数>`（计数为组内名字数），链接文本是最终 rootfs 规范路径下的绝对宿主路径——暂存目录改名后依然有效，PRoot 运行时原生识别，chroot-ng 的 `-l` 也读取这套格式；属主与权限记入清单时以 `.l2s.` 数据文件的路径为准；解压文件总量有上限；包损坏（含头部损坏）按不可恢复失败处理并写入失败标记，不自动重试。
 

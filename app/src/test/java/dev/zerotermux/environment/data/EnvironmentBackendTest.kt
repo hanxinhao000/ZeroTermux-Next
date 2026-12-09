@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -51,6 +52,8 @@ class EnvironmentBackendTest {
 
     private fun termuxInstaller(scope: CoroutineScope, installed: Boolean = false): TermuxInstaller {
         if (installed) {
+            // The pre-record layout: the flag's environment kept its files at the files
+            // root; the backend's one-time migration moves them under environments/<id>.
             File(filesDir, "usr").mkdirs()
             File(filesDir, "termux").mkdirs()
             File(filesDir, "termux/second-stage.done").writeText("v1")
@@ -75,8 +78,7 @@ class EnvironmentBackendTest {
                 }
             },
             abi = if (installed) "arm64-v8a" else null,
-            networkState = network,
-            fetch = { _, _, _ -> DownloadResult.Cancelled(0) },
+            bundledArchive = { _, _ -> false },
             secondStage = { true },
             dispatcher = Dispatchers.Unconfined,
         )
@@ -234,8 +236,12 @@ class EnvironmentBackendTest {
             prefs = FakePreferences(mapOf("termux_enabled" to true)),
             termuxInstalled = true,
         )
-        assertEquals(EnvironmentStatus.Ready, env(backend, 3L).status)
-        val termuxSession = backend.newSession(3L)
+        // The legacy flag migrates into an ordinary user record; its id is the next free one.
+        val termux = backend.snapshot.value.environments.single {
+            it.isUserCreated && it.runtime == RuntimeKind.Termux
+        }
+        assertEquals(EnvironmentStatus.Ready, termux.status)
+        val termuxSession = backend.newSession(termux.id)
         assertNotNull(termuxSession)
 
         backend.resetExamples(true)
@@ -487,5 +493,76 @@ class EnvironmentBackendTest {
         assertEquals(0, restarted.fetches.get())
         assertTrue(restarted.installer.stateOf(id) is RootfsInstall.Failed)
         assertEquals(EnvironmentStatus.Failed, env(restarted.backend, id).status)
+    }
+
+    // -- Termux environments ---------------------------------------------------
+
+    @Test
+    fun `every addTermuxEnvironment call creates a new numbered environment`() {
+        val backend = backend()
+        val first = backend.addTermuxEnvironment()
+        val second = backend.addTermuxEnvironment()
+
+        assertTrue(first != second)
+        val termuxEnvs = backend.snapshot.value.environments.filter {
+            it.isUserCreated && it.runtime == RuntimeKind.Termux
+        }
+        assertEquals(2, termuxEnvs.size)
+        // The first keeps the distribution's name; the duplicate is numbered like the
+        // creation screen's own rule.
+        assertEquals("Termux", env(backend, first).customName)
+        assertEquals("Termux (2)", env(backend, second).customName)
+    }
+
+    @Test
+    fun `deleting one Termux environment removes only its files and record`() = runBlocking {
+        val backend = backend()
+        val first = backend.addTermuxEnvironment()
+        val second = backend.addTermuxEnvironment()
+        // Stand-in files so the delete has something real to remove.
+        File(filesDir, "environments/$first/usr/bin").mkdirs()
+        File(filesDir, "environments/$first/usr/bin/tool").writeText("x")
+        File(filesDir, "environments/$second/usr/bin").mkdirs()
+        File(filesDir, "environments/$second/usr/bin/tool").writeText("y")
+
+        assertTrue(backend.delete(first))
+
+        assertFalse(File(filesDir, "environments/$first").exists())
+        assertTrue(File(filesDir, "environments/$second/usr/bin/tool").isFile)
+        val remaining = backend.snapshot.value.environments.filter {
+            it.isUserCreated && it.runtime == RuntimeKind.Termux
+        }
+        assertEquals(listOf(second), remaining.map { it.id })
+    }
+
+    @Test
+    fun `a deleted Termux environment can be added again as a fresh one`() = runBlocking {
+        val backend = backend()
+        val first = backend.addTermuxEnvironment()
+        File(filesDir, "environments/$first/usr").mkdirs()
+        assertTrue(backend.delete(first))
+
+        val second = backend.addTermuxEnvironment()
+
+        assertTrue(second != first)
+        // The fresh environment owns an empty directory of its own; nothing of the
+        // deleted one's files came back.
+        assertFalse(File(filesDir, "environments/$second/usr").exists())
+        assertEquals(1, backend.snapshot.value.environments.count {
+            it.isUserCreated && it.runtime == RuntimeKind.Termux
+        })
+    }
+
+    @Test
+    fun `a Termux environment renames like any other`() {
+        val prefs = FakePreferences(emptyMap())
+        val backend = backend(prefs)
+        val id = backend.addTermuxEnvironment()
+
+        backend.rename(id, "build box")
+
+        assertEquals("build box", env(backend, id).customName)
+        // The name is part of the persisted record, not a session-only edit.
+        assertTrue(prefs.getString("environments", "").orEmpty().contains("build box"))
     }
 }

@@ -131,6 +131,12 @@ android {
         }
     }
 
+    androidResources {
+        // The bundled Termux bootstrap zips are already compressed; storing them avoids
+        // a second compression pass over ~100 MB for no size gain.
+        noCompress += "zip"
+    }
+
     packaging {
         jniLibs {
             // PRoot and its loader must exist as files in the native library directory to run.
@@ -460,16 +466,37 @@ val runtimeLibPaths = listOf("arm64-v8a", "x86_64").flatMap { abi ->
         .map { "$abi/$it" }
 } + "arm64-v8a/libchrootng.so"
 
+/** Repo-relative outputs declared by release-asset registries, e.g. the bundled Termux zips. */
+val bundledAssetPaths = File(rootDir, "upstream").listFiles { file -> file.extension == "json" }
+    ?.mapNotNull { file ->
+        val registry = groovy.json.JsonSlurper().parse(file) as? Map<*, *> ?: return@mapNotNull null
+        if (registry["kind"] != "release-asset") return@mapNotNull null
+        (registry["outputs"] as? List<*>)?.filterIsInstance<String>().orEmpty()
+    }
+    ?.flatten()
+    .orEmpty()
+
 val checkRuntimeLibs = tasks.register("checkRuntimeLibs") {
     group = "verification"
-    description = "Checks that the runtime libraries have been generated"
+    description = "Checks that the runtime libraries and bundled assets have been generated"
     doLast {
         val missingRuntime = runtimeLibPaths.filterNot { File(runtimeJniLibsDir, it).isFile }
-        if (missingRuntime.isNotEmpty()) {
+        val missingAssets = bundledAssetPaths.filterNot { File(rootDir, it).isFile }
+        if (missingRuntime.isNotEmpty() || missingAssets.isNotEmpty()) {
             throw GradleException(
-                "Missing runtime libraries in app/src/main/jniLibs: " +
-                    "${missingRuntime.joinToString()}. " +
-                    "Run `python3 tools/upstream.py prepare` first (chroot-ng also needs the Android NDK)."
+                buildString {
+                    if (missingRuntime.isNotEmpty()) {
+                        append("Missing runtime libraries in app/src/main/jniLibs: ")
+                        append(missingRuntime.joinToString())
+                        append(". ")
+                    }
+                    if (missingAssets.isNotEmpty()) {
+                        append("Missing bundled assets: ")
+                        append(missingAssets.joinToString())
+                        append(". ")
+                    }
+                    append("Run `python3 tools/upstream.py prepare` first (chroot-ng also needs the Android NDK).")
+                }
             )
         }
     }

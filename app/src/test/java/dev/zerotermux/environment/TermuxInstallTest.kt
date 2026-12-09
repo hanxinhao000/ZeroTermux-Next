@@ -1,11 +1,8 @@
 package dev.zerotermux.environment
 
-import dev.zerotermux.download.DownloadResult
-import dev.zerotermux.download.NetworkState
-import dev.zerotermux.download.TestHttpServer
+import dev.zerotermux.common.deleteTree
 import dev.zerotermux.environment.data.TermuxInstaller
-import dev.zerotermux.environment.data.bootstrapRequest
-import dev.zerotermux.environment.data.fetchBootstrapArchive
+import dev.zerotermux.environment.data.termuxEnvDir
 import dev.zerotermux.runtime.data.TermuxBootstrap
 import java.io.File
 import java.nio.file.FileSystems
@@ -17,7 +14,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,6 +24,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+/**
+ * The bundled Termux install: the archive comes from the injected bundledArchive copy —
+ * never a network fetch — is verified against the pinned SHA-256, unpacked into the
+ * environment's own environments/<id> directory and finished by the second stage. Every
+ * environment installs independently.
+ */
 class TermuxInstallTest {
 
     @get:Rule
@@ -64,146 +66,128 @@ class TermuxInstallTest {
         return file
     }
 
-    private fun release(url: String, sha256: String = "0".repeat(64)) = TermuxBootstrap.parseRelease(
-        """{"version":"test-1","files":{"aarch64":{"url":"$url","sha256":"$sha256"}}}""",
+    /** A release whose pinned checksum matches [zip], so verify() passes it. */
+    private fun releaseFor(zip: File) = TermuxBootstrap.parseRelease(
+        """{"version":"test-1","files":{"aarch64":{"url":"https://example.com/bootstrap-aarch64.zip","sha256":"${TermuxBootstrap.sha256Hex(zip)}"}}}""",
+    )!!
+
+    /** A release pinning a checksum no fixture zip has, so verify() always fails. */
+    private fun wrongRelease() = TermuxBootstrap.parseRelease(
+        """{"version":"test-1","files":{"aarch64":{"url":"https://example.com/bootstrap-aarch64.zip","sha256":"${"0".repeat(64)}"}}}""",
     )!!
 
     private class Fixture(
         val installer: TermuxInstaller,
-        val fetchCalls: MutableList<TermuxBootstrap.Archive>,
-        val secondStageCalls: MutableList<Unit>,
-        val network: MutableStateFlow<NetworkState>,
+        val archiveCalls: MutableList<TermuxBootstrap.Archive>,
+        val secondStageCalls: MutableList<Long>,
     )
 
     private fun fixture(
-        rel: TermuxBootstrap.Release?,
+        zip: File = bootstrapZip(),
+        rel: TermuxBootstrap.Release? = releaseFor(zip),
         abi: String? = "aarch64",
-        fetch: (suspend (TermuxBootstrap.Archive, File, (Long, Long) -> Unit) -> DownloadResult)? = null,
-        secondStageResult: Boolean = true,
-        network: MutableStateFlow<NetworkState> = MutableStateFlow(NetworkState(true, "test")),
+        bundledArchive: (suspend (TermuxBootstrap.Archive, File) -> Boolean)? = null,
+        secondStageResult: (Long) -> Boolean = { true },
     ): Fixture {
-        val fetchCalls = mutableListOf<TermuxBootstrap.Archive>()
-        val secondStageCalls = mutableListOf<Unit>()
-        val zip = bootstrapZip()
-        val realFetch = fetch ?: { archive, target, onProgress ->
-            fetchCalls += archive
-            onProgress(1, 2)
-            target.parentFile?.mkdirs()
+        val archiveCalls = mutableListOf<TermuxBootstrap.Archive>()
+        val secondStageCalls = mutableListOf<Long>()
+        val copyArchive = bundledArchive ?: { _, target ->
             zip.copyTo(target, overwrite = true)
-            DownloadResult.Success(target, singleConnectionFallback = false)
+            true
         }
         val installer = TermuxInstaller(
             filesDir = filesDir,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
             release = { rel },
             abi = abi,
-            networkState = network,
-            fetch = realFetch,
-            secondStage = {
-                secondStageCalls += Unit
-                secondStageResult
+            bundledArchive = { archive, target ->
+                archiveCalls += archive
+                copyArchive(archive, target)
+            },
+            secondStage = { id ->
+                secondStageCalls += id
+                secondStageResult(id)
             },
             dispatcher = Dispatchers.Unconfined,
         )
-        return Fixture(installer, fetchCalls, secondStageCalls, network)
+        return Fixture(installer, archiveCalls, secondStageCalls)
     }
 
     @Test
-    fun installDownloadsVerifiesExtractsAndMarksSecondStage() {
+    fun installCopiesVerifiesExtractsAndMarksSecondStage() {
         assumePosix()
-        val fixture = fixture(release("https://example.com/bootstrap-aarch64.zip"))
-        fixture.installer.install()
+        val fixture = fixture()
+        fixture.installer.install(7)
 
-        assertEquals(TermuxInstaller.State.Installed, fixture.installer.state.value)
-        assertTrue(File(filesDir, "usr/bin/real-tool").isFile)
-        assertTrue(java.nio.file.Files.isSymbolicLink(File(filesDir, "usr/bin/tool").toPath()))
-        assertEquals(1, fixture.secondStageCalls.size)
-        assertEquals("test-1", File(filesDir, "termux/second-stage.done").readText())
-        assertFalse(File(filesDir, "termux/bootstrap-aarch64.zip").exists())
+        assertEquals(TermuxInstaller.State.Installed, fixture.installer.stateOf(7))
+        val envDir = termuxEnvDir(filesDir, 7)
+        assertTrue(File(envDir, "usr/bin/real-tool").isFile)
+        assertTrue(java.nio.file.Files.isSymbolicLink(File(envDir, "usr/bin/tool").toPath()))
+        assertEquals(listOf(7L), fixture.secondStageCalls)
+        assertEquals("test-1", File(envDir, "termux/second-stage.done").readText())
+        assertFalse(File(envDir, "termux/bootstrap-aarch64.zip").exists())
+        // Nothing landed at the files root: the environment owns its whole directory.
+        assertFalse(File(filesDir, "usr").exists())
     }
 
     @Test
-    fun installSkipsDownloadWhenPrefixAlreadyExists() {
+    fun installIsIdempotentPerEnvironment() {
         assumePosix()
-        // First install completes; a second install() must not fetch again.
-        val fixture = fixture(release("https://example.com/bootstrap-aarch64.zip"))
-        fixture.installer.install()
-        fixture.installer.install()
-        assertEquals(TermuxInstaller.State.Installed, fixture.installer.state.value)
-        assertEquals(1, fixture.fetchCalls.size)
+        val fixture = fixture()
+        fixture.installer.install(7)
+        fixture.installer.install(7)
+        assertEquals(TermuxInstaller.State.Installed, fixture.installer.stateOf(7))
+        assertEquals(1, fixture.archiveCalls.size)
         assertEquals(1, fixture.secondStageCalls.size)
     }
 
     @Test
-    fun offlineFailsBeforeFetching() {
-        val fixture = fixture(
-            release("https://example.com/bootstrap-aarch64.zip"),
-            network = MutableStateFlow(NetworkState(false, "")),
-        )
-        fixture.installer.install()
-        val state = fixture.installer.state.value
+    fun installNeedsNoNetworkAndMissingReleaseOrAbiFails() {
+        // There is no network path left to fail: with no release or no matching archive
+        // the install simply cannot start.
+        val noRelease = fixture(rel = null)
+        noRelease.installer.install(7)
+        assertTrue(noRelease.installer.stateOf(7) is TermuxInstaller.State.Failed)
+
+        val noAbi = fixture(abi = "arm")
+        noAbi.installer.install(7)
+        assertTrue(noAbi.installer.stateOf(7) is TermuxInstaller.State.Failed)
+    }
+
+    @Test
+    fun missingBundledArchiveFailsWithoutTouchingDisk() {
+        val fixture = fixture(bundledArchive = { _, _ -> false })
+        fixture.installer.install(7)
+        val state = fixture.installer.stateOf(7)
         assertTrue(state is TermuxInstaller.State.Failed)
-        assertEquals(EnvironmentFailure.Install.NoNetwork, (state as TermuxInstaller.State.Failed).reason)
-        assertTrue(fixture.fetchCalls.isEmpty())
+        assertEquals(EnvironmentFailure.Install.Files, (state as TermuxInstaller.State.Failed).reason)
+        assertFalse(File(termuxEnvDir(filesDir, 7), "usr").exists())
     }
 
     @Test
-    fun missingReleaseOrAbiFails() {
-        val noRelease = fixture(null)
-        noRelease.installer.install()
-        assertTrue(noRelease.installer.state.value is TermuxInstaller.State.Failed)
-
-        val noAbi = fixture(release("https://example.com/x.zip"), abi = "arm")
-        noAbi.installer.install()
-        assertTrue(noAbi.installer.state.value is TermuxInstaller.State.Failed)
-    }
-
-    @Test
-    fun downloadFailuresMapToInstallReasons() {
-        fun failing(result: DownloadResult) = fixture(
-            release("https://example.com/bootstrap-aarch64.zip"),
-            fetch = { _, _, _ -> result },
-        )
-        val cases = listOf(
-            DownloadResult.ChecksumMismatch("a", "b") to EnvironmentFailure.Install.Verify,
-            DownloadResult.InsufficientSpace(1, 0) to EnvironmentFailure.Install.Space,
-            DownloadResult.IoError("boom") to EnvironmentFailure.Install.Download,
-            DownloadResult.NoProgress(0, "stuck") to EnvironmentFailure.Install.Download,
-        )
-        for ((result, reason) in cases) {
-            val f = failing(result)
-            f.installer.install()
-            val state = f.installer.state.value
-            assertTrue("$result", state is TermuxInstaller.State.Failed)
-            assertEquals(reason, (state as TermuxInstaller.State.Failed).reason)
-        }
+    fun checksumMismatchFailsAsVerify() {
+        val fixture = fixture(rel = wrongRelease())
+        fixture.installer.install(7)
+        val state = fixture.installer.stateOf(7)
+        assertTrue(state is TermuxInstaller.State.Failed)
+        assertEquals(EnvironmentFailure.Install.Verify, (state as TermuxInstaller.State.Failed).reason)
+        assertFalse(File(termuxEnvDir(filesDir, 7), "usr").exists())
     }
 
     @Test
     fun secondStageFailureKeepsPrefixAndRetriesOnlySecondStage() {
         assumePosix()
         var stageResult = false
-        val zip = bootstrapZip()
-        val installer = TermuxInstaller(
-            filesDir = filesDir,
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
-            release = { release("https://example.com/bootstrap-aarch64.zip") },
-            abi = "aarch64",
-            networkState = MutableStateFlow(NetworkState(true, "t")),
-            fetch = { _, target, _ ->
-                target.parentFile?.mkdirs()
-                zip.copyTo(target, overwrite = true)
-                DownloadResult.Success(target, false)
-            },
-            secondStage = { stageResult },
-            dispatcher = Dispatchers.Unconfined,
-        )
-        installer.install()
-        assertTrue(installer.state.value is TermuxInstaller.State.Failed)
-        assertTrue(File(filesDir, "usr/bin/real-tool").isFile) // prefix stays
+        val fixture = fixture(secondStageResult = { stageResult })
+        fixture.installer.install(7)
+        assertTrue(fixture.installer.stateOf(7) is TermuxInstaller.State.Failed)
+        assertTrue(File(termuxEnvDir(filesDir, 7), "usr/bin/real-tool").isFile) // prefix stays
         stageResult = true
-        installer.install()
-        assertEquals(TermuxInstaller.State.Installed, installer.state.value)
+        fixture.installer.install(7)
+        assertEquals(TermuxInstaller.State.Installed, fixture.installer.stateOf(7))
+        // The second attempt reused the unpacked prefix: the archive was copied once.
+        assertEquals(1, fixture.archiveCalls.size)
+        assertEquals(2, fixture.secondStageCalls.size)
     }
 
     @Test
@@ -211,119 +195,106 @@ class TermuxInstallTest {
         assumePosix()
         // An install killed between the prefix rename and the directory creation must not
         // leave a prefix whose binds point at missing directories: install() recreates them.
-        File(filesDir, "usr").mkdirs()
-        File(filesDir, "termux").mkdirs()
-        File(filesDir, "termux/second-stage.done").writeText("test-1")
-        val fixture = fixture(release("https://example.com/bootstrap-aarch64.zip"))
-        fixture.installer.install()
-        assertEquals(TermuxInstaller.State.Installed, fixture.installer.state.value)
-        assertTrue(File(filesDir, "home").isDirectory)
-        assertTrue(File(filesDir, "tcache").isDirectory)
-        assertTrue(fixture.fetchCalls.isEmpty())
+        val envDir = termuxEnvDir(filesDir, 7)
+        File(envDir, "usr").mkdirs()
+        File(envDir, "termux").mkdirs()
+        File(envDir, "termux/second-stage.done").writeText("test-1")
+        val fixture = fixture()
+        fixture.installer.install(7)
+        assertEquals(TermuxInstaller.State.Installed, fixture.installer.stateOf(7))
+        assertTrue(File(envDir, "home").isDirectory)
+        assertTrue(File(envDir, "tcache").isDirectory)
+        assertTrue(fixture.archiveCalls.isEmpty())
     }
 
     @Test
     fun installKilledMidwayReadsAsInterruptedAndResumes() {
         assumePosix()
-        // A fetch that never returns stands in for the process being killed mid-install:
-        // the job stays parked here, but a new installer has no memory of it.
+        // A bundledArchive copy that never returns stands in for the process being killed
+        // mid-install: the job stays parked here, but a new installer has no memory of it.
         val killed = fixture(
-            release("https://example.com/bootstrap-aarch64.zip"),
-            fetch = { _, _, _ -> awaitCancellation() },
+            bundledArchive = { _, _ -> awaitCancellation() },
         )
-        killed.installer.install()
-        assertTrue(File(filesDir, "termux/.installing").isFile)
+        killed.installer.install(7)
+        assertTrue(File(termuxEnvDir(filesDir, 7), "termux/.installing").isFile)
 
         // No .install-failed was written, so the restart reads the run as interrupted
         // and install() — the path resumeInstalls uses — finishes what is missing.
-        val restarted = fixture(release("https://example.com/bootstrap-aarch64.zip"))
+        val restarted = fixture()
         assertEquals(
-            TermuxInstaller.State.Interrupted(TermuxInstaller.Phase.Download),
-            restarted.installer.state.value,
+            TermuxInstaller.State.Interrupted(TermuxInstaller.Phase.Install),
+            restarted.installer.stateOf(7),
         )
-        restarted.installer.install()
-        assertEquals(TermuxInstaller.State.Installed, restarted.installer.state.value)
-        assertEquals(1, restarted.fetchCalls.size)
+        restarted.installer.install(7)
+        assertEquals(TermuxInstaller.State.Installed, restarted.installer.stateOf(7))
         assertEquals(1, restarted.secondStageCalls.size)
     }
 
     @Test
     fun cancelStopsTheInstallAndReturnsToIdle() {
-        val fetchStarted = CountDownLatch(1)
+        val copyStarted = CountDownLatch(1)
         val fixture = fixture(
-            release("https://example.com/bootstrap-aarch64.zip"),
-            fetch = { _, _, _ ->
-                fetchStarted.countDown()
+            bundledArchive = { _, _ ->
+                copyStarted.countDown()
                 awaitCancellation()
             },
         )
-        fixture.installer.install()
-        assertTrue(fetchStarted.await(5, TimeUnit.SECONDS))
-        runBlocking { fixture.installer.cancelAndWait() }
-        assertEquals(TermuxInstaller.State.Idle, fixture.installer.state.value)
+        fixture.installer.install(7)
+        assertTrue(copyStarted.await(5, TimeUnit.SECONDS))
+        runBlocking { fixture.installer.cancelAndWait(7) }
+        assertEquals(TermuxInstaller.State.Idle, fixture.installer.stateOf(7))
         assertEquals(0, fixture.installer.activeJobs.value)
     }
 
     @Test
-    fun bootstrapRequestSplitsSiteAndPath() {
-        val (site, path) = bootstrapRequest(
-            "https://github.com/termux/termux-packages/releases/download/bootstrap-1/bootstrap-aarch64.zip",
-        )!!
-        assertEquals("https://github.com", site.rootUrl)
-        assertEquals("termux/termux-packages/releases/download/bootstrap-1/bootstrap-aarch64.zip", path)
-        // Site-relative paths and bare hosts are not absolute archive urls.
-        assertEquals(null, bootstrapRequest("not-a-url"))
-        assertEquals(null, bootstrapRequest("relative/bootstrap.zip"))
-        assertEquals(null, bootstrapRequest("https://example.com"))
-        assertEquals(null, bootstrapRequest("https://example.com/"))
-        // The scheme match is case-insensitive, like everywhere else.
-        val (upperSite, upperPath) = bootstrapRequest("HTTPS://Example.com/bootstrap.zip")!!
-        assertEquals("HTTPS://Example.com", upperSite.rootUrl)
-        assertEquals("bootstrap.zip", upperPath)
+    fun environmentsInstallIntoTheirOwnDirectories() {
+        assumePosix()
+        val zip = bootstrapZip()
+        val installer = TermuxInstaller(
+            filesDir = filesDir,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            release = { releaseFor(zip) },
+            abi = "aarch64",
+            bundledArchive = { _, target -> zip.copyTo(target, overwrite = true); true },
+            secondStage = { true },
+            dispatcher = Dispatchers.Unconfined,
+        )
+        installer.install(7)
+        installer.install(8)
+        assertEquals(TermuxInstaller.State.Installed, installer.stateOf(7))
+        assertEquals(TermuxInstaller.State.Installed, installer.stateOf(8))
+        assertTrue(File(termuxEnvDir(filesDir, 7), "usr/bin/real-tool").isFile)
+        assertTrue(File(termuxEnvDir(filesDir, 8), "usr/bin/real-tool").isFile)
+        // Deleting one environment's directory leaves the other's install intact.
+        deleteTree(termuxEnvDir(filesDir, 7).toPath())
+        assertFalse(installer.installed(7))
+        assertTrue(installer.installed(8))
+        assertEquals(TermuxInstaller.State.Installed, installer.stateOf(8))
     }
 
     @Test
-    fun fetchBootstrapArchiveDownloadsVerifiedFile() {
-        val zip = bootstrapZip()
-        val server = TestHttpServer(zip.readBytes()).start()
-        try {
-            val sha = TermuxBootstrap.sha256Hex(zip)
-            val archive = TermuxBootstrap.Archive(
-                abi = "aarch64",
-                url = "${server.site.rootUrl}bootstrap-aarch64.zip",
-                sha256 = sha,
-            )
-            val target = File(filesDir, "termux/bootstrap-aarch64.zip")
-            val result = runBlocking {
-                fetchBootstrapArchive(
-                    archive, target,
-                    networkState = MutableStateFlow(NetworkState(true, "t")),
-                    allowInsecureHttp = true,
-                ) { _, _ -> }
-            }
-            assertTrue(result is DownloadResult.Success)
-            assertEquals(zip.readBytes().toList(), target.readBytes().toList())
-        } finally {
-            server.stop()
-        }
+    fun markRestoredMarksInstalledWithoutUnpacking() {
+        val fixture = fixture()
+        fixture.installer.markRestored(7)
+        assertEquals(TermuxInstaller.State.Installed, fixture.installer.stateOf(7))
+        fixture.installer.install(7)
+        assertTrue(fixture.archiveCalls.isEmpty())
+        assertTrue(fixture.secondStageCalls.isEmpty())
     }
 
     @Test
-    fun fetchBootstrapArchiveRejectsInsecureHttp() {
-        val zip = bootstrapZip()
-        val server = TestHttpServer(zip.readBytes()).start()
-        try {
-            val archive = TermuxBootstrap.Archive(
-                abi = "aarch64",
-                url = "${server.site.rootUrl}bootstrap-aarch64.zip",
-                sha256 = "0".repeat(64),
-            )
-            val result = runBlocking {
-                fetchBootstrapArchive(archive, File(filesDir, "x.zip"), null, allowInsecureHttp = false) { _, _ -> }
-            }
-            assertTrue(result is DownloadResult.IoError)
-        } finally {
-            server.stop()
-        }
+    fun unwritableSecondStageMarkerFailsTheInstall() {
+        assumePosix()
+        // A directory where the marker file belongs makes its write fail; the install
+        // must report Failed, not Installed over a prefix whose second stage is unproven.
+        File(termuxEnvDir(filesDir, 7), "termux/second-stage.done").mkdirs()
+        val fixture = fixture()
+        fixture.installer.install(7)
+
+        val state = fixture.installer.stateOf(7)
+        assertTrue(state is TermuxInstaller.State.Failed)
+        assertEquals(EnvironmentFailure.Install.Files, (state as TermuxInstaller.State.Failed).reason)
+        // A fresh installer reads the recorded failure too, not a half-installed prefix.
+        assertTrue(fixture().installer.stateOf(7) is TermuxInstaller.State.Failed)
     }
 }
