@@ -20,6 +20,9 @@ import java.io.File
  */
 internal object ChrootLaunch {
 
+    /** ruri's tracking file inside the container directory; immutable once a container ran. */
+    const val RURI_ENV_FILE = ".rurienv"
+
     /**
      * `su -c '<libruri.so> <options> <rootfs> <program> <args>'`. ruri clears
      * the container environment itself and presets PATH, TMPDIR, SHELL,
@@ -61,6 +64,24 @@ internal object ChrootLaunch {
             ChrootTeardownStep.Stop(stop(paths, rootfs)),
             ChrootTeardownStep.VerifyUnmounted(normalizeRootfs(rootfs)),
         )
+
+    /**
+     * Whether [rootfs] still holds what only `ruri -U` can undo: the container's
+     * tracking file — which ruri marks immutable, so even root's rm cannot remove
+     * it — or mounts under it. The check keys on ruri's own state, not on which
+     * runtime the environment record currently names: an environment switched
+     * away from chroot keeps both until `ruri -U` runs. A missing directory or
+     * a rootfs that never ran under ruri has nothing to tear down — and `ruri
+     * -U` exits nonzero on a missing directory, so it must not be invoked there.
+     * [mounts] is the caller's /proc/mounts text; null means unreadable and
+     * counts as possibly mounted, the same verdict [mountsUnder] callers apply.
+     */
+    fun teardownNeeded(rootfs: String, mounts: String?): Boolean {
+        val dir = File(rootfs)
+        if (!dir.isDirectory) return false
+        return File(dir, RURI_ENV_FILE).isFile ||
+            mounts == null || mountsUnder(rootfs, mounts).isNotEmpty()
+    }
 
     /**
      * The ruri command line as separate words, without the su wrapper and

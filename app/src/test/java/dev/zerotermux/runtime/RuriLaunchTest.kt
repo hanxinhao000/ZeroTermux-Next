@@ -400,6 +400,60 @@ class RuriLaunchTest {
 
     // endregion
 
+    // region teardownNeeded
+
+    private fun realRootfs(): File = temporaryFolder.newFolder("rootfs")
+
+    @Test
+    fun `teardownNeeded skips a missing rootfs`() {
+        // ruri -U exits nonzero on a missing directory; nothing can be mounted
+        // or tracked where no rootfs exists, so teardown is already done.
+        val missing = File(temporaryFolder.root, "missing/rootfs").path
+        assertFalse(ChrootLaunch.teardownNeeded(missing, ""))
+        assertFalse(ChrootLaunch.teardownNeeded(missing, null))
+    }
+
+    @Test
+    fun `teardownNeeded skips a rootfs ruri never ran`() {
+        val dir = realRootfs()
+        assertFalse(ChrootLaunch.teardownNeeded(dir.path, ""))
+        assertFalse(
+            ChrootLaunch.teardownNeeded(
+                dir.path,
+                "tmpfs /other tmpfs rw,relatime 0 0\n" +
+                    "tmpfs ${dir.canonicalPath}-sibling tmpfs rw,relatime 0 0\n",
+            ),
+        )
+    }
+
+    @Test
+    fun `teardownNeeded sees the immutable tracking file`() {
+        // .rurienv survives rm -rf (ruri marks it immutable), so its presence alone
+        // means ruri -U must run — whatever runtime the record currently names.
+        val dir = realRootfs()
+        File(dir, ChrootLaunch.RURI_ENV_FILE).writeText("{}")
+        assertTrue(ChrootLaunch.teardownNeeded(dir.path, ""))
+    }
+
+    @Test
+    fun `teardownNeeded sees mounts under the rootfs`() {
+        // Mounts can outlive .rurienv (a restarted session reuses them without
+        // rewriting the file), so the mounts table decides on its own.
+        val dir = realRootfs()
+        val mounts = "proc ${dir.canonicalPath}/proc proc rw,relatime 0 0\n"
+        assertTrue(ChrootLaunch.teardownNeeded(dir.path, mounts))
+    }
+
+    @Test
+    fun `teardownNeeded treats unreadable mounts as possibly mounted`() {
+        // Null cannot prove the rootfs is clean; ruri -U runs and the verify step
+        // refuses the delete if the table stays unreadable.
+        val dir = realRootfs()
+        assertTrue(ChrootLaunch.teardownNeeded(dir.path, null))
+    }
+
+    // endregion
+
     // region teardownSteps
 
     @Test

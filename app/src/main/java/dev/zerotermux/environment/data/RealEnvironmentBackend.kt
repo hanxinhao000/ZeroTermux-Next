@@ -442,11 +442,12 @@ internal class RealEnvironmentBackend(
 
     private suspend fun deleteEligible(eligible: List<LinuxEnvironment>, ids: Set<Long>): Boolean {
         // Sessions end and their processes are reaped before any file is touched; a live
-        // process could keep writing into the tree while it is removed. chroot additionally
-        // needs ruri -U plus an empty mounts table before rm may run.
+        // process could keep writing into the tree while it is removed. Any rootfs still
+        // carrying ruri state needs ruri -U plus an empty mounts table before rm may run —
+        // the check keys on what ruri left, so it applies whatever runtime is recorded now.
         for (env in eligible) {
             if (env.runtime == RuntimeKind.Plugin) stopPluginRuntimeForDelete(env)
-            if (env.runtime == RuntimeKind.Chroot && !runChrootTeardown(env, verify = true)) return false
+            if (!runChrootTeardown(env, verify = true)) return false
             val sessionIds = terminals.filter { it.environmentId == env.id }.map { it.id }
             for (sessionId in sessionIds) {
                 if (!sessions.closeAndWait(sessionId)) return false
@@ -1179,13 +1180,22 @@ internal class RealEnvironmentBackend(
     // -- chroot teardown ---------------------------------------------------
 
     /**
-     * Runs ruri's teardown for a chroot environment. With [verify] the /proc/mounts check must
-     * come back empty — delete refuses while mounts remain under the rootfs, the accident
-     * doc/runtime.md warns about. Without it (stop) the unmount is best-effort: leftovers are
-     * caught again at delete time.
+     * Runs ruri's teardown wherever its state can exist. [ChrootLaunch.teardownNeeded]
+     * decides from the tracking file and mounts ruri left — not from the recorded
+     * runtime — so an environment switched away from chroot is still cleaned, and a
+     * rootfs that never ran under ruri (or is gone entirely, where `ruri -U` exits
+     * nonzero) skips the call. With [verify] the /proc/mounts check must come back
+     * empty — delete refuses while mounts remain under the rootfs, the accident
+     * doc/runtime.md warns about. Without it (stop) the unmount is best-effort:
+     * leftovers are caught again at delete time.
      */
     private suspend fun runChrootTeardown(env: LinuxEnvironment, verify: Boolean): Boolean {
         val rootfs = environmentRootfsDir(filesDir, env).path
+        val mounts = withContext(Dispatchers.IO) { procMounts() }
+        if (!ChrootLaunch.teardownNeeded(rootfs, mounts)) return true
+        // Ruri state exists but su cannot run it: the files cannot be cleaned, so the
+        // caller must fail honestly rather than delete around the immutable .rurienv.
+        if (paths.suPath == null) return false
         for (step in ChrootLaunch.teardownSteps(paths, rootfs)) {
             when (step) {
                 is ChrootTeardownStep.Stop -> {
