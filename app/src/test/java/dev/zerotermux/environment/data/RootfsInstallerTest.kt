@@ -685,7 +685,7 @@ class RootfsInstallerTest {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             networkState = network,
             fetch = { _, _, _ -> DownloadResult.IoError("local imports never fetch") },
-            unpack = { _, _, _, _, _ -> awaitCancellation() },
+            unpack = { _, _, _, _, _, _ -> awaitCancellation() },
             setup = {},
             startService = {},
         )
@@ -718,7 +718,7 @@ class RootfsInstallerTest {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             networkState = network,
             fetch = { _, _, _ -> DownloadResult.IoError("local imports never fetch") },
-            unpack = { _, _, _, _, _ -> awaitCancellation() },
+            unpack = { _, _, _, _, _, _ -> awaitCancellation() },
             setup = {},
             startService = {},
         )
@@ -794,7 +794,7 @@ class RootfsInstallerTest {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             networkState = network,
             fetch = { _, _, _ -> DownloadResult.IoError("local imports never fetch") },
-            unpack = { _, staging, _, _, _ ->
+            unpack = { _, staging, _, _, _, _ ->
                 unpacks++
                 if (hangUnpack) awaitCancellation()
                 staging.mkdirs()
@@ -845,7 +845,7 @@ class RootfsInstallerTest {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             networkState = network,
             fetch = { _, _, _ -> DownloadResult.IoError("unused") },
-            unpack = { _, staging, _, _, _ ->
+            unpack = { _, staging, _, _, _, _ ->
                 staging.mkdirs()
                 RootfsUnpack.Result.Success(files = 1)
             },

@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import dev.zerotermux.environment.UnpackFailure
 import dev.zerotermux.download.DownloadResult
 import dev.zerotermux.download.NetworkState
 import dev.zerotermux.environment.RootfsInstall
@@ -36,7 +37,7 @@ class BackupImportsTest {
     }
 
     private fun imports(
-        unpack: suspend (File, File, RootfsSource, File?, (Long) -> Unit) -> RootfsUnpack.Result,
+        unpack: suspend (File, File, File, RootfsSource, File?, (Long) -> Unit) -> RootfsUnpack.Result,
     ): BackupImports {
         val termux = TermuxInstaller(
             filesDir = filesDir,
@@ -57,8 +58,8 @@ class BackupImportsTest {
     }
 
     /** Unpacks a minimal Termux tree: runImport only accepts staging dirs holding usr and home. */
-    private val goodUnpack: suspend (File, File, RootfsSource, File?, (Long) -> Unit) -> RootfsUnpack.Result =
-        { _, staging, _, _, _ ->
+    private val goodUnpack: suspend (File, File, File, RootfsSource, File?, (Long) -> Unit) -> RootfsUnpack.Result =
+        { _, staging, _, _, _, _ ->
             File(staging, "usr").mkdirs()
             File(staging, "home").mkdirs()
             RootfsUnpack.Result.Success(files = 1)
@@ -96,7 +97,7 @@ class BackupImportsTest {
 
     @Test
     fun aFailedImportStillDeletesThePickedCopy() = runBlocking {
-        val imports = imports { _, _, _, _, _ -> RootfsUnpack.Result.Unsafe }
+        val imports = imports { _, _, _, _, _, _ -> RootfsUnpack.Result.Failure(UnpackFailure.Unsafe) }
         val file = picked()
         imports.importTermux(9, file, "none")
         awaitState(imports, 9) { it is RootfsInstall.Failed }
@@ -105,7 +106,7 @@ class BackupImportsTest {
 
     @Test
     fun aCancelledImportDeletesThePickedCopy() = runBlocking {
-        val imports = imports { _, _, _, _, _ -> awaitCancellation() }
+        val imports = imports { _, _, _, _, _, _ -> awaitCancellation() }
         val file = picked()
         imports.importTermux(9, file, "none")
         imports.cancelAndWait(9)
