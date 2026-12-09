@@ -21,7 +21,9 @@ internal fun stringResource(@StringRes id: Int): String =
 @Composable
 @ReadOnlyComposable
 internal fun stringResource(@StringRes id: Int, vararg formatArgs: Any): String =
-    keepWordsTogether(androidx.compose.ui.res.stringResource(id, *formatArgs))
+    keepWordsTogether(
+        joinHanArguments(androidx.compose.ui.res.stringResource(id, *markArguments(formatArgs))),
+    )
 
 @Composable
 @ReadOnlyComposable
@@ -31,7 +33,33 @@ internal fun pluralStringResource(@PluralsRes id: Int, count: Int): String =
 @Composable
 @ReadOnlyComposable
 internal fun pluralStringResource(@PluralsRes id: Int, count: Int, vararg formatArgs: Any): String =
-    keepWordsTogether(androidx.compose.ui.res.pluralStringResource(id, count, *formatArgs))
+    keepWordsTogether(
+        joinHanArguments(androidx.compose.ui.res.pluralStringResource(id, count, *markArguments(formatArgs))),
+    )
+
+/*
+ * Chinese templates put a space around an inserted value, as Chinese does next to Latin letters and
+ * digits ("停止 Debian 13？"). When the value itself is Chinese, such as a plugin's name, that space
+ * sits between two Han characters and reads as a gap, so it goes. Inserted text is marked while
+ * the resource formats it, which is the only place both sides of the boundary are known.
+ */
+private const val ARGUMENT_START = '\uE000'
+private const val ARGUMENT_END = '\uE001'
+
+internal fun markArguments(args: Array<out Any>): Array<Any> =
+    Array(args.size) { index ->
+        val arg = args[index]
+        if (arg is String) "$ARGUMENT_START$arg$ARGUMENT_END" else arg
+    }
+
+private val SpaceBeforeHanArgument = Regex("(\\p{IsHan}) $ARGUMENT_START(?=\\p{IsHan})")
+private val SpaceAfterHanArgument = Regex("(?<=\\p{IsHan})$ARGUMENT_END (\\p{IsHan})")
+
+internal fun joinHanArguments(text: String): String =
+    text.replace(SpaceBeforeHanArgument, "$1$ARGUMENT_START")
+        .replace(SpaceAfterHanArgument, "$ARGUMENT_END$1")
+        .replace(ARGUMENT_START.toString(), "")
+        .replace(ARGUMENT_END.toString(), "")
 
 internal const val WORD_JOINER_CHAR = '⁠'
 
