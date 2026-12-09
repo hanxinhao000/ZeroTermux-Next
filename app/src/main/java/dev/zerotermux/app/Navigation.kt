@@ -83,11 +83,23 @@ internal class AppNavigation(startPage: Destination) {
         page = target
     }
 
+    /**
+     * The page [back] would land on, without going there: the predictive back gesture previews
+     * it while the finger is still down. Null is the top level.
+     */
+    fun backPage(environmentExists: Boolean): Page? {
+        val current = page ?: return null
+        val parent = current.parent()
+        return parent?.takeIf { current != Page.Terminal || environmentExists }
+    }
+
+    fun depthOf(target: Page?): Int = target.depth()
+
     /** Back: to the parent page if there is one, otherwise to the top level with the page's state cleared. */
     fun back(environmentExists: Boolean) {
         val current = page ?: return
-        val parent = current.parent()
-        if (parent != null && (current != Page.Terminal || environmentExists)) {
+        val parent = backPage(environmentExists)
+        if (parent != null) {
             if (current == Page.Terminal) terminalFromDetails = false
             if (current == Page.PluginDetail) pluginFromDetails = false
             if (current == Page.ProblemReport) reportOrigin = null

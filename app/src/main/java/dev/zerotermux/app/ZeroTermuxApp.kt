@@ -6,8 +6,10 @@ import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -49,6 +51,7 @@ import dev.zerotermux.environment.data.RuntimeProfileStore
 import dev.zerotermux.ssh.data.SshKeyStore
 import dev.zerotermux.ssh.ui.SshAuthenticationDialog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -426,15 +429,18 @@ internal fun ZeroTermuxApp(
         model.ssh.beginReauth(host, sshKeys.find { it.id == host.authentication.keyId }, request.sessionId)
     }
 
-    val screenKey = ScreenKey(
-        page = nav.page,
-        environmentId = nav.environmentId.takeIf { nav.page == Page.Terminal || nav.page == Page.Details },
-        itemId = nav.pluginId.takeIf { nav.page == Page.PluginDetail }
-            ?: nav.sshKeyId.takeIf { nav.page == Page.SshKeyDetail }
-            ?: nav.licenseId.takeIf { nav.page == Page.LicenseDetail },
-        sshHostId = sshHost?.id.takeIf { nav.page == Page.SshTerminal },
-        depth = nav.depth,
+    // One builder for the shown page and the one back would reveal, so the predictive back
+    // preview seeks toward exactly the key the navigation then lands on.
+    fun keyFor(page: Page?) = ScreenKey(
+        page = page,
+        environmentId = nav.environmentId.takeIf { page == Page.Terminal || page == Page.Details },
+        itemId = nav.pluginId.takeIf { page == Page.PluginDetail }
+            ?: nav.sshKeyId.takeIf { page == Page.SshKeyDetail }
+            ?: nav.licenseId.takeIf { page == Page.LicenseDetail },
+        sshHostId = sshHost?.id.takeIf { page == Page.SshTerminal },
+        depth = nav.depthOf(page),
     )
+    val screenKey = keyFor(nav.page)
 
     var repairedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     var pluginsDisabled by rememberSaveable { mutableStateOf(false) }
@@ -528,7 +534,19 @@ internal fun ZeroTermuxApp(
         if (nav.page == Page.SshTerminal && sshSession == null) closePage()
     }
 
-    BackHandler(enabled = nav.page != null || nav.destination != Destination.Environments || selectionVisible) {
+    // Pages follow the back gesture: while the finger moves, the page transition is seeked toward
+    // the page back will land on, so that page shows through as it does in the system's own apps.
+    // Releasing finishes the same transition; cancelling plays it back to where it started.
+    val pageTransition = remember { SeekableTransitionState(screenKey) }
+    LaunchedEffect(screenKey) { pageTransition.animateTo(screenKey) }
+    PredictiveBackHandler(enabled = nav.page != null || nav.destination != Destination.Environments || selectionVisible) { events ->
+        val preview = if (nav.page != null) keyFor(nav.backPage(environmentExists = environment != null)) else null
+        try {
+            events.collect { event -> if (preview != null) pageTransition.seekTo(event.progress, preview) }
+        } catch (e: CancellationException) {
+            if (preview != null) scope.launch { pageTransition.animateTo(pageTransition.currentState) }
+            throw e
+        }
         when {
             nav.page != null -> closePage()
             selectionVisible -> stopSelecting()
@@ -580,13 +598,11 @@ internal fun ZeroTermuxApp(
     }
     // The pages cross-fade, so for a moment both are partly transparent. Painting the theme's
     // background underneath keeps the window's own (light) background from showing through.
-    AnimatedContent(
-        targetState = screenKey,
+    rememberTransition(pageTransition, label = "page").AnimatedContent(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         transitionSpec = {
             if (targetState.depth >= initialState.depth) pageForward() else pageBackward()
         },
-        label = "page",
     ) { key ->
         // The leaving page keeps drawing what it showed, even after its state was cleared.
         val environment = latestNonNull(snapshot.environments.find { it.id == key.environmentId })
