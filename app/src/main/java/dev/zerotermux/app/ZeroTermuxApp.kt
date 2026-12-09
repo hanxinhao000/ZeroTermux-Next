@@ -356,6 +356,8 @@ internal fun ZeroTermuxApp(
 
     fun showTerminal(environment: Long, session: Long) = nav.showTerminal(environment, session)
 
+    var openWhenRunning by rememberSaveable { mutableStateOf<Long?>(null) }
+
     fun openTerminal(id: Long) {
         model.backend.openSession(id)?.let { showTerminal(id, it) }
     }
@@ -363,6 +365,21 @@ internal fun ZeroTermuxApp(
     fun resume(session: TerminalSession) {
         model.backend.touchSession(session.id)
         showTerminal(session.environmentId, session.id)
+    }
+
+    // Starting a freshly installed environment ends in its terminal: the details page shows the
+    // start, and the terminal opens once it runs. A failed start leaves the details showing why.
+    LaunchedEffect(openWhenRunning, snapshot.environments) {
+        val id = openWhenRunning ?: return@LaunchedEffect
+        when (snapshot.environments.find { it.id == id }?.status) {
+            EnvironmentStatus.Running, EnvironmentStatus.Ready -> {
+                openWhenRunning = null
+                openTerminal(id)
+            }
+            // Stopped is the moment before the start registers; keep waiting through it.
+            EnvironmentStatus.Starting, EnvironmentStatus.Stopped -> Unit
+            EnvironmentStatus.Failed, null -> openWhenRunning = null
+        }
     }
 
     fun primaryAction(item: LinuxEnvironment) {
@@ -579,7 +596,10 @@ internal fun ZeroTermuxApp(
     val terminalEnvironment = environment
     val terminalSession = snapshot.terminals.find { it.id == nav.terminalSessionId }
     LaunchedEffect(nav.page, terminalSession) {
-        if (nav.page == Page.Terminal && terminalSession == null) closePage()
+        // The collected snapshot can trail a session opened a moment ago; only a session the
+        // backend no longer has closes the page.
+        val gone = model.backend.snapshot.value.terminals.none { it.id == nav.terminalSessionId }
+        if (nav.page == Page.Terminal && terminalSession == null && gone) closePage()
     }
 
     // Detail pages whose object left the lists — deleted environment, uninstalled plugin, removed
@@ -874,6 +894,7 @@ internal fun ZeroTermuxApp(
                     onStart = { id ->
                         nav.environmentId = id
                         nav.page = Page.Details
+                        openWhenRunning = id
                         model.start(id)
                     },
                 )
