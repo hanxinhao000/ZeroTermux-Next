@@ -6,6 +6,7 @@ import dev.zerotermux.environment.ExportJob
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.runtime.ElfArchitecture
+import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -24,6 +25,7 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.apache.commons.compress.archivers.tar.TarConstants
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -63,6 +65,22 @@ class EnvironmentExporterTest {
         storage = "",
         status = EnvironmentStatus.Stopped,
     )
+
+    private fun termuxEnvironment(id: Long = 98L) = LinuxEnvironment(
+        id = id,
+        distribution = Distribution.Termux,
+        runtime = RuntimeKind.Termux,
+        storage = "",
+        status = EnvironmentStatus.Stopped,
+    )
+
+    /** The on-disk shape a usable Termux environment has: prefix with tar plus a home. */
+    private fun termuxEnv(id: Long = 98L) {
+        val envDir = File(filesDir, "environments/$id")
+        File(envDir, "usr/bin").mkdirs()
+        File(envDir, "usr/bin/tar").writeText("#!/bin/sh\n")
+        File(envDir, "home").mkdirs()
+    }
 
     /** An input stream that serves [payload] then either ends or blocks until closed. */
     private class FakeInput(
@@ -234,5 +252,40 @@ class EnvironmentExporterTest {
         assertEquals(false, ok)
         val state = exporter.states.value[99L]
         assertTrue(state is ExportJob.Failed && state.reason == ExportJob.Reason.Unsupported)
+    }
+
+    @Test
+    fun termuxExportPacksFromTheBoundFilesDir() = runBlocking {
+        termuxEnv()
+        var spec: LaunchSpec? = null
+        val recording = exporter(
+            launch = { s -> spec = s; FakeProcess(byteArrayOf(1, 2, 3), eof = true) },
+        )
+        val ok = recording.export(
+            termuxEnvironment(), "Termux",
+        ) { FileOutputStream(File(filesDir, "termux.tar.xz")) }
+        assertTrue("export state: ${recording.states.value}", ok)
+        val argv = spec!!.arguments
+        val program = "/data/data/com.termux/files/usr/bin/tar"
+        val tarArgs = argv.drop(argv.indexOf(program) + 1)
+        // tar -C must land inside a bound directory: the guest "/" is not listable
+        // under the Termux bind layout, which is what used to fail every export.
+        assertFalse(tarArgs.windowed(2).any { it[0] == "-C" && it[1] == "/" })
+        val cIndex = tarArgs.indexOf("-C")
+        assertEquals("/data/data/com.termux/files", tarArgs[cIndex + 1])
+        assertEquals(
+            listOf("usr", "home", "zerotermux-next.json"),
+            tarArgs.drop(cIndex + 2),
+        )
+        // --transform restores the original backup layout's member prefix.
+        assertTrue(tarArgs.contains("s,^usr,data/data/com.termux/files/usr,"))
+        assertTrue(tarArgs.contains("s,^home,data/data/com.termux/files/home,"))
+        // envDir is bound at the com.termux files dir so the -C target resolves.
+        val binds = argv.windowed(2).filter { it[0] == "-b" }.map { it[1] }
+        assertTrue(
+            binds.contains(
+                "${File(filesDir, "environments/98").path}:/data/data/com.termux/files",
+            ),
+        )
     }
 }

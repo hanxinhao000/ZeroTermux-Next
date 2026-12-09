@@ -348,9 +348,12 @@ internal class EnvironmentExporter(
     // ---- the Termux environment -------------------------------------------------
 
     /**
-     * usr/ and home/ are bound into the guest at their fixed com.termux paths; the manifest
-     * rides in tcache — already bound at the guest's cache dir and never packed — so no
-     * extra bind (and no guest path that might not exist) is needed.
+     * usr/ and home/ are bound into the guest at their fixed com.termux paths. PRoot's "/"
+     * cannot be listed under this bind layout, so tar cannot -C there; instead envDir is
+     * bound at the com.termux files dir and tar packs usr/, home/ and the manifest with
+     * relative member names, while --transform restores the data/data/com.termux/files/
+     * prefix the original backup layout needs. The manifest sits next to usr/ and home/
+     * so it keeps its root-level name.
      */
     private fun termuxPlan(environment: LinuxEnvironment, displayName: String): ExportPlan? {
         val envDir = termuxEnvDir(filesDir, environment.id)
@@ -358,22 +361,23 @@ internal class EnvironmentExporter(
         val home = File(envDir, "home")
         if (!usr.isDirectory || !home.isDirectory) return null
         if (!File(usr, "bin/tar").isFile) return null
-        val tcache = File(envDir, "tcache")
-        tcache.mkdirs()
-        val manifest = File(tcache, MANIFEST_NAME)
+        val manifest = File(envDir, MANIFEST_NAME)
         manifest.writeText(
             termuxManifestJson(displayName, System.currentTimeMillis(), appVersion),
         )
+        val prefix = TERMUX_FILES.removePrefix("/")
         val spec = ProotLaunch.termuxLaunch(
             paths = paths,
             termuxDir = envDir.path,
             program = "$TERMUX_PREFIX/bin/tar",
             args = listOf(
+                "--transform", "s,^usr,$prefix/usr,",
+                "--transform", "s,^home,$prefix/home,",
                 "-cf", "-",
-                "-C", TERMUX_CACHE_GUEST, MANIFEST_NAME,
-                "-C", "/", "$TERMUX_FILES/usr", "$TERMUX_FILES/home",
+                "-C", TERMUX_FILES, "usr", "home", MANIFEST_NAME,
             ),
             extraEnv = emptyMap(),
+            binds = listOf(ChrootBind(envDir.path, TERMUX_FILES)),
         )
         return ExportPlan(spec, listOf(manifest))
     }
@@ -384,7 +388,6 @@ internal class EnvironmentExporter(
         const val GUEST_META = "/ztpkg"
         const val EXPORT_META_DIR = "ztpkg"
         const val TERMUX_FILES = "/data/data/com.termux/files"
-        const val TERMUX_CACHE_GUEST = "/data/data/com.termux/cache"
         val EXPORT_EXCLUDED_TOP = setOf("proc", "sys", "dev", "tmp", "run", EXPORT_META_DIR)
     }
 }
