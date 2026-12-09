@@ -9,6 +9,7 @@
     <string name="settings">Settings</string>
     <string name="runtime_avf">AVF (VM)</string>
     <string name="runtime_proot">PRoot (User)</string>
+    <string name="runtime_proot_choice">PRoot</string>
     <string name="runtime_avf_short" translatable="false">AVF</string>
     <string name="runtime_proot_short" translatable="false">PRoot</string>
     <string name="runtime_termux">Local runtime</string>
@@ -16,9 +17,11 @@
     <string name="edit_environment_for">Edit %1$s</string>
     <string name="runtime_method">Runtime</string>
     <string name="runtime_chroot_ng">chroot-ng (User)</string>
+    <string name="runtime_chroot_ng_choice">chroot-ng</string>
     <string name="runtime_proot_body">Best compatibility; starting programs and file access are slower.</string>
     <string name="runtime_chroot_ng_body">Starts programs and accesses files much faster; some programs may not run.</string>
     <string name="runtime_chroot">chroot (SU)</string>
+    <string name="runtime_chroot_choice">chroot</string>
     <string name="runtime_chroot_body">Runs at native speed with mounts set up through su; changes made as root can affect Android.</string>
     <string name="runtime_plugin">Plugin runtime</string>
     <string name="runtime_plugin_provided">Provided by %1$s</string>

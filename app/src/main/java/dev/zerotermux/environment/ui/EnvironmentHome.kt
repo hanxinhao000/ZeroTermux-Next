@@ -720,6 +720,19 @@ internal val RuntimeKind.label: Int
         RuntimeKind.Plugin -> R.string.runtime_plugin
     }
 
+/**
+ * The name a runtime option carries where one is picked: the full name without the privilege in
+ * parentheses, since each option already states on its own line whether it needs root.
+ */
+internal val RuntimeKind.choiceLabel: Int
+    get() = when (this) {
+        RuntimeKind.PRoot -> R.string.runtime_proot_choice
+        RuntimeKind.ChrootNg -> R.string.runtime_chroot_ng_choice
+        RuntimeKind.Chroot -> R.string.runtime_chroot_choice
+        // These names carry no privilege in parentheses to begin with.
+        RuntimeKind.Avf, RuntimeKind.Termux, RuntimeKind.Plugin -> label
+    }
+
 internal val RuntimeKind.shortLabel: Int
     get() = when (this) {
         RuntimeKind.Avf -> R.string.runtime_avf_short

@@ -9,14 +9,17 @@
     <string name="settings">Paramètres</string>
     <string name="runtime_avf">Virtualisation AVF (VM)</string>
     <string name="runtime_proot">Environnement PRoot (User)</string>
+    <string name="runtime_proot_choice">Environnement PRoot</string>
     <string name="runtime_termux">Exécution locale</string>
     <string name="edit_environment">Modifier l\'environnement</string>
     <string name="edit_environment_for">Modifier %1$s</string>
     <string name="runtime_method">Mode d\'exécution</string>
     <string name="runtime_chroot_ng">Environnement chroot-ng (User)</string>
+    <string name="runtime_chroot_ng_choice">Environnement chroot-ng</string>
     <string name="runtime_proot_body">Compatibilité optimale ; le démarrage des programmes et les accès aux fichiers sont plus lents.</string>
     <string name="runtime_chroot_ng_body">Démarre les programmes et accède aux fichiers beaucoup plus vite ; certains programmes peuvent ne pas fonctionner.</string>
     <string name="runtime_chroot">Environnement chroot (SU)</string>
+    <string name="runtime_chroot_choice">Environnement chroot</string>
     <string name="runtime_chroot_body">Fonctionne à vitesse native avec des montages configurés via su ; les modifications effectuées en root peuvent affecter Android.</string>
     <string name="runtime_plugin">Environnement de plugin</string>
     <string name="runtime_plugin_provided">Fourni par %1$s</string>

@@ -9,14 +9,17 @@
     <string name="settings">Setelan</string>
     <string name="runtime_avf">Virtualisasi AVF (VM)</string>
     <string name="runtime_proot">Lingkungan PRoot (User)</string>
+    <string name="runtime_proot_choice">Lingkungan PRoot</string>
     <string name="runtime_termux">Runtime lokal</string>
     <string name="edit_environment">Edit lingkungan</string>
     <string name="edit_environment_for">Edit %1$s</string>
     <string name="runtime_method">Runtime</string>
     <string name="runtime_chroot_ng">Lingkungan chroot-ng (User)</string>
+    <string name="runtime_chroot_ng_choice">Lingkungan chroot-ng</string>
     <string name="runtime_proot_body">Kompatibilitas terbaik; menjalankan program dan akses file lebih lambat.</string>
     <string name="runtime_chroot_ng_body">Menjalankan program dan mengakses file jauh lebih cepat; sebagian program mungkin tidak dapat berjalan.</string>
     <string name="runtime_chroot">Lingkungan chroot (SU)</string>
+    <string name="runtime_chroot_choice">Lingkungan chroot</string>
     <string name="runtime_chroot_body">Berjalan dengan kecepatan native; mount disiapkan melalui su; perubahan sebagai root dapat memengaruhi Android.</string>
     <string name="runtime_plugin">Lingkungan plugin</string>
     <string name="runtime_plugin_provided">Disediakan oleh %1$s</string>

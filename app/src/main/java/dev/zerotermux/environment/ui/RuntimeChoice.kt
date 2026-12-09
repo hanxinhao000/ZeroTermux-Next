@@ -51,7 +51,7 @@ internal fun RuntimeChoice(
             val available = support == RuntimeSupport.Supported || askable
             val root = runtimeSupportText(runtime, support)
             ChoiceRow(
-                label = stringResource(runtime.label),
+                label = stringResource(runtime.choiceLabel),
                 selected = runtime == selected && selectedPlugin == null,
                 onClick = {
                     onSelect(runtime)

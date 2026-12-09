@@ -9,14 +9,17 @@
     <string name="settings">設定</string>
     <string name="runtime_avf">AVF 仮想化（VM）</string>
     <string name="runtime_proot">PRoot 環境（User）</string>
+    <string name="runtime_proot_choice">PRoot 環境</string>
     <string name="runtime_termux">ローカル実行</string>
     <string name="edit_environment">環境を編集</string>
     <string name="edit_environment_for">%1$s を編集</string>
     <string name="runtime_method">実行方式</string>
     <string name="runtime_chroot_ng">chroot-ng 環境（User）</string>
+    <string name="runtime_chroot_ng_choice">chroot-ng 環境</string>
     <string name="runtime_proot_body">互換性は最も高いですが、プログラムの起動とファイルアクセスは遅くなります。</string>
     <string name="runtime_chroot_ng_body">プログラムの起動とファイルアクセスは大幅に速くなりますが、一部のプログラムは動作しない場合があります。</string>
     <string name="runtime_chroot">chroot 環境（SU）</string>
+    <string name="runtime_chroot_choice">chroot 環境</string>
     <string name="runtime_chroot_body">マウントは su で設定し、ネイティブに近い速度で動作します。root で行った変更は Android に影響することがあります。</string>
     <string name="runtime_plugin">プラグイン環境</string>
     <string name="runtime_plugin_provided">%1$s が提供</string>

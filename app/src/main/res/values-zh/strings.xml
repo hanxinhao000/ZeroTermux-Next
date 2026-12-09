@@ -8,12 +8,15 @@
     <string name="settings">设置</string>
     <string name="runtime_avf">AVF 虚拟化（VM）</string>
     <string name="runtime_proot">PRoot 环境（User）</string>
+    <string name="runtime_proot_choice">PRoot 环境</string>
     <string name="runtime_termux">本地运行</string>
     <string name="edit_environment">编辑环境</string>
     <string name="edit_environment_for">编辑 %1$s</string>
     <string name="runtime_method">运行方式</string>
     <string name="runtime_chroot_ng">chroot-ng 环境（User）</string>
+    <string name="runtime_chroot_ng_choice">chroot-ng 环境</string>
     <string name="runtime_chroot">chroot 环境（SU）</string>
+    <string name="runtime_chroot_choice">chroot 环境</string>
     <string name="runtime_proot_body">兼容性最好，启动程序和读写文件较慢。</string>
     <string name="runtime_chroot_ng_body">启动程序和读写文件明显更快，但部分程序可能无法运行。</string>
     <string name="runtime_chroot_body">接近原生速度，挂载由 su 完成；以 root 身份进行的修改可能影响 Android 系统。</string>
