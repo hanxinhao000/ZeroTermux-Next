@@ -31,6 +31,11 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
+      # ndkVersion in app/build.gradle.kts is the single NDK pin for Gradle and
+      # tools/upstream.py; install exactly that version before prepare runs.
+      - name: Install the pinned NDK
+        run: NDK="$(sed -n 's/.*ndkVersion = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"; "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK"
+
       # The pinned packages are fetched once per registry change; prepare still checks
       # every cached file against its recorded sha256.
       - name: Cache upstream downloads

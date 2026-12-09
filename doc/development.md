@@ -7,9 +7,9 @@
 - JDK 17，Android SDK Platform 37.1 和 Build Tools 36.0.0。
 - Android 应用的最低版本是 API 26。UI 使用 Kotlin、Jetpack Compose 和 Material 3。
 - Android Studio 可以直接打开项目根目录。命令行可设定 `JAVA_HOME` 与 `ANDROID_HOME`，或通过本机 `local.properties` 指定 SDK 路径。
-- 运行核心用的原生库由 `tools/upstream.py prepare` 按 `upstream/` 里的登记文件生成：Termux 官方软件源的固定版本软件包下载校验后解包、改写依赖名，chroot-ng（只 arm64）与 ruri 两个 git-source 运行引擎从登记的固定提交源码交叉编译，产物写入 `app/src/main/jniLibs/`（生成物不入库）。需要 Python 3、网络和 Android NDK（`ANDROID_NDK_HOME`、`ANDROID_NDK_LATEST_HOME` 或 `$ANDROID_HOME/ndk/` 下的最新版本）；chroot-ng 走上游 Makefile，还需要本机有 make，ruri 用 NDK clang 直接编译。没有 NDK 时 prepare 生成其余产物后单独报错缺 NDK 的上游。下载的包缓存在 `build/upstream-cache/`，重复运行不再联网。上游的来源、版本、许可证和同步方法见 [doc/upstreams.md](upstreams.md)。
+- 运行核心用的原生库由 `tools/upstream.py prepare` 按 `upstream/` 里的登记文件生成：Termux 官方软件源的固定版本软件包下载校验后解包、改写依赖名，chroot-ng（只 arm64）与 ruri 两个 git-source 运行引擎从登记的固定提交源码交叉编译，产物写入 `app/src/main/jniLibs/`（生成物不入库）。需要 Python 3、网络和 Android NDK；NDK 版本由 `app/build.gradle.kts` 的 `ndkVersion` 统一固定，`prepare` 只认 `$ANDROID_HOME/ndk/` 下的该版本，缺了会报错写明安装方法；chroot-ng 走上游 Makefile，还需要本机有 make，ruri 用 NDK clang 直接编译。没有 NDK 时 prepare 生成其余产物后单独报错缺 NDK 的上游。下载的包缓存在 `build/upstream-cache/`，重复运行不再联网。上游的来源、版本、许可证和同步方法见 [doc/upstreams.md](upstreams.md)。
 - 下载站地址与清单验签公钥不在仓库里。需要真实下载时，用 Gradle 属性 `downloadSitePrimary`、`downloadSiteMirror`、`catalogPublicKey`（例如写在用户目录的 `~/.gradle/gradle.properties`）或环境变量 `ZT_DOWNLOAD_SITE_PRIMARY`、`ZT_DOWNLOAD_SITE_MIRROR`、`ZT_CATALOG_PUBLIC_KEY` 提供；不提供地址时构建照常完成，只是没有下载站，配了地址没配公钥时构建失败并报出缺的属性。
-- 应用自带的原生代码在 `app/src/main/cpp`（本地伪终端 `libztpty.so`），由 `externalNativeBuild` 用 CMake 编译，只生成 arm64-v8a 与 x86_64 两个 ABI；需要在 SDK 里安装 CMake 组件（`sdkmanager "cmake;3.22.1"`）。这里的 NDK 由 Gradle 按 SDK 默认规则选择，与 `prepare` 的挑选规则不同，不保证是同一个。
+- 应用自带的原生代码在 `app/src/main/cpp`（本地伪终端 `libztpty.so`），由 `externalNativeBuild` 用 CMake 编译，只生成 arm64-v8a 与 x86_64 两个 ABI；需要在 SDK 里安装 CMake 组件（`sdkmanager "cmake;3.22.1"`）。这里的 NDK 与 `prepare` 用同一个版本，都由 `app/build.gradle.kts` 的 `ndkVersion` 固定。
 
 ```bash
 python3 tools/upstream.py prepare

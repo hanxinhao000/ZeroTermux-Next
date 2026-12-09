@@ -76,6 +76,9 @@ android {
     namespace = "dev.zerotermux"
     compileSdk = 37
     compileSdkMinor = 1
+    // The one NDK pin for the whole build: externalNativeBuild below and
+    // tools/upstream.py prepare (which reads this value) share a toolchain.
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "dev.zerotermux"

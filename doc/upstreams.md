@@ -45,7 +45,7 @@ python3 tools/upstream.py prepare            # 按登记文件生成全部构建
 python3 tools/upstream.py verify <名称>      # 跑登记的验证，设备项打印为待办
 ```
 
-`prepare` 生成全部产物；`git-source` 类上游（chroot-ng、ruri）从固定提交源码用 Android NDK 交叉编译，需要本机有 NDK（`ANDROID_NDK_HOME`、`ANDROID_NDK_LATEST_HOME` 或 `$ANDROID_HOME/ndk/` 下的最新版本）。chroot-ng 走上游 Makefile 只产出 arm64；ruri 用 NDK clang 直接编译源码，产出 arm64 与 x86_64 两个静态可执行文件。没有 NDK 时其余产物照常生成，两个 git-source 上游各自单独报错、退出码非 0。
+`prepare` 生成全部产物；`git-source` 类上游（chroot-ng、ruri）从固定提交源码用 Android NDK 交叉编译，需要本机有所固定版本的 NDK（版本见 `app/build.gradle.kts` 的 `ndkVersion`，装在 `$ANDROID_HOME/ndk/` 下，缺了报错写明安装方法）。chroot-ng 走上游 Makefile 只产出 arm64；ruri 用 NDK clang 直接编译源码，产出 arm64 与 x86_64 两个静态可执行文件。没有 NDK 时其余产物照常生成，两个 git-source 上游各自单独报错、退出码非 0。
 
 1. `check` 的输出里出现「可更新」才继续；全是「已是最新」就不用做。
 2. `update` 会改登记文件并重新生成该上游的产物。需要指定版本时用 `--version`：`termux-package` 填版本号，`release-asset` 填 release 标签，`git-source` 填分支、标签或提交。`update` 下载文件并计算 sha256：Termux 包与 GitHub release 资产与官方公布的校验值交叉核对，不一致就中止；没有官方校验值的（git-source）以下载值为准，同一提交重复执行时与登记值核对。

@@ -12,9 +12,10 @@ flow). This script is the single entry point:
     verify <name>                run the locally runnable parts of its verify list
     source [name] [--out DIR]    pack upstream source + build scripts for release
 
-Preparing git-source upstreams cross-compiles them with the Android NDK, which
-is located through ANDROID_NDK_HOME, ANDROID_NDK_LATEST_HOME or the newest
-version under $ANDROID_HOME/ndk; it is never installed automatically.
+Preparing git-source upstreams cross-compiles them with the Android NDK. The
+version is pinned once as ndkVersion in app/build.gradle.kts and must be
+installed under $ANDROID_HOME/ndk/<version>; it is never installed
+automatically.
 
 Only the Python 3 standard library is used.
 """
@@ -712,33 +713,26 @@ GIT_SOURCE_BUILD = {
 }
 
 
-def ndk_version_key(path):
-    return [int(part) if part.isdigit() else 0 for part in re.split(r"[.-]", path.name)]
+def required_ndk_version():
+    """The NDK version pinned as ndkVersion in app/build.gradle.kts."""
+    text = (ROOT / "app" / "build.gradle.kts").read_text(encoding="utf-8")
+    return re.search(r'^\s*ndkVersion\s*=\s*"([^"]+)"', text, re.MULTILINE).group(1)
 
 
 def find_ndk():
-    """Locate the Android NDK; it is never installed automatically."""
-    for var in ("ANDROID_NDK_HOME", "ANDROID_NDK_LATEST_HOME"):
-        value = os.environ.get(var, "").strip()
-        if not value:
-            continue
-        ndk = Path(value)
-        if (ndk / "toolchains" / "llvm" / "prebuilt").is_dir():
-            return ndk
-        fail(f"{var} points to {value}, which is not an NDK "
-             "(missing toolchains/llvm/prebuilt)")
-    android_home = os.environ.get("ANDROID_HOME", "").strip()
-    if android_home:
-        ndk_root = Path(android_home) / "ndk"
-        if ndk_root.is_dir():
-            candidates = [p for p in ndk_root.iterdir() if p.is_dir()]
-            candidates.sort(key=ndk_version_key, reverse=True)
-            for candidate in candidates:
-                if (candidate / "toolchains" / "llvm" / "prebuilt").is_dir():
-                    return candidate
-    fail("Android NDK not found: set ANDROID_NDK_HOME or "
-         "ANDROID_NDK_LATEST_HOME, or install the NDK under $ANDROID_HOME/ndk/ "
-         "(see https://developer.android.com/studio/projects/install-ndk)")
+    """The NDK pinned in app/build.gradle.kts under $ANDROID_HOME/ndk.
+
+    Same rule as AGP: exactly $ANDROID_HOME/ndk/<ndkVersion>, nothing else.
+    """
+    version = required_ndk_version()
+    ndk = Path(os.environ["ANDROID_HOME"]) / "ndk" / version
+    if not ndk.is_dir():
+        fail(
+            f"Android NDK {version} is not installed under $ANDROID_HOME/ndk/ "
+            "(ndkVersion in app/build.gradle.kts). Install it with "
+            f'sdkmanager "ndk;{version}" and re-run'
+        )
+    return ndk
 
 
 def find_clang(ndk):

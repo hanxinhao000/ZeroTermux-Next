@@ -28,7 +28,7 @@ python3 tools/upstream.py prepare
 
 - `checkArchitecture` 检查 `doc/ARCHITECTURE.md` 中列出的约束，失败信息会说明怎么改。
 - `checkNativeAlignment` 检查打包的每个 `.so` 的 LOAD 段按 16 KB 对齐（Android 15 的 16 KB 页设备要求），失败时列出文件、段与改法。
-- `prepare` 生成运行核心的原生库（不入库）：Termux 包解包，以及 chroot-ng（只 arm64）与 ruri 两个 git-source 引擎的源码交叉编译。两者都需要本机有 Android NDK；chroot-ng 走上游 Makefile，还需要本机有 make，ruri 用 NDK clang 直接编译。没有 NDK 时 prepare 生成其余产物后单独报错。
+- `prepare` 生成运行核心的原生库（不入库）：Termux 包解包，以及 chroot-ng（只 arm64）与 ruri 两个 git-source 引擎的源码交叉编译。两者都需要本机有所固定版本的 Android NDK，版本只在 `app/build.gradle.kts` 的 `ndkVersion` 改一处，`prepare` 认 `$ANDROID_HOME/ndk/` 下的该版本；chroot-ng 走上游 Makefile，还需要本机有 make，ruri 用 NDK clang 直接编译。没有 NDK 时 prepare 生成其余产物后单独报错。
 - 同步上游（更新运行核心依赖、Termux 包、rootfs 镜像等）时照 [doc/upstreams.md](doc/upstreams.md) 的流程做。
 - 每次改动都要能编译通过，lint 不能新增错误。
 - 改了界面，要在模拟器或真机上亲自操作一遍：每个选项、保存、出错、取消都走到。检查简体中文和英语、浅色和深色；改动布局时再检查 150% 字号和横屏。只看代码不算验证。
