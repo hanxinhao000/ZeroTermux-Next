@@ -165,6 +165,7 @@
     <string name="sync_result_up_to_date">Sudah terbaru</string>
     <string name="sync_result_canceled">Dibatalkan</string>
     <string name="sync_result_remote_newer">Ada pembaruan di jarak jauh</string>
+    <string name="sync_result_conflicts">Ada konflik yang perlu dipilih</string>
     <string name="sync_fail_network">Tidak dapat menjangkau layanan sinkronisasi</string>
     <string name="sync_fail_auth">Autentikasi gagal</string>
     <string name="sync_fail_passphrase">Frasa sinkronisasi salah atau data berubah</string>
@@ -176,6 +177,8 @@
     <string name="sync_fail_worker_no_token">Worker belum mengatur token</string>
     <string name="sync_fail_worker_bad_token">Token salah</string>
     <string name="sync_fail_needs_input">Sinkronisasi otomatis memerlukan masukan Anda</string>
+    <string name="sync_fail_remote_changed">Jarak jauh sedang diubah; coba lagi nanti</string>
+    <string name="sync_fail_unsupported">Tujuan sinkronisasi ini tidak dapat menulis dengan aman</string>
     <string name="sync_key_sync">Sinkronisasi kunci privat</string>
     <string name="sync_key_sync_hint">Kunci privat SSH disinkronkan terenkripsi dengan frasa sinkronisasi</string>
     <string name="sync_key_sync_set">Diatur</string>
@@ -190,14 +193,23 @@
     <string name="sync_passphrase_encrypt_body">Masukkan frasa sinkronisasi untuk mengenkripsi dan mengunggah kunci privat</string>
     <string name="sync_passphrase_decrypt_body">Masukkan frasa sinkronisasi untuk mendekripsi dan mengimpor kunci privat</string>
     <string name="sync_passphrase_submit">Lanjutkan</string>
-    <string name="sync_confirm_upload_title">Timpa jarak jauh dengan perangkat ini?</string>
+    <string name="sync_confirm_title">Terapkan perubahan sinkronisasi?</string>
     <string name="sync_confirm_restore_title">Timpa perangkat ini dengan jarak jauh?</string>
-    <string name="sync_confirm_overwrite">Akan menimpa: %1$s</string>
-    <string name="sync_confirm_local_newer">Perangkat ini memiliki perubahan lebih baru yang belum disinkronkan; pemulihan akan membuangnya</string>
+    <string name="sync_confirm_incoming">Perangkat ini akan menerima: %1$s</string>
+    <string name="sync_confirm_outgoing">Jarak jauh akan menerima: %1$s</string>
     <string name="sync_confirm_keys_clear">Akan menghapus kunci privat jarak jauh</string>
-    <string name="sync_confirm_keys_restore">Akan mengimpor kunci privat jarak jauh</string>
-    <string name="sync_confirm_upload_action">Timpa jarak jauh</string>
+    <string name="sync_confirm_keys_clear_local">Akan menghapus kunci privat perangkat ini</string>
+    <string name="sync_confirm_action">Sinkronkan</string>
     <string name="sync_confirm_restore_action">Timpa perangkat</string>
+    <string name="sync_conflicts_title">Konflik sinkronisasi</string>
+    <string name="sync_conflicts_apply">Sinkronkan</string>
+    <string name="sync_conflict_keep_local">Perangkat ini</string>
+    <string name="sync_conflict_keep_remote">Jarak jauh</string>
+    <string name="sync_conflict_deleted_local">Dihapus di perangkat ini</string>
+    <string name="sync_conflict_deleted_remote">Dihapus di jarak jauh</string>
+    <string name="sync_item_appearance">Tampilan</string>
+    <string name="sync_item_navigation">Navigasi</string>
+    <string name="sync_item_language">Bahasa</string>
     <string name="sync_section_hosts">Host SSH</string>
     <string name="sync_section_profiles">Profil runtime</string>
     <string name="sync_section_plugins">Plugin</string>
@@ -210,7 +222,14 @@
     <string name="sync_workers_deploy">Deploy ke Cloudflare</string>
     <string name="sync_workers_deploy_hint">Halaman deploy menanyakan token; masukkan token yang sama di kolom Token API.</string>
     <string name="sync_auto">Sinkronisasi konfigurasi otomatis</string>
-    <string name="sync_auto_hint">Saat kembali ke aplikasi: mengunggah perubahan konfigurasi paling banyak sekali setiap 24 jam, tidak pernah mengunduh data jarak jauh yang lebih baru, dan tidak pernah menyinkronkan kunci privat.</string>
+    <string name="sync_auto_hint">Saat kembali ke aplikasi: mengunggah perubahan konfigurasi maksimal sekali setiap 24 jam selama jarak jauh tidak berubah, melaporkan perubahan jarak jauh tanpa mengunduhnya, dan tidak pernah menyinkronkan kunci privat.</string>
+    <string name="sync_snapshots">Cadangan sebelum sinkronisasi</string>
+    <string name="sync_snapshots_empty">Belum ada cadangan</string>
+    <string name="sync_snapshot_origin_local">Perangkat ini</string>
+    <string name="sync_snapshot_origin_remote">Jarak jauh</string>
+    <string name="sync_snapshot_restore">Pulihkan</string>
+    <string name="sync_snapshot_confirm_title">Pulihkan cadangan ini?</string>
+    <string name="sync_snapshot_confirm_body">Cadangan menggantikan pengaturan yang sesuai di perangkat ini. Tidak diunggah.</string>
     <string name="ssh_authentication">Autentikasi</string>
     <string name="ssh_auth_password">Kata sandi</string>
     <string name="ssh_auth_key">Kunci SSH</string>
@@ -720,6 +739,9 @@
     </plurals>
     <plurals name="sync_keys_upload">
         <item quantity="other">Akan mengunggah %1$d kunci privat</item>
+    </plurals>
+    <plurals name="sync_keys_import">
+        <item quantity="other">Akan mengimpor %1$d kunci privat</item>
     </plurals>
     <plurals name="selection_count">
         <item quantity="other">%d item dipilih</item>

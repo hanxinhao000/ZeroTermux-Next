@@ -27,18 +27,21 @@ internal object AutoSync {
     ): Boolean = enabled && configured && returnedToForeground && configChanged &&
         now - lastSuccessAt > INTERVAL_MS
 
-    /** What an automatic run does with the remote's `modifiedAt` once it has read it. */
-    enum class Action { Upload, RemoteNewer }
+    /** What an automatic run concludes once both sides were compared with the baseline. */
+    enum class Action { Upload, UpToDate, RemoteNewer, Conflicts }
 
     /**
-     * Automatic runs only upload: a strictly newer remote is reported, never downloaded. An
-     * absent remote or a tie counts as upload, matching the manual direction rule.
+     * Automatic runs only upload, and only while the remote still matches the baseline: a
+     * remote that changed since the last exchange is reported — as plain newer content when
+     * the merge finds no conflicts, as conflicts awaiting a choice otherwise — and never
+     * downloaded or overwritten automatically.
      */
-    fun action(localModifiedAt: Long, remoteModifiedAt: Long?): Action =
-        if (remoteModifiedAt != null && localModifiedAt < remoteModifiedAt) {
-            Action.RemoteNewer
-        } else {
-            Action.Upload
+    fun action(localChanged: Boolean, remoteChanged: Boolean, conflicts: Boolean): Action =
+        when {
+            !localChanged -> Action.UpToDate
+            !remoteChanged -> Action.Upload
+            conflicts -> Action.Conflicts
+            else -> Action.RemoteNewer
         }
 
     /**

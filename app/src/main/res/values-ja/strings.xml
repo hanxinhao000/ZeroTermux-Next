@@ -165,6 +165,7 @@
     <string name="sync_result_up_to_date">最新です</string>
     <string name="sync_result_canceled">キャンセルしました</string>
     <string name="sync_result_remote_newer">リモートに更新があります</string>
+    <string name="sync_result_conflicts">競合があり、選択が必要です</string>
     <string name="sync_fail_network">同期サービスに接続できません</string>
     <string name="sync_fail_auth">認証に失敗しました</string>
     <string name="sync_fail_passphrase">同期パスフレーズが違うか、データが変更されています</string>
@@ -176,6 +177,8 @@
     <string name="sync_fail_worker_no_token">Worker にトークンが設定されていません</string>
     <string name="sync_fail_worker_bad_token">トークンが正しくありません</string>
     <string name="sync_fail_needs_input">自動同期には入力が必要です</string>
+    <string name="sync_fail_remote_changed">リモートが変更中です。しばらくしてから再試行してください</string>
+    <string name="sync_fail_unsupported">この同期先では安全に書き込めません</string>
     <string name="sync_key_sync">秘密鍵の同期</string>
     <string name="sync_key_sync_hint">SSH 秘密鍵は同期パスフレーズで暗号化して一緒に同期します</string>
     <string name="sync_key_sync_set">設定済み</string>
@@ -190,14 +193,23 @@
     <string name="sync_passphrase_encrypt_body">秘密鍵を暗号化してアップロードするには同期パスフレーズを入力してください</string>
     <string name="sync_passphrase_decrypt_body">秘密鍵を復号してインポートするには同期パスフレーズを入力してください</string>
     <string name="sync_passphrase_submit">続ける</string>
-    <string name="sync_confirm_upload_title">このデバイスの内容でリモートを上書きしますか？</string>
+    <string name="sync_confirm_title">同期の変更を適用しますか？</string>
     <string name="sync_confirm_restore_title">リモートの内容でこのデバイスを上書きしますか？</string>
-    <string name="sync_confirm_overwrite">上書き対象：%1$s</string>
-    <string name="sync_confirm_local_newer">このデバイスには未同期の新しい変更があります。復元すると破棄されます</string>
+    <string name="sync_confirm_incoming">このデバイスに適用：%1$s</string>
+    <string name="sync_confirm_outgoing">リモートに適用：%1$s</string>
     <string name="sync_confirm_keys_clear">リモートの秘密鍵を消去します</string>
-    <string name="sync_confirm_keys_restore">リモートの秘密鍵をインポートします</string>
-    <string name="sync_confirm_upload_action">リモートを上書き</string>
+    <string name="sync_confirm_keys_clear_local">このデバイスの秘密鍵を削除します</string>
+    <string name="sync_confirm_action">同期</string>
     <string name="sync_confirm_restore_action">デバイスを上書き</string>
+    <string name="sync_conflicts_title">同期の競合</string>
+    <string name="sync_conflicts_apply">同期</string>
+    <string name="sync_conflict_keep_local">このデバイス</string>
+    <string name="sync_conflict_keep_remote">リモート</string>
+    <string name="sync_conflict_deleted_local">このデバイスで削除済み</string>
+    <string name="sync_conflict_deleted_remote">リモートで削除済み</string>
+    <string name="sync_item_appearance">外観</string>
+    <string name="sync_item_navigation">ナビゲーション</string>
+    <string name="sync_item_language">言語</string>
     <string name="sync_section_hosts">SSH ホスト</string>
     <string name="sync_section_profiles">ランタイムプロファイル</string>
     <string name="sync_section_plugins">プラグイン</string>
@@ -210,7 +222,14 @@
     <string name="sync_workers_deploy">Cloudflare にデプロイ</string>
     <string name="sync_workers_deploy_hint">デプロイページでトークンの設定を求められます。同じトークンを API トークン欄に入力してください。</string>
     <string name="sync_auto">設定の自動同期</string>
-    <string name="sync_auto_hint">アプリに戻ったとき：設定の変更を 24 時間に最大 1 回アップロードし、リモートの新しいデータはダウンロードせず、秘密鍵も同期しません。</string>
+    <string name="sync_auto_hint">アプリに戻ったとき：リモートが変わっていなければ設定の変更を24時間に1回までアップロードし、リモートの変更はダウンロードせず報告するだけで、秘密鍵は同期しません。</string>
+    <string name="sync_snapshots">同期前のバックアップ</string>
+    <string name="sync_snapshots_empty">バックアップはまだありません</string>
+    <string name="sync_snapshot_origin_local">このデバイス</string>
+    <string name="sync_snapshot_origin_remote">リモート</string>
+    <string name="sync_snapshot_restore">復元</string>
+    <string name="sync_snapshot_confirm_title">このバックアップを復元しますか？</string>
+    <string name="sync_snapshot_confirm_body">バックアップの内容でこのデバイスの該当設定が置き換わります。アップロードはされません。</string>
     <string name="ssh_authentication">認証方式</string>
     <string name="ssh_auth_password">パスワード</string>
     <string name="ssh_auth_key">SSH 鍵</string>
@@ -720,6 +739,9 @@
     </plurals>
     <plurals name="sync_keys_upload">
         <item quantity="other">%1$d 個の秘密鍵をアップロードします</item>
+    </plurals>
+    <plurals name="sync_keys_import">
+        <item quantity="other">%1$d 個の秘密鍵をインポートします</item>
     </plurals>
     <plurals name="selection_count">
         <item quantity="other">%d 項目を選択中</item>

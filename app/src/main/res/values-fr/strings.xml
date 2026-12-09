@@ -165,6 +165,7 @@
     <string name="sync_result_up_to_date">À jour</string>
     <string name="sync_result_canceled">Annulé</string>
     <string name="sync_result_remote_newer">Le distant contient des mises à jour</string>
+    <string name="sync_result_conflicts">Des conflits attendent un choix</string>
     <string name="sync_fail_network">Impossible de joindre le service de synchronisation</string>
     <string name="sync_fail_auth">Échec de l\'authentification</string>
     <string name="sync_fail_passphrase">Phrase de synchronisation incorrecte ou données modifiées</string>
@@ -176,6 +177,8 @@
     <string name="sync_fail_worker_no_token">Le Worker n\'a aucun jeton configuré</string>
     <string name="sync_fail_worker_bad_token">Jeton incorrect</string>
     <string name="sync_fail_needs_input">La synchronisation automatique nécessite votre saisie</string>
+    <string name="sync_fail_remote_changed">Le distant est en cours de modification ; réessayez plus tard</string>
+    <string name="sync_fail_unsupported">Cette destination de synchronisation ne permet pas d\'écrire en toute sécurité</string>
     <string name="sync_key_sync">Synchronisation des clés privées</string>
     <string name="sync_key_sync_hint">Les clés SSH privées sont synchronisées chiffrées avec la phrase de synchronisation</string>
     <string name="sync_key_sync_set">Définie</string>
@@ -190,14 +193,23 @@
     <string name="sync_passphrase_encrypt_body">Saisissez la phrase de synchronisation pour chiffrer et envoyer les clés privées</string>
     <string name="sync_passphrase_decrypt_body">Saisissez la phrase de synchronisation pour déchiffrer et importer les clés privées</string>
     <string name="sync_passphrase_submit">Continuer</string>
-    <string name="sync_confirm_upload_title">Remplacer le distant par cet appareil ?</string>
+    <string name="sync_confirm_title">Appliquer les modifications de synchronisation ?</string>
     <string name="sync_confirm_restore_title">Remplacer cet appareil par le distant ?</string>
-    <string name="sync_confirm_overwrite">Sera écrasé : %1$s</string>
-    <string name="sync_confirm_local_newer">Cet appareil contient des modifications plus récentes non synchronisées ; la restauration les abandonne</string>
+    <string name="sync_confirm_incoming">Cet appareil recevra : %1$s</string>
+    <string name="sync_confirm_outgoing">Le distant recevra : %1$s</string>
     <string name="sync_confirm_keys_clear">Effacera les clés privées distantes</string>
-    <string name="sync_confirm_keys_restore">Importera les clés privées distantes</string>
-    <string name="sync_confirm_upload_action">Écraser le distant</string>
+    <string name="sync_confirm_keys_clear_local">Effacera les clés privées de cet appareil</string>
+    <string name="sync_confirm_action">Synchroniser</string>
     <string name="sync_confirm_restore_action">Écraser l\'appareil</string>
+    <string name="sync_conflicts_title">Conflits de synchronisation</string>
+    <string name="sync_conflicts_apply">Synchroniser</string>
+    <string name="sync_conflict_keep_local">Cet appareil</string>
+    <string name="sync_conflict_keep_remote">Distant</string>
+    <string name="sync_conflict_deleted_local">Supprimé sur cet appareil</string>
+    <string name="sync_conflict_deleted_remote">Supprimé sur le distant</string>
+    <string name="sync_item_appearance">Apparence</string>
+    <string name="sync_item_navigation">Navigation</string>
+    <string name="sync_item_language">Langue</string>
     <string name="sync_section_hosts">Hôtes SSH</string>
     <string name="sync_section_profiles">Profils d\'exécution</string>
     <string name="sync_section_plugins">Plugins</string>
@@ -210,7 +222,14 @@
     <string name="sync_workers_deploy">Déployer sur Cloudflare</string>
     <string name="sync_workers_deploy_hint">La page de déploiement demande un jeton ; saisissez le même jeton dans le champ de jeton API.</string>
     <string name="sync_auto">Synchronisation automatique de la configuration</string>
-    <string name="sync_auto_hint">Au retour dans l\'application : envoie les modifications de configuration au plus une fois toutes les 24 heures, ne télécharge jamais de données distantes plus récentes et ne synchronise jamais les clés privées.</string>
+    <string name="sync_auto_hint">Au retour dans l\'application : envoie les modifications de configuration au plus une fois toutes les 24 heures tant que le distant est inchangé, signale les changements distants sans les télécharger, et ne synchronise jamais les clés privées.</string>
+    <string name="sync_snapshots">Sauvegardes avant synchronisation</string>
+    <string name="sync_snapshots_empty">Aucune sauvegarde pour le moment</string>
+    <string name="sync_snapshot_origin_local">Cet appareil</string>
+    <string name="sync_snapshot_origin_remote">Distant</string>
+    <string name="sync_snapshot_restore">Restaurer</string>
+    <string name="sync_snapshot_confirm_title">Restaurer cette sauvegarde ?</string>
+    <string name="sync_snapshot_confirm_body">La sauvegarde remplace les réglages correspondants sur cet appareil. Elle n\'est pas envoyée.</string>
     <string name="ssh_authentication">Authentification</string>
     <string name="ssh_auth_password">Mot de passe</string>
     <string name="ssh_auth_key">Clé SSH</string>
@@ -724,6 +743,11 @@
         <item quantity="one">Enverra %1$d clé privée</item>
         <item quantity="many">Enverra %1$d clés privées</item>
         <item quantity="other">Enverra %1$d clés privées</item>
+    </plurals>
+    <plurals name="sync_keys_import">
+        <item quantity="one">Importera %1$d clé privée</item>
+        <item quantity="many">Importera %1$d clés privées</item>
+        <item quantity="other">Importera %1$d clés privées</item>
     </plurals>
     <plurals name="selection_count">
         <item quantity="one">%d élément sélectionné</item>

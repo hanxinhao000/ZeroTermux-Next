@@ -167,6 +167,7 @@
     <string name="sync_result_up_to_date">已是最新</string>
     <string name="sync_result_canceled">已取消</string>
     <string name="sync_result_remote_newer">远端有更新</string>
+    <string name="sync_result_conflicts">有冲突待处理</string>
     <string name="sync_fail_network">无法连接同步服务</string>
     <string name="sync_fail_auth">认证失败</string>
     <string name="sync_fail_passphrase">同步口令不正确或数据已被改动</string>
@@ -178,6 +179,8 @@
     <string name="sync_fail_worker_no_token">Worker 没有设置令牌</string>
     <string name="sync_fail_worker_bad_token">令牌不对</string>
     <string name="sync_fail_needs_input">自动同步需要你的输入</string>
+    <string name="sync_fail_remote_changed">远端正在被修改，请稍后再试</string>
+    <string name="sync_fail_unsupported">该同步位置无法保证写入安全</string>
     <string name="sync_key_sync">私钥同步</string>
     <string name="sync_key_sync_hint">SSH 私钥用同步口令加密后一起同步</string>
     <string name="sync_key_sync_set">已设置</string>
@@ -192,14 +195,23 @@
     <string name="sync_passphrase_encrypt_body">输入同步口令以加密并上传私钥</string>
     <string name="sync_passphrase_decrypt_body">输入同步口令以解密并导入私钥</string>
     <string name="sync_passphrase_submit">继续</string>
-    <string name="sync_confirm_upload_title">用本机配置覆盖远端？</string>
+    <string name="sync_confirm_title">应用同步更改？</string>
     <string name="sync_confirm_restore_title">用远端配置覆盖本机？</string>
-    <string name="sync_confirm_overwrite">将覆盖：%1$s</string>
-    <string name="sync_confirm_local_newer">本机有未同步的更新，恢复将丢弃它们</string>
+    <string name="sync_confirm_incoming">本机将更新：%1$s</string>
+    <string name="sync_confirm_outgoing">远端将更新：%1$s</string>
     <string name="sync_confirm_keys_clear">将清除远端的私钥</string>
-    <string name="sync_confirm_keys_restore">将导入远端的私钥</string>
-    <string name="sync_confirm_upload_action">覆盖远端</string>
+    <string name="sync_confirm_keys_clear_local">将清空本机的私钥</string>
+    <string name="sync_confirm_action">同步</string>
     <string name="sync_confirm_restore_action">覆盖本机</string>
+    <string name="sync_conflicts_title">同步冲突</string>
+    <string name="sync_conflicts_apply">同步</string>
+    <string name="sync_conflict_keep_local">本机</string>
+    <string name="sync_conflict_keep_remote">远端</string>
+    <string name="sync_conflict_deleted_local">本机已删除</string>
+    <string name="sync_conflict_deleted_remote">远端已删除</string>
+    <string name="sync_item_appearance">外观</string>
+    <string name="sync_item_navigation">导航</string>
+    <string name="sync_item_language">语言</string>
     <string name="sync_section_hosts">SSH 主机</string>
     <string name="sync_section_profiles">运行配置</string>
     <string name="sync_section_plugins">插件</string>
@@ -212,9 +224,19 @@
     <string name="sync_workers_deploy">部署到 Cloudflare</string>
     <string name="sync_workers_deploy_hint">部署时会让你设置令牌，把同一个令牌填到 API 令牌栏。</string>
     <string name="sync_auto">自动同步配置</string>
-    <string name="sync_auto_hint">应用回到前台时检查：配置改动每 24 小时最多上传一次，不下载远端较新的内容，也不同步私钥。</string>
+    <string name="sync_auto_hint">应用回到前台时检查：远端未变化时配置改动每 24 小时最多上传一次，远端有变化只报告不下载，也不同步私钥。</string>
+    <string name="sync_snapshots">同步前的留底</string>
+    <string name="sync_snapshots_empty">暂无留底</string>
+    <string name="sync_snapshot_origin_local">本机</string>
+    <string name="sync_snapshot_origin_remote">远端</string>
+    <string name="sync_snapshot_restore">恢复</string>
+    <string name="sync_snapshot_confirm_title">恢复这份留底？</string>
+    <string name="sync_snapshot_confirm_body">留底内容将替换本机对应的设置，不会上传。</string>
     <plurals name="sync_keys_upload">
         <item quantity="other">将上传 %1$d 把私钥</item>
+    </plurals>
+    <plurals name="sync_keys_import">
+        <item quantity="other">将导入 %1$d 把私钥</item>
     </plurals>
     <string name="ssh_authentication">认证方式</string>
     <string name="ssh_auth_password">密码</string>

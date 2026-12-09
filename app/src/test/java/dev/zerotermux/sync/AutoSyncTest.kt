@@ -56,15 +56,18 @@ class AutoSyncTest {
         assertFalse(dueAt(now + 1))
     }
 
-    // ---- action: upload only, never download ----
+    // ---- action: upload only while the remote still matches the baseline ----
 
     @Test
-    fun `a newer remote is reported instead of downloaded`() {
-        assertEquals(AutoSync.Action.RemoteNewer, AutoSync.action(localModifiedAt = 100L, remoteModifiedAt = 200L))
-        assertEquals(AutoSync.Action.Upload, AutoSync.action(localModifiedAt = 200L, remoteModifiedAt = 100L))
-        // A tie and a missing remote both upload, like the manual direction rule.
-        assertEquals(AutoSync.Action.Upload, AutoSync.action(localModifiedAt = 100L, remoteModifiedAt = 100L))
-        assertEquals(AutoSync.Action.Upload, AutoSync.action(localModifiedAt = 0L, remoteModifiedAt = null))
+    fun `a changed remote is reported instead of uploaded over`() {
+        // Local unchanged: nothing to do no matter what the remote did.
+        assertEquals(AutoSync.Action.UpToDate, AutoSync.action(localChanged = false, remoteChanged = false, conflicts = false))
+        assertEquals(AutoSync.Action.UpToDate, AutoSync.action(localChanged = false, remoteChanged = true, conflicts = true))
+        // Remote untouched since the baseline: the local change uploads.
+        assertEquals(AutoSync.Action.Upload, AutoSync.action(localChanged = true, remoteChanged = false, conflicts = false))
+        // Remote moved too: report it, never overwrite automatically.
+        assertEquals(AutoSync.Action.RemoteNewer, AutoSync.action(localChanged = true, remoteChanged = true, conflicts = false))
+        assertEquals(AutoSync.Action.Conflicts, AutoSync.action(localChanged = true, remoteChanged = true, conflicts = true))
     }
 
     // ---- sftpNeedsInput: anything that would prompt ends the run ----

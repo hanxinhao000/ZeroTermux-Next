@@ -2,15 +2,19 @@ package dev.zerotermux.sync.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,46 +25,64 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.facts
+import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
-import dev.zerotermux.sync.SyncDirection
+import dev.zerotermux.sync.SyncConflict
+import dev.zerotermux.sync.SyncConflictChoice
+import dev.zerotermux.sync.SyncConflictRequest
 import dev.zerotermux.sync.SyncPassphrasePurpose
 import dev.zerotermux.sync.SyncPassphraseRequest
 import dev.zerotermux.sync.SyncPlan
 import dev.zerotermux.sync.SyncSection
 
 /**
- * The overwrite confirmation: names the direction, lists the categories that differ and warns
- * when a restore would discard newer local changes. Shown only when the plan touches something.
+ * The merge confirmation: lists what this device receives and what the remote receives,
+ * plus the key counts, before anything is written. Shown only when the plan touches something.
  */
 @Composable
 internal fun SyncConfirmDialog(plan: SyncPlan, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    val upload = plan.direction == SyncDirection.Upload
-    val names = ArrayList<String>(plan.sections.size)
-    for (section in plan.sections) {
-        if (section != SyncSection.Keys) names += sectionLabel(section)
+    val incomingLabels = ArrayList<String>()
+    val outgoingLabels = ArrayList<String>()
+    for (section in plan.incoming) {
+        if (section != SyncSection.Keys) incomingLabels += sectionLabel(section)
     }
-    val sections = names.joinToString(stringResource(R.string.sync_list_separator))
+    for (section in plan.outgoing) {
+        if (section != SyncSection.Keys) outgoingLabels += sectionLabel(section)
+    }
+    val incoming = incomingLabels.joinToString(stringResource(R.string.sync_list_separator))
+    val outgoing = outgoingLabels.joinToString(stringResource(R.string.sync_list_separator))
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (upload) R.string.sync_confirm_upload_title else R.string.sync_confirm_restore_title)) },
+        title = {
+            Text(
+                stringResource(
+                    if (plan.restore) R.string.sync_confirm_restore_title else R.string.sync_confirm_title,
+                ),
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (sections.isNotEmpty()) {
-                    Text(stringResource(R.string.sync_confirm_overwrite, sections))
+                if (incoming.isNotEmpty()) {
+                    Text(stringResource(R.string.sync_confirm_incoming, incoming))
                 }
-                if (plan.direction == SyncDirection.Upload && plan.keysCount > 0) {
-                    Text(pluralStringResource(R.plurals.sync_keys_upload, plan.keysCount, plan.keysCount))
-                } else if (plan.direction == SyncDirection.Upload && SyncSection.Keys in plan.sections) {
-                    Text(stringResource(R.string.sync_confirm_keys_clear))
-                } else if (plan.direction == SyncDirection.Restore && plan.remoteHasKeys) {
-                    Text(stringResource(R.string.sync_confirm_keys_restore))
+                if (outgoing.isNotEmpty()) {
+                    Text(stringResource(R.string.sync_confirm_outgoing, outgoing))
                 }
-                if (plan.localNewer) {
-                    Text(
-                        stringResource(R.string.sync_confirm_local_newer),
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                plan.keysOutgoing?.let { count ->
+                    if (count > 0) {
+                        Text(pluralStringResource(R.plurals.sync_keys_upload, count, count))
+                    } else {
+                        Text(stringResource(R.string.sync_confirm_keys_clear))
+                    }
+                }
+                plan.keysIncoming?.let { count ->
+                    if (count > 0) {
+                        Text(pluralStringResource(R.plurals.sync_keys_import, count, count))
+                    } else {
+                        Text(stringResource(R.string.sync_confirm_keys_clear_local))
+                    }
                 }
             }
         },
@@ -69,14 +91,110 @@ internal fun SyncConfirmDialog(plan: SyncPlan, onConfirm: () -> Unit, onDismiss:
         },
         confirmButton = {
             ActionTextButton(onClick = onConfirm) {
-                Text(stringResource(if (upload) R.string.sync_confirm_upload_action else R.string.sync_confirm_restore_action))
+                Text(
+                    stringResource(
+                        if (plan.restore) {
+                            R.string.sync_confirm_restore_action
+                        } else {
+                            R.string.sync_confirm_action
+                        },
+                    ),
+                )
+            }
+        },
+    )
+}
+
+/**
+ * The conflict resolver: every item both sides changed differently gets a per-item choice of
+ * this device or the remote; nothing is written until every conflict has an answer.
+ */
+@Composable
+internal fun SyncConflictDialog(
+    request: SyncConflictRequest,
+    onResolve: (Map<String, SyncConflictChoice>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val choices = remember { mutableStateMapOf<String, SyncConflictChoice>() }
+    val complete = request.conflicts.all { it.key in choices }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.sync_conflicts_title)) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                request.conflicts.forEach { conflict ->
+                    ConflictRow(
+                        conflict = conflict,
+                        selected = choices[conflict.key],
+                        onSelect = { choices[conflict.key] = it },
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+        confirmButton = {
+            ActionTextButton(
+                enabled = complete,
+                onClick = { onResolve(choices.toMap()) },
+            ) {
+                Text(stringResource(R.string.sync_conflicts_apply))
             }
         },
     )
 }
 
 @Composable
-private fun sectionLabel(section: SyncSection): String = stringResource(
+private fun ConflictRow(
+    conflict: SyncConflict,
+    selected: SyncConflictChoice?,
+    onSelect: (SyncConflictChoice) -> Unit,
+) {
+    val deleted = when {
+        conflict.localDeleted -> stringResource(R.string.sync_conflict_deleted_local)
+        conflict.remoteDeleted -> stringResource(R.string.sync_conflict_deleted_remote)
+        else -> null
+    }
+    Column(Modifier.selectableGroup()) {
+        Text(
+            facts(
+                stringResource(conflict.kindLabel),
+                conflict.name?.let(::keepTogether),
+                deleted,
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionTextButton(
+                onClick = { onSelect(SyncConflictChoice.Local) },
+                contentColor = if (selected == SyncConflictChoice.Local) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            ) {
+                Text(stringResource(R.string.sync_conflict_keep_local))
+            }
+            ActionTextButton(
+                onClick = { onSelect(SyncConflictChoice.Remote) },
+                contentColor = if (selected == SyncConflictChoice.Remote) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            ) {
+                Text(stringResource(R.string.sync_conflict_keep_remote))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun sectionLabel(section: SyncSection): String = stringResource(
     when (section) {
         SyncSection.Hosts -> R.string.sync_section_hosts
         SyncSection.Profiles -> R.string.sync_section_profiles

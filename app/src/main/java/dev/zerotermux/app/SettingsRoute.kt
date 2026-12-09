@@ -204,6 +204,8 @@ internal fun SettingsRoute(
         Page.Sync -> {
             val syncStatus by model.syncService.status.collectAsStateWithLifecycle()
             val syncPlan by model.syncService.plan.collectAsStateWithLifecycle()
+            val syncConflicts by model.syncService.conflicts.collectAsStateWithLifecycle()
+            val exampleConflicts by model.syncService.exampleConflicts.collectAsStateWithLifecycle()
             val passphraseRequest by model.syncService.passphraseRequest.collectAsStateWithLifecycle()
             val authRequest by model.syncService.authRequest.collectAsStateWithLifecycle()
             val secretNames by model.syncSecrets.present.collectAsStateWithLifecycle()
@@ -217,6 +219,7 @@ internal fun SettingsRoute(
                 keyActions = keyActions,
                 status = syncStatus,
                 plan = syncPlan,
+                conflicts = syncConflicts ?: exampleConflicts,
                 passphraseRequest = passphraseRequest,
                 authRequest = authRequest,
                 workersTokenSet = SyncSecrets.WORKERS_TOKEN in secretNames,
@@ -237,6 +240,8 @@ internal fun SettingsRoute(
                 onRestoreRemote = model.syncService::restoreRemote,
                 onConfirmPlan = model.syncService::confirmPlan,
                 onDismissPlan = model.syncService::dismissPlan,
+                onResolveConflicts = model.syncService::resolveConflicts,
+                onDismissConflicts = model.syncService::dismissConflicts,
                 onPassphrase = model.syncService::answerPassphrase,
                 onCancelPassphrase = model.syncService::cancelPassphrase,
                 onSetSyncPassphrase = { passphrase ->

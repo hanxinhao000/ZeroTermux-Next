@@ -23,15 +23,19 @@ import dev.zerotermux.sync.SyncKeyMaterial
 import dev.zerotermux.sync.SyncMethod
 import dev.zerotermux.sync.SyncPassphrasePurpose
 import dev.zerotermux.sync.SyncPassphraseRequest
+import dev.zerotermux.sync.SyncConflictChoice
+import dev.zerotermux.sync.SyncConflictRequest
 import dev.zerotermux.sync.SyncPlan
 import dev.zerotermux.sync.SyncStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The sync feature's entry point for the app layer: owns the [SyncEngine], the passphrase
@@ -45,9 +49,11 @@ internal class SyncService(
     private val scope: CoroutineScope,
     private val exportConfig: () -> SyncAppConfig,
     private val importConfig: suspend (SyncAppConfig) -> Unit,
+    private val baselineStore: SyncBaselineStore,
 ) {
     private val engine = SyncEngine(
         settings = settings,
+        baselineStore = baselineStore,
         exportConfig = exportConfig,
         importConfig = importConfig,
         exportKeys = { exportKeyMaterials() },
@@ -61,8 +67,15 @@ internal class SyncService(
 
     val status: StateFlow<SyncStatus> = engine.status
     val plan: StateFlow<SyncPlan?> = engine.plan
+    val conflicts: StateFlow<SyncConflictRequest?> = engine.conflicts
     val passphraseRequest = MutableStateFlow<SyncPassphraseRequest?>(null)
     val authRequest = MutableStateFlow<SyncAuthRequest?>(null)
+
+    /**
+     * Example conflict rows for the debug tools' mock-data switch: they render the same dialog
+     * as a real run but never touch stores or the network.
+     */
+    val exampleConflicts = MutableStateFlow<SyncConflictRequest?>(null)
 
     private var passphraseDeferred: CompletableDeferred<String?>? = null
     private var cachedPassphrase: String? = null
@@ -85,6 +98,16 @@ internal class SyncService(
 
     fun confirmPlan() = engine.confirmPlan()
     fun dismissPlan() = engine.dismissPlan()
+    fun resolveConflicts(choices: Map<String, SyncConflictChoice>) = engine.resolveConflicts(choices)
+    fun dismissConflicts() = engine.dismissConflicts()
+
+    /**
+     * The debug tools' mock-data switch: example conflicts render the same dialog as real
+     * ones. Choosing in an example dialog only dismisses it.
+     */
+    fun setExamples(show: Boolean) {
+        exampleConflicts.value = if (show) SyncExamples.conflictRequest() else null
+    }
 
     /** The dialog's answer to a [SyncPassphraseRequest]; null or blank cancels the run. */
     fun answerPassphrase(passphrase: String) {

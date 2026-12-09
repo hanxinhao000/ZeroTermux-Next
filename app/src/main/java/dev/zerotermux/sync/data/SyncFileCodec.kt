@@ -69,11 +69,19 @@ internal object SyncFileCodec {
         return (0 until array.length()).mapNotNull { index -> entry(array.optJSONObject(index)) }
     }
 
+    /** The `config` object inside `config.json`; the baseline file stores the same shape. */
+    fun configSectionJson(config: SyncAppConfig): JSONObject = configJson(config)
+
+    fun configFromSectionJson(obj: JSONObject): SyncAppConfig = configFromJson(obj)
+
     /**
      * Content fingerprints for change detection: two devices holding the same logical
      * configuration produce the same hash regardless of JSON key order or formatting.
      */
     fun configFingerprint(config: SyncAppConfig): String = sha256(canonical(configJson(config)))
+
+    /** One key's fingerprint: the merge compares keys by it without keeping key material. */
+    fun keyFingerprint(material: SyncKeyMaterial): String = sha256(canonical(keyJson(material)))
 
     fun keysFingerprint(keys: List<SyncKeyMaterial>): String {
         val array = JSONArray()
@@ -227,7 +235,7 @@ internal object SyncFileCodec {
     }
 
     /** JSON with object keys sorted recursively, so equal content hashes equal. */
-    private fun canonical(value: Any?): String = when (value) {
+    fun canonical(value: Any?): String = when (value) {
         null, JSONObject.NULL -> "null"
         is JSONObject -> value.keys().asSequence().sorted().joinToString(",", "{", "}") { key ->
             "${quote(key)}:${canonical(value.opt(key))}"

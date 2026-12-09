@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
@@ -54,11 +55,14 @@ import dev.zerotermux.ssh.ui.SshAuthenticationDialog
 import dev.zerotermux.ssh.ui.SshAuthenticationFields
 import dev.zerotermux.sync.SyncAuthRequest
 import dev.zerotermux.sync.SyncConfiguration
+import dev.zerotermux.sync.SyncConflictChoice
+import dev.zerotermux.sync.SyncConflictRequest
 import dev.zerotermux.sync.SyncFailure
 import dev.zerotermux.sync.SyncMethod
 import dev.zerotermux.sync.SyncOutcome
 import dev.zerotermux.sync.SyncPassphraseRequest
 import dev.zerotermux.sync.SyncPlan
+import dev.zerotermux.sync.SyncSection
 import dev.zerotermux.sync.SyncStatus
 import java.net.URI
 
@@ -76,6 +80,7 @@ internal fun SyncSettingsPage(
     keyActions: SshKeyActions,
     status: SyncStatus,
     plan: SyncPlan?,
+    conflicts: SyncConflictRequest?,
     passphraseRequest: SyncPassphraseRequest?,
     authRequest: SyncAuthRequest?,
     workersTokenSet: Boolean,
@@ -94,6 +99,8 @@ internal fun SyncSettingsPage(
     onRestoreRemote: () -> Unit,
     onConfirmPlan: () -> Unit,
     onDismissPlan: () -> Unit,
+    onResolveConflicts: (Map<String, SyncConflictChoice>) -> Unit,
+    onDismissConflicts: () -> Unit,
     onPassphrase: (String) -> Unit,
     onCancelPassphrase: () -> Unit,
     onSetSyncPassphrase: (String) -> Unit,
@@ -335,6 +342,9 @@ internal fun SyncSettingsPage(
     }
 
     plan?.let { SyncConfirmDialog(it, onConfirm = onConfirmPlan, onDismiss = onDismissPlan) }
+    conflicts?.let {
+        SyncConflictDialog(it, onResolve = onResolveConflicts, onDismiss = onDismissConflicts)
+    }
     passphraseRequest?.let { SyncPassphraseDialog(it, onAnswer = onPassphrase, onCancel = onCancelPassphrase) }
     if (setupPassphrase) {
         SyncPassphraseSetupDialog(
@@ -367,6 +377,7 @@ private fun syncStatusText(status: SyncStatus): String {
         SyncOutcome.UpToDate -> stringResource(R.string.sync_result_up_to_date)
         SyncOutcome.Canceled -> stringResource(R.string.sync_result_canceled)
         SyncOutcome.RemoteNewer -> stringResource(R.string.sync_result_remote_newer)
+        SyncOutcome.Conflicts -> stringResource(R.string.sync_result_conflicts)
         is SyncOutcome.Failed -> stringResource(outcome.kind.label)
     }
     return if (at != null && at > 0) {
@@ -390,6 +401,8 @@ private val SyncFailure.label: Int
         SyncFailure.WorkerNoToken -> R.string.sync_fail_worker_no_token
         SyncFailure.WorkerBadToken -> R.string.sync_fail_worker_bad_token
         SyncFailure.NeedsInput -> R.string.sync_fail_needs_input
+        SyncFailure.RemoteChanged -> R.string.sync_fail_remote_changed
+        SyncFailure.Unsupported -> R.string.sync_fail_unsupported
     }
 
 private fun buildSyncConfiguration(

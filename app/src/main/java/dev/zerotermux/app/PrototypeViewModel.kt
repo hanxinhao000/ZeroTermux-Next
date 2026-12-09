@@ -95,6 +95,7 @@ import dev.zerotermux.ssh.data.importSshKey
 import dev.zerotermux.sync.SyncAppConfig
 import dev.zerotermux.sync.data.AndroidSyncSecrets
 import dev.zerotermux.sync.data.LocalSyncSettings
+import dev.zerotermux.sync.data.SyncBaselineStore
 import dev.zerotermux.sync.data.SyncService
 import dev.zerotermux.terminal.TerminalTransport
 import dev.zerotermux.terminal.TerminalWorkspace
@@ -180,6 +181,8 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val sync = LocalSyncSettings(application.getSharedPreferences("sync_config", Context.MODE_PRIVATE))
     /** Sync secrets (WebDAV password, Workers token) sealed like SSH key material, never in config. */
     val syncSecrets = AndroidSyncSecrets(application.getSharedPreferences("sync_secrets", Context.MODE_PRIVATE))
+    /** The last exchanged sync content, in the app's files dir. */
+    private val syncBaseline = SyncBaselineStore(File(application.filesDir, "sync-baseline.json"))
     val syncService = SyncService(
         settings = sync,
         secrets = syncSecrets,
@@ -187,6 +190,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         scope = viewModelScope,
         exportConfig = { exportSyncConfig() },
         importConfig = { applySyncConfig(it) },
+        baselineStore = syncBaseline,
     )
     /** The process-lived session host the environment backend and the service share. */
     private val sessions = RealSessions.host(application)
@@ -278,6 +282,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         plugins.setExamples(show)
         profiles.setExamples(show)
         sshKeys.setExamples(show)
+        syncService.setExamples(show)
     }
 
     /**

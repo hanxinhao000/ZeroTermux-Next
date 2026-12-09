@@ -12,8 +12,9 @@ import dev.zerotermux.sync.SyncOutcome
 
 /**
  * The saved sync destination plus the bookkeeping a sync run leaves behind: whether key sync is
- * on, the fingerprints of the content as last exchanged, and the last run's outcome for the
- * status line. Secrets live in [SyncSecrets], never here.
+ * on, the last run's outcome for the status line, and the timestamps the automatic check's
+ * 24-hour gate reads. The last exchanged content itself lives in [SyncBaselineStore]. Secrets
+ * live in [SyncSecrets], never here.
  */
 internal class LocalSyncSettings(private val preferences: SharedPreferences) {
     private val state = MutableStateFlow(readConfiguration())
@@ -24,26 +25,6 @@ internal class LocalSyncSettings(private val preferences: SharedPreferences) {
 
     private val autoSync = MutableStateFlow(preferences.getBoolean("auto_sync", false))
     val autoSyncEnabled = autoSync.asStateFlow()
-
-    /** Content fingerprints and timestamp of the last completed exchange. */
-    data class AppliedSync(val configFingerprint: String, val keysFingerprint: String?, val modifiedAt: Long)
-
-    fun appliedSync(): AppliedSync? {
-        val fingerprint = preferences.getString("applied_config_fp", null) ?: return null
-        return AppliedSync(
-            configFingerprint = fingerprint,
-            keysFingerprint = preferences.getString("applied_keys_fp", null),
-            modifiedAt = preferences.getLong("applied_modified_at", 0L),
-        )
-    }
-
-    fun markApplied(configFingerprint: String, keysFingerprint: String?, modifiedAt: Long) {
-        preferences.edit {
-            putString("applied_config_fp", configFingerprint)
-            keysFingerprint?.let { putString("applied_keys_fp", it) } ?: remove("applied_keys_fp")
-            putLong("applied_modified_at", modifiedAt)
-        }
-    }
 
     val lastSyncAt: Long get() = preferences.getLong("last_sync_at", 0L)
     val lastOutcome: String? get() = preferences.getString("last_outcome", null)
@@ -62,10 +43,12 @@ internal class LocalSyncSettings(private val preferences: SharedPreferences) {
             SyncOutcome.UpToDate -> "up_to_date"
             SyncOutcome.Canceled -> "canceled"
             SyncOutcome.RemoteNewer -> "remote_newer"
+            SyncOutcome.Conflicts -> "conflicts"
             is SyncOutcome.Failed -> "failed:${outcome.kind.name}"
         }
         val answered = outcome == SyncOutcome.Synced || outcome == SyncOutcome.Restored ||
-            outcome == SyncOutcome.UpToDate || outcome == SyncOutcome.RemoteNewer
+            outcome == SyncOutcome.UpToDate || outcome == SyncOutcome.RemoteNewer ||
+            outcome == SyncOutcome.Conflicts
         preferences.edit {
             putLong("last_sync_at", at)
             putString("last_outcome", name)

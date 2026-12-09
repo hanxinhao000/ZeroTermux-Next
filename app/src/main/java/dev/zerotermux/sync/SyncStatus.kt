@@ -1,5 +1,6 @@
 package dev.zerotermux.sync
 
+import dev.zerotermux.R
 import dev.zerotermux.ssh.SshAuthFlow
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshKey
@@ -41,6 +42,12 @@ internal enum class SyncFailure {
 
     /** The run would have asked for something — a host key, password, passphrase or token — so it stopped instead of opening a dialog. */
     NeedsInput,
+
+    /** A conditional write was rejected: the remote changed between the read and the write, twice in a row. */
+    RemoteChanged,
+
+    /** The destination cannot prove a write is safe — e.g. a WebDAV server that reports no ETag. */
+    Unsupported,
 }
 
 internal sealed interface SyncOutcome {
@@ -50,6 +57,10 @@ internal sealed interface SyncOutcome {
     data object Canceled : SyncOutcome
     /** An automatic check found newer content on the remote and left it for the person to decide. */
     data object RemoteNewer : SyncOutcome
+
+    /** An automatic check found items both sides changed differently; a manual run resolves them. */
+    data object Conflicts : SyncOutcome
+
     data class Failed(val kind: SyncFailure) : SyncOutcome
 }
 
@@ -60,25 +71,66 @@ internal data class SyncStatus(
     val at: Long? = null,
 )
 
-internal enum class SyncDirection { Upload, Restore }
-
 /** One category of app data a sync carries; the confirm dialog lists what would be overwritten. */
 internal enum class SyncSection { Hosts, Profiles, Plugins, Settings, Keys }
 
+/** Which side of a [SyncConflict] the person kept. */
+internal enum class SyncConflictChoice { Local, Remote }
+
 /**
- * What a sync would do, shown for confirmation before anything is overwritten. [sections] are
- * the categories that differ between this device and the destination; [localNewer] warns on
- * restore that this device holds changes the remote does not.
+ * One item both sides changed differently since the last exchange. [key] is the engine's
+ * resolution token; [kindLabel] names the item's kind (a section label or a settings entry)
+ * and [name] its display text when the kind alone does not identify it. The deleted flags
+ * mark a conflict where one side removed the item and the other changed it.
+ */
+internal data class SyncConflict(
+    val key: String,
+    val section: SyncSection,
+    val kindLabel: Int,
+    val name: String?,
+    val localDeleted: Boolean,
+    val remoteDeleted: Boolean,
+)
+
+/**
+ * A run paused on conflicts: the items needing a per-side choice plus the categories that
+ * differ between the two sides, so the dialog can show the whole picture before writing.
+ */
+internal data class SyncConflictRequest(
+    val conflicts: List<SyncConflict>,
+    val sections: List<SyncSection>,
+)
+
+/**
+ * What a sync would do, shown for confirmation before anything is overwritten.
+ * [incoming] are the categories this device takes from the merge, [outgoing] the ones the
+ * remote takes; both are empty on an up-to-date run. Keys travel separately: [keysIncoming]
+ * is how many keys this device's set will hold after the run (null leaves it untouched),
+ * [keysOutgoing] the same for the remote file. [restore] marks the wholesale remote-over-local
+ * run, where [incoming] alone describes the overwrite.
  */
 internal data class SyncPlan(
-    val direction: SyncDirection,
-    val sections: List<SyncSection>,
-    val keysCount: Int,
-    /** Whether the destination already holds a keys file, for the restore dialog's keys line. */
+    val incoming: List<SyncSection>,
+    val outgoing: List<SyncSection>,
+    val keysIncoming: Int?,
+    val keysOutgoing: Int?,
+    /** Whether the remote already holds a keys file, for the clear-vs-set wording. */
     val remoteHasKeys: Boolean,
-    val localModifiedAt: Long,
-    val remoteModifiedAt: Long?,
-    val localNewer: Boolean,
+    val restore: Boolean,
+)
+
+/** Which side of a sync a pre-overwrite backup belongs to. */
+internal enum class SyncSnapshotOrigin { Local, Remote }
+
+/**
+ * One entry of the pre-overwrite backup list the settings page shows: when it was taken, which
+ * side's content it preserves and which categories that overwrite touched.
+ */
+internal data class SyncSnapshot(
+    val id: String,
+    val at: Long,
+    val origin: SyncSnapshotOrigin,
+    val sections: List<SyncSection>,
 )
 
 /** Why the sync passphrase is being asked for. */
