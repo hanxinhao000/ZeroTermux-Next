@@ -84,10 +84,10 @@ class RootfsInstallerTest {
                     RootfsUnpack.Result.Success(files = 1)
                 }
             },
-            setup = {
+            setup = { rootfs, _ ->
                 setupCalls++
-                File(it, "etc").mkdirs()
-                File(it, "etc/resolv.conf").writeText("nameserver 8.8.8.8\n")
+                File(rootfs, "etc").mkdirs()
+                File(rootfs, "etc/resolv.conf").writeText("nameserver 8.8.8.8\n")
             },
             startService = { serviceCalls++ },
         )
@@ -399,10 +399,10 @@ class RootfsInstallerTest {
             unpack = { _, _, _, _, _, _ ->
                 if (hangUnpack) awaitCancellation() else RootfsUnpack.Result.Success(files = 1)
             },
-            setup = {
+            setup = { rootfs, _ ->
                 setupCalls++
-                File(it, "etc").mkdirs()
-                File(it, "etc/resolv.conf").writeText("nameserver 8.8.8.8\n")
+                File(rootfs, "etc").mkdirs()
+                File(rootfs, "etc/resolv.conf").writeText("nameserver 8.8.8.8\n")
             },
             startService = {},
         )
@@ -602,7 +602,7 @@ class RootfsInstallerTest {
                 File(staging, "bin/sh").writeText("#!/bin/sh\n")
                 RootfsUnpack.Result.Success(files = 1)
             },
-            setup = {},
+            setup = { _, _ -> },
             startService = { gate.await() },
             dispatcher = Dispatchers.Default,
         )
@@ -641,7 +641,7 @@ class RootfsInstallerTest {
                 File(staging, "partial").writeText("half-written")
                 RootfsUnpack.Result.Failure(UnpackFailure.Unsafe)
             },
-            setup = {},
+            setup = { _, _ -> },
             startService = {},
         )
         val env = environment()
@@ -686,7 +686,7 @@ class RootfsInstallerTest {
             networkState = network,
             fetch = { _, _, _ -> DownloadResult.IoError("local imports never fetch") },
             unpack = { _, _, _, _, _, _ -> awaitCancellation() },
-            setup = {},
+            setup = { _, _ -> },
             startService = {},
         )
         val picked = pickedArchive(content = "x".repeat(8192))
@@ -719,7 +719,7 @@ class RootfsInstallerTest {
             networkState = network,
             fetch = { _, _, _ -> DownloadResult.IoError("local imports never fetch") },
             unpack = { _, _, _, _, _, _ -> awaitCancellation() },
-            setup = {},
+            setup = { _, _ -> },
             startService = {},
         )
         val picked = pickedArchive(content = "y".repeat(8192))
@@ -801,7 +801,7 @@ class RootfsInstallerTest {
                 File(staging, "bin").mkdirs()
                 RootfsUnpack.Result.Success(files = 1)
             },
-            setup = { File(it, "etc").mkdirs() },
+            setup = { rootfs, _ -> File(rootfs, "etc").mkdirs() },
             startService = {},
         )
         val picked = pickedArchive()
@@ -849,7 +849,7 @@ class RootfsInstallerTest {
                 staging.mkdirs()
                 RootfsUnpack.Result.Success(files = 1)
             },
-            setup = {},
+            setup = { _, _ -> },
             startService = {
                 started.countDown()
                 gate.await()
@@ -886,7 +886,7 @@ class RootfsInstallerTest {
                 File(staging, "partial").writeText("half-written")
                 throw IllegalStateException("corrupt header")
             },
-            setup = {},
+            setup = { _, _ -> },
             startService = {},
         )
         val env = environment()

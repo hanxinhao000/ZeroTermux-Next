@@ -38,6 +38,7 @@ class DistributionIdsTest {
             "alpine" to Distribution.Alpine,
             "kali" to Distribution.Kali,
             "arch" to Distribution.Arch,
+            "archarm" to Distribution.Arch,
             "fedora" to Distribution.Fedora,
             "rocky" to Distribution.Rocky,
             "opensuse" to Distribution.OpenSuse,

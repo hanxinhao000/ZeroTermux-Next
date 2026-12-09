@@ -14,6 +14,7 @@ import dev.zerotermux.download.NetworkState
 import dev.zerotermux.download.data.NetworkMonitor
 import dev.zerotermux.download.data.fetchDownload
 import dev.zerotermux.download.data.resolveDownloadTarget
+import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RootfsInstall
@@ -58,7 +59,7 @@ internal class RootfsInstaller(
     private val networkState: StateFlow<NetworkState>?,
     private val fetch: suspend (RootfsSource, File, (Long, Long) -> Unit) -> DownloadResult,
     private val unpack: suspend (File, File, File, RootfsSource, File?, (Long) -> Unit) -> RootfsUnpack.Result,
-    private val setup: (File) -> Unit,
+    private val setup: (File, LinuxEnvironment) -> Unit,
     private val startService: () -> Unit,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val offlinePauseLimitMs: Long = OFFLINE_INSTALL_LIMIT_MS,
@@ -407,7 +408,7 @@ internal class RootfsInstaller(
                 ),
             )
             try {
-                setup(rootfs)
+                setup(rootfs, environment)
             } catch (e: Exception) {
                 return fail(
                     id, EnvironmentFailure.Install.Files, RootfsInstall.Phase.Setup,
@@ -570,7 +571,14 @@ internal object RootfsInstalls {
                 }
                 resolved
             },
-            setup = { RootfsSetup.configure(it) },
+            setup = { rootfs, environment ->
+                RootfsSetup.configure(
+                    rootfs,
+                    userName = AndroidGroups.userName(),
+                    groups = AndroidGroups.groups(),
+                    archLinux = environment.distribution == Distribution.Arch,
+                )
+            },
             startService = {
                 try {
                     ContextCompat.startForegroundService(

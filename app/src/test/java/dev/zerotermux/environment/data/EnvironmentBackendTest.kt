@@ -107,7 +107,7 @@ class EnvironmentBackendTest {
             onBytes(12)
             RootfsUnpack.Result.Success(files = 1)
         },
-        setup = { rootfs ->
+        setup = { rootfs, _ ->
             File(rootfs, "etc").mkdirs()
             File(rootfs, "etc/resolv.conf").writeText("nameserver 8.8.8.8\n")
         },
@@ -365,7 +365,7 @@ class EnvironmentBackendTest {
                 onBytes(12)
                 RootfsUnpack.Result.Success(files = 1)
             },
-            setup = {},
+            setup = { _, _ -> },
             startService = {},
             dispatcher = Dispatchers.Unconfined,
         )

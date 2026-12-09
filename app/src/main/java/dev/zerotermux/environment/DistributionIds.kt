@@ -24,6 +24,8 @@ private val DISTRIBUTION_IDS = mapOf(
     "kali" to Distribution.Kali,
     "arch" to Distribution.Arch,
     "archlinux" to Distribution.Arch,
+    // Arch Linux ARM's os-release ID.
+    "archarm" to Distribution.Arch,
     "fedora" to Distribution.Fedora,
     "rocky" to Distribution.Rocky,
     "rockylinux" to Distribution.Rocky,

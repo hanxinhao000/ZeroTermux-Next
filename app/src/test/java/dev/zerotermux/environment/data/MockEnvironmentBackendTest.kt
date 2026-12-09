@@ -56,7 +56,7 @@ class MockEnvironmentBackendTest {
                     staging.mkdirs()
                     RootfsUnpack.Result.Success(files = 0)
                 },
-                setup = {},
+                setup = { _, _ -> },
                 startService = {},
             ),
             filesDir = filesDir,
