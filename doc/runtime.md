@@ -56,6 +56,7 @@
 - 导出 Termux 环境时写出原版的结构，原版 ZeroTermux 也能恢复，用户可以在新旧应用之间来回迁移；新版需要的信息放在根目录的 `zerotermux-next.json`，原版恢复时忽略它。
 - 导出发行版环境时只含 rootfs：`.tar.xz`（导入还接受 `.tar.gz`、`.tar.bz2` 与未压缩的 tar），根目录只有 `zerotermux-next.json`（`format` 为 `zerotermux-rootfs`，`schema`、名称、发行版、版本、架构、运行方式、创建时间、应用版本）和 `rootfs/`。体积更小，也不依赖某个版本的 Termux 或 PRoot。
 - 打包在环境内部完成：通过运行引擎以假 root 运行环境里的 `tar`，属主、权限和硬链接都是发行版内部看到的样子，不含 PRoot 留在本机的辅助文件；`/proc`、`/sys`、`/dev`、`/tmp`、`/run` 不打包。导入解包时缺哪个就在 rootfs 顶层建哪个空目录，已有的不动；`/tmp` 在属主清单里记为 1777，粘滞位由 chroot 首启的属主还原补上，PRoot 下为 0777。换引擎或换设备导入结果都一样。
+- 导出的 `.tar.xz` 用固定的 LZMA2 参数写出（2 MiB 字典、HC4 匹配查找器、normal 模式）：编码约需 16 MB 内存，最小堆只有 48 MB 的设备放不下默认预设的约 93 MB 编码表；解码按流头中的字典大小分配，旧包（8 MiB 字典）与新包都能在最小堆上解压。代价是体积略大：实测 245 MB 的 Ubuntu rootfs，新配置约 46 MB、默认预设约 42 MB，用时相当。
 
 不采用：
 

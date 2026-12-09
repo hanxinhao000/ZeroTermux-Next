@@ -31,6 +31,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.tukaani.xz.LZMA2Options
 import org.tukaani.xz.XZInputStream
 
 /**
@@ -253,6 +254,20 @@ class EnvironmentExporterTest {
         val state = exporter.states.value[99L]
         assertTrue(state is ExportJob.Failed && state.reason == ExportJob.Reason.Cancelled)
         assertEquals(1, deletes)
+    }
+
+    @Test
+    fun exportCompressionStaysInsideTheMinimumHeap() {
+        // The heap floor on the oldest supported devices is 48 MB. The preset-6 default this
+        // replaced allocated ~93 MiB of encoder tables and died with OutOfMemoryError; the
+        // fixed config must leave the estimate small enough that the rest of the app still
+        // fits, while the decoder side stays cheap for both dictionary sizes in the wild.
+        // xz-java reports memory usage in KiB.
+        val options = EnvironmentExporter.EXPORT_LZMA2
+        assertTrue("encoder estimate ${options.encoderMemoryUsage} KiB", options.encoderMemoryUsage <= 32 * 1024)
+        assertTrue("decoder estimate ${options.decoderMemoryUsage} KiB", options.decoderMemoryUsage <= 4 * 1024)
+        assertTrue(options.dictSize <= 2 * 1024 * 1024)
+        assertEquals(LZMA2Options.MF_HC4, options.matchFinder)
     }
 
     @Test

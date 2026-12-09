@@ -38,7 +38,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 import org.json.JSONObject
-import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream
+import org.tukaani.xz.LZMA2Options
+import org.tukaani.xz.XZOutputStream
 
 /**
  * Writes a real backup package for an environment (doc/runtime.md, "备份的导入与导出"):
@@ -194,7 +195,7 @@ internal class EnvironmentExporter(
                 }
             }
             val ok = try {
-                XZCompressorOutputStream(out.buffered()).use { xz ->
+                XZOutputStream(out.buffered(), EXPORT_LZMA2).use { xz ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
                         checkActive()
@@ -398,13 +399,34 @@ internal class EnvironmentExporter(
         return ExportPlan(spec, listOf(manifest))
     }
 
-    private companion object {
+    companion object {
         const val TAG = "EnvExport"
         const val MANIFEST_NAME = "zerotermux-next.json"
         const val GUEST_META = "/ztpkg"
         const val EXPORT_META_DIR = "ztpkg"
         const val TERMUX_FILES = "/data/data/com.termux/files"
         val EXPORT_EXCLUDED_TOP = setOf("proc", "sys", "dev", "tmp", "run", EXPORT_META_DIR)
+
+        /**
+         * The xz settings every export package is written with. Encoder memory is bounded
+         * by the dictionary and the match finder, and the smallest heap the app supports —
+         * 48 MiB on Android 10 devices — cannot hold the default preset's ~93 MiB of
+         * encoder tables (its 8 MiB dictionary drives a 64 MiB binary-tree array alone).
+         * A 2 MiB dictionary with the hash-chain finder keeps the encoder near 16 MiB,
+         * which leaves the rest of the heap to the app; decompression needs only ~2 MiB
+         * because the stream header carries the dictionary size. Preset parameters
+         * (lc/lp/pb, normal mode, niceLen 64) match preset 6's parsing effort.
+         */
+        internal val EXPORT_LZMA2 = LZMA2Options(
+            2 shl 20,
+            LZMA2Options.LC_DEFAULT,
+            LZMA2Options.LP_DEFAULT,
+            LZMA2Options.PB_DEFAULT,
+            LZMA2Options.MODE_NORMAL,
+            64,
+            LZMA2Options.MF_HC4,
+            0,
+        )
     }
 }
 
