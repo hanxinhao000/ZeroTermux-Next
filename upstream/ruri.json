@@ -8,7 +8,7 @@
   "source": "https://github.com/RuriOSS/ruri",
   "homepage": "https://github.com/RuriOSS/ruri",
   "kind": "git-source",
-  "version": "3.9.5",
+  "version": "v3.9.5",
   "commit": "c4e442de42674965f768b67df92d0c3d7aa91663",
   "tarball_sha256": "a168d6be7fbbcddabba60641b15938fe797d9869f2a06a963f802e402de6b519",
   "outputs": [

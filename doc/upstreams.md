@@ -14,7 +14,7 @@
 | libandroid-shmem | termux-package | 0.7 | PRoot 的依赖库：Android 共享内存 |
 | libtalloc | termux-package | 2.5.0 | PRoot 的依赖库：talloc 内存管理 |
 | proot | termux-package | 5.1.107.104 | PRoot 运行引擎：libproot.so 与加载器 libproot_loader.so |
-| ruri | git-source | 3.9.5 | 已 root 设备上发行版环境可选的 ruri chroot 运行引擎，打成 arm64 与 x86_64 原生库 |
+| ruri | git-source | v3.9.5 | 已 root 设备上发行版环境可选的 ruri chroot 运行引擎，打成 arm64 与 x86_64 原生库 |
 | termux-bootstrap | release-asset | bootstrap-2026.12.06-r1+apt.android-7 | Termux 官方初始文件包：解压后得到 Termux 前缀 |
 
 ## 登记格式
