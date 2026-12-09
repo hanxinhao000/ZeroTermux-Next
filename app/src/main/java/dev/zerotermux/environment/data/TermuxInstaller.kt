@@ -51,11 +51,12 @@ import kotlinx.coroutines.withContext
  * the new prefix.
  *
  * [state] is what the environment card reflects: Installing while work runs, Installed once
- * the prefix and the second stage are done, Failed with the reason otherwise. A failed or
- * interrupted run is recorded on disk and stays failed across restarts until [install] is
- * called explicitly; a retry resumes where it stopped — the downloader keeps its `.part`
- * file and the second stage is tracked by a marker, so calling [install] again only redoes
- * what is missing.
+ * the prefix and the second stage are done, Failed with the reason otherwise. A failed run
+ * is recorded on disk and stays failed across restarts until [install] is called explicitly;
+ * a run killed mid-install leaves only the in-progress marker, reads as [State.Interrupted]
+ * and is resumed by the backend's resumeInstalls on a normal launch. A retry resumes where
+ * it stopped — the downloader keeps its `.part` file and the second stage is tracked by a
+ * marker, so calling [install] again only redoes what is missing.
  */
 internal class TermuxInstaller(
     private val filesDir: File,
@@ -79,6 +80,13 @@ internal class TermuxInstaller(
 
         /** The prefix is unpacked and the second stage has run. */
         data object Installed : State
+
+        /**
+         * The last process died mid-install: `.installing` is on disk without
+         * `.install-failed`. Nothing is running, but the partial state resumes where it
+         * stopped — a normal launch picks it up again while repair mode leaves it waiting.
+         */
+        data class Interrupted(val phase: Phase) : State
 
         data class Failed(val reason: EnvironmentFailure.Install) : State
     }
@@ -168,9 +176,9 @@ internal class TermuxInstaller(
 
     /**
      * The state a fresh process derives from the files alone: a finished prefix and second
-     * stage read Installed; a recorded failure (`reason` in `.install-failed`) or an
-     * interrupted run (`.installing` left behind by a kill) read Failed; anything else is
-     * Idle and install() finishes what is missing.
+     * stage read Installed; a recorded failure (`reason` in `.install-failed`) reads Failed;
+     * an interrupted run (`.installing` left behind by a kill) reads Interrupted; anything
+     * else is Idle and install() finishes what is missing.
      */
     private fun initialState(): State = when {
         installed() && secondStageDone(release()?.version) -> State.Installed
@@ -186,12 +194,13 @@ internal class TermuxInstaller(
         return State.Failed(reason)
     }
 
-    private fun interruptedOrIdle(): State =
-        if (installingMarker().isFile) {
-            State.Failed(EnvironmentFailure.Install.Files)
-        } else {
-            State.Idle
-        }
+    private fun interruptedOrIdle(): State {
+        val marker = installingMarker()
+        if (!marker.isFile) return State.Idle
+        val phase = runCatching { marker.readText().trim() }.getOrNull()
+        val parsed = Phase.entries.firstOrNull { it.name == phase } ?: Phase.Download
+        return State.Interrupted(parsed)
+    }
 
     private fun markPhase(phase: Phase) {
         runCatching {

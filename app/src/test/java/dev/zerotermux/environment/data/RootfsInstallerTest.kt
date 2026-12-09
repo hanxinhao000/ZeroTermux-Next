@@ -32,8 +32,8 @@ import org.junit.rules.TemporaryFolder
 /**
  * The installer's contract: download, unpack and setup run in order, every failure maps onto the
  * environment card's [EnvironmentFailure.Install] reasons with the phase it died in, a finished
- * rootfs on disk is never re-downloaded, and deterministic failures wait for an explicit retry
- * while interrupted ones resume on their own.
+ * rootfs on disk is never re-downloaded, deterministic failures wait for an explicit retry,
+ * and an install killed mid-run reads Interrupted and resumes through install().
  */
 class RootfsInstallerTest {
 
@@ -298,7 +298,7 @@ class RootfsInstallerTest {
     }
 
     @Test
-    fun installKilledMidwayReadsAsFailedAfterRestart() = runBlocking {
+    fun installKilledMidwayReadsAsInterruptedAndResumes() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val installer = installer(scope)
         val env = environment()
@@ -315,14 +315,14 @@ class RootfsInstallerTest {
         }
         assertTrue(File(envDir(env.id), ".installing").isFile)
 
-        val restarted = installer(scope)
+        // No .install-failed was written, so the restart reads the run as interrupted —
+        // not failed — and install() picks it up where it stopped.
+        val restarted = installer()
         assertEquals(
-            RootfsInstall.Failed(EnvironmentFailure.Install.Files, RootfsInstall.Phase.Download),
+            RootfsInstall.Interrupted(RootfsInstall.Phase.Download),
             restarted.stateOf(env.id),
         )
 
-        // The explicit retry resumes the install and finishes it.
-        installer.cancelAndWait(env.id)
         fetchResult = null
         restarted.install(env)
         val deadline = System.currentTimeMillis() + 10_000
@@ -332,6 +332,67 @@ class RootfsInstallerTest {
             Thread.sleep(10)
         }
         assertEquals(RootfsInstall.Installed, restarted.stateOf(env.id))
+        installer.cancelAndWait(env.id)
+    }
+
+    @Test
+    fun installKilledDuringUnpackResumesWithoutDownloadingAgain() = runBlocking {
+        var hangUnpack = true
+        val installer = RootfsInstaller(
+            filesDir = filesDir,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            networkState = network,
+            fetch = { _, target, onProgress ->
+                fetchCalls++
+                target.parentFile?.mkdirs()
+                target.writeText("archive-bytes")
+                onProgress(target.length(), target.length())
+                DownloadResult.Success(target, singleConnectionFallback = false)
+            },
+            unpack = { _, _, _, _, _ ->
+                if (hangUnpack) awaitCancellation() else RootfsUnpack.Result.Success(files = 1)
+            },
+            setup = {
+                setupCalls++
+                File(it, "etc").mkdirs()
+                File(it, "etc/resolv.conf").writeText("nameserver 8.8.8.8\n")
+            },
+            startService = {},
+        )
+        val env = environment()
+        installer.install(env)
+        // The unpack phase marker is what a kill during unpack leaves behind.
+        val marker = File(envDir(env.id), ".installing")
+        val markerDeadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < markerDeadline) {
+            if (marker.isFile && marker.readText() == "Unpack") break
+            Thread.sleep(10)
+        }
+        assertEquals("Unpack", marker.readText())
+        assertTrue(File(envDir(env.id), "download/rootfs").isFile)
+
+        hangUnpack = false
+        // A fresh installer — the restarted process — reads Interrupted and resumes:
+        // the finished archive on disk means no second download.
+        val restarted = installer()
+        assertEquals(
+            RootfsInstall.Interrupted(RootfsInstall.Phase.Unpack),
+            restarted.stateOf(env.id),
+        )
+        restarted.install(env)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (restarted.stateOf(env.id) !is RootfsInstall.Installed &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(RootfsInstall.Installed, restarted.stateOf(env.id))
+        // One fetch (the killed run's) and one unpack (the resumed run's): the archive
+        // was kept, so the resume did not download again.
+        assertEquals(1, fetchCalls)
+        assertEquals(1, unpackCalls)
+        assertEquals(1, setupCalls)
+        installer.cancelAndWait(env.id)
     }
 
     @Test

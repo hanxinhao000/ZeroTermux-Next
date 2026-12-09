@@ -78,9 +78,11 @@ internal interface EnvironmentBackend {
      */
     fun install(id: Long)
     /**
-     * The app entered the foreground: resume installs that were waiting for it. Kept out of
-     * the backend's constructor because the backend may be built by the documents provider
-     * while the process is in the background, where a foreground service cannot start.
+     * The app entered the foreground: resume the installs a killed process left
+     * interrupted. Kept out of the backend's constructor because the backend may be built
+     * by the documents provider while the process is in the background, where a
+     * foreground service cannot start. Repair mode leaves them alone, and a recorded
+     * failure waits for the explicit [install] retry.
      */
     fun resumeInstalls()
 }
@@ -163,7 +165,12 @@ internal class MockEnvironmentBackend(
         // Repair mode leaves every install alone: resuming one is exactly what a broken
         // setup must not do, and the flag was set from the launch intent before this ran.
         if (RepairMode.requested) return
-        // A recorded failure waits for the explicit install() retry, like the rootfs side.
+        // Only an interrupted install resumes by itself, through the same install() a
+        // manual retry uses; a recorded failure waits for that retry instead.
+        state.value.environments
+            .filter { it.rootfs != null }
+            .filter { rootfsInstaller.stateOf(it.id) is RootfsInstall.Interrupted }
+            .forEach { install(it.id) }
         if (termuxEnabled && termux.state.value !is TermuxInstaller.State.Failed) termux.install()
     }
 
@@ -532,6 +539,7 @@ internal class MockEnvironmentBackend(
                 failure = install.reason,
             )
             is TermuxInstaller.State.Installing -> env.copy(status = EnvironmentStatus.Starting, failure = null)
+            is TermuxInstaller.State.Interrupted -> env.copy(status = EnvironmentStatus.Stopped, failure = null)
             TermuxInstaller.State.Idle ->
                 if (termux.installed()) env.copy(status = EnvironmentStatus.Ready, failure = null) else env
         }
@@ -549,6 +557,7 @@ internal class MockEnvironmentBackend(
             RootfsInstall.Installed -> EnvironmentStatus.Ready to null
             is RootfsInstall.Failed -> EnvironmentStatus.Failed to install.reason
             is RootfsInstall.Installing -> EnvironmentStatus.Starting to null
+            is RootfsInstall.Interrupted -> EnvironmentStatus.Stopped to null
             RootfsInstall.Idle ->
                 if (rootfsInstaller.installed(env)) {
                     EnvironmentStatus.Ready to null

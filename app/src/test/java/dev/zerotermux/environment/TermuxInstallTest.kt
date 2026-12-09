@@ -223,6 +223,31 @@ class TermuxInstallTest {
     }
 
     @Test
+    fun installKilledMidwayReadsAsInterruptedAndResumes() {
+        assumePosix()
+        // A fetch that never returns stands in for the process being killed mid-install:
+        // the job stays parked here, but a new installer has no memory of it.
+        val killed = fixture(
+            release("https://example.com/bootstrap-aarch64.zip"),
+            fetch = { _, _, _ -> awaitCancellation() },
+        )
+        killed.installer.install()
+        assertTrue(File(filesDir, "termux/.installing").isFile)
+
+        // No .install-failed was written, so the restart reads the run as interrupted
+        // and install() — the path resumeInstalls uses — finishes what is missing.
+        val restarted = fixture(release("https://example.com/bootstrap-aarch64.zip"))
+        assertEquals(
+            TermuxInstaller.State.Interrupted(TermuxInstaller.Phase.Download),
+            restarted.installer.state.value,
+        )
+        restarted.installer.install()
+        assertEquals(TermuxInstaller.State.Installed, restarted.installer.state.value)
+        assertEquals(1, restarted.fetchCalls.size)
+        assertEquals(1, restarted.secondStageCalls.size)
+    }
+
+    @Test
     fun cancelStopsTheInstallAndReturnsToIdle() {
         val fetchStarted = CountDownLatch(1)
         val fixture = fixture(

@@ -114,6 +114,7 @@ internal fun rootfsInstallPhases(install: RootfsInstall, fromCloud: Boolean): Li
     val labels = rootfsPhaseLabels(fromCloud)
     val current = when (install) {
         is RootfsInstall.Installing -> install.phase.ordinal
+        is RootfsInstall.Interrupted -> install.phase.ordinal
         is RootfsInstall.Failed -> install.phase.ordinal
         RootfsInstall.Installed -> labels.size
         RootfsInstall.Idle -> 0

@@ -45,10 +45,11 @@ import kotlinx.coroutines.launch
  *
  * Downloads outlive the creation screen: [startService] raises the foreground service that
  * keeps the process alive, and [states] is what both the creation screen and the environment
- * snapshot read. A run that fails — or is killed mid-install — is recorded on disk and stays
- * failed across restarts until [install] is called explicitly; a retry resumes where it
- * stopped because the downloader keeps its `.part` file and a finished archive is unpacked
- * again without re-downloading.
+ * snapshot read. A run that fails is recorded on disk and stays failed across restarts until
+ * [install] is called explicitly; a run killed mid-install leaves only the in-progress marker,
+ * reads as [RootfsInstall.Interrupted] and is resumed by the backend's resumeInstalls on a
+ * normal launch. A retry resumes where it stopped because the downloader keeps its `.part`
+ * file and a finished archive is unpacked again without re-downloading.
  */
 internal class RootfsInstaller(
     private val filesDir: File,
@@ -92,8 +93,8 @@ internal class RootfsInstaller(
     /**
      * The install state to show for [id]; Installed when the rootfs is ready regardless. With
      * no live job the answer comes from what the last process left on disk: a recorded failure
-     * or an interrupted run both read as [RootfsInstall.Failed], so a restart never turns a
-     * broken install back into "not installed yet".
+     * reads as [RootfsInstall.Failed] and an interrupted run as [RootfsInstall.Interrupted],
+     * so a restart never turns a broken install back into "not installed yet".
      */
     fun stateOf(id: Long): RootfsInstall =
         _states.value[id] ?: persistedState(id)
@@ -191,13 +192,13 @@ internal class RootfsInstaller(
     }
 
     /** `.installing` survives only when the process died mid-install; the phase is its content. */
-    private fun readInterrupted(id: Long): RootfsInstall.Failed? {
+    private fun readInterrupted(id: Long): RootfsInstall.Interrupted? {
         val marker = installingMarker(id)
         if (!marker.isFile) return null
         val phase = runCatching { marker.readText().trim() }.getOrNull()
         val parsed = RootfsInstall.Phase.entries.firstOrNull { it.name == phase }
             ?: RootfsInstall.Phase.Download
-        return RootfsInstall.Failed(EnvironmentFailure.Install.Files, parsed)
+        return RootfsInstall.Interrupted(parsed)
     }
 
     private fun markPhase(id: Long, phase: RootfsInstall.Phase) {

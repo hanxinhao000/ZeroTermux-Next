@@ -14,6 +14,13 @@ internal sealed interface RootfsInstall {
     /** The rootfs is unpacked and configured; sessions may attach a real process. */
     data object Installed : RootfsInstall
 
+    /**
+     * The last process died mid-install: `.installing` is on disk without `.install-failed`.
+     * Nothing is running, but the partial state resumes where it stopped — a normal launch
+     * picks it up again while repair mode leaves it waiting for the user.
+     */
+    data class Interrupted(val phase: Phase) : RootfsInstall
+
     data class Installing(
         val phase: Phase,
         val downloadedBytes: Long = 0,

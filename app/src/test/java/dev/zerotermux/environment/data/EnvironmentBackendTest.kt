@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import dev.zerotermux.common.RepairMode
 import dev.zerotermux.download.DownloadResult
 import dev.zerotermux.download.NetworkState
 import dev.zerotermux.environment.Distribution
@@ -12,9 +13,11 @@ import dev.zerotermux.runtime.data.TermuxBootstrap
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -79,16 +82,22 @@ class EnvironmentBackendTest {
         )
     }
 
-    private fun rootfsInstaller(scope: CoroutineScope) = RootfsInstaller(
-        filesDir = filesDir,
-        scope = scope,
-        networkState = network,
-        fetch = { _, target, onProgress ->
+    private val successfulFetch: suspend (RootfsSource, File, (Long, Long) -> Unit) -> DownloadResult =
+        { _, target, onProgress ->
             target.parentFile?.mkdirs()
             target.writeText("archive")
             onProgress(target.length(), target.length())
             DownloadResult.Success(target, singleConnectionFallback = false)
-        },
+        }
+
+    private fun rootfsInstaller(
+        scope: CoroutineScope,
+        fetch: (suspend (RootfsSource, File, (Long, Long) -> Unit) -> DownloadResult)? = null,
+    ) = RootfsInstaller(
+        filesDir = filesDir,
+        scope = scope,
+        networkState = network,
+        fetch = fetch ?: successfulFetch,
         unpack = { _, staging, _, _, onBytes ->
             staging.mkdirs()
             File(staging, "bin").mkdirs()
@@ -103,6 +112,55 @@ class EnvironmentBackendTest {
         startService = {},
         dispatcher = Dispatchers.Unconfined,
     )
+
+    private class RestartedInstall(
+        val backend: MockEnvironmentBackend,
+        val installer: RootfsInstaller,
+        val fetches: AtomicInteger,
+    )
+
+    /**
+     * A first backend whose install is parked inside [fetch] — the `.installing` marker it
+     * leaves is what a killed process leaves behind.
+     */
+    private fun backendWithParkedInstall(
+        prefs: FakePreferences,
+        scope: CoroutineScope,
+        fetch: suspend (RootfsSource, File, (Long, Long) -> Unit) -> DownloadResult,
+    ): Pair<MockEnvironmentBackend, Long> {
+        val first = MockEnvironmentBackend(
+            preferences = prefs,
+            termux = termuxInstaller(scope),
+            rootfsInstaller = rootfsInstaller(scope, fetch),
+            filesDir = filesDir,
+            scope = scope,
+        )
+        val id = first.createEnvironment(
+            Distribution.Debian, "boxed", RuntimeKind.PRoot, null, null, source(),
+        )
+        return first to id
+    }
+
+    /** The "restarted" backend over the same files and records [backendWithParkedInstall] used. */
+    private fun restartedBackend(
+        prefs: FakePreferences,
+        fetch: (suspend (RootfsSource, File, (Long, Long) -> Unit) -> DownloadResult)? = null,
+    ): RestartedInstall {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val fetches = AtomicInteger()
+        val installer = rootfsInstaller(scope) { source, target, onProgress ->
+            fetches.incrementAndGet()
+            fetch?.invoke(source, target, onProgress) ?: successfulFetch(source, target, onProgress)
+        }
+        val backend = MockEnvironmentBackend(
+            preferences = prefs,
+            termux = termuxInstaller(scope),
+            rootfsInstaller = installer,
+            filesDir = filesDir,
+            scope = scope,
+        )
+        return RestartedInstall(backend, installer, fetches)
+    }
 
     private fun backend(
         prefs: FakePreferences = FakePreferences(emptyMap()),
@@ -363,5 +421,71 @@ class EnvironmentBackendTest {
         assertEquals(RuntimeProfileStore.EXAMPLE_DEVELOPMENT, env(backend, id).profileId)
         backend.setRuntime(id, RuntimeKind.ChrootNg)
         assertNull(env(backend, id).profileId)
+    }
+
+    @Test
+    fun `resumeInstalls continues an install killed mid-download`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val prefs = FakePreferences(emptyMap())
+        val (_, id) = backendWithParkedInstall(prefs, scope) { _, _, _ -> awaitCancellation() }
+        assertTrue(File(filesDir, "environments/$id/.installing").isFile)
+
+        // The restarted backend reads the leftover marker as interrupted — stopped,
+        // not failed — and resumeInstalls() runs the same install() a retry would.
+        val restarted = restartedBackend(prefs)
+        val interrupted = RootfsInstall.Interrupted(RootfsInstall.Phase.Download)
+        assertEquals(interrupted, restarted.installer.stateOf(id))
+        assertEquals(interrupted, env(restarted.backend, id).install)
+        assertEquals(EnvironmentStatus.Stopped, env(restarted.backend, id).status)
+
+        restarted.backend.resumeInstalls()
+
+        val deadline = System.currentTimeMillis() + 10_000
+        while (restarted.installer.stateOf(id) !is RootfsInstall.Installed &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(RootfsInstall.Installed, restarted.installer.stateOf(id))
+        assertEquals(1, restarted.fetches.get())
+        assertEquals(EnvironmentStatus.Ready, env(restarted.backend, id).status)
+    }
+
+    @Test
+    fun `resumeInstalls leaves an interrupted install alone in repair mode`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val prefs = FakePreferences(emptyMap())
+        val (_, id) = backendWithParkedInstall(prefs, scope) { _, _, _ -> awaitCancellation() }
+
+        val restarted = restartedBackend(prefs)
+        RepairMode.requested = true
+        try {
+            restarted.backend.resumeInstalls()
+        } finally {
+            RepairMode.requested = false
+        }
+
+        assertEquals(0, restarted.fetches.get())
+        assertEquals(
+            RootfsInstall.Interrupted(RootfsInstall.Phase.Download),
+            restarted.installer.stateOf(id),
+        )
+        assertEquals(EnvironmentStatus.Stopped, env(restarted.backend, id).status)
+    }
+
+    @Test
+    fun `resumeInstalls leaves a recorded failure for the user`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val prefs = FakePreferences(emptyMap())
+        val (_, id) = backendWithParkedInstall(prefs, scope) { _, _, _ ->
+            DownloadResult.IoError("down")
+        }
+
+        val restarted = restartedBackend(prefs)
+        restarted.backend.resumeInstalls()
+
+        assertEquals(0, restarted.fetches.get())
+        assertTrue(restarted.installer.stateOf(id) is RootfsInstall.Failed)
+        assertEquals(EnvironmentStatus.Failed, env(restarted.backend, id).status)
     }
 }

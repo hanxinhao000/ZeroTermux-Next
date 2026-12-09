@@ -147,6 +147,11 @@ internal class RealEnvironmentBackend(
         // Repair mode leaves every install alone: resuming one is exactly what a broken
         // setup must not do, and the flag was set from the launch intent before this ran.
         if (RepairMode.requested) return
+        // Only an install the last process left mid-run resumes by itself, through the
+        // same install() a manual retry uses; a recorded failure waits for that retry.
+        records.filter { it.rootfs != null }
+            .filter { rootfsInstaller.stateOf(it.id) is RootfsInstall.Interrupted }
+            .forEach { install(it.id) }
         // A recorded failure waits for the explicit install() retry, like the rootfs side.
         if (termuxEnabled &&
             !imports.importing(TERMUX_ENVIRONMENT_ID) &&
@@ -714,6 +719,7 @@ internal class RealEnvironmentBackend(
                 TermuxInstaller.State.Installed -> EnvironmentStatus.Ready to null
                 is TermuxInstaller.State.Failed -> EnvironmentStatus.Failed to install.reason
                 is TermuxInstaller.State.Installing -> EnvironmentStatus.Starting to null
+                is TermuxInstaller.State.Interrupted -> EnvironmentStatus.Stopped to null
                 TermuxInstaller.State.Idle ->
                     if (termux.installed()) EnvironmentStatus.Ready to null else EnvironmentStatus.Stopped to null
             }
@@ -723,6 +729,7 @@ internal class RealEnvironmentBackend(
                 RootfsInstall.Installed -> installedStatus(env)
                 is RootfsInstall.Failed -> EnvironmentStatus.Failed to rootfsInstall.reason
                 is RootfsInstall.Installing -> EnvironmentStatus.Starting to null
+                is RootfsInstall.Interrupted -> EnvironmentStatus.Stopped to null
                 RootfsInstall.Idle ->
                     if (rootfsInstaller.installed(env)) {
                         installedStatus(env)
