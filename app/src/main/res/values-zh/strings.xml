@@ -55,7 +55,7 @@
     <string name="profile_dns">DNS 服务器</string>
     <string name="profile_dns_hint">用逗号分隔；留空则跟随网络</string>
     <string name="profile_fake_root">模拟 root 身份</string>
-    <string name="profile_fake_root_body">让程序视当前为 root 身份，软件包管理器通常需要此项。</string>
+    <string name="profile_fake_root_body">让程序认为当前身份是 root，软件包管理器通常需要此项。</string>
     <string name="profile_isolate">独立命名空间</string>
     <string name="profile_isolate_body">进程、挂载和主机名与 Android 分开。</string>
     <string name="profile_memory">内存上限（MB）</string>
