@@ -612,5 +612,5 @@ internal fun mockShellIdentity(environment: LinuxEnvironment): Pair<String, Stri
         Distribution.Debian -> "dev" to "debian"
         Distribution.Ubuntu -> "dev" to "ubuntu"
         Distribution.Alpine -> "root" to "alpine"
-        Distribution.Other -> "dev" to (environment.rootfs?.distribution ?: "linux")
+        Distribution.Other, Distribution.Kali, Distribution.Arch, Distribution.Fedora, Distribution.Rocky, Distribution.OpenSuse, Distribution.OpenEuler, Distribution.Void -> "dev" to (environment.rootfs?.distribution ?: "linux")
     }

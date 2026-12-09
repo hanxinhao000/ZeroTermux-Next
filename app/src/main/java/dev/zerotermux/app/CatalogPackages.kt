@@ -45,6 +45,13 @@ internal fun catalogBucket(distribution: String): Distribution = when (distribut
     "debian" -> Distribution.Debian
     "ubuntu" -> Distribution.Ubuntu
     "alpine" -> Distribution.Alpine
+    "kali" -> Distribution.Kali
+    "archlinux" -> Distribution.Arch
+    "fedora" -> Distribution.Fedora
+    "rockylinux" -> Distribution.Rocky
+    "opensuse" -> Distribution.OpenSuse
+    "openeuler" -> Distribution.OpenEuler
+    "voidlinux" -> Distribution.Void
     "termux" -> Distribution.Termux
     else -> Distribution.Other
 }

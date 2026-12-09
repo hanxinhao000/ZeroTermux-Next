@@ -93,7 +93,7 @@ internal enum class EnvironmentStatus { Running, Stopped, Ready, Starting, Faile
  * The distribution buckets the app has icons and labels for. [Other] covers rootfs packages whose
  * catalog `distribution` is none of the named ones; their real id stays on [LinuxEnvironment.rootfs].
  */
-internal enum class Distribution { Debian, Ubuntu, Alpine, Termux, Other }
+internal enum class Distribution { Debian, Ubuntu, Alpine, Kali, Arch, Fedora, Rocky, OpenSuse, OpenEuler, Void, Termux, Other }
 
 /**
  * Why an environment's last start or install failed; null while it is healthy or running.
@@ -120,6 +120,13 @@ internal val Distribution.label: Int
         Distribution.Debian -> R.string.distro_debian
         Distribution.Ubuntu -> R.string.distro_ubuntu
         Distribution.Alpine -> R.string.distro_alpine
+        Distribution.Kali -> R.string.distro_kali
+        Distribution.Arch -> R.string.distro_arch
+        Distribution.Fedora -> R.string.distro_fedora
+        Distribution.Rocky -> R.string.distro_rocky
+        Distribution.OpenSuse -> R.string.distro_opensuse
+        Distribution.OpenEuler -> R.string.distro_openeuler
+        Distribution.Void -> R.string.distro_void
         Distribution.Termux -> R.string.native_environment
         Distribution.Other -> R.string.distro_other
     }

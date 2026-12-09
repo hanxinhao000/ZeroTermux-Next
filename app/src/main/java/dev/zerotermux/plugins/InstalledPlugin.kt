@@ -77,7 +77,7 @@ internal val Distribution.pluginEnvironment: PluginEnvironment
         Distribution.Debian -> PluginEnvironment.Debian
         Distribution.Ubuntu -> PluginEnvironment.Ubuntu
         Distribution.Alpine -> PluginEnvironment.Alpine
-        Distribution.Other -> PluginEnvironment.Other
+        Distribution.Other, Distribution.Kali, Distribution.Arch, Distribution.Fedora, Distribution.Rocky, Distribution.OpenSuse, Distribution.OpenEuler, Distribution.Void -> PluginEnvironment.Other
     }
 
 /**

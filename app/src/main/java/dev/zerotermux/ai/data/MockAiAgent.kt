@@ -143,6 +143,7 @@ private enum class PackageManager(val refresh: String, val install: String, val 
             Distribution.Termux -> Pkg
             // apt covers Debian-likes and the generic bucket the catalog's other distros land in.
             Distribution.Debian, Distribution.Ubuntu, Distribution.Other, null -> Apt
+            Distribution.Kali, Distribution.Arch, Distribution.Fedora, Distribution.Rocky, Distribution.OpenSuse, Distribution.OpenEuler, Distribution.Void -> Apt
         }
     }
 }

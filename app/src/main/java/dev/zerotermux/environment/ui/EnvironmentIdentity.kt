@@ -57,7 +57,15 @@ internal fun DistributionIcon(distribution: Distribution, size: Dp = 40.dp) {
     val mark = when (distribution) {
         Distribution.Debian -> R.drawable.logo_debian
         Distribution.Ubuntu -> R.drawable.logo_ubuntu
-        Distribution.Alpine, Distribution.Termux, Distribution.Other -> null
+        Distribution.Alpine -> R.drawable.logo_alpine
+        Distribution.Kali -> R.drawable.logo_kali
+        Distribution.Arch -> R.drawable.logo_arch
+        Distribution.Fedora -> R.drawable.logo_fedora
+        Distribution.Rocky -> R.drawable.logo_rocky
+        Distribution.OpenSuse -> R.drawable.logo_opensuse
+        Distribution.OpenEuler -> R.drawable.logo_openeuler
+        Distribution.Void -> R.drawable.logo_void
+        Distribution.Termux, Distribution.Other -> null
     }
     val accent = distribution.accent()
     Surface(
@@ -83,5 +91,12 @@ internal fun Distribution.accent(): Color = when (this) {
     Distribution.Debian -> Color(0xFFC70036)
     Distribution.Ubuntu -> Color(0xFFE95420)
     Distribution.Alpine -> Color(0xFF0D7FB0)
+    Distribution.Kali -> Color(0xFF367BF0)
+    Distribution.Arch -> Color(0xFF1793D1)
+    Distribution.Fedora -> Color(0xFF51A2DA)
+    Distribution.Rocky -> Color(0xFF10B981)
+    Distribution.OpenSuse -> Color(0xFF73BA25)
+    Distribution.OpenEuler -> Color(0xFF002FA7)
+    Distribution.Void -> Color(0xFF478061)
     Distribution.Termux, Distribution.Other -> MaterialTheme.colorScheme.primary
 }

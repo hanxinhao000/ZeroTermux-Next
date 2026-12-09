@@ -137,6 +137,13 @@
     <string name="distro_debian" translatable="false">Debian 13</string>
     <string name="distro_ubuntu" translatable="false">Ubuntu 26.04</string>
     <string name="distro_alpine" translatable="false">Alpine Linux</string>
+    <string name="distro_kali" translatable="false">Kali Linux</string>
+    <string name="distro_arch" translatable="false">Arch Linux</string>
+    <string name="distro_fedora" translatable="false">Fedora</string>
+    <string name="distro_rocky" translatable="false">Rocky Linux</string>
+    <string name="distro_opensuse" translatable="false">openSUSE</string>
+    <string name="distro_openeuler" translatable="false">openEuler</string>
+    <string name="distro_void" translatable="false">Void Linux</string>
     <string name="native_environment">Native Termux</string>
     <string name="close">Close</string>
     <string name="my_environments">Environments</string>
