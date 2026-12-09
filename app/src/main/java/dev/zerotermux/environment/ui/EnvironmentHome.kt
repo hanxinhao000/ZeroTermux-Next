@@ -331,9 +331,15 @@ private fun FirstRunCard(
                 }
             }
         }
-        HomeGroupHeading(stringResource(R.string.other_ways))
+        // Without a recommended card these rows are the only ways in, so they read as the start,
+        // not as alternatives to something that is not there.
+        HomeGroupHeading(stringResource(if (recommended != null) R.string.other_ways else R.string.first_run_title))
         if (catalogConfigured) {
-            AppActionRow(stringResource(R.string.other_distributions), onOtherDistribution, icon = R.drawable.ic_layers)
+            AppActionRow(
+                stringResource(if (recommended != null) R.string.other_distributions else R.string.from_cloud),
+                onOtherDistribution,
+                icon = R.drawable.ic_layers,
+            )
         }
         AppActionRow(stringResource(R.string.enable_termux), onEnableTermux, icon = R.drawable.ic_terminal)
         AppActionRow(stringResource(R.string.add_ssh_host), onAddSsh, icon = R.drawable.ic_add)

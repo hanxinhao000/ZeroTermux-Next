@@ -350,13 +350,19 @@ internal fun CreateEnvironmentScreen(
         }
     }
 
+    val installs by installStates.collectAsStateWithLifecycle()
+    val install = createdId?.let { installs[it] } ?: RootfsInstall.Idle
     val heading = when (stage) {
         CreationStage.Sources -> R.string.create_environment_title
         CreationStage.CloudCatalog -> R.string.from_cloud
         CreationStage.LocalFile -> R.string.from_local
         CreationStage.Review -> R.string.confirm_environment
         CreationStage.Transfer -> when {
-            realInstall -> R.string.install_environment
+            realInstall -> when (install) {
+                RootfsInstall.Installed -> R.string.environment_created
+                is RootfsInstall.Failed -> R.string.install_failed_title
+                else -> R.string.install_environment
+            }
             source == CreationSource.Cloud -> R.string.cloud_transfer
             else -> R.string.local_transfer
         }
@@ -596,8 +602,6 @@ internal fun CreateEnvironmentScreen(
                 }
                 CreationStage.Transfer, CreationStage.Failed, CreationStage.Complete -> item {
                     if (realInstall) {
-                        val installs by installStates.collectAsStateWithLifecycle()
-                        val install = createdId?.let { installs[it] } ?: RootfsInstall.Idle
                         val failure = install as? RootfsInstall.Failed
                         InstallProgress(
                             name = name,
@@ -606,6 +610,9 @@ internal fun CreateEnvironmentScreen(
                             phases = rootfsInstallPhases(install, fromCloud = source == CreationSource.Cloud),
                             finished = install == RootfsInstall.Installed,
                             failureText = failure?.let { stringResource(it.reason.failureLabel) },
+                            // Only a download can continue where it stopped; a later step starts over.
+                            retryLabel = if (failure?.phase == RootfsInstall.Phase.Download) R.string.install_resume
+                            else R.string.retry,
                             onRetry = { createdId?.let(onResumeInstall) },
                             onCancel = ::cancelTransfer,
                             onStart = createdId?.let { id -> { onStart(id) } },
@@ -634,6 +641,7 @@ internal fun CreateEnvironmentScreen(
                             } else {
                                 null
                             },
+                            retryLabel = R.string.install_resume,
                             onRetry = ::resumeTransfer,
                             onCancel = ::goBack,
                             onStart = createdId?.let { id -> { onStart(id) } },

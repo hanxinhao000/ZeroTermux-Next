@@ -560,6 +560,7 @@
     <string name="metric_cpu_trend">Recent CPU usage trend</string>
     <string name="install_phase_download">Download</string>
     <string name="install_environment">Installing environment</string>
+    <string name="install_failed_title">Installation failed</string>
     <string name="install_phase_read">Read backup</string>
     <string name="install_phase_extract">Extract files</string>
     <string name="install_phase_configure">First-time setup</string>

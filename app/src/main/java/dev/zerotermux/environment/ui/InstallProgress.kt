@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -160,6 +161,7 @@ internal fun InstallProgress(
     phases: List<InstallPhase>,
     finished: Boolean,
     failureText: String?,
+    @StringRes retryLabel: Int,
     onRetry: () -> Unit,
     onCancel: () -> Unit,
     onStart: (() -> Unit)?,
@@ -231,7 +233,7 @@ internal fun InstallProgress(
                     }
                     if (isFailed) {
                         Button(onClick = onRetry, elevation = null, modifier = Modifier.padding(start = 8.dp)) {
-                            Text(stringResource(R.string.install_resume))
+                            Text(stringResource(retryLabel))
                         }
                     }
                 }

@@ -527,6 +527,7 @@
     <string name="metric_cpu_trend">最近 CPU 占用趋势</string>
     <string name="install_phase_download">下载</string>
     <string name="install_environment">正在安装环境</string>
+    <string name="install_failed_title">安装失败</string>
     <string name="install_phase_read">读取备份</string>
     <string name="install_phase_extract">解压文件</string>
     <string name="install_phase_configure">首次配置</string>
