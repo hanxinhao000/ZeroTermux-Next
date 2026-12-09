@@ -357,7 +357,7 @@ internal fun SyncSettingsPage(
                                     ),
                                 ),
                                 supporting = snapshot.sections.map { sectionLabel(it) }
-                                    .joinToString(stringResource(R.string.sync_list_separator)),
+                                    .joinToString(stringResource(R.string.list_separator)),
                                 icon = R.drawable.ic_history,
                                 onClick = { pendingSnapshot = snapshot },
                             )

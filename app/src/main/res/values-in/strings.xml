@@ -219,7 +219,6 @@
     <string name="sync_section_plugins">Plugin</string>
     <string name="sync_section_settings">Tampilan dan bahasa</string>
     <string name="sync_section_keys">Kunci privat SSH</string>
-    <string name="sync_list_separator">, </string>
     <string name="sync_webdav_password">Kata sandi</string>
     <string name="sync_secret_clear">Hapus</string>
     <string name="sync_secret_unreadable">Kata sandi atau token tersimpan tidak dapat dibaca. Masukkan kembali.</string>
@@ -404,7 +403,7 @@
     <string name="plugin_prootkit_about">Sekumpulan perkakas sistem yang bergantung pada penanganan jalur PRoot; hanya menyatakan dukungan untuk runtime PRoot.</string>
     <string name="plugin_prootkit_exec1">Membaca dan menulis jalur sistem di dalam lingkungan PRoot</string>
     <string name="zerotermux_team">Tim ZeroTermux</string>
-    <string name="list_separator">, </string>
+    <string name="list_separator">", "</string>
     <string name="just_now">baru saja</string>
     <string name="plugin_install_to">Instal ke</string>
     <string name="plugin_install_to_body">Pilih lingkungan yang menggunakan plugin ini.</string>

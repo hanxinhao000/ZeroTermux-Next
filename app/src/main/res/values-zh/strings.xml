@@ -221,7 +221,6 @@
     <string name="sync_section_plugins">插件</string>
     <string name="sync_section_settings">外观与语言</string>
     <string name="sync_section_keys">SSH 私钥</string>
-    <string name="sync_list_separator">、</string>
     <string name="sync_webdav_password">密码</string>
     <string name="sync_secret_clear">清除</string>
     <string name="sync_secret_unreadable">保存的密码或令牌无法读取，请重新填写</string>

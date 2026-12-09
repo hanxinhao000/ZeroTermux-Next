@@ -219,7 +219,6 @@
     <string name="sync_section_plugins">Plugins</string>
     <string name="sync_section_settings">Apparence et langue</string>
     <string name="sync_section_keys">Clés SSH privées</string>
-    <string name="sync_list_separator">, </string>
     <string name="sync_webdav_password">Mot de passe</string>
     <string name="sync_secret_clear">Effacer</string>
     <string name="sync_secret_unreadable">Le mot de passe ou le jeton enregistré est illisible. Saisissez-le à nouveau.</string>
@@ -404,7 +403,7 @@
     <string name="plugin_prootkit_about">Un ensemble d\'outils système qui dépendent de la gestion des chemins de PRoot ; il déclare ne prendre en charge que le mode d\'exécution PRoot.</string>
     <string name="plugin_prootkit_exec1">Lit et écrit les chemins système dans les environnements PRoot</string>
     <string name="zerotermux_team">Équipe ZeroTermux</string>
-    <string name="list_separator">, </string>
+    <string name="list_separator">", "</string>
     <string name="just_now">à l\'instant</string>
     <string name="plugin_install_to">Installer dans</string>
     <string name="plugin_install_to_body">Choisissez les environnements qui utiliseront ce plugin.</string>

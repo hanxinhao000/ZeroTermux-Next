@@ -82,6 +82,10 @@ def escape(text):
     # A leading @ or ? would be read as a resource reference.
     if escaped[:1] in ("@", "?"):
         escaped = "\\" + escaped
+    # Android trims leading and trailing spaces outside quotes, which turns a separator such as
+    # ", " into ","; quoting keeps them (inner quotes are already escaped above).
+    if escaped != escaped.strip(" "):
+        escaped = '"' + escaped + '"'
     return escaped
 
 

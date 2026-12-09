@@ -52,8 +52,8 @@ internal fun SyncConfirmDialog(plan: SyncPlan, onConfirm: () -> Unit, onDismiss:
     for (section in plan.outgoing) {
         if (section != SyncSection.Keys) outgoingLabels += sectionLabel(section)
     }
-    val incoming = incomingLabels.joinToString(stringResource(R.string.sync_list_separator))
-    val outgoing = outgoingLabels.joinToString(stringResource(R.string.sync_list_separator))
+    val incoming = incomingLabels.joinToString(stringResource(R.string.list_separator))
+    val outgoing = outgoingLabels.joinToString(stringResource(R.string.list_separator))
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {

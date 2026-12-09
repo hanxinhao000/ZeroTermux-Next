@@ -218,7 +218,6 @@ sync_section_profiles,,Runtime profiles,运行配置,ランタイムプロファ
 sync_section_plugins,,Plugins,插件,プラグイン,
 sync_section_settings,,Appearance and language,外观与语言,外観と言語,
 sync_section_keys,,SSH private keys,SSH 私钥,SSH 秘密鍵,
-sync_list_separator,,", ",、,、,
 sync_webdav_password,,Password,密码,パスワード,
 sync_secret_clear,,Clear,清除,消去,
 sync_secret_unreadable,,A saved password or token cannot be read. Enter it again.,保存的密码或令牌无法读取，请重新填写,保存したパスワードまたはトークンを読み取れません。もう一度入力してください。,

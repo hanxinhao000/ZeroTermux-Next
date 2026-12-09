@@ -241,7 +241,6 @@
     <string name="sync_section_plugins">Plugins</string>
     <string name="sync_section_settings">Appearance and language</string>
     <string name="sync_section_keys">SSH private keys</string>
-    <string name="sync_list_separator">, </string>
     <string name="sync_webdav_password">Password</string>
     <string name="sync_secret_clear">Clear</string>
     <string name="sync_secret_unreadable">A saved password or token cannot be read. Enter it again.</string>
