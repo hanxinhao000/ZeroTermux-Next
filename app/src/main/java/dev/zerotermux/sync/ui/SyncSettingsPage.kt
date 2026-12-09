@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -63,6 +64,8 @@ import dev.zerotermux.sync.SyncOutcome
 import dev.zerotermux.sync.SyncPassphraseRequest
 import dev.zerotermux.sync.SyncPlan
 import dev.zerotermux.sync.SyncSection
+import dev.zerotermux.sync.SyncSnapshot
+import dev.zerotermux.sync.SyncSnapshotOrigin
 import dev.zerotermux.sync.SyncStatus
 import java.net.URI
 
@@ -81,6 +84,7 @@ internal fun SyncSettingsPage(
     status: SyncStatus,
     plan: SyncPlan?,
     conflicts: SyncConflictRequest?,
+    snapshots: List<SyncSnapshot>,
     passphraseRequest: SyncPassphraseRequest?,
     authRequest: SyncAuthRequest?,
     workersTokenSet: Boolean,
@@ -101,6 +105,7 @@ internal fun SyncSettingsPage(
     onDismissPlan: () -> Unit,
     onResolveConflicts: (Map<String, SyncConflictChoice>) -> Unit,
     onDismissConflicts: () -> Unit,
+    onRestoreSnapshot: (String) -> Unit,
     onPassphrase: (String) -> Unit,
     onCancelPassphrase: () -> Unit,
     onSetSyncPassphrase: (String) -> Unit,
@@ -124,6 +129,7 @@ internal fun SyncSettingsPage(
     var apiToken by remember(method) { mutableStateOf("") }
     var webdavPassword by remember(method) { mutableStateOf("") }
     var setupPassphrase by rememberSaveable { mutableStateOf(false) }
+    var pendingSnapshot by remember { mutableStateOf<SyncSnapshot?>(null) }
     val authentication = SshAuthentication(authMethod, keyId)
     val tokenSet = apiToken.isNotBlank() || workersTokenSet
     val config = buildSyncConfiguration(method, address, username, directory, port, authentication, tokenSet)
@@ -306,6 +312,48 @@ internal fun SyncSettingsPage(
                         trailingContent = { Switch(checked = autoSyncEnabled, onCheckedChange = null) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
+                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.sync_snapshots), style = MaterialTheme.typography.titleSmall)
+                        if (snapshots.isEmpty()) {
+                            Text(
+                                stringResource(R.string.sync_snapshots_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            snapshots.forEach { snapshot ->
+                                ListItem(
+                                    modifier = Modifier.clickable { pendingSnapshot = snapshot },
+                                    headlineContent = {
+                                        Text(
+                                            facts(
+                                                relativeTime(snapshot.at, rememberNow()),
+                                                stringResource(
+                                                    if (snapshot.origin == SyncSnapshotOrigin.Local) {
+                                                        R.string.sync_snapshot_origin_local
+                                                    } else {
+                                                        R.string.sync_snapshot_origin_remote
+                                                    },
+                                                ),
+                                            ),
+                                        )
+                                    },
+                                    supportingContent = {
+                                        val labels = ArrayList<String>()
+                                        for (section in snapshot.sections) {
+                                            labels += sectionLabel(section)
+                                        }
+                                        Text(
+                                            labels.joinToString(
+                                                stringResource(R.string.sync_list_separator),
+                                            ),
+                                        )
+                                    },
+                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -344,6 +392,28 @@ internal fun SyncSettingsPage(
     plan?.let { SyncConfirmDialog(it, onConfirm = onConfirmPlan, onDismiss = onDismissPlan) }
     conflicts?.let {
         SyncConflictDialog(it, onResolve = onResolveConflicts, onDismiss = onDismissConflicts)
+    }
+    pendingSnapshot?.let { snapshot ->
+        AlertDialog(
+            onDismissRequest = { pendingSnapshot = null },
+            title = { Text(stringResource(R.string.sync_snapshot_confirm_title)) },
+            text = { Text(stringResource(R.string.sync_snapshot_confirm_body)) },
+            dismissButton = {
+                ActionTextButton(onClick = { pendingSnapshot = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+            confirmButton = {
+                ActionTextButton(
+                    onClick = {
+                        pendingSnapshot = null
+                        onRestoreSnapshot(snapshot.id)
+                    },
+                ) {
+                    Text(stringResource(R.string.sync_snapshot_restore))
+                }
+            },
+        )
     }
     passphraseRequest?.let { SyncPassphraseDialog(it, onAnswer = onPassphrase, onCancel = onCancelPassphrase) }
     if (setupPassphrase) {

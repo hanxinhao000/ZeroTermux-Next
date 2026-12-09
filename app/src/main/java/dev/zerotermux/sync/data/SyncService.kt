@@ -26,6 +26,8 @@ import dev.zerotermux.sync.SyncPassphraseRequest
 import dev.zerotermux.sync.SyncConflictChoice
 import dev.zerotermux.sync.SyncConflictRequest
 import dev.zerotermux.sync.SyncPlan
+import dev.zerotermux.sync.SyncSnapshot
+import dev.zerotermux.sync.SyncSnapshotOrigin
 import dev.zerotermux.sync.SyncStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -50,10 +52,12 @@ internal class SyncService(
     private val exportConfig: () -> SyncAppConfig,
     private val importConfig: suspend (SyncAppConfig) -> Unit,
     private val baselineStore: SyncBaselineStore,
+    private val snapshotStore: SyncSnapshotStore,
 ) {
     private val engine = SyncEngine(
         settings = settings,
         baselineStore = baselineStore,
+        snapshotStore = snapshotStore,
         exportConfig = exportConfig,
         importConfig = importConfig,
         exportKeys = { exportKeyMaterials() },
@@ -71,14 +75,28 @@ internal class SyncService(
     val passphraseRequest = MutableStateFlow<SyncPassphraseRequest?>(null)
     val authRequest = MutableStateFlow<SyncAuthRequest?>(null)
 
+    /** The pre-overwrite backups the settings page lists, newest first. */
+    val snapshots = MutableStateFlow<List<SyncSnapshot>>(emptyList())
+
     /**
-     * Example conflict rows for the debug tools' mock-data switch: they render the same dialog
-     * as a real run but never touch stores or the network.
+     * Example conflict and snapshot rows for the debug tools' mock-data switch: they render the
+     * same dialogs and list as a real run but never touch stores or the network.
      */
     val exampleConflicts = MutableStateFlow<SyncConflictRequest?>(null)
+    val exampleSnapshots = MutableStateFlow<List<SyncSnapshot>>(emptyList())
 
     private var passphraseDeferred: CompletableDeferred<String?>? = null
     private var cachedPassphrase: String? = null
+
+    init {
+        refreshSnapshots()
+        // A finished run may have added or pruned snapshots; the list follows the status.
+        scope.launch {
+            engine.status.collect { state ->
+                if (!state.running && state.outcome != null) refreshSnapshots()
+            }
+        }
+    }
 
     fun syncNow() {
         scope.launch { engine.syncNow() }
@@ -101,12 +119,51 @@ internal class SyncService(
     fun resolveConflicts(choices: Map<String, SyncConflictChoice>) = engine.resolveConflicts(choices)
     fun dismissConflicts() = engine.dismissConflicts()
 
+    fun refreshSnapshots() {
+        scope.launch {
+            snapshots.value = withContext(Dispatchers.IO) {
+                snapshotStore.list().map { it.toUi() }
+            }
+        }
+    }
+
+    private fun SyncSnapshotStore.Snapshot.toUi() = SyncSnapshot(
+        id = id,
+        at = at,
+        origin = if (origin == SyncSnapshotStore.Origin.Local) {
+            SyncSnapshotOrigin.Local
+        } else {
+            SyncSnapshotOrigin.Remote
+        },
+        sections = sections,
+    )
+
     /**
-     * The debug tools' mock-data switch: example conflicts render the same dialog as real
-     * ones. Choosing in an example dialog only dismisses it.
+     * The debug tools' mock-data switch: example conflicts and snapshots render the same
+     * dialogs and list as real ones. Choosing in an example dialog only dismisses it.
      */
     fun setExamples(show: Boolean) {
         exampleConflicts.value = if (show) SyncExamples.conflictRequest() else null
+        exampleSnapshots.value = if (show) SyncExamples.snapshots() else emptyList()
+    }
+
+    /**
+     * Restores a pre-overwrite backup to this device — never uploads it. Sealed keys inside
+     * the snapshot need the sync passphrase; the passphrase is asked before anything changes.
+     */
+    fun restoreSnapshot(id: String) {
+        scope.launch {
+            val entry = withContext(Dispatchers.IO) { snapshotStore.read(id) } ?: return@launch
+            val keys = entry.keysEnvelope?.let { envelope ->
+                val passphrase = requestPassphrase(SyncPassphrasePurpose.DecryptKeys)
+                    ?: return@launch
+                SyncFileCodec.decodeKeys(SyncCipher.open(envelope, passphrase))
+            }
+            entry.config?.let { importConfig(it) }
+            if (keys != null) {
+                keyStore.replaceSyncedKeys(keys.map { it.key to it.material })
+            }
+        }
     }
 
     /** The dialog's answer to a [SyncPassphraseRequest]; null or blank cancels the run. */

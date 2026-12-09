@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
  *
  * Every write is conditional on the version token the earlier read returned; a remote that
  * moved in between is re-read and re-merged once, and a second rejection fails the run.
+ * Before either side is overwritten its current content goes to [SyncSnapshotStore].
  *
  * SSH private keys only move when [LocalSyncSettings.keySyncEnabled] is on, and only inside
  * the passphrase-sealed `keys.ztenc`; an item both devices never exchanged stays absent.
@@ -47,6 +48,7 @@ import kotlinx.coroutines.withContext
 internal class SyncEngine(
     private val settings: LocalSyncSettings,
     private val baselineStore: SyncBaselineStore,
+    private val snapshotStore: SyncSnapshotStore,
     private val exportConfig: () -> SyncAppConfig,
     private val importConfig: suspend (SyncAppConfig) -> Unit,
     private val exportKeys: suspend () -> List<SyncKeyMaterial>,
@@ -300,10 +302,15 @@ internal class SyncEngine(
             // The merged key materials are needed both for the remote write and for the local
             // import; fingerprints alone cannot carry secrets, so resolve them once here.
             val mergedKeys = if (keysIncoming || keysOutgoing) keysMerge!!.keys(sideFor) else null
-            // The passphrase seals what leaves this device — the remote keys file — and is
-            // asked before anything is written, so a declined prompt leaves both sides
-            // untouched.
-            val passphrase = if (keysOutgoing) {
+            // The passphrase seals what leaves this device — the remote keys file and the
+            // local-keys snapshot — and is asked before anything is written, so a declined
+            // prompt leaves both sides untouched.
+            val snapshotKeysPlain = if (keysIncoming && localKeys.isNotEmpty()) {
+                SyncFileCodec.encodeKeys(localKeys)
+            } else {
+                null
+            }
+            val passphrase = if (keysOutgoing || snapshotKeysPlain != null) {
                 requestPassphrase(SyncPassphrasePurpose.EncryptKeys)
                     ?: throw CancellationException("the sync passphrase was declined")
             } else {
@@ -315,6 +322,32 @@ internal class SyncEngine(
             val writeConfig = SyncFileCodec.configFingerprint(mergedConfig) !=
                 SyncFileCodec.configFingerprint(remoteConfig)
             val writeKeys = keysOutgoing
+
+            // Remote snapshot: only content actually there to lose, and only what this run
+            // overwrites — the config object when it is rewritten, the sealed keys file when
+            // it is.
+            if ((writeConfig && remote != null) || (writeKeys && keysRead != null)) {
+                val sections = outgoing.toMutableSet()
+                if (writeKeys) sections += SyncSection.Keys
+                snapshotStore.write(
+                    SyncSnapshotStore.Origin.Remote,
+                    at = at,
+                    sections = sections,
+                    config = remote?.config,
+                    keysEnvelope = if (writeKeys) keysRead?.data else null,
+                )
+            }
+            if (incoming.isNotEmpty() || keysIncoming) {
+                val sections = incoming.toMutableSet()
+                if (keysIncoming) sections += SyncSection.Keys
+                snapshotStore.write(
+                    SyncSnapshotStore.Origin.Local,
+                    at = at,
+                    sections = sections,
+                    config = localConfig,
+                    keysEnvelope = snapshotKeysPlain?.let { SyncCipher.seal(it, passphrase!!, at) },
+                )
+            }
 
             store.makeDirectories()
             if (writeConfig) {
@@ -356,6 +389,7 @@ internal class SyncEngine(
         try {
             val localConfig = exportConfig()
             val keysEnabled = settings.keySyncEnabled.value
+            val localKeys = if (keysEnabled) exportKeys() else emptyList()
             val baseline = baselineStore.read()
 
             val configRead = store.read(SyncObject.Config)
@@ -388,6 +422,31 @@ internal class SyncEngine(
                 }
             }
 
+            // The local keys snapshot needs the passphrase to seal; it is the same one the
+            // decrypt above cached, or the person is asked once more before anything changes.
+            val snapshotKeys = if (keysEnabled && keysRead != null && localKeys.isNotEmpty()) {
+                SyncFileCodec.encodeKeys(localKeys)
+            } else {
+                null
+            }
+            val passphrase = if (snapshotKeys != null) {
+                requestPassphrase(SyncPassphrasePurpose.EncryptKeys)
+                    ?: throw CancellationException("the sync passphrase was declined")
+            } else {
+                null
+            }
+            val at = now()
+            if (incoming.isNotEmpty()) {
+                snapshotStore.write(
+                    SyncSnapshotStore.Origin.Local,
+                    at = at,
+                    sections = incoming,
+                    config = localConfig,
+                    keysEnvelope = snapshotKeys?.let { plain ->
+                        SyncCipher.seal(plain, passphrase!!, at)
+                    },
+                )
+            }
             importConfig(remote.config)
             if (remoteKeys != null) importKeys(remoteKeys)
             baselineStore.write(
@@ -398,9 +457,9 @@ internal class SyncEngine(
                     } else {
                         baseline?.keyFingerprints.orEmpty()
                     },
-                    savedAt = now(),
+                    savedAt = at,
                 ),
-                now(),
+                at,
             )
             finish(SyncOutcome.Restored)
         } finally {
