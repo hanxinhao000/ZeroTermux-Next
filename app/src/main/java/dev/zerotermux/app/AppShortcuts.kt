@@ -7,6 +7,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import dev.zerotermux.R
 import dev.zerotermux.common.plainText
+import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.label
 import dev.zerotermux.ssh.SshHost
@@ -57,16 +58,49 @@ internal data class ShortcutRequest(
 }
 
 /**
- * Publishes the dynamic shortcuts from the current state, so each one names what it opens:
+ * What the dynamic shortcuts would show, reduced to the fields that decide it: the environment
+ * the most recent session lives in (its id plus the two sources its label resolves from) and
+ * the SSH host a shortcut connects. Everything else in the snapshot — live activity readings,
+ * storage, session timestamps — cannot change a label, so it must not retrigger publishing:
+ * [ShortcutManagerCompat.setDynamicShortcuts] writes to disk every time it runs.
+ */
+internal data class AppShortcutContent(
+    val environmentId: Long?,
+    val environmentCustomName: String?,
+    val environmentDistribution: Distribution?,
+    val hostId: String?,
+    val hostName: String?,
+)
+
+/** The [AppShortcutContent] of the current state; equal content means equal shortcuts. */
+internal fun appShortcutContent(
+    snapshot: EnvironmentSnapshot,
+    sshHosts: List<SshHost>,
+): AppShortcutContent {
+    val latestEnvironment = snapshot.latest
+        ?.let { latest -> snapshot.environments.find { it.id == latest.environmentId } }
+    val lastHost = sshHosts.filter { it.lastConnectedAt != null }.maxByOrNull { it.lastConnectedAt!! }
+        ?: sshHosts.firstOrNull()
+    return AppShortcutContent(
+        environmentId = latestEnvironment?.id,
+        environmentCustomName = latestEnvironment?.customName,
+        environmentDistribution = latestEnvironment?.distribution,
+        hostId = lastHost?.id,
+        hostName = lastHost?.name,
+    )
+}
+
+/**
+ * Publishes the dynamic shortcuts from [content], so each one names what it opens:
  * the last session, a new session in that environment, the last SSH host and the plugin market.
  * Repair is a static shortcut in res/xml/shortcuts.xml.
  */
-internal fun publishAppShortcuts(context: Context, snapshot: EnvironmentSnapshot, sshHosts: List<SshHost>) {
-    val latest = snapshot.latest
-    val latestEnvironment = snapshot.environments.find { it.id == latest?.environmentId }
-    val environmentName = latestEnvironment?.let { it.customName ?: context.getString(it.distribution.label) }
-    val lastHost = sshHosts.filter { it.lastConnectedAt != null }.maxByOrNull { it.lastConnectedAt!! }
-        ?: sshHosts.firstOrNull()
+internal fun publishAppShortcuts(context: Context, content: AppShortcutContent) {
+    val environmentName = content.environmentDistribution?.let { distribution ->
+        content.environmentCustomName ?: context.getString(distribution.label)
+    }
+    val hostName = content.hostName
+    val hostId = content.hostId
 
     fun shortcut(
         action: ShortcutAction,
@@ -87,9 +121,9 @@ internal fun publishAppShortcuts(context: Context, snapshot: EnvironmentSnapshot
             .build()
 
     val shortcuts = buildList {
-        if (environmentName != null && latestEnvironment != null) {
+        if (environmentName != null && content.environmentId != null) {
             val bindEnvironment: Intent.() -> Unit = {
-                putExtra(ShortcutRequest.EXTRA_ENVIRONMENT_ID, latestEnvironment.id)
+                putExtra(ShortcutRequest.EXTRA_ENVIRONMENT_ID, content.environmentId)
             }
             add(shortcut(
                 ShortcutAction.Continue,
@@ -106,13 +140,13 @@ internal fun publishAppShortcuts(context: Context, snapshot: EnvironmentSnapshot
                 bindEnvironment,
             ))
         }
-        if (lastHost != null) {
+        if (hostId != null && hostName != null) {
             add(shortcut(
                 ShortcutAction.Ssh,
                 context.getString(R.string.shortcut_ssh),
-                context.getString(R.string.shortcut_connect_to, lastHost.name),
+                context.getString(R.string.shortcut_connect_to, hostName),
                 R.drawable.shortcut_server,
-            ) { putExtra(ShortcutRequest.EXTRA_HOST_ID, lastHost.id) })
+            ) { putExtra(ShortcutRequest.EXTRA_HOST_ID, hostId) })
         } else {
             add(shortcut(
                 ShortcutAction.Ssh,

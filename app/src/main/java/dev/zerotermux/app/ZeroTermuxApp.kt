@@ -517,8 +517,11 @@ internal fun ZeroTermuxApp(
     }
 
     val configuration = LocalConfiguration.current
-    LaunchedEffect(snapshot.latest?.environmentId, snapshot.environments, ssh.hosts, configuration) {
-        publishAppShortcuts(context, snapshot, ssh.hosts)
+    // The 2-second activity sampler rewrites the snapshot constantly; publishing keys on the
+    // content the shortcuts actually show so an unchanged set is never rewritten to disk.
+    val shortcutContent = appShortcutContent(snapshot, ssh.hosts)
+    LaunchedEffect(shortcutContent, configuration) {
+        publishAppShortcuts(context, shortcutContent)
     }
 
     LaunchedEffect(nav.page, sshSession) {
