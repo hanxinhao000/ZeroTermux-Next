@@ -133,6 +133,9 @@ internal fun SyncSettingsPage(
     val authentication = SshAuthentication(authMethod, keyId)
     val tokenSet = apiToken.isNotBlank() || workersTokenSet
     val config = buildSyncConfiguration(method, address, username, directory, port, authentication, tokenSet)
+    // The form never holds the trusted host key; saving keeps it for the same endpoint, so the
+    // comparison leaves it out or a trusted SFTP destination would never read as saved.
+    val savedFields = saved?.copy(hostKey = null)
     val reveal = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS))
     val hide = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS))
 
@@ -244,7 +247,7 @@ internal fun SyncSettingsPage(
                     }
                 }
                 Button(
-                    enabled = config != null && config != saved,
+                    enabled = config != null && config != savedFields,
                     onClick = {
                         if (config != null) {
                             onSave(config)
@@ -254,7 +257,7 @@ internal fun SyncSettingsPage(
                     },
                     elevation = null,
                 ) {
-                    Text(stringResource(if (config != null && config == saved) R.string.sync_config_saved
+                    Text(stringResource(if (config != null && config == savedFields) R.string.sync_config_saved
                     else R.string.save_sync_config))
                 }
             }
