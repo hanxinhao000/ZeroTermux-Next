@@ -555,7 +555,13 @@ internal class RealEnvironmentBackend(
                 plan.dropped.forEach {
                     Log.w(TAG, "ownership restore skips '${it.path}': not a plain file inside the rootfs")
                 }
-                File(dir, ChrootOwnership.SCRIPT_NAME).writeText(plan.script)
+                // The same su pass also turns every link2symlink group back into real hard
+                // links — the only place link(2) is permitted under /data is as root.
+                val links = ChrootHardlinks.plan(rootfsDir)
+                links.skipped.forEach {
+                    Log.w(TAG, "hardlink restore skips '$it': member count mismatch")
+                }
+                File(dir, ChrootOwnership.SCRIPT_NAME).writeText(plan.script + links.script)
             } catch (e: Exception) {
                 return@withContext false
             }
