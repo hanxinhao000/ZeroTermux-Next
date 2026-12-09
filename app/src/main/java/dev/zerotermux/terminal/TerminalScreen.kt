@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import android.content.res.Configuration
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -216,6 +217,14 @@ internal fun TerminalScreen(
     val imeVisible = WindowInsets.isImeVisible
     val view = LocalView.current
     LaunchedEffect(keepScreenOn) { view.keepScreenOn = keepScreenOn }
+    // The terminal opened the keyboard for its own input view; the pages after it have no text
+    // field to own it, so it stays up over them unless the terminal closes it on the way out.
+    DisposableEffect(view) {
+        onDispose {
+            context.getSystemService(InputMethodManager::class.java)
+                .hideSoftInputFromWindow(view.windowToken, 0)
+        }
+    }
     val configuration = LocalConfiguration.current
     // A connected physical keyboard replaces the extra keys row; the soft-keyboard toggle moves to the top bar.
     val hardwareKeyboard = configuration.keyboard == Configuration.KEYBOARD_QWERTY &&
