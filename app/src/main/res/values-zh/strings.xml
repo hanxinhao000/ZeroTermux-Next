@@ -207,6 +207,7 @@
     <string name="sync_confirm_action">同步</string>
     <string name="sync_confirm_restore_action">覆盖本机</string>
     <string name="sync_conflicts_title">同步冲突</string>
+    <string name="sync_conflicts_body">以下内容在本机和远端都有改动，请为每一项选择要保留的一边。</string>
     <string name="sync_conflicts_apply">同步</string>
     <string name="sync_conflict_keep_local">本机</string>
     <string name="sync_conflict_keep_remote">远端</string>

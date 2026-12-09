@@ -205,6 +205,7 @@
     <string name="sync_confirm_action">同期</string>
     <string name="sync_confirm_restore_action">デバイスを上書き</string>
     <string name="sync_conflicts_title">同期の競合</string>
+    <string name="sync_conflicts_body">以下の項目は、この端末とリモートの両方で変更されています。項目ごとに残す側を選んでください。</string>
     <string name="sync_conflicts_apply">同期</string>
     <string name="sync_conflict_keep_local">このデバイス</string>
     <string name="sync_conflict_keep_remote">リモート</string>

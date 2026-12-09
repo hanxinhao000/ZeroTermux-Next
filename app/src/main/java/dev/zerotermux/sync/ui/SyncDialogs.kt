@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -25,6 +24,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.SegmentOption
+import dev.zerotermux.common.SegmentedChoice
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.pluralStringResource
@@ -125,6 +126,7 @@ internal fun SyncConflictDialog(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                Text(stringResource(R.string.sync_conflicts_body), style = MaterialTheme.typography.bodyMedium)
                 request.conflicts.forEach { conflict ->
                     ConflictRow(
                         conflict = conflict,
@@ -159,7 +161,7 @@ private fun ConflictRow(
         conflict.remoteDeleted -> stringResource(R.string.sync_conflict_deleted_remote)
         else -> null
     }
-    Column(Modifier.selectableGroup()) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             facts(
                 stringResource(conflict.kindLabel),
@@ -168,28 +170,21 @@ private fun ConflictRow(
             ),
             style = MaterialTheme.typography.bodyMedium,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionTextButton(
-                onClick = { onSelect(SyncConflictChoice.Local) },
-                contentColor = if (selected == SyncConflictChoice.Local) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            ) {
-                Text(stringResource(R.string.sync_conflict_keep_local))
-            }
-            ActionTextButton(
-                onClick = { onSelect(SyncConflictChoice.Remote) },
-                contentColor = if (selected == SyncConflictChoice.Remote) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            ) {
-                Text(stringResource(R.string.sync_conflict_keep_remote))
-            }
-        }
+        // The app's one segmented control, so the kept side reads as selected at a glance.
+        SegmentedChoice(
+            options = listOf(
+                SegmentOption(stringResource(R.string.sync_conflict_keep_local)),
+                SegmentOption(stringResource(R.string.sync_conflict_keep_remote)),
+            ),
+            selected = when (selected) {
+                SyncConflictChoice.Local -> 0
+                SyncConflictChoice.Remote -> 1
+                null -> -1
+            },
+            onSelect = { index ->
+                onSelect(if (index == 0) SyncConflictChoice.Local else SyncConflictChoice.Remote)
+            },
+        )
     }
 }
 

@@ -206,6 +206,7 @@ sync_confirm_keys_clear_local,,Will clear this device's private keys,将清空�
 sync_confirm_action,,Sync,同步,Synchroniser,
 sync_confirm_restore_action,,Overwrite device,覆盖本机,Écraser l'appareil,
 sync_conflicts_title,,Sync conflicts,同步冲突,Conflits de synchronisation,
+sync_conflicts_body,,This device and the remote both changed the items below. Choose which side to keep for each.,以下内容在本机和远端都有改动，请为每一项选择要保留的一边。,Cet appareil et le distant ont tous deux modifié les éléments ci-dessous. Choisissez le côté à conserver pour chacun.,
 sync_conflicts_apply,,Sync,同步,Synchroniser,
 sync_conflict_keep_local,,This device,本机,Cet appareil,
 sync_conflict_keep_remote,,Remote,远端,Distant,
