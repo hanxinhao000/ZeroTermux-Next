@@ -11,6 +11,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import dev.zerotermux.runtime.data.ChrootLaunch
 
 /**
  * The chroot first-start hardlink restore: a link2symlink group on disk becomes real hard
@@ -52,14 +53,12 @@ class ChrootHardlinksTest {
         }
     }
 
-    private fun runScript(rootfs: File): ChrootHardlinks.Plan {
-        val plan = ChrootHardlinks.plan(rootfs)
-        val script = File(temporaryFolder.root, "restore-${System.nanoTime()}.sh")
-        script.writeText(plan.script)
-        val process = ProcessBuilder("sh", script.absolutePath).redirectErrorStream(true).start()
+    private fun runScript(rootfs: File, script: String = ChrootHardlinks.plan(rootfs)) {
+        val file = File(temporaryFolder.root, "restore-${System.nanoTime()}.sh")
+        file.writeText(script)
+        val process = ProcessBuilder("sh", file.absolutePath).redirectErrorStream(true).start()
         val output = process.inputStream.bufferedReader().readText()
         assertEquals("restore script failed: $output", 0, process.waitFor())
-        return plan
     }
 
     private fun nlink(path: File): Int =
@@ -72,8 +71,7 @@ class ChrootHardlinksTest {
         // perl + perl5.40.1 style group: two names, one backing file.
         writeGroup(rootfs, "usr/bin", "perl", listOf("perl", "perl5.40.1"), "perl-binary")
 
-        val plan = runScript(rootfs)
-        assertTrue(plan.skipped.isEmpty())
+        runScript(rootfs)
 
         val perl = File(rootfs, "usr/bin/perl")
         val perl2 = File(rootfs, "usr/bin/perl5.40.1")
@@ -104,8 +102,7 @@ class ChrootHardlinksTest {
             link(File(rootfs, name), "$canonical/a/.l2s.x0001")
         }
 
-        val plan = runScript(rootfs)
-        assertTrue(plan.skipped.isEmpty())
+        runScript(rootfs)
 
         val names = listOf("a/x", "b/y", "c/z").map { File(rootfs, it) }
         names.forEach {
@@ -118,13 +115,12 @@ class ChrootHardlinksTest {
     }
 
     @Test
-    fun countMismatchLeavesTheGroupUntouched() {
+    fun countSuffixIsNotConsulted() {
         assumePosix()
         val rootfs = temporaryFolder.newFolder("rootfs")
-        // The backing claims 3 names but only 2 member links exist: member discovery
-        // cannot be trusted, so nothing may be touched.
+        // The backing claims 3 names but only 2 member links exist: the count suffix is
+        // PRoot's bookkeeping, so the scanned members are still all restored.
         writeGroup(rootfs, "bin", "tool", listOf("tool", "tool2"), "elf")
-        // Rewrite the backing name to claim three names and point the indirection at it.
         val canonical = rootfs.canonicalFile.toPath().toString()
         val oldBacking = File(rootfs, "bin/.l2s.tool0001.0002")
         val newBacking = File(rootfs, "bin/.l2s.tool0001.0003")
@@ -135,22 +131,52 @@ class ChrootHardlinksTest {
             File("$canonical/bin/.l2s.tool0001.0003").toPath(),
         )
 
-        val plan = ChrootHardlinks.plan(rootfs)
-        assertEquals(listOf("bin/.l2s.tool0001"), plan.skipped)
-        // The group must survive untouched: members still resolve through the indirection.
-        assertEquals("elf", File(rootfs, "bin/tool").readText())
-        assertEquals("elf", File(rootfs, "bin/tool2").readText())
-        assertTrue(Files.isSymbolicLink(File(rootfs, "bin/tool").toPath()))
-        assertTrue(newBacking.isFile)
+        runScript(rootfs)
+
+        val tool = File(rootfs, "bin/tool")
+        val tool2 = File(rootfs, "bin/tool2")
+        assertTrue(Files.isRegularFile(tool.toPath(), LinkOption.NOFOLLOW_LINKS))
+        assertTrue(Files.isRegularFile(tool2.toPath(), LinkOption.NOFOLLOW_LINKS))
+        assertTrue(Files.isSameFile(tool.toPath(), tool2.toPath()))
+        assertEquals("elf", tool.readText())
+        assertEquals(2, nlink(tool))
+        File(rootfs, "bin").listFiles { f -> f.name.startsWith(".l2s.") }!!.isEmpty()
     }
 
     @Test
-    fun leftoverMachineryIsRemovedButLiveGroupsAreKept() {
+    fun interruptedRunLeavesOnlyTheDanglingIndirectionToClean() {
         assumePosix()
         val rootfs = temporaryFolder.newFolder("rootfs")
         writeGroup(rootfs, "bin", "tool", listOf("tool", "tool2"), "elf")
-        // Orphans a killed restore could leave: a backing file with no indirection, and
-        // a dangling indirection with no members.
+
+        // The script's last line removes the indirection; running everything before it
+        // leaves exactly the crash state the rescan must repair: members already hard
+        // links, backing name gone, indirection dangling. plan() terminates every line
+        // with a newline and lines() reports that as a trailing empty element.
+        val commands = ChrootHardlinks.plan(rootfs).lines().dropLastWhile { it.isEmpty() }
+        runScript(rootfs, commands.dropLast(1).joinToString("\n") + "\n")
+
+        val tool = File(rootfs, "bin/tool")
+        assertTrue(Files.isRegularFile(tool.toPath(), LinkOption.NOFOLLOW_LINKS))
+        assertEquals(2, nlink(tool))
+        assertTrue(Files.isSymbolicLink(File(rootfs, "bin/.l2s.tool0001").toPath()))
+
+        // The rescan emits only the indirection's removal; running it finishes the job.
+        val indirection = rootfs.toPath().toAbsolutePath().normalize().resolve("bin/.l2s.tool0001")
+        val second = "rm -f ${ChrootLaunch.shellQuote(indirection.toString())}\n"
+        assertEquals(second, ChrootHardlinks.plan(rootfs))
+        runScript(rootfs, second)
+        File(rootfs, "bin").listFiles { f -> f.name.startsWith(".l2s.") }!!.isEmpty()
+    }
+
+    @Test
+    fun leftoverMachineryIsRemovedButUnproducedFormsAreLeft() {
+        assumePosix()
+        val rootfs = temporaryFolder.newFolder("rootfs")
+        writeGroup(rootfs, "bin", "tool", listOf("tool", "tool2"), "elf")
+        // Orphans on disk: a dangling indirection with no backing and no members — the
+        // one leftover form an interrupted restore can leave — and a backing file with
+        // no indirection, which this script never produces and so is left alone.
         File(rootfs, "bin/.l2s.orphan0001.0002").apply {
             parentFile.mkdirs()
             writeText("orphan")
@@ -160,15 +186,15 @@ class ChrootHardlinksTest {
             rootfs.canonicalFile.toPath().resolve("bin/.l2s.dead0001.0002").toString(),
         )
 
-        val plan = runScript(rootfs)
-        assertTrue(plan.skipped.isEmpty())
+        runScript(rootfs)
 
         assertEquals("elf", File(rootfs, "bin/tool").readText())
         assertTrue(Files.isSameFile(File(rootfs, "bin/tool").toPath(), File(rootfs, "bin/tool2").toPath()))
-        listOf(".l2s.tool0001", ".l2s.tool0001.0002", ".l2s.orphan0001.0002", ".l2s.dead0001")
+        listOf(".l2s.tool0001", ".l2s.tool0001.0002", ".l2s.dead0001")
             .forEach { name ->
                 assertFalse("$name should be gone", File(rootfs, "bin/$name").exists())
             }
+        assertTrue("unreferenced backing is not this script's leftover", File(rootfs, "bin/.l2s.orphan0001.0002").isFile)
     }
 
     @Test
@@ -182,9 +208,8 @@ class ChrootHardlinksTest {
         File(rootfs, "usr/lib").mkdirs()
         File(rootfs, "plain").writeText("x")
 
-        val plan = ChrootHardlinks.plan(rootfs)
-        assertTrue(plan.script.isEmpty())
-        assertTrue(plan.skipped.isEmpty())
+        val script = ChrootHardlinks.plan(rootfs)
+        assertTrue(script.isEmpty())
         assertTrue(Files.isSymbolicLink(File(rootfs, "bin/sh").toPath()))
         assertEquals("busybox", Files.readSymbolicLink(File(rootfs, "bin/sh").toPath()).toString())
     }

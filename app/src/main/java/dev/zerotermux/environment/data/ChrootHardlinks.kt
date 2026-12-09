@@ -18,12 +18,13 @@ import java.nio.file.Path
  *
  * The emitted order keeps every intermediate state re-derivable, so a kill mid-script is
  * repaired by the next run's scan: members are linked while the backing file still exists,
- * and the `.l2s.` names are only removed after every member is a real link.
+ * the backing name is removed before the indirection, and the `.l2s.` names are only
+ * removed after every member is a real link. A kill can therefore leave at most one
+ * leftover form — a dangling indirection whose backing is gone and that no member still
+ * points at — which is the only orphan the rescan cleans up; a backing file without its
+ * indirection is never produced by this script, so none is removed.
  */
 internal object ChrootHardlinks {
-
-    /** What [plan] produced: the script lines plus the groups it refused to touch. */
-    data class Plan(val script: String, val skipped: List<String>)
 
     /** `.l2s.<base><SSSS>.<CCCC>` — the backing data file's name shape. */
     private val BACKING_NAME = Regex("""^\.l2s\..+\.\d{4,}$""")
@@ -34,96 +35,68 @@ internal object ChrootHardlinks {
     private class Indirection(
         val path: Path,
         val backing: Path,
-        val count: Int,
         val key: String,
     )
 
     /**
      * Scans [rootfsDir] for link2symlink groups and returns the shell lines that restore
-     * them, followed by lines removing `.l2s.` leftovers a crashed earlier run could leave
-     * (an indirection whose backing is gone with no members left, or a backing file whose
-     * indirection is gone). A group is only emitted when its member count matches the
-     * count suffix — a mismatch means member discovery cannot be trusted, and the group
-     * is reported in [Plan.skipped] rather than half-restored.
+     * them, followed by lines removing the dangling indirections a crashed earlier run
+     * could leave. Every member symlink found is re-linked onto the backing file: the
+     * ".CCCC" count suffix is PRoot's own bookkeeping and plays no part in the restore.
      */
-    fun plan(rootfsDir: File): Plan {
+    fun plan(rootfsDir: File): String {
         val root = rootfsDir.toPath().toAbsolutePath().normalize()
-        val canonicalRoot = runCatching { rootfsDir.canonicalFile.toPath() }.getOrNull() ?: root
+        val canonicalRoot = rootfsDir.canonicalFile.toPath()
         val indirections = mutableListOf<Indirection>()
         val dangling = mutableListOf<Pair<Path, String>>()
         val memberTargets = mutableMapOf<String, MutableList<Path>>()
-        val backingFiles = mutableSetOf<Path>()
         Files.walk(root).use { paths ->
             paths.forEach { path ->
+                if (!Files.isSymbolicLink(path)) return@forEach
+                val target = Files.readSymbolicLink(path)
+                // Only absolute link texts can be link2symlink machinery; guest
+                // symlinks are stored relative and never match the ".l2s." names.
+                if (!target.isAbsolute) return@forEach
+                val name = target.fileName?.toString() ?: return@forEach
                 when {
-                    Files.isSymbolicLink(path) -> {
-                        val target = runCatching { Files.readSymbolicLink(path) }.getOrNull()
-                            ?: return@forEach
-                        // Only absolute link texts can be link2symlink machinery; guest
-                        // symlinks are stored relative and never match the ".l2s." names.
-                        if (!target.isAbsolute) return@forEach
-                        val name = target.fileName?.toString() ?: return@forEach
-                        when {
-                            isBackingName(name) -> {
-                                // An indirection points at its backing file; the format
-                                // keeps them in one directory, so the disk path is the
-                                // indirection's sibling — verified as a real file below.
-                                val backing = path.resolveSibling(name).normalize()
-                                val count = name.substringAfterLast('.').toIntOrNull()
-                                    ?: return@forEach
-                                val key = canonicalKey(root, canonicalRoot, path)
-                                if (Files.isRegularFile(backing, LinkOption.NOFOLLOW_LINKS)) {
-                                    indirections.add(Indirection(path, backing, count, key))
-                                } else {
-                                    dangling.add(path to key)
-                                }
-                            }
-                            isIndirectionName(name) -> {
-                                memberTargets.getOrPut(target.normalize().toString()) {
-                                    mutableListOf()
-                                }.add(path)
-                            }
+                    isBackingName(name) -> {
+                        // An indirection points at its backing file; the format
+                        // keeps them in one directory, so the disk path is the
+                        // indirection's sibling — verified as a real file below.
+                        val backing = path.resolveSibling(name).normalize()
+                        val key = canonicalKey(root, canonicalRoot, path)
+                        if (Files.isRegularFile(backing, LinkOption.NOFOLLOW_LINKS)) {
+                            indirections.add(Indirection(path, backing, key))
+                        } else {
+                            dangling.add(path to key)
                         }
                     }
-                    Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) &&
-                        isBackingName(path.fileName.toString()) -> backingFiles.add(path)
+                    isIndirectionName(name) -> {
+                        memberTargets.getOrPut(target.normalize().toString()) {
+                            mutableListOf()
+                        }.add(path)
+                    }
                 }
             }
         }
 
         val script = StringBuilder()
-        val skipped = mutableListOf<String>()
-        val consumedBackings = mutableSetOf<Path>()
         indirections.sortedBy { it.path.toString() }.forEach { ind ->
-            val members = memberTargets[ind.key].orEmpty()
-            if (members.size != ind.count) {
-                skipped.add(root.relativize(ind.path).toString().replace('\\', '/'))
-                return@forEach
-            }
-            members.sortedBy { it.toString() }.forEach { member ->
+            memberTargets[ind.key].orEmpty().sortedBy { it.toString() }.forEach { member ->
                 script.append("ln -f ").append(quote(ind.backing))
                     .append(' ').append(quote(member)).append('\n')
             }
-            script.append("rm -f ").append(quote(ind.path)).append('\n')
+            // The backing name goes first: a kill between the two removals leaves only a
+            // dangling indirection, the single leftover form the rescan cleans up.
             script.append("rm -f ").append(quote(ind.backing)).append('\n')
-            consumedBackings.add(ind.backing)
+            script.append("rm -f ").append(quote(ind.path)).append('\n')
         }
-        // Leftovers of a run killed between the rm's: they are unreferenced ".l2s." names,
-        // so removing them is always safe — but only when no live indirection claims them.
-        backingFiles.filter { it !in consumedBackings }
-            .sortedBy { it.toString() }
-            .forEach { backing ->
-                val indirectionName = backing.fileName.toString().substringBeforeLast('.')
-                if (!Files.isSymbolicLink(backing.resolveSibling(indirectionName))) {
-                    script.append("rm -f ").append(quote(backing)).append('\n')
-                }
-            }
         dangling.sortedBy { it.first.toString() }.forEach { (path, key) ->
             if (memberTargets[key].isNullOrEmpty()) {
                 script.append("rm -f ").append(quote(path)).append('\n')
             }
         }
-        return Plan(script.toString(), skipped)
+        return script.toString()
     }
 
     /** The canonical absolute path members' link texts spell for indirection [path]. */
