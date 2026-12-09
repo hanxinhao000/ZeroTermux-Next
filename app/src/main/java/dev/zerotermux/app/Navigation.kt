@@ -1,6 +1,17 @@
 package dev.zerotermux.app
 
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -211,4 +222,61 @@ internal fun <T : Any> latestNonNull(value: T?): T? {
     if (value != null) held[0] = value
     @Suppress("UNCHECKED_CAST")
     return held[0] as T?
+}
+
+/** How long a back swipe's transition runs end to end; the finger drives its first [PREDICTIVE_BACK_PEEK]. */
+internal const val PREDICTIVE_BACK_MS = 450
+
+/** The share of the back transition the finger drives; the rest plays after release. */
+internal const val PREDICTIVE_BACK_PEEK = 0.4f
+
+/**
+ * The back swipe's own transition: the page being left stays on top and the page back lands
+ * on lies underneath, so the layers read clearly. Both pages stay composed for the whole
+ * swipe; [predictiveBackLayer] draws what each one does.
+ */
+internal fun predictiveBack(): ContentTransform =
+    // The exit only has to keep the page composed for the whole run; its alpha never moves.
+    (EnterTransition.None togetherWith fadeOut(tween(PREDICTIVE_BACK_MS, easing = { if (it < 1f) 0f else 1f }))).apply {
+        targetContentZIndex = -1f
+    }
+
+/**
+ * One page's part in a back swipe. The page being left shrinks a little, rounds its corners
+ * and steps aside while the finger moves, then slides off after release; the page beneath
+ * starts slightly smaller and dimmed and settles into place. Neither moves sideways when the
+ * swipe is cancelled, so cancelling only grows the top page back. Inactive outside a swipe.
+ */
+@Composable
+internal fun AnimatedVisibilityScope.predictiveBackLayer(active: Boolean, fromRightEdge: Boolean): Modifier {
+    val progress by transition.animateFloat(
+        transitionSpec = { tween(PREDICTIVE_BACK_MS, easing = LinearEasing) },
+        label = "predictive back",
+    ) { state -> if (state == EnterExitState.Visible) 0f else 1f }
+    if (!active) return Modifier
+    val leaving = transition.targetState == EnterExitState.PostExit
+    val direction = if (fromRightEdge) -1f else 1f
+    return Modifier
+        .graphicsLayer {
+            if (leaving) {
+                val peek = (progress / PREDICTIVE_BACK_PEEK).coerceAtMost(1f)
+                val exit = FastOutSlowInEasing.transform(
+                    ((progress - PREDICTIVE_BACK_PEEK) / (1f - PREDICTIVE_BACK_PEEK)).coerceIn(0f, 1f),
+                )
+                val scale = 1f - 0.15f * peek
+                scaleX = scale
+                scaleY = scale
+                translationX = direction * size.width * (0.08f * peek + 0.92f * exit)
+                shape = RoundedCornerShape(32.dp * peek)
+                clip = true
+            } else {
+                val scale = 1f - 0.08f * progress
+                scaleX = scale
+                scaleY = scale
+            }
+        }
+        .drawWithContent {
+            drawContent()
+            if (!leaving) drawRect(Color.Black, alpha = 0.35f * progress)
+        }
 }

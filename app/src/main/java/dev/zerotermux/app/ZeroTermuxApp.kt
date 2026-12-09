@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.BackEventCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
@@ -17,6 +18,7 @@ import androidx.compose.animation.togetherWith
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -538,13 +540,33 @@ internal fun ZeroTermuxApp(
     // the page back will land on, so that page shows through as it does in the system's own apps.
     // Releasing finishes the same transition; cancelling plays it back to where it started.
     val pageTransition = remember { SeekableTransitionState(screenKey) }
-    LaunchedEffect(screenKey) { pageTransition.animateTo(screenKey) }
+    // A back swipe runs its own layered transition; the flag holds until that transition has
+    // settled, whether the swipe went through or was cancelled.
+    var swipingBack by remember { mutableStateOf(false) }
+    var swipeFromRight by remember { mutableStateOf(false) }
+    LaunchedEffect(screenKey) {
+        pageTransition.animateTo(screenKey)
+        swipingBack = false
+    }
     PredictiveBackHandler(enabled = nav.page != null || nav.destination != Destination.Environments || selectionVisible) { events ->
         val preview = if (nav.page != null) keyFor(nav.backPage(environmentExists = environment != null)) else null
         try {
-            events.collect { event -> if (preview != null) pageTransition.seekTo(event.progress, preview) }
+            events.collect { event ->
+                if (preview == null) return@collect
+                swipingBack = true
+                swipeFromRight = event.swipeEdge == BackEventCompat.EDGE_RIGHT
+                // The system's progress grows slowly at first; easing it out makes the first
+                // centimetre of the swipe already show the page underneath.
+                val eased = 1f - (1f - event.progress) * (1f - event.progress)
+                pageTransition.seekTo(eased * PREDICTIVE_BACK_PEEK, preview)
+            }
         } catch (e: CancellationException) {
-            if (preview != null) scope.launch { pageTransition.animateTo(pageTransition.currentState) }
+            if (preview != null) {
+                scope.launch {
+                    pageTransition.animateTo(pageTransition.currentState)
+                    swipingBack = false
+                }
+            }
             throw e
         }
         when {
@@ -601,519 +623,525 @@ internal fun ZeroTermuxApp(
     rememberTransition(pageTransition, label = "page").AnimatedContent(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         transitionSpec = {
-            if (targetState.depth >= initialState.depth) pageForward() else pageBackward()
+            when {
+                swipingBack -> predictiveBack()
+                targetState.depth >= initialState.depth -> pageForward()
+                else -> pageBackward()
+            }
         },
     ) { key ->
-        // The leaving page keeps drawing what it showed, even after its state was cleared.
-        val environment = latestNonNull(snapshot.environments.find { it.id == key.environmentId })
-        val terminalSession = latestNonNull(
-            snapshot.terminals.find { it.id == nav.terminalSessionId && it.environmentId == key.environmentId },
-        )
-        val sshHost = latestNonNull(ssh.hosts.find { it.id == key.sshHostId })
-        val sshSession = latestNonNull(ssh.sessions.find { it.id == nav.sshSessionId && it.hostId == key.sshHostId })
-        val title = when (key.page) {
-            Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
-            Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.LicenseDetail, Page.Ai, Page.RuntimeProfiles,
-            Page.TerminalSettings -> settingsTitle(key.page)
-            Page.Repair -> stringResource(R.string.repair_mode)
-            Page.Creation -> stringResource(R.string.create_environment_title)
-            Page.Details -> stringResource(R.string.environment_details)
-            Page.PluginDetail -> stringResource(R.string.plugin_details)
-            Page.PluginImport -> stringResource(R.string.plugin_import_title)
-            Page.ProblemReport -> stringResource(R.string.problem_report)
-            Page.Terminal -> environment?.displayName()
-                ?: stringResource(parentTitle)
-            Page.SshTerminal -> sshHost?.name ?: stringResource(R.string.ssh_terminal)
-            null -> stringResource(parentTitle)
-        }
+        Box(Modifier.fillMaxSize().then(predictiveBackLayer(swipingBack, swipeFromRight))) {
+            // The leaving page keeps drawing what it showed, even after its state was cleared.
+            val environment = latestNonNull(snapshot.environments.find { it.id == key.environmentId })
+            val terminalSession = latestNonNull(
+                snapshot.terminals.find { it.id == nav.terminalSessionId && it.environmentId == key.environmentId },
+            )
+            val sshHost = latestNonNull(ssh.hosts.find { it.id == key.sshHostId })
+            val sshSession = latestNonNull(ssh.sessions.find { it.id == nav.sshSessionId && it.hostId == key.sshHostId })
+            val title = when (key.page) {
+                Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
+                Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.LicenseDetail, Page.Ai, Page.RuntimeProfiles,
+                Page.TerminalSettings -> settingsTitle(key.page)
+                Page.Repair -> stringResource(R.string.repair_mode)
+                Page.Creation -> stringResource(R.string.create_environment_title)
+                Page.Details -> stringResource(R.string.environment_details)
+                Page.PluginDetail -> stringResource(R.string.plugin_details)
+                Page.PluginImport -> stringResource(R.string.plugin_import_title)
+                Page.ProblemReport -> stringResource(R.string.problem_report)
+                Page.Terminal -> environment?.displayName()
+                    ?: stringResource(parentTitle)
+                Page.SshTerminal -> sshHost?.name ?: stringResource(R.string.ssh_terminal)
+                null -> stringResource(parentTitle)
+            }
 
-        if (key.page == Page.Terminal && environment != null && terminalSession != null) {
-            val terminalEnvironment = environment
-            val envSessions = snapshot.terminalsOf(terminalEnvironment.id)
-            // Each session attaches once: a real pty when the environment's files are on the
-            // device, the mock shell otherwise; a repeated sync keeps the live one.
-            LaunchedEffect(envSessions) {
-                val profile = profiles.profileFor(terminalEnvironment)
-                envSessions.forEach { session ->
-                    model.workspace.attach(
-                        session.id.toString(),
-                        model.terminalTransport(session, terminalEnvironment, profile),
-                    )
-                }
-            }
-            // Plugin contributions only reach sessions whose environment can really host scripts.
-            val scriptCapable = remember(terminalEnvironment.id) {
-                model.pluginRuntime.supportsScripts(terminalEnvironment)
-            }
-            val pluginActions = if (scriptCapable) {
-                realPlugins.terminalActionsFor(terminalEnvironment)
-            } else {
-                emptyList()
-            }
-            var openPluginPanel by remember { mutableStateOf<TerminalPluginAction?>(null) }
-            var pluginActionResult by remember { mutableStateOf<PluginCallResult?>(null) }
-            // One script action at a time: the menu marks the running entry and refuses the rest.
-            var runningPluginAction by remember { mutableStateOf<String?>(null) }
-            fun pluginActionKey(action: TerminalPluginAction) = "${action.plugin.id}/${action.action.id}"
-            val pluginAction by model.pluginActionResult.collectAsStateWithLifecycle()
-            LaunchedEffect(pluginAction) {
-                val result = pluginAction ?: return@LaunchedEffect
-                model.pluginActionResult.value = null
-                runningPluginAction = null
-                // Every outcome gets the dialog: text or error when the script gave one,
-                // the "done" line when it answered silently.
-                pluginActionResult = result
-            }
-            fun runPluginAction(action: TerminalPluginAction) {
-                val panel = action.panel
-                val script = action.action.script
-                when {
-                    panel != null -> openPluginPanel = action
-                    script != null -> {
-                        if (runningPluginAction != null) return
-                        runningPluginAction = pluginActionKey(action)
-                        model.runPluginAction(
-                            action.plugin, terminalEnvironment, profiles.profileFor(terminalEnvironment), script,
+            if (key.page == Page.Terminal && environment != null && terminalSession != null) {
+                val terminalEnvironment = environment
+                val envSessions = snapshot.terminalsOf(terminalEnvironment.id)
+                // Each session attaches once: a real pty when the environment's files are on the
+                // device, the mock shell otherwise; a repeated sync keeps the live one.
+                LaunchedEffect(envSessions) {
+                    val profile = profiles.profileFor(terminalEnvironment)
+                    envSessions.forEach { session ->
+                        model.workspace.attach(
+                            session.id.toString(),
+                            model.terminalTransport(session, terminalEnvironment, profile),
                         )
                     }
                 }
-            }
-            TerminalScreen(
-                aiModel = ai.connection?.model?.takeIf { ai.ready },
-                aiSendsContext = ai.sendContext,
-                aiSystem = terminalEnvironment.rootfs?.distribution
-                    ?: terminalEnvironment.distribution.name.lowercase(),
-                aiEnabled = ai.ready,
-                aiNext = if (ai.ready) {
-                    val context = AgentContext(
-                        system = terminalEnvironment.rootfs?.distribution
-                            ?: terminalEnvironment.distribution.name.lowercase(),
-                        directory = terminalSession.directory,
-                        distribution = terminalEnvironment.distribution,
-                    )
-                    val next = suspend { task: String, history: List<AgentTurn> ->
-                        model.aiClient.next(task, history, context)
-                    }
-                    next
-                } else {
-                    null
-                },
-                aiApproval = ai.approval,
-                workspace = model.workspace,
-                aiWaiting = model.workspace.asking,
-                title = terminalEnvironment.displayName(),
-                leading = { DistributionIcon(terminalEnvironment.distribution) },
-                tabs = envSessions.sortedBy { it.number }.map {
-                    TerminalTab(
-                        it.id.toString(), it.number, it.directory, it.lastCommand, it.lastActiveAt,
-                        it.runningProgram, model.workspace.isEnded(it.id.toString()),
-                    )
-                },
-                currentKey = terminalSession.id.toString(),
-                extraKeyRows = extraKeyRows,
-                terminalColors = terminalColors,
-                pluginActions = pluginActions,
-                onPluginAction = ::runPluginAction,
-                pluginActionRunning = { pluginActionKey(it) == runningPluginAction },
-                onBack = ::closePage,
-                onSelect = { key ->
-                    model.backend.touchSession(key.toLong())
-                    nav.terminalSessionId = key.toLong()
-                },
-                onNew = { model.backend.newSession(terminalEnvironment.id)?.let { nav.terminalSessionId = it } },
-                onClose = { key ->
-                    model.workspace.close(key)
-                    val remaining = snapshot.terminalsOf(terminalEnvironment.id).filterNot { it.id == key.toLong() }
-                    model.backend.closeSession(key.toLong())
-                    if (key.toLong() == nav.terminalSessionId) {
-                        val next = remaining.firstOrNull()
-                        if (next == null) closePage() else nav.terminalSessionId = next.id
-                    }
-                },
-            )
-            openPluginPanel?.let { action ->
-                action.panel?.let { panel ->
-                    PluginPanelSheet(
-                        title = panel.title,
-                        load = {
-                            model.pluginRuntime.loadPanel(
-                                action.plugin, panel, terminalEnvironment,
-                                profiles.profileFor(terminalEnvironment),
-                            )
-                        },
-                        submit = { values ->
-                            model.pluginRuntime.submitPanel(
-                                action.plugin, panel, terminalEnvironment,
-                                profiles.profileFor(terminalEnvironment), values,
-                            )
-                        },
-                        onDismiss = { openPluginPanel = null },
-                    )
+                // Plugin contributions only reach sessions whose environment can really host scripts.
+                val scriptCapable = remember(terminalEnvironment.id) {
+                    model.pluginRuntime.supportsScripts(terminalEnvironment)
                 }
-            }
-            pluginActionResult?.let { result ->
-                AlertDialog(
-                    onDismissRequest = { pluginActionResult = null },
-                    text = { Text(pluginResultText(result)) },
-                    confirmButton = {
-                        ActionTextButton(onClick = { pluginActionResult = null }) {
-                            Text(stringResource(R.string.close))
+                val pluginActions = if (scriptCapable) {
+                    realPlugins.terminalActionsFor(terminalEnvironment)
+                } else {
+                    emptyList()
+                }
+                var openPluginPanel by remember { mutableStateOf<TerminalPluginAction?>(null) }
+                var pluginActionResult by remember { mutableStateOf<PluginCallResult?>(null) }
+                // One script action at a time: the menu marks the running entry and refuses the rest.
+                var runningPluginAction by remember { mutableStateOf<String?>(null) }
+                fun pluginActionKey(action: TerminalPluginAction) = "${action.plugin.id}/${action.action.id}"
+                val pluginAction by model.pluginActionResult.collectAsStateWithLifecycle()
+                LaunchedEffect(pluginAction) {
+                    val result = pluginAction ?: return@LaunchedEffect
+                    model.pluginActionResult.value = null
+                    runningPluginAction = null
+                    // Every outcome gets the dialog: text or error when the script gave one,
+                    // the "done" line when it answered silently.
+                    pluginActionResult = result
+                }
+                fun runPluginAction(action: TerminalPluginAction) {
+                    val panel = action.panel
+                    val script = action.action.script
+                    when {
+                        panel != null -> openPluginPanel = action
+                        script != null -> {
+                            if (runningPluginAction != null) return
+                            runningPluginAction = pluginActionKey(action)
+                            model.runPluginAction(
+                                action.plugin, terminalEnvironment, profiles.profileFor(terminalEnvironment), script,
+                            )
+                        }
+                    }
+                }
+                TerminalScreen(
+                    aiModel = ai.connection?.model?.takeIf { ai.ready },
+                    aiSendsContext = ai.sendContext,
+                    aiSystem = terminalEnvironment.rootfs?.distribution
+                        ?: terminalEnvironment.distribution.name.lowercase(),
+                    aiEnabled = ai.ready,
+                    aiNext = if (ai.ready) {
+                        val context = AgentContext(
+                            system = terminalEnvironment.rootfs?.distribution
+                                ?: terminalEnvironment.distribution.name.lowercase(),
+                            directory = terminalSession.directory,
+                            distribution = terminalEnvironment.distribution,
+                        )
+                        val next = suspend { task: String, history: List<AgentTurn> ->
+                            model.aiClient.next(task, history, context)
+                        }
+                        next
+                    } else {
+                        null
+                    },
+                    aiApproval = ai.approval,
+                    workspace = model.workspace,
+                    aiWaiting = model.workspace.asking,
+                    title = terminalEnvironment.displayName(),
+                    leading = { DistributionIcon(terminalEnvironment.distribution) },
+                    tabs = envSessions.sortedBy { it.number }.map {
+                        TerminalTab(
+                            it.id.toString(), it.number, it.directory, it.lastCommand, it.lastActiveAt,
+                            it.runningProgram, model.workspace.isEnded(it.id.toString()),
+                        )
+                    },
+                    currentKey = terminalSession.id.toString(),
+                    extraKeyRows = extraKeyRows,
+                    terminalColors = terminalColors,
+                    pluginActions = pluginActions,
+                    onPluginAction = ::runPluginAction,
+                    pluginActionRunning = { pluginActionKey(it) == runningPluginAction },
+                    onBack = ::closePage,
+                    onSelect = { key ->
+                        model.backend.touchSession(key.toLong())
+                        nav.terminalSessionId = key.toLong()
+                    },
+                    onNew = { model.backend.newSession(terminalEnvironment.id)?.let { nav.terminalSessionId = it } },
+                    onClose = { key ->
+                        model.workspace.close(key)
+                        val remaining = snapshot.terminalsOf(terminalEnvironment.id).filterNot { it.id == key.toLong() }
+                        model.backend.closeSession(key.toLong())
+                        if (key.toLong() == nav.terminalSessionId) {
+                            val next = remaining.firstOrNull()
+                            if (next == null) closePage() else nav.terminalSessionId = next.id
                         }
                     },
                 )
-            }
-        } else if (key.page == Page.SshTerminal && sshSession != null && sshHost != null) {
-            val hostSessions = ssh.sessions.filter { it.hostId == sshHost.id }
-            // A real session's transport is the session host's wrapper, which survives
-            // reconnects; example sessions keep the mock shell.
-            LaunchedEffect(hostSessions) {
-                hostSessions.forEach { session ->
-                    model.workspace.attach(session.id, model.sshTransport(session.id, sshHost))
-                }
-            }
-            TerminalScreen(
-                aiModel = ai.connection?.model?.takeIf { ai.ready },
-                aiSendsContext = ai.sendContext,
-                aiSystem = sshHost.system?.id,
-                aiEnabled = ai.ready,
-                aiNext = if (ai.ready) {
-                    val context = AgentContext(
-                        system = sshHost.system?.id,
-                        directory = "~",
-                        distribution = sshHost.system?.distribution,
-                    )
-                    val next = suspend { task: String, history: List<AgentTurn> ->
-                        model.aiClient.next(task, history, context)
+                openPluginPanel?.let { action ->
+                    action.panel?.let { panel ->
+                        PluginPanelSheet(
+                            title = panel.title,
+                            load = {
+                                model.pluginRuntime.loadPanel(
+                                    action.plugin, panel, terminalEnvironment,
+                                    profiles.profileFor(terminalEnvironment),
+                                )
+                            },
+                            submit = { values ->
+                                model.pluginRuntime.submitPanel(
+                                    action.plugin, panel, terminalEnvironment,
+                                    profiles.profileFor(terminalEnvironment), values,
+                                )
+                            },
+                            onDismiss = { openPluginPanel = null },
+                        )
                     }
-                    next
-                } else {
-                    null
-                },
-                aiApproval = ai.approval,
-                workspace = model.workspace,
-                aiWaiting = model.workspace.asking,
-                title = sshHost.name,
-                leading = { SshHostIcon(sshHost) },
-                tabs = hostSessions.map {
-                    TerminalTab(it.id, it.number, "~", null, it.openedAt, ended = model.workspace.isEnded(it.id))
-                },
-                connected = sshSession.connection == SshConnection.Connected,
-                statusBar = {
-                    SshConnectionBar(
-                        connection = sshSession.connection,
-                        onStop = { model.ssh.stopReconnecting(sshSession.id) },
-                        onReconnect = { model.ssh.reconnect(sshSession.id) },
-                        onClose = { closeSshSession(sshSession.id) },
-                        onSendReport = if (reportConfigured) {
-                            { openReport(sshReportDraft(null, sshHost.system)) }
-                        } else {
-                            null
+                }
+                pluginActionResult?.let { result ->
+                    AlertDialog(
+                        onDismissRequest = { pluginActionResult = null },
+                        text = { Text(pluginResultText(result)) },
+                        confirmButton = {
+                            ActionTextButton(onClick = { pluginActionResult = null }) {
+                                Text(stringResource(R.string.close))
+                            }
                         },
                     )
-                },
-                currentKey = sshSession.id,
-                onBack = ::closePage,
-                onSelect = { nav.sshSessionId = it },
-                onNew = { model.openSsh(sshHost.id, fallbackToSignIn = true) },
-                onClose = ::closeSshSession,
-            )
-        } else if (key.page == Page.Creation) {
-            CreateEnvironmentScreen(
-                initialDistribution = nav.createFor,
-                existingNames = snapshot.environments.map { it.displayName() },
-                onExit = ::closePage,
-                onCreate = model.backend::createEnvironment,
-                checks = runtimeChecks,
-                onRequestRoot = model::requestRoot,
-                downloadInterrupted = downloadInterrupted,
-                // A new environment is always user-created; example profiles stay out of its picker.
-                profiles = profiles.filterNot { it.id.startsWith(RuntimeProfileStore.EXAMPLE_PREFIX) },
-                profileUsage = profileUsage(snapshot.environments),
-                profileActions = model.profileActions,
-                catalog = catalogItems,
-                catalogState = catalogState,
-                catalogConfigured = model.catalogRepository.configured,
-                // Backup import writes real files; it is only offered while the real backend is active.
-                localImport = !snapshot.showExamples,
-                onRefreshCatalog = model.catalogRepository::refresh,
-                installStates = model.rootfsInstalls.states,
-                pluginRuntimes = pluginRuntimeOptions,
-                onSendReport = if (reportConfigured) { draft -> openReport(draft) } else null,
-                onEnableTermux = { openTerminal(model.backend.enableTermux()) },
-                probeBackup = model::probeBackup,
-                onImportTermux = model::importTermuxBackup,
-                onResumeInstall = model.backend::install,
-                onCancelInstall = { id -> scope.launch { model.backend.cancelInstall(id) } },
-                onStart = { id ->
-                    nav.environmentId = id
-                    nav.page = Page.Details
-                    model.start(id)
-                },
-            )
-        } else Scaffold(
-            topBar = {
-                AppTopBar(
-                    title = if (selectionVisible) {
-                        pluralStringResource(R.plurals.selection_count, selected.size, selected.size)
-                    } else title,
-                    brandMark = !selectionVisible && key.page == null && nav.destination == Destination.Environments,
-                    navigationIcon = {
-                        if (selectionVisible) {
-                            ActionIconButton(onClick = ::stopSelecting) {
-                                AppIcon(R.drawable.ic_back, description = stringResource(R.string.exit_selection))
-                            }
-                        } else if (key.page != null) {
-                            ActionIconButton(onClick = ::closePage) {
-                                AppIcon(R.drawable.ic_back, description = stringResource(R.string.back))
-                            }
+                }
+            } else if (key.page == Page.SshTerminal && sshSession != null && sshHost != null) {
+                val hostSessions = ssh.sessions.filter { it.hostId == sshHost.id }
+                // A real session's transport is the session host's wrapper, which survives
+                // reconnects; example sessions keep the mock shell.
+                LaunchedEffect(hostSessions) {
+                    hostSessions.forEach { session ->
+                        model.workspace.attach(session.id, model.sshTransport(session.id, sshHost))
+                    }
+                }
+                TerminalScreen(
+                    aiModel = ai.connection?.model?.takeIf { ai.ready },
+                    aiSendsContext = ai.sendContext,
+                    aiSystem = sshHost.system?.id,
+                    aiEnabled = ai.ready,
+                    aiNext = if (ai.ready) {
+                        val context = AgentContext(
+                            system = sshHost.system?.id,
+                            directory = "~",
+                            distribution = sshHost.system?.distribution,
+                        )
+                        val next = suspend { task: String, history: List<AgentTurn> ->
+                            model.aiClient.next(task, history, context)
                         }
+                        next
+                    } else {
+                        null
                     },
-                    actions = {
-                        if (selectionVisible) {
-                            val selectable = snapshot.environments.filter { it.canDelete && it.id !in deletingIds }
-                            val allSelected = selected.size == selectable.size
-                            ActionTextButton(onClick = {
-                                selectedIds = if (allSelected) emptyList() else selectable.map { it.id }
-                            }) {
-                                Text(stringResource(if (allSelected) R.string.clear_selection else R.string.select_all))
-                            }
-                        } else if (key.page == Page.SshKeys) {
-                            SshKeyAddButton(keyActions, showExamples = snapshot.showExamples, onCreated = {})
-                        } else if (key.page == null) {
-                            if (nav.destination == Destination.Environments &&
-                                (snapshot.environments.isNotEmpty() || ssh.hosts.isNotEmpty())
-                            ) {
-                                AddButton { showAdd = true }
-                            }
-                            ActionIconButton(onClick = { nav.page = Page.Settings }) {
-                                AppIcon(R.drawable.ic_settings, description = stringResource(R.string.settings))
-                            }
-                        }
+                    aiApproval = ai.approval,
+                    workspace = model.workspace,
+                    aiWaiting = model.workspace.asking,
+                    title = sshHost.name,
+                    leading = { SshHostIcon(sshHost) },
+                    tabs = hostSessions.map {
+                        TerminalTab(it.id, it.number, "~", null, it.openedAt, ended = model.workspace.isEnded(it.id))
                     },
+                    connected = sshSession.connection == SshConnection.Connected,
+                    statusBar = {
+                        SshConnectionBar(
+                            connection = sshSession.connection,
+                            onStop = { model.ssh.stopReconnecting(sshSession.id) },
+                            onReconnect = { model.ssh.reconnect(sshSession.id) },
+                            onClose = { closeSshSession(sshSession.id) },
+                            onSendReport = if (reportConfigured) {
+                                { openReport(sshReportDraft(null, sshHost.system)) }
+                            } else {
+                                null
+                            },
+                        )
+                    },
+                    currentKey = sshSession.id,
+                    onBack = ::closePage,
+                    onSelect = { nav.sshSessionId = it },
+                    onNew = { model.openSsh(sshHost.id, fallbackToSignIn = true) },
+                    onClose = ::closeSshSession,
                 )
-            },
-            bottomBar = {
-                AnimatedContent(
-                    targetState = selectionVisible,
-                    transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
-                    label = "bottom bar",
-                ) { batch -> if (batch) {
-                    EnvironmentBatchBar(
-                        // Example environments have no files to pack; export is a real-backend feature.
-                        canExport = !snapshot.showExamples && canBatchExport &&
-                            !batchExportRunning && exportRequestedIds.isEmpty(),
-                        canDelete = canBatchDelete && !batchExportRunning,
-                        onExport = {
-                            if (exportRequestedIds.isEmpty()) {
-                                exportRequestedIds = selected.map { it.id }
-                                exportFolder.launch(null)
-                            }
-                        },
-                        onDelete = { showBatchDelete = true },
-                    )
-                } else if (key.page == null) {
-                    EnvironmentNavigation(selected = nav.destination, onSelect = { nav.destination = it })
-                } }
-            },
-        ) { padding ->
-            val modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
-            when (key.page) {
-                Page.Creation -> Unit
-                Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
-                Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.LicenseDetail, Page.Ai,
-                Page.RuntimeProfiles, Page.TerminalSettings -> SettingsRoute(
-                    page = key.page,
-                    keyId = key.itemId,
-                    nav = nav,
-                    model = model,
-                    appearance = appearance,
-                    dark = dark,
-                    navigation = navigation,
-                    sync = sync,
-                    isDebugBuild = isDebugBuild,
-                    showExamples = snapshot.showExamples,
-                    profiles = profiles,
+            } else if (key.page == Page.Creation) {
+                CreateEnvironmentScreen(
+                    initialDistribution = nav.createFor,
+                    existingNames = snapshot.environments.map { it.displayName() },
+                    onExit = ::closePage,
+                    onCreate = model.backend::createEnvironment,
+                    checks = runtimeChecks,
+                    onRequestRoot = model::requestRoot,
+                    downloadInterrupted = downloadInterrupted,
+                    // A new environment is always user-created; example profiles stay out of its picker.
+                    profiles = profiles.filterNot { it.id.startsWith(RuntimeProfileStore.EXAMPLE_PREFIX) },
                     profileUsage = profileUsage(snapshot.environments),
-                    sshKeys = sshKeys,
-                    ai = ai,
-                    licenses = licenseCatalog,
-                    sshHosts = ssh.hosts,
-                    keyActions = keyActions,
-                    permissionStates = permissionStates,
-                    onGrantPermission = requestPermission,
-                    onClose = ::closePage,
-                    modifier = modifier,
+                    profileActions = model.profileActions,
+                    catalog = catalogItems,
+                    catalogState = catalogState,
+                    catalogConfigured = model.catalogRepository.configured,
+                    // Backup import writes real files; it is only offered while the real backend is active.
+                    localImport = !snapshot.showExamples,
+                    onRefreshCatalog = model.catalogRepository::refresh,
+                    installStates = model.rootfsInstalls.states,
+                    pluginRuntimes = pluginRuntimeOptions,
+                    onSendReport = if (reportConfigured) { draft -> openReport(draft) } else null,
+                    onEnableTermux = { openTerminal(model.backend.enableTermux()) },
+                    probeBackup = model::probeBackup,
+                    onImportTermux = model::importTermuxBackup,
+                    onResumeInstall = model.backend::install,
+                    onCancelInstall = { id -> scope.launch { model.backend.cancelInstall(id) } },
+                    onStart = { id ->
+                        nav.environmentId = id
+                        nav.page = Page.Details
+                        model.start(id)
+                    },
                 )
-                Page.Repair -> RepairPage(
-                    environments = snapshot.environments,
-                    repaired = repairedIds.toSet(),
-                    pluginsDisabled = pluginsDisabled,
-                    onRepair = {
-                        model.backend.repair(it)
-                        repairedIds = repairedIds + it
-                    },
-                    onDisablePlugins = {
-                        model.plugins.disableAll()
-                        pluginsDisabled = true
-                    },
-                    onExit = {
-                        model.plugins.exitRepair()
-                        closePage()
-                    },
-                    modifier = modifier,
-                )
-                Page.Details -> if (environment != null) {
-                    EnvironmentDetails(
-                        environment = environment,
-                        sessions = snapshot.terminalsOf(environment.id),
-                        plugins = pluginsInstalledFor(pluginEntries, installedPlugins, environment),
-                        infoRows = rememberPluginInfoRows(environment, realPlugins, model.pluginRuntime, profiles),
-                        onPrimary = { primaryAction(environment) },
-                        onNewSession = { model.backend.newSession(environment.id)?.let { showTerminal(environment.id, it) } },
-                        onOpenSession = ::resume,
-                        onOpenPlugin = {
-                            nav.pluginId = it
-                            nav.pluginFromDetails = true
-                            nav.page = Page.PluginDetail
+            } else Scaffold(
+                topBar = {
+                    AppTopBar(
+                        title = if (selectionVisible) {
+                            pluralStringResource(R.plurals.selection_count, selected.size, selected.size)
+                        } else title,
+                        brandMark = !selectionVisible && key.page == null && nav.destination == Destination.Environments,
+                        navigationIcon = {
+                            if (selectionVisible) {
+                                ActionIconButton(onClick = ::stopSelecting) {
+                                    AppIcon(R.drawable.ic_back, description = stringResource(R.string.exit_selection))
+                                }
+                            } else if (key.page != null) {
+                                ActionIconButton(onClick = ::closePage) {
+                                    AppIcon(R.drawable.ic_back, description = stringResource(R.string.back))
+                                }
+                            }
                         },
-                        onStop = { stopTarget = environment.id },
-                        onEdit = { editTarget = environment.id },
-                        onDelete = { deleteTarget = environment.id },
-                        deleting = environment.id in deletingIds,
-                        // Example profiles pair only with the example environments that use them.
-                        profiles = profiles.filterNot {
-                            environment.isUserCreated && it.id.startsWith(RuntimeProfileStore.EXAMPLE_PREFIX)
+                        actions = {
+                            if (selectionVisible) {
+                                val selectable = snapshot.environments.filter { it.canDelete && it.id !in deletingIds }
+                                val allSelected = selected.size == selectable.size
+                                ActionTextButton(onClick = {
+                                    selectedIds = if (allSelected) emptyList() else selectable.map { it.id }
+                                }) {
+                                    Text(stringResource(if (allSelected) R.string.clear_selection else R.string.select_all))
+                                }
+                            } else if (key.page == Page.SshKeys) {
+                                SshKeyAddButton(keyActions, showExamples = snapshot.showExamples, onCreated = {})
+                            } else if (key.page == null) {
+                                if (nav.destination == Destination.Environments &&
+                                    (snapshot.environments.isNotEmpty() || ssh.hosts.isNotEmpty())
+                                ) {
+                                    AddButton { showAdd = true }
+                                }
+                                ActionIconButton(onClick = { nav.page = Page.Settings }) {
+                                    AppIcon(R.drawable.ic_settings, description = stringResource(R.string.settings))
+                                }
+                            }
                         },
-                        profileUsage = profileUsage(snapshot.environments),
-                        profileActions = model.profileActions,
-                        onProfile = { model.backend.setProfile(environment.id, it) },
+                    )
+                },
+                bottomBar = {
+                    AnimatedContent(
+                        targetState = selectionVisible,
+                        transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+                        label = "bottom bar",
+                    ) { batch -> if (batch) {
+                        EnvironmentBatchBar(
+                            // Example environments have no files to pack; export is a real-backend feature.
+                            canExport = !snapshot.showExamples && canBatchExport &&
+                                !batchExportRunning && exportRequestedIds.isEmpty(),
+                            canDelete = canBatchDelete && !batchExportRunning,
+                            onExport = {
+                                if (exportRequestedIds.isEmpty()) {
+                                    exportRequestedIds = selected.map { it.id }
+                                    exportFolder.launch(null)
+                                }
+                            },
+                            onDelete = { showBatchDelete = true },
+                        )
+                    } else if (key.page == null) {
+                        EnvironmentNavigation(selected = nav.destination, onSelect = { nav.destination = it })
+                    } }
+                },
+            ) { padding ->
+                val modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+                when (key.page) {
+                    Page.Creation -> Unit
+                    Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
+                    Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.LicenseDetail, Page.Ai,
+                    Page.RuntimeProfiles, Page.TerminalSettings -> SettingsRoute(
+                        page = key.page,
+                        keyId = key.itemId,
+                        nav = nav,
+                        model = model,
+                        appearance = appearance,
+                        dark = dark,
+                        navigation = navigation,
+                        sync = sync,
+                        isDebugBuild = isDebugBuild,
                         showExamples = snapshot.showExamples,
-                        exportJobs = model.exportJobs,
-                        onCancelExport = model::cancelExport,
-                        onExport = { uri, name ->
-                            model.exportEnvironment(environment.id, uri, name)
-                        },
-                        manifestExport = model.manifestExport.result,
-                        onExportResultHandled = model.manifestExport::consume,
-                        onSendReport = if (reportConfigured) {
-                            { openReport(environmentReportDraft(environment)) }
-                        } else {
-                            null
-                        },
-                        pluginRuntimeName = environment.pluginRuntime?.let { pluginRuntimeNames[it] },
-                        modifier = modifier,
-                    )
-                }
-                Page.Terminal, Page.SshTerminal -> Unit
-                Page.PluginImport -> pendingPluginImport?.let {
-                    PluginImportConfirm(
-                        inspection = pluginInspection,
-                        busy = pluginImportBusy,
-                        onConfirm = ::confirmPluginImport,
-                        onCancel = ::closePage,
-                        modifier = modifier,
-                    )
-                } ?: LaunchedEffect(Unit) { closePage() }
-                Page.ProblemReport -> latestNonNull(reportSession)?.let { session ->
-                    ProblemReportScreen(
-                        report = session.report,
-                        state = session.state,
-                        onSend = model::sendReport,
+                        profiles = profiles,
+                        profileUsage = profileUsage(snapshot.environments),
+                        sshKeys = sshKeys,
+                        ai = ai,
+                        licenses = licenseCatalog,
+                        sshHosts = ssh.hosts,
+                        keyActions = keyActions,
+                        permissionStates = permissionStates,
+                        onGrantPermission = requestPermission,
                         onClose = ::closePage,
                         modifier = modifier,
                     )
-                }
-                Page.PluginDetail -> pluginEntries.find { it.id == key.itemId }?.let { entry ->
-                    PluginDetail(
-                        entry = entry,
-                        install = installedPlugins[entry.id],
-                        download = pluginDownloadStates[entry.id]
-                            ?.takeIf { it !is PluginDownloadState.Ready },
+                    Page.Repair -> RepairPage(
                         environments = snapshot.environments,
-                        onInstall = { envs -> model.installPlugin(entry, envs) },
-                        onCancelDownload = { model.pluginDownloads.cancel(entry.id) },
-                        onEnabled = { model.plugins.setEnabled(entry.id, it) },
-                        onUninstall = { model.plugins.uninstall(entry.id) },
-                        onScope = { model.plugins.setScope(entry.id, it) },
-                        onRollback = { model.rollbackPlugin(entry.id) },
-                        tasks = pluginTaskStates[entry.id].orEmpty(),
-                        onTaskStop = { taskId, stopped ->
-                            model.setPluginTaskStopped(entry.id, taskId, stopped)
+                        repaired = repairedIds.toSet(),
+                        pluginsDisabled = pluginsDisabled,
+                        onRepair = {
+                            model.backend.repair(it)
+                            repairedIds = repairedIds + it
+                        },
+                        onDisablePlugins = {
+                            model.plugins.disableAll()
+                            pluginsDisabled = true
+                        },
+                        onExit = {
+                            model.plugins.exitRepair()
+                            closePage()
                         },
                         modifier = modifier,
                     )
+                    Page.Details -> if (environment != null) {
+                        EnvironmentDetails(
+                            environment = environment,
+                            sessions = snapshot.terminalsOf(environment.id),
+                            plugins = pluginsInstalledFor(pluginEntries, installedPlugins, environment),
+                            infoRows = rememberPluginInfoRows(environment, realPlugins, model.pluginRuntime, profiles),
+                            onPrimary = { primaryAction(environment) },
+                            onNewSession = { model.backend.newSession(environment.id)?.let { showTerminal(environment.id, it) } },
+                            onOpenSession = ::resume,
+                            onOpenPlugin = {
+                                nav.pluginId = it
+                                nav.pluginFromDetails = true
+                                nav.page = Page.PluginDetail
+                            },
+                            onStop = { stopTarget = environment.id },
+                            onEdit = { editTarget = environment.id },
+                            onDelete = { deleteTarget = environment.id },
+                            deleting = environment.id in deletingIds,
+                            // Example profiles pair only with the example environments that use them.
+                            profiles = profiles.filterNot {
+                                environment.isUserCreated && it.id.startsWith(RuntimeProfileStore.EXAMPLE_PREFIX)
+                            },
+                            profileUsage = profileUsage(snapshot.environments),
+                            profileActions = model.profileActions,
+                            onProfile = { model.backend.setProfile(environment.id, it) },
+                            showExamples = snapshot.showExamples,
+                            exportJobs = model.exportJobs,
+                            onCancelExport = model::cancelExport,
+                            onExport = { uri, name ->
+                                model.exportEnvironment(environment.id, uri, name)
+                            },
+                            manifestExport = model.manifestExport.result,
+                            onExportResultHandled = model.manifestExport::consume,
+                            onSendReport = if (reportConfigured) {
+                                { openReport(environmentReportDraft(environment)) }
+                            } else {
+                                null
+                            },
+                            pluginRuntimeName = environment.pluginRuntime?.let { pluginRuntimeNames[it] },
+                            modifier = modifier,
+                        )
+                    }
+                    Page.Terminal, Page.SshTerminal -> Unit
+                    Page.PluginImport -> pendingPluginImport?.let {
+                        PluginImportConfirm(
+                            inspection = pluginInspection,
+                            busy = pluginImportBusy,
+                            onConfirm = ::confirmPluginImport,
+                            onCancel = ::closePage,
+                            modifier = modifier,
+                        )
+                    } ?: LaunchedEffect(Unit) { closePage() }
+                    Page.ProblemReport -> latestNonNull(reportSession)?.let { session ->
+                        ProblemReportScreen(
+                            report = session.report,
+                            state = session.state,
+                            onSend = model::sendReport,
+                            onClose = ::closePage,
+                            modifier = modifier,
+                        )
+                    }
+                    Page.PluginDetail -> pluginEntries.find { it.id == key.itemId }?.let { entry ->
+                        PluginDetail(
+                            entry = entry,
+                            install = installedPlugins[entry.id],
+                            download = pluginDownloadStates[entry.id]
+                                ?.takeIf { it !is PluginDownloadState.Ready },
+                            environments = snapshot.environments,
+                            onInstall = { envs -> model.installPlugin(entry, envs) },
+                            onCancelDownload = { model.pluginDownloads.cancel(entry.id) },
+                            onEnabled = { model.plugins.setEnabled(entry.id, it) },
+                            onUninstall = { model.plugins.uninstall(entry.id) },
+                            onScope = { model.plugins.setScope(entry.id, it) },
+                            onRollback = { model.rollbackPlugin(entry.id) },
+                            tasks = pluginTaskStates[entry.id].orEmpty(),
+                            onTaskStop = { taskId, stopped ->
+                                model.setPluginTaskStopped(entry.id, taskId, stopped)
+                            },
+                            modifier = modifier,
+                        )
+                    }
+                    null -> AnimatedContent(
+                        targetState = nav.destination,
+                        transitionSpec = { fadeThrough() },
+                        label = "destination",
+                    ) { shown -> when (shown) {
+                        Destination.Environments -> EnvironmentHome(
+                            snapshot = snapshot,
+                            sshHosts = ssh.hosts,
+                            sshConnectingId = sshConnectingId,
+                            display = navigation.home,
+                            showAdd = showAdd,
+                            onShowAdd = { showAdd = it },
+                            onCreate = { nav.page = Page.Creation },
+                            recommended = recommendedPackage,
+                            onInstallRecommended = { pkg ->
+                                nav.createFor = pkg.distribution
+                                nav.page = Page.Creation
+                            },
+                            catalogConfigured = model.catalogRepository.configured,
+                            onEnableTermux = { openTerminal(model.backend.enableTermux()) },
+                            onResume = ::resume,
+                            missingPermissions = remindPermissions,
+                            onDismissPermissions = {
+                                model.permissionReminders.dismiss(remindPermissions)
+                            },
+                            onOpenPermissions = {
+                                nav.permissionsFromSettings = false
+                                nav.page = Page.Permissions
+                            },
+                            onDetails = {
+                                nav.environmentId = it
+                                nav.page = Page.Details
+                            },
+                            onPrimary = ::primaryAction,
+                            onAddSsh = { showAddSsh = true },
+                            onOpenSsh = ::connectToSshHost,
+                            onEditSsh = { editSshId = it },
+                            selectedIds = if (selectionVisible) selectedIds.toSet() else null,
+                            onSelect = ::toggleSelection,
+                            onSendReport = if (reportConfigured) { env ->
+                                openReport(environmentReportDraft(env))
+                            } else {
+                                null
+                            },
+                            deletingIds = deletingIds,
+                            pluginRuntimeNames = pluginRuntimeNames,
+                            modifier = modifier,
+                        )
+                        Destination.Sessions -> SessionList(
+                            snapshot = snapshot,
+                            ssh = ssh,
+                            onOpen = ::resume,
+                            onOpenSsh = ::openSshSession,
+                            onEnvironmentTab = { nav.destination = Destination.Environments },
+                            modifier = modifier,
+                        )
+                        Destination.Plugins -> PluginMarket(
+                            catalog = pluginEntries,
+                            catalogState = pluginCatalogState,
+                            installed = installedPlugins,
+                            environments = snapshot.environments,
+                            onOpen = {
+                                nav.pluginId = it
+                                nav.pluginFromDetails = false
+                                nav.page = Page.PluginDetail
+                            },
+                            onImportFile = { importPlugin(it) },
+                            onRefreshCatalog = model.catalogRepository::refresh,
+                            modifier = modifier,
+                        )
+                    } }
                 }
-                null -> AnimatedContent(
-                    targetState = nav.destination,
-                    transitionSpec = { fadeThrough() },
-                    label = "destination",
-                ) { shown -> when (shown) {
-                    Destination.Environments -> EnvironmentHome(
-                        snapshot = snapshot,
-                        sshHosts = ssh.hosts,
-                        sshConnectingId = sshConnectingId,
-                        display = navigation.home,
-                        showAdd = showAdd,
-                        onShowAdd = { showAdd = it },
-                        onCreate = { nav.page = Page.Creation },
-                        recommended = recommendedPackage,
-                        onInstallRecommended = { pkg ->
-                            nav.createFor = pkg.distribution
-                            nav.page = Page.Creation
-                        },
-                        catalogConfigured = model.catalogRepository.configured,
-                        onEnableTermux = { openTerminal(model.backend.enableTermux()) },
-                        onResume = ::resume,
-                        missingPermissions = remindPermissions,
-                        onDismissPermissions = {
-                            model.permissionReminders.dismiss(remindPermissions)
-                        },
-                        onOpenPermissions = {
-                            nav.permissionsFromSettings = false
-                            nav.page = Page.Permissions
-                        },
-                        onDetails = {
-                            nav.environmentId = it
-                            nav.page = Page.Details
-                        },
-                        onPrimary = ::primaryAction,
-                        onAddSsh = { showAddSsh = true },
-                        onOpenSsh = ::connectToSshHost,
-                        onEditSsh = { editSshId = it },
-                        selectedIds = if (selectionVisible) selectedIds.toSet() else null,
-                        onSelect = ::toggleSelection,
-                        onSendReport = if (reportConfigured) { env ->
-                            openReport(environmentReportDraft(env))
-                        } else {
-                            null
-                        },
-                        deletingIds = deletingIds,
-                        pluginRuntimeNames = pluginRuntimeNames,
-                        modifier = modifier,
-                    )
-                    Destination.Sessions -> SessionList(
-                        snapshot = snapshot,
-                        ssh = ssh,
-                        onOpen = ::resume,
-                        onOpenSsh = ::openSshSession,
-                        onEnvironmentTab = { nav.destination = Destination.Environments },
-                        modifier = modifier,
-                    )
-                    Destination.Plugins -> PluginMarket(
-                        catalog = pluginEntries,
-                        catalogState = pluginCatalogState,
-                        installed = installedPlugins,
-                        environments = snapshot.environments,
-                        onOpen = {
-                            nav.pluginId = it
-                            nav.pluginFromDetails = false
-                            nav.page = Page.PluginDetail
-                        },
-                        onImportFile = { importPlugin(it) },
-                        onRefreshCatalog = model.catalogRepository::refresh,
-                        modifier = modifier,
-                    )
-                } }
             }
         }
     }
