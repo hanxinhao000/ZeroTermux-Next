@@ -28,7 +28,7 @@ python3 tools/upstream.py prepare
 
 - `checkArchitecture` 检查 `doc/ARCHITECTURE.md` 中列出的约束，失败信息会说明怎么改。
 - `checkNativeAlignment` 检查打包的每个 `.so` 的 LOAD 段按 16 KB 对齐（Android 15 的 16 KB 页设备要求），失败时列出文件、段与改法。
-- `prepare` 生成运行核心的原生库（不入库）：Termux 包解包，以及 chroot-ng（只 arm64）与 ruri 两个 git-source 引擎的源码交叉编译。两者都需要本机有所固定版本的 Android NDK，版本只在 `app/build.gradle.kts` 的 `ndkVersion` 改一处，`prepare` 认 `$ANDROID_HOME/ndk/` 下的该版本；chroot-ng 走上游 Makefile，还需要本机有 make，ruri 用 NDK clang 直接编译。没有 NDK 时 prepare 生成其余产物后单独报错。
+- `prepare` 生成运行核心的原生库（不入库）：Termux 包解包，以及 chroot-ng（只 arm64）与 ruri 两个 git-source 引擎的源码交叉编译。两者都需要本机安装指定版本的 Android NDK，版本只在 `app/build.gradle.kts` 的 `ndkVersion` 改一处，`prepare` 识别 `$ANDROID_HOME/ndk/` 下的该版本；chroot-ng 走上游 Makefile，还需要本机有 make，ruri 用 NDK clang 直接编译。没有 NDK 时 prepare 生成其余产物后单独报错。
 - 同步上游（更新运行核心依赖、Termux 包、rootfs 镜像等）时照 [doc/upstreams.md](doc/upstreams.md) 的流程做。
 - 每次改动都要能编译通过，lint 不能新增错误。
 - 改了界面，要在模拟器或真机上亲自操作一遍：每个选项、保存、出错、取消都走到。检查简体中文和英语、浅色和深色；改动布局时再检查 150% 字号和横屏。只看代码不算验证。
@@ -36,13 +36,13 @@ python3 tools/upstream.py prepare
 
 ## 代码约定
 
-- 接到新功能时，先判断能否用插件的扩展点完成；能的话建议写成插件，不改主程序。缺扩展点就补扩展点，不把功能直接写进主程序。见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 接到新功能时，先判断能否用插件的扩展点完成；能的话建议写成插件，不改主程序。缺扩展点就补扩展点，不把功能直接写入主程序。见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 - 先用已有的实现。公共的标题、图标、信息行和操作行在 `common/CommonUi.kt`，按压反馈在 `common/PressFeedback.kt`。同用途、同交互的元素调用同一实现；有缺口就扩展公共组件，并迁移受影响的调用点。
-- 新代码放进对应的功能包，并按三层放置：纯数据类型在包根目录，存储与后端在 `data/`，页面在 `ui/`。只有 `app` 包和数据层可以引用 `data/`，页面需要的数据作为参数传入，操作改为回调；`app` 在最上层，`common` 在最下层。详见 [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md)。
+- 新代码放入对应的功能包，并按三层放置：纯数据类型在包根目录，存储与后端在 `data/`，页面在 `ui/`。只有 `app` 包和数据层可以引用 `data/`，页面需要的数据作为参数传入，操作改为回调；`app` 在最上层，`common` 在最下层。详见 [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md)。
 - 文字一律通过项目内的 `stringResource` 和 `pluralStringResource`（`common/TextWrapping.kt`）取得，中文才能按词断行。多项信息用 `facts()` 连接，嵌入句子的名称用 `keepTogether()`。
-- 新文案同时写进 `res/values/strings.xml` 和 `res/values-zh/strings.xml`，格式参数保持一致。
+- 新文案同时写入 `res/values/strings.xml` 和 `res/values-zh/strings.xml`，格式参数保持一致。
 - 所有状态变化都要有过渡：页面进出、列表增删、按钮和状态替换、主题切换。时长用 `SHORT_UI_TRANSITION_MS` 等现有常量。
-- 只为确实存在的需求增加复杂度。不写兜底链条，不保留被取代的旧路径；修问题修根因，并搜一遍同类问题一起改。
+- 只为确实存在的需求增加复杂度。不编写多层回退链条，不保留被取代的旧路径；修问题修根因，并搜一遍同类问题一起改。
 - 注释写“为什么”，不复述代码。
 
 ## 界面与文案

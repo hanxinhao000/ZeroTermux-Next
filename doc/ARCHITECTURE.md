@@ -50,7 +50,7 @@ gradle/, gradlew     Gradle Wrapper
 | --- | --- |
 | `app` | 组合根（最上层）：`ZeroTermuxApp`（页面切换和各页的连接）、`Navigation`（页面枚举、`AppNavigation` 导航状态与返回规则、页面过渡）、`PrototypeViewModel`（界面状态与各后端、存储的装配）、`SettingsRoute`（设置及其子页）、`SessionsTab`、`BottomNavigation`、`LanguageTransition`、`AppShortcuts` 与 `ShortcutActivity`（快捷方式入口）、清单与插件的界面接线（`CatalogPackages`、`PluginFiles`、`PluginInfoRows`） |
 | `common` | 最下层的公共部分：公共界面组件（`CommonUi`）、按压反馈（`PressFeedback`）、中文断行与取词（`TextWrapping`）、配色与主题（`Theme`）、时间常量、文件树工具（`FileTree`） |
-| `environment` | 环境与会话的模型、备份检查结果与导出任务类型；`data/` 后端接口与真实/模拟实现（`SwitchingEnvironmentBackend` 总开关）、运行方式探测、环境记录、Termux 与 rootfs 安装器、备份探测/导入/导出、会话启动描述、文档提供者；`ui/` 环境的名称与标志、首页、详情、创建、安装进度、多选栏、确认框 |
+| `environment` | 环境与会话的模型、备份检查结果与导出任务类型；`data/` 后端接口与真实/模拟实现（`SwitchingEnvironmentBackend` 总开关）、运行方式探测、环境记录、Termux 与 rootfs 安装器、备份探测/导入/导出、会话启动描述、系统文件提供器（DocumentsProvider）；`ui/` 环境的名称与标志、首页、详情、创建、安装进度、多选栏、确认框 |
 | `terminal` | 终端页与 termlib 终端界面、按会话持有传输与 AI 的 `TerminalWorkspace`、让 AI 操作会话的 `TerminalAgent`、输入区上方的 AI 栏；`data/` 是实现 `TerminalTransport` 的模拟 shell、本地伪终端 `PtyProcess`（JNI `libztpty.so`）、进程级会话宿主 `SessionHost`/`RealSessions` 与前台服务 `TerminalSessionService` |
 | `ai` | AI 设置、确认方式、AI 的步骤与回答等模型；`data/` 设置存储、API 密钥封存、真实后端（`RealAi`/`AiApi`/`AiHttp`）与模拟的 AI、连接测试；`ui/` 设置页、终端里布置任务的面板 |
 | `ssh` | 主机、认证方式、密钥、连接回调与连接的模型；`data/` 示例主机的模拟后端、真实主机的后端与会话托管（cbssh 连接、事件驱动的认证流、断线重连）、密钥存储；`ui/` 主机行与编辑框、认证、密钥页 |
@@ -88,15 +88,15 @@ flowchart TD
     Data --> Prefs
 ```
 
-**入口。** `MainActivity` 创建 ViewModel，套上主题和语言过渡，把状态交给 `ZeroTermuxApp`。长按图标的快捷方式也从这里进入，转成 ViewModel 里的一次性请求。
+**入口**：`MainActivity` 创建 ViewModel，应用主题和语言过渡，把状态交给 `ZeroTermuxApp`。长按图标的快捷方式也从这里进入，转成 ViewModel 里的一次性请求。
 
-**导航。** `AppNavigation` 保存当前的底栏页签、打开的页面和页面所显示的对象，随 Activity 保存与恢复。每个页面有固定的上一页（例如密钥详情的上一页是密钥列表），返回时回到上一页，页面切换的方向也由这条链的深度决定。没有使用导航库。
+**导航**：`AppNavigation` 保存当前的底栏页签、打开的页面和页面所显示的对象，随 Activity 保存与恢复。每个页面有固定的上一页（例如密钥详情的上一页是密钥列表），返回时回到上一页，页面切换的方向也由这条链的深度决定。没有使用导航库。
 
-**连接。** `ZeroTermuxApp` 和 `SettingsRoute` 从 ViewModel 取状态，交给页面；页面的操作通过回调回到这里，再调用后端或存储。需要读写文件的操作（备份导入导出、读取密钥文件名）也在这一层接到 `data/` 的函数上。
+**连接**：`ZeroTermuxApp` 和 `SettingsRoute` 从 ViewModel 取状态，交给页面；页面的操作通过回调回到这里，再调用后端或存储。需要读写文件的操作（备份导入导出、读取密钥文件名）也在这一层接到 `data/` 的函数上。
 
-**后端。** `EnvironmentBackend` 有真实与模拟两个实现，由 `SwitchingEnvironmentBackend` 按调试工具的「模拟数据」开关（默认关）统一转发；两者共用同一份环境记录。SSH 主机的真实连接已接入（示例主机仍走模拟），AI 助手由 `AiBackends` 按同一开关在真实与模拟后端间选择，同步由 `sync/data/SyncService` 提供真实实现（WebDAV、Workers、SFTP 三种传输）。
+**后端**：`EnvironmentBackend` 有真实与模拟两个实现，由 `SwitchingEnvironmentBackend` 按调试工具的「模拟数据」开关（默认关）统一转发；两者共用同一份环境记录。SSH 主机的真实连接已接入（示例主机仍走模拟），AI 助手由 `AiBackends` 按同一开关在真实与模拟后端间选择，同步由 `sync/data/SyncService` 提供真实实现（WebDAV、Workers、SFTP 三种传输）。
 
-与进程同寿命、比 ViewModel 活得久的宿主是进程级单例：环境后端 `EnvironmentListing`、Termux 与 rootfs 安装器 `TermuxInstalls`/`RootfsInstalls`、运行方式探测 `RuntimeProbes`、本地会话 `RealSessions`、SSH 会话 `SshSessions`、插件宿主 `PluginHosts` 与任务调度 `PluginTasks` 等。`PrototypeViewModel` 按 `Context` 各取一次并持有引用；`ZeroTermuxApp` 与页面只从 ViewModel 读状态、调函数，不直接访问这些单例。
+与进程同寿命、生命周期长于 ViewModel 的宿主是进程级单例：环境后端 `EnvironmentListing`、Termux 与 rootfs 安装器 `TermuxInstalls`/`RootfsInstalls`、运行方式探测 `RuntimeProbes`、本地会话 `RealSessions`、SSH 会话 `SshSessions`、插件宿主 `PluginHosts` 与任务调度 `PluginTasks` 等。`PrototypeViewModel` 按 `Context` 各取一次并持有引用；`ZeroTermuxApp` 与页面只从 ViewModel 读状态、调函数，不直接访问这些单例。
 
 ## 约束
 
@@ -111,12 +111,12 @@ flowchart TD
    | --- | --- |
    | `ai` | `environment`、`ssh` |
    | `catalog` | `download`、`environment`†、`plugins` |
-   | `download` | — |
+   | `download` | 无 |
    | `environment` | `catalog`†、`download`、`plugins`†、`report`†、`runtime`、`settings`†、`ssh`†、`terminal`† |
    | `plugins` | `download`、`environment`†、`runtime`、`sync` |
    | `repair` | `environment` |
    | `report` | `environment`†、`ssh` |
-   | `runtime` | — |
+   | `runtime` | 无 |
    | `settings` | `ai`、`plugins`、`sync`†、`terminal`† |
    | `ssh` | `environment`†、`terminal`† |
    | `sync` | `settings`†、`ssh` |
@@ -128,21 +128,21 @@ flowchart TD
 8. 示例数据以 `example-` 前缀或固定 ID 区分，只在调试工具的「模拟数据」总开关打开时出现，永远不写入保存的数据，关掉后不留痕迹；该开关默认关闭，发布版无法打开。
 9. 应用只有一个 Activity（`singleTask`）。Android 13 起切换语言不重建 Activity。
 10. 终端配色在深浅两种主题下都保持深色。
-11. 终端会话按“环境的文件是否真的在设备上”分界：文件在的环境（装完 Termux 基础包的 Termux 环境、已安装的 rootfs 环境）接真实 pty 进程，由前台服务 `terminal/data/TerminalSessionService` 托管；没有文件的环境没有可启动的进程——真实后端里它们保持停止并在启动时报环境不支持，示例数据打开时才接模拟 shell。
+11. 终端会话按“环境的文件是否真的在设备上”分界：文件在的环境（装完 Termux 基础包的 Termux 环境、已安装的 rootfs 环境）接真实 pty 进程，由前台服务 `terminal/data/TerminalSessionService` 托管；没有文件的环境没有可启动的进程：真实后端里它们保持停止并在启动时报环境不支持，示例数据打开时才接模拟 shell。
 12. SSH 会话由 `ssh/data/SshSessionHost` 托管：每个会话一个 `SshClientSession` 和一个 `SshSessionTransport`，后者在重连时换入新通道、对界面保持同一个 `TerminalTransport`，屏幕内容不丢；前台服务的存活计数把本地 pty 与 SSH 会话相加。
 
 ## 跨功能的部分
 
-- **本地化。** 文案在 `res/values` 与 `res/values-zh`，法、印尼、日、韩由 `translations/` 译表经 `tools/i18n.py` 生成到 `res/values-*`；语言设置见 `settings` 与 `app/LanguageTransition`。中文断行依赖 `common/TextWrapping` 的分词和词表。
-- **主题与动效。** 配色由所选色相生成（`common/Theme`），所有颜色角色带过渡；页面过渡在 `app/Navigation`。
-- **示例数据。** 由调试工具中的「模拟数据」总开关统一控制，默认关闭；`PrototypeViewModel.setExamples` 同时作用于全部后端与存储，故障开关只在它打开时显示。
-- **快捷方式。** 动态快捷方式随状态发布（`app/AppShortcuts`），修复模式是静态快捷方式（`res/xml/shortcuts.xml`）。
+- **本地化**：文案在 `res/values` 与 `res/values-zh`，法、印尼、日、韩由 `translations/` 译表经 `tools/i18n.py` 生成到 `res/values-*`；语言设置见 `settings` 与 `app/LanguageTransition`。中文断行依赖 `common/TextWrapping` 的分词和词表。
+- **主题与动效**：配色由所选色相生成（`common/Theme`），所有颜色角色带过渡；页面过渡在 `app/Navigation`。
+- **示例数据**：由调试工具中的「模拟数据」总开关统一控制，默认关闭；`PrototypeViewModel.setExamples` 同时作用于全部后端与存储，故障开关只在它打开时显示。
+- **快捷方式**：动态快捷方式随状态发布（`app/AppShortcuts`），修复模式是静态快捷方式（`res/xml/shortcuts.xml`）。
 
 ## 将要变化的部分
 
-目前只有一个 Gradle 模块，按包划分，界限由 `checkArchitecture` 守住。是否拆成多个模块待讨论，结论开 issue 定；在那之前 `ui/` 与 `data/` 的分层规则不变。
+目前只有一个 Gradle 模块，按包划分，界限由 `checkArchitecture` 保障。是否拆成多个模块待讨论，结论开 issue 定；在那之前 `ui/` 与 `data/` 的分层规则不变。
 
-- 现状：主源码约 3.7 万行（`git ls-files` 统计 `app/src/main`），测试另有约 1.7 万行。运行核心各部分——PRoot、chroot-ng、ruri chroot、Termux 原生环境、SSH、下载站与签名清单、插件、同步、AI、问题报告——都已有真实实现；模拟实现只在「模拟数据」开关打开时出现。
-- Kotlin 的 `internal` 只在模块之间起作用，分包后跨包仍可见，所以界限靠检查守住。检查是测试源码集里的 `dev.zerotermux.verify.ArchitectureCheck`（`checkArchitecture` 任务在单元测试的类路径上运行它，自身也有单元测试），仍是文本规则，不需要新增依赖。
+- 现状：主源码约 3.7 万行（`git ls-files` 统计 `app/src/main`），测试另有约 1.7 万行。运行核心各部分（PRoot、chroot-ng、ruri chroot、Termux 原生环境、SSH、下载站与签名清单、插件、同步、AI、问题报告）都已有真实实现；模拟实现只在「模拟数据」开关打开时出现。
+- Kotlin 的 `internal` 只在模块之间起作用，分包后跨包仍可见，所以界限靠检查保障。检查是测试源码集里的 `dev.zerotermux.verify.ArchitectureCheck`（`checkArchitecture` 任务在单元测试的类路径上运行它，自身也有单元测试），仍是文本规则，不需要新增依赖。
 - 已知要在拆模块时处理的：约束 4 表中带 † 的边是现状的循环依赖，要按依赖方向整理；插件目录的数据里存的是资源 ID，要先拆资源或改模型。
-- 不采用：只拆文件仍然一个包（约束没有东西守住）；用 detekt 或 Konsist 写架构规则（要新增依赖和测试源集，而规则只有几条）。
+- 不采用：只拆文件仍然一个包（约束没有东西保障）；用 detekt 或 Konsist 写架构规则（要新增依赖和测试源集，而规则只有几条）。
