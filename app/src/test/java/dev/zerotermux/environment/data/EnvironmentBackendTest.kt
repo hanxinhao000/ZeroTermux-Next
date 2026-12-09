@@ -98,7 +98,7 @@ class EnvironmentBackendTest {
         scope = scope,
         networkState = network,
         fetch = fetch ?: successfulFetch,
-        unpack = { _, staging, _, _, onBytes ->
+        unpack = { _, staging, _, _, _, onBytes ->
             staging.mkdirs()
             File(staging, "bin").mkdirs()
             File(staging, "bin/sh").writeText("#!/bin/sh\n")
@@ -352,7 +352,7 @@ class EnvironmentBackendTest {
                     DownloadResult.Success(target, singleConnectionFallback = false)
                 }
             },
-            unpack = { _, staging, _, _, onBytes ->
+            unpack = { _, staging, _, _, _, onBytes ->
                 staging.mkdirs()
                 File(staging, "bin").mkdirs()
                 File(staging, "bin/sh").writeText("#!/bin/sh\n")

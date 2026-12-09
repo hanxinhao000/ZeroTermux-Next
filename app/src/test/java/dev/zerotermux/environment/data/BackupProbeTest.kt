@@ -315,7 +315,7 @@ class BackupProbeTest {
             distribution = "alpine", release = "", installedSize = 0,
         )
         val result = runCatching {
-            RootfsUnpack.unpack(cut, staging, source)
+            RootfsUnpack.unpack(cut, staging, staging, source)
         }.getOrNull()
         assertTrue(result !is RootfsUnpack.Result.Success)
     }
@@ -368,7 +368,7 @@ class BackupProbeTest {
         )
         val staging = File(work, "staging-refused")
         val result = RootfsUnpack.unpack(
-            archive, staging, unpackSource("zerotermux-backup"),
+            archive, staging, staging, unpackSource("zerotermux-backup"),
         )
         assertEquals(
             RootfsUnpack.Result.Failure(UnpackFailure.Unsupported),
@@ -393,7 +393,7 @@ class BackupProbeTest {
         )
         val staging = File(work, "staging-prefix")
         val result = RootfsUnpack.unpack(
-            archive, staging,
+            archive, staging, staging,
             unpackSource("zerotermux-backup", entryPrefix = "$prefix/home/Debian"),
         )
         assertTrue(result is RootfsUnpack.Result.Success)

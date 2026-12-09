@@ -57,7 +57,7 @@ internal class RootfsInstaller(
     private val scope: CoroutineScope,
     private val networkState: StateFlow<NetworkState>?,
     private val fetch: suspend (RootfsSource, File, (Long, Long) -> Unit) -> DownloadResult,
-    private val unpack: suspend (File, File, RootfsSource, File?, (Long) -> Unit) -> RootfsUnpack.Result,
+    private val unpack: suspend (File, File, File, RootfsSource, File?, (Long) -> Unit) -> RootfsUnpack.Result,
     private val setup: (File) -> Unit,
     private val startService: () -> Unit,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -330,7 +330,7 @@ internal class RootfsInstaller(
                 )
                 checkActive()
                 deleteTree(staging.toPath())
-                val unpacked = unpack(archive, staging, source, ownershipFile(id)) { bytes ->
+                val unpacked = unpack(archive, staging, rootfs, source, ownershipFile(id)) { bytes ->
                     checkActive()
                     setState(
                         id,
@@ -544,7 +544,7 @@ internal object RootfsInstalls {
                     }
                 }
             },
-            unpack = { archive, staging, source, ownershipFile, onBytes ->
+            unpack = { archive, staging, finalRoot, source, ownershipFile, onBytes ->
                 // A zerotermux-backup catalog item needs its embedded-distro prefix resolved
                 // from the archive itself before the unpacker can pick the subtree.
                 val resolved = if (source.format == "zerotermux-backup" && source.entryPrefix == null) {
@@ -553,12 +553,15 @@ internal object RootfsInstalls {
                         RootfsUnpack.Result.Failure(UnpackFailure.Unsupported)
                     } else {
                         RootfsUnpack.unpack(
-                            archive, staging, source.copy(entryPrefix = prefix),
+                            archive, staging, finalRoot, source.copy(entryPrefix = prefix),
                             ownershipFile = ownershipFile, onBytes = onBytes,
                         )
                     }
                 } else {
-                    RootfsUnpack.unpack(archive, staging, source, ownershipFile = ownershipFile, onBytes = onBytes)
+                    RootfsUnpack.unpack(
+                        archive, staging, finalRoot, source,
+                        ownershipFile = ownershipFile, onBytes = onBytes,
+                    )
                 }
                 resolved
             },

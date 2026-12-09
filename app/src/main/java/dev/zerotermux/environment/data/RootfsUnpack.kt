@@ -11,7 +11,6 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.Paths
-import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermission
 import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.CancellationException
@@ -90,6 +89,11 @@ internal object RootfsUnpack {
      * empty; [onBytes] receives the running count of uncompressed file bytes written.
      * [maxUnpackedBytes] caps the total file bytes written — a corrupt or hostile archive
      * cannot fill the device.
+     * [finalRoot] is the directory the unpacked tree's paths resolve under once the install
+     * finishes (the staging directory is renamed into it, or its subtrees move under it):
+     * hard-link groups are written in PRoot's link2symlink on-disk shape, whose symlink
+     * texts are absolute host paths, so they must spell the rootfs's final location —
+     * canonicalized, since both engines resolve the rootfs argument the same way.
      * When [ownershipFile] is given, the entries whose tar owner or special mode bits differ
      * from plain root:root rwx are recorded there as JSON for the chroot ownership restore
      * (doc/runtime.md); other runtimes pass null and skip the file.
@@ -97,6 +101,7 @@ internal object RootfsUnpack {
     fun unpack(
         archive: File,
         staging: File,
+        finalRoot: File,
         source: RootfsSource,
         ownershipFile: File? = null,
         maxUnpackedBytes: Long = MAX_UNPACKED_BYTES,
@@ -114,7 +119,10 @@ internal object RootfsUnpack {
             return Result.Failure(UnpackFailure.Malformed, message = e.message ?: e.javaClass.simpleName)
         } ?: return Result.Failure(UnpackFailure.Unsupported)
         return try {
-            extract(tar, staging.toPath().toAbsolutePath().normalize(), source, ownershipFile, onBytes, maxUnpackedBytes)
+            extract(
+                tar, staging.toPath().toAbsolutePath().normalize(), finalRoot,
+                source, ownershipFile, onBytes, maxUnpackedBytes,
+            )
         } finally {
             runCatching { tar.close() }
         }
@@ -123,6 +131,7 @@ internal object RootfsUnpack {
     private fun extract(
         tar: TarArchiveInputStream,
         root: Path,
+        finalRoot: File,
         source: RootfsSource,
         ownershipFile: File?,
         onBytes: (Long) -> Unit,
@@ -189,35 +198,106 @@ internal object RootfsUnpack {
             }
             // A tar skeleton with no files is not a rootfs either.
             if (files == 0) return Result.Failure(UnpackFailure.Unsupported)
-            // Hard links resolve after every regular file exists; their linkName is an archive
-            // member path, so it goes through the same prefix mapping as entry names.
-            for (pending in hardlinks) {
-                currentEntry = pending.member
-                val targetRel = mapArchiveName(pending.archiveTarget, fixedPrefix)
-                    ?: throw UnsafeArchive()
-                val target = safeChild(root, targetRel)
-                if (!Files.exists(target)) throw UnsafeArchive()
-                // Re-checked here: an entry later in the archive may have turned a parent
-                // directory into a symlink since the link path was first validated.
-                val link = safeChild(root, pending.rel)
-                val size = Files.size(target)
-                if (size > maxUnpackedBytes - written) {
-                    return Result.Failure(
-                        UnpackFailure.TooLarge, pending.member,
-                        "unpacked archive exceeds the size limit",
-                    )
+            // Hard links cannot be created under /data (SELinux refuses link(2) for the
+            // app), so they land in the on-disk shape PRoot's --link2symlink produces
+            // for guest-side link(2) calls: every name of the group a symlink to a
+            // shared indirection ".l2s.<name><SSSS>", the indirection a symlink to the
+            // data file ".l2s.<name><SSSS>.<count>" whose count suffix is the number of
+            // names, and the data file itself beside them. The link texts are absolute
+            // host paths, spelled against the rootfs's canonical final location —
+            // PRoot realpaths its -r argument and chroot-ng resolves its rootfs through
+            // /proc/self/fd, so the texts must match that spelling to resolve.
+            if (hardlinks.isNotEmpty()) {
+                val linkRoot = finalRoot.canonicalFile.toPath()
+                val pendingByRel = hardlinks.associateBy { it.rel }
+                // Every member path, so a chain name a member itself occupies is skipped
+                // when a group picks its ".l2s." slot — the same reservation PRoot's
+                // is_name_of_chain makes for links it writes.
+                val memberPaths = hardlinks.mapTo(HashSet()) { root.resolve(it.rel).normalize() }
+                // linkName is an archive member path, so it maps through the same prefix
+                // rule as entry names; a member that is itself a hard link continues the
+                // chain until the member holding the content.
+                val groups = LinkedHashMap<String, MutableList<PendingHardlink>>()
+                for (pending in hardlinks) {
+                    currentEntry = pending.member
+                    var dataRel = mapArchiveName(pending.archiveTarget, fixedPrefix)
+                        ?: throw UnsafeArchive()
+                    val seen = mutableSetOf<String>()
+                    while (true) {
+                        val hop = pendingByRel[dataRel] ?: break
+                        val next = mapArchiveName(hop.archiveTarget, fixedPrefix)
+                            ?: throw UnsafeArchive()
+                        if (!seen.add(next)) throw UnsafeArchive()
+                        dataRel = next
+                    }
+                    groups.getOrPut(dataRel) { mutableListOf() } += pending
                 }
-                Files.createDirectories(link.parent)
-                // SELinux refuses hard links anywhere under /data, so the member is
-                // materialized as a copy of its target — the same thing PRoot's
-                // --link2symlink already does for guest-side link(2) calls.
-                Files.copy(target, link, StandardCopyOption.REPLACE_EXISTING)
-                pending.entry.mode?.let { applyMode(link, it) }
-                recordOwnership(ownership, pending.rel, pending.entry)
-                written += size
-                onBytes(written)
+                for ((dataRel, members) in groups) {
+                    currentEntry = members.first().member
+                    val dataPath = safeChild(root, dataRel)
+                    if (Files.isSymbolicLink(dataPath)) {
+                        // link(2) on a symlink links the link itself; PRoot copies the
+                        // link text, so the member becomes a link resolving to the same
+                        // guest path the target link does.
+                        val resolved = dataPath.parent
+                            .resolve(Files.readSymbolicLink(dataPath)).normalize()
+                        for (pending in members) {
+                            currentEntry = pending.member
+                            val link = safeChild(root, pending.rel)
+                            Files.createDirectories(link.parent)
+                            runCatching { Files.deleteIfExists(link) }
+                            val stored = link.parent.relativize(resolved)
+                                .toString().replace('\\', '/').ifEmpty { "." }
+                            Files.createSymbolicLink(link, Paths.get(stored))
+                            recordOwnership(ownership, pending.rel, pending.entry)
+                        }
+                    } else if (Files.isRegularFile(dataPath, LinkOption.NOFOLLOW_LINKS)) {
+                        val base = dataRel.substringAfterLast('/')
+                        val dirRel = dataRel.substringBeforeLast('/', "")
+                        val count = members.size + 1
+                        val slot = (1..9999).firstOrNull { s ->
+                            val suffix = s.toString().padStart(4, '0')
+                            val ind = (if (dirRel.isEmpty()) "" else "$dirRel/") +
+                                ".l2s.$base$suffix"
+                            val backing = "$ind.${count.toString().padStart(4, '0')}"
+                            val indPath = root.resolve(ind).normalize()
+                            val backingPath = root.resolve(backing).normalize()
+                            indPath !in memberPaths && backingPath !in memberPaths &&
+                                !Files.exists(indPath, LinkOption.NOFOLLOW_LINKS) &&
+                                !Files.exists(backingPath, LinkOption.NOFOLLOW_LINKS)
+                        } ?: throw UnsafeArchive()
+                        val indRel = (if (dirRel.isEmpty()) "" else "$dirRel/") +
+                            ".l2s.$base${slot.toString().padStart(4, '0')}"
+                        val backingRel = "$indRel.${count.toString().padStart(4, '0')}"
+                        val indDisk = root.resolve(indRel).normalize()
+                        val backingDisk = root.resolve(backingRel).normalize()
+                        // Absolute host paths under the rootfs's final location: after the
+                        // staging rename these are exactly where the files land.
+                        val indFinal = linkRoot.resolve(indRel).toString()
+                        val backingFinal = linkRoot.resolve(backingRel).toString()
+                        // The data file moves to its ".l2s." name; every member name —
+                        // the content holder's own included — becomes a symlink to the
+                        // indirection, which points at the data file.
+                        Files.move(dataPath, backingDisk)
+                        Files.createSymbolicLink(indDisk, Paths.get(backingFinal))
+                        Files.createSymbolicLink(dataPath, Paths.get(indFinal))
+                        for (pending in members) {
+                            currentEntry = pending.member
+                            val link = safeChild(root, pending.rel)
+                            Files.createDirectories(link.parent)
+                            runCatching { Files.deleteIfExists(link) }
+                            Files.createSymbolicLink(link, Paths.get(indFinal))
+                            recordOwnership(ownership, pending.rel, pending.entry)
+                        }
+                        // The backing file carries the group's owner and mode; the names
+                        // are links whose own metadata only lstat can see.
+                        recordOwnership(ownership, backingRel, members.first().entry)
+                    } else {
+                        throw UnsafeArchive()
+                    }
+                }
+                currentEntry = null
             }
-            currentEntry = null
             for ((dir, mode) in dirModes) applyMode(dir, mode)
             ensureMountPoints(root, ownership)
             if (ownershipFile != null) {

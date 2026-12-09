@@ -53,7 +53,7 @@ class MockEnvironmentBackendTest {
                 scope = scope,
                 networkState = null,
                 fetch = { _, _, _ -> DownloadResult.IoError("unused") },
-                unpack = { _, staging, _, _, _ ->
+                unpack = { _, staging, _, _, _, _ ->
                     staging.mkdirs()
                     RootfsUnpack.Result.Success(files = 0)
                 },

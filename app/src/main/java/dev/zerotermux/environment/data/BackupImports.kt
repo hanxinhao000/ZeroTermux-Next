@@ -35,7 +35,7 @@ internal class BackupImports(
     private val termux: TermuxInstaller,
     private val scope: CoroutineScope,
     private val startService: () -> Unit,
-    private val unpack: suspend (File, File, RootfsSource, File?, (Long) -> Unit) -> RootfsUnpack.Result,
+    private val unpack: suspend (File, File, File, RootfsSource, File?, (Long) -> Unit) -> RootfsUnpack.Result,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     /** Import position per job key; the Termux environment id is the only key used. */
@@ -129,7 +129,9 @@ internal class BackupImports(
                 entryPrefix = TERMUX_FILES_PREFIX,
             )
             deleteTree(staging.toPath())
-            val result = unpack(archive, staging, source, null) { bytes ->
+            // usr/ and home/ move under filesDir itself, so a member's rel path
+            // ("usr/bin/x", "home/y") resolves under filesDir once the import lands.
+            val result = unpack(archive, staging, filesDir, source, null) { bytes ->
                 checkActive()
                 setState(
                     id,
@@ -241,9 +243,9 @@ internal object BackupImportJobs {
                     Log.w(TAG, "import service start refused", e)
                 }
             },
-            unpack = { archive, staging, source, ownershipFile, onBytes ->
+            unpack = { archive, staging, finalRoot, source, ownershipFile, onBytes ->
                 RootfsUnpack.unpack(
-                    archive, staging, source,
+                    archive, staging, finalRoot, source,
                     ownershipFile = ownershipFile,
                     onBytes = onBytes,
                 )

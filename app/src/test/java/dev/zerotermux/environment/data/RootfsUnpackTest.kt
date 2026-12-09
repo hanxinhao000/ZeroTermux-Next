@@ -6,6 +6,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.FileSystems
+import java.nio.file.LinkOption
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.zip.GZIPOutputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
@@ -100,7 +101,7 @@ class RootfsUnpackTest {
 
     private fun unpack(archive: File, src: RootfsSource = source("rootfs-tar")): Pair<RootfsUnpack.Result, File> {
         val staging = File(work, "staging")
-        val result = RootfsUnpack.unpack(archive, staging, src)
+        val result = RootfsUnpack.unpack(archive, staging, staging, src)
         return result to staging
     }
 
@@ -391,6 +392,209 @@ class RootfsUnpackTest {
     }
 
     @Test
+    fun hardlinkGroupLandsInLink2SymlinkShape() {
+        assumePosix()
+        // The on-disk shape is exactly what PRoot's --link2symlink writes for
+        // link(2): every name a symlink to one indirection, the indirection a
+        // symlink to the data file, whose name carries the live link count —
+        // and every link text an absolute host path under the rootfs's final
+        // location, not the staging directory's own spelling.
+        val archive = tar(
+            listOf(
+                Entry("bin/", dir = true),
+                Entry("bin/tool", "binary".toByteArray()),
+                Entry("bin/tool2", hardlink = "bin/tool"),
+            ),
+        )
+        val finalRoot = File(work, "final-rootfs")
+        val staging = File(work, "staging-l2s")
+        val result = RootfsUnpack.unpack(archive, staging, finalRoot, source("rootfs-tar"))
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+
+        val root = finalRoot.canonicalFile.toPath().toString()
+        val indirection = File(staging, "bin/.l2s.tool0001")
+        val backing = File(staging, "bin/.l2s.tool0001.0002")
+        assertTrue(Files.isSymbolicLink(indirection.toPath()))
+        assertTrue(Files.isRegularFile(backing.toPath(), LinkOption.NOFOLLOW_LINKS))
+        // The indirection points at the backing file; member names point at the
+        // indirection — every link text an absolute host path under the rootfs's
+        // final location, so the staging rename keeps them valid.
+        assertEquals("$root/bin/.l2s.tool0001.0002", Files.readSymbolicLink(indirection.toPath()).toString())
+        listOf("bin/tool", "bin/tool2").forEach { name ->
+            val link = File(staging, name)
+            assertTrue("$name should be a symlink", Files.isSymbolicLink(link.toPath()))
+            assertEquals(
+                "$root/bin/.l2s.tool0001",
+                Files.readSymbolicLink(link.toPath()).toString(),
+            )
+        }
+        // After the staging directory lands at its final path every name resolves
+        // to the one backing file.
+        assertTrue(staging.renameTo(finalRoot))
+        listOf("bin/tool", "bin/tool2").forEach { name ->
+            assertEquals(name, "binary", File(finalRoot, name).readText())
+        }
+    }
+
+    @Test
+    fun hardlinkGroupOfThreeAcrossDirectoriesCountsAllNames() {
+        assumePosix()
+        // Three names share one backing file: the count suffix is the number of
+        // names, and the ".l2s." machinery sits beside the content holder —
+        // members in other directories point at it by absolute path.
+        val archive = tar(
+            listOf(
+                Entry("a/", dir = true),
+                Entry("a/x", "data".toByteArray()),
+                Entry("b/", dir = true),
+                Entry("b/y", hardlink = "a/x"),
+                Entry("c/", dir = true),
+                Entry("c/z", hardlink = "a/x"),
+            ),
+        )
+        val (result, staging) = unpack(archive)
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+
+        val root = staging.canonicalFile.toPath().toString()
+        val indirection = File(staging, "a/.l2s.x0001")
+        val backing = File(staging, "a/.l2s.x0001.0003")
+        assertEquals("$root/a/.l2s.x0001.0003", Files.readSymbolicLink(indirection.toPath()).toString())
+        assertEquals("data", backing.readText())
+        listOf("a/x", "b/y", "c/z").forEach { name ->
+            assertEquals(
+                name,
+                "$root/a/.l2s.x0001",
+                Files.readSymbolicLink(File(staging, name).toPath()).toString(),
+            )
+            assertEquals(name, "data", File(staging, name).readText())
+        }
+    }
+
+    @Test
+    fun hardlinkChainCollapsesIntoOneGroup() {
+        assumePosix()
+        // b links to a and c links to b: tar records no order, so both resolve
+        // through the chain to the content holder and join its single group.
+        val archive = tar(
+            listOf(
+                Entry("f", "payload".toByteArray()),
+                Entry("g", hardlink = "f"),
+                Entry("h", hardlink = "g"),
+            ),
+        )
+        val (result, staging) = unpack(archive)
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+
+        val root = staging.canonicalFile.toPath().toString()
+        assertTrue(Files.isRegularFile(File(staging, ".l2s.f0001.0003").toPath(), LinkOption.NOFOLLOW_LINKS))
+        listOf("f", "g", "h").forEach { name ->
+            assertEquals(
+                name,
+                "$root/.l2s.f0001",
+                Files.readSymbolicLink(File(staging, name).toPath()).toString(),
+            )
+        }
+    }
+
+    @Test
+    fun hardlinkTargetUnderEntryPrefixMapsLikeMemberNames() {
+        assumePosix()
+        // A zerotermux-rootfs member and its hard link both sit under the
+        // "rootfs/" prefix; after stripping, the group lands at the tree root
+        // with link texts under the final root, not under "rootfs/".
+        val archive = tar(
+            listOf(
+                Entry("rootfs/bin/", dir = true),
+                Entry("rootfs/bin/tool", "elf".toByteArray()),
+                Entry("rootfs/usr/bin/", dir = true),
+                Entry("rootfs/usr/bin/tool", hardlink = "rootfs/bin/tool"),
+            ),
+        )
+        val finalRoot = File(work, "env-rootfs")
+        val staging = File(work, "staging-prefix-l2s")
+        val result = RootfsUnpack.unpack(
+            archive, staging, finalRoot, source("zerotermux-rootfs"),
+        )
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+
+        val root = finalRoot.canonicalFile.toPath().toString()
+        assertEquals(
+            "$root/bin/.l2s.tool0001",
+            Files.readSymbolicLink(File(staging, "bin/tool").toPath()).toString(),
+        )
+        assertEquals(
+            "$root/bin/.l2s.tool0001",
+            Files.readSymbolicLink(File(staging, "usr/bin/tool").toPath()).toString(),
+        )
+        // Once staging lands at the environment rootfs the prefixed group's links resolve.
+        assertTrue(staging.renameTo(finalRoot))
+        assertEquals("elf", File(finalRoot, "usr/bin/tool").readText())
+    }
+
+    @Test
+    fun hardlinkOntoSymlinkMemberBecomesTheSameLink() {
+        assumePosix()
+        // link(2) on a symlink links the link itself, not its target: the hard
+        // link member becomes a link resolving to the same guest path.
+        val archive = tar(
+            listOf(
+                Entry("real/", dir = true),
+                Entry("real/file", "content".toByteArray()),
+                Entry("d1/", dir = true),
+                Entry("d1/s", link = "../real/file", mode = 0b111_111_111),
+                Entry("d2/", dir = true),
+                Entry("d2/h", hardlink = "d1/s"),
+            ),
+        )
+        val (result, staging) = unpack(archive)
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+        // h resolves to the same file s does — through its own relative text.
+        assertEquals("content", File(staging, "d2/h").readText())
+        val stored = Files.readSymbolicLink(File(staging, "d2/h").toPath()).toString()
+        assertTrue(!stored.startsWith("/"))
+        val resolved = File(staging, "d2").toPath().resolve(stored).normalize()
+        assertEquals(File(staging, "real/file").toPath(), resolved)
+    }
+
+    @Test
+    fun hardlinkToMissingMemberIsUnsafe() {
+        val archive = tar(
+            listOf(
+                Entry("bin/ok", "ok".toByteArray()),
+                Entry("bin/dangling", hardlink = "bin/gone"),
+            ),
+        )
+        val (result, _) = unpack(archive)
+        assertEquals(
+            RootfsUnpack.Result.Failure(UnpackFailure.Unsafe, entry = "bin/dangling"),
+            result,
+        )
+    }
+
+    @Test
+    fun hardlinkGroupRecordsBackingFileOwnership() {
+        // The ".l2s." data file is the real file the chown/chmod restore must
+        // reach; member names are links whose metadata only lstat can see.
+        val archive = tar(
+            listOf(
+                Entry("bin/", dir = true),
+                Entry("bin/sudo", "sudo".toByteArray(), mode = 0b100_111_101_101),
+                Entry("bin/sudo2", hardlink = "bin/sudo", mode = 0b100_111_101_101),
+            ),
+        )
+        val staging = File(work, "staging-l2s-own")
+        val owners = File(work, "owners-l2s.json")
+        val result = RootfsUnpack.unpack(archive, staging, staging, source("rootfs-tar"), owners)
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+        val entries = ChrootOwnership.manifestEntries(owners.readText())
+        assertTrue(
+            entries.any {
+                it.path == "bin/.l2s.sudo0001.0002" && it.mode == 0b100_111_101_101
+            },
+        )
+    }
+
+    @Test
     fun ownershipManifestRecordsOnlyTheExceptions() {
         // The manifest is what the chroot ownership restore replays through su: only entries
         // whose owner or special mode bits differ from plain root:root rwx may appear.
@@ -405,7 +609,7 @@ class RootfsUnpackTest {
         )
         val staging = File(work, "staging-own")
         val owners = File(work, "owners.json")
-        val result = RootfsUnpack.unpack(archive, staging, source("rootfs-tar"), owners)
+        val result = RootfsUnpack.unpack(archive, staging, staging, source("rootfs-tar"), owners)
         assertEquals(RootfsUnpack.Result.Success(3), result)
         val entries = ChrootOwnership.manifestEntries(owners.readText())
         // The recreated /tmp joins the exceptions with its sticky bit.
@@ -428,7 +632,8 @@ class RootfsUnpackTest {
         )
         val owners = File(work, "owners-unsafe.json")
         val result = RootfsUnpack.unpack(
-            archive, File(work, "staging-unsafe-own"), source("rootfs-tar"), owners,
+            archive, File(work, "staging-unsafe-own"), File(work, "staging-unsafe-own"),
+            source("rootfs-tar"), owners,
         )
         assertEquals(
             RootfsUnpack.Result.Failure(UnpackFailure.Unsafe, entry = "bin/../escape"),
@@ -451,7 +656,7 @@ class RootfsUnpackTest {
         )
         val staging = File(work, "staging-mounts")
         val owners = File(work, "owners-mounts.json")
-        val result = RootfsUnpack.unpack(archive, staging, source("rootfs-tar"), owners)
+        val result = RootfsUnpack.unpack(archive, staging, staging, source("rootfs-tar"), owners)
         assertEquals(RootfsUnpack.Result.Success(1), result)
         listOf("proc", "sys", "dev", "run", "tmp").forEach {
             assertTrue("$it should be recreated", File(staging, it).isDirectory)
@@ -483,7 +688,7 @@ class RootfsUnpackTest {
         )
         val staging = File(work, "staging-tmp-kept")
         val owners = File(work, "owners-tmp-kept.json")
-        val result = RootfsUnpack.unpack(archive, staging, source("rootfs-tar"), owners)
+        val result = RootfsUnpack.unpack(archive, staging, staging, source("rootfs-tar"), owners)
         assertEquals(RootfsUnpack.Result.Success(2), result)
         assertEquals(
             PosixFilePermissions.fromString("rwx------"),
@@ -508,7 +713,7 @@ class RootfsUnpackTest {
             ),
         )
         val staging = File(work, "staging-tmp-link")
-        val result = RootfsUnpack.unpack(archive, staging, source("rootfs-tar"))
+        val result = RootfsUnpack.unpack(archive, staging, staging, source("rootfs-tar"))
         assertEquals(RootfsUnpack.Result.Success(1), result)
         assertTrue(Files.isSymbolicLink(File(staging, "tmp").toPath()))
     }
@@ -523,7 +728,7 @@ class RootfsUnpackTest {
         )
         val staging = File(work, "staging-progress")
         var last = 0L
-        val result = RootfsUnpack.unpack(archive, staging, source("rootfs-tar")) { last = it }
+        val result = RootfsUnpack.unpack(archive, staging, staging, source("rootfs-tar")) { last = it }
         assertEquals(RootfsUnpack.Result.Success(2), result)
         assertEquals(12L, last)
     }
@@ -562,7 +767,7 @@ class RootfsUnpackTest {
         val staging = File(work, "staging-capped")
         // A cap below the archive's real content fails deterministically instead of writing it.
         val result = RootfsUnpack.unpack(
-            archive, staging, source("rootfs-tar"), maxUnpackedBytes = 10,
+            archive, staging, staging, source("rootfs-tar"), maxUnpackedBytes = 10,
         )
         assertEquals(
             RootfsUnpack.Result.Failure(
@@ -574,7 +779,8 @@ class RootfsUnpackTest {
         // And the declared size alone can trip the cap before any bytes are written.
         val huge = tar(listOf(Entry("big", ByteArray(64) { 'x'.code.toByte() })))
         val capped = RootfsUnpack.unpack(
-            huge, File(work, "staging-capped-2"), source("rootfs-tar"), maxUnpackedBytes = 8,
+            huge, File(work, "staging-capped-2"), File(work, "staging-capped-2"),
+            source("rootfs-tar"), maxUnpackedBytes = 8,
         )
         assertEquals(
             RootfsUnpack.Result.Failure(
@@ -596,7 +802,8 @@ class RootfsUnpackTest {
         ).forEach { bytes ->
             val archive = File(temporaryFolder.root, "bad-${System.nanoTime()}.tar")
             archive.writeBytes(bytes)
-            val result = RootfsUnpack.unpack(archive, File(work, "staging-${System.nanoTime()}"), source("rootfs-tar"))
+            val bad = File(work, "staging-${System.nanoTime()}")
+            val result = RootfsUnpack.unpack(archive, bad, bad, source("rootfs-tar"))
             assertTrue(
                 "malformed archive must not succeed: $result",
                 result !is RootfsUnpack.Result.Success,

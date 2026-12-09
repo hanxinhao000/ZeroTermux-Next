@@ -25,7 +25,7 @@
 - chroot-ng 在进程内用 seccomp 处理系统调用，不用 ptrace。同一份 Debian 13 实测，启动 1000 个进程 0.86 秒（PRoot 5.7 秒），遍历 /usr 0.33 秒（PRoot 3.8 秒），编译、apt、脚本这类工作快 7 到 11 倍。它还在早期开发，所以默认 PRoot，只让愿意尝试的人选择。
 - chroot-ng 需要 arm64，且设备上实测可用（seccomp 可用、系统允许 execmem），所选 rootfs 也能用它运行。和 PRoot 一样作为原生库打包进 APK，按固定提交从源码编译。应用启动时运行 `libchrootng.so --probe` 实测（`environment/data/RuntimeProbe`），seccomp、execmem 或架构不满足时运行方式的检查直接判为不支持，不依赖推测。
 - 不做自动回退：chroot-ng 出错时如实报告，由用户决定是否改回 PRoot。
-- 已 root 的设备还有第三种运行方式“需要 root · chroot”，引擎是 [ruri](https://github.com/RuriOSS/ruri)：经 `su -c` 以 root 身份运行，rootfs 是真正的根目录，不靠 PRoot 的系统调用拦截。和其他引擎一样按固定提交从源码用 Android NDK 交叉编译成静态可执行文件，打包进 APK。
+- 已 root 的设备还有第三种运行方式“需要 root · chroot”，引擎是 [ruri](https://github.com/RuriOSS/ruri)：经 `su -c` 以 root 身份运行，rootfs 是真正的根目录，不靠 PRoot 的系统调用拦截。和其他引擎一样按固定提交从源码用 Android NDK 交叉编译成静态可执行文件，打包进 APK。解包出的 `.l2s.` 链接文本是宿主绝对路径，真实 chroot 内不解析，含硬链接的 rootfs 在 chroot 下这些名字不可用（数据仍在 `.l2s.` 数据文件里）。
 - chroot 的 su 按应用进程 PATH 解析（`runtimePaths` 的 `suPath`，`RuntimeProbe` 用同一个结果），Magisk 把 su 放在 PATH 里的位置不必是默认值。root 的申请时机与状态流转由 `RuntimeProbe.requestRoot` 负责：打开应用不执行 su，只在选择 chroot 运行方式（创建、编辑）或启动 chroot 环境时执行 `su -c id`；允许、拒绝、超时都是进程内状态，每次启动重新验证，界面文案规则见 design.md。
 - chroot 的可调项（额外绑定、共享存储、unshare、cgroup 内存与 CPU 限制、DNS 服务器、主机名、只读 rootfs）由环境的运行配置方案提供、随环境保存；本构建没有 libcap 和 libseccomp，能力增删与 seccomp 过滤不可用。
 - chroot 环境停止或删除前必须先让 ruri 卸载干净（`ruri -U`），再确认 /proc/mounts 里 rootfs 下没有残留挂载点；别的项目出现过卸载不干净时递归删除连带删光内部存储的事故，所以有挂载点就拒绝删除。挂载点按解析符号链接后的真实路径比对：/proc/mounts 记的是解析后的路径，而应用保存的 rootfs 路径可能经过 `/data/user/0` 这类别名。
@@ -129,7 +129,7 @@
   - 大文件在带通知的前台服务里下载，切到后台不中断。
 - 环境安装（rootfs 与 Termux 初始文件包）可随时取消：已下载的分段保留，重新开始时续传；离线暂停超过 30 分钟自动停止，避免前台服务一直占用。rootfs 目录要等首次配置写完 `.rootfs-ready` 标记才算安装完成，Termux 的 home 与 tcache 在前缀写入磁盘前创建，会话不会连上配置了一半的系统。
 - 两种安装的进度与结果都记在文件里：失败写 `.install-failed`（原因与所处步骤），进行中写 `.installing`（当前步骤）。进程重启后，写了 `.install-failed` 的安装读作失败，等用户重试，不会自动续跑；只剩 `.installing` 的是被打断的安装，正常启动时自动续跑并显示为安装中；修复模式启动不续跑，读作被打断，等退出修复模式后的正常启动再续；rootfs 环境在文件装完前不能启动，启动也不顺带安装。
-- rootfs 包解包到暂存目录、全部写完才改名为环境的 rootfs：条目路径不得越出包根（含符号链接父目录），绝对路径拒绝，反斜杠按普通文件名字符处理（systemd 单元名里的 `\x2d` 转义即此类）；设备节点与 FIFO 直接跳过；符号链接按容器内路径语义解析：绝对目标映射到包内对应路径，相对目标从链接所在目录解析且 ".." 不越过包根，存储为相对链接；硬链接成员在 /data 上无法创建（SELinux 拒绝 link），按目标内容复制落盘并记录其属主与权限；解压文件总量有上限；包损坏（含头部损坏）按不可恢复失败处理并写入失败标记，不自动重试。
+- rootfs 包解包到暂存目录、全部写完才改名为环境的 rootfs：条目路径不得越出包根（含符号链接父目录），绝对路径拒绝，反斜杠按普通文件名字符处理（systemd 单元名里的 `\x2d` 转义即此类）；设备节点与 FIFO 直接跳过；符号链接按容器内路径语义解析：绝对目标映射到包内对应路径，相对目标从链接所在目录解析且 ".." 不越过包根，存储为相对链接；硬链接成员在 /data 上无法创建（SELinux 拒绝 link），解包按 PRoot `--link2symlink` 的落盘格式写：组内每个名字是指向同目录 `.l2s.<名字><四位序号>` 间接链接的符号链接，间接链接指向带链接数后缀的数据文件 `.l2s.<名字><序号>.<计数>`（计数为组内名字数），链接文本是最终 rootfs 规范路径下的绝对宿主路径——暂存目录改名后依然有效，PRoot 运行时原生识别，chroot-ng 的 `-l` 也读取这套格式；属主与权限记入清单时以 `.l2s.` 数据文件的路径为准；解压文件总量有上限；包损坏（含头部损坏）按不可恢复失败处理并写入失败标记，不自动重试。
 
 不采用：插件和 rootfs 各用一个清单（两份几乎相同的格式和代码）；应用直接读取 images.linuxcontainers.org（依赖第三方页面结构，也列不出原版的 rootfs 包）。
 

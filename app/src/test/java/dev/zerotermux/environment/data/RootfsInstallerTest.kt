@@ -74,7 +74,7 @@ class RootfsInstallerTest {
                     DownloadResult.Success(target, singleConnectionFallback = false)
                 }
             },
-            unpack = { _, staging, _, _, onBytes ->
+            unpack = { _, staging, _, _, _, onBytes ->
                 unpackCalls++
                 unpackResult ?: run {
                     staging.mkdirs()
@@ -381,7 +381,7 @@ class RootfsInstallerTest {
                 onProgress(target.length(), target.length())
                 DownloadResult.Success(target, singleConnectionFallback = false)
             },
-            unpack = { _, _, _, _, _ ->
+            unpack = { _, _, _, _, _, _ ->
                 if (hangUnpack) awaitCancellation() else RootfsUnpack.Result.Success(files = 1)
             },
             setup = {
@@ -581,7 +581,7 @@ class RootfsInstallerTest {
                 target.writeText("archive")
                 DownloadResult.Success(target, singleConnectionFallback = false)
             },
-            unpack = { _, staging, _, _, _ ->
+            unpack = { _, staging, _, _, _, _ ->
                 staging.mkdirs()
                 File(staging, "bin").mkdirs()
                 File(staging, "bin/sh").writeText("#!/bin/sh\n")
@@ -621,7 +621,7 @@ class RootfsInstallerTest {
                 target.writeText("archive")
                 DownloadResult.Success(target, singleConnectionFallback = false)
             },
-            unpack = { _, staging, _, _, _ ->
+            unpack = { _, staging, _, _, _, _ ->
                 staging.mkdirs()
                 File(staging, "partial").writeText("half-written")
                 RootfsUnpack.Result.Failure(UnpackFailure.Unsafe)
@@ -866,7 +866,7 @@ class RootfsInstallerTest {
                 target.writeText("archive")
                 DownloadResult.Success(target, singleConnectionFallback = false)
             },
-            unpack = { _, staging, _, _, _ ->
+            unpack = { _, staging, _, _, _, _ ->
                 staging.mkdirs()
                 File(staging, "partial").writeText("half-written")
                 throw IllegalStateException("corrupt header")
