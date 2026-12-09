@@ -53,12 +53,15 @@ internal class BackupImports(
     fun importing(id: Long): Boolean = jobs[id]?.isActive == true
 
     /**
-     * Starts the restore of [archive] (a local backup file) into the Termux prefix. A no-op
-     * while one is already running; [onDone] receives the terminal state.
+     * Starts the restore of [archive] (the app-owned copy a backup pick staged under
+     * filesDir) into the Termux prefix. A no-op while one is already running; [onDone]
+     * receives the terminal state. The copy is claimed until the job ends — a distro
+     * install sharing it keeps it alive past this job's finish.
      */
     fun importTermux(id: Long, archive: File, compression: String, onDone: (Boolean) -> Unit = {}) {
         val job = synchronized(jobs) {
             if (jobs[id]?.isActive == true) return
+            PickedBackups.claimTermux(archive)
             _activeJobs.update { it + 1 }
             startService()
             scope.launch(dispatcher) {
@@ -73,6 +76,7 @@ internal class BackupImports(
         job.invokeOnCompletion {
             jobs.remove(id, job)
             _activeJobs.update { it - 1 }
+            PickedBackups.releaseTermux(filesDir, archive)
         }
     }
 

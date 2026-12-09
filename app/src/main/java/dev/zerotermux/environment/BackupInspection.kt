@@ -64,8 +64,9 @@ internal sealed interface BackupInspection {
 
 /**
  * A probed backup plus the local copy the import pipeline reads: the SAF pick is copied into
- * the app's cache once, and every later step (source URL, unpack, retry) points at that file.
- * [displayName] is the picked document's own name, which the review page shows.
+ * the app's files directory once — never cacheDir, whose contents installd may purge — and
+ * every later step (source URL, unpack, retry) points at that file; PickedBackups owns its
+ * lifecycle. [displayName] is the picked document's own name, which the review page shows.
  */
 internal data class ProbedBackup(
     val inspection: BackupInspection,

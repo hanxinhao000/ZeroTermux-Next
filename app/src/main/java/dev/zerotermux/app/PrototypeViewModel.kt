@@ -33,6 +33,7 @@ import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.backupFilename
 import dev.zerotermux.environment.data.EnvironmentExports
 import dev.zerotermux.environment.data.ManifestExportResults
+import dev.zerotermux.environment.data.PickedBackups
 import dev.zerotermux.environment.label
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.PluginCallResult
@@ -114,6 +115,11 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         // built earlier by the documents provider while the process was in the background,
         // where starting a foreground service is not allowed.
         backend.resumeInstalls()
+        // Picked backup copies whose import died with the last process are orphans; records
+        // still point at the ones an interrupted install has to stage again.
+        viewModelScope.launch(Dispatchers.IO) {
+            PickedBackups.sweep(application.filesDir, backend.snapshot.value.environments)
+        }
     }
     /** The download-site catalog for the creation page; empty-site builds report Unconfigured. */
     val catalogRepository = CatalogRepository(
@@ -471,17 +477,17 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     }
 
     /**
-     * Copies the picked backup into the app's cache and classifies it; the creation page's
-     * review prefills from the inspection and the import pipeline reads the same cached file.
-     * Stale probe copies are swept first: an hour is far longer than any install takes to pick
-     * the file up, so a copy an in-flight install still needs is never swept.
+     * Copies the picked backup into the app's own storage and classifies it; the creation
+     * page's review prefills from the inspection and the import pipeline reads the same
+     * copy. It must not live in cacheDir — installd purges oversized cache files at any
+     * time, which is what used to break large imports mid-flight. Copies nothing claims
+     * any more are swept here and once at startup.
      */
     suspend fun probeBackup(uri: Uri): ProbedBackup? = withContext(Dispatchers.IO) {
         val context = getApplication<Application>()
-        val dir = File(context.cacheDir, "backup-probe")
+        val dir = PickedBackups.dir(context.filesDir)
         dir.mkdirs()
-        val cutoff = System.currentTimeMillis() - 3_600_000L
-        dir.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
+        PickedBackups.sweep(context.filesDir, backend.snapshot.value.environments)
         val file = File(dir, "picked-${System.currentTimeMillis()}.tar")
         val copied = runCatching {
             context.contentResolver.openInputStream(uri)?.use { input ->
@@ -494,7 +500,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         }
         val compression = BackupProbe.detectCompression(file)
         val inspection = BackupProbe.probe(file, compression, EnvironmentExports.deviceArchProbe(context))
-        if (inspection is BackupInspection.Unsupported) {
+        if (inspection is BackupInspection.Unsupported || inspection is BackupInspection.ArchMismatch) {
             file.delete()
             null
         } else {
@@ -504,8 +510,8 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
     /**
      * Restores the already-copied backup [probed] points at; its progress shows on the Termux
-     * environment's card. The probe copy is deleted when the import ends: it is a cache file,
-     * not the user's document.
+     * environment's card. The import claims the copy until it ends — a distro install sharing
+     * the same file keeps it alive past this job's finish.
      */
     fun importTermuxBackup(probed: ProbedBackup) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -521,12 +527,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
             val imports = BackupImportJobs.imports(context)
             imports.cancelAndWait(id)
             val compression = BackupProbe.detectCompression(file)
-            // A distro inspection means the same file also feeds a rootfs install; deleting it
-            // the moment the Termux half finishes could beat that install's link into its
-            // download slot. The probe sweeper collects it instead. A pure Termux backup has
-            // no other reader.
-            val soleOwner = probed.inspection is BackupInspection.TermuxEnv
-            imports.importTermux(id, file, compression) { if (soleOwner) file.delete() }
+            imports.importTermux(id, file, compression)
         }
     }
 

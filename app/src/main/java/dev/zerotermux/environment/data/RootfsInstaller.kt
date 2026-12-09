@@ -114,6 +114,15 @@ internal class RootfsInstaller(
                 setState(environment.id, RootfsInstall.Installed)
                 return
             }
+            // A backup import's picked copy is claimed until the install stages it into the
+            // download slot; installSteps releases the claim at that point or when it turns
+            // out nothing will read the copy, and a retry re-claims the same path.
+            if (source.url.startsWith(LOCAL_FILE_PREFIX)) {
+                PickedBackups.claimDistro(
+                    environment.id,
+                    File(source.url.removePrefix(LOCAL_FILE_PREFIX)),
+                )
+            }
             _activeJobs.update { it + 1 }
             startService()
             scope.launch(dispatcher) { runInstall(environment, source) }
@@ -145,6 +154,8 @@ internal class RootfsInstaller(
     /** Drops a recorded failure or interruption so the environment reads idle again. */
     fun reset(id: Long) {
         _states.update { it - id }
+        // Deleting or repairing the environment ends its claim on a picked backup copy.
+        PickedBackups.releaseDistro(filesDir, id)
         runCatching {
             failureMarker(id).delete()
             installingMarker(id).delete()
@@ -159,7 +170,7 @@ internal class RootfsInstaller(
     private fun rootfsDir(id: Long) = File(envDir(id), "rootfs")
     private fun downloadDir(id: Long) = File(envDir(id), "download")
     private fun stagingDir(id: Long) = File(envDir(id), "rootfs.tmp")
-    private fun archiveFile(id: Long) = File(downloadDir(id), "rootfs")
+    private fun archiveFile(id: Long) = installArchiveFile(filesDir, id)
     private fun failureMarker(id: Long) = File(envDir(id), ".install-failed")
     private fun installingMarker(id: Long) = File(envDir(id), ".installing")
     private fun ownershipFile(id: Long) = File(envDir(id), ChrootOwnership.MANIFEST_NAME)
@@ -251,14 +262,21 @@ internal class RootfsInstaller(
             // The in-progress marker names the phase a kill would leave behind; it is
             // rewritten as the install advances and removed when the run ends.
             markPhase(id, RootfsInstall.Phase.Download)
+            val localImport = source.url.startsWith(LOCAL_FILE_PREFIX)
             if (!rootfs.isDirectory) {
                 if (!archive.isFile) {
                     // A backup import points its source at a local file:// URL: the archive is
                     // already on the device, so it is linked into the download slot instead of
                     // fetched — every later step (unpack, setup, marker, cleanup) is shared.
-                    if (source.url.startsWith(LOCAL_FILE_PREFIX)) {
-                        if (!stageLocalArchive(source, archive)) {
-                            return fail(id, EnvironmentFailure.Install.Download, RootfsInstall.Phase.Download)
+                    if (localImport) {
+                        val staged = stageLocalArchive(source, archive)
+                        // The download slot's link carries the bytes from here on, so the
+                        // picked copy is released whether staging worked or not.
+                        PickedBackups.releaseDistro(filesDir, id)
+                        if (!staged) {
+                            // A missing or mismatched local archive is a file problem, not
+                            // a download one.
+                            return fail(id, EnvironmentFailure.Install.Files, RootfsInstall.Phase.Download)
                         }
                     } else {
                         if (networkState?.value?.available == false) {
@@ -286,6 +304,9 @@ internal class RootfsInstaller(
                             else -> return fail(id, EnvironmentFailure.Install.Download, RootfsInstall.Phase.Download)
                         }
                     }
+                } else if (localImport) {
+                    // An earlier attempt already put the archive in the download slot.
+                    PickedBackups.releaseDistro(filesDir, id)
                 }
                 // envDir may not exist yet, so the space check runs on the files partition itself.
                 if (filesDir.usableSpace < source.installedSize) {
@@ -338,6 +359,10 @@ internal class RootfsInstaller(
                         id, EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack,
                     )
                 }
+            } else if (localImport) {
+                // The rootfs is already unpacked and only setup remains; nothing reads the
+                // picked copy anymore.
+                PickedBackups.releaseDistro(filesDir, id)
             }
             // The rootfs directory exists but its ready marker does not: setup never finished
             // (the process died mid-setup, or the install predates the marker). Setup rewrites
@@ -412,8 +437,15 @@ internal class RootfsInstaller(
     }
 }
 
-/** RootfsSource.url prefix for an archive that is already a local file (backup imports). */
+/**
+ * RootfsSource.url prefix for an archive that is already a local file (backup imports). The
+ * file is an app-owned copy under filesDir — see [PickedBackups] for who claims and deletes it.
+ */
 internal const val LOCAL_FILE_PREFIX = "file://"
+
+/** The slot a fetched or staged archive occupies until unpacking moves it into the rootfs. */
+internal fun installArchiveFile(filesDir: File, id: Long): File =
+    File(filesDir, "environments/$id/download/rootfs")
 
 /**
  * The file [RootfsInstaller] writes once setup has run. Its presence — together with the

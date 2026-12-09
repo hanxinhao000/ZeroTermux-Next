@@ -112,7 +112,7 @@ internal fun CreateEnvironmentScreen(
     onResumeInstall: (Long) -> Unit,
     /** Stops a catalog install; the environment and its partial download stay for a retry. */
     onCancelInstall: (Long) -> Unit,
-    /** Copies the picked backup into the cache and classifies it; null when unreadable. */
+    /** Copies the picked backup into the app's storage and classifies it; null when unreadable. */
     probeBackup: suspend (Uri) -> ProbedBackup?,
     /** Restores a Termux backup into the Termux environment; progress shows on its card. */
     onImportTermux: (ProbedBackup) -> Unit = {},
@@ -182,7 +182,7 @@ internal fun CreateEnvironmentScreen(
     var fileError by rememberSaveable { mutableStateOf(false) }
     // An arch mismatch is its own refusal: the package's binaries cannot run here.
     var archMismatch by remember { mutableStateOf<Pair<String, String>?>(null) }
-    // The probed distro import: its RootfsSource is built at startTransfer from the cached file.
+    // The probed distro import: its RootfsSource is built at startTransfer from the staged copy.
     var probedDistro by remember { mutableStateOf<ProbedBackup?>(null) }
     // The probed Termux backup; startTransfer hands it to the restore and leaves.
     var probedTermux by remember { mutableStateOf<ProbedBackup?>(null) }

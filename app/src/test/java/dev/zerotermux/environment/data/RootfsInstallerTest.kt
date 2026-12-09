@@ -116,6 +116,27 @@ class RootfsInstallerTest {
     private fun rootfsDir(id: Long) = File(filesDir, "environments/$id/rootfs")
     private fun envDir(id: Long) = File(filesDir, "environments/$id")
 
+    /** A backup-import environment: its source is the app-owned picked copy on disk. */
+    private fun localEnvironment(id: Long = 42, archive: File, size: Long = archive.length()) =
+        LinuxEnvironment(
+            id = id,
+            distribution = Distribution.Other,
+            runtime = RuntimeKind.PRoot,
+            storage = "0 MB",
+            status = EnvironmentStatus.Stopped,
+            rootfs = source().copy(
+                url = "file://${archive.absolutePath}",
+                sha256 = "",
+                size = size,
+            ),
+        )
+
+    private fun pickedArchive(name: String = "picked-1.tar", content: String = "archive-bytes"): File =
+        File(PickedBackups.dir(filesDir), name).apply {
+            parentFile?.mkdirs()
+            writeText(content)
+        }
+
     @Test
     fun installDownloadsUnpacksAndSetsUp() = runBlocking {
         val installer = installer()
@@ -607,6 +628,152 @@ class RootfsInstallerTest {
         }
         assertTrue(installer.stateOf(env.id) is RootfsInstall.Failed)
         assertFalse(File(filesDir, "environments/42/rootfs.tmp").exists())
+    }
+
+    @Test
+    fun localArchiveIsStagedAndPickedCopyDeleted() = runBlocking {
+        val installer = installer()
+        val picked = pickedArchive()
+        val env = localEnvironment(archive = picked)
+        installer.install(env)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (installer.stateOf(env.id) !is RootfsInstall.Installed &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(RootfsInstall.Installed, installer.stateOf(env.id))
+        assertTrue(rootfsDir(env.id).isDirectory)
+        // Staging consumed the copy: the download slot's hard link carried the bytes, so
+        // the picked file itself is gone once the install is done.
+        assertFalse(picked.exists())
+        assertEquals(0, fetchCalls)
+        assertEquals(1, unpackCalls)
+    }
+
+    @Test
+    fun missingLocalArchiveFailsAsFilesNotDownload() = runBlocking {
+        val installer = installer()
+        // What a purged or lost copy looks like to the installer: the file:// source names
+        // a path that is not there. That is a file problem, not a download one.
+        val missing = File(PickedBackups.dir(filesDir), "picked-gone.tar")
+        val env = localEnvironment(archive = missing)
+        installer.install(env)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (installer.stateOf(env.id) !is RootfsInstall.Failed &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(
+            RootfsInstall.Failed(EnvironmentFailure.Install.Files, RootfsInstall.Phase.Download),
+            installer.stateOf(env.id),
+        )
+        assertEquals(0, fetchCalls)
+        assertEquals(0, unpackCalls)
+    }
+
+    @Test
+    fun sizeMismatchedLocalArchiveFailsAsFiles() = runBlocking {
+        val installer = installer()
+        val picked = pickedArchive()
+        val env = localEnvironment(archive = picked, size = picked.length() + 1)
+        installer.install(env)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (installer.stateOf(env.id) !is RootfsInstall.Failed &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(
+            RootfsInstall.Failed(EnvironmentFailure.Install.Files, RootfsInstall.Phase.Download),
+            installer.stateOf(env.id),
+        )
+    }
+
+    @Test
+    fun cancelledLocalInstallKeepsStagedArchiveForResume() = runBlocking {
+        var hangUnpack = true
+        var unpacks = 0
+        val installer = RootfsInstaller(
+            filesDir = filesDir,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            networkState = network,
+            fetch = { _, _, _ -> DownloadResult.IoError("local imports never fetch") },
+            unpack = { _, staging, _, _, _ ->
+                unpacks++
+                if (hangUnpack) awaitCancellation()
+                staging.mkdirs()
+                File(staging, "bin").mkdirs()
+                RootfsUnpack.Result.Success(files = 1)
+            },
+            setup = { File(it, "etc").mkdirs() },
+            startService = {},
+        )
+        val picked = pickedArchive()
+        val env = localEnvironment(archive = picked)
+        installer.install(env)
+        // Staging precedes unpacking: once the archive sits in the download slot the picked
+        // copy is already released, even though the install is still running.
+        val archive = File(envDir(env.id), "download/rootfs")
+        val stagedDeadline = System.currentTimeMillis() + 10_000
+        while (!archive.isFile && System.currentTimeMillis() < stagedDeadline) {
+            Thread.sleep(10)
+        }
+        assertTrue(archive.isFile)
+        assertFalse(picked.exists())
+        installer.cancelAndWait(env.id)
+        assertEquals(RootfsInstall.Idle, installer.stateOf(env.id))
+        // The staged archive survives the cancel, so the resume never needs the copy.
+        assertTrue(archive.isFile)
+        hangUnpack = false
+        installer.install(env)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (installer.stateOf(env.id) !is RootfsInstall.Installed &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(RootfsInstall.Installed, installer.stateOf(env.id))
+        // The killed unpack ran once and the resume ran it again; the archive was kept.
+        assertEquals(2, unpacks)
+        installer.cancelAndWait(env.id)
+    }
+
+    @Test
+    fun resetDropsThePickedCopyClaim() = runBlocking {
+        // startService parks install() after the claim but before the job launches; reset()
+        // in that window is what deleting the environment does to a copy still waiting.
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val started = java.util.concurrent.CountDownLatch(1)
+        val installer = RootfsInstaller(
+            filesDir = filesDir,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            networkState = network,
+            fetch = { _, _, _ -> DownloadResult.IoError("unused") },
+            unpack = { _, staging, _, _, _ ->
+                staging.mkdirs()
+                RootfsUnpack.Result.Success(files = 1)
+            },
+            setup = {},
+            startService = {
+                started.countDown()
+                gate.await()
+            },
+        )
+        val picked = pickedArchive()
+        val env = localEnvironment(archive = picked)
+        val caller = Thread { installer.install(env) }
+        caller.start()
+        assertTrue(started.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        // The claim protects the copy from the sweep while the install is still pending.
+        PickedBackups.sweep(filesDir, emptyList())
+        assertTrue(picked.isFile)
+        installer.reset(env.id)
+        assertFalse("reset released the claim and deleted the copy", picked.exists())
+        gate.countDown()
+        caller.join(10_000)
+        installer.cancelAndWait(env.id)
     }
 
     @Test
