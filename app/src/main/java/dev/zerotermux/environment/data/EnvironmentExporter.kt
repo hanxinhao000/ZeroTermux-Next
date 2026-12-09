@@ -90,9 +90,13 @@ internal class EnvironmentExporter(
 
     /** Signals [id]'s running export to stop; the partial destination file is the caller's to drop. */
     fun cancel(id: Long) {
-        jobs[id]?.let {
-            it.cancelled = true
-            it.process?.destroy()
+        jobs[id]?.let { handle ->
+            // The flag and the process read must move with runExport's launch hand-off
+            // under one monitor; split apart, a cancel between them kills nothing.
+            synchronized(handle) {
+                handle.cancelled = true
+                handle.process?.destroy()
+            }
         }
     }
 
@@ -154,8 +158,15 @@ internal class EnvironmentExporter(
         setState(id, ExportJob.Running(0))
         var packed = 0L
         try {
-            val process = launch(plan.spec)
-            handle.process = process
+            // The cancelled check and the process hand-off share cancel()'s monitor: a
+            // cancel that already ran keeps the packer from ever starting.
+            val process = synchronized(handle) {
+                if (handle.cancelled) null else launch(plan.spec).also { handle.process = it }
+            }
+            if (process == null) {
+                setState(id, ExportJob.Failed(ExportJob.Reason.Cancelled))
+                return false
+            }
             val stderr = File(filesDir, "export-$id.log")
             val input = process.inputStream
             val error = runCatching { process.errorStream }.getOrNull()

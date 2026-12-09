@@ -204,6 +204,30 @@ class EnvironmentExporterTest {
     }
 
     @Test
+    fun cancelBeforeThePackerLaunchesEndsAsCancelled() = runBlocking {
+        rootfsEnv()
+        // Cancelling while the destination opens lands before the packer process exists;
+        // the export must end as cancelled instead of letting the process run on. The fake
+        // packer ends cleanly so a lost cancel fails the assertion instead of hanging.
+        var launches = 0
+        val exporter = exporter {
+            launches++
+            FakeProcess(byteArrayOf(1, 2, 3), eof = true)
+        }
+        val job = async {
+            exporter.export(environment(), "Alpine") {
+                exporter.cancel(99L)
+                FileOutputStream(File(filesDir, "out-early-cancel.tar.xz"))
+            }
+        }
+        val ok = withTimeout(10_000) { job.await() }
+        assertEquals(false, ok)
+        assertEquals(0, launches)
+        val state = exporter.states.value[99L]
+        assertTrue(state is ExportJob.Failed && state.reason == ExportJob.Reason.Cancelled)
+    }
+
+    @Test
     fun exportWithoutRootfsIsUnsupported() = runBlocking {
         val exporter = exporter { error("must not launch") }
         val ok = exporter.export(environment(), "Alpine") { FileOutputStream(File(filesDir, "x")) }
