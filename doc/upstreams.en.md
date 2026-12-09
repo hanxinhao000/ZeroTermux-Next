@@ -54,6 +54,20 @@ python3 tools/upstream.py verify <name>      # run the registered verifications;
 5. Upstreams that touch the runtime core (`proot`, `libtalloc`, `libandroid-shmem`, `termux-bootstrap`, `chroot-ng`, `ruri`) must complete the matching on-device checklist items; mock data alone is not enough.
 6. Commit: one commit per upstream containing only that upstream's changes, titled `Sync <name> to <version>` (English), e.g. `Sync proot to 5.1.108.1`.
 
+`update` obtains its checksums before writing the registry file: a missing SHA256 in a Termux `Packages` entry, a missing sha256 digest on a release asset, a failed InRelease signature check, or an index hash that disagrees with the signature all stop it with an error naming the upstream and the file, and no partial registry is written; a new commit of a git-source upstream has no published checksum, so the downloaded digest becomes the new pin, and repeated runs against the same commit are checked against the registered value.
+
+## Gradle dependency verification
+
+`gradle/verification-metadata.xml` pins the sha256 of every dependency artifact Gradle resolves (hashes only, no PGP signature checks). After changing dependencies in `app/build.gradle.kts`, plugin versions in `build.gradle.kts`, or plugin declarations in `settings.gradle.kts`, regenerate it with:
+
+```bash
+./gradlew --write-verification-metadata sha256 :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkNativeAlignment :app:assembleRelease :app:assembleDemo :app:checkMinifiedMapping
+```
+
+The task list must match CI (`.github/workflows/android.yml`), otherwise artifacts CI resolves but the local run did not will lack checksums. aapt2 is published per host (`-linux.jar`, `-osx.jar`, `-windows.jar`): run the command above once on Linux and once on macOS and the entries merge into the same file; for Windows, download the matching `aapt2-<version>-windows.jar` from maven.google.com, compute its sha256, and add it to the `aapt2` component in the same format as the `-linux.jar` entry. Opening the project in Android Studio is a Windows build, so the Windows entry is required.
+
+The NDK version is changed in exactly one place, `ndkVersion` in `app/build.gradle.kts`: Gradle's `externalNativeBuild`, the sdkmanager install step in CI, and `tools/upstream.py prepare` all read it from there.
+
 ## On-device test checklist
 
 Run each item on a physical device or emulator with the debug build and record the results; any failure blocks merging.

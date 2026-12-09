@@ -54,6 +54,20 @@ python3 tools/upstream.py verify <名称>      # 跑登记的验证，设备项�
 5. 涉及运行核心的上游（`proot`、`libtalloc`、`libandroid-shmem`、`termux-bootstrap`、`chroot-ng`、`ruri`）必须在设备上跑完实测清单对应条目，不能只看模拟数据。
 6. 提交：每个上游一个提交，只提交该上游的改动，标题格式 `Sync <名称> to <版本>`（英文），例如 `Sync proot to 5.1.108.1`。
 
+`update` 在写登记文件之前先拿到校验值：Termux `Packages` 索引条目缺 SHA256、release 资产缺 sha256 digest、InRelease 验签失败或索引哈希与签名不符时直接报错退出，写明是哪个上游的哪个文件，不写入半成品登记；git-source 的新提交上游不公布校验值，下载所得哈希直接成为新登记值，同一提交重复执行时与登记值核对。
+
+## Gradle 依赖校验
+
+`gradle/verification-metadata.xml` 固定了 Gradle 解析到的每个依赖产物的 sha256（只做哈希校验，不做 PGP 签名校验）。改动 `app/build.gradle.kts` 的依赖、`build.gradle.kts` 的插件版本或 `settings.gradle.kts` 的插件声明后重新生成：
+
+```bash
+./gradlew --write-verification-metadata sha256 :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkNativeAlignment :app:assembleRelease :app:assembleDemo :app:checkMinifiedMapping
+```
+
+任务列表要与 CI（`.github/workflows/android.yml`）一致，否则 CI 解析到而本地没跑过的产物会缺校验值。aapt2 按宿主系统分发（`-linux.jar`、`-osx.jar`、`-windows.jar`）：在 Linux 与 macOS 上各跑一次上面的命令，两边的条目会合并进同一文件；Windows 那份从 maven.google.com 下载对应版本的 `aapt2-<版本>-windows.jar`，算出 sha256 后按同文件里 `-linux.jar` 条目的格式补进 `aapt2` 组件。Android Studio 打开项目就是 Windows 构建，Windows 的条目不能省。
+
+NDK 版本只在 `app/build.gradle.kts` 的 `ndkVersion` 改一处：Gradle 的 `externalNativeBuild`、CI 里的 sdkmanager 安装步骤与 `tools/upstream.py prepare` 都从这里取。
+
 ## 设备实测清单
 
 在真机或模拟器上用调试版逐条执行，记录结果；任一条失败都不能合入。
