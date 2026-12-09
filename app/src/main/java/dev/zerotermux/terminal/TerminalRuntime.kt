@@ -24,7 +24,7 @@ import org.connectbot.terminal.TerminalEmulatorFactory
  * keeps collecting output while another session is on screen.
  */
 internal class TerminalRuntime(
-    val transport: TerminalTransport,
+    val transport: OrderedTransport,
     private val scope: CoroutineScope,
     /**
      * Whether the assistant can read the screen right now. The text model exists only for
@@ -144,7 +144,9 @@ internal class TerminalRuntime(
     /** Bytes the person typed or pasted; dropped while [userPaused] or disconnected. */
     private fun send(bytes: ByteArray) {
         if (!connected || userPaused) return
-        scope.launch { transport.write(bytes) }
+        // offer() enqueues synchronously, so the queue sees keystrokes in the order they
+        // were produced; a launched write would race its siblings into the queue.
+        transport.offer(bytes)
     }
 
     /** Paging keys write their escape to the session through the same gated path as typed input. */

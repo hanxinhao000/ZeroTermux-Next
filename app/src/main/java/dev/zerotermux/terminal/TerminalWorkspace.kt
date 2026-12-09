@@ -22,19 +22,27 @@ internal class TerminalWorkspace(
     /** Forwarded to each runtime: the screen text model is only parsed while the assistant is on. */
     private val screenTextEnabled: () -> Boolean,
 ) {
-    private val transports = mutableStateMapOf<String, TerminalTransport>()
+    private val transports = mutableStateMapOf<String, OrderedTransport>()
     private val runtimes = mutableMapOf<String, TerminalRuntime>()
     private val agents = mutableStateMapOf<String, TerminalAgent>()
     /** Sessions whose process already exited; the tab shows them ended until closed. */
     private val ended = mutableStateMapOf<String, Boolean>()
     private val exitJobs = mutableMapOf<String, Job>()
 
-    /** Gives [key] its byte stream; the first attach wins so a repeated sync keeps the live session. */
+    /**
+     * Gives [key] its byte stream; the first attach wins so a repeated sync keeps the live
+     * session. The stored transport is an [OrderedTransport], so the runtime's typed input
+     * and the agent's commands share the one ordered write path into the real transport.
+     */
     fun attach(key: String, transport: TerminalTransport) {
-        if (transports.putIfAbsent(key, transport) != null) return
+        val ordered = orderedTransport(transport, scope)
+        if (transports.putIfAbsent(key, ordered) != null) {
+            ordered.discard()
+            return
+        }
         // A real process reports its exit once; mock transports simply never do.
         exitJobs[key] = scope.launch {
-            transport.exitStatus.first { it != null }
+            ordered.exitStatus.first { it != null }
             ended[key] = true
         }
     }
@@ -92,7 +100,9 @@ internal class TerminalWorkspace(
     fun close(key: String) {
         agents.remove(key)?.stop()
         runtimes.remove(key)?.close()
-        transports.remove(key)
+        // A session attached but never rendered has no runtime to close the transport;
+        // the wrapper's writer must still stop so it cannot outlive the session.
+        transports.remove(key)?.close()
         exitJobs.remove(key)?.cancel()
         ended.remove(key)
     }
