@@ -362,6 +362,15 @@ internal fun ZeroTermuxApp(
         model.backend.openSession(id)?.let { showTerminal(id, it) }
     }
 
+    // A new Termux environment installs from the bundled bootstrap before it can open a terminal:
+    // its details page shows the install, and the terminal opens once it is ready.
+    fun addTermux() {
+        val id = model.backend.addTermuxEnvironment()
+        nav.environmentId = id
+        nav.page = Page.Details
+        openWhenRunning = id
+    }
+
     fun resume(session: TerminalSession) {
         model.backend.touchSession(session.id)
         showTerminal(session.environmentId, session.id)
@@ -886,7 +895,7 @@ internal fun ZeroTermuxApp(
                     installStates = model.rootfsInstalls.states,
                     pluginRuntimes = pluginRuntimeOptions,
                     onSendReport = if (reportConfigured) { draft -> openReport(draft) } else null,
-                    onAddTermux = { openTerminal(model.backend.addTermuxEnvironment()) },
+                    onAddTermux = ::addTermux,
                     probeBackup = model::probeBackup,
                     onImportTermux = model::importTermuxBackup,
                     onResumeInstall = model.backend::install,
@@ -1110,7 +1119,7 @@ internal fun ZeroTermuxApp(
                                 nav.page = Page.Creation
                             },
                             catalogConfigured = model.catalogRepository.configured,
-                            onAddTermux = { openTerminal(model.backend.addTermuxEnvironment()) },
+                            onAddTermux = ::addTermux,
                             onResume = ::resume,
                             missingPermissions = remindPermissions,
                             onDismissPermissions = {
