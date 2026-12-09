@@ -13,10 +13,6 @@
     "aarch64": {
       "url": "https://github.com/termux/termux-packages/releases/download/bootstrap-2026.12.06-r1%2Bapt.android-7/bootstrap-aarch64.zip",
       "sha256": "ec8a753279a52b2499a60eaf9845aba34c1e079726ebd5eab0ce6287312b94ba"
-    },
-    "x86_64": {
-      "url": "https://github.com/termux/termux-packages/releases/download/bootstrap-2026.12.06-r1%2Bapt.android-7/bootstrap-x86_64.zip",
-      "sha256": "4a4cb1ac0401148587add11d3eb38e94933c846dea750be9e9459f84b1986e21"
     }
   },
   "source_archive": {
@@ -24,8 +20,7 @@
     "sha256": "38084c931f411866973f1a60269400e0a173deb30ec45e1679052831cca6f18e"
   },
   "outputs": [
-    "app/src/main/assets/upstream/termux-bootstrap/bootstrap-aarch64.zip",
-    "app/src/main/assets/upstream/termux-bootstrap/bootstrap-x86_64.zip"
+    "app/src/main/assets/upstream/termux-bootstrap/bootstrap-aarch64.zip"
   ],
   "verify": [
     "unittest:dev.zerotermux.runtime.TermuxBootstrapTest",
@@ -33,7 +28,7 @@
     "设备实测清单第 1 条至第 3 条"
   ],
   "notes": {
-    "en": "version is the GitHub release tag; the + in download URLs is written %2B. The same release also has arm and i686 packages; this project uses only aarch64 and x86_64. prepare downloads the pinned archives at build time, verifies sha256 and installs them under app/src/main/assets/upstream/termux-bootstrap/ (generated, not committed); the app reads the registry and the matching archive from its assets at run time, so enabling Termux needs no network. Each output path carries its abi name so prepare knows which file lands where, and the app derives the same asset path from the release file name in files[abi].url.",
-    "zh": "version 是 GitHub release 标签，下载地址中的 + 写作 %2B；同一 release 还有 arm 与 i686 包，本项目只用 aarch64 与 x86_64。prepare 在构建时下载锁定的归档、校验 sha256 并安装到 app/src/main/assets/upstream/termux-bootstrap/（生成物，不入库）；应用运行时从 assets 读取登记文件与对应归档，启用 Termux 不需要联网。每个 outputs 路径带有自己的 abi 名，prepare 据此决定哪个文件装到哪里，应用也按 files[abi].url 中的发布文件名推导同一个 assets 路径。"
+    "en": "version is the GitHub release tag; the + in download URLs is written %2B. The same release also has arm and i686 packages; this project uses only aarch64. prepare downloads the pinned archives at build time, verifies sha256 and installs them under app/src/main/assets/upstream/termux-bootstrap/ (generated, not committed); the app reads the registry and the matching archive from its assets at run time, so enabling Termux needs no network. The output path carries its abi name so prepare knows which file lands where, and the app derives the same asset path from the release file name in files[abi].url.",
+    "zh": "version 是 GitHub release 标签，下载地址中的 + 写作 %2B；同一 release 还有 arm 与 i686 包，本项目只用 aarch64。prepare 在构建时下载锁定的归档、校验 sha256 并安装到 app/src/main/assets/upstream/termux-bootstrap/（生成物，不入库）；应用运行时从 assets 读取登记文件与对应归档，启用 Termux 不需要联网。outputs 路径带有自己的 abi 名，prepare 据此决定哪个文件装到哪里，应用也按 files[abi].url 中的发布文件名推导同一个 assets 路径。"
   }
 }

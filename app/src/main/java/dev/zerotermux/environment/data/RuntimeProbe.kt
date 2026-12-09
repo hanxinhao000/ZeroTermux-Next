@@ -1,7 +1,6 @@
 package dev.zerotermux.environment.data
 
 import android.content.Context
-import android.os.Build
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeChecks
 import dev.zerotermux.environment.RuntimeKind
@@ -146,8 +145,7 @@ internal class RuntimeProbe(context: Context) {
     /**
      * The support verdict for [environment]'s runtime on this device and rootfs. Device checks
      * come from [checksNow]; a rootfs environment additionally needs a rootfs whose binaries
-     * match what the runtime can execute — chroot-ng only runs AArch64 guests, chroot runs the
-     * device's own architecture.
+     * are AArch64, the only architecture the runtimes can execute.
      */
     suspend fun environmentSupport(environment: LinuxEnvironment): RuntimeSupport {
         val device = checksNow().of(environment.runtime)
@@ -196,10 +194,9 @@ internal class RuntimeProbe(context: Context) {
     }
 
     /**
-     * Whether the environment's rootfs binaries could run under its runtime: chroot-ng executes
-     * AArch64 guests only; chroot executes the device's own architecture. A rootfs whose
-     * binaries cannot be read reports EnvironmentUnsupported — an unverifiable environment is
-     * not an offered one.
+     * Whether the environment's rootfs binaries could run under its runtime: both engines
+     * execute AArch64 guests only. A rootfs whose binaries cannot be read reports
+     * EnvironmentUnsupported — an unverifiable environment is not an offered one.
      */
     private fun rootfsArchSupport(environment: LinuxEnvironment): RuntimeSupport {
         val runtime = environment.runtime
@@ -207,11 +204,11 @@ internal class RuntimeProbe(context: Context) {
             return RuntimeSupport.Supported
         }
         val arch = rootfsArchitecture(environment) ?: return RuntimeSupport.EnvironmentUnsupported
-        val required = when (runtime) {
-            RuntimeKind.ChrootNg -> ElfArchitecture.Arm64
-            else -> deviceArchitecture()
+        return if (arch == ElfArchitecture.Arm64) {
+            RuntimeSupport.Supported
+        } else {
+            RuntimeSupport.EnvironmentUnsupported
         }
-        return if (arch == required) RuntimeSupport.Supported else RuntimeSupport.EnvironmentUnsupported
     }
 
     /** The ELF machine type of the first readable binary in the rootfs, or null. */
@@ -236,12 +233,6 @@ internal class RuntimeProbe(context: Context) {
             offset += read
         }
         return buffer
-    }
-
-    private fun deviceArchitecture(): ElfArchitecture = when {
-        Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a" -> ElfArchitecture.Arm64
-        Build.SUPPORTED_ABIS.firstOrNull() == "x86_64" -> ElfArchitecture.X86_64
-        else -> ElfArchitecture.Unknown
     }
 
     private enum class ChrootBase { Askable, DeviceUnsupported, NotRooted }

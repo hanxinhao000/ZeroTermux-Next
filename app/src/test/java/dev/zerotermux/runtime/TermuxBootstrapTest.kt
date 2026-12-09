@@ -40,9 +40,8 @@ class TermuxBootstrapTest {
     private fun newPaths(name: String): Pair<File, File> =
         File(temporaryFolder.root, "$name-prefix") to File(temporaryFolder.root, "$name-staging")
 
-    private fun archive(abi: String, sha256: String) = TermuxBootstrap.Archive(
-        abi = abi,
-        url = "https://example.com/bootstrap-$abi.zip",
+    private fun archive(sha256: String) = TermuxBootstrap.Archive(
+        url = "https://example.com/bootstrap-aarch64.zip",
         sha256 = sha256,
     )
 
@@ -223,7 +222,7 @@ class TermuxBootstrapTest {
     fun verifyRejectsChecksumMismatch() {
         val file = File(temporaryFolder.root, "corrupted.zip")
         file.writeText("download corrupted")
-        val pinned = archive("aarch64", "a".repeat(64))
+        val pinned = archive("a".repeat(64))
 
         val result = TermuxBootstrap.verify(file, pinned)
 
@@ -236,7 +235,7 @@ class TermuxBootstrapTest {
     fun verifyReportsIoErrorForMissingFile() {
         val result = TermuxBootstrap.verify(
             File(temporaryFolder.root, "missing.zip"),
-            archive("x86_64", "b".repeat(64)),
+            archive("b".repeat(64)),
         )
 
         assertTrue(result is TermuxBootstrap.Result.IoError)
@@ -276,14 +275,13 @@ class TermuxBootstrapTest {
     }
 
     @Test
-    fun parseReleaseReadsVersionAndArchives() {
+    fun parseReleaseReadsVersionAndArchive() {
         val json = """
             {
               "name": "termux-bootstrap",
               "version": "bootstrap-2099.01.01-r1",
               "files": {
-                "aarch64": {"url": "https://example.com/a.zip", "sha256": "${"a".repeat(64)}"},
-                "x86_64": {"url": "https://example.com/x.zip", "sha256": "${"b".repeat(64)}"}
+                "aarch64": {"url": "https://example.com/a.zip", "sha256": "${"a".repeat(64)}"}
               },
               "notes": "fields the app does not read are ignored"
             }
@@ -292,11 +290,8 @@ class TermuxBootstrapTest {
         val release = TermuxBootstrap.parseRelease(json)
 
         assertEquals("bootstrap-2099.01.01-r1", release?.version)
-        assertEquals(setOf("aarch64", "x86_64"), release?.archives?.keys)
-        val aarch64 = release?.archives?.get("aarch64")
-        assertEquals("https://example.com/a.zip", aarch64?.url)
-        assertEquals("a".repeat(64), aarch64?.sha256)
-        assertEquals("aarch64", aarch64?.abi)
+        assertEquals("https://example.com/a.zip", release?.archive?.url)
+        assertEquals("a".repeat(64), release?.archive?.sha256)
     }
 
     @Test
@@ -312,7 +307,7 @@ class TermuxBootstrapTest {
         val release = TermuxBootstrap.parseRelease(file.readText())
 
         assertNotNull(release)
-        assertEquals(setOf("aarch64", "x86_64"), release?.archives?.keys)
+        assertTrue(release?.archive?.url?.endsWith("bootstrap-aarch64.zip") == true)
     }
 
     @Test
@@ -332,10 +327,17 @@ class TermuxBootstrapTest {
         val noUrl = """
             {"version": "v1", "files": {"aarch64": {"sha256": "${"a".repeat(64)}"}}}
         """.trimIndent()
+        val twoAbis = """
+            {"version": "v1", "files": {
+              "aarch64": {"url": "u", "sha256": "${"a".repeat(64)}"},
+              "x86_64": {"url": "u", "sha256": "${"b".repeat(64)}"}
+            }}
+        """.trimIndent()
 
         assertNull(TermuxBootstrap.parseRelease(noFiles))
         assertNull(TermuxBootstrap.parseRelease(emptyFiles))
         assertNull(TermuxBootstrap.parseRelease(badSha))
         assertNull(TermuxBootstrap.parseRelease(noUrl))
+        assertNull(TermuxBootstrap.parseRelease(twoAbis))
     }
 }

@@ -60,17 +60,20 @@ internal object TermuxBootstrap {
     private val EXECUTABLE_PREFIXES = listOf("bin/", "libexec/", "lib/apt/apt-helper", "lib/apt/methods/")
     private val EXECUTABLE_PERMISSIONS = PosixFilePermissions.fromString("rwx------")
 
-    /** One pinned bootstrap archive; [abi] is the termux-packages arch name. */
-    data class Archive(val abi: String, val url: String, val sha256: String) {
+    /** One pinned bootstrap archive; [url] names the release asset it came from. */
+    data class Archive(val url: String, val sha256: String) {
+        /** The release file name, also the name of the staged copy inside the prefix. */
+        val fileName: String get() = url.substringAfterLast('/')
+
         /**
          * The bundled asset holding this archive: prepare installs each release file
-         * under [ARCHIVE_ASSET_DIR] under its own name, which is the file name of [url].
+         * under [ARCHIVE_ASSET_DIR] under its own name, which is [fileName].
          */
-        val asset: String get() = "$ARCHIVE_ASSET_DIR/" + url.substringAfterLast('/')
+        val asset: String get() = "$ARCHIVE_ASSET_DIR/$fileName"
     }
 
-    /** The pinned bootstrap release: the tag plus one archive per ABI. */
-    data class Release(val version: String, val archives: Map<String, Archive>)
+    /** The pinned bootstrap release: the tag plus its single arm64 archive. */
+    data class Release(val version: String, val archive: Archive)
 
     /**
      * Reads the bundled registry asset; null when it is missing or malformed.
@@ -100,20 +103,15 @@ internal object TermuxBootstrap {
         val version = (root.opt("version") as? String)
             ?.takeIf { it.isNotEmpty() } ?: return null
         val files = root.opt("files") as? JSONObject ?: return null
-        val archives = LinkedHashMap<String, Archive>()
-        val abis = files.keys()
-        while (abis.hasNext()) {
-            val abi = abis.next()
-            val entry = files.opt(abi) as? JSONObject ?: return null
-            val url = (entry.opt("url") as? String)
-                ?.takeIf { it.isNotEmpty() } ?: return null
-            val sha256 = (entry.opt("sha256") as? String)
-                ?.takeIf { SHA256_HEX.matches(it) } ?: return null
-            if (abi.isEmpty()) return null
-            archives[abi] = Archive(abi = abi, url = url, sha256 = sha256)
-        }
-        if (archives.isEmpty()) return null
-        return Release(version = version, archives = archives)
+        val keys = files.keys()
+        if (!keys.hasNext()) return null
+        val entry = files.opt(keys.next()) as? JSONObject ?: return null
+        if (keys.hasNext()) return null
+        val url = (entry.opt("url") as? String)
+            ?.takeIf { it.isNotEmpty() } ?: return null
+        val sha256 = (entry.opt("sha256") as? String)
+            ?.takeIf { SHA256_HEX.matches(it) } ?: return null
+        return Release(version = version, archive = Archive(url = url, sha256 = sha256))
     }
 
     /** Outcome of [verify] and [install]; failures carry enough detail to report. */

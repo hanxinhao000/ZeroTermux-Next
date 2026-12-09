@@ -50,8 +50,8 @@ JNILIBS_DIR = ROOT / "app" / "src" / "main" / "jniLibs"
 USER_AGENT = "zerotermux-next-upstream"
 HTTP_TIMEOUT = 120
 
-ARCH_TO_ABI = {"aarch64": "arm64-v8a", "x86_64": "x86_64"}
-MACHINE = {"aarch64": 183, "x86_64": 62}  # EM_AARCH64, EM_X86_64
+ARCH_TO_ABI = {"aarch64": "arm64-v8a"}
+MACHINE = {"aarch64": 183}  # EM_AARCH64
 ET_NAMES = {0: "ET_NONE", 1: "ET_REL", 2: "ET_EXEC", 3: "ET_DYN", 4: "ET_CORE"}
 
 KINDS = ("termux-package", "release-asset", "git-source")
@@ -757,12 +757,12 @@ NDK_API_LEVEL = 26  # matches minSdk
 
 
 def ndk_target(arch):
-    """NDK clang --target triple for [arch] (aarch64, x86_64)."""
+    """NDK clang --target triple for [arch] (aarch64)."""
     return f"{arch}-linux-android{NDK_API_LEVEL}"
 
 
 # git-source upstream -> build recipe. "make" runs the upstream Makefile for
-# the listed arches (chroot-ng builds arm64 only); "clang" compiles every
+# the listed arches; "clang" compiles every
 # source matching "sources" globs directly with the NDK clang (ruri's CMake
 # build needs libraries the NDK does not ship, and its sources need no
 # generated files). "defines" are extra -D flags, "ldflags" extra linker
@@ -784,7 +784,7 @@ GIT_SOURCE_BUILD = {
     },
     "ruri": {
         "tool": "clang",
-        "arches": ["aarch64", "x86_64"],
+        "arches": ["aarch64"],
         "sources": ["src/**/*.c"],
         "defines": ["DISABLE_LIBCAP", "DISABLE_LIBSECCOMP"],
         "ldflags": ["-Wl,-z,max-page-size=16384"],

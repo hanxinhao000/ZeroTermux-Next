@@ -43,7 +43,6 @@ class MockEnvironmentBackendTest {
                 filesDir = filesDir,
                 scope = scope,
                 release = { null },
-                abi = null,
                 bundledArchive = { _, _ -> false },
                 secondStage = { false },
             ),

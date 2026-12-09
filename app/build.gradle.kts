@@ -87,7 +87,7 @@ android {
         versionCode = 1
         versionName = "0.1"
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += "arm64-v8a"
         }
         buildConfigField("String", "DOWNLOAD_SITE_PRIMARY", javaStringLiteral(downloadSitePrimary.get()))
         buildConfigField("String", "DOWNLOAD_SITE_MIRROR", javaStringLiteral(downloadSiteMirror.get()))
@@ -141,8 +141,6 @@ android {
         jniLibs {
             // PRoot and its loader must exist as files in the native library directory to run.
             useLegacyPackaging = true
-            // termlib ships libvterm for four ABIs; the app only keeps arm64-v8a and x86_64.
-            excludes += setOf("**/armeabi-v7a/**", "**/x86/**")
         }
     }
 
@@ -466,11 +464,11 @@ val checkMinifiedMapping = tasks.register<CheckMinifiedMappingTask>("checkMinifi
 }
 
 val runtimeJniLibsDir = File(projectDir, "src/main/jniLibs")
-// chroot-ng ships for arm64 only; tools/upstream.py prepare generates all of them.
-val runtimeLibPaths = listOf("arm64-v8a", "x86_64").flatMap { abi ->
-    listOf("libproot.so", "libproot_loader.so", "libtalloc.so", "libandroid-shmem.so", "libruri.so")
-        .map { "$abi/$it" }
-} + "arm64-v8a/libchrootng.so"
+// tools/upstream.py prepare generates all of them, arm64-v8a only.
+val runtimeLibPaths = listOf(
+    "libproot.so", "libproot_loader.so", "libtalloc.so", "libandroid-shmem.so",
+    "libruri.so", "libchrootng.so",
+).map { "arm64-v8a/$it" }
 
 /** Repo-relative outputs declared by release-asset registries, e.g. the bundled Termux zips. */
 val bundledAssetPaths = File(rootDir, "upstream").listFiles { file -> file.extension == "json" }

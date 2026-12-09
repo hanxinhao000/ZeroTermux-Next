@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  Android 8.0+ · arm64-v8a / x86_64 · GPL-3.0
+  Android 8.0+ · arm64-v8a · GPL-3.0
 </p>
 
 ## 주요 기능
@@ -29,7 +29,7 @@
 최신 릴리스는 [GitHub Releases](https://github.com/hanxinhao000/ZeroTermux-Next/releases)에서 다운로드할 수 있습니다.
 
 - **Android**: 8.0(API 26) 이상
-- **지원 아키텍처**: `arm64-v8a`, `x86_64`
+- **지원 아키텍처**: `arm64-v8a`
 - **PRoot(기본값)**: 루트 불필요, 가장 높은 호환성
 - **chroot-ng(실험적)**: 루트 불필요, `arm64-v8a` 전용, 시스템 지원 필요
 - **chroot(ruri)**: 루트 필요, 선택하거나 실행할 때만 권한 요청

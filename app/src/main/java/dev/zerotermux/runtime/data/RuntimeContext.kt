@@ -1,7 +1,6 @@
 package dev.zerotermux.runtime.data
 
 import android.content.Context
-import android.os.Build
 import android.system.Os
 import android.system.OsConstants
 import dev.zerotermux.runtime.RuntimePaths
@@ -25,7 +24,6 @@ internal fun runtimePaths(context: Context): RuntimePaths {
         filesDir = filesDir.path,
         prootTempDir = prootTemp.path,
         chrootNgTempDir = chrootNgTemp.path,
-        machine = runtimeMachine(Build.SUPPORTED_ABIS.firstOrNull()),
         suPath = findOnPath("su", System.getenv("PATH").orEmpty()) { it.canExecute() },
     )
 }
@@ -40,19 +38,3 @@ internal fun findOnPath(name: String, path: String, isExecutable: (File) -> Bool
         .map { File(it, name) }
         .firstOrNull(isExecutable)
         ?.path
-
-/** uname -m style name for a packaged ABI; anything unrecognized passes through verbatim. */
-internal fun runtimeMachine(abi: String?): String = when (abi) {
-    "arm64-v8a" -> "aarch64"
-    "x86_64" -> "x86_64"
-    "armeabi-v7a" -> "arm"
-    "x86" -> "i686"
-    else -> abi.orEmpty()
-}
-
-/** The termux-packages architecture name for this device's primary ABI, or null when unsupported. */
-internal fun termuxAbi(abis: List<String>): String? = when (abis.firstOrNull()) {
-    "arm64-v8a" -> "aarch64"
-    "x86_64" -> "x86_64"
-    else -> null
-}

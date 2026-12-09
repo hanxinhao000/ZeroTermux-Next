@@ -28,7 +28,6 @@ class RuriLaunchTest {
         filesDir = filesDir,
         prootTempDir = "$filesDir/tmp",
         chrootNgTempDir = "$filesDir/cng-tmp",
-        machine = "aarch64",
         suPath = "/system/bin/su",
     )
 

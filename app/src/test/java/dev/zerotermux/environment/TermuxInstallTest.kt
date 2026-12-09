@@ -86,7 +86,6 @@ class TermuxInstallTest {
     private fun fixture(
         zip: File = bootstrapZip(),
         rel: TermuxBootstrap.Release? = releaseFor(zip),
-        abi: String? = "aarch64",
         bundledArchive: (suspend (TermuxBootstrap.Archive, File) -> Boolean)? = null,
         secondStageResult: (Long) -> Boolean = { true },
     ): Fixture {
@@ -100,7 +99,6 @@ class TermuxInstallTest {
             filesDir = filesDir,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
             release = { rel },
-            abi = abi,
             bundledArchive = { archive, target ->
                 archiveCalls += archive
                 copyArchive(archive, target)
@@ -143,16 +141,12 @@ class TermuxInstallTest {
     }
 
     @Test
-    fun installNeedsNoNetworkAndMissingReleaseOrAbiFails() {
-        // There is no network path left to fail: with no release or no matching archive
-        // the install simply cannot start.
+    fun installNeedsNoNetworkAndMissingReleaseFails() {
+        // There is no network path left to fail: with no release the install
+        // simply cannot start.
         val noRelease = fixture(rel = null)
         noRelease.installer.install(7)
         assertTrue(noRelease.installer.stateOf(7) is TermuxInstaller.State.Failed)
-
-        val noAbi = fixture(abi = "arm")
-        noAbi.installer.install(7)
-        assertTrue(noAbi.installer.stateOf(7) is TermuxInstaller.State.Failed)
     }
 
     @Test
@@ -349,7 +343,6 @@ class TermuxInstallTest {
             filesDir = filesDir,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
             release = { releaseFor(zip) },
-            abi = "aarch64",
             bundledArchive = { _, target -> zip.copyTo(target, overwrite = true); true },
             secondStage = { true },
             dispatcher = Dispatchers.Unconfined,

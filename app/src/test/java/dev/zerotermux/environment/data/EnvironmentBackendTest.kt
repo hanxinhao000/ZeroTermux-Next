@@ -65,19 +65,15 @@ class EnvironmentBackendTest {
                 if (installed) {
                     TermuxBootstrap.Release(
                         version = "v1",
-                        archives = mapOf(
-                            "arm64-v8a" to TermuxBootstrap.Archive(
-                                abi = "arm64-v8a",
-                                url = "https://x.example/a.zip",
-                                sha256 = "0".repeat(64),
-                            ),
+                        archive = TermuxBootstrap.Archive(
+                            url = "https://x.example/a.zip",
+                            sha256 = "0".repeat(64),
                         ),
                     )
                 } else {
                     null
                 }
             },
-            abi = if (installed) "arm64-v8a" else null,
             bundledArchive = { _, _ -> false },
             secondStage = { true },
             dispatcher = Dispatchers.Unconfined,
@@ -623,16 +619,12 @@ class EnvironmentBackendTest {
             release = {
                 TermuxBootstrap.Release(
                     version = "v1",
-                    archives = mapOf(
-                        "arm64-v8a" to TermuxBootstrap.Archive(
-                            abi = "arm64-v8a",
-                            url = "https://x.example/a.zip",
-                            sha256 = "0".repeat(64),
-                        ),
+                    archive = TermuxBootstrap.Archive(
+                        url = "https://x.example/a.zip",
+                        sha256 = "0".repeat(64),
                     ),
                 )
             },
-            abi = "arm64-v8a",
             bundledArchive = { _, _ -> awaitCancellation() },
             secondStage = { true },
             dispatcher = Dispatchers.Unconfined,

@@ -55,7 +55,6 @@ class EnvironmentExporterTest {
         filesDir = filesDir.path,
         prootTempDir = File(filesDir, "tmp").path,
         chrootNgTempDir = File(filesDir, "cng-tmp").path,
-        machine = "aarch64",
         suPath = null,
     )
 

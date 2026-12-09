@@ -19,7 +19,7 @@ internal data class CatalogRootfs(
     val sizeBytes: Long,
     /** Unpacked rootfs size in bytes; equals [sizeBytes] order of magnitude for examples. */
     val installedSizeBytes: Long,
-    /** Architecture ids the package declares (catalog names like arm64, amd64). */
+    /** Architecture ids the package declares (catalog names like arm64). */
     val arch: Set<String>,
     /** Runtimes the package declares it supports; null when it declares none, meaning all. */
     val runtimes: Set<RuntimeKind>? = null,

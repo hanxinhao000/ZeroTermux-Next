@@ -6,7 +6,7 @@ import dev.zerotermux.environment.DistributionPackage
 import dev.zerotermux.environment.PackageOrigin
 import dev.zerotermux.environment.RuntimeKind
 
-private val ALL_64_BIT = setOf("arm64-v8a", "x86_64")
+private val ARM64 = setOf("arm64-v8a")
 
 /**
  * Prototype catalog: the three official images, community packages from several sharers, and one
@@ -15,15 +15,15 @@ private val ALL_64_BIT = setOf("arm64-v8a", "x86_64")
 private val PrototypeCatalog = listOf(
     DistributionPackage(
         "debian", Distribution.Debian, R.string.distro_debian, R.string.package_command_line,
-        216, PackageOrigin.Official, abis = ALL_64_BIT,
+        216, PackageOrigin.Official, abis = ARM64,
     ),
     DistributionPackage(
         "ubuntu", Distribution.Ubuntu, R.string.distro_ubuntu, R.string.package_command_line,
-        375, PackageOrigin.Official, abis = ALL_64_BIT, recommended = true,
+        375, PackageOrigin.Official, abis = ARM64, recommended = true,
     ),
     DistributionPackage(
         "alpine", Distribution.Alpine, R.string.distro_alpine, R.string.package_command_line,
-        8, PackageOrigin.Official, abis = ALL_64_BIT,
+        8, PackageOrigin.Official, abis = ARM64,
     ),
     DistributionPackage(
         "debian-xfce", Distribution.Debian, R.string.package_debian_xfce, R.string.package_debian_xfce_summary,
@@ -33,11 +33,11 @@ private val PrototypeCatalog = listOf(
     ),
     DistributionPackage(
         "ubuntu-python", Distribution.Ubuntu, R.string.package_ubuntu_python, R.string.package_ubuntu_python_summary,
-        690, PackageOrigin.Community, sharedBy = "Chen Mo", abis = ALL_64_BIT,
+        690, PackageOrigin.Community, sharedBy = "Chen Mo", abis = ARM64,
     ),
     DistributionPackage(
         "alpine-web", Distribution.Alpine, R.string.package_alpine_web, R.string.package_alpine_web_summary,
-        42, PackageOrigin.Community, sharedBy = "serverless-cat", abis = ALL_64_BIT,
+        42, PackageOrigin.Community, sharedBy = "serverless-cat", abis = ARM64,
     ),
     DistributionPackage(
         "debian-armhf", Distribution.Debian, R.string.package_debian_armhf, R.string.package_debian_armhf_summary,

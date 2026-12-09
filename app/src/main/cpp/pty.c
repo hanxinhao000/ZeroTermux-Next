@@ -7,7 +7,7 @@
  * child pid through pidOut. A CLOEXEC pipe reports execve() failures back
  * so spawn errors surface as exceptions instead of a dead shell.
  *
- * Only arm64-v8a and x86_64 are built (see abiFilters in build.gradle.kts).
+ * Only arm64-v8a is built (see abiFilters in build.gradle.kts).
  */
 #include <jni.h>
 

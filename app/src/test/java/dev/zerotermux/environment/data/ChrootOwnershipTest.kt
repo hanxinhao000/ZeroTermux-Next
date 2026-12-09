@@ -30,7 +30,6 @@ class ChrootOwnershipTest {
         filesDir = "/data/user/0/dev.zerotermux/files",
         prootTempDir = "/data/user/0/dev.zerotermux/files/tmp",
         chrootNgTempDir = "/data/user/0/dev.zerotermux/files/cng-tmp",
-        machine = "aarch64",
         suPath = su,
     )
 

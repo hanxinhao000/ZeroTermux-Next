@@ -4,7 +4,6 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -530,13 +529,7 @@ internal object EnvironmentExports {
     }
 
     /** The device CPU in the same terms the backup inspection compares against. */
-    internal fun deviceArch(): ElfArchitecture = when (Build.SUPPORTED_ABIS.firstOrNull()) {
-        "arm64-v8a" -> ElfArchitecture.Arm64
-        "armeabi-v7a", "armeabi" -> ElfArchitecture.Arm
-        "x86_64" -> ElfArchitecture.X86_64
-        "x86" -> ElfArchitecture.X86
-        else -> ElfArchitecture.Unknown
-    }
+    internal fun deviceArch(): ElfArchitecture = ElfArchitecture.Arm64
 
     /** The probe-time arch read used by backup inspection before an exporter exists. */
     fun deviceArchProbe(context: Context): ElfArchitecture = deviceArch()

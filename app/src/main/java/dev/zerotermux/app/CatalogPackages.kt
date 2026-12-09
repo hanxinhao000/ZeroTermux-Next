@@ -2,7 +2,6 @@ package dev.zerotermux.app
 
 import android.os.Build
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.text.intl.Locale
 import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.catalog.CatalogOrigin
@@ -24,15 +23,11 @@ import dev.zerotermux.plugins.LocalizedText
  * [CatalogRootfs] values, and example packages keep their null source so they never download.
  */
 
-/** Android ABI names mapped to the architecture ids catalogs use (linuxcontainers naming). */
-private val CATALOG_ARCH = mapOf(
-    "arm64-v8a" to "arm64",
-    "x86_64" to "amd64",
-)
-
-/** The architecture ids this device's ABIs correspond to; items outside them are not offered. */
-internal fun catalogDeviceArches(): Set<String> =
-    Build.SUPPORTED_ABIS.mapNotNull { CATALOG_ARCH[it] }.toSet()
+/**
+ * The catalog-style architecture id this arm64-only build corresponds to
+ * (linuxcontainers naming); items not declaring it are not offered.
+ */
+private const val DEVICE_ARCH = "arm64"
 
 /** en/zh catalog text picks the app's locale; anything non-Chinese reads English. */
 @Composable
@@ -67,12 +62,12 @@ internal fun RootfsItem.toSource(): RootfsSource = RootfsSource(
 )
 
 /**
- * One list row for a real catalog item, or null when none of its declared architectures match
- * this device. [deviceArches] holds catalog-style arch ids from [catalogDeviceArches].
+ * One list row for a real catalog item, or null when it declares no architecture this
+ * arm64-only build can run.
  */
 @Composable
-internal fun RootfsItem.toCatalogRootfs(deviceArches: Set<String>): CatalogRootfs? {
-    if (arch.none { it in deviceArches }) return null
+internal fun RootfsItem.toCatalogRootfs(): CatalogRootfs? {
+    if (DEVICE_ARCH !in arch) return null
     return CatalogRootfs(
         id = id,
         origin = when (origin) {
@@ -127,10 +122,9 @@ internal fun firstRunRecommendation(catalog: List<CatalogRootfs>): CatalogRootfs
  */
 @Composable
 internal fun environmentCatalog(state: CatalogState, includeExamples: Boolean): List<CatalogRootfs> {
-    val deviceArches = remember { catalogDeviceArches() }
     val real = (state as? CatalogState.Ready)?.catalog?.items
         ?.filterIsInstance<RootfsItem>()
-        ?.mapNotNull { it.toCatalogRootfs(deviceArches) }
+        ?.mapNotNull { it.toCatalogRootfs() }
         .orEmpty()
     val examples = if (includeExamples) {
         distributionCatalog(Build.SUPPORTED_ABIS.toList()).map { it.toCatalogRootfs() }

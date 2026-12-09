@@ -14,7 +14,7 @@
 | libandroid-shmem | termux-package | 0.7 | PRoot 的依赖库：Android 共享内存 |
 | libtalloc | termux-package | 2.5.0 | PRoot 的依赖库：talloc 内存管理 |
 | proot | termux-package | 5.1.107.104 | PRoot 运行引擎：libproot.so 与加载器 libproot_loader.so |
-| ruri | git-source | v3.9.5 | 已 root 设备上发行版环境可选的 ruri chroot 运行引擎，打包为 arm64 与 x86_64 原生库 |
+| ruri | git-source | v3.9.5 | 已 root 设备上发行版环境可选的 ruri chroot 运行引擎，打包为 arm64 原生库 |
 | termux-bootstrap | release-asset | bootstrap-2026.12.06-r1+apt.android-7 | Termux 官方初始文件包：解压后得到 Termux 前缀 |
 
 ## 登记格式
@@ -25,7 +25,7 @@
 - `kind`：`termux-package`（Termux 官方源的 .deb）、`release-asset`（GitHub release 附件）、`git-source`（按提交编译）。
 - `version`：锁定的版本。
 - 锁定信息按 kind：
-  - `termux-package`、`release-asset` 用 `files`：每个 abi 一个条目，含 `url` 与 `sha256`。abi 用 termux-packages 的架构名（`aarch64`、`x86_64`）。
+  - `termux-package`、`release-asset` 用 `files`：每个 abi 一个条目，含 `url` 与 `sha256`。abi 用 termux-packages 的架构名；本项目只登记 `aarch64`。
   - `git-source` 用 `commit`（完整 40 位提交哈希）与 `tarball_sha256`（该提交源码包的 sha256）。
 - `archive`（可选）：本项目发布页上的存档地址，每个 abi 一个。填写后生成产物只用存档地址，sha256 校验不变。见「存档到发行页」。
 - `source_archive`：对应源码包用的上游源码归档，含 `url` 与 `sha256`；`termux-package` 与 `release-asset` 必填，`source` 子命令据此打包。`git-source` 不需要，直接用 `commit` 对应的 codeload 源码包。
@@ -45,7 +45,7 @@ python3 tools/upstream.py prepare            # 按登记文件生成全部构建
 python3 tools/upstream.py verify <名称>      # 运行登记的验证，设备项打印为待办
 ```
 
-`prepare` 生成全部产物；`git-source` 类上游（chroot-ng、ruri）从固定提交源码用 Android NDK 交叉编译，需要本机安装指定版本的 NDK（版本见 `app/build.gradle.kts` 的 `ndkVersion`，装在 `$ANDROID_HOME/ndk/` 下，缺了报错写明安装方法）。chroot-ng 走上游 Makefile 只产出 arm64；ruri 用 NDK clang 直接编译源码，产出 arm64 与 x86_64 两个静态可执行文件。没有 NDK 时其余产物照常生成，两个 git-source 上游各自单独报错、退出码非 0。
+`prepare` 生成全部产物；`git-source` 类上游（chroot-ng、ruri）从固定提交源码用 Android NDK 交叉编译，需要本机安装指定版本的 NDK（版本见 `app/build.gradle.kts` 的 `ndkVersion`，装在 `$ANDROID_HOME/ndk/` 下，缺了报错写明安装方法）。chroot-ng 走上游 Makefile，ruri 用 NDK clang 直接编译源码，两个都只产出 arm64 静态可执行文件。没有 NDK 时其余产物照常生成，两个 git-source 上游各自单独报错、退出码非 0。
 
 1. `check` 的输出里出现「可更新」才继续；全是「已是最新」就不用做。
 2. `update` 会改登记文件并重新生成该上游的产物。需要指定版本时用 `--version`：`termux-package` 填版本号，`release-asset` 填 release 标签，`git-source` 填分支、标签或提交。`update` 下载文件并计算 sha256：Termux 包的 `Packages` 索引先验 `dists/stable/InRelease` 的仓库签名（`gpgv` 加 `tools/keys/termux-autobuilds.gpg` 里固定的公钥，出自 termux-packages 仓库的 `packages/termux-keyring/termux-autobuilds.gpg`，签名者 "Termux Releases (Termux automatic builds)"，指纹 CC72CF8BA7DBFA0182877D045A897D96E57CF20C），再按签名覆盖的 SHA256 核对索引本身，然后与 GitHub release 资产一样和官方公布的校验值交叉核对，不一致就中止；没有官方校验值的（git-source）以下载值为准，同一提交重复执行时与登记值核对。
@@ -96,21 +96,17 @@ gh release create runtime-2026-12-07 --title "Runtime archives 2026-12-07" --not
 # 2. 上传锁定版本的 .deb（在 build/upstream-cache/ 里，文件名与官方地址一致）
 gh release upload runtime-2026-12-07 \
   build/upstream-cache/proot_5.1.107.104_aarch64.deb \
-  build/upstream-cache/proot_5.1.107.104_x86_64.deb \
   build/upstream-cache/libtalloc_2.5.0_aarch64.deb \
-  build/upstream-cache/libtalloc_2.5.0_x86_64.deb \
-  build/upstream-cache/libandroid-shmem_0.7_aarch64.deb \
-  build/upstream-cache/libandroid-shmem_0.7_x86_64.deb
+  build/upstream-cache/libandroid-shmem_0.7_aarch64.deb
 
-# 3. 把发布页直链写入登记文件的 archive 字段（每个 abi 一个）
+# 3. 把发布页直链写入登记文件的 archive 字段（与 files 的键一一对应）
 ```
 
 `archive` 写法（`files` 保持官方地址不变）：
 
 ```json
 "archive": {
-  "aarch64": "https://github.com/<组织>/<仓库>/releases/download/runtime-2026-12-07/proot_5.1.107.104_aarch64.deb",
-  "x86_64": "https://github.com/<组织>/<仓库>/releases/download/runtime-2026-12-07/proot_5.1.107.104_x86_64.deb"
+  "aarch64": "https://github.com/<组织>/<仓库>/releases/download/runtime-2026-12-07/proot_5.1.107.104_aarch64.deb"
 }
 ```
 

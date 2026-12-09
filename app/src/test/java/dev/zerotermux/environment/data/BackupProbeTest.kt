@@ -201,10 +201,10 @@ class BackupProbeTest {
                 Entry("rootfs/etc/", dir = true),
                 Entry("rootfs/etc/os-release", osRelease("debian", "12", "Debian GNU/Linux 12")),
                 Entry("rootfs/bin/", dir = true),
-                Entry("rootfs/bin/sh", x86_64),
+                Entry("rootfs/bin/sh", arm64),
             ),
         )
-        val result = probe(archive, deviceArch = ElfArchitecture.X86_64)
+        val result = probe(archive)
         val distro = result as BackupInspection.Distro
         assertEquals("zerotermux-rootfs", distro.format)
         assertEquals("debian", distro.distributionId)

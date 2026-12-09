@@ -17,7 +17,7 @@ English · [简体中文](doc/readme/README.zh.md) · [Français](doc/readme/REA
 </p>
 
 <p align="center">
-  Android 8.0+ · arm64-v8a / x86_64 · GPL-3.0
+  Android 8.0+ · arm64-v8a · GPL-3.0
 </p>
 
 ## Features
@@ -34,7 +34,7 @@ English · [简体中文](doc/readme/README.zh.md) · [Français](doc/readme/REA
 Download the latest release from [GitHub Releases](https://github.com/hanxinhao000/ZeroTermux-Next/releases). 最新安装包请前往 [GitHub Releases](https://github.com/hanxinhao000/ZeroTermux-Next/releases) 下载。
 
 - **Android**: 8.0 (API 26) or higher
-- **Architectures**: `arm64-v8a`, `x86_64`
+- **Architectures**: `arm64-v8a`
 - **PRoot (default)**: No root required, widest compatibility
 - **chroot-ng (experimental)**: No root required, `arm64-v8a` only, requires system support
 - **chroot (ruri)**: Requires root, requested only when selected or started

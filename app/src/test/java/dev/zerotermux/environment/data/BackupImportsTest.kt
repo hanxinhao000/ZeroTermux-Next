@@ -40,7 +40,6 @@ class BackupImportsTest {
             filesDir = filesDir,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             release = { null },
-            abi = "aarch64",
             bundledArchive = { _, _ -> false },
             secondStage = { true },
         )

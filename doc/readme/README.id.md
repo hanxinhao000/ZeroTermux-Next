@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  Android 8.0+ · arm64-v8a / x86_64 · GPL-3.0
+  Android 8.0+ · arm64-v8a · GPL-3.0
 </p>
 
 ## Fitur
@@ -29,7 +29,7 @@
 Unduh rilis terbaru dari [GitHub Releases](https://github.com/hanxinhao000/ZeroTermux-Next/releases).
 
 - **Android**: 8.0 (API 26) atau lebih baru
-- **Arsitektur**: `arm64-v8a`, `x86_64`
+- **Arsitektur**: `arm64-v8a`
 - **PRoot (bawaan)**: Tanpa root, kompatibilitas terluas
 - **chroot-ng (eksperimental)**: Tanpa root, khusus `arm64-v8a`, memerlukan dukungan sistem
 - **chroot (ruri)**: Memerlukan root, hanya diminta saat dipilih atau dijalankan

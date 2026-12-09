@@ -11,6 +11,9 @@ import dev.zerotermux.runtime.TERMUX_PREFIX
 private const val TERMUX_HOME = "/data/data/com.termux/files/home"
 private const val TERMUX_CACHE = "/data/data/com.termux/cache"
 
+/** The uname machine field the guest sees; the app only builds arm64. */
+private const val GUEST_MACHINE = "aarch64"
+
 /** Launch arguments for termux/proot, following the tested tx/dx scripts (doc/runtime.md, Runtime engine). */
 internal object ProotLaunch {
 
@@ -96,7 +99,7 @@ internal object ProotLaunch {
             "--kill-on-exit",
             "--link2symlink",
             "--sysvipc",
-            kernelReleaseArg(paths),
+            kernelReleaseArg(),
             "-L",
         )
         if (fakeRoot) argv += "-0"
@@ -144,8 +147,8 @@ internal object ProotLaunch {
     )
 
     /** The utsname tuple proot parses: \sysname\nodename\release\version\machine\domainname\hwcap\. */
-    private fun kernelReleaseArg(paths: RuntimePaths) =
-        "--kernel-release=\\Linux\\$FAKE_KERNEL_HOSTNAME\\$FAKE_KERNEL_RELEASE\\$FAKE_KERNEL_VERSION\\${paths.machine}\\localdomain\\-1\\"
+    private fun kernelReleaseArg() =
+        "--kernel-release=\\Linux\\$FAKE_KERNEL_HOSTNAME\\$FAKE_KERNEL_RELEASE\\$FAKE_KERNEL_VERSION\\$GUEST_MACHINE\\localdomain\\-1\\"
 }
 
 /** Guest environment shared by both rootfs engines (PRoot's env -i, chroot-ng's -E). */

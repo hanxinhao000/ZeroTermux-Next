@@ -97,7 +97,7 @@ internal data class RootfsItem(
     val distribution: String,
     /** The distribution release, e.g. trixie. */
     val release: String,
-    /** Architecture ids the archive supports, e.g. arm64, amd64. */
+    /** Architecture ids the archive supports, e.g. arm64. */
     val arch: List<String>,
     val format: RootfsFormat,
     /** Archive compression, xz, gz or none. */

@@ -2,7 +2,6 @@ package dev.zerotermux.environment.data
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.zerotermux.common.deleteTree
@@ -13,7 +12,6 @@ import dev.zerotermux.runtime.TERMUX_PREFIX
 import dev.zerotermux.runtime.data.ProotLaunch
 import dev.zerotermux.runtime.data.TermuxBootstrap
 import dev.zerotermux.runtime.data.runtimePaths
-import dev.zerotermux.runtime.data.termuxAbi
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -55,7 +53,6 @@ internal class TermuxInstaller(
     private val filesDir: File,
     private val scope: CoroutineScope,
     private val release: () -> TermuxBootstrap.Release?,
-    private val abi: String?,
     /**
      * Copies the bundled archive for [archive] into [target]; false when the asset is
      * missing or unreadable. Production reads it from the app's assets; tests inject a
@@ -255,11 +252,8 @@ internal class TermuxInstaller(
         // A retry clears the recorded failure before the new run writes its own markers;
         // a delete that fails leaves a marker the next outcome overwrites anyway.
         failureMarker(id).delete()
-        val release = release()
-        val archive = abi?.let { release?.archives?.get(it) }
-        if (release == null || archive == null) {
-            return fail(id, EnvironmentFailure.Install.Files, pendingPhase(id))
-        }
+        val release = release() ?: return fail(id, EnvironmentFailure.Install.Files, pendingPhase(id))
+        val archive = release.archive
 
         if (!installed(id)) {
             // The in-progress marker names the phase a kill would leave behind; it is
@@ -268,18 +262,19 @@ internal class TermuxInstaller(
             setState(id, State.Installing(Phase.Install))
             // The bundled archive is copied out of the assets first: TermuxBootstrap works
             // on files, and the copy doubles as the space the unpack then needs accounted for.
-            if (!bundledArchive(archive, zipFile(id))) {
+            val zip = File(termuxStateDir(filesDir, id), archive.fileName)
+            if (!bundledArchive(archive, zip)) {
                 return fail(id, EnvironmentFailure.Install.Files, Phase.Install)
             }
             checkActive()
-            when (val verify = TermuxBootstrap.verify(zipFile(id), archive)) {
+            when (val verify = TermuxBootstrap.verify(zip, archive)) {
                 TermuxBootstrap.Result.Success -> Unit
                 is TermuxBootstrap.Result.ChecksumMismatch ->
                     return fail(id, EnvironmentFailure.Install.Verify, Phase.Install)
                 else -> return fail(id, EnvironmentFailure.Install.Files, Phase.Install)
             }
             when (val install = TermuxBootstrap.install(
-                zipFile(id),
+                zip,
                 termuxPrefixDir(filesDir, id),
                 termuxStagingDir(filesDir, id),
             )) {
@@ -293,7 +288,7 @@ internal class TermuxInstaller(
             checkActive()
             // The unpacked prefix is what sessions need; the archive itself is not kept.
             // A failed delete only leaves a stray zip the next install overwrites.
-            zipFile(id).delete()
+            zip.delete()
         }
 
         if (!secondStageDone(id, release.version)) {
@@ -347,9 +342,6 @@ internal class TermuxInstaller(
         val marker = markerFile(id)
         return marker.isFile && marker.readText() == version
     }
-
-    private fun zipFile(id: Long) =
-        File(termuxStateDir(filesDir, id), "bootstrap-$abi.zip")
 
     private fun markerFile(id: Long) =
         File(termuxStateDir(filesDir, id), "second-stage.done")
@@ -531,7 +523,6 @@ internal object TermuxInstalls {
             filesDir = app.filesDir,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             release = { TermuxBootstrap.load(app.assets) },
-            abi = termuxAbi(Build.SUPPORTED_ABIS.toList()),
             bundledArchive = { archive, target ->
                 try {
                     app.assets.open(archive.asset).use { input ->

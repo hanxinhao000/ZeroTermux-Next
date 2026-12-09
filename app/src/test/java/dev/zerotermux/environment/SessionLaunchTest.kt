@@ -32,7 +32,6 @@ class SessionLaunchTest {
         filesDir = filesDir,
         prootTempDir = "$filesDir/tmp",
         chrootNgTempDir = "$filesDir/cng-tmp",
-        machine = "aarch64",
         suPath = "/system/bin/su",
     )
 
@@ -487,7 +486,6 @@ class SessionLaunchTest {
         filesDir = dir.path,
         prootTempDir = "${dir.path}/tmp",
         chrootNgTempDir = "${dir.path}/cng-tmp",
-        machine = "aarch64",
         suPath = null,
     )
 

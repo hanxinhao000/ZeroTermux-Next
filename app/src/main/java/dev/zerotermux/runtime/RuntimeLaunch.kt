@@ -24,7 +24,7 @@ internal data class LaunchSpec(
     val workingDirectory: String,
 )
 
-/** Paths and machine facts the launch builders need, all supplied by the caller. */
+/** Paths and host facts the launch builders need, all supplied by the caller. */
 internal data class RuntimePaths(
     /** Directory holding the packaged engine binaries (libproot.so, libproot_loader.so, libchrootng.so). */
     val nativeLibraryDir: String,
@@ -39,8 +39,6 @@ internal data class RuntimePaths(
      * temp parent, so it needs a directory of its own.
      */
     val chrootNgTempDir: String,
-    /** uname -m style machine name ("aarch64", "x86_64") for PRoot's --kernel-release. */
-    val machine: String,
     /**
      * Host path of the su the app's PATH resolves to, or null when there is none. Root
      * managers put theirs in a PATH directory (Magisk under /system_ext/bin or /system/bin),
