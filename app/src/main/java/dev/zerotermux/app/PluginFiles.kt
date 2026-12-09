@@ -7,12 +7,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Copies a picked `.ztplugin` into the cache so the store can read it as a plain File.
- * The document grant only lives as long as the activity, so the copy must happen now.
+ * Copies a picked `.ztplugin` into the app's files directory so the store can read it as a
+ * plain File. cacheDir is off limits — installd may purge its contents at any time, and the
+ * confirm page can sit on the copy for a while. The document grant only lives as long as
+ * the activity, so the copy must happen now.
  */
 internal suspend fun copyPluginPackage(context: Context, uri: Uri): File? = withContext(Dispatchers.IO) {
     runCatching {
-        val dir = File(context.cacheDir, "plugin-import").apply { mkdirs() }
+        val dir = File(context.filesDir, "plugin-import").apply { mkdirs() }
         // Copies from interrupted imports are swept once they are too old to still be in use.
         val staleBefore = System.currentTimeMillis() - STALE_IMPORT_MS
         dir.listFiles()?.forEach { if (it.lastModified() < staleBefore) it.delete() }

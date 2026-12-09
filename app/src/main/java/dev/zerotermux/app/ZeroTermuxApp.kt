@@ -292,7 +292,7 @@ internal fun ZeroTermuxApp(
             val result = try {
                 model.plugins.importPackage(file)
             } finally {
-                // The cache copy is single-use; the sweep in copyPluginPackage covers crashes.
+                // The staged copy is single-use; the sweep in copyPluginPackage covers crashes.
                 file.delete()
             }
             pluginImportBusy = false
