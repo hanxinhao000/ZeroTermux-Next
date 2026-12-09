@@ -610,6 +610,39 @@ class PluginScriptTest {
         assertTrue(job.isCancelled)
     }
 
+    @Test
+    fun spawnCancellationDuringPidReadKillsTheProcess() = runBlocking {
+        // A pid path that is a directory can never receive the wrapper's pid, so
+        // readPid polls for its whole window and the cancel lands inside spawn —
+        // where the process used to leak.
+        val pidFile = File.createTempFile("zt-test-pid-", ".txt")
+        pidFile.delete()
+        pidFile.mkdir()
+        val pidOut = File.createTempFile("zt-test-out-", ".txt")
+        pidOut.delete()
+        try {
+            val job = launch {
+                PluginScriptRunner.spawn(
+                    shSpec("echo \$\$ >'${pidOut.path}'; exec sleep 30"),
+                    pidFile,
+                )
+            }
+            val startDeadline = System.currentTimeMillis() + 5_000
+            while (!pidOut.isFile && System.currentTimeMillis() < startDeadline) delay(20)
+            assertTrue("engine did not start", pidOut.isFile)
+            job.cancel()
+            withTimeout(10_000) { job.cancelAndJoin() }
+            val pid = pidOut.readText().trim()
+            // The engine must be dead; a leaked one would still answer kill -0.
+            val deadDeadline = System.currentTimeMillis() + 5_000
+            while (processAlive(pid) && System.currentTimeMillis() < deadDeadline) delay(50)
+            assertFalse("spawned engine $pid survived cancellation", processAlive(pid))
+        } finally {
+            pidFile.delete()
+            pidOut.delete()
+        }
+    }
+
     // endregion
 
     // region response fields and persistent calls

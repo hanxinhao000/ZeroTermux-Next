@@ -285,13 +285,15 @@ internal object PluginScriptRunner {
     }
 
     /**
-     * Starts [spec] through a `sh` wrapper that writes its own pid to a temp file
+     * Starts [spec] through a `sh` wrapper that writes its own pid to [pidFile]
      * and then `exec`s the engine, so the engine inherits the pid and the pipes.
      * The file is only a rendezvous for the pid; it is removed as soon as the
      * pid is read.
      */
-    private suspend fun spawn(spec: LaunchSpec): Spawned {
-        val pidFile = File.createTempFile("zt-plugin-pid-", ".txt")
+    internal suspend fun spawn(
+        spec: LaunchSpec,
+        pidFile: File = File.createTempFile("zt-plugin-pid-", ".txt"),
+    ): Spawned {
         try {
             val command = listOf("sh", "-c", SPAWN_SCRIPT, "sh", pidFile.absolutePath) +
                 listOf(spec.executable) + spec.arguments
@@ -301,23 +303,34 @@ internal object PluginScriptRunner {
                     directory(File(spec.workingDirectory))
                 }
                 .start()
-            return Spawned(process, readPid(pidFile))
+            return try {
+                Spawned(process, readPid(pidFile))
+            } catch (e: CancellationException) {
+                // The pid read suspends; a cancel landing there must kill the engine
+                // like a cancelled call does instead of leaving it running ownerless.
+                killTree(Spawned(process, pidInFile(pidFile)), force = true)
+                runCatching { process.waitFor(KILL_WAIT_MS, TimeUnit.MILLISECONDS) }
+                throw e
+            }
         } finally {
             pidFile.delete()
         }
     }
 
+    /** The pid the wrapper dropped into [file], or null while it has not landed. */
+    private fun pidInFile(file: File): Long? = runCatching {
+        file.takeIf { it.isFile && it.length() > 0 }
+            ?.readText()
+            ?.trim()
+            ?.toLongOrNull()
+            ?.takeIf { it > 0 }
+    }.getOrNull()
+
     /** Waits briefly for the wrapper to drop its pid into [file]; null when it never does. */
     private suspend fun readPid(file: File): Long? {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PIDFILE_WAIT_MS)
         while (System.nanoTime() < deadline) {
-            val pid = runCatching {
-                file.takeIf { it.isFile && it.length() > 0 }
-                    ?.readText()
-                    ?.trim()
-                    ?.toLongOrNull()
-            }.getOrNull()
-            if (pid != null && pid > 0) return pid
+            pidInFile(file)?.let { return it }
             delay(PID_POLL_MS)
         }
         return null
