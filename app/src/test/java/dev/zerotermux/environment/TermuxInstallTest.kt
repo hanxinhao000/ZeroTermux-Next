@@ -219,6 +219,44 @@ class TermuxInstallTest {
     }
 
     @Test
+    fun singleSegmentFailureMarkerReadsIdleAndFailsInstall() {
+        // The pre-phase marker shape — a bare reason like "Files" — is not reason:phase:
+        // the card reads idle, and install() fails the run on the same read instead of
+        // deleting the marker as if it never existed.
+        val stateDir = File(termuxEnvDir(filesDir, 7), "termux")
+        stateDir.mkdirs()
+        File(stateDir, ".install-failed").writeText("Files")
+        val fixture = fixture()
+
+        assertEquals(TermuxInstaller.State.Idle, fixture.installer.stateOf(7))
+        fixture.installer.install(7)
+
+        val failed = fixture.installer.stateOf(7) as TermuxInstaller.State.Failed
+        assertEquals(EnvironmentFailure.Install.Files, failed.reason)
+        assertEquals(TermuxInstaller.Phase.Install, failed.phase)
+        // The corrupt marker was replaced by an honest record of this failure.
+        assertEquals("Files:Install", File(stateDir, ".install-failed").readText())
+        assertEquals(failed, fixture().installer.stateOf(7))
+    }
+
+    @Test
+    fun malformedInterruptedMarkerReadsIdleAndFailsInstall() {
+        // `.installing` must name a real phase; anything else is a corrupt marker.
+        val stateDir = File(termuxEnvDir(filesDir, 7), "termux")
+        stateDir.mkdirs()
+        File(stateDir, ".installing").writeText("NotAPhase")
+        val fixture = fixture()
+
+        assertEquals(TermuxInstaller.State.Idle, fixture.installer.stateOf(7))
+        fixture.installer.install(7)
+
+        val failed = fixture.installer.stateOf(7) as TermuxInstaller.State.Failed
+        assertEquals(EnvironmentFailure.Install.Files, failed.reason)
+        assertEquals(TermuxInstaller.Phase.Install, failed.phase)
+        assertEquals(failed, fixture().installer.stateOf(7))
+    }
+
+    @Test
     fun termuxStatesMapOntoTheSharedInstallValues() {
         assertEquals(RootfsInstall.Idle, TermuxInstaller.State.Idle.toRootfsInstall())
         assertEquals(

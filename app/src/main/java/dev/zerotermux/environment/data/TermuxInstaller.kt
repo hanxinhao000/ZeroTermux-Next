@@ -118,9 +118,9 @@ internal class TermuxInstaller(
         _states.value[id] ?: try {
             persistedState(id)
         } catch (e: IOException) {
-            // A marker that cannot be read cannot prove where the install stands; the
-            // card reads idle and install() hits the same read again, where it fails
-            // the run instead of guessing.
+            // A marker that cannot be read or parsed cannot prove where the install
+            // stands; the card reads idle and install() hits the same read again,
+            // where it fails the run instead of guessing.
             logWarn("termux install state unreadable for environment $id", e)
             State.Idle
         }
@@ -136,23 +136,27 @@ internal class TermuxInstaller(
     private fun readFailure(id: Long): State.Failed? {
         val marker = failureMarker(id)
         if (!marker.isFile) return null
-        val parts = runCatching { marker.readText().trim() }.getOrNull().orEmpty().split(':')
-        val reason = EnvironmentFailure.Install.entries.firstOrNull { it.name == parts.getOrNull(0) }
-            ?: EnvironmentFailure.Install.Files
-        // A marker written before the phase was recorded reads as the first step.
-        val phase = Phase.entries.firstOrNull { it.name == parts.getOrNull(1) }
-            ?: Phase.Install
-        return State.Failed(reason, phase)
+        val parts = marker.readText().trim().split(':')
+        if (parts.size != 2) throw IOException("install failure marker is not reason:phase")
+        val reason = EnvironmentFailure.Install.entries.firstOrNull { it.name == parts[0] }
+            ?: throw IOException("install failure marker names an unknown reason")
+        return State.Failed(reason, phaseNamed(parts[1]))
     }
 
     /** `.installing` survives only when the process died mid-install; the phase is its content. */
     private fun readInterrupted(id: Long): State.Interrupted? {
         val marker = installingMarker(id)
         if (!marker.isFile) return null
-        val phase = marker.readText().trim()
-        val parsed = Phase.entries.firstOrNull { it.name == phase } ?: Phase.Install
-        return State.Interrupted(parsed)
+        return State.Interrupted(phaseNamed(marker.readText()))
     }
+
+    /**
+     * The phase a marker names; an unrecognized one means the marker is corrupt, so the
+     * read fails instead of guessing where the install stood.
+     */
+    private fun phaseNamed(text: String): Phase =
+        Phase.entries.firstOrNull { it.name == text.trim() }
+            ?: throw IOException("install marker names an unknown phase")
 
     /**
      * Starts (or resumes) [id]'s install; a no-op while one is already running or the prefix
@@ -244,6 +248,10 @@ internal class TermuxInstaller(
         fun checkActive() {
             if (!context.isActive) throw CancellationException()
         }
+        // stateOf() reads the markers leniently so an unreadable one only idles the
+        // card; the run re-reads the same persisted state strictly — a corrupt marker
+        // fails the install here instead of being deleted as if it never existed.
+        persistedState(id)
         // A retry clears the recorded failure before the new run writes its own markers;
         // a delete that fails leaves a marker the next outcome overwrites anyway.
         failureMarker(id).delete()
