@@ -98,6 +98,10 @@
     <string name="resume_session">Continue</string>
     <string name="start_environment">Start %1$s</string>
     <string name="retry_start_for">Retry starting %1$s</string>
+    <string name="installing">Installing</string>
+    <string name="continue_install">Continue install</string>
+    <string name="continue_install_for">Continue installing %1$s</string>
+    <string name="retry_install_for">Retry installing %1$s</string>
     <string name="open_terminal_for">Open terminal for %1$s</string>
     <string name="resume_session_for">Resume session for %1$s</string>
     <string name="retry">Retry</string>

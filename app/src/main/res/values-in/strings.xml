@@ -93,6 +93,10 @@
     <string name="resume_session">Lanjutkan</string>
     <string name="start_environment">Mulai %1$s</string>
     <string name="retry_start_for">Coba lagi memulai %1$s</string>
+    <string name="installing">Memasang</string>
+    <string name="continue_install">Lanjutkan pemasangan</string>
+    <string name="continue_install_for">Lanjutkan pemasangan %1$s</string>
+    <string name="retry_install_for">Coba lagi pemasangan %1$s</string>
     <string name="open_terminal_for">Buka terminal untuk %1$s</string>
     <string name="resume_session_for">Lanjutkan sesi untuk %1$s</string>
     <string name="retry">Coba lagi</string>

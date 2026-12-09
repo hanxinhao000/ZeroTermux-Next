@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -203,7 +204,7 @@ internal fun EnvironmentDetails(
                             }
                         }
                         EnvironmentMetadata(environment, compact = false, runtimeName = pluginRuntimeName)
-                        EnvironmentState(environment.status, activitySummary(environment, sessions.size, now))
+                        EnvironmentState(environment.status, activitySummary(environment, sessions.size, now), environment.install)
                     }
                 }
                 if (environment.status == EnvironmentStatus.Failed) {
@@ -214,7 +215,8 @@ internal fun EnvironmentDetails(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         onSendReport?.let { report ->
-                            ActionTextButton(onClick = report) {
+                            // No side padding: the label lines up with the failure message above it.
+                            ActionTextButton(onClick = report, contentPadding = PaddingValues(vertical = 8.dp)) {
                                 Text(stringResource(R.string.problem_report_entry))
                             }
                         }
@@ -229,7 +231,7 @@ internal fun EnvironmentDetails(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             // Continue and stop sit side by side: they act on the environment.
                             // A new session belongs to the sessions it joins, so it lives there.
-                            EnvironmentAction(status, onPrimary, sessions.isNotEmpty())
+                            EnvironmentAction(status, onPrimary, sessions.isNotEmpty(), install = environment.install)
                             if (status == EnvironmentStatus.Running) {
                                 ActionTextButton(onClick = onStop, modifier = Modifier.heightIn(min = 48.dp)) {
                                     AppIcon(R.drawable.ic_stop, modifier = Modifier.padding(end = 8.dp).size(20.dp))

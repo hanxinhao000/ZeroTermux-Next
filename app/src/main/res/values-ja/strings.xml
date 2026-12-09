@@ -93,6 +93,10 @@
     <string name="resume_session">続行</string>
     <string name="start_environment">%1$s を起動</string>
     <string name="retry_start_for">%1$s の起動を再試行</string>
+    <string name="installing">インストール中</string>
+    <string name="continue_install">インストールを続行</string>
+    <string name="continue_install_for">%1$s のインストールを続行</string>
+    <string name="retry_install_for">%1$s のインストールを再試行</string>
     <string name="open_terminal_for">%1$s のターミナルを開く</string>
     <string name="resume_session_for">%1$s のセッションを再開</string>
     <string name="retry">再試行</string>

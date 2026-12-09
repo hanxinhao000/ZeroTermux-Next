@@ -81,6 +81,7 @@ import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.PluginRuntimeRef
+import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.formatBytes
@@ -468,7 +469,7 @@ private fun EnvironmentRow(
                                 if (deleting) {
                                     EnvironmentDeleting()
                                 } else {
-                                    EnvironmentState(environment.status, activitySummary(environment, sessionCount, now))
+                                    EnvironmentState(environment.status, activitySummary(environment, sessionCount, now), environment.install)
                                 }
                             }
                         },
@@ -489,11 +490,12 @@ private fun EnvironmentRow(
                             if (selectable) SelectionCircle(selected == true)
                         } else if (!stacked) {
                             AnimatedContent(
-                                targetState = deleting to environment.status,
+                                // The install's kind, not its byte counts, decides the button.
+                                targetState = Triple(deleting, environment.status, environment.install?.let { it::class }),
                                 transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                                 contentAlignment = Alignment.CenterEnd,
                                 label = "row action",
-                            ) { (isDeleting, status) ->
+                            ) { (isDeleting, status, _) ->
                                 if (isDeleting) {
                                     CircularProgressIndicator(
                                         Modifier.size(20.dp),
@@ -501,7 +503,7 @@ private fun EnvironmentRow(
                                         strokeWidth = 2.dp,
                                     )
                                 } else {
-                                    EnvironmentAction(status, onPrimary, sessionCount > 0, compactFor = name)
+                                    EnvironmentAction(status, onPrimary, sessionCount > 0, compactFor = name, install = environment.install)
                                 }
                             }
                         }
@@ -509,7 +511,7 @@ private fun EnvironmentRow(
                 }
                 if (stacked && selected == null && !deleting && environment.status != EnvironmentStatus.Starting) {
                     Box(Modifier.fillMaxWidth().padding(end = 12.dp, bottom = 8.dp), Alignment.CenterEnd) {
-                        EnvironmentAction(environment.status, onPrimary, sessionCount > 0, compactFor = name)
+                        EnvironmentAction(environment.status, onPrimary, sessionCount > 0, compactFor = name, install = environment.install)
                     }
                 }
                 if (!deleting && environment.status == EnvironmentStatus.Failed) {
@@ -523,7 +525,8 @@ private fun EnvironmentRow(
                             style = MaterialTheme.typography.bodySmall,
                         )
                         onSendReport?.let { report ->
-                            ActionTextButton(onClick = report) {
+                            // No side padding: the label lines up with the failure message above it.
+                            ActionTextButton(onClick = report, contentPadding = PaddingValues(vertical = 8.dp)) {
                                 Text(
                                     stringResource(R.string.problem_report_entry),
                                     style = MaterialTheme.typography.bodySmall,
@@ -564,19 +567,28 @@ private fun EnvironmentDeleting() {
 }
 
 @Composable
-internal fun EnvironmentState(status: EnvironmentStatus, detail: String? = null) {
+internal fun EnvironmentState(status: EnvironmentStatus, detail: String? = null, install: RootfsInstall? = null) {
     val colorScheme = MaterialTheme.colorScheme
-    // Only states that need attention get a dot and a word: green running, amber starting, red failed.
-    // An idle environment says nothing about itself; its Start or Open terminal button already does.
-    val label = status.label
-    val dot = when (status) {
-        EnvironmentStatus.Running -> StatusGreen
-        EnvironmentStatus.Starting -> StatusAmber
-        EnvironmentStatus.Failed -> colorScheme.error
-        EnvironmentStatus.Stopped, EnvironmentStatus.Ready -> Color.Transparent
+    // Only states that need attention get a dot and a word: green running, amber starting or
+    // installing, red failed. An idle environment says nothing about itself; its button does.
+    // An install that is running or failed speaks for the environment: it was never started.
+    val installing = install is RootfsInstall.Installing
+    val installFailed = install is RootfsInstall.Failed
+    val label = when {
+        installing -> R.string.installing
+        installFailed -> R.string.install_failed_title
+        else -> status.label
+    }
+    val failed = installFailed || (!installing && status == EnvironmentStatus.Failed)
+    val busy = installing || (!installFailed && status == EnvironmentStatus.Starting)
+    val dot = when {
+        failed -> colorScheme.error
+        busy -> StatusAmber
+        status == EnvironmentStatus.Running -> StatusGreen
+        else -> Color.Transparent
     }
     val color by animateColorAsState(
-        if (status == EnvironmentStatus.Failed) colorScheme.error else colorScheme.onSurfaceVariant,
+        if (failed) colorScheme.error else colorScheme.onSurfaceVariant,
         tween(SHORT_UI_TRANSITION_MS),
         label = "status text",
     )
@@ -586,7 +598,7 @@ internal fun EnvironmentState(status: EnvironmentStatus, detail: String? = null)
     val statusAnnouncement = label?.let { stringResource(it) }
     val view = LocalView.current
     var announced by remember { mutableStateOf(false) }
-    LaunchedEffect(status) {
+    LaunchedEffect(label) {
         if (announced && statusAnnouncement != null) {
             view.announceForAccessibility(statusAnnouncement)
         }
@@ -600,7 +612,7 @@ internal fun EnvironmentState(status: EnvironmentStatus, detail: String? = null)
             if (detail != null) Text(facts(detail), color = color, style = MaterialTheme.typography.labelMedium)
             return@Row
         }
-        if (status == EnvironmentStatus.Starting && ValueAnimator.areAnimatorsEnabled()) {
+        if (busy && ValueAnimator.areAnimatorsEnabled()) {
             CircularProgressIndicator(
                 Modifier.padding(top = 2.dp).size(12.dp).clearAndSetSemantics {},
                 color = dot,
@@ -624,20 +636,30 @@ internal fun EnvironmentAction(
     onClick: () -> Unit,
     hasSession: Boolean,
     compactFor: String? = null,
+    install: RootfsInstall? = null,
 ) {
-    val label = when (status) {
-        EnvironmentStatus.Running, EnvironmentStatus.Ready ->
-            if (hasSession) R.string.resume_session else R.string.open_terminal
-        EnvironmentStatus.Stopped -> R.string.start
-        EnvironmentStatus.Failed -> R.string.retry
-        EnvironmentStatus.Starting -> return
+    // An environment whose files are not all there yet can only continue its install; the
+    // button says so instead of offering a start that would install anyway.
+    val label = when {
+        install is RootfsInstall.Installing -> return
+        install is RootfsInstall.Failed -> R.string.retry
+        install is RootfsInstall.Interrupted || install == RootfsInstall.Idle -> R.string.continue_install
+        else -> when (status) {
+            EnvironmentStatus.Running, EnvironmentStatus.Ready ->
+                if (hasSession) R.string.resume_session else R.string.open_terminal
+            EnvironmentStatus.Stopped -> R.string.start
+            EnvironmentStatus.Failed -> R.string.retry
+            EnvironmentStatus.Starting -> return
+        }
     }
+    val installAction = install != null && install != RootfsInstall.Installed
     val action = stringResource(label)
     if (compactFor != null) {
         val description = when (label) {
             R.string.start -> R.string.start_environment
             R.string.resume_session -> R.string.resume_session_for
-            R.string.retry -> R.string.retry_start_for
+            R.string.retry -> if (installAction) R.string.retry_install_for else R.string.retry_start_for
+            R.string.continue_install -> R.string.continue_install_for
             else -> R.string.open_terminal_for
         }
         val accessibleAction = stringResource(description, compactFor)
@@ -660,11 +682,12 @@ internal fun EnvironmentAction(
         containerColor = colors.secondaryContainer,
         contentColor = colors.onSecondaryContainer,
     ) {
-        when (status) {
-            EnvironmentStatus.Running, EnvironmentStatus.Ready ->
+        when {
+            label == R.string.continue_install -> AppIcon(R.drawable.ic_cloud_download, modifier = Modifier.padding(end = 8.dp))
+            installAction -> Unit
+            status == EnvironmentStatus.Running || status == EnvironmentStatus.Ready ->
                 AppIcon(R.drawable.ic_terminal, modifier = Modifier.padding(end = 8.dp))
-            EnvironmentStatus.Stopped -> AppIcon(R.drawable.ic_play, modifier = Modifier.padding(end = 8.dp))
-            else -> Unit
+            status == EnvironmentStatus.Stopped -> AppIcon(R.drawable.ic_play, modifier = Modifier.padding(end = 8.dp))
         }
         Text(action)
     }

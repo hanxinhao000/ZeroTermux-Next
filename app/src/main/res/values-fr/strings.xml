@@ -93,6 +93,10 @@
     <string name="resume_session">Continuer</string>
     <string name="start_environment">Démarrer %1$s</string>
     <string name="retry_start_for">Réessayer de démarrer %1$s</string>
+    <string name="installing">Installation</string>
+    <string name="continue_install">Reprendre l\'installation</string>
+    <string name="continue_install_for">Reprendre l\'installation de %1$s</string>
+    <string name="retry_install_for">Réessayer l\'installation de %1$s</string>
     <string name="open_terminal_for">Ouvrir le terminal de %1$s</string>
     <string name="resume_session_for">Reprendre la session de %1$s</string>
     <string name="retry">Réessayer</string>

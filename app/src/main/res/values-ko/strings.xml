@@ -93,6 +93,10 @@
     <string name="resume_session">계속</string>
     <string name="start_environment">%1$s 시작</string>
     <string name="retry_start_for">%1$s 시작 다시 시도</string>
+    <string name="installing">설치 중</string>
+    <string name="continue_install">설치 계속</string>
+    <string name="continue_install_for">%1$s 설치 계속</string>
+    <string name="retry_install_for">%1$s 설치 다시 시도</string>
     <string name="open_terminal_for">%1$s 터미널 열기</string>
     <string name="resume_session_for">%1$s 세션 계속</string>
     <string name="retry">다시 시도</string>
