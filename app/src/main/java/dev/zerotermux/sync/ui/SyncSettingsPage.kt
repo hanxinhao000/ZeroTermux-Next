@@ -6,7 +6,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -335,45 +334,33 @@ internal fun SyncSettingsPage(
             AnimatedVisibility(visible = saved != null, enter = reveal, exit = hide) {
                 Column {
                     HomeGroupHeading(stringResource(R.string.sync_snapshots))
-                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (snapshots.isEmpty()) {
-                            Text(
-                                stringResource(R.string.sync_snapshots_empty),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (snapshots.isEmpty()) {
+                        Text(
+                            stringResource(R.string.sync_snapshots_empty),
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        // The app's action rows, so each version reads as something to tap and
+                        // lines up with the deploy row and the other settings rows.
+                        snapshots.forEach { snapshot ->
+                            AppActionRow(
+                                label = facts(
+                                    relativeTime(snapshot.at, rememberNow()),
+                                    stringResource(
+                                        if (snapshot.origin == SyncSnapshotOrigin.Local) {
+                                            R.string.sync_snapshot_origin_local
+                                        } else {
+                                            R.string.sync_snapshot_origin_remote
+                                        },
+                                    ),
+                                ),
+                                supporting = snapshot.sections.map { sectionLabel(it) }
+                                    .joinToString(stringResource(R.string.sync_list_separator)),
+                                icon = R.drawable.ic_history,
+                                onClick = { pendingSnapshot = snapshot },
                             )
-                        } else {
-                            snapshots.forEach { snapshot ->
-                                ListItem(
-                                    modifier = Modifier.clickable { pendingSnapshot = snapshot },
-                                    headlineContent = {
-                                        Text(
-                                            facts(
-                                                relativeTime(snapshot.at, rememberNow()),
-                                                stringResource(
-                                                    if (snapshot.origin == SyncSnapshotOrigin.Local) {
-                                                        R.string.sync_snapshot_origin_local
-                                                    } else {
-                                                        R.string.sync_snapshot_origin_remote
-                                                    },
-                                                ),
-                                            ),
-                                        )
-                                    },
-                                    supportingContent = {
-                                        val labels = ArrayList<String>()
-                                        for (section in snapshot.sections) {
-                                            labels += sectionLabel(section)
-                                        }
-                                        Text(
-                                            labels.joinToString(
-                                                stringResource(R.string.sync_list_separator),
-                                            ),
-                                        )
-                                    },
-                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                )
-                            }
                         }
                     }
                 }
