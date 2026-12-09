@@ -3,7 +3,9 @@ package dev.zerotermux.environment.data
 import dev.zerotermux.download.DownloadResult
 import dev.zerotermux.download.NetworkState
 import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.EnvironmentStatus
+import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.runtime.data.TermuxBootstrap
@@ -270,6 +272,85 @@ class EnvironmentBackendTest {
         assertNull(prefs.getString("example_name_1", null))
         assertNull(prefs.getString("example_profile_1", null))
         assertNull(prefs.getString("example_runtime_1", null))
+    }
+
+    @Test
+    fun `start leaves an unfinished install alone and install resumes it`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        var fetches = 0
+        var failFetch = true
+        val installer = RootfsInstaller(
+            filesDir = filesDir,
+            scope = scope,
+            networkState = network,
+            fetch = { _, target, onProgress ->
+                fetches++
+                if (failFetch) {
+                    DownloadResult.IoError("down")
+                } else {
+                    target.parentFile?.mkdirs()
+                    target.writeText("archive")
+                    onProgress(target.length(), target.length())
+                    DownloadResult.Success(target, singleConnectionFallback = false)
+                }
+            },
+            unpack = { _, staging, _, _, onBytes ->
+                staging.mkdirs()
+                File(staging, "bin").mkdirs()
+                File(staging, "bin/sh").writeText("#!/bin/sh\n")
+                onBytes(12)
+                RootfsUnpack.Result.Success(files = 1)
+            },
+            setup = {},
+            startService = {},
+            dispatcher = Dispatchers.Unconfined,
+        )
+        val backend = MockEnvironmentBackend(
+            preferences = FakePreferences(emptyMap()),
+            termux = termuxInstaller(scope),
+            rootfsInstaller = installer,
+            filesDir = filesDir,
+            scope = scope,
+        )
+        val id = backend.createEnvironment(
+            Distribution.Debian, "boxed", RuntimeKind.PRoot, null, null, source(),
+        )
+        // The install failed: the card reads Failed with the install reason, not "start".
+        val failed = env(backend, id)
+        assertEquals(EnvironmentStatus.Failed, failed.status)
+        assertTrue(failed.failure is EnvironmentFailure.Install)
+        assertEquals(1, fetches)
+
+        // Start must not silently reinstall; install() is the only path that resumes it.
+        backend.start(id)
+        assertEquals(1, fetches)
+
+        failFetch = false
+        backend.install(id)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (installer.stateOf(id) !is RootfsInstall.Installed &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(RootfsInstall.Installed, installer.stateOf(id))
+        assertTrue(fetches >= 2)
+    }
+
+    @Test
+    fun `last used time survives a backend restart`() {
+        val prefs = FakePreferences(emptyMap())
+        val first = backend(prefs)
+        val id = first.createEnvironment(
+            Distribution.Debian, "boxed", RuntimeKind.PRoot, null, null, source(),
+        )
+        assertNotNull(first.newSession(id))
+        val usedAt = env(first, id).lastUsedAt
+        assertNotNull(usedAt)
+
+        // A new backend over the same preferences and files simulates the process restarting.
+        val second = backend(prefs)
+        assertEquals(usedAt, env(second, id).lastUsedAt)
     }
 
     @Test

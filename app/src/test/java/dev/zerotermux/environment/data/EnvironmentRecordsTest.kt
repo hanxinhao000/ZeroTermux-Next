@@ -68,6 +68,15 @@ class EnvironmentRecordsTest {
     }
 
     @Test
+    fun `last used time survives the record round trip`() {
+        val used = newEnvironmentRecord(7, Distribution.Alpine).copy(lastUsedAt = 1_700_000_000_000L)
+        val fresh = newEnvironmentRecord(8, Distribution.Debian)
+        val decoded = decode(encodeEnvironmentRecords(listOf(used, fresh)))
+        assertEquals(1_700_000_000_000L, decoded.single { it.id == 7L }.lastUsedAt)
+        assertNull(decoded.single { it.id == 8L }.lastUsedAt)
+    }
+
+    @Test
     fun `plugin runtime records round trip with their ref`() {
         val env = newEnvironmentRecord(9, Distribution.Ubuntu).copy(
             runtime = RuntimeKind.Plugin,

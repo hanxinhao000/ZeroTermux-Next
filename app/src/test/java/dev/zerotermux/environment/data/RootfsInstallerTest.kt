@@ -153,7 +153,7 @@ class RootfsInstallerTest {
             Thread.sleep(10)
         }
         installer.install(env)
-        installer.autoResume(env)
+        installer.install(env)
         assertEquals(1, fetchCalls)
         assertEquals(RootfsInstall.Installed, installer.stateOf(env.id))
     }
@@ -175,6 +175,11 @@ class RootfsInstallerTest {
             installer.stateOf(env.id),
         )
         assertEquals(0, unpackCalls)
+        // Even a transient failure is recorded on disk: a fresh installer reports it.
+        assertEquals(
+            RootfsInstall.Failed(EnvironmentFailure.Install.Download, RootfsInstall.Phase.Download),
+            installer().stateOf(env.id),
+        )
         // A retry is an explicit install() and runs the whole pipeline again.
         fetchResult = null
         installer.install(env)
@@ -223,20 +228,19 @@ class RootfsInstallerTest {
             RootfsInstall.Failed(EnvironmentFailure.Install.Verify, RootfsInstall.Phase.Download),
             installer.stateOf(env.id),
         )
-        // The deterministic-failure marker must already be on disk once Failed is visible.
-        assertTrue(File(envDir(env.id), ".install-failed").isFile)
-        // Deterministic failure: auto-resume must not loop on a corrupt archive. The marker
-        // check runs before install() can start a job or the foreground service, so a
-        // refused resume is observable synchronously — no sleep needed.
+        // The failure marker carries the reason and phase, so a restarted installer —
+        // with no in-memory state — reports the same failure instead of "not installed",
+        // and nothing retries on its own.
+        assertEquals("Verify:Download", File(envDir(env.id), ".install-failed").readText())
         val calls = fetchCalls
         val services = serviceCalls
-        installer.autoResume(env)
-        assertEquals(services, serviceCalls)
-        assertEquals(calls, fetchCalls)
+        val restarted = installer()
         assertEquals(
             RootfsInstall.Failed(EnvironmentFailure.Install.Verify, RootfsInstall.Phase.Download),
-            installer.stateOf(env.id),
+            restarted.stateOf(env.id),
         )
+        assertEquals(calls, fetchCalls)
+        assertEquals(services, serviceCalls)
     }
 
     @Test
@@ -286,25 +290,48 @@ class RootfsInstallerTest {
             installer.stateOf(env.id),
         )
         assertFalse(rootfsDir(env.id).isDirectory)
-        assertTrue(File(envDir(env.id), ".install-failed").isFile)
+        assertEquals("Files:Unpack", File(envDir(env.id), ".install-failed").readText())
+        assertEquals(
+            RootfsInstall.Failed(EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack),
+            installer().stateOf(env.id),
+        )
     }
 
     @Test
-    fun interruptedInstallResumesOnAutoResume() = runBlocking {
-        val installer = installer()
+    fun installKilledMidwayReadsAsFailedAfterRestart() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val installer = installer(scope)
         val env = environment()
-        // Simulate a process restart mid-download: a .part-style leftover means nothing to the
-        // installer — the archive itself is what matters — so a fresh installer with no state
-        // picks the install up.
-        installer.autoResume(env)
+        // A fetch that never returns stands in for the process being killed mid-install:
+        // the job keeps running here, but a new installer has no memory of it — exactly
+        // what a restart leaves behind.
+        fetchResult = { _, _ -> awaitCancellation() }
+        installer.install(env)
+        val markerDeadline = System.currentTimeMillis() + 10_000
+        while (!File(envDir(env.id), ".installing").isFile &&
+            System.currentTimeMillis() < markerDeadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertTrue(File(envDir(env.id), ".installing").isFile)
+
+        val restarted = installer(scope)
+        assertEquals(
+            RootfsInstall.Failed(EnvironmentFailure.Install.Files, RootfsInstall.Phase.Download),
+            restarted.stateOf(env.id),
+        )
+
+        // The explicit retry resumes the install and finishes it.
+        installer.cancelAndWait(env.id)
+        fetchResult = null
+        restarted.install(env)
         val deadline = System.currentTimeMillis() + 10_000
-        while (installer.stateOf(env.id) !is RootfsInstall.Installed &&
+        while (restarted.stateOf(env.id) !is RootfsInstall.Installed &&
             System.currentTimeMillis() < deadline
         ) {
             Thread.sleep(10)
         }
-        assertEquals(RootfsInstall.Installed, installer.stateOf(env.id))
-        assertEquals(1, fetchCalls)
+        assertEquals(RootfsInstall.Installed, restarted.stateOf(env.id))
     }
 
     @Test
@@ -355,6 +382,11 @@ class RootfsInstallerTest {
         assertEquals(1, installer.activeJobs.value)
         installer.cancelAndWait(env.id)
         assertEquals(RootfsInstall.Idle, installer.stateOf(env.id))
+        // A cancelled install is not a failure: no markers survive it, so a restarted
+        // installer also reads Idle — the environment simply still needs install().
+        assertFalse(File(envDir(env.id), ".installing").exists())
+        assertFalse(File(envDir(env.id), ".install-failed").exists())
+        assertEquals(RootfsInstall.Idle, installer().stateOf(env.id))
         assertEquals(0, installer.activeJobs.value)
         // The partial state is kept: a later install() resumes instead of failing outright.
         fetchResult = null

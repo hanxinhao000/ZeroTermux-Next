@@ -64,6 +64,7 @@ import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.profileFor
 import dev.zerotermux.environment.ui.CreateEnvironmentScreen
@@ -360,6 +361,13 @@ internal fun ZeroTermuxApp(
     }
 
     fun primaryAction(item: LinuxEnvironment) {
+        // An environment whose file install never finished is (re)installed, not started:
+        // start() refuses it, so the card's action goes to the install path instead.
+        val install = item.install
+        if (install != null && install !is RootfsInstall.Installed) {
+            model.backend.install(item.id)
+            return
+        }
         when (item.status) {
             EnvironmentStatus.Stopped, EnvironmentStatus.Failed -> model.start(item.id)
             EnvironmentStatus.Ready, EnvironmentStatus.Running -> openTerminal(item.id)
@@ -815,7 +823,7 @@ internal fun ZeroTermuxApp(
                 onEnableTermux = { openTerminal(model.backend.enableTermux()) },
                 probeBackup = model::probeBackup,
                 onImportTermux = model::importTermuxBackup,
-                onResumeInstall = model::start,
+                onResumeInstall = model.backend::install,
                 onCancelInstall = { id -> scope.launch { model.backend.cancelInstall(id) } },
                 onStart = { id ->
                     nav.environmentId = id

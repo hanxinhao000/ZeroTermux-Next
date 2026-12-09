@@ -52,8 +52,10 @@ import kotlinx.coroutines.withContext
  *
  * [state] is what the environment card reflects: Installing while work runs, Installed once
  * the prefix and the second stage are done, Failed with the reason otherwise. A failed or
- * interrupted run resumes where it stopped — the downloader keeps its `.part` file and the
- * second stage is tracked by a marker, so calling [install] again only redoes what is missing.
+ * interrupted run is recorded on disk and stays failed across restarts until [install] is
+ * called explicitly; a retry resumes where it stopped — the downloader keeps its `.part`
+ * file and the second stage is tracked by a marker, so calling [install] again only redoes
+ * what is missing.
  */
 internal class TermuxInstaller(
     private val filesDir: File,
@@ -147,6 +149,8 @@ internal class TermuxInstaller(
                 markerFile().apply { parentFile?.mkdirs() }.writeText(version)
             }
         }
+        clearPhase()
+        runCatching { failureMarker().delete() }
         _state.value = State.Installed
     }
 
@@ -162,23 +166,70 @@ internal class TermuxInstaller(
         current.join()
     }
 
+    /**
+     * The state a fresh process derives from the files alone: a finished prefix and second
+     * stage read Installed; a recorded failure (`reason` in `.install-failed`) or an
+     * interrupted run (`.installing` left behind by a kill) read Failed; anything else is
+     * Idle and install() finishes what is missing.
+     */
     private fun initialState(): State = when {
-        !installed() -> State.Idle
-        secondStageDone(release()?.version) -> State.Installed
-        else -> State.Idle
+        installed() && secondStageDone(release()?.version) -> State.Installed
+        else -> readFailure() ?: interruptedOrIdle()
+    }
+
+    private fun readFailure(): State.Failed? {
+        val marker = failureMarker()
+        if (!marker.isFile) return null
+        val name = runCatching { marker.readText().trim() }.getOrNull()
+        val reason = EnvironmentFailure.Install.entries.firstOrNull { it.name == name }
+            ?: EnvironmentFailure.Install.Files
+        return State.Failed(reason)
+    }
+
+    private fun interruptedOrIdle(): State =
+        if (installingMarker().isFile) {
+            State.Failed(EnvironmentFailure.Install.Files)
+        } else {
+            State.Idle
+        }
+
+    private fun markPhase(phase: Phase) {
+        runCatching {
+            installingMarker().apply { parentFile?.mkdirs() }.writeText(phase.name)
+        }
+    }
+
+    private fun clearPhase() {
+        runCatching { installingMarker().delete() }
+    }
+
+    private fun fail(reason: EnvironmentFailure.Install): State.Failed {
+        // The markers land before the state does, like the rootfs installer's: once Failed
+        // is visible, a restarted process reports it too.
+        runCatching {
+            installingMarker().delete()
+            failureMarker().apply { parentFile?.mkdirs() }.writeText(reason.name)
+        }
+        return State.Failed(reason)
     }
 
     private suspend fun runInstall() {
-        _state.value = try {
-            installSteps()
+        try {
+            val result = installSteps()
+            _state.value = result
+            if (result !is State.Failed) {
+                clearPhase()
+                runCatching { failureMarker().delete() }
+            }
         } catch (e: CancellationException) {
             // A cancelled install reads as nothing running; its partial files stay for resume.
+            clearPhase()
             _state.value = State.Idle
             throw e
         } catch (e: Exception) {
             // Logging must never keep the failure state from being recorded.
             runCatching { Log.w(TAG, "termux install failed", e) }
-            State.Failed(EnvironmentFailure.Install.Files)
+            _state.value = fail(EnvironmentFailure.Install.Files)
         }
     }
 
@@ -187,14 +238,17 @@ internal class TermuxInstaller(
         fun checkActive() {
             if (!context.isActive) throw CancellationException()
         }
+        // A retry clears the recorded failure before the new run writes its own markers.
+        runCatching { failureMarker().delete() }
         val release = release()
         val archive = abi?.let { release?.archives?.get(it) }
-        if (release == null || archive == null) return State.Failed(EnvironmentFailure.Install.Files)
+        if (release == null || archive == null) return fail(EnvironmentFailure.Install.Files)
 
         if (!installed()) {
             if (networkState?.value?.available == false) {
-                return State.Failed(EnvironmentFailure.Install.NoNetwork)
+                return fail(EnvironmentFailure.Install.NoNetwork)
             }
+            markPhase(Phase.Download)
             _state.value = State.Installing(Phase.Download, 0, 0)
             val result = fetch(archive, zipFile()) { downloaded, total ->
                 checkActive()
@@ -204,19 +258,20 @@ internal class TermuxInstaller(
             when (result) {
                 is DownloadResult.Success -> Unit
                 is DownloadResult.ChecksumMismatch ->
-                    return State.Failed(EnvironmentFailure.Install.Verify)
+                    return fail(EnvironmentFailure.Install.Verify)
                 is DownloadResult.InsufficientSpace ->
-                    return State.Failed(EnvironmentFailure.Install.Space)
-                else -> return State.Failed(EnvironmentFailure.Install.Download)
+                    return fail(EnvironmentFailure.Install.Space)
+                else -> return fail(EnvironmentFailure.Install.Download)
             }
+            markPhase(Phase.Install)
             _state.value = State.Installing(Phase.Install, 0, 0)
             when (val install = TermuxBootstrap.install(zipFile(), prefixDir(), stagingDir())) {
                 TermuxBootstrap.Result.Success -> Unit
                 is TermuxBootstrap.Result.ChecksumMismatch ->
-                    return State.Failed(EnvironmentFailure.Install.Verify)
+                    return fail(EnvironmentFailure.Install.Verify)
                 is TermuxBootstrap.Result.InsufficientSpace ->
-                    return State.Failed(EnvironmentFailure.Install.Space)
-                else -> return State.Failed(EnvironmentFailure.Install.Files)
+                    return fail(EnvironmentFailure.Install.Space)
+                else -> return fail(EnvironmentFailure.Install.Files)
             }
             checkActive()
             // The unpacked prefix is what sessions need; the archive itself is not kept.
@@ -228,8 +283,9 @@ internal class TermuxInstaller(
         }
 
         if (!secondStageDone(release.version)) {
+            markPhase(Phase.SecondStage)
             _state.value = State.Installing(Phase.SecondStage, 0, 0)
-            if (!secondStage()) return State.Failed(EnvironmentFailure.Install.Files)
+            if (!secondStage()) return fail(EnvironmentFailure.Install.Files)
             runCatching { markerFile().writeText(release.version) }
         }
         return State.Installed
@@ -240,6 +296,8 @@ internal class TermuxInstaller(
     private fun downloadDir() = File(filesDir, "termux")
     private fun zipFile() = File(downloadDir(), "bootstrap-$abi.zip")
     private fun markerFile() = File(downloadDir(), "second-stage.done")
+    private fun failureMarker() = File(downloadDir(), ".install-failed")
+    private fun installingMarker() = File(downloadDir(), ".installing")
 
     private fun secondStageDone(version: String?): Boolean =
         version != null && runCatching { markerFile().readText() }.getOrNull() == version

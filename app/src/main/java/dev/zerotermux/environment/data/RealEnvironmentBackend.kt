@@ -81,7 +81,8 @@ internal class RealEnvironmentBackend(
     )
     private val terminals = CopyOnWriteArrayList<TerminalSession>()
     private var termuxEnabled = preferences.getBoolean("termux_enabled", false)
-    private var termuxLastUsedAt: Long? = null
+    private var termuxLastUsedAt: Long? =
+        preferences.getLong("termux_last_used_at", 0L).takeIf { it != 0L }
     private var nextSessionId = FIRST_SESSION_ID
     private var nextId = maxOf(
         preferences.getLong("next_environment_id", FIRST_USER_ENVIRONMENT_ID),
@@ -146,8 +147,24 @@ internal class RealEnvironmentBackend(
         // Repair mode leaves every install alone: resuming one is exactly what a broken
         // setup must not do, and the flag was set from the launch intent before this ran.
         if (RepairMode.requested) return
-        if (termuxEnabled && !imports.importing(TERMUX_ENVIRONMENT_ID)) termux.install()
-        records.filter { it.rootfs != null }.forEach(rootfsInstaller::autoResume)
+        // A recorded failure waits for the explicit install() retry, like the rootfs side.
+        if (termuxEnabled &&
+            !imports.importing(TERMUX_ENVIRONMENT_ID) &&
+            termux.state.value !is TermuxInstaller.State.Failed
+        ) {
+            termux.install()
+        }
+    }
+
+    override fun install(id: Long) {
+        val env = currentEnvironment(id) ?: return
+        when {
+            env.distribution == Distribution.Termux -> {
+                // A backup restore owns the prefix while it runs; installing over it would clash.
+                if (!imports.importing(env.id)) termux.install()
+            }
+            env.rootfs != null -> rootfsInstaller.install(env)
+        }
     }
 
     // -- lifecycle ---------------------------------------------------------
@@ -161,11 +178,8 @@ internal class RealEnvironmentBackend(
             }
             return
         }
-        // An unfinished catalog install resumes from where it stopped, like the mock's Start.
-        if (env.rootfs != null && !rootfsInstaller.installed(env)) {
-            rootfsInstaller.install(env)
-            return
-        }
+        // An unfinished install is not startable; install() is the only path that resumes it.
+        if (env.rootfs != null && !rootfsInstaller.installed(env)) return
         if (env.status !in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed, EnvironmentStatus.Ready)) {
             return
         }
@@ -574,6 +588,7 @@ internal class RealEnvironmentBackend(
     private fun markUsed(id: Long, now: Long) {
         if (id == TERMUX_ENVIRONMENT_ID) {
             termuxLastUsedAt = now
+            preferences.edit { putLong("termux_last_used_at", now) }
         } else {
             updateRecord(id) { it.copy(lastUsedAt = now) }
         }
@@ -655,10 +670,11 @@ internal class RealEnvironmentBackend(
     private fun derive(env: LinuxEnvironment, liveEnvIds: Set<Long>): LinuxEnvironment {
         if (env.runtime == RuntimeKind.Plugin) return derivePlugin(env, liveEnvIds)
         val running = env.id in liveEnvIds
+        val rootfsInstall = if (env.rootfs != null) rootfsInstaller.stateOf(env.id) else null
         val (installStatus, installFailure) = if (running) {
             EnvironmentStatus.Running to null
         } else {
-            idleStatus(env)
+            idleStatus(env, rootfsInstall)
         }
         val startFailure = synchronized(lock) { startFailures[env.id] }
         val starting = synchronized(lock) { env.id in startingIds }
@@ -676,12 +692,16 @@ internal class RealEnvironmentBackend(
             status = status,
             failure = failure,
             startedAt = if (running) synchronized(lock) { runningSince[env.id] } else null,
+            install = rootfsInstall,
             activity = activity,
         )
     }
 
     /** Status from the installers when no process is alive; files decide Stopped vs Ready. */
-    private fun idleStatus(env: LinuxEnvironment): Pair<EnvironmentStatus, EnvironmentFailure?> {
+    private fun idleStatus(
+        env: LinuxEnvironment,
+        rootfsInstall: RootfsInstall?,
+    ): Pair<EnvironmentStatus, EnvironmentFailure?> {
         if (env.distribution == Distribution.Termux) {
             // A running backup restore owns the prefix; the card reads Starting/Failed from it
             // and start() stays out of the way until it ends.
@@ -698,10 +718,10 @@ internal class RealEnvironmentBackend(
                     if (termux.installed()) EnvironmentStatus.Ready to null else EnvironmentStatus.Stopped to null
             }
         }
-        if (env.rootfs != null) {
-            return when (val install = rootfsInstaller.stateOf(env.id)) {
+        if (env.rootfs != null && rootfsInstall != null) {
+            return when (rootfsInstall) {
                 RootfsInstall.Installed -> installedStatus(env)
-                is RootfsInstall.Failed -> EnvironmentStatus.Failed to install.reason
+                is RootfsInstall.Failed -> EnvironmentStatus.Failed to rootfsInstall.reason
                 is RootfsInstall.Installing -> EnvironmentStatus.Starting to null
                 RootfsInstall.Idle ->
                     if (rootfsInstaller.installed(env)) {
@@ -1042,7 +1062,8 @@ internal class RealEnvironmentBackend(
         val starting = synchronized(lock) {
             env.id in startingIds || env.id in pluginCallsInFlight
         }
-        val (installStatus, installFailure) = idleStatus(env)
+        val rootfsInstall = if (env.rootfs != null) rootfsInstaller.stateOf(env.id) else null
+        val (installStatus, installFailure) = idleStatus(env, rootfsInstall)
         val startFailure = synchronized(lock) { startFailures[env.id] }
         val (status, failure) = when {
             resolved == null -> EnvironmentStatus.Failed to EnvironmentFailure.PluginUnavailable
@@ -1064,6 +1085,7 @@ internal class RealEnvironmentBackend(
             status = status,
             failure = failure,
             startedAt = if (pluginUp) synchronized(lock) { pluginRunningSince[env.id] } else null,
+            install = rootfsInstall,
             activity = activity,
         )
     }

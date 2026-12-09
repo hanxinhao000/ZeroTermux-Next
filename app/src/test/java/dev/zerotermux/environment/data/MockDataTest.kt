@@ -65,6 +65,7 @@ private class StubBackend(val tag: String) : EnvironmentBackend {
     override suspend fun delete(id: Long): Boolean { calls += "delete:$id"; return true }
     override suspend fun deleteAll(ids: Set<Long>): Boolean { calls += "deleteAll"; return true }
     override suspend fun cancelInstall(id: Long) { calls += "cancel:$id" }
+    override fun install(id: Long) { calls += "install:$id" }
     override fun resumeInstalls() { calls += "resume" }
 }
 

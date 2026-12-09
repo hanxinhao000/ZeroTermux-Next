@@ -72,6 +72,12 @@ internal interface EnvironmentBackend {
     /** Stops [id]'s file install, keeping partial progress for a later resume. */
     suspend fun cancelInstall(id: Long)
     /**
+     * Starts (or resumes) the environment's file install — the only path that runs one.
+     * [start] never installs: an environment whose files are not all on disk is not
+     * startable, and the card offers this instead.
+     */
+    fun install(id: Long)
+    /**
      * The app entered the foreground: resume installs that were waiting for it. Kept out of
      * the backend's constructor because the backend may be built by the documents provider
      * while the process is in the background, where a foreground service cannot start.
@@ -157,8 +163,16 @@ internal class MockEnvironmentBackend(
         // Repair mode leaves every install alone: resuming one is exactly what a broken
         // setup must not do, and the flag was set from the launch intent before this ran.
         if (RepairMode.requested) return
-        if (termuxEnabled) termux.install()
-        savedEnvironments.filter { it.rootfs != null }.forEach(rootfsInstaller::autoResume)
+        // A recorded failure waits for the explicit install() retry, like the rootfs side.
+        if (termuxEnabled && termux.state.value !is TermuxInstaller.State.Failed) termux.install()
+    }
+
+    override fun install(id: Long) {
+        val env = state.value.environments.find { it.id == id } ?: return
+        when {
+            env.distribution == Distribution.Termux -> if (termuxEnabled) termux.install()
+            env.rootfs != null -> rootfsInstaller.install(env)
+        }
     }
 
     override suspend fun start(id: Long) {
@@ -169,12 +183,8 @@ internal class MockEnvironmentBackend(
             }
             return
         }
-        // A catalog environment without its rootfs on disk is still installing: Start and
-        // Retry both mean "make sure the install runs", which resumes it where it stopped.
-        if (environment.rootfs != null && !rootfsInstaller.installed(environment)) {
-            rootfsInstaller.install(environment)
-            return
-        }
+        // An unfinished install is not startable; install() is the only path that resumes it.
+        if (environment.rootfs != null && !rootfsInstaller.installed(environment)) return
         if (environment.status !in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed)) return
         val currentGeneration = generation
         setStatus(id, EnvironmentStatus.Starting)
@@ -196,9 +206,16 @@ internal class MockEnvironmentBackend(
     }
 
     override fun repair(id: Long) {
-        if (state.value.environments.find { it.id == id }?.status == EnvironmentStatus.Failed) {
-            update(id) { it.copy(status = EnvironmentStatus.Stopped, failure = null) }
+        val environment = state.value.environments.find { it.id == id } ?: return
+        if (environment.status != EnvironmentStatus.Failed) return
+        when {
+            environment.distribution == Distribution.Termux -> {
+                // The example Termux row must not trigger a real bootstrap install.
+                if (termuxEnabled) termux.install()
+            }
+            environment.rootfs != null -> rootfsInstaller.reset(id)
         }
+        update(id) { it.copy(status = EnvironmentStatus.Stopped, failure = null) }
     }
 
     override fun stop(id: Long) {
@@ -245,6 +262,11 @@ internal class MockEnvironmentBackend(
                 },
             )
         }
+        // lastUsedAt is part of the saved record, so using an environment persists like the
+        // real backend's markUsed does.
+        created?.let { session ->
+            if (session.environmentId >= FIRST_USER_ENVIRONMENT_ID) persistLastUsed()
+        }
         return created?.id
     }
 
@@ -255,9 +277,11 @@ internal class MockEnvironmentBackend(
     }
 
     override fun touchSession(sessionId: Long) {
+        var touchedUserEnvironment = false
         state.update { current ->
             val session = current.terminals.find { it.id == sessionId } ?: return@update current
             val now = System.currentTimeMillis()
+            touchedUserEnvironment = session.environmentId >= FIRST_USER_ENVIRONMENT_ID
             current.copy(
                 terminals = current.terminals.map {
                     if (it.id == sessionId) it.copy(lastActiveAt = now) else it
@@ -267,6 +291,11 @@ internal class MockEnvironmentBackend(
                 },
             )
         }
+        if (touchedUserEnvironment) persistLastUsed()
+    }
+
+    private fun persistLastUsed() {
+        persistEnvironmentRecords(preferences, state.value.environments, nextId.get(), recordsFailure)
     }
 
     override fun createEnvironment(
@@ -515,17 +544,19 @@ internal class MockEnvironmentBackend(
     /** The install state drives a rootfs environment's card status, like the Termux one. */
     private fun withRootfsInstallState(env: LinuxEnvironment): LinuxEnvironment {
         if (env.rootfs == null) return env
-        return when (val install = rootfsInstaller.stateOf(env.id)) {
-            RootfsInstall.Installed -> env.copy(status = EnvironmentStatus.Ready, failure = null)
-            is RootfsInstall.Failed -> env.copy(status = EnvironmentStatus.Failed, failure = install.reason)
-            is RootfsInstall.Installing -> env.copy(status = EnvironmentStatus.Starting, failure = null)
+        val install = rootfsInstaller.stateOf(env.id)
+        val (status, failure) = when (install) {
+            RootfsInstall.Installed -> EnvironmentStatus.Ready to null
+            is RootfsInstall.Failed -> EnvironmentStatus.Failed to install.reason
+            is RootfsInstall.Installing -> EnvironmentStatus.Starting to null
             RootfsInstall.Idle ->
                 if (rootfsInstaller.installed(env)) {
-                    env.copy(status = EnvironmentStatus.Ready, failure = null)
+                    EnvironmentStatus.Ready to null
                 } else {
-                    env.copy(status = EnvironmentStatus.Stopped, failure = null)
+                    EnvironmentStatus.Stopped to null
                 }
         }
+        return env.copy(status = status, failure = failure, install = install)
     }
 
     private fun applyRootfsInstalls() {

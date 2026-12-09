@@ -45,8 +45,10 @@ import kotlinx.coroutines.launch
  *
  * Downloads outlive the creation screen: [startService] raises the foreground service that
  * keeps the process alive, and [states] is what both the creation screen and the environment
- * snapshot read. A failed or interrupted run resumes where it stopped — the downloader keeps
- * its `.part` file and a finished archive is unpacked again without re-downloading.
+ * snapshot read. A run that fails — or is killed mid-install — is recorded on disk and stays
+ * failed across restarts until [install] is called explicitly; a retry resumes where it
+ * stopped because the downloader keeps its `.part` file and a finished archive is unpacked
+ * again without re-downloading.
  */
 internal class RootfsInstaller(
     private val filesDir: File,
@@ -87,9 +89,14 @@ internal class RootfsInstaller(
     /** Whether the environment's rootfs is on disk and configured; sessions may only attach then. */
     fun installed(environment: LinuxEnvironment): Boolean = rootfsReady(environment.id)
 
-    /** The install state to show for [id]; Installed when the rootfs is ready regardless. */
+    /**
+     * The install state to show for [id]; Installed when the rootfs is ready regardless. With
+     * no live job the answer comes from what the last process left on disk: a recorded failure
+     * or an interrupted run both read as [RootfsInstall.Failed], so a restart never turns a
+     * broken install back into "not installed yet".
+     */
     fun stateOf(id: Long): RootfsInstall =
-        _states.value[id] ?: if (rootfsReady(id)) RootfsInstall.Installed else RootfsInstall.Idle
+        _states.value[id] ?: persistedState(id)
 
     /**
      * Starts (or resumes) the install; a no-op while one is already running or the rootfs is
@@ -134,24 +141,13 @@ internal class RootfsInstaller(
         job.join()
     }
 
-    /** Drops a recorded failure so the environment reads idle again; the marker file stays put. */
+    /** Drops a recorded failure or interruption so the environment reads idle again. */
     fun reset(id: Long) {
         _states.update { it - id }
-    }
-
-    /**
-     * Picks up installs the process left behind: an environment whose rootfs was never
-     * finished resumes unless a deterministic failure (bad archive, unsupported format) was
-     * recorded — those wait for the user to retry explicitly.
-     */
-    fun autoResume(environment: LinuxEnvironment) {
-        val source = environment.rootfs ?: return
-        if (rootfsReady(environment.id)) {
-            setState(environment.id, RootfsInstall.Installed)
-            return
+        runCatching {
+            failureMarker(id).delete()
+            installingMarker(id).delete()
         }
-        if (failureMarker(environment.id).exists()) return
-        install(environment)
     }
 
     private fun setState(id: Long, state: RootfsInstall) {
@@ -164,17 +160,66 @@ internal class RootfsInstaller(
     private fun stagingDir(id: Long) = File(envDir(id), "rootfs.tmp")
     private fun archiveFile(id: Long) = File(downloadDir(id), "rootfs")
     private fun failureMarker(id: Long) = File(envDir(id), ".install-failed")
+    private fun installingMarker(id: Long) = File(envDir(id), ".installing")
     private fun ownershipFile(id: Long) = File(envDir(id), ChrootOwnership.MANIFEST_NAME)
 
     /** Written only after setup ran; "installed" means the rootfs dir and this marker. */
     private fun rootfsReady(id: Long) =
         rootfsDir(id).isDirectory && rootfsReadyMarker(filesDir, id).isFile
 
+    /**
+     * The install state a fresh process derives from the environment directory alone: the
+     * ready marker wins, then a recorded failure (`reason:phase` in `.install-failed`), then
+     * an interrupted run (`.installing` left behind by a kill mid-install), else nothing ran.
+     */
+    private fun persistedState(id: Long): RootfsInstall {
+        if (rootfsReady(id)) return RootfsInstall.Installed
+        readFailure(id)?.let { return it }
+        readInterrupted(id)?.let { return it }
+        return RootfsInstall.Idle
+    }
+
+    private fun readFailure(id: Long): RootfsInstall.Failed? {
+        val marker = failureMarker(id)
+        if (!marker.isFile) return null
+        val parts = runCatching { marker.readText().trim() }.getOrNull().orEmpty().split(':')
+        val reason = EnvironmentFailure.Install.entries.firstOrNull { it.name == parts.getOrNull(0) }
+            ?: EnvironmentFailure.Install.Files
+        val phase = RootfsInstall.Phase.entries.firstOrNull { it.name == parts.getOrNull(1) }
+            ?: RootfsInstall.Phase.Download
+        return RootfsInstall.Failed(reason, phase)
+    }
+
+    /** `.installing` survives only when the process died mid-install; the phase is its content. */
+    private fun readInterrupted(id: Long): RootfsInstall.Failed? {
+        val marker = installingMarker(id)
+        if (!marker.isFile) return null
+        val phase = runCatching { marker.readText().trim() }.getOrNull()
+        val parsed = RootfsInstall.Phase.entries.firstOrNull { it.name == phase }
+            ?: RootfsInstall.Phase.Download
+        return RootfsInstall.Failed(EnvironmentFailure.Install.Files, parsed)
+    }
+
+    private fun markPhase(id: Long, phase: RootfsInstall.Phase) {
+        runCatching {
+            installingMarker(id).apply { parentFile?.mkdirs() }.writeText(phase.name)
+        }
+    }
+
+    private fun clearPhase(id: Long) {
+        runCatching { installingMarker(id).delete() }
+    }
+
     private suspend fun runInstall(environment: LinuxEnvironment, source: RootfsSource) {
         val id = environment.id
         try {
-            setState(id, installSteps(environment, source))
+            val result = installSteps(environment, source)
+            setState(id, result)
+            // Installed and Idle (a cancelled download) both mean no install is in
+            // progress; a Failed result recorded its own markers inside fail().
+            if (result !is RootfsInstall.Failed) clearPhase(id)
         } catch (e: CancellationException) {
+            clearPhase(id)
             setState(id, RootfsInstall.Idle)
             throw e
         } catch (e: Exception) {
@@ -185,7 +230,7 @@ internal class RootfsInstaller(
             // Whatever the run left in staging is not resumable state; the next try starts
             // clean. It goes first so the state never shows Failed while residue remains.
             deleteTree(stagingDir(id).toPath())
-            setState(id, RootfsInstall.Failed(EnvironmentFailure.Install.Files, phase))
+            fail(id, EnvironmentFailure.Install.Files, phase)
         }
     }
 
@@ -198,10 +243,13 @@ internal class RootfsInstaller(
         val rootfs = environmentRootfsDir(filesDir, environment)
         val archive = archiveFile(id)
         val staging = stagingDir(id)
-        // A manual retry clears the deterministic-failure marker.
+        // A retry clears the recorded failure before the new run writes its own markers.
         runCatching { failureMarker(id).delete() }
 
         if (!rootfsReady(id)) {
+            // The in-progress marker names the phase a kill would leave behind; it is
+            // rewritten as the install advances and removed when the run ends.
+            markPhase(id, RootfsInstall.Phase.Download)
             if (!rootfs.isDirectory) {
                 if (!archive.isFile) {
                     // A backup import points its source at a local file:// URL: the archive is
@@ -229,7 +277,7 @@ internal class RootfsInstaller(
                             is DownloadResult.ChecksumMismatch -> {
                                 // The archive on disk cannot be trusted; drop it and its resume state.
                                 deleteTree(downloadDir(id).toPath())
-                                return fail(id, EnvironmentFailure.Install.Verify, RootfsInstall.Phase.Download, deterministic = true)
+                                return fail(id, EnvironmentFailure.Install.Verify, RootfsInstall.Phase.Download)
                             }
                             is DownloadResult.InsufficientSpace ->
                                 return fail(id, EnvironmentFailure.Install.Space, RootfsInstall.Phase.Download)
@@ -242,6 +290,7 @@ internal class RootfsInstaller(
                 if (filesDir.usableSpace < source.installedSize) {
                     return fail(id, EnvironmentFailure.Install.Space, RootfsInstall.Phase.Unpack)
                 }
+                markPhase(id, RootfsInstall.Phase.Unpack)
                 setState(
                     id,
                     RootfsInstall.Installing(
@@ -275,7 +324,7 @@ internal class RootfsInstaller(
                     RootfsUnpack.Result.NoSpace -> return fail(id, EnvironmentFailure.Install.Space, RootfsInstall.Phase.Unpack)
                     // Unsupported, Unsafe and Failed all mean this archive cannot become a rootfs.
                     else -> return fail(
-                        id, EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack, deterministic = true,
+                        id, EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack,
                     )
                 }
                 checkActive()
@@ -285,13 +334,14 @@ internal class RootfsInstaller(
                 } catch (e: Exception) {
                     deleteTree(staging.toPath())
                     return fail(
-                        id, EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack, deterministic = true,
+                        id, EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack,
                     )
                 }
             }
             // The rootfs directory exists but its ready marker does not: setup never finished
             // (the process died mid-setup, or the install predates the marker). Setup rewrites
             // its files, so running it again on a half-configured tree is safe.
+            markPhase(id, RootfsInstall.Phase.Setup)
             setState(
                 id,
                 RootfsInstall.Installing(
@@ -306,7 +356,7 @@ internal class RootfsInstaller(
                 setup(rootfs)
             } catch (e: Exception) {
                 return fail(
-                    id, EnvironmentFailure.Install.Files, RootfsInstall.Phase.Setup, deterministic = true,
+                    id, EnvironmentFailure.Install.Files, RootfsInstall.Phase.Setup,
                 )
             }
             checkActive()
@@ -324,16 +374,15 @@ internal class RootfsInstaller(
         id: Long,
         reason: EnvironmentFailure.Install,
         phase: RootfsInstall.Phase,
-        deterministic: Boolean = false,
     ): RootfsInstall {
         val state = RootfsInstall.Failed(reason, phase)
-        // The marker lands before the state does: once Failed is visible, auto-resume already
-        // knows not to retry on its own. envDir may not exist yet when the download itself
-        // failed before creating it.
-        if (deterministic) {
-            runCatching {
-                failureMarker(id).apply { parentFile?.mkdirs() }.writeText("")
-            }
+        // The markers land before the state does: once Failed is visible, stateOf already
+        // reports it — including to a process that restarts before the next install. The
+        // phase marker goes so a later interrupted run cannot be mistaken for this failure.
+        // envDir may not exist yet when the download itself failed before creating it.
+        runCatching {
+            installingMarker(id).delete()
+            failureMarker(id).apply { parentFile?.mkdirs() }.writeText("${reason.name}:$phase")
         }
         setState(id, state)
         return state

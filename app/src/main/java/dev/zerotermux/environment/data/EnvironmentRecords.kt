@@ -105,6 +105,7 @@ private fun decodeEnvironmentRecord(
             record.isNull("profileId") || it.isBlank() ||
                 it.startsWith(RuntimeProfileStore.EXAMPLE_PREFIX)
         },
+        lastUsedAt = if (record.isNull("lastUsedAt")) null else record.optLong("lastUsedAt"),
         rootfs = readRootfs(record),
     )
 }
@@ -149,6 +150,7 @@ internal fun encodeEnvironmentRecords(environments: List<LinuxEnvironment>): Str
                 .put("runtime", env.runtime.name)
                 .put("declaredRuntimes", env.declaredRuntimes?.let { set -> JSONArray(set.map { it.name }) })
                 .put("profileId", env.profileId ?: JSONObject.NULL)
+                .put("lastUsedAt", env.lastUsedAt ?: JSONObject.NULL)
                 .put("rootfs", env.rootfs?.let(::rootfsJson) ?: JSONObject.NULL)
                 .put(
                     "pluginRuntime",

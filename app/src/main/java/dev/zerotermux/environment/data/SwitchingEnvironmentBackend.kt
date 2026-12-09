@@ -136,6 +136,7 @@ internal class SwitchingEnvironmentBackend(
     override suspend fun delete(id: Long): Boolean = active().delete(id)
     override suspend fun deleteAll(ids: Set<Long>): Boolean = active().deleteAll(ids)
     override suspend fun cancelInstall(id: Long) = active().cancelInstall(id)
+    override fun install(id: Long) = active().install(id)
     override fun resumeInstalls() = active().resumeInstalls()
 
     companion object {
