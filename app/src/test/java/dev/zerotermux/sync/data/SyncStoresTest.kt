@@ -44,10 +44,10 @@ class SyncStoresTest {
             allowInsecureHttp = true,
         )
 
-        store.write(SyncObject.Config, "hello".toByteArray())
-        store.write(SyncObject.Keys, "sealed".toByteArray())
+        store.write(SyncObject.Config, "hello".toByteArray(), SyncExpectation.Absent)
+        store.write(SyncObject.Keys, "sealed".toByteArray(), SyncExpectation.Absent)
 
-        assertArrayEquals("hello".toByteArray(), store.read(SyncObject.Config))
+        assertArrayEquals("hello".toByteArray(), store.read(SyncObject.Config)?.data)
         val stat = store.stat(SyncObject.Keys)
         assertEquals(6L, stat?.size)
         assertTrue((stat?.modifiedAtMs ?: 0L) > 0L)
@@ -78,7 +78,9 @@ class SyncStoresTest {
         val store = WebDavStore(
             "${server.base}/d", "alice", "right", allowInsecureHttp = true,
         )
-        assertFailure(SyncFailure.Auth) { store.write(SyncObject.Config, byteArrayOf(1)) }
+        assertFailure(SyncFailure.Auth) {
+            store.write(SyncObject.Config, byteArrayOf(1), SyncExpectation.Absent)
+        }
     }
 
     @Test(timeout = 30_000)
@@ -87,6 +89,36 @@ class SyncStoresTest {
         server.forcedStatus = 500
         val store = WebDavStore("${server.base}/d", "", null, allowInsecureHttp = true)
         assertFailure(SyncFailure.Remote) { store.stat(SyncObject.Config) }
+    }
+
+    @Test(timeout = 30_000)
+    fun `webdav conditional write rejects a stale version`() = runBlocking {
+        val server = server()
+        val store = WebDavStore("${server.base}/d", "", null, allowInsecureHttp = true)
+        store.write(SyncObject.Config, "v1".toByteArray(), SyncExpectation.Absent)
+        val read = store.read(SyncObject.Config)
+        assertEquals("v1", String(read!!.data))
+        assertTrue(read.version != null)
+
+        // Another writer moves the remote before this run's write lands.
+        server.putFile("/d/config.json", "other".toByteArray())
+        assertFailure(SyncFailure.RemoteChanged) {
+            store.write(SyncObject.Config, "v2".toByteArray(), SyncExpectation.Match(read.version))
+        }
+        // Re-reading sees the new version; the same precondition now matches.
+        val fresh = store.read(SyncObject.Config)!!
+        store.write(SyncObject.Config, "v2".toByteArray(), SyncExpectation.Match(fresh.version))
+        assertEquals("v2", String(store.read(SyncObject.Config)!!.data))
+    }
+
+    @Test(timeout = 30_000)
+    fun `webdav create over an existing remote fails the absent expectation`() = runBlocking {
+        val server = server()
+        val store = WebDavStore("${server.base}/d", "", null, allowInsecureHttp = true)
+        store.write(SyncObject.Config, "v1".toByteArray(), SyncExpectation.Absent)
+        assertFailure(SyncFailure.RemoteChanged) {
+            store.write(SyncObject.Config, "v2".toByteArray(), SyncExpectation.Absent)
+        }
     }
 
     @Test
@@ -107,10 +139,10 @@ class SyncStoresTest {
         server.expectedAuth = "Bearer s3cr3t-token"
         val store = WorkersStore("${server.base}/worker", "s3cr3t-token", allowInsecureHttp = true)
 
-        store.write(SyncObject.Config, "cfg".toByteArray())
-        store.write(SyncObject.Keys, "keys".toByteArray())
+        store.write(SyncObject.Config, "cfg".toByteArray(), SyncExpectation.Absent)
+        store.write(SyncObject.Keys, "keys".toByteArray(), SyncExpectation.Absent)
 
-        assertArrayEquals("cfg".toByteArray(), store.read(SyncObject.Config))
+        assertArrayEquals("cfg".toByteArray(), store.read(SyncObject.Config)?.data)
         val stat = store.stat(SyncObject.Keys)
         assertEquals(4L, stat?.size)
         assertTrue((stat?.modifiedAtMs ?: 0L) > 0L)
@@ -135,7 +167,9 @@ class SyncStoresTest {
         val server = server(webdav = false)
         server.expectedAuth = "Bearer right"
         val store = WorkersStore(server.base, "wrong", allowInsecureHttp = true)
-        assertFailure(SyncFailure.Auth) { store.write(SyncObject.Config, byteArrayOf(1)) }
+        assertFailure(SyncFailure.Auth) {
+            store.write(SyncObject.Config, byteArrayOf(1), SyncExpectation.Absent)
+        }
     }
 
     @Test(timeout = 30_000)
@@ -145,7 +179,9 @@ class SyncStoresTest {
         val store = WorkersStore(server.base, "t", allowInsecureHttp = true)
         // stat issues HEAD: the kind must arrive via the X-Sync-Error header, not a body.
         assertFailure(SyncFailure.WorkerNoStorage) { store.stat(SyncObject.Config) }
-        assertFailure(SyncFailure.WorkerNoStorage) { store.write(SyncObject.Config, byteArrayOf(1)) }
+        assertFailure(SyncFailure.WorkerNoStorage) {
+            store.write(SyncObject.Config, byteArrayOf(1), SyncExpectation.Absent)
+        }
     }
 
     @Test(timeout = 30_000)
@@ -162,7 +198,27 @@ class SyncStoresTest {
         server.workersError = "unauthorized"
         val store = WorkersStore(server.base, "t", allowInsecureHttp = true)
         assertFailure(SyncFailure.WorkerBadToken) { store.stat(SyncObject.Config) }
-        assertFailure(SyncFailure.WorkerBadToken) { store.write(SyncObject.Keys, byteArrayOf(1)) }
+        assertFailure(SyncFailure.WorkerBadToken) {
+            store.write(SyncObject.Keys, byteArrayOf(1), SyncExpectation.Absent)
+        }
+    }
+
+    @Test(timeout = 30_000)
+    fun `workers conditional write rejects a stale version`() = runBlocking {
+        val server = server(webdav = false)
+        val store = WorkersStore(server.base, "t", allowInsecureHttp = true)
+        store.write(SyncObject.Config, "v1".toByteArray(), SyncExpectation.Absent)
+        val read = store.read(SyncObject.Config)!!
+        assertEquals("v1", String(read.data))
+        assertTrue(read.version != null)
+
+        server.putFile("/v1/config", "other".toByteArray())
+        assertFailure(SyncFailure.RemoteChanged) {
+            store.write(SyncObject.Config, "v2".toByteArray(), SyncExpectation.Match(read.version))
+        }
+        val fresh = store.read(SyncObject.Config)!!
+        store.write(SyncObject.Config, "v2".toByteArray(), SyncExpectation.Match(fresh.version))
+        assertEquals("v2", String(store.read(SyncObject.Config)!!.data))
     }
 
     private suspend fun assertFailure(kind: SyncFailure, block: suspend () -> Unit) {

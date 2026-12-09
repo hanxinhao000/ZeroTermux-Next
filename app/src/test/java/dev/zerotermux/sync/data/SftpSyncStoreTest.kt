@@ -7,6 +7,7 @@ import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshIdentity
 import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.data.SshConnector
+import dev.zerotermux.sync.SyncFailure
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.security.KeyPair
@@ -22,6 +23,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -47,11 +49,11 @@ class SftpSyncStoreTest {
             val sftp = connection.openSftp()
             val store = SftpSyncStore(sftp, base, onClose = { connection.disconnect() })
             store.makeDirectories()
-            store.write(SyncObject.Config, "config-bytes".toByteArray())
-            store.write(SyncObject.Keys, "sealed-keys".toByteArray())
+            store.write(SyncObject.Config, "config-bytes".toByteArray(), SyncExpectation.Absent)
+            store.write(SyncObject.Keys, "sealed-keys".toByteArray(), SyncExpectation.Absent)
 
-            assertArrayEquals("config-bytes".toByteArray(), store.read(SyncObject.Config))
-            assertArrayEquals("sealed-keys".toByteArray(), store.read(SyncObject.Keys))
+            assertArrayEquals("config-bytes".toByteArray(), store.read(SyncObject.Config)?.data)
+            assertArrayEquals("sealed-keys".toByteArray(), store.read(SyncObject.Keys)?.data)
             val stat = store.stat(SyncObject.Config)
             assertEquals(12L, stat?.size)
             assertTrue((stat?.modifiedAtMs ?: 0L) > 0L)
@@ -60,6 +62,35 @@ class SftpSyncStoreTest {
             assertTrue(Files.isRegularFile(tempDir.resolve("nested/sync/config.json")))
             assertTrue(Files.isRegularFile(tempDir.resolve("nested/sync/keys.ztenc")))
             store.close()
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun `conditional write rejects a remote that moved since the read`() = runBlocking {
+        val server = startServer()
+        val tempDir = Files.createTempDirectory("sftp-sync-test")
+        val base = tempDir.resolve("sync").toString()
+        val connection = SshConnector().connect(sshHost(server), PasswordCallbacks())
+        try {
+            val sftp = connection.openSftp()
+            val store = SftpSyncStore(sftp, base)
+            store.makeDirectories()
+            store.write(SyncObject.Config, "v1".toByteArray(), SyncExpectation.Absent)
+            val read = store.read(SyncObject.Config)!!
+            assertTrue(read.version != null)
+
+            // Another writer lands between this run's read and its write.
+            sftp.write("$base/config.json", "other".toByteArray())
+            try {
+                store.write(SyncObject.Config, "v2".toByteArray(), SyncExpectation.Match(read.version))
+                fail("expected RemoteChanged")
+            } catch (e: SyncException) {
+                assertEquals(SyncFailure.RemoteChanged, e.failure)
+            }
+            // The remote content is untouched by the rejected write.
+            assertEquals("other", String(sftp.read("$base/config.json")!!))
         } finally {
             connection.disconnect()
         }

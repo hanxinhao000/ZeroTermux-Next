@@ -58,6 +58,21 @@ export default {
     if (request.method === "PUT") {
       const body = await request.text();
       const previous = await env.SYNC_KV.getWithMetadata(key, "text");
+      // Conditional writes: If-None-Match: * creates only, If-Match: <version> replaces only
+      // the version the client read. A failed precondition answers 412 so the app retries the
+      // whole read-compare-write cycle instead of overwriting blindly.
+      const ifNoneMatch = request.headers.get("If-None-Match");
+      const ifMatch = request.headers.get("If-Match");
+      const exists = previous.value !== null;
+      if (ifNoneMatch === "*" && exists) return error("precondition_failed", 412);
+      if (ifMatch === "*" && !exists) return error("precondition_failed", 412);
+      if (ifMatch !== null && ifMatch !== "*") {
+        const expected = Number(ifMatch);
+        const current = previous.metadata?.version ?? 0;
+        if (!exists || !Number.isFinite(expected) || expected !== current) {
+          return error("precondition_failed", 412);
+        }
+      }
       const version = (previous.metadata?.version ?? 0) + 1;
       const modifiedAt = Date.now();
       await env.SYNC_KV.put(key, body, { metadata: { version, modifiedAt } });

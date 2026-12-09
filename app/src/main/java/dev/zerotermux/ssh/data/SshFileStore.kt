@@ -28,6 +28,12 @@ internal interface SshFileStore {
     /** Creates [path] and any missing parents; an existing directory is fine. */
     suspend fun makeDirectories(path: String)
 
+    /** Moves [path] to [target], replacing an existing file there when the server allows it. */
+    suspend fun rename(path: String, target: String)
+
+    /** Deletes the file at [path]; a missing file is not an error. */
+    suspend fun remove(path: String)
+
     /** The canonical absolute form of [path]; "." resolves to the sign-in's home directory. */
     suspend fun realpath(path: String): String
 }
@@ -148,6 +154,38 @@ internal class SftpClientStore(private val sftp: SftpClient) : SshFileStore {
                     result.cause,
                 )
             }
+        }
+    }
+
+    override suspend fun rename(path: String, target: String) {
+        when (val result = sftp.rename(path, target)) {
+            is SftpResult.Success -> Unit
+            is SftpResult.ServerError -> throw result.toConnectException()
+            is SftpResult.ProtocolError -> throw SshConnectException(
+                SshConnectException.Kind.Connect, result.message,
+            )
+            is SftpResult.IoError -> throw SshConnectException(
+                SshConnectException.Kind.Connect,
+                result.cause.message ?: "the SFTP connection failed",
+                result.cause,
+            )
+        }
+    }
+
+    override suspend fun remove(path: String) {
+        when (val result = sftp.remove(path)) {
+            is SftpResult.Success -> Unit
+            is SftpResult.ServerError -> {
+                if (result.statusCode != SftpStatusCode.NO_SUCH_FILE) throw result.toConnectException()
+            }
+            is SftpResult.ProtocolError -> throw SshConnectException(
+                SshConnectException.Kind.Connect, result.message,
+            )
+            is SftpResult.IoError -> throw SshConnectException(
+                SshConnectException.Kind.Connect,
+                result.cause.message ?: "the SFTP connection failed",
+                result.cause,
+            )
         }
     }
 

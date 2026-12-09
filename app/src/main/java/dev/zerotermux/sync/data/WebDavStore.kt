@@ -82,11 +82,16 @@ internal class WebDavStore(
         }
     }
 
-    override suspend fun read(obj: SyncObject): ByteArray? = withContext(Dispatchers.IO) {
+    override suspend fun read(obj: SyncObject): SyncFileRead? = withContext(Dispatchers.IO) {
         val response = execute("GET", "${base}/${obj.fileName}", null)
         try {
             when (response.code) {
-                200 -> response.body?.bytes() ?: ByteArray(0)
+                // The ETag is the version token a later conditional PUT presents back; a
+                // server that sends none leaves it null and the write fails as Unsupported.
+                200 -> SyncFileRead(
+                    data = response.body?.bytes() ?: ByteArray(0),
+                    version = response.header("ETag"),
+                )
                 404 -> null
                 401, 403 ->
                     throw SyncException(SyncFailure.Auth, "the WebDAV server refused the credentials")
@@ -97,16 +102,29 @@ internal class WebDavStore(
         }
     }
 
-    override suspend fun write(obj: SyncObject, data: ByteArray) {
+    override suspend fun write(obj: SyncObject, data: ByteArray, expect: SyncExpectation) {
         makeDirectories()
+        val precondition = when (expect) {
+            is SyncExpectation.Absent -> "If-None-Match" to "*"
+            is SyncExpectation.Match -> {
+                val etag = expect.version
+                    ?: throw SyncException(SyncFailure.Unsupported, "the server reports no ETag")
+                "If-Match" to etag
+            }
+        }
         withContext(Dispatchers.IO) {
             val response = execute(
                 "PUT", "${base}/${obj.fileName}", data,
                 contentType = "application/octet-stream",
+                extraHeaders = listOf(precondition),
             )
             try {
                 when (response.code) {
                     200, 201, 204 -> Unit
+                    412 -> throw SyncException(
+                        SyncFailure.RemoteChanged,
+                        "the remote object changed since it was read",
+                    )
                     401, 403 ->
                         throw SyncException(SyncFailure.Auth, "the WebDAV server refused the credentials")
                     404, 409 ->
@@ -124,10 +142,12 @@ internal class WebDavStore(
         url: String,
         data: ByteArray?,
         contentType: String = "text/xml; charset=utf-8",
+        extraHeaders: List<Pair<String, String>> = emptyList(),
     ): okhttp3.Response = try {
         val body = data?.toRequestBody(contentType.toMediaType())
         val builder = Request.Builder().url(url)
         if (method == "PROPFIND") builder.header("Depth", "0")
+        extraHeaders.forEach { (name, value) -> builder.header(name, value) }
         if (username.isNotEmpty()) {
             val token = Base64.getEncoder().encodeToString("$username:${password.orEmpty()}".toByteArray())
             builder.header("Authorization", "Basic $token")

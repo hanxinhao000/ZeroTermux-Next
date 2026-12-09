@@ -34,6 +34,7 @@ internal class SyncTestServer : Closeable {
     private val files = mutableMapOf<String, ByteArray>()
     private val modifiedAt = mutableMapOf<String, Long>()
     private val versions = mutableMapOf<String, Int>()
+    private val etags = mutableMapOf<String, String>()
     private val collections = mutableSetOf<String>()
 
     val requests = CopyOnWriteArrayList<Request>()
@@ -96,6 +97,23 @@ internal class SyncTestServer : Closeable {
         files[path] = data
         modifiedAt[path] = modifiedAtMs
         versions[path] = (versions[path] ?: 0) + 1
+        etags[path] = "\"etag-${versions[path]}\""
+    }
+
+    /** The precondition headers a PUT carries, shared by both protocol modes. */
+    private fun preconditionFailed(request: Head): Boolean {
+        val exists = files.containsKey(request.path)
+        if (request.headers["if-none-match"] == "*" && exists) return true
+        val ifMatch = request.headers["if-match"]
+        if (ifMatch != null) {
+            val current = when {
+                webdav -> etags[request.path]
+                else -> versions[request.path]?.toString()
+            }
+            if (ifMatch == "*") return !exists
+            return !exists || current == null || current != ifMatch
+        }
+        return false
     }
 
     private fun handle(client: Socket) {
@@ -232,13 +250,23 @@ internal class SyncTestServer : Closeable {
                 if (data == null) {
                     writeHead(out, 404)
                 } else {
-                    writeHead(out, 200, contentLength = data.size.toLong())
+                    writeHead(
+                        out, 200,
+                        headers = listOfNotNull(etags[request.path]?.let { "ETag" to it }),
+                        contentLength = data.size.toLong(),
+                    )
                     out.write(data)
                 }
             }
             "PUT" -> {
+                if (preconditionFailed(request)) {
+                    writeHead(out, 412)
+                    return
+                }
                 files[request.path] = request.body
                 modifiedAt[request.path] = System.currentTimeMillis()
+                versions[request.path] = (versions[request.path] ?: 0) + 1
+                etags[request.path] = "\"etag-${versions[request.path]}\""
                 writeHead(out, 201)
             }
             else -> writeHead(out, 405)
@@ -287,6 +315,10 @@ internal class SyncTestServer : Closeable {
                 }
             }
             "PUT" -> {
+                if (preconditionFailed(request)) {
+                    writeHead(out, 412)
+                    return
+                }
                 files[request.path] = request.body
                 modifiedAt[request.path] = System.currentTimeMillis()
                 versions[request.path] = (versions[request.path] ?: 0) + 1
@@ -323,6 +355,7 @@ internal class SyncTestServer : Closeable {
         407 -> "Proxy Authentication Required"
         500 -> "Internal Server Error"
         207 -> "Multi-Status"
+        412 -> "Precondition Failed"
         else -> "Status"
     }
 }

@@ -63,11 +63,15 @@ internal class WorkersStore(
         }
     }
 
-    override suspend fun read(obj: SyncObject): ByteArray? = withContext(Dispatchers.IO) {
+    override suspend fun read(obj: SyncObject): SyncFileRead? = withContext(Dispatchers.IO) {
         val response = execute("GET", path(obj), null)
         try {
             when (response.code) {
-                200 -> response.body?.bytes() ?: ByteArray(0)
+                // X-Sync-Version is the token a later conditional PUT presents back.
+                200 -> SyncFileRead(
+                    data = response.body?.bytes() ?: ByteArray(0),
+                    version = response.header("X-Sync-Version"),
+                )
                 404 -> null
                 401, 403 -> throw SyncException(
                     workerError(response) ?: SyncFailure.Auth,
@@ -83,24 +87,37 @@ internal class WorkersStore(
         }
     }
 
-    override suspend fun write(obj: SyncObject, data: ByteArray) = withContext(Dispatchers.IO) {
-        val response = execute("PUT", path(obj), data)
-        try {
-            when (response.code) {
-                200 -> Unit
-                401, 403 -> throw SyncException(
-                    workerError(response) ?: SyncFailure.Auth,
-                    "the Worker refused the token",
-                )
-                else -> throw SyncException(
-                    workerError(response) ?: SyncFailure.Remote,
-                    "PUT answered HTTP ${response.code}",
-                )
+    override suspend fun write(obj: SyncObject, data: ByteArray, expect: SyncExpectation) =
+        withContext(Dispatchers.IO) {
+            val precondition = when (expect) {
+                is SyncExpectation.Absent -> "If-None-Match" to "*"
+                is SyncExpectation.Match -> {
+                    val version = expect.version
+                        ?: throw SyncException(SyncFailure.Unsupported, "the Worker reports no version")
+                    "If-Match" to version
+                }
             }
-        } finally {
-            response.close()
+            val response = execute("PUT", path(obj), data, extraHeaders = listOf(precondition))
+            try {
+                when (response.code) {
+                    200 -> Unit
+                    412 -> throw SyncException(
+                        SyncFailure.RemoteChanged,
+                        "the remote object changed since it was read",
+                    )
+                    401, 403 -> throw SyncException(
+                        workerError(response) ?: SyncFailure.Auth,
+                        "the Worker refused the token",
+                    )
+                    else -> throw SyncException(
+                        workerError(response) ?: SyncFailure.Remote,
+                        "PUT answered HTTP ${response.code}",
+                    )
+                }
+            } finally {
+                response.close()
+            }
         }
-    }
 
     /**
      * The Worker's error kind, when it sent one: the `X-Sync-Error` header covers HEAD replies
@@ -124,15 +141,18 @@ internal class WorkersStore(
         SyncObject.Keys -> "$base/v1/keys"
     }
 
-    private fun execute(method: String, url: String, data: ByteArray?): okhttp3.Response = try {
+    private fun execute(
+        method: String,
+        url: String,
+        data: ByteArray?,
+        extraHeaders: List<Pair<String, String>> = emptyList(),
+    ): okhttp3.Response = try {
         val body = data?.toRequestBody("application/octet-stream".toMediaType())
-        client.newCall(
-            Request.Builder()
-                .url(url)
-                .header("Authorization", "Bearer $token")
-                .method(method, body)
-                .build(),
-        ).execute()
+        val builder = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $token")
+        extraHeaders.forEach { (name, value) -> builder.header(name, value) }
+        client.newCall(builder.method(method, body).build()).execute()
     } catch (e: IOException) {
         throw SyncException(SyncFailure.Network, e.message ?: "the Worker is unreachable", e)
     }
