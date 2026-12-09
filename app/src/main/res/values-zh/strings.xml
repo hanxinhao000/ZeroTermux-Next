@@ -83,7 +83,7 @@
     <string name="failure_install_download">下载失败。检查网络连接后重试。</string>
     <string name="failure_install_verify">下载的文件校验失败。</string>
     <string name="failure_install_space">存储空间不足。</string>
-    <string name="failure_install_files">安装失败。</string>
+    <string name="failure_install_files">文件解压或配置没有完成。</string>
     <string name="failure_plugin_unavailable">提供此运行时的插件已停用或卸载。</string>
     <string name="failure_plugin_script">运行时无法启动。</string>
     <string name="failure_storage">设备无法保存环境状态。</string>

@@ -82,7 +82,7 @@ failure_install_no_network,,No network connection. Connect to the internet and t
 failure_install_download,,The download failed. Check the connection and try again.,下载失败。检查网络连接后重试。,다운로드에 실패했습니다. 연결을 확인한 후 다시 시도하세요.,
 failure_install_verify,,The downloaded file failed verification.,下载的文件校验失败。,다운로드한 파일의 검증에 실패했습니다.,
 failure_install_space,,Not enough storage space.,存储空间不足。,저장 공간이 부족합니다.,
-failure_install_files,,The installation failed.,安装失败。,설치에 실패했습니다.,
+failure_install_files,,The files could not be extracted or set up.,文件解压或配置没有完成。,파일 압축 해제 또는 설정을 완료하지 못했습니다.,
 failure_plugin_unavailable,,The plugin that provides this runtime is disabled or uninstalled.,提供此运行时的插件已停用或卸载。,이 환경을 제공하는 플러그인이 비활성화되었거나 제거되었습니다.,
 failure_plugin_script,,The runtime could not start.,运行时无法启动。,환경을 시작할 수 없습니다.,
 failure_storage,,The device could not save the environment state.,设备无法保存环境状态。,기기가 환경 상태를 저장할 수 없습니다.,

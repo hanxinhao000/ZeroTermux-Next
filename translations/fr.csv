@@ -82,7 +82,7 @@ failure_install_no_network,,No network connection. Connect to the internet and t
 failure_install_download,,The download failed. Check the connection and try again.,下载失败。检查网络连接后重试。,Le téléchargement a échoué. Vérifiez la connexion et réessayez.,
 failure_install_verify,,The downloaded file failed verification.,下载的文件校验失败。,Le fichier téléchargé n'a pas passé la vérification.,
 failure_install_space,,Not enough storage space.,存储空间不足。,Espace de stockage insuffisant.,
-failure_install_files,,The installation failed.,安装失败。,L'installation a échoué.,
+failure_install_files,,The files could not be extracted or set up.,文件解压或配置没有完成。,Les fichiers n'ont pas pu être extraits ou configurés.,
 failure_plugin_unavailable,,The plugin that provides this runtime is disabled or uninstalled.,提供此运行时的插件已停用或卸载。,Le plugin qui fournit cet environnement est désactivé ou désinstallé.,
 failure_plugin_script,,The runtime could not start.,运行时无法启动。,L'environnement n'a pas pu démarrer.,
 failure_storage,,The device could not save the environment state.,设备无法保存环境状态。,L'appareil n'a pas pu enregistrer l'état de l'environnement.,

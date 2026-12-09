@@ -84,7 +84,7 @@
     <string name="failure_install_download">Le téléchargement a échoué. Vérifiez la connexion et réessayez.</string>
     <string name="failure_install_verify">Le fichier téléchargé n\'a pas passé la vérification.</string>
     <string name="failure_install_space">Espace de stockage insuffisant.</string>
-    <string name="failure_install_files">L\'installation a échoué.</string>
+    <string name="failure_install_files">Les fichiers n\'ont pas pu être extraits ou configurés.</string>
     <string name="failure_plugin_unavailable">Le plugin qui fournit cet environnement est désactivé ou désinstallé.</string>
     <string name="failure_plugin_script">L\'environnement n\'a pas pu démarrer.</string>
     <string name="failure_storage">L\'appareil n\'a pas pu enregistrer l\'état de l\'environnement.</string>

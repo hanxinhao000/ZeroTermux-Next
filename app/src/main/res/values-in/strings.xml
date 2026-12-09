@@ -84,7 +84,7 @@
     <string name="failure_install_download">Unduhan gagal. Periksa koneksi lalu coba lagi.</string>
     <string name="failure_install_verify">Berkas yang diunduh gagal diverifikasi.</string>
     <string name="failure_install_space">Ruang penyimpanan tidak cukup.</string>
-    <string name="failure_install_files">Pemasangan gagal.</string>
+    <string name="failure_install_files">Berkas tidak dapat diekstrak atau disiapkan.</string>
     <string name="failure_plugin_unavailable">Plugin yang menyediakan lingkungan ini dinonaktifkan atau dihapus.</string>
     <string name="failure_plugin_script">Lingkungan tidak dapat dimulai.</string>
     <string name="failure_storage">Perangkat tidak dapat menyimpan status lingkungan.</string>

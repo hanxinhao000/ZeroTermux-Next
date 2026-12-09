@@ -89,7 +89,7 @@
     <string name="failure_install_download">The download failed. Check the connection and try again.</string>
     <string name="failure_install_verify">The downloaded file failed verification.</string>
     <string name="failure_install_space">Not enough storage space.</string>
-    <string name="failure_install_files">The installation failed.</string>
+    <string name="failure_install_files">The files could not be extracted or set up.</string>
     <string name="failure_plugin_unavailable">The plugin that provides this runtime is disabled or uninstalled.</string>
     <string name="failure_plugin_script">The runtime could not start.</string>
     <string name="failure_storage">The device could not save the environment state.</string>
