@@ -550,16 +550,19 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                 return
             }
         viewModelScope.launch {
+            val exporter = EnvironmentExports.exporter(getApplication())
             val succeeded = withContext(Dispatchers.IO) {
                 val resolver = getApplication<Application>().contentResolver
-                EnvironmentExports.exporter(getApplication()).export(
+                exporter.export(
                     environment = environment,
                     displayName = name,
                     openOutput = { runCatching { resolver.openOutputStream(uri, "w") }.getOrNull() },
                     deleteOutput = { deleteExportDocument(resolver, uri) },
                 )
             }
-            manifestExport.publish(environmentId, succeeded)
+            // The person stopped it themselves: there is nothing to report, so no result dialog.
+            val cancelled = exporter.states.value[environmentId] == ExportJob.Failed(ExportJob.Reason.Cancelled)
+            if (!cancelled) manifestExport.publish(environmentId, succeeded)
         }
     }
 
