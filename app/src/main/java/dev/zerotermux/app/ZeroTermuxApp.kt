@@ -1164,7 +1164,7 @@ internal fun ZeroTermuxApp(
     if (stopEnvironment != null) {
         StopEnvironmentDialog(
             environment = stopEnvironment,
-            hasSessions = stopEnvironment.id in snapshot.sessions,
+            sessionCount = snapshot.terminalsOf(stopEnvironment.id).size,
             onDismiss = { stopTarget = null },
             onConfirm = {
                 model.backend.stop(stopEnvironment.id)

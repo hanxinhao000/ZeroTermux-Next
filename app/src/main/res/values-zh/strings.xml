@@ -95,7 +95,9 @@
     <string name="stop">停止</string>
     <string name="stop_environment">停止环境</string>
     <string name="stop_confirmation">停止 %1$s？</string>
-    <string name="stop_confirmation_active">此环境中有 1 个终端会话，停止环境将同时结束该会话。</string>
+    <plurals name="stop_confirmation_sessions">
+        <item quantity="other">此环境中有 %1$d 个终端会话，停止环境会一并结束。</item>
+    </plurals>
     <string name="stop_confirmation_idle">下次使用时，需要重新启动此环境。</string>
     <string name="cancel">取消</string>
     <string name="environment_details">环境详情</string>

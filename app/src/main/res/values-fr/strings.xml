@@ -96,7 +96,6 @@
     <string name="stop">Arrêter</string>
     <string name="stop_environment">Arrêter l\'environnement</string>
     <string name="stop_confirmation">Arrêter %1$s ?</string>
-    <string name="stop_confirmation_active">L\'arrêt de cet environnement mettra fin à sa session de terminal.</string>
     <string name="stop_confirmation_idle">Vous devrez redémarrer cet environnement à la prochaine utilisation.</string>
     <string name="cancel">Annuler</string>
     <string name="environment_details">Détails de l\'environnement</string>
@@ -713,6 +712,11 @@
     <string name="problem_report_crash_body">Un rapport a été enregistré. Vous pouvez vérifier son contenu et l\'envoyer pour aider à résoudre le problème.</string>
     <string name="problem_report_crash_send">Vérifier et envoyer</string>
     <string name="problem_report_crash_decline">Ne pas envoyer</string>
+    <plurals name="stop_confirmation_sessions">
+        <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
+        <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>
+        <item quantity="other">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>
+    </plurals>
     <plurals name="sync_keys_upload">
         <item quantity="one">Enverra %1$d clé privée</item>
         <item quantity="many">Enverra %1$d clés privées</item>

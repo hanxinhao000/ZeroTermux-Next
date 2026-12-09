@@ -96,7 +96,6 @@
     <string name="stop">중지</string>
     <string name="stop_environment">환경 중지</string>
     <string name="stop_confirmation">%1$s을(를) 중지할까요?</string>
-    <string name="stop_confirmation_active">이 환경을 중지하면 터미널 세션이 종료됩니다.</string>
     <string name="stop_confirmation_idle">다음에 사용할 때 이 환경을 다시 시작해야 합니다.</string>
     <string name="cancel">취소</string>
     <string name="environment_details">환경 세부정보</string>
@@ -713,6 +712,9 @@
     <string name="problem_report_crash_body">보고서가 저장되었습니다. 내용을 확인하고 보내면 문제 해결에 도움이 됩니다.</string>
     <string name="problem_report_crash_send">검토 후 보내기</string>
     <string name="problem_report_crash_decline">보내지 않기</string>
+    <plurals name="stop_confirmation_sessions">
+        <item quantity="other">이 환경에는 열려 있는 터미널 세션이 %1$d개 있습니다. 중지하면 모두 종료됩니다.</item>
+    </plurals>
     <plurals name="sync_keys_upload">
         <item quantity="other">개인 키 %1$d개를 업로드합니다</item>
     </plurals>

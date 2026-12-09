@@ -96,7 +96,6 @@
     <string name="stop">停止</string>
     <string name="stop_environment">環境を停止</string>
     <string name="stop_confirmation">%1$s を停止しますか？</string>
-    <string name="stop_confirmation_active">この環境を停止すると、ターミナルセッションも終了します。</string>
     <string name="stop_confirmation_idle">次回使用するときに、この環境をもう一度起動する必要があります。</string>
     <string name="cancel">キャンセル</string>
     <string name="environment_details">環境の詳細</string>
@@ -713,6 +712,9 @@
     <string name="problem_report_crash_body">レポートが保存されました。内容を確認して送信すると、問題の解決に役立ちます。</string>
     <string name="problem_report_crash_send">確認して送信</string>
     <string name="problem_report_crash_decline">送信しない</string>
+    <plurals name="stop_confirmation_sessions">
+        <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
+    </plurals>
     <plurals name="sync_keys_upload">
         <item quantity="other">%1$d 個の秘密鍵をアップロードします</item>
     </plurals>

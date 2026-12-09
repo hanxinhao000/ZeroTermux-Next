@@ -101,7 +101,10 @@
     <string name="stop">Stop</string>
     <string name="stop_environment">Stop environment</string>
     <string name="stop_confirmation">Stop %1$s?</string>
-    <string name="stop_confirmation_active">Stopping this environment will end its terminal session.</string>
+    <plurals name="stop_confirmation_sessions">
+        <item quantity="one">This environment has %1$d open terminal session. Stopping it also ends the session.</item>
+        <item quantity="other">This environment has %1$d open terminal sessions. Stopping it also ends them.</item>
+    </plurals>
     <string name="stop_confirmation_idle">You will need to start this environment the next time you use it.</string>
     <string name="cancel">Cancel</string>
     <string name="environment_details">Environment details</string>

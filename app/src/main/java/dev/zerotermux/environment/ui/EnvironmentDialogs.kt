@@ -13,11 +13,11 @@ import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.LinuxEnvironment
 
-/** Stopping ends the environment's sessions, so the body says whether any are open. */
+/** Stopping ends the environment's sessions, so the body says how many are open. */
 @Composable
 internal fun StopEnvironmentDialog(
     environment: LinuxEnvironment,
-    hasSessions: Boolean,
+    sessionCount: Int,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
@@ -25,7 +25,13 @@ internal fun StopEnvironmentDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.stop_confirmation, environment.displayName())) },
         text = {
-            Text(stringResource(if (hasSessions) R.string.stop_confirmation_active else R.string.stop_confirmation_idle))
+            Text(
+                if (sessionCount > 0) {
+                    pluralStringResource(R.plurals.stop_confirmation_sessions, sessionCount, sessionCount)
+                } else {
+                    stringResource(R.string.stop_confirmation_idle)
+                },
+            )
         },
         dismissButton = {
             ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }

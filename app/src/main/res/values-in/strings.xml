@@ -96,7 +96,6 @@
     <string name="stop">Hentikan</string>
     <string name="stop_environment">Hentikan lingkungan</string>
     <string name="stop_confirmation">Hentikan %1$s?</string>
-    <string name="stop_confirmation_active">Menghentikan lingkungan ini akan mengakhiri sesi terminalnya.</string>
     <string name="stop_confirmation_idle">Anda perlu memulai lingkungan ini lagi saat menggunakannya nanti.</string>
     <string name="cancel">Batal</string>
     <string name="environment_details">Detail lingkungan</string>
@@ -713,6 +712,9 @@
     <string name="problem_report_crash_body">Sebuah laporan telah disimpan. Anda dapat meninjau isinya dan mengirimkannya untuk membantu memperbaiki masalah.</string>
     <string name="problem_report_crash_send">Tinjau dan kirim</string>
     <string name="problem_report_crash_decline">Jangan kirim</string>
+    <plurals name="stop_confirmation_sessions">
+        <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
+    </plurals>
     <plurals name="sync_keys_upload">
         <item quantity="other">Akan mengunggah %1$d kunci privat</item>
     </plurals>
