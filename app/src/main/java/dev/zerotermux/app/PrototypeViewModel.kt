@@ -510,10 +510,13 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
     /**
      * Restores the already-copied backup [probed] points at; its progress shows on the Termux
-     * environment's card. The import claims the copy until it ends — a distro install sharing
-     * the same file keeps it alive past this job's finish.
+     * environment's card. The copy is claimed here, before the coroutine's waits: a distro
+     * install sharing the file may finish staging and release its own claim while this job
+     * is still queueing, and the last release is what deletes the file. The import claims it
+     * again until it ends — set semantics make the early claim and the job's one the same.
      */
     fun importTermuxBackup(probed: ProbedBackup) {
+        PickedBackups.claimTermux(probed.file)
         viewModelScope.launch(Dispatchers.IO) {
             val context = getApplication<Application>()
             val file = probed.file
