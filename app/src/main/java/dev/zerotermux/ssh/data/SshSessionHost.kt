@@ -374,6 +374,7 @@ internal class SshSessionHost(
             entry.reconnectJob?.cancel()
             entry.watchJob?.cancel()
             entry.channelJob?.cancel()
+            entry.exitJob?.cancel()
             entry.transport.close()
             entry.client
         }
@@ -421,6 +422,9 @@ internal class SshSessionHost(
 
     private fun setConnection(entry: Entry, connection: SshConnection) {
         synchronized(this) {
+            // A finished session takes no further state: a channel setup or reconnect
+            // completing late must not overwrite the end the exit watcher already recorded.
+            if (!live(entry)) return
             entry.connection = connection
             publishLocked()
         }

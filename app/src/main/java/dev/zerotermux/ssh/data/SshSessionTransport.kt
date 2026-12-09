@@ -52,8 +52,12 @@ internal class SshSessionTransport(
             is Slot.Closed -> transport.close()
             else -> {
                 (slot as? Slot.Live)?.channel?.transport?.close()
-                _slot.value = Slot.Live(Channel(transport))
+                // The reset must precede the slot publication: exitMirror reacts to the new
+                // Live channel asynchronously and mirrors its exit status back here, so a
+                // reset after the publication could overwrite an exit the channel already
+                // reported — a StateFlow never re-emits, and the exit would be lost.
                 _exitStatus.value = null
+                _slot.value = Slot.Live(Channel(transport))
                 pendingResize?.let { (columns, rows) -> transport.resize(columns, rows) }
             }
         }
@@ -85,6 +89,8 @@ internal class SshSessionTransport(
         exitMirror = scope.launch {
             _slot.filterNotNull().collectLatest { slot ->
                 // A close keeps the last reported status: the ended session still shows it.
+                // collectLatest joins the previous channel's block before this one runs, so
+                // this reset also drops a status the dead channel managed to mirror late.
                 if (slot is Slot.Live) {
                     _exitStatus.value = null
                     slot.channel.transport.exitStatus.collect { status ->

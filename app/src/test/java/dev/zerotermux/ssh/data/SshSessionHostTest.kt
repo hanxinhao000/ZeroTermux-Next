@@ -164,4 +164,19 @@ class SshSessionHostTest {
         assertEquals(3, numbers.getValue(id3))
         assertEquals(setOf(2, 3), numbers.values.toSet())
     }
+
+    @Test(timeout = 60_000)
+    fun `a channel exit racing its setup still ends the session`() = runBlocking {
+        val f = Fixture()
+        // The exit lands while the channel setup is still in flight; the session must end
+        // all the same — a late setup completion may not resurrect it.
+        repeat(200) {
+            val id = f.host.open(sshHost, null, keyStore)!!
+            val session = f.made.last()
+            awaitTrue { session.transports.isNotEmpty() }
+            session.transports.single().exit(0)
+            awaitTrue { connectionOf(f.host, id) == SshConnection.Ended }
+            f.host.close(id)
+        }
+    }
 }

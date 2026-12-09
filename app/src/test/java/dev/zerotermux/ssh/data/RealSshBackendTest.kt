@@ -149,7 +149,9 @@ class RealSshBackendTest {
         assertEquals("SHA256:trusted", f.hostStore.hosts.value.single().hostKey?.fingerprint)
 
         val sessionId = f.backend.open(hostId)!!
-        awaitTrue { connectionOf(f.sessions, sessionId) == SshConnection.Connected }
+        // The record reports Connected from the start; the shell channel still opens
+        // asynchronously, and the exit below needs it.
+        awaitTrue { f.made.single().transports.isNotEmpty() }
         val client = f.made.single()
 
         f.backend.delete(hostId)
@@ -172,7 +174,9 @@ class RealSshBackendTest {
         f.backend.save(null, draft("nas", "nas.local"))
         val hostId = f.hostStore.hosts.value.single().id
         val sessionId = f.backend.open(hostId)!!
-        awaitTrue { connectionOf(f.sessions, sessionId) == SshConnection.Connected }
+        // The record reports Connected from the start; the shell channel still opens
+        // asynchronously, and the exit below needs it.
+        awaitTrue { f.made.single().transports.isNotEmpty() }
 
         // The remote shell exits: the session stays listed as ended until it is closed.
         f.made.single().transports.single().exit(0)
