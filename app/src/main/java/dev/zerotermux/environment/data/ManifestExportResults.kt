@@ -16,8 +16,8 @@ internal class ManifestExportResults {
     val result: StateFlow<ManifestExport?> = _result
 
     /** Stores the outcome of a finished export, replacing any result not yet consumed. */
-    fun publish(environmentId: Long, succeeded: Boolean) {
-        _result.value = ManifestExport(environmentId, succeeded)
+    fun publish(environmentId: Long, outcome: ManifestExport.Outcome) {
+        _result.value = ManifestExport(environmentId, outcome)
     }
 
     /** The page took the result; it must not be shown again. */

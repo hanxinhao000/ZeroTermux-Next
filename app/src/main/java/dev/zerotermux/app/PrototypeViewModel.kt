@@ -27,6 +27,7 @@ import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.BACKUP_MIME
 import dev.zerotermux.environment.ExportJob
+import dev.zerotermux.environment.ManifestExport
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.backupFilename
@@ -549,7 +550,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     fun exportEnvironment(environmentId: Long, uri: Uri, name: String) {
         val environment = backend.snapshot.value.environments.find { it.id == environmentId }
             ?: run {
-                manifestExport.publish(environmentId, false)
+                manifestExport.publish(environmentId, ManifestExport.Outcome.Failed)
                 return
             }
         viewModelScope.launch {
@@ -569,9 +570,13 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                     PendingExportDocuments.settle(app, uri)
                 }
             }
-            // The person stopped it themselves: there is nothing to report, so no result dialog.
-            val cancelled = exporter.states.value[environmentId] == ExportJob.Failed(ExportJob.Reason.Cancelled)
-            if (!cancelled) manifestExport.publish(environmentId, succeeded)
+            val outcome = when {
+                succeeded -> ManifestExport.Outcome.Exported
+                exporter.states.value[environmentId] == ExportJob.Failed(ExportJob.Reason.Cancelled) ->
+                    ManifestExport.Outcome.Cancelled
+                else -> ManifestExport.Outcome.Failed
+            }
+            manifestExport.publish(environmentId, outcome)
         }
     }
 

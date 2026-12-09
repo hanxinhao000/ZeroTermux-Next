@@ -153,7 +153,11 @@ internal fun EnvironmentDetails(
         val result = exportResult
         if (result != null && result.environmentId == environment.id) {
             exporting = false
-            exportSucceeded = result.succeeded
+            exportSucceeded = when (result.outcome) {
+                ManifestExport.Outcome.Exported -> true
+                ManifestExport.Outcome.Failed -> false
+                ManifestExport.Outcome.Cancelled -> null
+            }
             onExportResultHandled()
         }
     }
