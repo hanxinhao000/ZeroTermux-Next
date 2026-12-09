@@ -48,7 +48,7 @@ python3 tools/upstream.py verify <名称>      # 跑登记的验证，设备项�
 `prepare` 生成全部产物；`git-source` 类上游（chroot-ng、ruri）从固定提交源码用 Android NDK 交叉编译，需要本机有所固定版本的 NDK（版本见 `app/build.gradle.kts` 的 `ndkVersion`，装在 `$ANDROID_HOME/ndk/` 下，缺了报错写明安装方法）。chroot-ng 走上游 Makefile 只产出 arm64；ruri 用 NDK clang 直接编译源码，产出 arm64 与 x86_64 两个静态可执行文件。没有 NDK 时其余产物照常生成，两个 git-source 上游各自单独报错、退出码非 0。
 
 1. `check` 的输出里出现「可更新」才继续；全是「已是最新」就不用做。
-2. `update` 会改登记文件并重新生成该上游的产物。需要指定版本时用 `--version`：`termux-package` 填版本号，`release-asset` 填 release 标签，`git-source` 填分支、标签或提交。`update` 下载文件并计算 sha256：Termux 包与 GitHub release 资产与官方公布的校验值交叉核对，不一致就中止；没有官方校验值的（git-source）以下载值为准，同一提交重复执行时与登记值核对。
+2. `update` 会改登记文件并重新生成该上游的产物。需要指定版本时用 `--version`：`termux-package` 填版本号，`release-asset` 填 release 标签，`git-source` 填分支、标签或提交。`update` 下载文件并计算 sha256：Termux 包的 `Packages` 索引先验 `dists/stable/InRelease` 的仓库签名（`gpgv` 加 `tools/keys/termux-autobuilds.gpg` 里固定的公钥，出自 termux-packages 仓库的 `packages/termux-keyring/termux-autobuilds.gpg`，签名者 "Termux Releases (Termux automatic builds)"，指纹 CC72CF8BA7DBFA0182877D045A897D96E57CF20C），再按签名覆盖的 SHA256 核对索引本身，然后与 GitHub release 资产一样和官方公布的校验值交叉核对，不一致就中止；没有官方校验值的（git-source）以下载值为准，同一提交重复执行时与登记值核对。
 3. 构建与测试全部通过才算同步完成；lint 不能新增错误。
 4. `verify` 运行登记文件里能在本机跑的验证；其余条目对照下方实测清单逐条执行。
 5. 涉及运行核心的上游（`proot`、`libtalloc`、`libandroid-shmem`、`termux-bootstrap`、`chroot-ng`、`ruri`）必须在设备上跑完实测清单对应条目，不能只看模拟数据。

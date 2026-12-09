@@ -288,15 +288,71 @@ def termux_repo(reg):
 
 
 _PACKAGES_CACHE = {}
+_RELEASE_CACHE = {}
+
+# Pinned public key for the Termux repository's InRelease signature: the
+# termux-autobuilds.gpg shipped by termux-packages
+# (https://github.com/termux/termux-packages/tree/master/packages/termux-keyring),
+# signing key "Termux Releases (Termux automatic builds)", fingerprint
+# CC72CF8BA7DBFA0182877D045A897D96E57CF20C.
+TERMUX_KEYRING = ROOT / "tools" / "keys" / "termux-autobuilds.gpg"
+
+
+def gpgv_verify(signed_file):
+    """Verify a clearsigned file against the pinned Termux autobuilds key."""
+    # An explicit --keyring replaces gpgv's default trustedkeys, so only this key counts.
+    result = subprocess.run(
+        ["gpgv", "--keyring", str(TERMUX_KEYRING), str(signed_file)],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        fail(f"{signed_file.name}: gpgv signature verification failed: {result.stderr.strip()}")
+
+
+def release_file_hashes(repo):
+    """{path: sha256} from dists/stable/InRelease after gpgv verification."""
+    if repo in _RELEASE_CACHE:
+        return _RELEASE_CACHE[repo]
+    data = http_get(f"{repo}/dists/stable/InRelease")
+    with tempfile.TemporaryDirectory(prefix="inrelease-") as tmp:
+        signed = Path(tmp) / "InRelease"
+        signed.write_bytes(data)
+        gpgv_verify(signed)
+    hashes = {}
+    in_sha256 = False
+    for line in data.decode("utf-8").splitlines():
+        if line == "SHA256:":
+            in_sha256 = True
+            continue
+        if not in_sha256:
+            continue
+        if not line.startswith(" "):
+            break
+        digest, _size, path = line.split()
+        hashes[path] = digest
+    _RELEASE_CACHE[repo] = hashes
+    return hashes
 
 
 def packages_index(repo, arch):
-    """{package name: stanza fields} from the arch's Packages index."""
+    """{package name: stanza fields} from the arch's Packages index.
+
+    The index is only used after dists/stable/InRelease verifies with gpgv and
+    the downloaded Packages matches the SHA256 listed under its signature.
+    """
     key = (repo, arch)
     if key in _PACKAGES_CACHE:
         return _PACKAGES_CACHE[key]
-    url = f"{repo}/dists/stable/main/binary-{arch}/Packages"
-    text = http_get(url).decode("utf-8", errors="replace")
+    rel_path = f"main/binary-{arch}/Packages"
+    expected = release_file_hashes(repo)[rel_path]
+    repo_tag = hashlib.sha256(repo.encode()).hexdigest()[:12]
+    path = download(
+        f"{repo}/dists/stable/{rel_path}",
+        CACHE_DIR / f"Packages-{repo_tag}-{arch}",
+        expected,
+    )
+    text = path.read_text(encoding="utf-8", errors="replace")
     packages = {}
     for stanza in re.split(r"\n\s*\n", text):
         fields = {}
