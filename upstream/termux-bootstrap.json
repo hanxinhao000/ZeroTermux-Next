@@ -30,6 +30,6 @@
   ],
   "notes": {
     "en": "version is the GitHub release tag; the + in download URLs is written %2B. The same release also has arm and i686 packages; this project uses only aarch64 and x86_64. Gradle copies this file into assets at build time and the app reads it at runtime.",
-    "zh": "version 是 GitHub release 标签，下载地址中的 + 写作 %2B；同一 release 还有 arm 与 i686 包，本项目只用 aarch64 与 x86_64。构建时由 Gradle 把本文件复制进 assets，应用运行时读取。"
+    "zh": "version 是 GitHub release 标签，下载地址中的 + 写作 %2B；同一 release 还有 arm 与 i686 包，本项目只用 aarch64 与 x86_64。构建时由 Gradle 将本文件复制到 assets，应用运行时读取。"
   }
 }

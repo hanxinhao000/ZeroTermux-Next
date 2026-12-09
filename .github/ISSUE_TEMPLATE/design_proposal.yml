@@ -13,7 +13,7 @@ body:
     id: proposal
     attributes:
       label: 提案 / Proposal
-      description: 具体怎么改。界面改动请附草图或截图。/ What exactly to change. For interface changes, attach sketches or screenshots.
+      description: 请说明具体修改方案。界面改动请附草图或截图。/ What exactly to change. For interface changes, attach sketches or screenshots.
     validations:
       required: true
   - type: textarea
@@ -24,4 +24,4 @@ body:
     id: decision
     attributes:
       label: 涉及的现有规则 / Related existing rules
-      description: doc/design.md、doc/ARCHITECTURE.md 或 doc/runtime.md 中相关的章节，没有就留空。/ The related sections of doc/design.md, doc/ARCHITECTURE.md, or doc/runtime.md; leave empty if none.
+      description: doc/design.md、doc/ARCHITECTURE.md 或 doc/runtime.md 中相关的章节；如无相关规则请留空。/ The related sections of doc/design.md, doc/ARCHITECTURE.md, or doc/runtime.md; leave empty if none.

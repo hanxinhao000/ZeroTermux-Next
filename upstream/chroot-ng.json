@@ -2,7 +2,7 @@
   "name": "chroot-ng",
   "purpose": {
     "en": "Optional chroot-ng runtime engine for distribution environments, packaged as an arm64 native library",
-    "zh": "发行版环境可选的 chroot-ng 运行引擎，打成 arm64 原生库"
+    "zh": "发行版环境可选的 chroot-ng 运行引擎，打包为 arm64 原生库"
   },
   "license": "Apache-2.0",
   "source": "https://github.com/sylirre/fake-chroot-ng",
@@ -20,6 +20,6 @@
   ],
   "notes": {
     "en": "arm64 only; the upstream output is a static executable without libc, shipped under a .so name in jniLibs like the proot loader. Cross-compiled with the Android NDK version pinned as ndkVersion in app/build.gradle.kts, installed under $ANDROID_HOME/ndk/. Upstream calls itself early development and some programs misbehave under Termux; see \"Runtime for distributions\" in doc/runtime.en.md for the trade-off.",
-    "zh": "只支持 arm64；上游产物是无 libc 的静态可执行文件，按 proot loader 的做法以 .so 名字打进 jniLibs。用 Android NDK 交叉编译，版本固定为 app/build.gradle.kts 的 ndkVersion，装在 $ANDROID_HOME/ndk/ 下。上游自称 early development，Termux 环境下部分程序无法运行，取舍见 doc/runtime.md 的“发行版的运行方式”。"
+    "zh": "只支持 arm64；上游产物是无 libc 的静态可执行文件，按 proot loader 的做法以 .so 文件名打包进 jniLibs。用 Android NDK 交叉编译，版本固定为 app/build.gradle.kts 的 ndkVersion，装在 $ANDROID_HOME/ndk/ 下。上游处于早期开发阶段，Termux 环境下部分程序无法运行，取舍见 doc/runtime.md 的“发行版的运行方式”。"
   }
 }

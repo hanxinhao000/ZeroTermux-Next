@@ -2,7 +2,7 @@
   "name": "ruri",
   "purpose": {
     "en": "Optional ruri chroot runtime engine for distribution environments on rooted devices, packaged as native libraries for arm64 and x86_64",
-    "zh": "已 root 设备上发行版环境可选的 ruri chroot 运行引擎，打成 arm64 与 x86_64 原生库"
+    "zh": "已 root 设备上发行版环境可选的 ruri chroot 运行引擎，打包为 arm64 与 x86_64 原生库"
   },
   "license": "MIT",
   "source": "https://github.com/RuriOSS/ruri",
@@ -22,6 +22,6 @@
   ],
   "notes": {
     "en": "Built with the Android NDK clang directly from src/**/*.c (upstream's CMake build needs cmake and libraries the NDK does not ship); the result is a static executable shipped under a .so name in jniLibs like the proot loader, for arm64-v8a and x86_64. DISABLE_LIBCAP and DISABLE_LIBSECCOMP are set because the NDK has neither library: capability add/drop and seccomp filters are compiled out, while .rurienv tracking, mounts and cgroup limits stay. Running a container needs root; the launch goes through su. See \"Runtime for distributions\" in doc/runtime.en.md for the trade-off.",
-    "zh": "用 Android NDK clang 直接编译 src/**/*.c（上游的 CMake 构建需要 cmake 和 NDK 没有的库），产物是静态可执行文件，按 proot loader 的做法以 .so 名字打进 jniLibs，覆盖 arm64-v8a 与 x86_64。NDK 没有 libcap 和 libseccomp，所以编译时定义 DISABLE_LIBCAP 与 DISABLE_LIBSECCOMP：能力的添加与丢弃、seccomp 过滤被裁掉，.rurienv 记录、挂载和 cgroup 限制保留。运行容器需要 root，经 su 调用。取舍见 doc/runtime.md 的“发行版的运行方式”。"
+    "zh": "用 Android NDK clang 直接编译 src/**/*.c（上游的 CMake 构建需要 cmake 和 NDK 没有的库），产物是静态可执行文件，按 proot loader 的做法以 .so 文件名打包进 jniLibs，覆盖 arm64-v8a 与 x86_64。NDK 没有 libcap 和 libseccomp，所以编译时定义 DISABLE_LIBCAP 与 DISABLE_LIBSECCOMP：能力的添加与丢弃、seccomp 过滤未编入，.rurienv 记录、挂载和 cgroup 限制保留。运行容器需要 root，经 su 调用。取舍见 doc/runtime.md 的“发行版的运行方式”。"
   }
 }

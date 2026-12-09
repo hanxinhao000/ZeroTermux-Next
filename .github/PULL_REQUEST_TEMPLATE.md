@@ -1,4 +1,4 @@
-## 改了什么 / What changed
+## 变更内容 / What changed
 
 <!-- 一两句话说明这个 PR 做了什么。关联的 issue 写在这里，例如 Closes #12。
      One or two sentences on what this PR does. Link related issues here, e.g. Closes #12. -->
@@ -8,7 +8,7 @@
 <!-- 要解决的问题或需求。改变设计文档里的规则时，在同一个 PR 里修改文档。
      The problem or need being solved. When changing a rule in the design documents, update the document in the same PR. -->
 
-## 怎么验证的 / How it was verified
+## 验证方式 / How it was verified
 
 <!-- 在什么设备或模拟器上、做了哪些操作、看到了什么结果。界面改动请附截图。
      On which device or emulator, which operations were performed, and what results were seen. Attach screenshots for interface changes. -->
