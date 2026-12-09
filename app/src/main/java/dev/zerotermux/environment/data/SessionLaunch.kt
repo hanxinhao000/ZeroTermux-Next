@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
@@ -159,9 +160,12 @@ internal fun environmentLaunchSpec(
             rootfsDir = rootfs.path,
             homeDir = if (profile?.fakeRoot == false) "/" else "/root",
             shell = rootfsShell(rootfs),
-        )
+        ).let { spec ->
+            if (environment.runtime == RuntimeKind.PRoot) spec.withLink2SymlinkDir(rootfs) else spec
+        }
     }
     RuntimeKind.Plugin -> pluginRuntimeLaunch(filesDir, paths, environment)
+        .withLink2SymlinkDir(environmentRootfsDir(filesDir, environment))
     RuntimeKind.Avf -> null
 }
 
@@ -237,12 +241,13 @@ private fun rootfsSession(
     val p = requireProfile(profile, environment)
     require(rootfsDir.startsWith("/")) { "rootfsDir must be an absolute host path: $rootfsDir" }
     val guestEnv = mapOf("HOME" to homeDir, "SHELL" to shell)
+    val (program, guestArgs) = guestCommand(environment, rootfsDir, shell)
     return when (environment.runtime) {
         RuntimeKind.PRoot -> ProotLaunch.rootfsLaunch(
             paths = paths,
             rootfs = rootfsDir,
-            program = shell,
-            args = LOGIN_SHELL_ARGS,
+            program = program,
+            args = guestArgs,
             extraEnv = guestEnv,
             fakeRoot = p.fakeRoot,
             binds = sessionBinds(p, rootfsDir),
@@ -251,8 +256,8 @@ private fun rootfsSession(
         RuntimeKind.ChrootNg -> ChrootNgLaunch.rootfsLaunch(
             paths = paths,
             rootfs = rootfsDir,
-            program = shell,
-            args = LOGIN_SHELL_ARGS,
+            program = program,
+            args = guestArgs,
             extraEnv = guestEnv,
             // chroot-ng's -u is its standard mode; the profile's fakeRoot
             // setting belongs to PRoot alone.
@@ -264,13 +269,57 @@ private fun rootfsSession(
             paths = paths,
             rootfs = rootfsDir,
             options = chrootOptions(p),
-            program = shell,
-            args = LOGIN_SHELL_ARGS,
+            program = program,
+            args = guestArgs,
             extraEnv = guestEnv,
             workDir = homeDir,
         )
         else -> error("not a rootfs runtime: ${environment.runtime}")
     }
+}
+
+/**
+ * Arch's pacman ships with an empty keyring and its Landlock sandbox on; the sandbox
+ * switch is already off in pacman.conf, but the keyring can only be built by running
+ * pacman-key inside the guest. The first session wraps the login shell in a one-shot
+ * init command and drops a marker on success, so every later launch goes straight to
+ * the shell; a failed init leaves no marker and the next session retries.
+ */
+private fun guestCommand(
+    environment: LinuxEnvironment,
+    rootfsDir: String,
+    shell: String,
+): Pair<String, List<String>> {
+    if (environment.distribution == Distribution.Arch &&
+        !File(rootfsDir, "var/lib/pacman/keyring-init").isFile
+    ) {
+        return "/bin/sh" to listOf("-c", archKeyringInitCommand(shell))
+    }
+    return shell to LOGIN_SHELL_ARGS
+}
+
+private fun archKeyringInitCommand(shell: String): String =
+    "mkdir -p /var/lib/pacman && pacman-key --init && pacman-key --populate" +
+        " && touch /var/lib/pacman/keyring-init" +
+        "; exec $shell${LOGIN_SHELL_ARGS.joinToString("") { " $it" }}"
+
+/**
+ * Pins PRoot's --link2symlink backing store at <rootfs>/.l2s and exports it as
+ * PROOT_L2S_DIR. Without it every hard link's intermediate lands next to the
+ * original and is deleted with it, so libzypp's link()+rename loses the solv
+ * cache (termux/proot#111). The directory must be a real one — a guest-planted
+ * symlink would aim proot's backing writes anywhere — so the variable stays
+ * unset and proot keeps its next-to-original placement when it is not.
+ */
+private fun LaunchSpec.withLink2SymlinkDir(rootfs: File): LaunchSpec {
+    if (!rootfs.isDirectory) return this
+    val dir = File(rootfs, ".l2s")
+    if (Files.isSymbolicLink(dir.toPath())) return this
+    if (!dir.isDirectory) dir.mkdirs()
+    if (!dir.isDirectory) return this
+    // proot realpaths its -r argument; the value must carry the same spelling for
+    // its guest-visible link targets to resolve back inside the rootfs.
+    return copy(environment = environment + ("PROOT_L2S_DIR" to dir.canonicalPath))
 }
 
 private fun requireProfile(profile: RuntimeProfile?, environment: LinuxEnvironment): RuntimeProfile {

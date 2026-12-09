@@ -1,17 +1,25 @@
 package dev.zerotermux.environment
 
+import dev.zerotermux.environment.data.environmentLaunchSpec
 import dev.zerotermux.environment.data.sessionDnsContent
 import dev.zerotermux.environment.data.sessionLaunch
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.data.ChrootLaunch
+import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class SessionLaunchTest {
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
 
     private val nld = "/data/app/~~abc==/dev.zerotermux-xyz==/lib/arm64"
     private val filesDir = "/data/user/0/dev.zerotermux/files"
@@ -28,13 +36,15 @@ class SessionLaunchTest {
         suPath = "/system/bin/su",
     )
 
-    private fun environment(runtime: RuntimeKind) = LinuxEnvironment(
-        id = 7,
-        distribution = if (runtime == RuntimeKind.Termux) Distribution.Termux else Distribution.Debian,
-        runtime = runtime,
-        storage = "1 GB",
-        status = EnvironmentStatus.Stopped,
-    )
+    private fun environment(runtime: RuntimeKind, distribution: Distribution? = null) =
+        LinuxEnvironment(
+            id = 7,
+            distribution = distribution
+                ?: if (runtime == RuntimeKind.Termux) Distribution.Termux else Distribution.Debian,
+            runtime = runtime,
+            storage = "1 GB",
+            status = EnvironmentStatus.Stopped,
+        )
 
     private fun profile(runtime: RuntimeKind) =
         RuntimeProfile(defaultProfileId(runtime), runtime, name = null)
@@ -45,7 +55,10 @@ class SessionLaunchTest {
         rootfsDir: String = rootfs,
         homeDir: String = home,
         shell: String = bash,
-    ) = sessionLaunch(environment(runtime), profile, paths(), rootfsDir, homeDir, shell)
+        distribution: Distribution? = null,
+    ) = sessionLaunch(
+        environment(runtime, distribution), profile, paths(), rootfsDir, homeDir, shell,
+    )
 
     /** The "spec" argument of every -b option, in order. */
     private fun bindSpecs(args: List<String>): List<String> =
@@ -388,6 +401,146 @@ class SessionLaunchTest {
         assertThrows(IllegalArgumentException::class.java) {
             launch(RuntimeKind.PRoot, rootfsDir = "relative/rootfs")
         }
+    }
+
+    // endregion
+
+    // region Arch keyring init
+
+    private fun archRootfs(): File =
+        temporaryFolder.newFolder("arch-rootfs").apply { mkdirs() }
+
+    private fun keyringMarker(rootfsDir: File): File =
+        File(rootfsDir, "var/lib/pacman/keyring-init")
+
+    @Test
+    fun archFirstLaunchWrapsTheShellInKeyringInit() {
+        val rootfsDir = archRootfs()
+        val spec = launch(
+            RuntimeKind.PRoot,
+            rootfsDir = rootfsDir.path,
+            distribution = Distribution.Arch,
+        )
+        val args = spec.arguments
+        // /bin/sh -c '<init>; exec <shell> -l' closes the command line.
+        assertEquals("/bin/sh", args[args.size - 3])
+        assertEquals("-c", args[args.size - 2])
+        val command = args.last()
+        assertTrue(command.contains("pacman-key --init"))
+        assertTrue(command.contains("pacman-key --populate"))
+        assertTrue(command.contains("keyring-init"))
+        assertTrue(command.endsWith("exec $bash -l"))
+        // The marker only exists inside the guest; the host file stays absent.
+        assertFalse(keyringMarker(rootfsDir).exists())
+    }
+
+    @Test
+    fun archLaunchIsPlainShellOnceKeyringInitialized() {
+        val rootfsDir = archRootfs()
+        keyringMarker(rootfsDir).apply { parentFile?.mkdirs() }.writeText("")
+        val args = launch(
+            RuntimeKind.PRoot,
+            rootfsDir = rootfsDir.path,
+            distribution = Distribution.Arch,
+        ).arguments
+        assertEquals(bash, args[args.size - 2])
+        assertEquals("-l", args.last())
+    }
+
+    @Test
+    fun nonArchLaunchNeverWrapsTheShell() {
+        val rootfsDir = temporaryFolder.newFolder("debian-rootfs")
+        val args = launch(
+            RuntimeKind.PRoot,
+            rootfsDir = rootfsDir.path,
+            distribution = Distribution.Debian,
+        ).arguments
+        assertEquals(bash, args[args.size - 2])
+        assertEquals("-l", args.last())
+    }
+
+    @Test
+    fun archChrootLaunchWrapsTheShellInKeyringInit() {
+        val rootfsDir = archRootfs()
+        val command = launch(
+            RuntimeKind.Chroot,
+            rootfsDir = rootfsDir.path,
+            distribution = Distribution.Arch,
+        ).arguments[1]
+        assertTrue(command.contains("pacman-key --init"))
+        assertTrue(command.contains("/bin/sh"))
+    }
+
+    // endregion
+
+    // region link2symlink dir
+
+    private fun specFilesDir(): File {
+        val dir = temporaryFolder.newFolder("files")
+        File(dir, "environments/7/rootfs/bin").mkdirs()
+        File(dir, "environments/7/rootfs/bin/bash").writeText("")
+        return dir
+    }
+
+    private fun specPaths(dir: File) = RuntimePaths(
+        nativeLibraryDir = nld,
+        filesDir = dir.path,
+        prootTempDir = "${dir.path}/tmp",
+        chrootNgTempDir = "${dir.path}/cng-tmp",
+        machine = "aarch64",
+        suPath = null,
+    )
+
+    @Test
+    fun prootLaunchGetsALink2SymlinkDirInsideTheRootfs() {
+        val dir = specFilesDir()
+        val spec = environmentLaunchSpec(
+            dir, specPaths(dir),
+            environment(RuntimeKind.PRoot), profile(RuntimeKind.PRoot),
+        )!!
+        val l2s = File(dir, "environments/7/rootfs/.l2s")
+        assertTrue(l2s.isDirectory)
+        assertEquals(l2s.canonicalPath, spec.environment["PROOT_L2S_DIR"])
+    }
+
+    @Test
+    fun prootLaunchSkipsALink2SymlinkSymlink() {
+        val dir = specFilesDir()
+        val outside = temporaryFolder.newFolder("outside")
+        Files.createSymbolicLink(
+            File(dir, "environments/7/rootfs/.l2s").toPath(), outside.toPath(),
+        )
+        val spec = environmentLaunchSpec(
+            dir, specPaths(dir),
+            environment(RuntimeKind.PRoot), profile(RuntimeKind.PRoot),
+        )!!
+        assertFalse(spec.environment.containsKey("PROOT_L2S_DIR"))
+        // The link itself is untouched and nothing was created inside the target.
+        assertTrue(Files.isSymbolicLink(File(dir, "environments/7/rootfs/.l2s").toPath()))
+        assertEquals(0, outside.list()?.size ?: 0)
+    }
+
+    @Test
+    fun chrootNgLaunchHasNoLink2SymlinkDir() {
+        val dir = specFilesDir()
+        val spec = environmentLaunchSpec(
+            dir, specPaths(dir),
+            environment(RuntimeKind.ChrootNg), profile(RuntimeKind.ChrootNg),
+        )!!
+        assertFalse(spec.environment.containsKey("PROOT_L2S_DIR"))
+        assertFalse(File(dir, "environments/7/rootfs/.l2s").exists())
+    }
+
+    @Test
+    fun missingRootfsGetsNoLink2SymlinkDir() {
+        val dir = temporaryFolder.newFolder("files")
+        val spec = environmentLaunchSpec(
+            dir, specPaths(dir),
+            environment(RuntimeKind.PRoot), profile(RuntimeKind.PRoot),
+        )!!
+        assertFalse(spec.environment.containsKey("PROOT_L2S_DIR"))
+        // The spec is still produced for a missing rootfs, but no directory is created for it.
+        assertFalse(File(dir, "environments/7/rootfs").exists())
     }
 
     // endregion
