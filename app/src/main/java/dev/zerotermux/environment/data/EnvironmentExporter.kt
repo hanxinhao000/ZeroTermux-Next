@@ -1,8 +1,11 @@
 package dev.zerotermux.environment.data
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.zerotermux.common.deleteTree
@@ -88,7 +91,7 @@ internal class EnvironmentExporter(
     /** Whether an export for [id] is still running. */
     fun exporting(id: Long): Boolean = jobs[id]?.done?.isCompleted == false
 
-    /** Signals [id]'s running export to stop; the partial destination file is the caller's to drop. */
+    /** Signals [id]'s running export to stop; the partial destination document is removed by the export itself. */
     fun cancel(id: Long) {
         jobs[id]?.let { handle ->
             // The flag and the process read must move with runExport's launch hand-off
@@ -106,18 +109,31 @@ internal class EnvironmentExporter(
     /**
      * Exports [environment] to the stream [openOutput] opens (a SAF document in the app).
      * Returns false when the export could not run or was cancelled; the reason is in [states].
+     * Every non-success removes the picked document through [deleteOutput] — a false or
+     * cancelled export must not leave a partial file behind — and a document that cannot
+     * be removed turns the outcome into an I/O failure so the leftover is reported.
      */
     suspend fun export(
         environment: LinuxEnvironment,
         displayName: String,
         openOutput: () -> OutputStream?,
+        deleteOutput: () -> Boolean,
     ): Boolean {
         val id = environment.id
-        if (exporting(id)) return false
+        if (exporting(id)) {
+            if (!deleteOutput()) {
+                runCatching { Log.w(TAG, "could not remove export destination for environment $id") }
+            }
+            return false
+        }
         _activeJobs.update { it + 1 }
         try {
             startService()
-            return withContext(dispatcher) { runExport(environment, displayName, openOutput) }
+            val ok = withContext(dispatcher) { runExport(environment, displayName, openOutput) }
+            if (!ok && !deleteOutput()) {
+                setState(id, ExportJob.Failed(ExportJob.Reason.Io))
+            }
+            return ok
         } finally {
             _activeJobs.update { it - 1 }
         }
@@ -391,6 +407,18 @@ internal class EnvironmentExporter(
         val EXPORT_EXCLUDED_TOP = setOf("proc", "sys", "dev", "tmp", "run", EXPORT_META_DIR)
     }
 }
+
+/**
+ * Removes the SAF document a failed or cancelled export leaves behind; false when the
+ * provider refuses, which the exporter reports as an I/O failure rather than a silent keep.
+ */
+internal fun deleteExportDocument(resolver: ContentResolver, document: Uri): Boolean =
+    try {
+        DocumentsContract.deleteDocument(resolver, document) != null
+    } catch (e: Exception) {
+        Log.w("EnvExport", "could not delete export document", e)
+        false
+    }
 
 private fun archId(arch: ElfArchitecture): String = when (arch) {
     ElfArchitecture.Arm64 -> "arm64"

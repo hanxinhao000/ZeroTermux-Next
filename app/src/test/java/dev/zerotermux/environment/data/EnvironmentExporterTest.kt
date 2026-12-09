@@ -186,8 +186,10 @@ class EnvironmentExporterTest {
         )
         val exporter = exporter { FakeProcess(payload, eof = true) }
         val out = File(filesDir, "out.tar.xz")
-        val ok = exporter.export(environment(), "Alpine") { FileOutputStream(out) }
+        var deletes = 0
+        val ok = exporter.export(environment(), "Alpine", { FileOutputStream(out) }, { deletes++; true })
         assertTrue("export state: ${exporter.states.value}", ok)
+        assertEquals(0, deletes)
         // The package unpacks to the same members the fake process emitted.
         val names = mutableListOf<String>()
         XZInputStream(out.inputStream().buffered()).use { xz ->
@@ -209,8 +211,9 @@ class EnvironmentExporterTest {
         // The pipe stays open: without cancel the read would block forever.
         val exporter = exporter { FakeProcess(byteArrayOf(1, 2, 3), eof = false) }
         val out = File(filesDir, "out-cancel.tar.xz")
+        var deletes = 0
         val job = async {
-            exporter.export(environment(), "Alpine") { FileOutputStream(out) }
+            exporter.export(environment(), "Alpine", { FileOutputStream(out) }, { deletes++; true })
         }
         withTimeout(10_000) {
             while (!exporter.exporting(99L)) kotlinx.coroutines.delay(10)
@@ -219,6 +222,7 @@ class EnvironmentExporterTest {
         assertEquals(false, job.await())
         val state = exporter.states.value[99L]
         assertTrue(state is ExportJob.Failed && state.reason == ExportJob.Reason.Cancelled)
+        assertEquals(1, deletes)
     }
 
     @Test
@@ -232,26 +236,65 @@ class EnvironmentExporterTest {
             launches++
             FakeProcess(byteArrayOf(1, 2, 3), eof = true)
         }
+        var deletes = 0
         val job = async {
-            exporter.export(environment(), "Alpine") {
-                exporter.cancel(99L)
-                FileOutputStream(File(filesDir, "out-early-cancel.tar.xz"))
-            }
+            exporter.export(
+                environment(), "Alpine",
+                {
+                    exporter.cancel(99L)
+                    FileOutputStream(File(filesDir, "out-early-cancel.tar.xz"))
+                },
+                { deletes++; true },
+            )
         }
         val ok = withTimeout(10_000) { job.await() }
         assertEquals(false, ok)
         assertEquals(0, launches)
         val state = exporter.states.value[99L]
         assertTrue(state is ExportJob.Failed && state.reason == ExportJob.Reason.Cancelled)
+        assertEquals(1, deletes)
     }
 
     @Test
     fun exportWithoutRootfsIsUnsupported() = runBlocking {
         val exporter = exporter { error("must not launch") }
-        val ok = exporter.export(environment(), "Alpine") { FileOutputStream(File(filesDir, "x")) }
+        var deletes = 0
+        val ok = exporter.export(
+            environment(), "Alpine",
+            { FileOutputStream(File(filesDir, "x")) },
+            { deletes++; true },
+        )
         assertEquals(false, ok)
         val state = exporter.states.value[99L]
         assertTrue(state is ExportJob.Failed && state.reason == ExportJob.Reason.Unsupported)
+        assertEquals(1, deletes)
+    }
+
+    @Test
+    fun failedExportDeletesThePickedDocument() = runBlocking {
+        rootfsEnv()
+        val exporter = exporter { FakeProcess(byteArrayOf(1, 2, 3), eof = true) }
+        var deletes = 0
+        val ok = exporter.export(
+            environment(), "Alpine",
+            { null },
+            { deletes++; true },
+        )
+        assertEquals(false, ok)
+        assertEquals(1, deletes)
+    }
+
+    @Test
+    fun undeletableDocumentTurnsTheFailureIntoIo() = runBlocking {
+        val exporter = exporter { error("must not launch") }
+        val ok = exporter.export(
+            environment(), "Alpine",
+            { FileOutputStream(File(filesDir, "x")) },
+            { false },
+        )
+        assertEquals(false, ok)
+        val state = exporter.states.value[99L]
+        assertTrue(state is ExportJob.Failed && state.reason == ExportJob.Reason.Io)
     }
 
     @Test
@@ -263,7 +306,9 @@ class EnvironmentExporterTest {
         )
         val ok = recording.export(
             termuxEnvironment(), "Termux",
-        ) { FileOutputStream(File(filesDir, "termux.tar.xz")) }
+            { FileOutputStream(File(filesDir, "termux.tar.xz")) },
+            { true },
+        )
         assertTrue("export state: ${recording.states.value}", ok)
         val argv = spec!!.arguments
         val program = "/data/data/com.termux/files/usr/bin/tar"

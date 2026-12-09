@@ -33,6 +33,7 @@ import dev.zerotermux.environment.backupFilename
 import dev.zerotermux.environment.data.EnvironmentExports
 import dev.zerotermux.environment.data.ManifestExportResults
 import dev.zerotermux.environment.data.PickedBackups
+import dev.zerotermux.environment.data.deleteExportDocument
 import dev.zerotermux.environment.label
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.PluginCallResult
@@ -554,9 +555,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                 EnvironmentExports.exporter(getApplication()).export(
                     environment = environment,
                     displayName = name,
-                ) {
-                    runCatching { resolver.openOutputStream(uri, "w") }.getOrNull()
-                }
+                    openOutput = { runCatching { resolver.openOutputStream(uri, "w") }.getOrNull() },
+                    deleteOutput = { deleteExportDocument(resolver, uri) },
+                )
             }
             manifestExport.publish(environmentId, succeeded)
         }
@@ -594,9 +595,12 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                         )
                     }.getOrNull()
                     if (doc == null) break
-                    val ok = exporter.export(environment, displayName) {
-                        runCatching { resolver.openOutputStream(doc, "w") }.getOrNull()
-                    }
+                    val ok = exporter.export(
+                        environment,
+                        displayName,
+                        openOutput = { runCatching { resolver.openOutputStream(doc, "w") }.getOrNull() },
+                        deleteOutput = { deleteExportDocument(resolver, doc) },
+                    )
                     if (!ok) {
                         // An environment that cannot be packed at all (no rootfs yet, no tar
                         // inside, no su) is skipped like a running one; a real write failure
