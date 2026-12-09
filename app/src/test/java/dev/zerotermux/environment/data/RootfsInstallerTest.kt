@@ -251,10 +251,10 @@ class RootfsInstallerTest {
             RootfsInstall.Failed(EnvironmentFailure.Install.Verify, RootfsInstall.Phase.Download),
             installer.stateOf(env.id),
         )
-        // The failure marker carries the reason and phase, so a restarted installer —
-        // with no in-memory state — reports the same failure instead of "not installed",
-        // and nothing retries on its own.
-        assertEquals("Verify:Download", File(envDir(env.id), ".install-failed").readText())
+        // The failure marker carries the reason, phase and kind, so a restarted
+        // installer — with no in-memory state — reports the same failure instead of
+        // "not installed", and nothing retries on its own.
+        assertEquals("Verify:Download:", File(envDir(env.id), ".install-failed").readText())
         val calls = fetchCalls
         val services = serviceCalls
         val restarted = installer()
@@ -327,6 +327,21 @@ class RootfsInstallerTest {
             ),
             installer().stateOf(env.id),
         )
+    }
+
+    @Test
+    fun malformedFailureMarkersReadAsNoRecord() {
+        val installer = installer()
+        val env = environment()
+        val marker = File(envDir(env.id), ".install-failed")
+        marker.parentFile?.mkdirs()
+        // The two-field format predates the kind field and this build never shipped it;
+        // an unknown kind name is just as unreadable. Both read as no record, so the
+        // environment waits for an explicit install() instead of reporting a guess.
+        marker.writeText("Verify:Download")
+        assertEquals(RootfsInstall.Idle, installer.stateOf(env.id))
+        marker.writeText("Files:Unpack:NotAKind")
+        assertEquals(RootfsInstall.Idle, installer.stateOf(env.id))
     }
 
     @Test

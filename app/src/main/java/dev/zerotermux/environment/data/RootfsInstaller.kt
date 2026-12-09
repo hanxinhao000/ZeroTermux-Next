@@ -182,8 +182,9 @@ internal class RootfsInstaller(
 
     /**
      * The install state a fresh process derives from the environment directory alone: the
-     * ready marker wins, then a recorded failure (`reason:phase` in `.install-failed`), then
-     * an interrupted run (`.installing` left behind by a kill mid-install), else nothing ran.
+     * ready marker wins, then a recorded failure (`reason:phase:kind` in `.install-failed`),
+     * then an interrupted run (`.installing` left behind by a kill mid-install), else
+     * nothing ran.
      */
     private fun persistedState(id: Long): RootfsInstall {
         if (rootfsReady(id)) return RootfsInstall.Installed
@@ -192,18 +193,23 @@ internal class RootfsInstaller(
         return RootfsInstall.Idle
     }
 
+    /**
+     * `.install-failed` always carries three fields — reason, phase and the unpack kind,
+     * empty when the failure never reached the unpacker. Anything else is not a marker
+     * this build wrote, so it reads as no record and the install waits for a retry.
+     */
     private fun readFailure(id: Long): RootfsInstall.Failed? {
         val marker = failureMarker(id)
         if (!marker.isFile) return null
-        val parts = runCatching { marker.readText().trim() }.getOrNull().orEmpty().split(':')
-        val reason = EnvironmentFailure.Install.entries.firstOrNull { it.name == parts.getOrNull(0) }
-            ?: EnvironmentFailure.Install.Files
-        val phase = RootfsInstall.Phase.entries.firstOrNull { it.name == parts.getOrNull(1) }
-            ?: RootfsInstall.Phase.Download
-        // A marker written before the kind was recorded has only two fields; the unpack
-        // verdict then reads as absent rather than as a guessed kind.
-        val unpackFailure = parts.getOrNull(2)
-            ?.let { name -> UnpackFailure.entries.firstOrNull { it.name == name } }
+        val parts = runCatching { marker.readText().trim() }.getOrNull()?.split(':') ?: return null
+        if (parts.size != 3) return null
+        val reason = EnvironmentFailure.Install.entries.firstOrNull { it.name == parts[0] }
+            ?: return null
+        val phase = RootfsInstall.Phase.entries.firstOrNull { it.name == parts[1] }
+            ?: return null
+        val unpackFailure = parts[2].takeIf { it.isNotEmpty() }?.let { name ->
+            UnpackFailure.entries.firstOrNull { it.name == name } ?: return null
+        }
         return RootfsInstall.Failed(reason, phase, unpackFailure)
     }
 
@@ -431,9 +437,8 @@ internal class RootfsInstaller(
         // envDir may not exist yet when the download itself failed before creating it.
         runCatching {
             installingMarker(id).delete()
-            val kind = unpackFailure?.let { ":${it.name}" } ?: ""
             failureMarker(id).apply { parentFile?.mkdirs() }
-                .writeText("${reason.name}:$phase$kind")
+                .writeText("${reason.name}:$phase:${unpackFailure?.name.orEmpty()}")
         }
         setState(id, state)
         return state
