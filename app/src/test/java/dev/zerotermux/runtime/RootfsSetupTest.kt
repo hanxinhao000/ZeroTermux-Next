@@ -1,9 +1,12 @@
 package dev.zerotermux.runtime
 
 import java.io.File
+import java.nio.file.FileSystems
 import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -13,6 +16,13 @@ class RootfsSetupTest {
 
     @get:Rule
     val temporaryFolder = TemporaryFolder()
+
+    private fun assumePosix() {
+        assumeTrue(
+            "posix permissions need a POSIX filesystem",
+            FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        )
+    }
 
     @Test
     fun setupWritesResolvConfAndHosts() {
@@ -26,6 +36,21 @@ class RootfsSetupTest {
             "127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n",
             File(rootfs, "etc/hosts").readText(),
         )
+    }
+
+    @Test
+    fun setupWritesWorldReadableFiles() {
+        assumePosix()
+        val rootfs = temporaryFolder.newFolder("rootfs")
+        RootfsSetup.configure(rootfs)
+        // The chroot ownership restore chowns the whole tree to root; a private-umask
+        // 0600 would become root:root 0600 and lock every non-root guest user out.
+        listOf("etc/resolv.conf", "etc/hosts").forEach { path ->
+            assertEquals(
+                PosixFilePermissions.fromString("rw-r--r--"),
+                Files.getPosixFilePermissions(File(rootfs, path).toPath()),
+            )
+        }
     }
 
     @Test
