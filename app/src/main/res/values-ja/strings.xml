@@ -205,6 +205,8 @@
     <string name="sync_webdav_password">パスワード</string>
     <string name="sync_secret_clear">消去</string>
     <string name="sync_secret_unreadable">保存したパスワードまたはトークンを読み取れません。もう一度入力してください。</string>
+    <string name="sync_workers_deploy">Cloudflare にデプロイ</string>
+    <string name="sync_workers_deploy_hint">デプロイページでトークンの設定を求められます。同じトークンを API トークン欄に入力してください。</string>
     <string name="sync_auto">設定の自動同期</string>
     <string name="sync_auto_hint">アプリに戻ったとき：設定の変更を 24 時間に最大 1 回アップロードし、リモートの新しいデータはダウンロードせず、秘密鍵も同期しません。</string>
     <string name="ssh_authentication">認証方式</string>
@@ -255,11 +257,11 @@
     <string name="local_import_preview">環境のバックアップファイルを選択してください。このアプリからのエクスポート、元の ZeroTermux バックアップ、または rootfs パッケージです。</string>
     <string name="unsupported_import">このファイルはこのアプリで復元できる環境バックアップではありません。別のファイルを選択してください。</string>
     <string name="import_arch_mismatch">このバックアップは %1$s デバイス向けで、この %2$s デバイスでは実行できません。</string>
-    <string name="import_termux_along">このバックアップ内の Termux 環境も復元する</string>
     <string name="choose_file">ファイルを選択</string>
     <string name="reading_manifest">ファイル情報を読み取り中</string>
     <string name="preview_download_size">ダウンロードサイズ：約 %1$s</string>
     <string name="selected_backup_file">選択したファイル：%1$s</string>
+    <string name="import_termux_along">このバックアップ内の Termux 環境も復元する</string>
     <string name="start_download">ダウンロードしてインストール</string>
     <string name="start_import">インポート</string>
     <string name="cloud_transfer">環境を取得中</string>

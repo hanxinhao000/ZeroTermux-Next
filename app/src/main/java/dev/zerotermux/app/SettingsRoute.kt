@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -7,6 +8,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
 import dev.zerotermux.R
 import dev.zerotermux.ai.AiSettings
 import dev.zerotermux.ai.ui.AiSettingsPage
@@ -38,6 +40,7 @@ import dev.zerotermux.ssh.SshKeyActions
 import dev.zerotermux.ssh.ui.SshKeyDetailPage
 import dev.zerotermux.ssh.ui.SshKeysPage
 import dev.zerotermux.sync.SyncConfiguration
+import dev.zerotermux.sync.WORKERS_DEPLOY_URL
 import dev.zerotermux.sync.data.SyncSecrets
 import dev.zerotermux.sync.ui.SyncSettingsPage
 import kotlinx.coroutines.launch
@@ -227,6 +230,9 @@ internal fun SettingsRoute(
                 onClearWorkersToken = model.syncService::clearWorkersToken,
                 onSaveWebdavPassword = model.syncService::setWebdavPassword,
                 onClearWebdavPassword = model.syncService::clearWebdavPassword,
+                onDeployToCloudflare = {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, WORKERS_DEPLOY_URL.toUri()))
+                },
                 onSyncNow = model.syncService::syncNow,
                 onRestoreRemote = model.syncService::restoreRemote,
                 onConfirmPlan = model.syncService::confirmPlan,

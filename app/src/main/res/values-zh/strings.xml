@@ -204,6 +204,8 @@
     <string name="sync_webdav_password">密码</string>
     <string name="sync_secret_clear">清除</string>
     <string name="sync_secret_unreadable">保存的密码或令牌无法读取，请重新填写</string>
+    <string name="sync_workers_deploy">部署到 Cloudflare</string>
+    <string name="sync_workers_deploy_hint">部署时会让你设置令牌，把同一个令牌填到 API 令牌栏。</string>
     <string name="sync_auto">自动同步配置</string>
     <string name="sync_auto_hint">应用回到前台时检查：配置改动每 24 小时最多上传一次，不下载远端较新的内容，也不同步私钥。</string>
     <plurals name="sync_keys_upload">

@@ -216,6 +216,8 @@
     <string name="sync_webdav_password">Password</string>
     <string name="sync_secret_clear">Clear</string>
     <string name="sync_secret_unreadable">A saved password or token cannot be read. Enter it again.</string>
+    <string name="sync_workers_deploy">Deploy to Cloudflare</string>
+    <string name="sync_workers_deploy_hint">The deploy page asks for a token; enter the same token in the API token field.</string>
     <string name="sync_auto">Automatic configuration sync</string>
     <string name="sync_auto_hint">On return to the app: uploads configuration changes at most once every 24 hours, never downloads newer remote data, and never syncs private keys.</string>
     <plurals name="sync_keys_upload">

@@ -205,6 +205,8 @@
     <string name="sync_webdav_password">Mot de passe</string>
     <string name="sync_secret_clear">Effacer</string>
     <string name="sync_secret_unreadable">Le mot de passe ou le jeton enregistré est illisible. Saisissez-le à nouveau.</string>
+    <string name="sync_workers_deploy">Déployer sur Cloudflare</string>
+    <string name="sync_workers_deploy_hint">La page de déploiement demande un jeton ; saisissez le même jeton dans le champ de jeton API.</string>
     <string name="sync_auto">Synchronisation automatique de la configuration</string>
     <string name="sync_auto_hint">Au retour dans l\'application : envoie les modifications de configuration au plus une fois toutes les 24 heures, ne télécharge jamais de données distantes plus récentes et ne synchronise jamais les clés privées.</string>
     <string name="ssh_authentication">Authentification</string>
@@ -255,11 +257,11 @@
     <string name="local_import_preview">Choisissez un fichier de sauvegarde d\'environnement : un export de cette application, une sauvegarde ZeroTermux d\'origine ou une archive rootfs.</string>
     <string name="unsupported_import">Ce fichier n\'est pas une sauvegarde d\'environnement que cette application peut restaurer. Choisissez un autre fichier.</string>
     <string name="import_arch_mismatch">Cette sauvegarde est destinée aux appareils %1$s et ne peut pas s\'exécuter sur cet appareil %2$s.</string>
-    <string name="import_termux_along">Restaurer également l\'environnement Termux de cette sauvegarde</string>
     <string name="choose_file">Choisir un fichier</string>
     <string name="reading_manifest">Lecture des informations du fichier</string>
     <string name="preview_download_size">Taille du téléchargement : environ %1$s</string>
     <string name="selected_backup_file">Fichier sélectionné : %1$s</string>
+    <string name="import_termux_along">Restaurer également l\'environnement Termux de cette sauvegarde</string>
     <string name="start_download">Télécharger et installer</string>
     <string name="start_import">Importer</string>
     <string name="cloud_transfer">Récupération de l\'environnement</string>

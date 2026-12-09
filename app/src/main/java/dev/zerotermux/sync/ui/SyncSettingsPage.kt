@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
@@ -88,6 +89,7 @@ internal fun SyncSettingsPage(
     onClearWorkersToken: () -> Unit,
     onSaveWebdavPassword: (String) -> Unit,
     onClearWebdavPassword: () -> Unit,
+    onDeployToCloudflare: () -> Unit,
     onSyncNow: () -> Unit,
     onRestoreRemote: () -> Unit,
     onConfirmPlan: () -> Unit,
@@ -242,6 +244,18 @@ internal fun SyncSettingsPage(
                     Text(stringResource(if (config != null && config == saved) R.string.sync_config_saved
                     else R.string.save_sync_config))
                 }
+            }
+        }
+        item {
+            // A Workers endpoint is created through Cloudflare's deploy flow; other
+            // transports have no such page, so the row only exists for Workers.
+            AnimatedVisibility(visible = method == SyncMethod.Workers, enter = reveal, exit = hide) {
+                AppActionRow(
+                    label = stringResource(R.string.sync_workers_deploy),
+                    supporting = stringResource(R.string.sync_workers_deploy_hint),
+                    icon = R.drawable.ic_open_in_new,
+                    onClick = onDeployToCloudflare,
+                )
             }
         }
         item {

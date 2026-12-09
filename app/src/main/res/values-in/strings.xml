@@ -205,6 +205,8 @@
     <string name="sync_webdav_password">Kata sandi</string>
     <string name="sync_secret_clear">Hapus</string>
     <string name="sync_secret_unreadable">Kata sandi atau token tersimpan tidak dapat dibaca. Masukkan kembali.</string>
+    <string name="sync_workers_deploy">Deploy ke Cloudflare</string>
+    <string name="sync_workers_deploy_hint">Halaman deploy menanyakan token; masukkan token yang sama di kolom Token API.</string>
     <string name="sync_auto">Sinkronisasi konfigurasi otomatis</string>
     <string name="sync_auto_hint">Saat kembali ke aplikasi: mengunggah perubahan konfigurasi paling banyak sekali setiap 24 jam, tidak pernah mengunduh data jarak jauh yang lebih baru, dan tidak pernah menyinkronkan kunci privat.</string>
     <string name="ssh_authentication">Autentikasi</string>
@@ -255,11 +257,11 @@
     <string name="local_import_preview">Pilih file cadangan lingkungan: ekspor dari aplikasi ini, cadangan ZeroTermux asli, atau paket rootfs.</string>
     <string name="unsupported_import">File ini bukan cadangan lingkungan yang dapat dipulihkan aplikasi ini. Pilih file lain.</string>
     <string name="import_arch_mismatch">Cadangan ini untuk perangkat %1$s dan tidak dapat berjalan di perangkat %2$s ini.</string>
-    <string name="import_termux_along">Pulihkan juga lingkungan Termux dalam cadangan ini</string>
     <string name="choose_file">Pilih file</string>
     <string name="reading_manifest">Membaca informasi file</string>
     <string name="preview_download_size">Ukuran unduhan: sekitar %1$s</string>
     <string name="selected_backup_file">File terpilih: %1$s</string>
+    <string name="import_termux_along">Pulihkan juga lingkungan Termux dalam cadangan ini</string>
     <string name="start_download">Unduh dan instal</string>
     <string name="start_import">Impor</string>
     <string name="cloud_transfer">Mengambil lingkungan</string>
