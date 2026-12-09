@@ -81,15 +81,16 @@
 
 - **WebDAV**：标准的 MKCOL/PROPFIND/GET/PUT 与 HTTP 基本认证，只走 https；http 只在本地测试服务器上由应用内部的开关放开，用户配置拒绝它。
 - **SFTP**：复用 SSH 连接的认证流程（`ssh/` 包），含主机密钥确认、主密钥被拒后依次尝试用户其他密钥并把被接受者记为主机认证密钥的规则；文件放在用户指定的目录下，目录不存在时逐级创建。
-- **Workers**：`tools/sync-worker/` 里的最小 Cloudflare Worker，以 Bearer 令牌认证，对两个对象提供 GET/HEAD/PUT，版本与修改时间放在响应头。缺 KV 绑定、缺令牌、令牌不对分别返回 `missing_kv_binding`、`missing_token` 与 401 `unauthorized`（错误同时带 `X-Sync-Error` 头，HEAD 回复没有 body 也能读到），应用映射成各自的失败文案。应用端只依赖这组接口契约，不绑定 Cloudflare，任何实现同样协议的服务都能用。部署只需控制台粘贴，不需要 wrangler、npm 或构建：
-  1. Cloudflare 控制台进入 Workers & Pages，点 Create，选 Hello World 模板并部署；
-  2. 打开新建的 Worker，进入代码编辑器，删掉默认代码，粘贴 `worker.js` 全文，点 Deploy；
-  3. 在 Storage & Databases 的 KV 里新建一个命名空间（名字随意，例如 SYNC_KV）；
-  4. 回到 Worker 的 Settings → Bindings，添加 KV namespace 绑定：变量名必须是 `SYNC_KV`，命名空间选刚建的那个；
-  5. 在 Worker 的 Settings → Variables and Secrets 里添加 Secret：名称 `SYNC_TOKEN`，值是一段长随机字符串（例如 `openssl rand -hex 32` 生成的），同时记下填进应用；
-  6. 复制 Worker 的地址（`https://<名字>.<子域>.workers.dev`），在应用同步设置里选 Workers，填地址与同一个令牌。
-
-  习惯命令行的可以改用 `tools/sync-worker/wrangler.toml.example` 按 wrangler 流程部署，效果相同。
+- **Workers**：`tools/sync-worker/` 里的最小 Cloudflare Worker，以 Bearer 令牌认证，对两个对象提供 GET/HEAD/PUT，版本与修改时间放在响应头。缺 KV 绑定、缺令牌、令牌不对分别返回 `missing_kv_binding`、`missing_token` 与 401 `unauthorized`（错误同时带 `X-Sync-Error` 头，HEAD 回复没有 body 也能读到），应用映射成各自的失败文案。应用端只依赖这组接口契约，不绑定 Cloudflare，任何实现同样协议的服务都能用。部署有三种方式：
+  - **Deploy to Cloudflare 按钮**：应用同步设置里选 Workers 时出现“部署到 Cloudflare”一行，点开即 Cloudflare 的部署页；同一链接也可以直接打开 `https://deploy.workers.cloudflare.com/?url=https://github.com/hanxinhao000/ZeroTermux-Next/tree/main/tools/sync-worker`。部署页把 `tools/sync-worker/` 子目录当作仓库根目录，按其中的 `wrangler.toml` 自动创建 KV 命名空间并绑定 `SYNC_KV`，并在部署时询问 Secret `SYNC_TOKEN` 的值：填一段长随机字符串（例如 `openssl rand -hex 32` 生成的），同一个值填进应用。仓库必须公开。
+  - **控制台粘贴**：不需要 wrangler、npm 或构建：
+    1. Cloudflare 控制台进入 Workers & Pages，点 Create，选 Hello World 模板并部署；
+    2. 打开新建的 Worker，进入代码编辑器，删掉默认代码，粘贴 `worker.js` 全文，点 Deploy；
+    3. 在 Storage & Databases 的 KV 里新建一个命名空间（名字随意，例如 SYNC_KV）；
+    4. 回到 Worker 的 Settings → Bindings，添加 KV namespace 绑定：变量名必须是 `SYNC_KV`，命名空间选刚建的那个；
+    5. 在 Worker 的 Settings → Variables and Secrets 里添加 Secret：名称 `SYNC_TOKEN`，值是一段长随机字符串，同时记下填进应用；
+    6. 复制 Worker 的地址（`https://<名字>.<子域>.workers.dev`），在应用同步设置里选 Workers，填地址与同一个令牌。
+  - **wrangler**：在 `tools/sync-worker/` 目录执行 `wrangler deploy`（自动创建资源需要 Wrangler 4.45.0 以上），首次部署创建 KV 命名空间并把 ID 写回 `wrangler.toml`；`SYNC_TOKEN` 用 `wrangler secret put SYNC_TOKEN` 设置，值与上面相同。
 
 冲突规则：双方都以文件里的 `modifiedAt` 为修改时间。本机自上次同步后有改动记为“现在”，干净的设备沿用上次交换的时间戳，从未同步过的设备算最旧，远端优先。同步方向由界面上的操作决定：立即同步让修改时间较新的一方覆盖另一方（本机新则上传、远端新则下载），从远端恢复总是让远端覆盖本机；任何一方要覆盖对方之前，确认框列出将被覆盖的小节。界面规则见 design.md。
 
