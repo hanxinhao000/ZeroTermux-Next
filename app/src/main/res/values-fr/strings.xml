@@ -332,7 +332,7 @@
     <string name="plugin_tampered_body">Les fichiers du plugin ont été modifiés après son installation ; l\'application l\'a désactivé. Désinstallez-le puis réinstallez-le pour l\'utiliser.</string>
     <string name="plugin_termux_access">Environnements Termux</string>
     <string name="plugin_termux_access_body">Dans les environnements Termux, le plugin s\'exécute sans changer de répertoire racine et dispose des mêmes accès aux fichiers que l\'application elle-même : il peut lire et modifier toutes les données de l\'application, y compris les autres plugins, les réglages et les enregistrements d\'intégrité. Dans les autres environnements, les fichiers du plugin sont installés sans droit d\'écriture et leurs modifications sont vérifiées ; la fausse racine de PRoot peut tout de même les réécrire, et toute modification désactive le plugin au prochain démarrage.</string>
-    <string name="plugin_changes">Ce qu\'il modifie</string>
+    <string name="plugin_changes">Impact</string>
     <string name="plugin_changes_note">Déclaré par le développeur. Les plugins installés s\'exécutent avec vos autorisations.</string>
     <string name="plugin_changes_ui">Interface</string>
     <string name="plugin_changes_exec">Exécute</string>
@@ -691,7 +691,7 @@
     <string name="problem_report">Rapport de problème</string>
     <string name="problem_report_entry">Envoyer le rapport</string>
     <string name="problem_report_preview">Tout le contenu du rapport est listé ci-dessous. Vérifiez-le avant l\'envoi.</string>
-    <string name="problem_report_field_problem">Ce qui s\'est passé</string>
+    <string name="problem_report_field_problem">Type de problème</string>
     <string name="problem_report_field_time">Heure</string>
     <string name="problem_report_field_device">Appareil</string>
     <string name="problem_report_field_android">Version d\'Android</string>

@@ -332,7 +332,7 @@
     <string name="plugin_tampered_body">プラグインのファイルがインストール後に変更されたため、アプリによって無効化されました。使用するにはアンインストールして再インストールしてください。</string>
     <string name="plugin_termux_access">Termux 環境</string>
     <string name="plugin_termux_access_body">Termux 環境では、プラグインはルートディレクトリを変更せずに実行され、アプリ自体と同じファイルアクセス権を持ちます。他のプラグイン、設定、整合性チェックの記録を含むアプリのすべてのデータを読み書きできます。他の環境では、プラグイン自身のファイルは書き込み権限なしでインストールされ、変更がチェックされます。PRoot のフェイクルートはそれでも書き換えられ、変更があると次回起動時にプラグインは無効になります。</string>
-    <string name="plugin_changes">変更内容</string>
+    <string name="plugin_changes">影響範囲</string>
     <string name="plugin_changes_note">開発者による申告です。インストールしたプラグインはユーザーの権限で実行されます。</string>
     <string name="plugin_changes_ui">インターフェース</string>
     <string name="plugin_changes_exec">実行</string>
@@ -691,7 +691,7 @@
     <string name="problem_report">問題レポート</string>
     <string name="problem_report_entry">レポートを送信</string>
     <string name="problem_report_preview">レポートに含まれる内容はすべて以下に表示されます。送信前に確認してください。</string>
-    <string name="problem_report_field_problem">発生した問題</string>
+    <string name="problem_report_field_problem">問題の種類</string>
     <string name="problem_report_field_time">時刻</string>
     <string name="problem_report_field_device">デバイス</string>
     <string name="problem_report_field_android">Android バージョン</string>
