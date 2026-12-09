@@ -351,8 +351,10 @@ abstract class CheckMinifiedMappingTask : DefaultTask() {
         ),
         // libztpty.so binds Java_dev_zerotermux_environment_data_AndroidGroups_<method>.
         "dev.zerotermux.environment.data.AndroidGroups" to setOf(
-            "nativeUserName", "nativeGroupIds",
+            "nativeUserName", "nativeGroups",
         ),
+        // ids.c FindClass'es this to build the array nativeGroups returns.
+        "dev.zerotermux.runtime.data.GuestGroup" to emptySet(),
         // termlib's libvterm binds Java_org_connectbot_terminal_TerminalNative_<method>.
         "org.connectbot.terminal.TerminalNative" to setOf(
             "nativeInit", "nativeDestroy", "nativeWriteInputBuffer", "nativeWriteInputArray",

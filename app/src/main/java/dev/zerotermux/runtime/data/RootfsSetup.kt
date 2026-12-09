@@ -51,7 +51,7 @@ internal object RootfsSetup {
      */
     fun configure(
         rootfs: File,
-        userName: String?,
+        userName: String,
         groups: List<GuestGroup>,
         archLinux: Boolean,
     ): List<String> {
@@ -80,11 +80,11 @@ internal object RootfsSetup {
      * a real file holding its content plus the new lines, the same way resolv.conf
      * is handled.
      */
-    private fun appendGroupEntries(rootfs: File, userName: String?, groups: List<GuestGroup>): String? {
+    private fun appendGroupEntries(rootfs: File, userName: String, groups: List<GuestGroup>): String? {
         if (groups.isEmpty()) return null
         val file = File(rootfs, GROUP.removePrefix("/"))
         if (!file.isFile) return null
-        val memberSuffix = userName?.let { ",aid_$it" }.orEmpty()
+        val memberSuffix = ",aid_$userName"
         val additions = groups.map { "aid_${it.name}:x:${it.gid}:root$memberSuffix" }
         val existing = file.readText()
         val present = existing.lines().toSet()

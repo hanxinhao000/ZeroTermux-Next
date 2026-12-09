@@ -28,7 +28,7 @@ class RootfsSetupTest {
 
     private fun configure(
         rootfs: File,
-        userName: String? = null,
+        userName: String = "u0_a1",
         groups: List<GuestGroup> = emptyList(),
         archLinux: Boolean = false,
     ) = RootfsSetup.configure(rootfs, userName, groups, archLinux)
@@ -118,20 +118,6 @@ class RootfsSetupTest {
     }
 
     @Test
-    fun setupGroupEntriesWithoutUserNameKeepRootOnly() {
-        val rootfs = temporaryFolder.newFolder("rootfs")
-        val etc = File(rootfs, "etc").apply { mkdirs() }
-        File(etc, "group").writeText("root:x:0:\n")
-
-        configure(rootfs, groups = listOf(GuestGroup(3003, "inet")))
-
-        assertEquals(
-            "root:x:0:\naid_inet:x:3003:root\n",
-            File(etc, "group").readText(),
-        )
-    }
-
-    @Test
     fun setupGroupEntriesAreIdempotent() {
         val rootfs = temporaryFolder.newFolder("rootfs")
         val etc = File(rootfs, "etc").apply { mkdirs() }
@@ -167,7 +153,7 @@ class RootfsSetupTest {
             .apply { writeText("vendor:x:100:\n") }
         Files.createSymbolicLink(File(etc, "group").toPath(), target.toPath())
 
-        configure(rootfs, userName = "u0_a1", groups = listOf(GuestGroup(3003, "inet")))
+        configure(rootfs, groups = listOf(GuestGroup(3003, "inet")))
 
         val group = File(etc, "group")
         assertFalse(Files.isSymbolicLink(group.toPath()))

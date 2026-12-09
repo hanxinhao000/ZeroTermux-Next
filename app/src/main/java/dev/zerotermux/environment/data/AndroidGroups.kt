@@ -14,24 +14,16 @@ internal object AndroidGroups {
         System.loadLibrary("ztpty")
     }
 
-    /** The name libc resolves for the app's uid ("u0_a208"), or null when it has none. */
-    fun userName(): String? = nativeUserName()
+    /** The name libc resolves for the app's uid ("u0_a208"); bionic names every app uid. */
+    fun userName(): String = nativeUserName()
+        ?: throw IllegalStateException("libc resolved no passwd name for the app's uid")
 
     /** Every group id the process belongs to that libc can name, primary gid first. */
-    fun groups(): List<GuestGroup> = parseGroupLines(nativeGroupIds())
+    fun groups(): List<GuestGroup> = nativeGroups().toList()
 
     @JvmStatic
     private external fun nativeUserName(): String?
 
     @JvmStatic
-    private external fun nativeGroupIds(): Array<String>
+    private external fun nativeGroups(): Array<GuestGroup>
 }
-
-/** "<gid>\t<name>" lines from ids.c become GuestGroup entries; bad lines drop out. */
-internal fun parseGroupLines(lines: Array<String>): List<GuestGroup> =
-    lines.mapNotNull { line ->
-        val gid = line.substringBefore('\t').toIntOrNull() ?: return@mapNotNull null
-        val name = line.substringAfter('\t', "").takeIf { it.isNotEmpty() }
-            ?: return@mapNotNull null
-        GuestGroup(gid, name)
-    }.distinctBy { it.gid }

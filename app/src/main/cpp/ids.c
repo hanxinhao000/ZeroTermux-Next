@@ -2,11 +2,11 @@
  * Android-side process credentials for guest /etc/group setup.
  *
  * nativeUserName answers the pw_name libc resolves for the real uid
- * ("u0_a208" and friends); nativeGroupIds answers every group id the
+ * ("u0_a208" and friends); nativeGroups answers every group id the
  * process belongs to — primary first, then the supplementary set —
- * paired with the name getgrgid resolves, as "<gid>\t<name>" strings.
- * Ids libc cannot name are left out: /etc/group has no name to give
- * them either.
+ * as GuestGroup objects pairing each id with the name getgrgid
+ * resolves. Gids libc cannot name are left out: /etc/group has no
+ * name to give them either.
  *
  * Only arm64-v8a and x86_64 are built (see abiFilters in build.gradle.kts).
  */
@@ -15,7 +15,6 @@
 #include <errno.h>
 #include <grp.h>
 #include <pwd.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
@@ -88,7 +87,7 @@ static char *group_name(gid_t gid)
 }
 
 JNIEXPORT jobjectArray JNICALL
-Java_dev_zerotermux_environment_data_AndroidGroups_nativeGroupIds(
+Java_dev_zerotermux_environment_data_AndroidGroups_nativeGroups(
     JNIEnv *env, jclass clazz)
 {
     /* The supplementary set, with the scratch buffer grown until getgroups
@@ -131,6 +130,8 @@ Java_dev_zerotermux_environment_data_AndroidGroups_nativeGroupIds(
     }
     free(supplementary);
 
+    /* A gid getgrgid cannot name has no name /etc/group could give it
+     * either, so it is skipped here rather than carried as a half entry. */
     char **names = calloc((size_t) unique, sizeof(char *));
     if (names == NULL) {
         free(all);
@@ -143,30 +144,43 @@ Java_dev_zerotermux_environment_data_AndroidGroups_nativeGroupIds(
             named++;
     }
 
-    jclass stringClass = (*env)->FindClass(env, "java/lang/String");
-    jobjectArray result = (*env)->NewObjectArray(env, named, stringClass, NULL);
+    /* dev.zerotermux.runtime.data.GuestGroup(gid, name); kept by name in
+     * proguard-rules.pro because this lookup binds it only from JNI. */
+    jclass groupClass = (*env)->FindClass(env, "dev/zerotermux/runtime/data/GuestGroup");
+    jmethodID groupInit = groupClass == NULL ? NULL :
+        (*env)->GetMethodID(env, groupClass, "<init>", "(ILjava/lang/String;)V");
+    jobjectArray result = groupInit == NULL ? NULL :
+        (*env)->NewObjectArray(env, named, groupClass, NULL);
     if (result == NULL) {
         for (int i = 0; i < unique; i++) free(names[i]);
         free(names);
         free(all);
         return NULL;
     }
+
     int slot = 0;
+    int failed = 0;
     for (int i = 0; i < unique; i++) {
         if (names[i] == NULL)
             continue;
-        char line[64 + 256];
-        int length = snprintf(line, sizeof(line), "%d\t%s", (int) all[i], names[i]);
-        if (length > 0 && (size_t) length < sizeof(line)) {
-            jstring item = (*env)->NewStringUTF(env, line);
-            if (item != NULL) {
-                (*env)->SetObjectArrayElement(env, result, slot++, item);
-                (*env)->DeleteLocalRef(env, item);
-            }
-        }
+        jstring itemName = (*env)->NewStringUTF(env, names[i]);
         free(names[i]);
+        names[i] = NULL;
+        if (itemName == NULL) {
+            failed = 1;
+            break;
+        }
+        jobject group = (*env)->NewObject(env, groupClass, groupInit, (jint) all[i], itemName);
+        (*env)->DeleteLocalRef(env, itemName);
+        if (group == NULL) {
+            failed = 1;
+            break;
+        }
+        (*env)->SetObjectArrayElement(env, result, slot++, group);
+        (*env)->DeleteLocalRef(env, group);
     }
+    for (int i = 0; i < unique; i++) free(names[i]);
     free(names);
     free(all);
-    return result;
+    return failed ? NULL : result;
 }

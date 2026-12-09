@@ -9,6 +9,13 @@
     native <methods>;
 }
 
+# ids.c FindClass'es dev.zerotermux.runtime.data.GuestGroup to build the array
+# AndroidGroups.nativeGroups returns, so the class name and the (gid, name)
+# constructor must survive obfuscation.
+-keep class dev.zerotermux.runtime.data.GuestGroup {
+    <init>(int, java.lang.String);
+}
+
 # sshlib's Ed25519Provider registers JCA services under names it builds at run time from
 # java.`package`.name ("<package>.Ed25519KeyFactory" and friends), so the package and the
 # classes it names must keep their names.
