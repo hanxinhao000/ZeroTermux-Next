@@ -148,9 +148,12 @@
     <string name="ssh_first">SSH ホストを先に表示</string>
     <string name="start_page">起動時に開くページ</string>
     <string name="sync">同期</string>
+    <string name="sync_group_method">同期方法</string>
+    <string name="sync_group_connection">接続</string>
+    <string name="sync_group_status">同期の状態</string>
     <string name="sync_not_configured">未設定</string>
     <string name="sync_webdav_url">WebDAV サーバーの URL</string>
-    <string name="sync_worker_url">互換性のある同期サービスの URL</string>
+    <string name="sync_worker_url">Worker の URL</string>
     <string name="sync_optional_user">ユーザー名（任意）</string>
     <string name="sync_optional_directory">リモートフォルダ（任意）</string>
     <string name="save_sync_config">設定を保存</string>
@@ -220,7 +223,7 @@
     <string name="sync_secret_clear">消去</string>
     <string name="sync_secret_unreadable">保存したパスワードまたはトークンを読み取れません。もう一度入力してください。</string>
     <string name="sync_workers_deploy">Cloudflare にデプロイ</string>
-    <string name="sync_workers_deploy_hint">デプロイページでトークンの設定を求められます。同じトークンを API トークン欄に入力してください。</string>
+    <string name="sync_workers_deploy_hint">デプロイ時にトークンを設定します。完了後、同じトークンを下の%1$s欄に入力してください。</string>
     <string name="sync_auto">設定の自動同期</string>
     <string name="sync_auto_hint">アプリに戻ったとき：リモートが変わっていなければ設定の変更を24時間に1回までアップロードし、リモートの変更はダウンロードせず報告するだけで、秘密鍵は同期しません。</string>
     <string name="sync_snapshots">同期前のバックアップ</string>

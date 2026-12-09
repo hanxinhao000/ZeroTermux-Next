@@ -43,8 +43,11 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
+import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.facts
+import dev.zerotermux.common.keepTogether
+import dev.zerotermux.common.plainText
 import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.rememberNow
 import dev.zerotermux.common.stringResource
@@ -140,144 +143,150 @@ internal fun SyncSettingsPage(
     val hide = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS))
 
     CenteredList(modifier) {
-        item {
+        item(key = "method") {
             Column(Modifier.selectableGroup()) {
+                HomeGroupHeading(stringResource(R.string.sync_group_method))
                 SyncMethod.entries.forEach { choice ->
                     ChoiceRow(stringResource(choice.label), selected = method == choice, onClick = { method = choice })
                 }
             }
         }
-        item {
-            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val input = Modifier.fillMaxWidth()
-                val addressLabel = when (method) {
-                    SyncMethod.WebDav -> R.string.sync_webdav_url
-                    SyncMethod.Workers -> R.string.sync_worker_url
-                    SyncMethod.Sftp -> R.string.ssh_address
-                }
-                OutlinedTextField(
-                    value = address,
-                    onValueChange = { address = it },
-                    modifier = input,
-                    label = { Text(stringResource(addressLabel)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                )
-                if (method == SyncMethod.Workers) {
-                    // Masked; once saved, the field shows dots as its placeholder and typing replaces the token.
-                    OutlinedTextField(
-                        value = apiToken,
-                        onValueChange = { apiToken = it.trim() },
-                        modifier = input,
-                        label = { Text(stringResource(R.string.sync_api_token)) },
-                        placeholder = if (workersTokenSet) { { Text("••••••••••••") } } else null,
-                        supportingText = if (workersTokenUnreadable) {
-                            { Text(stringResource(R.string.sync_secret_unreadable)) }
-                        } else {
-                            null
-                        },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+        item(key = "connection") {
+            Column {
+                HomeGroupHeading(stringResource(R.string.sync_group_connection))
+                // A Workers endpoint only exists after Cloudflare's deploy flow, which also sets the
+                // token, so deploying comes before the fields it fills.
+                AnimatedVisibility(visible = method == SyncMethod.Workers, enter = reveal, exit = hide) {
+                    AppActionRow(
+                        label = stringResource(R.string.sync_workers_deploy),
+                        supporting = stringResource(
+                            R.string.sync_workers_deploy_hint,
+                            keepTogether(stringResource(R.string.sync_api_token).plainText()),
+                        ),
+                        icon = R.drawable.ic_open_in_new,
+                        onClick = onDeployToCloudflare,
                     )
-                    if (workersTokenSet || workersTokenUnreadable) {
-                        ActionTextButton(onClick = onClearWorkersToken) {
-                            Text(stringResource(R.string.sync_secret_clear))
-                        }
+                }
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val input = Modifier.fillMaxWidth()
+                    val addressLabel = when (method) {
+                        SyncMethod.WebDav -> R.string.sync_webdav_url
+                        SyncMethod.Workers -> R.string.sync_worker_url
+                        SyncMethod.Sftp -> R.string.ssh_address
                     }
-                }
-                if (method == SyncMethod.Sftp) {
                     OutlinedTextField(
-                        value = port,
-                        onValueChange = { port = it },
+                        value = address,
+                        onValueChange = { address = it },
                         modifier = input,
-                        label = { Text(stringResource(R.string.ssh_port)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    )
-                }
-                if (method != SyncMethod.Workers) {
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = { username = it },
-                        modifier = input,
-                        label = {
-                            Text(stringResource(
-                                if (method == SyncMethod.WebDav) R.string.sync_optional_user else R.string.ssh_username,
-                            ))
-                        },
+                        label = { Text(stringResource(addressLabel)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                     )
-                    OutlinedTextField(
-                        value = directory,
-                        onValueChange = { directory = it },
-                        modifier = input,
-                        label = { Text(stringResource(R.string.sync_optional_directory)) },
-                        singleLine = true,
-                    )
-                }
-                if (method == SyncMethod.WebDav) {
-                    OutlinedTextField(
-                        value = webdavPassword,
-                        onValueChange = { webdavPassword = it },
-                        modifier = input,
-                        label = { Text(stringResource(R.string.sync_webdav_password)) },
-                        placeholder = if (webdavPasswordSet) { { Text("••••••••••••") } } else null,
-                        supportingText = if (webdavPasswordUnreadable) {
-                            { Text(stringResource(R.string.sync_secret_unreadable)) }
-                        } else {
-                            null
+                    if (method == SyncMethod.Workers) {
+                        // Masked; once saved, the field shows dots as its placeholder and typing replaces the token.
+                        OutlinedTextField(
+                            value = apiToken,
+                            onValueChange = { apiToken = it.trim() },
+                            modifier = input,
+                            label = { Text(stringResource(R.string.sync_api_token)) },
+                            placeholder = if (workersTokenSet) { { Text("••••••••••••") } } else null,
+                            supportingText = if (workersTokenUnreadable) {
+                                { Text(stringResource(R.string.sync_secret_unreadable)) }
+                            } else {
+                                null
+                            },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                        )
+                        if (workersTokenSet || workersTokenUnreadable) {
+                            ActionTextButton(onClick = onClearWorkersToken) {
+                                Text(stringResource(R.string.sync_secret_clear))
+                            }
+                        }
+                    }
+                    if (method == SyncMethod.Sftp) {
+                        OutlinedTextField(
+                            value = port,
+                            onValueChange = { port = it },
+                            modifier = input,
+                            label = { Text(stringResource(R.string.ssh_port)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        )
+                    }
+                    if (method != SyncMethod.Workers) {
+                        OutlinedTextField(
+                            value = username,
+                            onValueChange = { username = it },
+                            modifier = input,
+                            label = {
+                                Text(stringResource(
+                                    if (method == SyncMethod.WebDav) R.string.sync_optional_user else R.string.ssh_username,
+                                ))
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                        )
+                        OutlinedTextField(
+                            value = directory,
+                            onValueChange = { directory = it },
+                            modifier = input,
+                            label = { Text(stringResource(R.string.sync_optional_directory)) },
+                            singleLine = true,
+                        )
+                    }
+                    if (method == SyncMethod.WebDav) {
+                        OutlinedTextField(
+                            value = webdavPassword,
+                            onValueChange = { webdavPassword = it },
+                            modifier = input,
+                            label = { Text(stringResource(R.string.sync_webdav_password)) },
+                            placeholder = if (webdavPasswordSet) { { Text("••••••••••••") } } else null,
+                            supportingText = if (webdavPasswordUnreadable) {
+                                { Text(stringResource(R.string.sync_secret_unreadable)) }
+                            } else {
+                                null
+                            },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                        )
+                        if (webdavPasswordSet || webdavPasswordUnreadable) {
+                            ActionTextButton(onClick = onClearWebdavPassword) {
+                                Text(stringResource(R.string.sync_secret_clear))
+                            }
+                        }
+                    }
+                    if (method == SyncMethod.Sftp) {
+                        // SFTP sync always connects for real; only the mock's hosts can do security keys.
+                        SshAuthenticationFields(authentication, keys, keyActions, securityKeyAuth = false) { selection ->
+                            authMethod = selection.method
+                            keyId = selection.keyId
+                        }
+                    }
+                    Button(
+                        enabled = config != null && config != savedFields,
+                        onClick = {
+                            if (config != null) {
+                                onSave(config)
+                                if (apiToken.isNotBlank()) onSaveWorkersToken(apiToken)
+                                if (webdavPassword.isNotEmpty()) onSaveWebdavPassword(webdavPassword)
+                            }
                         },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                    )
-                    if (webdavPasswordSet || webdavPasswordUnreadable) {
-                        ActionTextButton(onClick = onClearWebdavPassword) {
-                            Text(stringResource(R.string.sync_secret_clear))
-                        }
+                        elevation = null,
+                    ) {
+                        Text(stringResource(if (config != null && config == savedFields) R.string.sync_config_saved
+                        else R.string.save_sync_config))
                     }
-                }
-                if (method == SyncMethod.Sftp) {
-                    // SFTP sync always connects for real; only the mock's hosts can do security keys.
-                    SshAuthenticationFields(authentication, keys, keyActions, securityKeyAuth = false) { selection ->
-                        authMethod = selection.method
-                        keyId = selection.keyId
-                    }
-                }
-                Button(
-                    enabled = config != null && config != savedFields,
-                    onClick = {
-                        if (config != null) {
-                            onSave(config)
-                            if (apiToken.isNotBlank()) onSaveWorkersToken(apiToken)
-                            if (webdavPassword.isNotEmpty()) onSaveWebdavPassword(webdavPassword)
-                        }
-                    },
-                    elevation = null,
-                ) {
-                    Text(stringResource(if (config != null && config == savedFields) R.string.sync_config_saved
-                    else R.string.save_sync_config))
                 }
             }
         }
-        item {
-            // A Workers endpoint is created through Cloudflare's deploy flow; other
-            // transports have no such page, so the row only exists for Workers.
-            AnimatedVisibility(visible = method == SyncMethod.Workers, enter = reveal, exit = hide) {
-                AppActionRow(
-                    label = stringResource(R.string.sync_workers_deploy),
-                    supporting = stringResource(R.string.sync_workers_deploy_hint),
-                    icon = R.drawable.ic_open_in_new,
-                    onClick = onDeployToCloudflare,
-                )
-            }
-        }
-        item {
+        item(key = "status") {
             // Syncing needs a saved configuration; until then the section does not exist.
             AnimatedVisibility(visible = saved != null, enter = reveal, exit = hide) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HomeGroupHeading(stringResource(R.string.sync_group_status))
                     Column(
                         Modifier.padding(horizontal = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -289,7 +298,11 @@ internal fun SyncSettingsPage(
                             Text(
                                 syncStatusText(status),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (status.outcome is SyncOutcome.Failed) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                             )
                         }
                         // Restoring overwrites this device and is the rarer choice, so it stays secondary.
@@ -315,8 +328,14 @@ internal fun SyncSettingsPage(
                         trailingContent = { Switch(checked = autoSyncEnabled, onCheckedChange = null) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
+                }
+            }
+        }
+        item(key = "snapshots") {
+            AnimatedVisibility(visible = saved != null, enter = reveal, exit = hide) {
+                Column {
+                    HomeGroupHeading(stringResource(R.string.sync_snapshots))
                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(stringResource(R.string.sync_snapshots), style = MaterialTheme.typography.titleSmall)
                         if (snapshots.isEmpty()) {
                             Text(
                                 stringResource(R.string.sync_snapshots_empty),
@@ -360,31 +379,33 @@ internal fun SyncSettingsPage(
                 }
             }
         }
-        item {
-            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.sync_key_sync), style = MaterialTheme.typography.titleSmall)
-                Text(
-                    stringResource(R.string.sync_key_sync_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (keySyncEnabled) {
-                        Text(
-                            stringResource(R.string.sync_key_sync_set),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        ActionTextButton(onClick = { setupPassphrase = true }) {
-                            Text(stringResource(R.string.sync_key_sync_change))
-                        }
-                        ActionTextButton(onClick = onRemoveSyncPassphrase) {
-                            Text(stringResource(R.string.sync_key_sync_remove))
-                        }
-                    } else {
-                        ActionTextButton(onClick = { setupPassphrase = true }) {
-                            Text(stringResource(R.string.sync_key_sync_enable))
+        item(key = "keys") {
+            Column {
+                HomeGroupHeading(stringResource(R.string.sync_key_sync))
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        stringResource(R.string.sync_key_sync_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (keySyncEnabled) {
+                            Text(
+                                stringResource(R.string.sync_key_sync_set),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            ActionTextButton(onClick = { setupPassphrase = true }) {
+                                Text(stringResource(R.string.sync_key_sync_change))
+                            }
+                            ActionTextButton(onClick = onRemoveSyncPassphrase) {
+                                Text(stringResource(R.string.sync_key_sync_remove))
+                            }
+                        } else {
+                            ActionTextButton(onClick = { setupPassphrase = true }) {
+                                Text(stringResource(R.string.sync_key_sync_enable))
+                            }
                         }
                     }
                 }

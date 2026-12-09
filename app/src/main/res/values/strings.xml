@@ -170,9 +170,12 @@
     <string name="sync_workers" translatable="false">Cloudflare Workers</string>
     <string name="sync_sftp" translatable="false">SFTP</string>
     <string name="sync">Sync</string>
+    <string name="sync_group_method">Sync method</string>
+    <string name="sync_group_connection">Connection</string>
+    <string name="sync_group_status">Sync status</string>
     <string name="sync_not_configured">Not configured</string>
     <string name="sync_webdav_url">WebDAV server URL</string>
-    <string name="sync_worker_url">Compatible sync service URL</string>
+    <string name="sync_worker_url">Worker URL</string>
     <string name="sync_optional_user">Username (optional)</string>
     <string name="sync_optional_directory">Remote folder (optional)</string>
     <string name="save_sync_config">Save configuration</string>
@@ -242,7 +245,7 @@
     <string name="sync_secret_clear">Clear</string>
     <string name="sync_secret_unreadable">A saved password or token cannot be read. Enter it again.</string>
     <string name="sync_workers_deploy">Deploy to Cloudflare</string>
-    <string name="sync_workers_deploy_hint">The deploy page asks for a token; enter the same token in the API token field.</string>
+    <string name="sync_workers_deploy_hint">Deployment asks you to set a token. Once deployed, enter the same token in the %1$s field below.</string>
     <string name="sync_auto">Automatic configuration sync</string>
     <string name="sync_auto_hint">On return to the app: uploads configuration changes at most once every 24 hours while the remote is unchanged, reports remote changes instead of downloading them, and never syncs private keys.</string>
     <string name="sync_snapshots">Pre-sync backups</string>

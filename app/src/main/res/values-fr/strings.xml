@@ -148,9 +148,12 @@
     <string name="ssh_first">Hôtes SSH d\'abord</string>
     <string name="start_page">Page de démarrage</string>
     <string name="sync">Synchronisation</string>
+    <string name="sync_group_method">Méthode de synchronisation</string>
+    <string name="sync_group_connection">Connexion</string>
+    <string name="sync_group_status">État de la synchronisation</string>
     <string name="sync_not_configured">Non configurée</string>
     <string name="sync_webdav_url">URL du serveur WebDAV</string>
-    <string name="sync_worker_url">URL du service de synchronisation compatible</string>
+    <string name="sync_worker_url">URL du Worker</string>
     <string name="sync_optional_user">Nom d\'utilisateur (facultatif)</string>
     <string name="sync_optional_directory">Dossier distant (facultatif)</string>
     <string name="save_sync_config">Enregistrer la configuration</string>
@@ -220,7 +223,7 @@
     <string name="sync_secret_clear">Effacer</string>
     <string name="sync_secret_unreadable">Le mot de passe ou le jeton enregistré est illisible. Saisissez-le à nouveau.</string>
     <string name="sync_workers_deploy">Déployer sur Cloudflare</string>
-    <string name="sync_workers_deploy_hint">La page de déploiement demande un jeton ; saisissez le même jeton dans le champ de jeton API.</string>
+    <string name="sync_workers_deploy_hint">Le déploiement demande de définir un jeton. Une fois le déploiement terminé, saisissez le même jeton dans le champ %1$s ci-dessous.</string>
     <string name="sync_auto">Synchronisation automatique de la configuration</string>
     <string name="sync_auto_hint">Au retour dans l\'application : envoie les modifications de configuration au plus une fois toutes les 24 heures tant que le distant est inchangé, signale les changements distants sans les télécharger, et ne synchronise jamais les clés privées.</string>
     <string name="sync_snapshots">Sauvegardes avant synchronisation</string>

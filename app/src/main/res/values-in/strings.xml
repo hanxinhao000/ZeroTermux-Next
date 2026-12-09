@@ -148,9 +148,12 @@
     <string name="ssh_first">Host SSH lebih dulu</string>
     <string name="start_page">Halaman awal</string>
     <string name="sync">Sinkronisasi</string>
+    <string name="sync_group_method">Metode sinkronisasi</string>
+    <string name="sync_group_connection">Koneksi</string>
+    <string name="sync_group_status">Status sinkronisasi</string>
     <string name="sync_not_configured">Belum dikonfigurasi</string>
     <string name="sync_webdav_url">URL server WebDAV</string>
-    <string name="sync_worker_url">URL layanan sinkronisasi yang kompatibel</string>
+    <string name="sync_worker_url">URL Worker</string>
     <string name="sync_optional_user">Nama pengguna (opsional)</string>
     <string name="sync_optional_directory">Folder jarak jauh (opsional)</string>
     <string name="save_sync_config">Simpan konfigurasi</string>
@@ -220,7 +223,7 @@
     <string name="sync_secret_clear">Hapus</string>
     <string name="sync_secret_unreadable">Kata sandi atau token tersimpan tidak dapat dibaca. Masukkan kembali.</string>
     <string name="sync_workers_deploy">Deploy ke Cloudflare</string>
-    <string name="sync_workers_deploy_hint">Halaman deploy menanyakan token; masukkan token yang sama di kolom Token API.</string>
+    <string name="sync_workers_deploy_hint">Proses deploy meminta Anda menetapkan token. Setelah selesai, masukkan token yang sama di kolom %1$s di bawah.</string>
     <string name="sync_auto">Sinkronisasi konfigurasi otomatis</string>
     <string name="sync_auto_hint">Saat kembali ke aplikasi: mengunggah perubahan konfigurasi maksimal sekali setiap 24 jam selama jarak jauh tidak berubah, melaporkan perubahan jarak jauh tanpa mengunduhnya, dan tidak pernah menyinkronkan kunci privat.</string>
     <string name="sync_snapshots">Cadangan sebelum sinkronisasi</string>

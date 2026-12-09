@@ -150,9 +150,12 @@
     <string name="ssh_first">SSH 主机优先</string>
     <string name="start_page">默认打开页</string>
     <string name="sync">同步</string>
+    <string name="sync_group_method">同步方式</string>
+    <string name="sync_group_connection">连接</string>
+    <string name="sync_group_status">同步状态</string>
     <string name="sync_not_configured">未配置</string>
     <string name="sync_webdav_url">WebDAV 服务器地址</string>
-    <string name="sync_worker_url">兼容的同步服务地址</string>
+    <string name="sync_worker_url">Worker 地址</string>
     <string name="sync_optional_user">用户名（可选）</string>
     <string name="sync_optional_directory">远程目录（可选）</string>
     <string name="save_sync_config">保存配置</string>
@@ -222,16 +225,16 @@
     <string name="sync_secret_clear">清除</string>
     <string name="sync_secret_unreadable">保存的密码或令牌无法读取，请重新填写</string>
     <string name="sync_workers_deploy">部署到 Cloudflare</string>
-    <string name="sync_workers_deploy_hint">部署时会让你设置令牌，把同一个令牌填到 API 令牌栏。</string>
+    <string name="sync_workers_deploy_hint">部署时需设置令牌，部署完成后请将同一令牌填入下方的 %1$s。</string>
     <string name="sync_auto">自动同步配置</string>
     <string name="sync_auto_hint">应用回到前台时检查：远端未变化时配置改动每 24 小时最多上传一次，远端有变化只报告不下载，也不同步私钥。</string>
-    <string name="sync_snapshots">同步前的留底</string>
-    <string name="sync_snapshots_empty">暂无留底</string>
+    <string name="sync_snapshots">同步前的版本</string>
+    <string name="sync_snapshots_empty">暂无记录</string>
     <string name="sync_snapshot_origin_local">本机</string>
     <string name="sync_snapshot_origin_remote">远端</string>
     <string name="sync_snapshot_restore">恢复</string>
-    <string name="sync_snapshot_confirm_title">恢复这份留底？</string>
-    <string name="sync_snapshot_confirm_body">留底内容将替换本机对应的设置，不会上传。</string>
+    <string name="sync_snapshot_confirm_title">恢复这个版本？</string>
+    <string name="sync_snapshot_confirm_body">此版本将替换本机对应的设置，不会上传。</string>
     <plurals name="sync_keys_upload">
         <item quantity="other">将上传 %1$d 把私钥</item>
     </plurals>
