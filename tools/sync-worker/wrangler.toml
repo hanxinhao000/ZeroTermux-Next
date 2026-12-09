@@ -1,0 +1,8 @@
+name = "zerotermux-sync"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+
+# No id on purpose: the first deploy (wrangler deploy, or the Deploy to
+# Cloudflare button) creates the namespace and writes its id back here.
+[[kv_namespaces]]
+binding = "SYNC_KV"

@@ -20,7 +20,8 @@
 //   6. Copy the Worker's address (https://<name>.<subdomain>.workers.dev), then in the app
 //      choose Sync → Workers, paste the address and the same token.
 //
-// Command line alternative: see wrangler.toml.example next to this file.
+// Other ways to deploy: the Deploy to Cloudflare button, or wrangler with the wrangler.toml
+// next to this file (doc/runtime.md, "App sync").
 //
 // Errors the app maps to its own messages: a missing KV binding answers
 // {"error":"missing_kv_binding"}, a missing token {"error":"missing_token"}, and a wrong

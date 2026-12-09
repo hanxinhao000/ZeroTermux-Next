@@ -1,0 +1,4 @@
+# Bearer token the app sends with every request. The Deploy to Cloudflare page
+# asks for this value: pick a long random string (for example the output of
+# `openssl rand -hex 32`) and enter the same value in the app's sync settings.
+SYNC_TOKEN=
