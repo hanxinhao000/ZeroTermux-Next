@@ -125,13 +125,8 @@ def http_get(url, timeout=HTTP_TIMEOUT):
         fail(f"download failed for {url}: {error}")
 
 
-def download(url, dest, expected_sha256=None):
-    """Download [url] to [dest] through a .part file, verifying [expected_sha256]."""
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.is_file() and (expected_sha256 is None or sha256_file(dest) == expected_sha256):
-        return dest
-    part = dest.with_name(dest.name + ".part")
+def _stream_download(url, part):
+    """Stream [url] into [part]; returns the SHA256 of what was written."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     digest = hashlib.sha256()
     try:
@@ -147,10 +142,38 @@ def download(url, dest, expected_sha256=None):
     except OSError as error:
         part.unlink(missing_ok=True)
         fail(f"download failed for {url}: {error}")
-    actual = digest.hexdigest()
-    if expected_sha256 is not None and actual != expected_sha256:
+    return digest.hexdigest()
+
+
+def download(url, dest, expected_sha256):
+    """Download [url] to [dest] through a .part file, verifying [expected_sha256].
+
+    The checksum is mandatory: every caller knows the value it expects, and a
+    cached file is only reused when it still matches.
+    """
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.is_file() and sha256_file(dest) == expected_sha256:
+        return dest
+    part = dest.with_name(dest.name + ".part")
+    actual = _stream_download(url, part)
+    if actual != expected_sha256:
         part.unlink(missing_ok=True)
         fail(f"SHA256 mismatch for {url}: expected {expected_sha256}, got {actual}")
+    part.replace(dest)
+    return dest
+
+
+def fetch(url, dest):
+    """Stream [url] to [dest] unverified, never reusing a cached file.
+
+    For sources that publish no checksum (git-source tarballs): the caller
+    records the downloaded digest as the new pin.
+    """
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.name + ".part")
+    _stream_download(url, part)
     part.replace(dest)
     return dest
 
@@ -314,10 +337,11 @@ def find_release_asset(assets, abi):
 
 
 def asset_sha256(asset):
+    """The asset's sha256 digest; a release asset without one cannot be pinned."""
     digest = asset.get("digest") or ""
-    if digest.startswith("sha256:"):
-        return digest[len("sha256:"):]
-    return None
+    if not digest.startswith("sha256:"):
+        fail(f"release asset {asset.get('name')} has no sha256 digest")
+    return digest[len("sha256:"):]
 
 
 def github_release(repo, tag=None):
@@ -336,7 +360,7 @@ def check_release_asset(reg):
         for abi, entry in reg.get("files", {}).items():
             official = asset_sha256(find_release_asset(assets, abi))
             pinned = entry.get("sha256", "")
-            if official and official != pinned:
+            if official != pinned:
                 lines.append(f"  {abi}: 版本相同但 sha256 与 release digest 不一致")
     return {latest_tag}, lines
 
@@ -1007,14 +1031,13 @@ def update_termux_package(reg, version):
         official_sha = stanza.get("SHA256")
         if not filename:
             fail(f"{reg['name']} {target} {abi}: Packages 索引缺少 Filename")
+        if not official_sha:
+            fail(f"{reg['name']} {target} {abi}: Packages 索引条目 {filename} 缺少 SHA256")
         url = f"{repo}/{filename}"
         deb_path = CACHE_DIR / Path(filename).name
         # The Packages index SHA256 is the official checksum; download() enforces it.
         download(url, deb_path, official_sha)
-        actual = sha256_file(deb_path)
-        if official_sha and actual != official_sha:
-            fail(f"{url}: sha256 {actual} 与官方索引 {official_sha} 不一致")
-        files[abi] = {"url": url, "sha256": actual}
+        files[abi] = {"url": url, "sha256": official_sha}
     previous = reg.get("version")
     reg["version"] = target
     reg["files"] = files
@@ -1049,11 +1072,8 @@ def update_release_asset(reg, tag):
         official = asset_sha256(asset)
         suffix = posixpath.splitext(urllib.parse.urlparse(url).path)[1]
         cache_name = f"{reg['name']}-{target_tag}-{abi}{suffix}"
-        path = download(url, CACHE_DIR / cache_name, official)
-        actual = sha256_file(path)
-        if official and actual != official:
-            fail(f"{url}: sha256 {actual} 与 release digest {official} 不一致")
-        files[abi] = {"url": url, "sha256": actual}
+        download(url, CACHE_DIR / cache_name, official)
+        files[abi] = {"url": url, "sha256": official}
     previous = reg.get("version")
     reg["version"] = target_tag
     reg["files"] = files
@@ -1077,14 +1097,15 @@ def update_git_source(reg, ref, explicit_ref):
     if not sha:
         fail(f"{reg['name']}: GitHub 未返回 {ref} 的提交")
     tarball_url = codeload_tarball_url(repo, sha)
-    tarball = download(tarball_url, CACHE_DIR / f"{reg['name']}-{sha[:12]}.tar.gz")
+    tarball_path = CACHE_DIR / f"{reg['name']}-{sha[:12]}.tar.gz"
+    if sha == reg["commit"]:
+        # Re-pinning the registered commit: its digest is the only reference.
+        tarball = download(tarball_url, tarball_path, reg["tarball_sha256"])
+    else:
+        # codeload publishes no checksum for a new commit; the downloaded
+        # digest becomes the new pin, so the cache is never reused here.
+        tarball = fetch(tarball_url, tarball_path)
     actual = sha256_file(tarball)
-    pinned_sha = reg.get("tarball_sha256")
-    if sha == reg.get("commit") and pinned_sha and actual != pinned_sha:
-        fail(
-            f"{tarball_url}: sha256 {actual} 与登记的 {pinned_sha} 不一致，"
-            "同一提交的源码包不应变化"
-        )
     if explicit_ref:
         # --version named a ref (tag, branch or sha); record it as the version label.
         reg["version"] = ref
