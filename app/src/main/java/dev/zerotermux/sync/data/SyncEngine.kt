@@ -22,8 +22,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * One sync run at a time: collect the local configuration and keys, read the remote's two
- * objects, three-way merge both sides against the [SyncBaselineStore] content, confirm or
- * resolve conflicts, then conditionally write and apply.
+ * objects, three-way merge both sides against the [SyncBaselineStore] content kept for this
+ * target, confirm or resolve conflicts, then conditionally write and apply.
  *
  * Direction is no longer a timestamp comparison: each item — one host, profile, plugin, key,
  * or a whole settings section — is merged by which side changed since the baseline. A side
@@ -109,7 +109,7 @@ internal class SyncEngine(
             val config = settings.configuration.value ?: return@withContext
             if (!settings.autoSyncEnabled.value) return@withContext
             val localConfig = exportConfig()
-            val baseline = baselineStore.read()
+            val baseline = baselineStore.read(config)
             val baseConfig = baseline?.config ?: SyncAppConfig()
             val changed = SyncFileCodec.configFingerprint(localConfig) !=
                 SyncFileCodec.configFingerprint(baseConfig)
@@ -167,6 +167,7 @@ internal class SyncEngine(
                     )
                     // Keys bookkeeping carries over untouched: automatic runs never touch keys.
                     baselineStore.write(
+                        config,
                         SyncBaselineStore.Baseline(
                             config = localConfig,
                             keyFingerprints = baseline?.keyFingerprints.orEmpty(),
@@ -218,7 +219,7 @@ internal class SyncEngine(
             val keysEnabled = settings.keySyncEnabled.value
             val localKeys = if (keysEnabled) exportKeys() else emptyList()
             val localKeyFps = keyFingerprints(localKeys)
-            val baseline = baselineStore.read()
+            val baseline = baselineStore.read(config)
             val baseKeyFps = baseline?.keyFingerprints.orEmpty()
 
             val configRead = store.read(SyncObject.Config)
@@ -273,6 +274,7 @@ internal class SyncEngine(
                 // Nothing to exchange; still refresh the baseline so a first sync that found
                 // both sides identical stops counting as "never synced".
                 baselineStore.write(
+                    config,
                     SyncBaselineStore.Baseline(
                         config = mergedConfig,
                         keyFingerprints = mergedKeyFps ?: baseKeyFps,
@@ -367,6 +369,7 @@ internal class SyncEngine(
             if (incoming.isNotEmpty()) importConfig(mergedConfig)
             if (keysIncoming) importKeys(mergedKeys!!)
             baselineStore.write(
+                config,
                 SyncBaselineStore.Baseline(
                     config = mergedConfig,
                     keyFingerprints = mergedKeyFps ?: baseKeyFps,
@@ -390,7 +393,7 @@ internal class SyncEngine(
             val localConfig = exportConfig()
             val keysEnabled = settings.keySyncEnabled.value
             val localKeys = if (keysEnabled) exportKeys() else emptyList()
-            val baseline = baselineStore.read()
+            val baseline = baselineStore.read(config)
 
             val configRead = store.read(SyncObject.Config)
             val remote = configRead?.let { SyncFileCodec.decodeConfig(it.data) }
@@ -450,6 +453,7 @@ internal class SyncEngine(
             importConfig(remote.config)
             if (remoteKeys != null) importKeys(remoteKeys)
             baselineStore.write(
+                config,
                 SyncBaselineStore.Baseline(
                     config = remote.config,
                     keyFingerprints = if (keysEnabled) {

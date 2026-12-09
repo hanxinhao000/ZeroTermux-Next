@@ -182,8 +182,8 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val sync = LocalSyncSettings(application.getSharedPreferences("sync_config", Context.MODE_PRIVATE))
     /** Sync secrets (WebDAV password, Workers token) sealed like SSH key material, never in config. */
     val syncSecrets = AndroidSyncSecrets(application.getSharedPreferences("sync_secrets", Context.MODE_PRIVATE))
-    /** The last exchanged sync content and the pre-overwrite backups, in the app's files dir. */
-    private val syncBaseline = SyncBaselineStore(File(application.filesDir, "sync-baseline.json"))
+    /** The last exchanged sync content per destination and the pre-overwrite backups. */
+    private val syncBaseline = SyncBaselineStore(File(application.filesDir, "sync-baselines"))
     private val syncSnapshots = SyncSnapshotStore(File(application.filesDir, "sync-snapshots"))
     val syncService = SyncService(
         settings = sync,
