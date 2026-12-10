@@ -303,7 +303,8 @@ private fun parseTermuxColor(text: String): Int? {
         val green = component()
         val blue = component()
         (0xFF shl 24) or (red shl 16) or (green shl 8) or blue
-    } catch (e: Exception) {
+    } catch (e: NumberFormatException) {
+        // Not hex digits: an invalid value, as Termux's TerminalColors.parse treats it.
         null
     }
 }

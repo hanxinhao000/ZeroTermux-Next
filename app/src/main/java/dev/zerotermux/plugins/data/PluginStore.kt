@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONException
 
 internal val PluginCatalog = listOf(
     Plugin(
@@ -822,12 +823,14 @@ private const val OPAQUE = 0xFF000000.toInt()
 internal fun encodeKeyLayout(rows: List<List<String>>): String =
     JSONArray(rows.map { JSONArray(it) }).toString()
 
-internal fun decodeKeyLayout(stored: String): List<List<String>>? {
-    val array = runCatching { JSONArray(stored) }.getOrNull() ?: return null
-    return runCatching {
-        (0 until array.length()).map { i ->
-            val row = array.getJSONArray(i)
-            (0 until row.length()).map { row.getString(it) }
-        }
-    }.getOrNull()
+internal fun decodeKeyLayout(stored: String): List<List<String>>? = try {
+    val array = JSONArray(stored)
+    (0 until array.length()).map { i ->
+        val row = array.getJSONArray(i)
+        (0 until row.length()).map { row.getString(it) }
+    }
+} catch (e: JSONException) {
+    // Only encodeKeyLayout writes this value; anything else reads as no layout loaded.
+    Log.w("PluginStore", "stored key layout is not readable", e)
+    null
 }
