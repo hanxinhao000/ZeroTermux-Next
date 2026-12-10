@@ -25,6 +25,7 @@
     <string name="runtime_plugin_provided">%1$s 제공</string>
     <string name="runtime_root">root 필요</string>
     <string name="runtime_root_missing">root가 필요하지만 이 기기에는 root 권한이 없습니다</string>
+    <string name="runtime_root_grant_in_manager">root가 필요합니다. %1$s의 슈퍼유저 목록에서 ZeroTermux를 허용한 뒤 ZeroTermux를 완전히 종료하고 다시 여세요</string>
     <string name="runtime_root_device_unsupported">root가 필요하지만 이 Android 기기는 지원되지 않습니다</string>
     <string name="runtime_root_environment_unsupported">root가 필요하지만 선택한 환경은 지원되지 않습니다</string>
     <string name="runtime_root_request">root 필요, 탭하여 권한 요청</string>

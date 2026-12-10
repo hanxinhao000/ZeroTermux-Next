@@ -24,6 +24,7 @@
     <string name="runtime_plugin_provided">由 %1$s 提供</string>
     <string name="runtime_root">需要 root</string>
     <string name="runtime_root_missing">需要 root，但你的设备没有 root</string>
+    <string name="runtime_root_grant_in_manager">需要 root：请在 %1$s 的超级用户列表中授权 ZeroTermux，然后完全退出 ZeroTermux 再打开</string>
     <string name="runtime_root_device_unsupported">需要 root，但你的 Android 不受支持</string>
     <string name="runtime_root_environment_unsupported">需要 root，但你选择的环境不受支持</string>
     <string name="runtime_root_request">需要 root，点按申请授权</string>

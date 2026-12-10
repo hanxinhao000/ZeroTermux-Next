@@ -25,6 +25,7 @@
     <string name="runtime_plugin_provided">Fourni par %1$s</string>
     <string name="runtime_root">Root requis</string>
     <string name="runtime_root_missing">Root requis, mais cet appareil n\'est pas rooté</string>
+    <string name="runtime_root_grant_in_manager">Root requis. Autorisez ZeroTermux dans la liste des superutilisateurs de %1$s, puis fermez complètement ZeroTermux et rouvrez-le</string>
     <string name="runtime_root_device_unsupported">Root requis, mais votre appareil Android n\'est pas pris en charge</string>
     <string name="runtime_root_environment_unsupported">Root requis, mais l\'environnement sélectionné n\'est pas pris en charge</string>
     <string name="runtime_root_request">Root requis, touchez pour demander l\'autorisation</string>

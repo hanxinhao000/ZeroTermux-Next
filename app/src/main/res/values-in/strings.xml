@@ -25,6 +25,7 @@
     <string name="runtime_plugin_provided">Disediakan oleh %1$s</string>
     <string name="runtime_root">Perlu root</string>
     <string name="runtime_root_missing">Perlu root, tetapi perangkat ini tidak di-root</string>
+    <string name="runtime_root_grant_in_manager">Perlu root. Izinkan ZeroTermux di daftar superuser %1$s, lalu tutup ZeroTermux sepenuhnya dan buka lagi</string>
     <string name="runtime_root_device_unsupported">Perlu root, tetapi perangkat Android Anda tidak didukung</string>
     <string name="runtime_root_environment_unsupported">Perlu root, tetapi lingkungan yang dipilih tidak didukung</string>
     <string name="runtime_root_request">Perlu root, ketuk untuk meminta otorisasi</string>

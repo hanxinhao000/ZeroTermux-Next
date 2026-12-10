@@ -17,6 +17,7 @@ import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.ROOTFS_RUNTIMES
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.allows
+import dev.zerotermux.common.keepTogether
 
 /**
  * Picks the runtime of a rootfs environment, when creating it and when editing it. Each option opens
@@ -63,7 +64,7 @@ internal fun RuntimeChoice(
                         onRequestRoot()
                     }
                 },
-                supporting = stringResource(root) + "\n" + stringResource(runtime.description),
+                supporting = root + "\n" + stringResource(runtime.description),
                 tag = if (runtime == RuntimeKind.ChrootNg) stringResource(R.string.runtime_experimental) else null,
                 enabled = available,
             )
@@ -112,22 +113,26 @@ internal fun Modifier.rowBleed(): Modifier = layout { measurable, constraints ->
  * The line that says whether a runtime needs root and, when it can't run, why. The runtime choice
  * and a start that a check stopped use the same words, so a failure points back to the choice.
  */
-internal fun runtimeSupportText(runtime: RuntimeKind, support: RuntimeSupport): Int {
+@Composable
+internal fun runtimeSupportText(runtime: RuntimeKind, support: RuntimeSupport): String {
+    // A root manager that hides su until it grants is named, so people know where to go.
+    if (support is RuntimeSupport.RootManagerGrantRequired) {
+        return stringResource(R.string.runtime_root_grant_in_manager, keepTogether(support.managerName))
+    }
     val needsRoot = runtime == RuntimeKind.Chroot
-    return when (support) {
+    return stringResource(when (support) {
         RuntimeSupport.Supported -> if (needsRoot) R.string.runtime_root else R.string.runtime_no_root
         RuntimeSupport.Checking ->
             if (needsRoot) R.string.runtime_root_checking else R.string.runtime_checking
         RuntimeSupport.Unasked -> R.string.runtime_root_request
         RuntimeSupport.RootRefused -> R.string.runtime_root_refused
         RuntimeSupport.RootFailed -> R.string.runtime_root_failed
-        is RuntimeSupport.RootManagerGrantRequired -> R.string.runtime_root_missing
-        RuntimeSupport.NotRooted -> R.string.runtime_root_missing
+        is RuntimeSupport.RootManagerGrantRequired, RuntimeSupport.NotRooted -> R.string.runtime_root_missing
         RuntimeSupport.DeviceUnsupported ->
             if (needsRoot) R.string.runtime_root_device_unsupported else R.string.runtime_no_root_device_unsupported
         RuntimeSupport.EnvironmentUnsupported ->
             if (needsRoot) R.string.runtime_root_environment_unsupported else R.string.runtime_no_root_environment_unsupported
-    }
+    })
 }
 
 /** The message an install failure maps to; shared by the environment card and install progress. */
@@ -140,26 +145,17 @@ internal val EnvironmentFailure.Install.failureLabel: Int
         EnvironmentFailure.Install.Files -> R.string.failure_install_files
     }
 
-/** Why a failed environment did not start or could not be installed: the check or download that stopped it. */
-internal val LinuxEnvironment.failureText: Int
-    get() = when (val failure = failure) {
-        is EnvironmentFailure.RuntimeCheck -> runtimeSupportText(runtime, failure.support)
-        is EnvironmentFailure.Install -> failure.failureLabel
-        EnvironmentFailure.PluginUnavailable -> R.string.failure_plugin_unavailable
-        is EnvironmentFailure.PluginScript -> R.string.failure_plugin_script
-        EnvironmentFailure.Storage -> R.string.failure_storage
-        null -> R.string.mock_start_failure
-    }
-
 /**
- * The failure line a failed environment shows: a plugin script's own error when it gave one,
- * the category copy otherwise.
+ * The failure line a failed environment shows, from the check or download that stopped it: a
+ * plugin script's own error when it gave one, the category copy otherwise.
  */
 @Composable
-internal fun LinuxEnvironment.failureMessage(): String {
-    val failure = failure
-    if (failure is EnvironmentFailure.PluginScript && !failure.message.isNullOrBlank()) {
-        return failure.message
-    }
-    return stringResource(failureText)
+internal fun LinuxEnvironment.failureMessage(): String = when (val failure = failure) {
+    is EnvironmentFailure.RuntimeCheck -> runtimeSupportText(runtime, failure.support)
+    is EnvironmentFailure.PluginScript ->
+        failure.message?.takeIf { it.isNotBlank() } ?: stringResource(R.string.failure_plugin_script)
+    is EnvironmentFailure.Install -> stringResource(failure.failureLabel)
+    EnvironmentFailure.PluginUnavailable -> stringResource(R.string.failure_plugin_unavailable)
+    EnvironmentFailure.Storage -> stringResource(R.string.failure_storage)
+    null -> stringResource(R.string.mock_start_failure)
 }

@@ -25,6 +25,7 @@
     <string name="runtime_plugin_provided">%1$s が提供</string>
     <string name="runtime_root">root が必要</string>
     <string name="runtime_root_missing">root が必要ですが、このデバイスは root 化されていません</string>
+    <string name="runtime_root_grant_in_manager">root が必要です。%1$s のスーパーユーザー一覧で ZeroTermux を許可し、ZeroTermux を完全に終了してから開き直してください</string>
     <string name="runtime_root_device_unsupported">root が必要ですが、この Android デバイスはサポート対象外です</string>
     <string name="runtime_root_environment_unsupported">root が必要ですが、選択した環境はサポート対象外です</string>
     <string name="runtime_root_request">root が必要。タップして許可をリクエスト</string>
