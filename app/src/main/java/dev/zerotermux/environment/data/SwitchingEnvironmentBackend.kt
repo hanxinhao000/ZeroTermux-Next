@@ -143,6 +143,9 @@ internal class SwitchingEnvironmentBackend(
     override suspend fun cancelInstall(id: Long) = active().cancelInstall(id)
     override fun install(id: Long) = active().install(id)
     override fun resumeInstalls() = active().resumeInstalls()
+    override suspend fun availableShells(id: Long): List<String>? = active().availableShells(id)
+    override suspend fun loginShell(id: Long): String? = active().loginShell(id)
+    override suspend fun setLoginShell(id: Long, shell: String): Boolean = active().setLoginShell(id, shell)
 
     companion object {
         /** Wires both backends over the app's shared stores; the installers are singletons. */
@@ -157,17 +160,22 @@ internal class SwitchingEnvironmentBackend(
             // The quick-add row names each new Termux environment after the distribution
             // label, numbered on duplicates like the creation screen's own rule.
             val termuxBaseName = app.getString(Distribution.Termux.label)
+            // The mock resolves real user environments' files the same way, so it needs
+            // the same paths and profile store the real backend launches with.
+            val paths = runtimePaths(app)
+            val profiles = RuntimeProfiles.store(app, showExamples = mockData.enabled.value)
             val mock = MockEnvironmentBackend(
                 preferences, termux, rootfs, app.filesDir, imports, termuxBaseName,
+                paths = paths, profiles = profiles,
             )
             val real = RealEnvironmentBackend(
                 preferences = preferences,
                 termux = termux,
                 rootfsInstaller = rootfs,
                 imports = imports,
-                paths = runtimePaths(app),
+                paths = paths,
                 sessions = sessions,
-                profiles = RuntimeProfiles.store(app, showExamples = mockData.enabled.value),
+                profiles = profiles,
                 probe = RuntimeProbes.probe(app),
                 pluginRuntime = PluginRuntime(app),
                 plugins = PluginHosts.store(app).plugins,

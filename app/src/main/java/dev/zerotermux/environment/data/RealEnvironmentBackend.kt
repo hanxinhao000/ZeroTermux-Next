@@ -493,6 +493,25 @@ internal class RealEnvironmentBackend(
         records.filter { it.profileId == profileId }.forEach { setProfile(it.id, null) }
     }
 
+    // -- login shell ---------------------------------------------------------
+
+    override suspend fun availableShells(id: Long): List<String>? {
+        val env = currentEnvironment(id) ?: return null
+        return environmentAvailableShells(filesDir, env, profiles.profiles.value.profileFor(env))
+    }
+
+    override suspend fun loginShell(id: Long): String? {
+        val env = currentEnvironment(id) ?: return null
+        return environmentLoginShell(filesDir, env, profiles.profiles.value.profileFor(env))
+    }
+
+    override suspend fun setLoginShell(id: Long, shell: String): Boolean {
+        val env = currentEnvironment(id) ?: return false
+        return environmentSetLoginShell(
+            filesDir, suPaths(), env, profiles.profiles.value.profileFor(env), shell,
+        )
+    }
+
     override suspend fun delete(id: Long): Boolean = deleteAll(setOf(id))
 
     override suspend fun deleteAll(ids: Set<Long>): Boolean {
@@ -1313,16 +1332,6 @@ internal class RealEnvironmentBackend(
         return true
     }
 
-    private data class LaunchOutcome(
-        val suPath: String,
-        val spawned: Boolean,
-        val timedOut: Boolean,
-        val exitCode: Int?,
-        val output: String?,
-    ) {
-        val ok: Boolean get() = !timedOut && exitCode == 0
-    }
-
     /**
      * [paths] with su resolved again: KernelSU's su "exists" only for authorized uids
      * and that answer can change while the app runs.
@@ -1339,56 +1348,6 @@ internal class RealEnvironmentBackend(
             output = outcome?.output?.let(::suOutputHead),
         )
 
-    /**
-     * Runs a LaunchSpec to completion with a timeout; used for ruri teardown, ownership
-     * restore and deletes, not sessions. The output is captured bounded — merged stdout
-     * and stderr — because a failed su run's first lines are what the problem report
-     * needs; a run that succeeds quietly captures nothing.
-     */
-    private suspend fun runLaunchSpec(spec: LaunchSpec, timeoutMs: Long): LaunchOutcome =
-        withContext(Dispatchers.IO) {
-            val process = try {
-                ProcessBuilder(listOf(spec.executable) + spec.arguments).apply {
-                    environment().clear()
-                    environment().putAll(spec.environment)
-                    directory(File(spec.workingDirectory))
-                    redirectErrorStream(true)
-                }.start()
-            } catch (e: Exception) {
-                return@withContext LaunchOutcome(spec.executable, false, false, null, e.toString())
-            }
-            process.feedStdinScript(spec)
-            val output = StringBuilder()
-            val reader = Thread {
-                // A timed-out su is destroyed while this thread reads; its closed stream
-                // ends the read with an IOException, and what was read so far is kept.
-                try {
-                    process.inputStream.bufferedReader().useLines { lines ->
-                        lines.forEach {
-                            if (output.length < LAUNCH_OUTPUT_LIMIT) output.appendLine(it)
-                        }
-                    }
-                } catch (e: IOException) {
-                    Log.d(TAG, "su output ended: ${e.message}")
-                }
-            }
-            reader.isDaemon = true
-            reader.start()
-            val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                process.waitFor(10, TimeUnit.SECONDS)
-            }
-            reader.join(1_000)
-            LaunchOutcome(
-                suPath = spec.executable,
-                spawned = true,
-                timedOut = !finished,
-                exitCode = if (finished) process.exitValue() else null,
-                output = output.toString().ifEmpty { null },
-            )
-        }
-
     private companion object {
         const val TAG = "RealEnvironmentBackend"
         const val FIRST_SESSION_ID = 1_000_000L
@@ -1398,8 +1357,6 @@ internal class RealEnvironmentBackend(
         const val TEARDOWN_TIMEOUT_MS = 30_000L
         const val RESTORE_TIMEOUT_MS = 120_000L
         const val DELETE_TIMEOUT_MS = 120_000L
-        /** Cap on the output one one-shot su run keeps for diagnostics. */
-        const val LAUNCH_OUTPUT_LIMIT = 64 * 1024
         /** One-shot `runtime.*` calls (create, stop, status) and the delete-time stop script. */
         const val RUNTIME_CALL_TIMEOUT_MS = 120_000L
         /** How long `runtime.start` may take to answer before the call counts as timed out. */
@@ -1412,6 +1369,68 @@ internal class RealEnvironmentBackend(
         const val PLUGIN_CREATED_NAME = "plugin-runtime-created"
     }
 }
+
+internal data class LaunchOutcome(
+    val suPath: String,
+    val spawned: Boolean,
+    val timedOut: Boolean,
+    val exitCode: Int?,
+    val output: String?,
+) {
+    val ok: Boolean get() = !timedOut && exitCode == 0
+}
+
+/**
+ * Runs a LaunchSpec to completion with a timeout; used for ruri teardown, ownership
+ * restore, deletes and elevated passwd writes, not sessions. The output is captured
+ * bounded — merged stdout and stderr — because a failed su run's first lines are what
+ * the problem report needs; a run that succeeds quietly captures nothing.
+ */
+internal suspend fun runLaunchSpec(spec: LaunchSpec, timeoutMs: Long): LaunchOutcome =
+    withContext(Dispatchers.IO) {
+        val process = try {
+            ProcessBuilder(listOf(spec.executable) + spec.arguments).apply {
+                environment().clear()
+                environment().putAll(spec.environment)
+                directory(File(spec.workingDirectory))
+                redirectErrorStream(true)
+            }.start()
+        } catch (e: Exception) {
+            return@withContext LaunchOutcome(spec.executable, false, false, null, e.toString())
+        }
+        process.feedStdinScript(spec)
+        val output = StringBuilder()
+        val reader = Thread {
+            // A timed-out su is destroyed while this thread reads; its closed stream
+            // ends the read with an IOException, and what was read so far is kept.
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach {
+                        if (output.length < LAUNCH_OUTPUT_LIMIT) output.appendLine(it)
+                    }
+                }
+            } catch (e: IOException) {
+                Log.d("RealEnvironmentBackend", "su output ended: ${e.message}")
+            }
+        }
+        reader.isDaemon = true
+        reader.start()
+        val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+        if (!finished) {
+            process.destroyForcibly()
+            process.waitFor(10, TimeUnit.SECONDS)
+        }
+        reader.join(1_000)
+        LaunchOutcome(
+            suPath = spec.executable,
+            spawned = true,
+            timedOut = !finished,
+            exitCode = if (finished) process.exitValue() else null,
+            output = output.toString().ifEmpty { null },
+        )
+    }
+
+private const val LAUNCH_OUTPUT_LIMIT = 64 * 1024
 
 /**
  * /proc/mounts as text, or null when it cannot be read. Null is not "no mounts": the caller

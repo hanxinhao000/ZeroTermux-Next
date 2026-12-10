@@ -32,7 +32,10 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.cardStatus
+import dev.zerotermux.environment.profileFor
 import dev.zerotermux.plugins.PluginServices
+import dev.zerotermux.runtime.RuntimePaths
+import dev.zerotermux.runtime.TERMUX_PREFIX
 import java.io.File
 
 
@@ -99,6 +102,27 @@ internal interface EnvironmentBackend {
      * failure waits for the explicit [install] retry.
      */
     fun resumeInstalls()
+
+    /**
+     * The guest-absolute shells [id]'s sessions may start with; null where the runtime
+     * offers no choice — AVF and plugin runtimes — which is how the interface says
+     * "unsupported" (the details page hides the picker on null). An empty list means
+     * the runtime supports a choice but found no shell to offer.
+     */
+    suspend fun availableShells(id: Long): List<String>?
+
+    /**
+     * The shell [id]'s next session starts, guest-absolute; null like [availableShells].
+     */
+    suspend fun loginShell(id: Long): String?
+
+    /**
+     * Points [id]'s future sessions at [shell], which must come from [availableShells];
+     * a running environment picks the change up from its next session. False when the
+     * runtime is unsupported, the environment is gone, the shell is not listed, or the
+     * write failed.
+     */
+    suspend fun setLoginShell(id: Long, shell: String): Boolean
 }
 
 internal class MockEnvironmentBackend(
@@ -110,6 +134,9 @@ internal class MockEnvironmentBackend(
     /** The name a new Termux environment starts with before numbering; resolved once by the caller. */
     private val termuxBaseName: String = "Termux",
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    /** Same stores the real backend gets; null in tests, where the elevated write cannot run. */
+    private val paths: RuntimePaths? = null,
+    private val profiles: RuntimeProfileStore? = null,
 ) : EnvironmentBackend {
     init {
         // The legacy termux_enabled flag becomes a normal record and its files-root
@@ -145,6 +172,24 @@ internal class MockEnvironmentBackend(
         TerminalSession(1, 1, 1, "~/projects/zerotermux-next", "./gradlew assembleDebug", loadedAt - 6 * MINUTE),
         TerminalSession(2, 1, 2, "~", "htop", loadedAt - 31 * MINUTE, runningProgram = "htop"),
     )
+    /**
+     * Example rows have no files on disk, so their shell state is canned: the current
+     * shell plus the picker's choices, varied so every state the interface can show is
+     * visible — a default, a customized rootfs choice and a Termux one. setLoginShell
+     * edits the in-memory override like rename edits the row; resetExamples drops it.
+     */
+    private data class ExampleShells(val current: String, val choices: List<String>)
+
+    private val exampleShells = mapOf(
+        0L to ExampleShells("/bin/sh", listOf("/bin/sh", "/bin/ash", "/bin/bash")),
+        1L to ExampleShells("/bin/zsh", listOf("/bin/bash", "/bin/zsh", "/bin/dash", "/bin/sh")),
+        2L to ExampleShells("/bin/bash", listOf("/bin/bash", "/bin/sh")),
+        3L to ExampleShells(
+            "$TERMUX_PREFIX/bin/zsh",
+            listOf("$TERMUX_PREFIX/bin/bash", "$TERMUX_PREFIX/bin/zsh", "$TERMUX_PREFIX/bin/fish"),
+        ),
+    )
+    private val exampleShellOverrides = mutableMapOf<Long, String>()
     private val nextSessionId = java.util.concurrent.atomic.AtomicLong(100L)
 
     private val loadedRecords = readEnvironmentRecords(preferences)
@@ -209,6 +254,35 @@ internal class MockEnvironmentBackend(
             .filter { it.isNativeTermux }
             .filter { termux.stateOf(it.id) !is TermuxInstaller.State.Failed }
             .forEach { install(it.id) }
+    }
+
+    // -- login shell ---------------------------------------------------------
+
+    override suspend fun availableShells(id: Long): List<String>? {
+        val env = state.value.environments.find { it.id == id } ?: return null
+        if (!env.isUserCreated) return exampleShells[env.id]?.choices
+        return environmentAvailableShells(filesDir, env, profiles?.profiles?.value?.profileFor(env))
+    }
+
+    override suspend fun loginShell(id: Long): String? {
+        val env = state.value.environments.find { it.id == id } ?: return null
+        if (!env.isUserCreated) {
+            return exampleShellOverrides[env.id] ?: exampleShells[env.id]?.current
+        }
+        return environmentLoginShell(filesDir, env, profiles?.profiles?.value?.profileFor(env))
+    }
+
+    override suspend fun setLoginShell(id: Long, shell: String): Boolean {
+        val env = state.value.environments.find { it.id == id } ?: return false
+        if (!env.isUserCreated) {
+            val choices = exampleShells[env.id]?.choices ?: return false
+            if (shell !in choices) return false
+            exampleShellOverrides[env.id] = shell
+            return true
+        }
+        return environmentSetLoginShell(
+            filesDir, paths, env, profiles?.profiles?.value?.profileFor(env), shell,
+        )
     }
 
     override fun install(id: Long) {
@@ -400,6 +474,7 @@ internal class MockEnvironmentBackend(
             )
         }
         preferences.edit { putBoolean("examples", showExamples) }
+        exampleShellOverrides.clear()
     }
 
     override fun rename(id: Long, name: String) {

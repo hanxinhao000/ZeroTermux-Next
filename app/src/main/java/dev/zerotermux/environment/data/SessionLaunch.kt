@@ -18,9 +18,6 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-/** Turns the selected shell into a login shell: bash and dash both accept -l. */
-private val LOGIN_SHELL_ARGS = listOf("-l")
-
 /**
  * Where a rootfs environment's unpacked root filesystem lives: next to its home, under the
  * same per-environment directory the documents provider uses.
@@ -68,8 +65,9 @@ internal object PluginSessionCommands {
 }
 
 /**
- * The shell a Termux session starts: the guest path of bash when the bootstrap installed it,
- * sh otherwise. The prefix location inside the guest is fixed by [ProotLaunch.termuxLaunch].
+ * The default shell of a Termux environment — the guest path of bash when the bootstrap
+ * installed it, sh otherwise. The prefix location inside the guest is fixed by
+ * [ProotLaunch.termuxLaunch]. Sessions prefer [termuxLoginShell]'s ~/.termux/shell choice.
  */
 internal fun termuxShell(filesDir: File, id: Long): String {
     return if (File(termuxPrefixDir(filesDir, id), "bin/bash").isFile) {
@@ -79,7 +77,7 @@ internal fun termuxShell(filesDir: File, id: Long): String {
     }
 }
 
-/** The shell inside a rootfs environment: /bin/bash when present, /bin/sh otherwise. */
+/** The default shell inside a rootfs environment: /bin/bash when present, /bin/sh otherwise. */
 internal fun rootfsShell(rootfsDir: File): String =
     if (File(rootfsDir, "bin/bash").isFile) "/bin/bash" else "/bin/sh"
 
@@ -111,7 +109,7 @@ internal fun sessionLaunch(
         RuntimeKind.Termux -> ProotLaunch.termuxLaunch(
             paths,
             termuxEnvDir(File(paths.filesDir), environment.id).path,
-            shell, LOGIN_SHELL_ARGS,
+            shell, loginShellArgs(shell),
             mapOf("SHELL" to shell) + ZtLib.env(termux = true),
             binds = listOf(ZtLib.bind(File(paths.filesDir), termux = true)),
         )
@@ -146,7 +144,7 @@ internal fun environmentLaunchSpec(
     RuntimeKind.Termux -> sessionLaunch(
         environment, null, paths,
         rootfsDir = "", homeDir = "/",
-        shell = termuxShell(filesDir, environment.id),
+        shell = termuxLoginShell(filesDir, environment.id),
     )
     RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> {
         val rootfs = environmentRootfsDir(filesDir, environment)
@@ -164,7 +162,7 @@ internal fun environmentLaunchSpec(
             environment, profile, paths,
             rootfsDir = rootfs.path,
             homeDir = if (profile?.fakeRoot == false) "/" else "/root",
-            shell = rootfsShell(rootfs),
+            shell = rootfsLoginShell(rootfs, rootfsSessionUid(environment.runtime, profile?.fakeRoot)),
         ).let { spec ->
             if (environment.runtime == RuntimeKind.PRoot) spec.withLink2SymlinkDir(rootfs) else spec
         }
@@ -191,13 +189,13 @@ private fun pluginRuntimeLaunch(
     writeFakeProcFiles(File(rootfs))
     // The library bind needs its mountpoint inside an existing rootfs, like the rootfs branch.
     File(rootfs).takeIf { it.isDirectory }?.let(ZtLib::ensureGuestDir)
-    val shell = rootfsShell(File(rootfs))
+    val shell = rootfsLoginShell(File(rootfs), 0)
     val command = PluginSessionCommands.get(environment.id)
     return ProotLaunch.rootfsLaunch(
         paths = paths,
         rootfs = rootfs,
         program = if (command.isNullOrBlank()) shell else "/bin/sh",
-        args = if (command.isNullOrBlank()) LOGIN_SHELL_ARGS else listOf("-c", command),
+        args = if (command.isNullOrBlank()) loginShellArgs(shell) else listOf("-c", command),
         extraEnv = mapOf("HOME" to "/root", "SHELL" to shell) + ZtLib.env(termux = false),
         fakeRoot = true,
         binds = listOf(ZtLib.bind(filesDir, termux = false)),
@@ -341,13 +339,13 @@ private fun guestCommand(
     ) {
         return "/bin/sh" to listOf("-c", archKeyringInitCommand(shell))
     }
-    return shell to LOGIN_SHELL_ARGS
+    return shell to loginShellArgs(shell)
 }
 
 private fun archKeyringInitCommand(shell: String): String =
     "mkdir -p /var/lib/pacman && pacman-key --init && pacman-key --populate" +
         " && touch /var/lib/pacman/keyring-init" +
-        "; exec $shell${LOGIN_SHELL_ARGS.joinToString("") { " $it" }}"
+        "; exec $shell${loginShellArgs(shell).joinToString("") { " $it" }}"
 
 /**
  * Pins PRoot's --link2symlink backing store at <rootfs>/.l2s and exports it as

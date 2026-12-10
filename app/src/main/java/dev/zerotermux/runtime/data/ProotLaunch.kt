@@ -8,8 +8,8 @@ import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.TERMUX_PREFIX
 
-private const val TERMUX_HOME = "/data/data/com.termux/files/home"
-private const val TERMUX_CACHE = "/data/data/com.termux/cache"
+internal const val TERMUX_HOME = "/data/data/com.termux/files/home"
+internal const val TERMUX_CACHE = "/data/data/com.termux/cache"
 
 /** The uname machine field the guest sees; the app only builds arm64. */
 private const val GUEST_MACHINE = "aarch64"

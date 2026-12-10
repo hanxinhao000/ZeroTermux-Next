@@ -68,6 +68,9 @@ private class StubBackend(val tag: String) : EnvironmentBackend {
     override suspend fun cancelInstall(id: Long) { calls += "cancel:$id" }
     override fun install(id: Long) { calls += "install:$id" }
     override fun resumeInstalls() { calls += "resume" }
+    override suspend fun availableShells(id: Long): List<String>? { calls += "shells:$id"; return null }
+    override suspend fun loginShell(id: Long): String? { calls += "loginShell:$id"; return null }
+    override suspend fun setLoginShell(id: Long, shell: String): Boolean { calls += "setShell:$id"; return true }
 }
 
 class MockDataTest {

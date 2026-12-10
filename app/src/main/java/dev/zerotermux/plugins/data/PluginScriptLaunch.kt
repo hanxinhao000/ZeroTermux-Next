@@ -5,7 +5,7 @@ import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.data.chrootOptions
 import dev.zerotermux.environment.data.environmentRootfsDir
 import dev.zerotermux.environment.data.requireProfile
-import dev.zerotermux.environment.data.rootfsShell
+import dev.zerotermux.environment.data.rootfsLoginShell
 import dev.zerotermux.environment.data.sessionDnsContent
 import dev.zerotermux.environment.data.writeIfChanged
 import dev.zerotermux.plugins.PLUGIN_ID
@@ -135,7 +135,8 @@ internal object PluginScriptLaunch {
         )
         val homeDir = if (p.fakeRoot == false) "/" else "/root"
         val env = linkedMapOf<String, String>()
-        env += mapOf("HOME" to homeDir, "SHELL" to rootfsShell(rootfs))
+        // A chroot session always runs as root, so uid 0's passwd line is the login shell.
+        env += mapOf("HOME" to homeDir, "SHELL" to rootfsLoginShell(rootfs, 0))
         env += pluginEnvMap(plugin.id, guestPlugin, guestData)
         env += extraEnv
         if (requestFile != null) env["ZT_REQUEST"] = "$guestData/$requestFile"
