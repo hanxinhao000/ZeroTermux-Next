@@ -49,7 +49,6 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.FACT_SEPARATOR
-import dev.zerotermux.common.RollingNumber
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.Distribution
@@ -319,18 +318,16 @@ private fun PhaseRow(label: String, state: PhaseState, fraction: Float, detail: 
                 if (detail != null) {
                     Row {
                         // The counter only grows while a phase runs, so its fraction gives the roll direction.
-                        RollingNumber(
+                        Text(
                             text = detail,
-                            value = (fraction * 1_000_000).toLong(),
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant,
                         )
                         AnimatedVisibility(visible = rate != null, enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)), exit = fadeOut(tween(SHORT_UI_TRANSITION_MS))) {
                             Row {
                                 Text(FACT_SEPARATOR, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                                RollingNumber(
+                                Text(
                                     text = formatTransferRate(rate ?: 0L),
-                                    value = rate ?: 0L,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.onSurfaceVariant,
                                 )

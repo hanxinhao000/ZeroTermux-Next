@@ -1,29 +1,12 @@
 package dev.zerotermux.common
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -73,49 +56,3 @@ internal fun formatTransferRate(bytesPerSecond: Long): String {
 private const val RATE_TICK_MS = 1_000L
 private const val RATE_WINDOW_NS = 3_000_000_000L
 private const val MIN_SPAN_NS = 900_000_000L
-
-/**
- * A reading that changes every few seconds, drawn so each character of [text] that changes
- * rolls like a dial: up when [value] grew, down when it shrank. [value] only gives the
- * direction; [text] is what shows, formatted by the caller. Characters line up from the right, so a
- * value that gains a digit shifts the unit, not the digits people are reading. Figures are
- * tabular so the width does not wobble, and screen readers hear the whole text once.
- */
-@Composable
-internal fun RollingNumber(
-    text: String,
-    value: Long,
-    style: TextStyle,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    var shown by remember { mutableLongStateOf(value) }
-    val rising = value >= shown
-    SideEffect { shown = value }
-    val tabular = style.copy(fontFeatureSettings = "tnum")
-    Row(modifier.clearAndSetSemantics { contentDescription = text }) {
-        text.forEachIndexed { index, char ->
-            key(text.length - index) {
-                AnimatedContent(
-                    targetState = char,
-                    transitionSpec = {
-                        val direction = if (rising) 1 else -1
-                        (slideInVertically(tween(SHORT_UI_TRANSITION_MS)) { it * direction } + fadeIn(tween(SHORT_UI_TRANSITION_MS))) togetherWith
-                            (slideOutVertically(tween(SHORT_UI_TRANSITION_MS)) { -it * direction } + fadeOut(tween(SHORT_UI_TRANSITION_MS))) using
-                            SizeTransform(clip = true)
-                    },
-                    label = "rolling digit",
-                ) { shownChar ->
-                    Text(shownChar.toString(), style = tabular, color = color)
-                }
-            }
-        }
-    }
-}
-
-/**
- * The roll direction for a reading that only exists as text ("7 MB / 2.4 GB", "12%"): its
- * first number, kept to thousandths so a decimal step still counts.
- */
-internal fun leadingNumber(text: String): Long =
-    Regex("""\d+(?:\.\d+)?""").find(text)?.value?.toDouble()?.let { (it * 1000).toLong() } ?: 0L

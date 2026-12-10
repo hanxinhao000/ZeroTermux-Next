@@ -93,7 +93,6 @@ import dev.zerotermux.plugins.labelRes
 import java.text.DateFormat
 import java.util.Date
 import dev.zerotermux.common.FACT_SEPARATOR
-import dev.zerotermux.common.RollingNumber
 import dev.zerotermux.common.formatTransferRate
 import dev.zerotermux.common.rememberTransferRate
 import androidx.compose.animation.AnimatedVisibility
@@ -379,22 +378,20 @@ internal fun PluginDetail(
                     )
                     val rate = rememberTransferRate(download.downloadedBytes)
                     Row {
-                        RollingNumber(
+                        Text(
                             text = stringResource(
                                 R.string.install_bytes,
                                 formatBytes(download.downloadedBytes),
                                 formatBytes(download.totalBytes),
                             ),
-                            value = download.downloadedBytes,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
                         AnimatedVisibility(visible = rate != null, enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)), exit = fadeOut(tween(SHORT_UI_TRANSITION_MS))) {
                             Row {
                                 Text(FACT_SEPARATOR, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                                RollingNumber(
+                                Text(
                                     text = formatTransferRate(rate ?: 0L),
-                                    value = rate ?: 0L,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                 )

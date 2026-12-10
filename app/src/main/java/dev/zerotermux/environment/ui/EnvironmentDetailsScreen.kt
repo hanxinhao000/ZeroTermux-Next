@@ -64,8 +64,6 @@ import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
-import dev.zerotermux.common.RollingNumber
-import dev.zerotermux.common.leadingNumber
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
@@ -561,9 +559,8 @@ private const val MOCK_MEMORY = "1.21 / 3.80 GB"
 private fun Metric(label: String, value: String) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        RollingNumber(
+        Text(
             text = value,
-            value = leadingNumber(value),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
