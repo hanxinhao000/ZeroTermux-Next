@@ -28,6 +28,7 @@ import dev.zerotermux.settings.ui.DebugToggle
 import dev.zerotermux.settings.ui.HomeDisplayPage
 import dev.zerotermux.settings.ui.LanguageSettings
 import dev.zerotermux.settings.ui.LicenseDetailPage
+import dev.zerotermux.settings.ui.CommunityPage
 import dev.zerotermux.settings.ui.LicensesPage
 import dev.zerotermux.settings.ui.PermissionsPage
 import dev.zerotermux.plugins.ui.resolve
@@ -57,6 +58,7 @@ internal fun settingsTitle(page: Page): String = when (page) {
         Page.SshKeys -> stringResource(R.string.ssh_keys)
         Page.SshKeyDetail -> stringResource(R.string.ssh_key_details)
         Page.About -> stringResource(R.string.about)
+        Page.Community -> stringResource(R.string.community_groups)
         Page.Licenses, Page.LicenseDetail -> stringResource(R.string.open_source_licenses)
         Page.Sync -> stringResource(R.string.sync)
         Page.Ai -> stringResource(R.string.ai_assistant)
@@ -167,7 +169,15 @@ internal fun SettingsRoute(
                 modifier = modifier,
             )
         }
-        Page.About -> AboutPage(onLicenses = { nav.page = Page.Licenses }, modifier = modifier)
+        Page.About -> AboutPage(
+            onLicenses = { nav.page = Page.Licenses },
+            onCommunity = {
+                nav.communityFromReport = false
+                nav.page = Page.Community
+            },
+            modifier = modifier,
+        )
+        Page.Community -> CommunityPage(modifier = modifier)
         Page.Licenses -> LicensesPage(
             components = licenses?.components.orEmpty(),
             onOpen = {

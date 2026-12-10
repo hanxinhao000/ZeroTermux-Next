@@ -701,7 +701,7 @@ internal fun ZeroTermuxApp(
             val title = when (key.page) {
                 Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
                 Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.LicenseDetail, Page.Ai, Page.RuntimeProfiles,
-                Page.TerminalSettings -> settingsTitle(key.page)
+                Page.TerminalSettings, Page.Community -> settingsTitle(key.page)
                 Page.Repair -> stringResource(R.string.repair_mode)
                 Page.Creation -> stringResource(R.string.create_environment_title)
                 Page.Details -> stringResource(R.string.environment_details)
@@ -1017,7 +1017,7 @@ internal fun ZeroTermuxApp(
                     Page.Creation -> Unit
                     Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
                     Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.LicenseDetail, Page.Ai,
-                    Page.RuntimeProfiles, Page.TerminalSettings -> SettingsRoute(
+                    Page.RuntimeProfiles, Page.TerminalSettings, Page.Community -> SettingsRoute(
                         page = key.page,
                         keyId = key.itemId,
                         nav = nav,
@@ -1116,6 +1116,10 @@ internal fun ZeroTermuxApp(
                             state = session.state,
                             onSend = model::sendReport,
                             onClose = ::closePage,
+                            onCommunity = {
+                                nav.communityFromReport = true
+                                nav.page = Page.Community
+                            },
                             modifier = modifier,
                         )
                     }

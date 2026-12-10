@@ -686,6 +686,15 @@
     <string name="version_name">Version %1$s</string>
     <string name="ssh_key_details">Key details</string>
     <string name="about_summary">Manage Linux environments on Android: create and run distributions, connect to SSH hosts and extend it with plugins.</string>
+    <string name="community_groups">Community groups</string>
+    <string name="community_qq">QQ groups</string>
+    <string name="community_qq_quiet">Quiet group</string>
+    <string name="community_qq_quiet_note">join this one first</string>
+    <string name="community_qq_first">Group 1</string>
+    <string name="community_qq_second">Group 2</string>
+    <string name="community_telegram" translatable="false">Telegram</string>
+    <string name="community_copy_number">Copy group number</string>
+    <string name="community_open">Go to community groups</string>
     <string name="open_source_licenses">Open source licenses</string>
     <string name="license_modifications">Modifications</string>
     <string name="license_full_text">License text</string>

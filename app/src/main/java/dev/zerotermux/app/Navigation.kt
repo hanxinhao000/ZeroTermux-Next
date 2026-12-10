@@ -36,7 +36,7 @@ import dev.zerotermux.settings.Destination
 internal enum class Page {
     Settings, Debug, HomeDisplay, StartPage, Language, Permissions, Repair, Sync, SshKeys, SshKeyDetail,
     About, Licenses, LicenseDetail, Ai, Details, Terminal, SshTerminal, Creation, PluginDetail, PluginImport,
-    RuntimeProfiles, TerminalSettings, ProblemReport,
+    RuntimeProfiles, TerminalSettings, ProblemReport, Community,
 }
 
 /** Identifies one screen; a change of key is a page transition, anything else updates in place. */
@@ -72,11 +72,14 @@ internal class AppNavigation(startPage: Destination) {
     var pluginFromDetails by mutableStateOf(false)
     /** The page a problem report was opened from; back returns there. */
     var reportOrigin by mutableStateOf<Page?>(null)
+    /** Community groups opened from a problem report go back to the report; from About, back to About. */
+    var communityFromReport by mutableStateOf(false)
 
     private fun Page.parent(): Page? = when (this) {
         Page.SshKeyDetail -> Page.SshKeys
         Page.LicenseDetail -> Page.Licenses
         Page.Licenses -> Page.About
+        Page.Community -> if (communityFromReport) Page.ProblemReport else Page.About
         Page.Debug, Page.StartPage, Page.Language, Page.Sync, Page.SshKeys, Page.About, Page.HomeDisplay, Page.Ai,
         Page.RuntimeProfiles, Page.TerminalSettings -> Page.Settings
         Page.Permissions -> Page.Settings.takeIf { permissionsFromSettings }
@@ -114,6 +117,7 @@ internal class AppNavigation(startPage: Destination) {
             if (current == Page.Terminal) terminalFromDetails = false
             if (current == Page.PluginDetail) pluginFromDetails = false
             if (current == Page.ProblemReport) reportOrigin = null
+            if (current == Page.Community) communityFromReport = false
             page = parent
             return
         }
@@ -160,6 +164,7 @@ internal class AppNavigation(startPage: Destination) {
         terminalFromDetails = false
         pluginFromDetails = false
         reportOrigin = null
+        communityFromReport = false
     }
 
     companion object {
@@ -168,7 +173,7 @@ internal class AppNavigation(startPage: Destination) {
                 listOf(
                     it.destination.name, it.page?.name, it.environmentId, it.terminalSessionId, it.sshSessionId,
                     it.pluginId, it.sshKeyId, it.licenseId, it.createFor?.name, it.permissionsFromSettings, it.terminalFromDetails,
-                    it.pluginFromDetails, it.reportOrigin?.name,
+                    it.pluginFromDetails, it.reportOrigin?.name, it.communityFromReport,
                 )
             },
             restore = { saved ->
@@ -185,6 +190,7 @@ internal class AppNavigation(startPage: Destination) {
                     terminalFromDetails = saved[10] as Boolean
                     pluginFromDetails = saved[11] as Boolean
                     reportOrigin = (saved[12] as String?)?.let(Page::valueOf)
+                    communityFromReport = saved[13] as Boolean
                 }
             },
         )

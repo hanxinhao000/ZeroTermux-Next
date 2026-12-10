@@ -645,6 +645,14 @@
     <string name="version_name">版本 %1$s</string>
     <string name="ssh_key_details">密钥详情</string>
     <string name="about_summary">在 Android 上管理 Linux 环境：创建和运行发行版，连接 SSH 主机，用插件扩展功能。</string>
+    <string name="community_groups">社区群聊</string>
+    <string name="community_qq">QQ 群</string>
+    <string name="community_qq_quiet">潜水群</string>
+    <string name="community_qq_quiet_note">建议先加</string>
+    <string name="community_qq_first">1 群</string>
+    <string name="community_qq_second">2 群</string>
+    <string name="community_copy_number">复制群号</string>
+    <string name="community_open">前往社区群聊</string>
     <string name="open_source_licenses">开源许可</string>
     <string name="license_modifications">修改内容</string>
     <string name="license_full_text">许可证文本</string>

@@ -1,5 +1,8 @@
 package dev.zerotermux.settings.ui
 
+import dev.zerotermux.common.HomeGroupHeading
+import android.content.ClipboardManager
+import android.content.ClipData
 import androidx.core.net.toUri
 import android.content.Context
 import android.content.Intent
@@ -46,7 +49,7 @@ private fun LicenseText.resolved(): String {
 private fun linkDetail(url: String): String = url.removePrefix("https://").removePrefix("http://")
 
 @Composable
-internal fun AboutPage(onLicenses: () -> Unit, modifier: Modifier = Modifier) {
+internal fun AboutPage(onLicenses: () -> Unit, onCommunity: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     CenteredList(modifier) {
         item(key = "identity") {
@@ -88,7 +91,58 @@ internal fun AboutPage(onLicenses: () -> Unit, modifier: Modifier = Modifier) {
                         "github.com/hanxinhao000/ZeroTermux-Next",
                         R.drawable.ic_open_in_new,
                     ) { context.openLink("https://github.com/hanxinhao000/ZeroTermux-Next") }
-                    LinkRow(stringResource(R.string.open_source_licenses), null, R.drawable.ic_chevron, onLicenses)
+                    LinkRow(stringResource(R.string.community_groups), null, R.drawable.ic_chevron, onClick = onCommunity)
+                    LinkRow(stringResource(R.string.open_source_licenses), null, R.drawable.ic_chevron, onClick = onLicenses)
+                }
+            }
+        }
+    }
+}
+
+/** A QQ group: its name and number. QQ has no public link that joins a group, so the row copies the number. */
+private class QqGroup(val name: Int, val number: String, val note: Int? = null)
+
+private val QQ_GROUPS = listOf(
+    QqGroup(R.string.community_qq_quiet, "248022558", R.string.community_qq_quiet_note),
+    QqGroup(R.string.community_qq_first, "1062337587"),
+    QqGroup(R.string.community_qq_second, "885832352"),
+)
+
+private const val TELEGRAM_HANDLE = "zerotermux"
+
+/** Where people who use the app talk with each other and with the developers. */
+@Composable
+internal fun CommunityPage(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    CenteredList(modifier) {
+        item(key = "qq") {
+            Column {
+                HomeGroupHeading(stringResource(R.string.community_qq))
+                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column {
+                        QQ_GROUPS.forEach { group ->
+                            val name = stringResource(group.name)
+                            LinkRow(
+                                name,
+                                facts(group.number, group.note?.let { stringResource(it) }),
+                                R.drawable.ic_copy,
+                                onClickLabel = stringResource(R.string.community_copy_number),
+                            ) {
+                                context.getSystemService(ClipboardManager::class.java)
+                                    .setPrimaryClip(ClipData.newPlainText(name, group.number))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "telegram") {
+            Column {
+                HomeGroupHeading(stringResource(R.string.community_telegram))
+                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    LinkRow("@$TELEGRAM_HANDLE", null, R.drawable.ic_open_in_new) {
+                        context.openLink("https://t.me/$TELEGRAM_HANDLE")
+                    }
                 }
             }
         }
@@ -97,9 +151,10 @@ internal fun AboutPage(onLicenses: () -> Unit, modifier: Modifier = Modifier) {
 
 /** A card row; the trailing icon says whether it leaves the app (open in new) or opens a page (chevron). */
 @Composable
-private fun LinkRow(title: String, detail: String?, trailing: Int, onClick: () -> Unit) {
+private fun LinkRow(title: String, detail: String?, trailing: Int, onClickLabel: String? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).actionRow(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).actionRow(onClickLabel = onClickLabel, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {

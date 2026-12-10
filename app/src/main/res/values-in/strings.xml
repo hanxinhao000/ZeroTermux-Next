@@ -598,6 +598,14 @@
     <string name="version_name">Versi %1$s</string>
     <string name="ssh_key_details">Detail kunci</string>
     <string name="about_summary">Kelola lingkungan Linux di Android: buat dan jalankan distro, hubungkan ke host SSH, dan perluas dengan plugin.</string>
+    <string name="community_groups">Grup komunitas</string>
+    <string name="community_qq">Grup QQ</string>
+    <string name="community_qq_quiet">Grup santai</string>
+    <string name="community_qq_quiet_note">gabung ini lebih dulu</string>
+    <string name="community_qq_first">Grup 1</string>
+    <string name="community_qq_second">Grup 2</string>
+    <string name="community_copy_number">Salin nomor grup</string>
+    <string name="community_open">Buka grup komunitas</string>
     <string name="open_source_licenses">Lisensi sumber terbuka</string>
     <string name="license_modifications">Modifikasi</string>
     <string name="license_full_text">Teks lisensi</string>

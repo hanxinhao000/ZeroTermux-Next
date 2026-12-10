@@ -1,5 +1,6 @@
 package dev.zerotermux.report.ui
 
+import dev.zerotermux.common.AppActionRow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,7 @@ internal fun ProblemReportScreen(
     state: SendState,
     onSend: () -> Unit,
     onClose: () -> Unit,
+    onCommunity: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     CenteredList(modifier) {
@@ -191,6 +193,10 @@ internal fun ProblemReportScreen(
                     }
                 }
             }
+        }
+        // Some problems are quicker to sort out by asking people who use the app.
+        item(key = "community") {
+            AppActionRow(stringResource(R.string.community_open), onCommunity, icon = R.drawable.ic_forum)
         }
     }
 }

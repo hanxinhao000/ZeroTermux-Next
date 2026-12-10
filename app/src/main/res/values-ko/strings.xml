@@ -598,6 +598,14 @@
     <string name="version_name">버전 %1$s</string>
     <string name="ssh_key_details">키 세부정보</string>
     <string name="about_summary">Android에서 Linux 환경을 관리합니다. 배포판을 만들고 실행하고, SSH 호스트에 연결하고, 플러그인으로 기능을 확장합니다.</string>
+    <string name="community_groups">커뮤니티 그룹</string>
+    <string name="community_qq">QQ 그룹</string>
+    <string name="community_qq_quiet">조용한 그룹</string>
+    <string name="community_qq_quiet_note">먼저 가입 권장</string>
+    <string name="community_qq_first">그룹 1</string>
+    <string name="community_qq_second">그룹 2</string>
+    <string name="community_copy_number">그룹 번호 복사</string>
+    <string name="community_open">커뮤니티 그룹으로 이동</string>
     <string name="open_source_licenses">오픈소스 라이선스</string>
     <string name="license_modifications">수정 사항</string>
     <string name="license_full_text">라이선스 전문</string>

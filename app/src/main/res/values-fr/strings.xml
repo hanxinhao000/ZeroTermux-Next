@@ -598,6 +598,14 @@
     <string name="version_name">Version %1$s</string>
     <string name="ssh_key_details">Détails de la clé</string>
     <string name="about_summary">Gérez des environnements Linux sur Android : créez et exécutez des distributions, connectez-vous à des hôtes SSH et étendez l\'application avec des plugins.</string>
+    <string name="community_groups">Groupes de la communauté</string>
+    <string name="community_qq">Groupes QQ</string>
+    <string name="community_qq_quiet">Groupe calme</string>
+    <string name="community_qq_quiet_note">à rejoindre en premier</string>
+    <string name="community_qq_first">Groupe 1</string>
+    <string name="community_qq_second">Groupe 2</string>
+    <string name="community_copy_number">Copier le numéro du groupe</string>
+    <string name="community_open">Aller aux groupes de la communauté</string>
     <string name="open_source_licenses">Licences open source</string>
     <string name="license_modifications">Modifications</string>
     <string name="license_full_text">Texte de la licence</string>
