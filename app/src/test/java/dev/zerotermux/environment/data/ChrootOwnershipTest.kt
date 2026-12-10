@@ -183,9 +183,13 @@ class ChrootOwnershipTest {
         val restore = ChrootOwnership.restoreSpec(paths(), "/data/x/.restore-owners.sh", "/data/x/rootfs")
         assertEquals("/system/bin/su", restore?.executable)
         // The command reaches su's stdin shell as `exec …`; su gets the app environment.
-        assertEquals("exec sh /data/x/.restore-owners.sh\n", restore?.stdinScript)
+        assertEquals(listOf("--mount-master"), restore?.arguments)
+        assertTrue(restore?.stdinScript.orEmpty().contains("done < /proc/mounts || exit 1"))
+        assertTrue(restore?.stdinScript.orEmpty().endsWith("exec sh /data/x/.restore-owners.sh\n"))
         assertEquals(mapOf("PATH" to "/system/bin:/system/xbin"), restore?.environment)
         val delete = ChrootOwnership.deleteSpec(paths(), "/data/x/environments/1")
-        assertEquals("exec rm -rf /data/x/environments/1\n", delete?.stdinScript)
+        assertEquals(listOf("--mount-master"), delete?.arguments)
+        assertTrue(delete?.stdinScript.orEmpty().contains("done < /proc/mounts || exit 1"))
+        assertTrue(delete?.stdinScript.orEmpty().endsWith("exec rm -rf /data/x/environments/1\n"))
     }
 }
