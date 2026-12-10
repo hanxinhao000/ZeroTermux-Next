@@ -29,6 +29,7 @@ class RuriLaunchTest {
         prootTempDir = "$filesDir/tmp",
         chrootNgTempDir = "$filesDir/cng-tmp",
         suPath = "/system/bin/su",
+        environment = mapOf("PATH" to "/system/bin:/system/xbin"),
     )
 
     private fun launch(
@@ -79,17 +80,19 @@ class RuriLaunchTest {
         val spec = launch()
         assertEquals("/system/bin/su", spec.executable)
         assertEquals(filesDir, spec.workingDirectory)
-        assertTrue(spec.environment.isEmpty())
+        // su inherits the app environment: KernelSU rebuilds PATH from it, and a
+        // cleared environment would leave only /data/adb/ksu/bin on PATH.
+        assertEquals(mapOf("PATH" to "/system/bin:/system/xbin"), spec.environment)
+        // --mount-master puts ruri's binds in the global mount namespace so they
+        // outlive the app process and a later ruri -U can still see them.
+        assertEquals(listOf("--mount-master"), spec.arguments)
         assertEquals(
-            listOf(
-                "-c",
-                "'$nld/libruri.so' -u -m BIND:/sdcard /sdcard " +
-                    "-e HOME /root -e USER root " +
-                    "-e PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin " +
-                    "-e TERM xterm-256color -e LANG C.UTF-8 " +
-                    "$rootfs /bin/bash",
-            ),
-            spec.arguments,
+            "exec '$nld/libruri.so' -u -m BIND:/sdcard /sdcard " +
+                "-e HOME /root -e USER root " +
+                "-e PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin " +
+                "-e TERM xterm-256color -e LANG C.UTF-8 " +
+                "$rootfs /bin/bash\n",
+            spec.stdinScript,
         )
     }
 
@@ -286,15 +289,12 @@ class RuriLaunchTest {
             listOf("it's", "a b"),
         )
         assertEquals(
-            listOf(
-                "-c",
-                "'$nld/libruri.so' " +
-                    "-e HOME /root -e USER root " +
-                    "-e PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin " +
-                    "-e TERM xterm-256color -e LANG C.UTF-8 " +
-                    "'/opt/my rootfs' '/opt/my bin/tool' 'it'\\''s' 'a b'",
-            ),
-            spec.arguments,
+            "exec '$nld/libruri.so' " +
+                "-e HOME /root -e USER root " +
+                "-e PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin " +
+                "-e TERM xterm-256color -e LANG C.UTF-8 " +
+                "'/opt/my rootfs' '/opt/my bin/tool' 'it'\\''s' 'a b'\n",
+            spec.stdinScript,
         )
     }
 
@@ -307,15 +307,17 @@ class RuriLaunchTest {
         val spec = ChrootLaunch.stop(paths(), rootfs)
         assertEquals("/system/bin/su", spec.executable)
         assertEquals(filesDir, spec.workingDirectory)
-        assertEquals(listOf("-c", "'$nld/libruri.so' -U $rootfs"), spec.arguments)
+        // ruri -U unmounts in the same global namespace the launch used.
+        assertEquals(listOf("--mount-master"), spec.arguments)
+        assertEquals("exec '$nld/libruri.so' -U $rootfs\n", spec.stdinScript)
     }
 
     @Test
     fun stopQuotesTheRootfs() {
         val spec = ChrootLaunch.stop(paths(), "/data/my envs/debian/rootfs")
         assertEquals(
-            listOf("-c", "'$nld/libruri.so' -U '/data/my envs/debian/rootfs'"),
-            spec.arguments,
+            "exec '$nld/libruri.so' -U '/data/my envs/debian/rootfs'\n",
+            spec.stdinScript,
         )
         expectIllegalArgument { ChrootLaunch.stop(paths(), "relative/rootfs") }
         expectIllegalArgument { ChrootLaunch.stop(paths(), "/") }

@@ -23,6 +23,7 @@ class RuntimeLaunchTest {
         prootTempDir = "$filesDir/tmp",
         chrootNgTempDir = "$filesDir/cng-tmp",
         suPath = "/system/bin/su",
+        environment = mapOf("PATH" to "/system/bin:/system/xbin"),
     )
 
     /** The "spec" argument of every -b/--bind option, in order. */

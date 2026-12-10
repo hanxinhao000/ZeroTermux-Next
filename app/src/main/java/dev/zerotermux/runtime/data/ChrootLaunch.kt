@@ -11,7 +11,9 @@ import java.io.File
  * Launch arguments for ruri (https://github.com/RuriOSS/ruri), the
  * chroot (SU) runtime for distribution environments on rooted
  * devices. ruri ships as a static executable named libruri.so in the native
- * library directory and runs through `su -c`, like the other engines.
+ * library directory and runs through su like the other engines — work reaches
+ * the root shell on stdin, never through `-c`, which su implementations handle
+ * differently.
  *
  * The packaged build disables libcap and libseccomp (the Android NDK has
  * neither), so ruri offers no capability or seccomp options and none are
@@ -24,8 +26,9 @@ internal object ChrootLaunch {
     const val RURI_ENV_FILE = ".rurienv"
 
     /**
-     * `su -c '<libruri.so> <options> <rootfs> <program> <args>'`. ruri clears
-     * the container environment itself and presets PATH, TMPDIR, SHELL,
+     * su running `exec <libruri.so> <options> <rootfs> <program> <args>` — the command
+     * arrives on stdin, where every mainstream su's argument-free shell reads it.
+     * ruri clears the container environment itself and presets PATH, TMPDIR, SHELL,
      * TERM and LANG; the -e pairs then apply the same guest environment the
      * other rootfs engines get, so the container sees only those variables.
      * [workDir] is the guest working directory for -W; null leaves ruri's
@@ -42,13 +45,13 @@ internal object ChrootLaunch {
     ): LaunchSpec {
         val argv = ruriArguments(rootfs, options, program, args, extraEnv, workDir)
         val command = shellJoin(listOf(ruriPath(paths)) + argv)
-        return suSpec(paths, command)
+        return suSpec(paths, command, mountMaster = true)
     }
 
-    /** `su -c '<libruri.so> -U <rootfs>'`: kills the container's processes and unmounts its mounts. */
+    /** su running `exec <libruri.so> -U <rootfs>` on stdin: kills the container's processes and unmounts its mounts. */
     fun stop(paths: RuntimePaths, rootfs: String): LaunchSpec {
         val command = shellJoin(listOf(ruriPath(paths), "-U", normalizeRootfs(rootfs)))
-        return suSpec(paths, command)
+        return suSpec(paths, command, mountMaster = true)
     }
 
     /**
@@ -183,14 +186,34 @@ internal object ChrootLaunch {
         return dnsServers.joinToString("") { "nameserver $it\n" }
     }
 
-    /** The `su -c <command>` wrapper every ruri invocation shares; also used by ownership scripts. */
-    fun suSpec(paths: RuntimePaths, command: String): LaunchSpec =
+    /**
+     * `su` reading [script] — shell commands ending in a newline — from stdin.
+     * With [mountMaster] the spec asks su for the global mount namespace
+     * (`--mount-master`, supported by Magisk, KernelSU and APatch's apd): ruri's
+     * binds then outlive the app process, and `ruri -U` sees them from any
+     * later process. Without it the mounts live and die with the app's own
+     * namespace. The spec's whole environment is the app's own: KernelSU's
+     * su rebuilds PATH from what it inherits (an empty environment leaves it
+     * only /data/adb/ksu/bin, where `sh`, `chown`, `tar` and friends do not
+     * exist), and `-c` is deliberately avoided because su implementations
+     * disagree on it.
+     */
+    fun suScriptSpec(paths: RuntimePaths, script: String, mountMaster: Boolean = false): LaunchSpec =
         LaunchSpec(
             requireNotNull(paths.suPath) { "no su on PATH" },
-            listOf("-c", command),
-            emptyMap(),
+            if (mountMaster) listOf("--mount-master") else emptyList(),
+            paths.environment,
             paths.filesDir,
+            stdinScript = script,
         )
+
+    /**
+     * `su` running one shell [command] — already shell-quoted by the caller — as
+     * `exec <command>` on stdin, so the root shell's exit status is the command's.
+     * Also used by ownership scripts.
+     */
+    fun suSpec(paths: RuntimePaths, command: String, mountMaster: Boolean = false): LaunchSpec =
+        suScriptSpec(paths, "exec $command\n", mountMaster)
 
     private fun ruriPath(paths: RuntimePaths) = "${paths.nativeLibraryDir}/libruri.so"
 

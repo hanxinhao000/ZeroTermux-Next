@@ -3,6 +3,7 @@ package dev.zerotermux.environment
 import dev.zerotermux.environment.data.environmentLaunchSpec
 import dev.zerotermux.environment.data.sessionDnsContent
 import dev.zerotermux.environment.data.sessionLaunch
+import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.TERMUX_PREFIX
 import dev.zerotermux.runtime.data.ChrootLaunch
@@ -34,6 +35,7 @@ class SessionLaunchTest {
         prootTempDir = "$filesDir/tmp",
         chrootNgTempDir = "$filesDir/cng-tmp",
         suPath = "/system/bin/su",
+        environment = mapOf("PATH" to "/system/bin:/system/xbin"),
     )
 
     private fun environment(runtime: RuntimeKind, distribution: Distribution? = null) =
@@ -70,6 +72,10 @@ class SessionLaunchTest {
         val pairs = args.subList(envIndex + 1, args.size - 2)
         return pairs.associate { it.substringBefore('=') to it.substringAfter('=') }
     }
+
+    /** The shell command a chroot su spec carries on stdin, without the `exec` wrapper. */
+    private fun suCommand(spec: LaunchSpec): String =
+        spec.stdinScript!!.removePrefix("exec ").removeSuffix("\n")
 
     private fun chrootNgEnv(args: List<String>): Map<String, String> =
         args.windowed(2).filter { it[0] == "-E" }
@@ -243,7 +249,7 @@ class SessionLaunchTest {
         val spec = launch(RuntimeKind.Chroot)
         assertEquals("/system/bin/su", spec.executable)
         assertEquals(filesDir, spec.workingDirectory)
-        val command = spec.arguments[1]
+        val command = suCommand(spec)
         assertTrue(command.startsWith("'$nld/libruri.so' "))
         assertTrue(command.contains("-m BIND:/sdcard /sdcard"))
         assertTrue(command.contains("-W $home"))
@@ -263,7 +269,7 @@ class SessionLaunchTest {
     @Test
     fun chrootBindsReadOnlyPluginLib() {
         // The helper library mounts read-only where the engine supports it.
-        val command = launch(RuntimeKind.Chroot).arguments[1]
+        val command = suCommand(launch(RuntimeKind.Chroot))
         assertTrue(command.contains("-M BIND:$filesDir/zerotermux/lib /opt/zerotermux/lib"))
         assertTrue(command.contains("-e ZT_PLUGIN_LIB /opt/zerotermux/lib/zt.sh"))
     }
@@ -277,7 +283,7 @@ class SessionLaunchTest {
             cpuLimitPercent = 50, hostname = "build-box", readOnlyRoot = true,
         )
         val spec = launch(RuntimeKind.Chroot, serverProfile, homeDir = "/home/server")
-        val command = spec.arguments[1]
+        val command = suCommand(spec)
         assertTrue(command.split(" ").contains("-u"))
         assertTrue(command.contains("-t build-box"))
         assertTrue(command.contains("-l memory=2048M"))
@@ -298,7 +304,7 @@ class SessionLaunchTest {
             dns = listOf("1.1.1.1"),
             isolate = true, readOnlyRoot = true,
         )
-        val command = launch(RuntimeKind.Chroot, profile).arguments[1]
+        val command = suCommand(launch(RuntimeKind.Chroot, profile))
         // Read-only binds become -M, writable ones -m; resolv.conf joins them.
         assertTrue(command.contains("-M BIND:/data/media /media"))
         assertTrue(command.contains("-m BIND:/sdcard /sdcard"))
@@ -312,7 +318,7 @@ class SessionLaunchTest {
             "p-hostname", RuntimeKind.Chroot, "named",
             isolate = false, hostname = "build-box",
         )
-        val command = launch(RuntimeKind.Chroot, profile).arguments[1]
+        val command = suCommand(launch(RuntimeKind.Chroot, profile))
         assertFalse(command.split(" ").contains("-t"))
         assertFalse(command.contains("build-box"))
     }
@@ -381,7 +387,7 @@ class SessionLaunchTest {
             rootfsDir = "/data/my envs/de'bian/rootfs",
             homeDir = "/home/dev dir",
         )
-        val command = spec.arguments[1]
+        val command = suCommand(spec)
         assertTrue(command.contains("'/data/my envs/de'\\''bian/rootfs'"))
         assertTrue(command.contains("-W '/home/dev dir'"))
     }
@@ -486,7 +492,7 @@ class SessionLaunchTest {
             RuntimeKind.Chroot,
             rootfsDir = rootfsDir.path,
             distribution = Distribution.Arch,
-        ).arguments[1]
+        ).let(::suCommand)
         assertTrue(command.contains("pacman-key --init"))
         assertTrue(command.contains("/bin/sh"))
     }
@@ -508,6 +514,7 @@ class SessionLaunchTest {
         prootTempDir = "${dir.path}/tmp",
         chrootNgTempDir = "${dir.path}/cng-tmp",
         suPath = null,
+        environment = mapOf("PATH" to "/system/bin:/system/xbin"),
     )
 
     @Test

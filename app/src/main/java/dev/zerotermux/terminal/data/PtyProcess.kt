@@ -167,6 +167,9 @@ internal class PtyProcess private constructor(
                 arguments = ptyArgv(spec),
                 environment = ptyEnv(spec),
                 workingDirectory = execField(spec.workingDirectory),
+                // su specs hand their work to the root shell on stdin; the pty queues it
+                // before the session's first user input can arrive.
+                preamble = spec.stdinScript?.let(::execField),
                 rows = rows,
                 columns = columns,
                 pidOut = pidOut,
@@ -189,6 +192,7 @@ internal class PtyProcess private constructor(
             arguments: Array<ByteArray>,
             environment: Array<ByteArray>,
             workingDirectory: ByteArray,
+            preamble: ByteArray?,
             rows: Int,
             columns: Int,
             pidOut: IntArray,

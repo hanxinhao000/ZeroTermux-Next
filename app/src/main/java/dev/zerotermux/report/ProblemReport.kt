@@ -39,6 +39,22 @@ internal data class ReportEnvironment(
     val system: String? = null,
 )
 
+/**
+ * What a start failure adds beyond kind and code: which su step failed (check,
+ * ownership or launch) and what su itself showed — the resolved su path, its exit
+ * code and the head of its output. [su], [exit] and [output] stay null for failures
+ * that never reached a running su. [su] is the app's own resolved path, not user
+ * content, so it is sent verbatim while [output] goes through the same sanitizing
+ * as a stack trace.
+ */
+internal data class ReportDetail(
+    val step: String,
+    val kind: String? = null,
+    val su: String?,
+    val exit: Int?,
+    val output: String?,
+)
+
 /** One report as it is sent; also what the preview page lists field by field. */
 internal data class ProblemReport(
     val kind: ProblemKind,
@@ -49,6 +65,7 @@ internal data class ProblemReport(
     val environment: ReportEnvironment? = null,
     val phase: String? = null,
     val stack: String? = null,
+    val detail: ReportDetail? = null,
 )
 
 /** The open report on the preview page: its content, the JSON that will be posted, and the send state. */
@@ -86,6 +103,14 @@ internal fun ProblemReport.toJson(): String = JSONObject().apply {
     }
     phase?.let { put("phase", it) }
     stack?.let { put("stack", it) }
+    detail?.let { d ->
+        val obj = JSONObject().put("step", d.step)
+        d.kind?.let { obj.put("kind", it) }
+        d.su?.let { obj.put("su", it) }
+        d.exit?.let { obj.put("exit", it) }
+        d.output?.let { obj.put("output", it) }
+        put("detail", obj)
+    }
 }.toString()
 
 /** Reads back a stored crash report for the preview; null when the file is not a report. */
@@ -123,6 +148,15 @@ internal fun parseProblemReport(json: String): ProblemReport? = runCatching {
         },
         phase = obj.optString("phase").ifEmpty { null },
         stack = obj.optString("stack").ifEmpty { null },
+        detail = obj.optJSONObject("detail")?.let { d ->
+            ReportDetail(
+                step = d.optString("step"),
+                kind = d.optString("kind").ifEmpty { null },
+                su = d.optString("su").ifEmpty { null },
+                exit = if (d.has("exit") && !d.isNull("exit")) d.optInt("exit") else null,
+                output = d.optString("output").ifEmpty { null },
+            )
+        },
     )
 }.getOrNull()
 

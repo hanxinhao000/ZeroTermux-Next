@@ -138,13 +138,13 @@ internal object ChrootOwnership {
             }
     }
 
-    /** `su -c 'sh <script>'` running [scriptPath]; null when the device has no su. */
+    /** su running `sh <scriptPath>` from stdin; null when the device has no su. */
     fun restoreSpec(paths: RuntimePaths, scriptPath: String): LaunchSpec? =
         paths.suPath?.let {
             ChrootLaunch.suSpec(paths, "sh ${ChrootLaunch.shellQuote(scriptPath)}")
         }
 
-    /** `su -c 'rm -rf <dir>'` for a directory that may hold root-owned files; null without su. */
+    /** su running `rm -rf <dirPath>` from stdin for a directory that may hold root-owned files; null without su. */
     fun deleteSpec(paths: RuntimePaths, dirPath: String): LaunchSpec? =
         paths.suPath?.let {
             ChrootLaunch.suSpec(paths, "rm -rf ${ChrootLaunch.shellQuote(dirPath)}")

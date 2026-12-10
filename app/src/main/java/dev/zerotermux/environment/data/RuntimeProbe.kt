@@ -1,13 +1,15 @@
 package dev.zerotermux.environment.data
 
 import android.content.Context
+import android.util.Log
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeChecks
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeSupport
+import dev.zerotermux.environment.suOutputHead
 import dev.zerotermux.runtime.ElfArchitecture
 import dev.zerotermux.runtime.data.elfArchitecture
-import dev.zerotermux.runtime.data.findOnPath
+import dev.zerotermux.runtime.data.findSuPath
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -84,27 +86,48 @@ internal class RuntimeProbe(context: Context) {
     private val nativeLibraryDir = app.applicationInfo.nativeLibraryDir
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** The same su the launch path resolves; null means the device has no root to ask for. */
-    private val suPath = findOnPath("su", System.getenv("PATH").orEmpty()) { it.canExecute() }
-
-    /** File checks only — no process is spawned, so this is safe to run during construction. */
+    /**
+     * File checks only — no process is spawned, so this is safe to run during construction.
+     * su presence is deliberately not part of this: KernelSU's su "exists" only for uids
+     * the manager authorized, and that answer can change while the app runs, so
+     * [chrootSupport] re-resolves it on every read instead of caching it here.
+     */
     private val chrootBase = when {
         !File(nativeLibraryDir, "libruri.so").isFile -> ChrootBase.DeviceUnsupported
-        suPath == null -> ChrootBase.NotRooted
         else -> ChrootBase.Askable
     }
 
     private val rootAccessController = RootAccessController(
         askable = chrootBase == ChrootBase.Askable,
     ) {
-        val su = suPath ?: return@RootAccessController false
-        val result = withContext(Dispatchers.IO) {
-            runProcess(listOf(su, "-c", "id"), timeoutMs = REQUEST_TIMEOUT_MS)
+        // Resolved per request, not once: a su that appeared after startup — or one
+        // KernelSU's sucompat only shows to an authorized uid — must be found here.
+        val su = findSuPath() ?: return@RootAccessController false
+        lastRootAttempt = withContext(Dispatchers.IO) { probeSu(su, REQUEST_TIMEOUT_MS) }
+        lastRootAttempt?.let { attempt ->
+            if (!attempt.rooted) {
+                // The same facts the start-failure report carries, in logcat for on-device
+                // debugging before a report is ever sent.
+                Log.w(
+                    TAG,
+                    "su probe found no root: path=$su spawned=${attempt.spawned} " +
+                        "exit=${attempt.exitCode} timedOut=${attempt.timedOut} " +
+                        "output=${suOutputHead(attempt.output)}",
+                )
+            }
         }
-        result != null && result.exitCode == 0 &&
-            result.output.lineSequence().any { it.startsWith("uid=0") }
+        lastRootAttempt?.rooted == true
     }
     val rootAccess: StateFlow<RootAccess> = rootAccessController.state
+
+    /**
+     * What the most recent su probe produced — exit code, timeout flag and output — kept
+     * for the start-failure report. Null until [requestRoot] has run once; overwritten by
+     * every ask, so it always describes the latest attempt on this device.
+     */
+    @Volatile
+    var lastRootAttempt: SuProbeResult? = null
+        private set
 
     private val _checks = MutableStateFlow(
         RuntimeChecks(chrootNg = RuntimeSupport.Checking, chroot = chrootSupport()),
@@ -166,10 +189,13 @@ internal class RuntimeProbe(context: Context) {
         )
     }
 
-    private fun chrootSupport(): RuntimeSupport = when (chrootBase) {
-        ChrootBase.DeviceUnsupported -> RuntimeSupport.DeviceUnsupported
-        ChrootBase.NotRooted -> RuntimeSupport.NotRooted
-        ChrootBase.Askable -> when (rootAccessController.state.value) {
+    private fun chrootSupport(): RuntimeSupport = when {
+        chrootBase == ChrootBase.DeviceUnsupported -> RuntimeSupport.DeviceUnsupported
+        // Live resolution: a su that appears after startup flips NotRooted to a real
+        // verdict, and a revoked grant reads as missing again. When su is absent the
+        // controller's answer is moot — Refused from "no su found" is not a refusal.
+        findSuPath() == null -> RuntimeSupport.NotRooted
+        else -> when (rootAccessController.state.value) {
             RootAccess.Unasked -> RuntimeSupport.Unasked
             RootAccess.Checking -> RuntimeSupport.Checking
             RootAccess.Allowed -> RuntimeSupport.Supported
@@ -235,7 +261,7 @@ internal class RuntimeProbe(context: Context) {
         return buffer
     }
 
-    private enum class ChrootBase { Askable, DeviceUnsupported, NotRooted }
+    private enum class ChrootBase { Askable, DeviceUnsupported }
 
     private data class ProcessResult(val exitCode: Int, val output: String)
 
@@ -272,6 +298,7 @@ internal class RuntimeProbe(context: Context) {
     }
 
     private companion object {
+        const val TAG = "RuntimeProbe"
         const val PROBE_TIMEOUT_MS = 20_000L
         /** Long enough for a person to read and answer a Magisk dialog; su itself may give up sooner. */
         const val REQUEST_TIMEOUT_MS = 60_000L
@@ -282,6 +309,90 @@ internal class RuntimeProbe(context: Context) {
             "usr/bin/sh", "usr/bin/bash", "usr/bin/env",
         )
     }
+}
+
+/**
+ * What one su invocation produced: whether the process spawned at all, its exit code
+ * (null when killed or still running at the deadline), whether the deadline hit, and
+ * the merged standard output and error, bounded. [rooted] is the verdict libsu uses:
+ * a `uid=0` line in the output, never the exit code — su implementations disagree on
+ * what exit status a successful root shell reports.
+ */
+internal data class SuProbeResult(
+    val spawned: Boolean,
+    val exitCode: Int?,
+    val timedOut: Boolean,
+    val output: String,
+) {
+    val rooted: Boolean
+        get() = output.lineSequence().any { it.startsWith("uid=0") }
+}
+
+private const val PROBE_OUTPUT_LIMIT = 64 * 1024
+
+/**
+ * The libsu-style root probe (topjohnwu/libsu `ShellImpl.shellCheck`): spawn [suPath]
+ * with the caller's environment intact — KernelSU's su rebuilds PATH from what it
+ * inherits, so a cleared environment leaves it only its own bin directory — then write
+ * `id` and `exit` to its standard input. su with no arguments runs a shell that reads
+ * commands from stdin on Magisk, KernelSU and APatch alike, while `-c` handling differs
+ * between them, so nothing is passed on the command line. The merged output is captured
+ * on a reader thread so a chatty su cannot stall the wait.
+ *
+ * [environment] replaces the inherited environment when non-null; production passes
+ * null and unit tests pass an explicit map.
+ */
+internal fun probeSu(
+    suPath: String,
+    timeoutMs: Long,
+    environment: Map<String, String>? = null,
+): SuProbeResult {
+    val process = try {
+        ProcessBuilder(listOf(suPath)).apply {
+            environment?.let {
+                environment().clear()
+                environment().putAll(it)
+            }
+            redirectErrorStream(true)
+        }.start()
+    } catch (e: Exception) {
+        return SuProbeResult(spawned = false, exitCode = null, timedOut = false, output = "")
+    }
+    try {
+        // `use` closes the pipe: the shell sees end of file after `exit` regardless.
+        process.outputStream.use { it.write("id\nexit\n".toByteArray(Charsets.UTF_8)) }
+    } catch (e: Exception) {
+        // The su may exit before reading its commands; its exit status describes that.
+    }
+    val output = StringBuilder()
+    val reader = Thread {
+        runCatching {
+            process.inputStream.bufferedReader().useLines { lines ->
+                lines.forEach { if (output.length < PROBE_OUTPUT_LIMIT) output.appendLine(it) }
+            }
+        }
+    }
+    reader.isDaemon = true
+    reader.start()
+    val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+    if (!finished) {
+        process.destroyForcibly()
+        process.waitFor(5, TimeUnit.SECONDS)
+        reader.join(1_000)
+        return SuProbeResult(
+            spawned = true,
+            exitCode = null,
+            timedOut = true,
+            output = output.toString(),
+        )
+    }
+    reader.join(1_000)
+    return SuProbeResult(
+        spawned = true,
+        exitCode = runCatching { process.exitValue() }.getOrNull(),
+        timedOut = false,
+        output = output.toString(),
+    )
 }
 
 /**

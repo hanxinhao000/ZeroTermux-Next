@@ -31,6 +31,7 @@ class ChrootOwnershipTest {
         prootTempDir = "/data/user/0/dev.zerotermux/files/tmp",
         chrootNgTempDir = "/data/user/0/dev.zerotermux/files/cng-tmp",
         suPath = su,
+        environment = mapOf("PATH" to "/system/bin:/system/xbin"),
     )
 
     private fun assumePosix() {
@@ -181,8 +182,10 @@ class ChrootOwnershipTest {
         assertNull(ChrootOwnership.deleteSpec(paths(su = null), "/tmp/env"))
         val restore = ChrootOwnership.restoreSpec(paths(), "/data/x/.restore-owners.sh")
         assertEquals("/system/bin/su", restore?.executable)
-        assertEquals(listOf("-c", "sh /data/x/.restore-owners.sh"), restore?.arguments)
+        // The command reaches su's stdin shell as `exec …`; su gets the app environment.
+        assertEquals("exec sh /data/x/.restore-owners.sh\n", restore?.stdinScript)
+        assertEquals(mapOf("PATH" to "/system/bin:/system/xbin"), restore?.environment)
         val delete = ChrootOwnership.deleteSpec(paths(), "/data/x/environments/1")
-        assertEquals(listOf("-c", "rm -rf /data/x/environments/1"), delete?.arguments)
+        assertEquals("exec rm -rf /data/x/environments/1\n", delete?.stdinScript)
     }
 }

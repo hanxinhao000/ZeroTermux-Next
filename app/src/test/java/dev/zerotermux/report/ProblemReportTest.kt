@@ -7,6 +7,9 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeSupport
+import dev.zerotermux.environment.SuDiagnostics
+import dev.zerotermux.environment.SuFailureKind
+import dev.zerotermux.environment.SuStep
 import dev.zerotermux.ssh.RemoteSystem
 import dev.zerotermux.ssh.SshConnectException
 import org.json.JSONObject
@@ -208,6 +211,59 @@ class ProblemReportTest {
         assertEquals(ProblemKind.Install, draft.kind)
         assertEquals("proot", draft.runtime)
         assertEquals("debian", draft.distribution)
+    }
+
+    @Test
+    fun `environment draft carries su diagnostics for a chroot check failure`() {
+        val su = SuDiagnostics(
+            step = SuStep.Check,
+            kind = SuFailureKind.ExitedNonZero,
+            suPath = "/system/bin/su",
+            exitCode = 1,
+            output = "su: permission denied\nuid=0(root) would be here",
+        )
+        val draft = environmentReportDraft(
+            environment(
+                EnvironmentFailure.RuntimeCheck(RuntimeSupport.RootRefused, su),
+                runtime = RuntimeKind.Chroot,
+            ),
+        )
+        assertEquals("start.check.root_refused", draft.code)
+        assertEquals(
+            ReportDetail(
+                step = "check",
+                kind = "exit_nonzero",
+                su = "/system/bin/su",
+                exit = 1,
+                output = su.output,
+            ),
+            draft.detail,
+        )
+        // The detail survives the wire format and the stored-report read-back.
+        val wire = report(kind = ProblemKind.Start, code = draft.code, stack = null)
+            .copy(environment = ReportEnvironment("chroot", "debian", null), detail = draft.detail)
+            .toJson()
+        val detail = JSONObject(wire).getJSONObject("detail")
+        assertEquals("check", detail.getString("step"))
+        assertEquals("exit_nonzero", detail.getString("kind"))
+        assertEquals("/system/bin/su", detail.getString("su"))
+        assertEquals(1, detail.getInt("exit"))
+        assertEquals(su.output, detail.getString("output"))
+        assertEquals(draft.detail, parseProblemReport(wire)?.detail)
+        // Failures without su diagnostics — and non-chroot checks — send no detail.
+        assertNull(
+            environmentReportDraft(
+                environment(EnvironmentFailure.RuntimeCheck(RuntimeSupport.NotRooted)),
+            ).detail,
+        )
+        assertNull(
+            environmentReportDraft(
+                environment(
+                    EnvironmentFailure.RuntimeCheck(RuntimeSupport.RootFailed),
+                    runtime = RuntimeKind.Chroot,
+                ),
+            ).detail,
+        )
     }
 
     @Test

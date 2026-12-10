@@ -26,6 +26,8 @@ internal data class ProblemReportDraft(
     val distribution: String? = null,
     /** The remote operating system id for SSH reports. */
     val system: String? = null,
+    /** su diagnostics for a chroot start failure: which step and what su showed. */
+    val detail: ReportDetail? = null,
 )
 
 /** The wire id of a runtime method, matching doc/runtime.md's problem report format. */
@@ -55,6 +57,15 @@ internal fun environmentReportDraft(environment: LinuxEnvironment): ProblemRepor
         code = code,
         runtime = runtimeReportId(environment.runtime),
         distribution = environment.rootfs?.distribution ?: environment.distribution.name.lowercase(),
+        detail = (failure as? EnvironmentFailure.RuntimeCheck)?.su?.let { su ->
+            ReportDetail(
+                step = su.step.name.lowercase(),
+                kind = su.kind.wireName,
+                su = su.suPath,
+                exit = su.exitCode,
+                output = su.output,
+            )
+        },
     )
 }
 

@@ -30,6 +30,8 @@ import dev.zerotermux.plugins.PluginScriptResult
 import dev.zerotermux.plugins.ScriptFailure
 import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.runtime.LaunchSpec
+import dev.zerotermux.runtime.data.ChrootLaunch
+import dev.zerotermux.runtime.feedStdinScript
 
 /**
  * Runs one plugin script call: spawns the engine [LaunchSpec], writes the
@@ -57,6 +59,8 @@ internal object PluginScriptRunner {
     private const val KILL_WAIT_MS = 5_000L
     private const val PIDFILE_WAIT_MS = 3_000L
     private const val PID_POLL_MS = 10L
+    private const val READY_WAIT_MS = 5_000L
+    private const val READY_POLL_MS = 10L
     private const val SIGNAL_TERM = 15
     private const val SIGNAL_KILL = 9
 
@@ -407,7 +411,23 @@ internal object PluginScriptRunner {
         spec: LaunchSpec,
         pidFile: File = File.createTempFile("zt-plugin-pid-", ".txt"),
     ): Spawned {
+        // su specs hand their work to the root shell on stdin; the plugin request
+        // JSON follows on the same pipe, but the shell may read past its `exec`
+        // line and drop whatever arrived with it. A marker line dropped just
+        // before the exec proves the script was consumed, so the request only
+        // goes out after the marker file appears.
+        val readyFile = if (spec.stdinScript != null) absentTempFile() else null
         try {
+            val stdinSpec = if (readyFile != null) {
+                spec.copy(
+                    stdinScript = markBeforeExec(
+                        spec.stdinScript!!,
+                        "echo ready >${ChrootLaunch.shellQuote(readyFile.absolutePath)}",
+                    ),
+                )
+            } else {
+                spec
+            }
             val command = listOf("sh", "-c", SPAWN_SCRIPT, "sh", pidFile.absolutePath) +
                 listOf(spec.executable) + spec.arguments
             val process = ProcessBuilder(command)
@@ -416,7 +436,9 @@ internal object PluginScriptRunner {
                     directory(File(spec.workingDirectory))
                 }
                 .start()
+            process.feedStdinScript(stdinSpec, closeAfter = false)
             return try {
+                if (readyFile != null) awaitFile(readyFile)
                 Spawned(process, readPid(pidFile))
             } catch (e: CancellationException) {
                 // The pid read suspends; a cancel landing there must kill the engine
@@ -427,6 +449,32 @@ internal object PluginScriptRunner {
             }
         } finally {
             pidFile.delete()
+            readyFile?.delete()
+        }
+    }
+
+    /** A temp path that does not exist yet, so a marker file's appearance means something. */
+    private fun absentTempFile(): File? =
+        File.createTempFile("zt-plugin-ready-", ".flag")
+            .let { it.delete(); it.takeIf { f -> !f.exists() } }
+
+    /**
+     * Puts [marker] on its own line right before the script's last line, which is
+     * the `exec` every su spec ends with. Only that one line is left unread when
+     * the marker fires, so nothing the caller sends afterwards can be swallowed.
+     */
+    private fun markBeforeExec(script: String, marker: String): String {
+        val body = script.removeSuffix("\n")
+        val cut = body.lastIndexOf('\n').let { if (it < 0) 0 else it + 1 }
+        return body.substring(0, cut) + marker + "\n" + body.substring(cut) + "\n"
+    }
+
+    /** Polls briefly for [file] to appear; gives up rather than failing the spawn. */
+    private suspend fun awaitFile(file: File) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(READY_WAIT_MS)
+        while (System.nanoTime() < deadline) {
+            if (file.exists()) return
+            delay(READY_POLL_MS)
         }
     }
 

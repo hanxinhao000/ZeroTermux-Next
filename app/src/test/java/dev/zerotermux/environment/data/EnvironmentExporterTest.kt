@@ -50,12 +50,13 @@ class EnvironmentExporterTest {
         filesDir = temporaryFolder.newFolder("files")
     }
 
-    private fun paths() = RuntimePaths(
+    private fun paths(suPath: String? = null) = RuntimePaths(
         nativeLibraryDir = "/nonexistent",
         filesDir = filesDir.path,
         prootTempDir = File(filesDir, "tmp").path,
         chrootNgTempDir = File(filesDir, "cng-tmp").path,
-        suPath = null,
+        suPath = suPath,
+        environment = mapOf("PATH" to "/system/bin:/system/xbin"),
     )
 
     private fun environment(id: Long = 99L) = LinuxEnvironment(
@@ -113,6 +114,7 @@ class EnvironmentExporterTest {
     /** A process whose stdout is [payload]; [eof] decides whether it then ends or stalls. */
     private class FakeProcess(payload: ByteArray, eof: Boolean) : Process() {
         private val input = FakeInput(payload, block = !eof)
+        private val stdin = ByteArrayOutputStream()
         private val done = CountDownLatch(1)
         @Volatile var destroyed = false
 
@@ -121,8 +123,11 @@ class EnvironmentExporterTest {
         }
 
         override fun getInputStream() = input
-        override fun getOutputStream() = ByteArrayOutputStream()
+        override fun getOutputStream() = stdin
         override fun getErrorStream() = ByteArrayInputStream(ByteArray(0))
+
+        /** Whatever the export fed the packer's stdin — a su spec's script, for chroot. */
+        fun stdinText(): String = String(stdin.toByteArray(), Charsets.UTF_8)
         override fun waitFor(): Int {
             done.await(30, TimeUnit.SECONDS)
             return if (destroyed) 143 else 0
@@ -154,10 +159,11 @@ class EnvironmentExporterTest {
     }
 
     private fun exporter(
+        paths: RuntimePaths = paths(),
         launch: (dev.zerotermux.runtime.LaunchSpec) -> Process,
     ) = EnvironmentExporter(
         filesDir = filesDir,
-        paths = paths(),
+        paths = paths,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         appVersion = "test",
         deviceArch = ElfArchitecture.Arm64,
@@ -309,6 +315,41 @@ class EnvironmentExporterTest {
         assertEquals(false, ok)
         val state = exporter.states.value[99L]
         assertTrue(state is ExportJob.Failed && state.reason == ExportJob.Reason.Io)
+    }
+
+    @Test
+    fun chrootExportRunsHostTarThroughSuStdin() = runBlocking {
+        // A chroot rootfs needs no guest tar: the packer is su running host tar, and
+        // the command reaches the root shell on stdin — never through `-c`, which su
+        // implementations handle differently.
+        val envDir = File(filesDir, "environments/98")
+        File(envDir, "rootfs").mkdirs()
+        var spec: LaunchSpec? = null
+        var process: FakeProcess? = null
+        val exporter = exporter(
+            launch = { s ->
+                spec = s
+                FakeProcess(byteArrayOf(1, 2, 3), eof = true).also { process = it }
+            },
+            paths = paths(suPath = "/system/bin/su"),
+        )
+        val ok = exporter.export(
+            environment(98L).copy(runtime = RuntimeKind.Chroot), "Alpine",
+            { FileOutputStream(File(filesDir, "chroot.tar.xz")) },
+            { true },
+        )
+        assertTrue("export state: ${exporter.states.value}", ok)
+        val su = spec!!
+        assertEquals("/system/bin/su", su.executable)
+        assertTrue(su.arguments.isEmpty())
+        assertEquals(mapOf("PATH" to "/system/bin:/system/xbin"), su.environment)
+        val script = su.stdinScript!!
+        val lines = script.lines()
+        assertTrue(lines[0].startsWith("cd "))
+        assertTrue(lines[0].contains(envDir.path))
+        assertEquals("exec tar -cf - zerotermux-next.json", lines[1])
+        // The same script was actually fed to the process's stdin.
+        assertEquals(script, process!!.stdinText())
     }
 
     @Test

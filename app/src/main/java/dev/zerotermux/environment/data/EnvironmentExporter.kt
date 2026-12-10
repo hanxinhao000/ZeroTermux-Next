@@ -20,6 +20,7 @@ import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.ChrootNgLaunch
 import dev.zerotermux.runtime.data.ProotLaunch
 import dev.zerotermux.runtime.data.runtimePaths
+import dev.zerotermux.runtime.feedStdinScript
 import java.io.File
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -183,6 +184,8 @@ internal class EnvironmentExporter(
                 setState(id, ExportJob.Failed(ExportJob.Reason.Cancelled))
                 return false
             }
+            // su specs carry their tar command on stdin; feed it before the packer can block on it.
+            process.feedStdinScript(plan.spec)
             val stderr = File(filesDir, "export-$id.log")
             val input = process.inputStream
             val error = runCatching { process.errorStream }.getOrNull()
@@ -299,12 +302,15 @@ internal class EnvironmentExporter(
         return when (environment.runtime) {
             RuntimeKind.Chroot -> {
                 if (paths.suPath == null) return null
-                val command = buildString {
-                    append("cd ").append(ChrootLaunch.shellQuote(envDir.path))
-                    append(" && tar -cf -")
+                // Two lines, not one compound command: `exec` must reach tar itself
+                // so the stream's exit status is tar's, and su reads them off stdin.
+                val script = buildString {
+                    append("cd ").append(ChrootLaunch.shellQuote(envDir.path)).append('\n')
+                    append("exec tar -cf -")
                     members.forEach { append(' ').append(ChrootLaunch.shellQuote(it)) }
+                    append('\n')
                 }
-                ExportPlan(ChrootLaunch.suSpec(paths, command), scratch)
+                ExportPlan(ChrootLaunch.suScriptSpec(paths, script), scratch)
             }
             RuntimeKind.PRoot, RuntimeKind.ChrootNg -> {
                 val tar = guestTar(rootfs) ?: return null

@@ -96,12 +96,75 @@ internal enum class EnvironmentStatus { Running, Stopped, Ready, Starting, Faile
 internal enum class Distribution { Debian, Ubuntu, Alpine, Kali, Arch, Fedora, Rocky, OpenSuse, OpenEuler, Void, Termux, Other }
 
 /**
+ * Which step of a chroot start an su failure belongs to. The problem report serializes
+ * these lowercase; they tell a report reader whether root was refused at the probe, the
+ * ownership restore or the session launch.
+ */
+internal enum class SuStep { Check, Ownership, Launch }
+
+/**
+ * How an su call failed, precise enough for the problem report and for the UI to pick
+ * its wording: [SpawnFailed] is su never starting (missing file or exec refused for
+ * this uid — an ungranted KernelSU uid or the "traditional su" toggle off),
+ * [TimedOut] is su still running at the deadline, [ExitedNonZero] is su answering with
+ * a nonzero status and its own complaint on the output head, [ExitedZero] is su
+ * exiting 0 without the expected result — for the check step that means no `uid=0`
+ * line, the KernelSU case where exec was let through without granting root — and
+ * [NoExitStatus] is a step that failed before su produced any status at all (a
+ * missing script, a refused spawn on a one-shot run).
+ */
+internal enum class SuFailureKind(val wireName: String) {
+    SpawnFailed("spawn_failed"),
+    TimedOut("timed_out"),
+    ExitedNonZero("exit_nonzero"),
+    ExitedZero("exit_zero"),
+    NoExitStatus("no_exit"),
+}
+
+/**
+ * The failure kind of one su invocation from its observable outcome. [spawned] and
+ * [timedOut] are only known to the check probe; one-shot runs pass `true`/`false`
+ * and land on [SuFailureKind.NoExitStatus] when no exit code came back.
+ */
+internal fun suFailureKind(spawned: Boolean, timedOut: Boolean, exitCode: Int?): SuFailureKind = when {
+    !spawned -> SuFailureKind.SpawnFailed
+    timedOut -> SuFailureKind.TimedOut
+    exitCode == null -> SuFailureKind.NoExitStatus
+    exitCode != 0 -> SuFailureKind.ExitedNonZero
+    else -> SuFailureKind.ExitedZero
+}
+
+/**
+ * What one su invocation showed, kept for the problem report: which step asked for it,
+ * the su path that was resolved, its exit code and the head of its output. [suPath],
+ * [exitCode] and [output] stay null for failures that never reached a running su — a
+ * missing script file or a refused spawn has nothing to report from su itself.
+ */
+internal data class SuDiagnostics(
+    val step: SuStep,
+    val kind: SuFailureKind,
+    val suPath: String?,
+    val exitCode: Int?,
+    val output: String?,
+)
+
+/**
+ * The head of one su run's output for the problem report: at most [maxLines] lines and
+ * [maxChars] characters — enough to show a refusal or a missing command without letting
+ * a chatty shell grow the report. Null when there is nothing worth sending.
+ */
+internal fun suOutputHead(text: String?, maxLines: Int = 5, maxChars: Int = 2048): String? {
+    val head = text?.lineSequence()?.take(maxLines)?.joinToString("\n")?.take(maxChars)
+    return head?.ifEmpty { null }
+}
+
+/**
  * Why an environment's last start or install failed; null while it is healthy or running.
  * [RuntimeCheck] is a runtime probe refusing the start; [Install] is downloading or unpacking
  * the environment's own files.
  */
 internal sealed interface EnvironmentFailure {
-    data class RuntimeCheck(val support: RuntimeSupport) : EnvironmentFailure
+    data class RuntimeCheck(val support: RuntimeSupport, val su: SuDiagnostics? = null) : EnvironmentFailure
     enum class Install : EnvironmentFailure { NoNetwork, Download, Verify, Space, Files }
 
     /** The plugin providing this environment's runtime is disabled or uninstalled. */

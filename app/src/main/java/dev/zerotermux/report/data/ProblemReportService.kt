@@ -82,6 +82,10 @@ internal class ProblemReportService(
             .takeIf { it.runtime != null || it.distribution != null || it.system != null },
         phase = draft.phase,
         stack = draft.stack?.let { boundStackTrace(sanitizeReportText(it, sensitive())) },
+        // su output is shell text like a stack trace: same rules, bounded the same way.
+        detail = draft.detail?.let { d ->
+            d.copy(output = d.output?.let { boundStackTrace(sanitizeReportText(it, sensitive())) })
+        },
     )
 
     suspend fun send(json: String): SendResult =

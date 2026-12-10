@@ -29,6 +29,7 @@ import dev.zerotermux.plugins.panelItems
 import dev.zerotermux.plugins.panelSchemaWithOptions
 import dev.zerotermux.plugins.scriptRunsAsRoot
 import dev.zerotermux.runtime.LaunchSpec
+import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.data.runtimePaths
 import java.io.File
 import java.io.IOException
@@ -197,16 +198,19 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
             dataDir = File(dataRoot, plugin.id).apply { mkdirs() }.path,
         )
         if (!File(files.dir).isDirectory) return null
-        // chroot's launch is a su -c command string, not a spec the proot/chroot-ng
+        // su is re-resolved per call, not taken from the cached paths: KernelSU's su
+        // appears only for authorized uids and that answer can change while the app runs.
+        val suPaths = paths.copy(suPath = findSuPath())
+        // chroot's launch is a su stdin script, not a spec the proot/chroot-ng
         // rewriters can patch, so its script spec is built directly.
         if (environment.runtime == RuntimeKind.Chroot) {
             return PluginScriptLaunch.rootfsChroot(
-                paths, appContext.filesDir, environment, profile, files, script,
+                suPaths, appContext.filesDir, environment, profile, files, script,
                 extraEnv, requestFile,
             )
         }
         val base = withContext(Dispatchers.IO) {
-            environmentLaunchSpec(appContext.filesDir, paths, environment, profile)
+            environmentLaunchSpec(appContext.filesDir, suPaths, environment, profile)
         } ?: return null
         return when (environment.runtime) {
             RuntimeKind.Termux -> PluginScriptLaunch.termuxProot(base, files, script, extraEnv, requestFile)

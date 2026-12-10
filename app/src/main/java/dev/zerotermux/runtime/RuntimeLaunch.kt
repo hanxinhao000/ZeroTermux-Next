@@ -1,5 +1,8 @@
 package dev.zerotermux.runtime
 
+import java.io.IOException
+import java.nio.charset.StandardCharsets
+
 /**
  * Where the Termux prefix appears inside a Termux session. Termux packages are built for
  * this path, so PRoot binds the app's own prefix there.
@@ -22,6 +25,14 @@ internal data class LaunchSpec(
     val environment: Map<String, String>,
     /** Host-side working directory; the guest working directory is an argument (-w). */
     val workingDirectory: String,
+    /**
+     * Shell commands fed to the child's standard input right after spawn, before any
+     * caller-driven input. su specs use it to hand the root shell its work: su with no
+     * arguments reads commands from stdin on every mainstream su (Magisk, KernelSU,
+     * APatch), while `-c` handling differs between them. The text ends with a newline;
+     * the last command usually `exec`s so the child's exit status is the command's.
+     */
+    val stdinScript: String? = null,
 )
 
 /** Paths and host facts the launch builders need, all supplied by the caller. */
@@ -45,6 +56,13 @@ internal data class RuntimePaths(
      * and the pty spawn uses execve, which does no PATH search of its own.
      */
     val suPath: String?,
+    /**
+     * The app process's own environment, handed to su specs as their whole environment.
+     * KernelSU's su rebuilds PATH from what it inherits — with an empty environment it
+     * ends up with only its own bin directory and every bare command name fails — so the
+     * root shell must see the app's real PATH.
+     */
+    val environment: Map<String, String>,
 )
 
 // The fake kernel identity is shared by PRoot's --kernel-release and the fake
@@ -52,3 +70,23 @@ internal data class RuntimePaths(
 internal const val FAKE_KERNEL_HOSTNAME = "localhost"
 internal const val FAKE_KERNEL_RELEASE = "6.17.0-zerotermux"
 internal const val FAKE_KERNEL_VERSION = "#1 SMP PREEMPT_DYNAMIC Fri, 10 Oct 2026 00:00:00 +0000"
+
+/**
+ * Feeds [spec]'s [LaunchSpec.stdinScript] to [process]'s standard input and flushes.
+ * [closeAfter] ends the stream so the reader sees end of file once the script is
+ * consumed; callers whose stdin carries more input afterwards (a plugin script's
+ * request JSON) pass false and keep the pipe open. A process that already exited
+ * gets no bytes — its exit status and error output describe the failure better
+ * than a broken pipe does.
+ */
+internal fun Process.feedStdinScript(spec: LaunchSpec, closeAfter: Boolean = true) {
+    val script = spec.stdinScript ?: return
+    try {
+        val out = outputStream
+        out.write(script.toByteArray(StandardCharsets.UTF_8))
+        out.flush()
+        if (closeAfter) out.close()
+    } catch (e: IOException) {
+        // Same rationale as writeRequest: the dead process's own output is the report.
+    }
+}

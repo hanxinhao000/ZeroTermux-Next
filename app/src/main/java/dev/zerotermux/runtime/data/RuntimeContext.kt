@@ -26,17 +26,32 @@ internal fun runtimePaths(context: Context): RuntimePaths {
         filesDir = filesDir.path,
         prootTempDir = prootTemp.path,
         chrootNgTempDir = chrootNgTemp.path,
-        suPath = findOnPath("su", System.getenv("PATH").orEmpty()) { it.canExecute() },
+        suPath = findSuPath(),
+        environment = System.getenv(),
     )
 }
 
 /**
- * The first [name] in the colon-separated [path] that [isExecutable] accepts, as a shell
- * would pick it; null when no directory has one.
+ * Re-resolves su on the app's current PATH. KernelSU's su "exists" only for uids the
+ * manager has authorized, and that answer can change while the app runs — a grant in
+ * the manager, a uid change after reinstall — so anything gating on root must resolve
+ * it again instead of keeping the first answer.
  */
-internal fun findOnPath(name: String, path: String, isExecutable: (File) -> Boolean): String? =
+internal fun findSuPath(): String? =
+    findOnPath("su", System.getenv("PATH").orEmpty()) { it.isFile }
+
+/**
+ * The first [name] in the colon-separated [path] that [accepts] accepts, as a shell
+ * would pick it; null when no directory has one. The predicate sees [File] objects
+ * only — for su it is `isFile`, the stat(2) check KernelSU's sucompat hooks rewrite
+ * for allow-listed uids, so discovery agrees with what execve will actually run.
+ * `canExecute` cannot be used: it goes through access(2), which on modern kernels
+ * is faccessat2 — a syscall KernelSU does not hook — and would hide su on exactly
+ * the devices that have it.
+ */
+internal fun findOnPath(name: String, path: String, accepts: (File) -> Boolean): String? =
     path.split(':')
         .filter { it.isNotEmpty() }
         .map { File(it, name) }
-        .firstOrNull(isExecutable)
+        .firstOrNull(accepts)
         ?.path

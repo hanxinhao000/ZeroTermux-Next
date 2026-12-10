@@ -8,6 +8,7 @@ import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.data.environmentFilesPresent
 import dev.zerotermux.environment.data.environmentLaunchSpec
+import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
@@ -38,6 +39,9 @@ internal class SessionHost(context: Context) {
 
     private val appContext = context.applicationContext
     private val paths: RuntimePaths = runtimePaths(appContext)
+    // su is re-resolved per launch, not taken from the cached paths: KernelSU's su
+    // appears only for authorized uids and that answer can change while the app runs.
+    private fun suPaths(): RuntimePaths = paths.copy(suPath = findSuPath())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val sessions = mutableMapOf<Long, TerminalTransport>()
     /** Sessions whose process is still alive; an exited one keeps its tab but not the service. */
@@ -243,7 +247,7 @@ internal class SessionHost(context: Context) {
         profile: RuntimeProfile?,
     ): LaunchSpec? = synchronized(this) {
         overrides[session.id]?.spec
-    } ?: environmentLaunchSpec(appContext.filesDir, paths, environment, profile)
+    } ?: environmentLaunchSpec(appContext.filesDir, suPaths(), environment, profile)
 
     private companion object {
         // The surface reports the real size right after attach; these only cover the gap.

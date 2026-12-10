@@ -19,10 +19,15 @@ import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeSupport
+import dev.zerotermux.environment.SuDiagnostics
+import dev.zerotermux.environment.SuFailureKind
+import dev.zerotermux.environment.SuStep
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.cardStatus
 import dev.zerotermux.environment.formatBytes
 import dev.zerotermux.environment.profileFor
+import dev.zerotermux.environment.suFailureKind
+import dev.zerotermux.environment.suOutputHead
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginKind
@@ -36,6 +41,8 @@ import dev.zerotermux.runtime.ChrootTeardownStep
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.data.ChrootLaunch
+import dev.zerotermux.runtime.data.findSuPath
+import dev.zerotermux.runtime.feedStdinScript
 import dev.zerotermux.terminal.data.SessionHost
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -214,15 +221,20 @@ internal class RealEnvironmentBackend(
         }
         // chroot asks for root here — the one place besides picking the runtime in the UI —
         // and the environment reads Starting while the request is in flight.
+        var checkAttempt: SuProbeResult? = null
         if (env.runtime == RuntimeKind.Chroot) {
             synchronized(lock) { startingIds += id }
             refresh()
             probe.requestRoot()
+            checkAttempt = probe.lastRootAttempt
         }
         val support = probe.environmentSupport(env)
         if (support != RuntimeSupport.Supported) {
             synchronized(lock) { startingIds -= id }
-            failStart(id, EnvironmentFailure.RuntimeCheck(support))
+            failStart(
+                id,
+                EnvironmentFailure.RuntimeCheck(support, checkDiagnostics(support, checkAttempt)),
+            )
             return
         }
         synchronized(lock) {
@@ -253,7 +265,23 @@ internal class RealEnvironmentBackend(
         val profile = profiles.profiles.value.profileFor(env)
         val spawned = withContext(Dispatchers.IO) { sessions.ensure(session, env, profile) }
         if (!spawned) {
-            failStart(id, null)
+            failStart(
+                id,
+                if (env.runtime == RuntimeKind.Chroot) {
+                    EnvironmentFailure.RuntimeCheck(
+                        RuntimeSupport.RootFailed,
+                        SuDiagnostics(
+                            step = SuStep.Launch,
+                            kind = SuFailureKind.NoExitStatus,
+                            suPath = findSuPath(),
+                            exitCode = null,
+                            output = null,
+                        ),
+                    )
+                } else {
+                    null
+                },
+            )
         }
         // Running is derived from the live process; sessions.changes triggers the refresh.
         refresh()
@@ -548,9 +576,9 @@ internal class RealEnvironmentBackend(
         val mayHoldRootFiles = env.runtime == RuntimeKind.Chroot ||
             File(dir, ChrootOwnership.RESTORED_NAME).exists()
         if (!mayHoldRootFiles) return deleteTree(dir.toPath())
-        val spec = ChrootOwnership.deleteSpec(paths, dir.absolutePath) ?: return false
+        val spec = ChrootOwnership.deleteSpec(suPaths(), dir.absolutePath) ?: return false
         return mountsAllowDelete(dir.path, mounts) &&
-            runLaunchSpec(spec, DELETE_TIMEOUT_MS) && !dir.exists()
+            runLaunchSpec(spec, DELETE_TIMEOUT_MS).ok && !dir.exists()
     }
 
     /**
@@ -570,7 +598,9 @@ internal class RealEnvironmentBackend(
         val rootfsDir = environmentRootfsDir(filesDir, env)
         val mounts = withContext(Dispatchers.IO) { procMounts() }
         if (!mountsAllowDelete(rootfsDir.path, mounts)) {
-            failStart(env.id, EnvironmentFailure.RuntimeCheck(RuntimeSupport.RootFailed))
+            failStart(env.id, EnvironmentFailure.RuntimeCheck(
+                RuntimeSupport.RootFailed, ownershipDiagnostics(null),
+            ))
             return false
         }
         val manifest = File(dir, ChrootOwnership.MANIFEST_NAME)
@@ -579,17 +609,22 @@ internal class RealEnvironmentBackend(
                 if (manifest.isFile) ChrootOwnership.manifestEntries(manifest.readText()) else emptyList()
             }
         } catch (e: Exception) {
-            failStart(env.id, EnvironmentFailure.RuntimeCheck(RuntimeSupport.RootFailed))
+            failStart(env.id, EnvironmentFailure.RuntimeCheck(
+                RuntimeSupport.RootFailed, ownershipDiagnostics(null),
+            ))
             return false
         }
         val spec = ChrootOwnership.restoreSpec(
-            paths,
+            suPaths(),
             File(dir, ChrootOwnership.SCRIPT_NAME).absolutePath,
         )
         if (spec == null) {
-            failStart(env.id, EnvironmentFailure.RuntimeCheck(RuntimeSupport.RootFailed))
+            failStart(env.id, EnvironmentFailure.RuntimeCheck(
+                RuntimeSupport.RootFailed, ownershipDiagnostics(null),
+            ))
             return false
         }
+        var suOutcome: LaunchOutcome? = null
         val restored = withContext(Dispatchers.IO) {
             try {
                 dir.mkdirs()
@@ -607,7 +642,9 @@ internal class RealEnvironmentBackend(
             } catch (e: Exception) {
                 return@withContext false
             }
-            if (!runLaunchSpec(spec, RESTORE_TIMEOUT_MS)) return@withContext false
+            val outcome = runLaunchSpec(spec, RESTORE_TIMEOUT_MS)
+            suOutcome = outcome
+            if (!outcome.ok) return@withContext false
             try {
                 File(dir, ChrootOwnership.RESTORED_NAME).writeText("")
             } catch (e: Exception) {
@@ -616,7 +653,9 @@ internal class RealEnvironmentBackend(
             true
         }
         if (!restored) {
-            failStart(env.id, EnvironmentFailure.RuntimeCheck(RuntimeSupport.RootFailed))
+            failStart(env.id, EnvironmentFailure.RuntimeCheck(
+                RuntimeSupport.RootFailed, ownershipDiagnostics(suOutcome),
+            ))
             return false
         }
         return true
@@ -1242,11 +1281,12 @@ internal class RealEnvironmentBackend(
         if (!ChrootLaunch.teardownNeeded(rootfs, mounts)) return true
         // Ruri state exists but su cannot run it: the files cannot be cleaned, so the
         // caller must fail honestly rather than delete around the immutable .rurienv.
-        if (paths.suPath == null) return false
-        for (step in ChrootLaunch.teardownSteps(paths, rootfs)) {
+        val freshPaths = suPaths()
+        if (freshPaths.suPath == null) return false
+        for (step in ChrootLaunch.teardownSteps(freshPaths, rootfs)) {
             when (step) {
                 is ChrootTeardownStep.Stop -> {
-                    if (!runLaunchSpec(step.spec, TEARDOWN_TIMEOUT_MS)) return false
+                    if (!runLaunchSpec(step.spec, TEARDOWN_TIMEOUT_MS).ok) return false
                 }
                 is ChrootTeardownStep.VerifyUnmounted -> {
                     if (!verify) continue
@@ -1258,27 +1298,100 @@ internal class RealEnvironmentBackend(
         return true
     }
 
-    /** Runs a LaunchSpec to completion with a timeout; used for ruri teardown, not sessions. */
-    private suspend fun runLaunchSpec(spec: LaunchSpec, timeoutMs: Long): Boolean =
+    /** What one one-shot LaunchSpec run produced: the verdict plus what su showed for diagnostics. */
+    private data class LaunchOutcome(val ok: Boolean, val exitCode: Int?, val output: String?)
+
+    /**
+     * [paths] with su resolved again: KernelSU's su "exists" only for authorized uids
+     * and that answer can change while the app runs, so every spec that goes through su
+     * re-resolves instead of trusting the startup-time snapshot.
+     */
+    private fun suPaths(): RuntimePaths = paths.copy(suPath = findSuPath())
+
+    /**
+     * The su fields of a check-step failure: present only when su actually ran and was
+     * refused or errored — other supports (not rooted, unsupported device) have no su
+     * output to report.
+     */
+    private fun checkDiagnostics(
+        support: RuntimeSupport,
+        attempt: SuProbeResult?,
+    ): SuDiagnostics? {
+        if (support != RuntimeSupport.RootRefused && support != RuntimeSupport.RootFailed) {
+            return null
+        }
+        return SuDiagnostics(
+            step = SuStep.Check,
+            kind = attempt?.let { suFailureKind(it.spawned, it.timedOut, it.exitCode) }
+                ?: SuFailureKind.NoExitStatus,
+            suPath = findSuPath(),
+            exitCode = attempt?.exitCode,
+            output = attempt?.output?.let(::suOutputHead),
+        )
+    }
+
+    /**
+     * The ownership step's diagnostics: [outcome] is null when the pass failed before su
+     * ran (mounts still present, unreadable manifest, unwritable script), so only the
+     * step and the resolved su path are known then. A one-shot run cannot tell a refused
+     * spawn from a killed process — both end without an exit code — so they share
+     * [SuFailureKind.NoExitStatus].
+     */
+    private fun ownershipDiagnostics(outcome: LaunchOutcome?): SuDiagnostics =
+        SuDiagnostics(
+            step = SuStep.Ownership,
+            kind = suFailureKind(
+                spawned = true,
+                timedOut = false,
+                exitCode = outcome?.exitCode,
+            ),
+            suPath = findSuPath(),
+            exitCode = outcome?.exitCode,
+            output = outcome?.output?.let(::suOutputHead),
+        )
+
+    /**
+     * Runs a LaunchSpec to completion with a timeout; used for ruri teardown, ownership
+     * restore and deletes, not sessions. The output is captured bounded — merged stdout
+     * and stderr — because a failed su run's first lines are what the problem report
+     * needs; a run that succeeds quietly captures nothing.
+     */
+    private suspend fun runLaunchSpec(spec: LaunchSpec, timeoutMs: Long): LaunchOutcome =
         withContext(Dispatchers.IO) {
             val process = try {
                 ProcessBuilder(listOf(spec.executable) + spec.arguments).apply {
                     environment().clear()
                     environment().putAll(spec.environment)
                     directory(File(spec.workingDirectory))
-                    val devNull = ProcessBuilder.Redirect.to(File("/dev/null"))
-                    redirectOutput(devNull)
-                    redirectError(devNull)
+                    redirectErrorStream(true)
                 }.start()
             } catch (e: Exception) {
-                return@withContext false
+                return@withContext LaunchOutcome(ok = false, exitCode = null, output = null)
             }
+            process.feedStdinScript(spec)
+            val output = StringBuilder()
+            val reader = Thread {
+                runCatching {
+                    process.inputStream.bufferedReader().useLines { lines ->
+                        lines.forEach {
+                            if (output.length < LAUNCH_OUTPUT_LIMIT) output.appendLine(it)
+                        }
+                    }
+                }
+            }
+            reader.isDaemon = true
+            reader.start()
             val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
             if (!finished) {
                 process.destroyForcibly()
                 process.waitFor(10, TimeUnit.SECONDS)
             }
-            !process.isAlive && process.exitValue() == 0
+            reader.join(1_000)
+            LaunchOutcome(
+                ok = !process.isAlive && process.exitValue() == 0,
+                exitCode = runCatching { process.exitValue() }.getOrNull(),
+                output = output.toString().ifEmpty { null },
+            )
         }
 
     private companion object {
@@ -1290,6 +1403,8 @@ internal class RealEnvironmentBackend(
         const val TEARDOWN_TIMEOUT_MS = 30_000L
         const val RESTORE_TIMEOUT_MS = 120_000L
         const val DELETE_TIMEOUT_MS = 120_000L
+        /** Cap on the output one one-shot su run keeps for diagnostics. */
+        const val LAUNCH_OUTPUT_LIMIT = 64 * 1024
         /** One-shot `runtime.*` calls (create, stop, status) and the delete-time stop script. */
         const val RUNTIME_CALL_TIMEOUT_MS = 120_000L
         /** How long `runtime.start` may take to answer before the call counts as timed out. */

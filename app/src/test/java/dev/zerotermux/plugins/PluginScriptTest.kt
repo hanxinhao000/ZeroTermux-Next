@@ -43,6 +43,7 @@ class PluginScriptTest {
         prootTempDir = "$filesDir/tmp",
         chrootNgTempDir = "$filesDir/cng-tmp",
         suPath = "/system/bin/su",
+        environment = mapOf("PATH" to "/system/bin:/system/xbin"),
     )
 
     private fun plugin() = PluginScriptLaunch.PluginFiles(
@@ -918,6 +919,41 @@ class PluginScriptTest {
         } finally {
             pidFile.delete()
             pidOut.delete()
+        }
+    }
+
+    @Test
+    fun runnerHandsASuSpecItsScriptThenTheRequestOnStdin() = runBlocking {
+        // A su spec hands its command to the root shell on stdin and keeps the
+        // pipe open for the request JSON; the runner must sequence the two so
+        // the shell cannot read past its `exec` line and swallow the request.
+        assumeTrue("/bin/sh is required", File("/bin/sh").canExecute())
+        val dir = File(System.getProperty("java.io.tmpdir"), "zt-su-test-${System.nanoTime()}")
+        assertTrue(dir.mkdirs())
+        try {
+            val responder = File(dir, "responder.sh")
+            responder.writeText(
+                "#!/bin/sh\ncat >/dev/null\nprintf '%s' '{\"ok\":true,\"text\":\"via-su\"}'\n",
+            )
+            assertTrue(responder.setExecutable(true))
+            // Fake su: like the real one, it takes no arguments and reads its
+            // commands from stdin.
+            val su = File(dir, "su")
+            su.writeText("#!/bin/sh\nexec /bin/sh\n")
+            assertTrue(su.setExecutable(true))
+            val spec = LaunchSpec(
+                executable = su.absolutePath,
+                arguments = emptyList(),
+                environment = mapOf("PATH" to "/usr/bin:/bin"),
+                workingDirectory = dir.absolutePath,
+                stdinScript = "exec '${responder.absolutePath}'\n",
+            )
+            val result = PluginScriptRunner.run(spec, requestJson(), timeoutMs = 10_000)
+            val responded = result as PluginScriptResult.Responded
+            assertTrue(responded.response.ok)
+            assertEquals("via-su", responded.response.text)
+        } finally {
+            dir.deleteRecursively()
         }
     }
 
