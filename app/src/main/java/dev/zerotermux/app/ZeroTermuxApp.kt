@@ -36,6 +36,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.material3.LocalContentColor
+import dev.zerotermux.plugins.ui.PluginMarketCard
 import dev.zerotermux.ai.AgentContext
 import dev.zerotermux.ai.AgentTurn
 import dev.zerotermux.catalog.CatalogState
@@ -151,6 +155,8 @@ internal fun ZeroTermuxApp(
     // The download-interrupt fault switch only exists while mock data is on.
     val downloadInterrupted by model.downloadInterrupted.collectAsStateWithLifecycle()
     var showAdd by rememberSaveable { mutableStateOf(false) }
+    // The plugin market's two top-bar buttons each open their card; pressing the same one again closes it.
+    var marketCard by rememberSaveable { mutableStateOf<PluginMarketCard?>(null) }
     val installedPlugins by model.plugins.installed.collectAsStateWithLifecycle()
     val realPlugins by model.plugins.plugins.collectAsStateWithLifecycle()
     val pluginDownloadStates by model.pluginDownloads.states.collectAsStateWithLifecycle()
@@ -942,6 +948,14 @@ internal fun ZeroTermuxApp(
                                 ) {
                                     AddButton { showAdd = true }
                                 }
+                                if (nav.destination == Destination.Plugins) {
+                                    MarketCardButton(PluginMarketCard.Install, marketCard, R.drawable.ic_add, R.string.plugin_add) {
+                                        marketCard = it
+                                    }
+                                    MarketCardButton(PluginMarketCard.Upload, marketCard, R.drawable.ic_cloud_upload, R.string.plugin_upload) {
+                                        marketCard = it
+                                    }
+                                }
                                 ActionIconButton(onClick = { nav.page = Page.Settings }) {
                                     AppIcon(R.drawable.ic_settings, description = stringResource(R.string.settings))
                                 }
@@ -1168,6 +1182,7 @@ internal fun ZeroTermuxApp(
                             },
                             onImportFile = { importPlugin(it) },
                             onRefreshCatalog = model.catalogRepository::refresh,
+                            card = marketCard,
                             modifier = modifier,
                         )
                     } }
@@ -1328,5 +1343,24 @@ internal fun ZeroTermuxApp(
                 onDismiss = { model.batchExport.value = null },
             )
         }
+    }
+}
+
+/** A top-bar button that shows its market card, or hides it when that card is already showing. */
+@Composable
+private fun MarketCardButton(
+    card: PluginMarketCard,
+    shown: PluginMarketCard?,
+    icon: Int,
+    label: Int,
+    onShow: (PluginMarketCard?) -> Unit,
+) {
+    val selected = shown == card
+    ActionIconButton(
+        onClick = { onShow(if (selected) null else card) },
+        modifier = Modifier.semantics { this.selected = selected },
+        contentColor = if (selected) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+    ) {
+        AppIcon(icon, description = stringResource(label))
     }
 }

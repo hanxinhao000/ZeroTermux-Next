@@ -484,6 +484,11 @@
     <string name="plugin_task_failed">失败</string>
     <string name="plugin_install_from_file">从文件安装</string>
     <string name="plugin_install_from_file_body">从本机选择 .ztplugin 安装包。</string>
+    <string name="plugin_add">添加插件</string>
+    <string name="plugin_upload">上传插件</string>
+    <string name="plugin_upload_body">把你制作的插件分享给其他人使用。</string>
+    <string name="plugin_upload_steps">1. 按插件开发文档制作插件，并在这里用“从文件安装”试用。\n2. 在 GitHub 上向 ZeroTermux-Plugin 仓库提交拉取请求。\n3. 审核通过后，插件以社区插件的身份出现在这个市场，并署上你的名字。</string>
+    <string name="plugin_open_repository">打开插件仓库</string>
     <string name="plugin_rollback">回退版本</string>
     <string name="plugin_import_failed">无法安装插件</string>
     <string name="plugin_import_not_zip">此文件不是 .ztplugin 安装包。</string>

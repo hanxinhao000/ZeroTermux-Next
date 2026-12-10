@@ -443,6 +443,11 @@
     <string name="plugin_task_failed">Échouée</string>
     <string name="plugin_install_from_file">Installer depuis un fichier</string>
     <string name="plugin_install_from_file_body">Choisissez un paquet .ztplugin dans vos fichiers.</string>
+    <string name="plugin_add">Ajouter un plugin</string>
+    <string name="plugin_upload">Publier un plugin</string>
+    <string name="plugin_upload_body">Partagez un plugin que vous avez créé avec d\'autres personnes.</string>
+    <string name="plugin_upload_steps">1. Créez le plugin en suivant le guide de développement des plugins, puis essayez-le ici avec Installer depuis un fichier.\n2. Proposez-le dans une pull request au dépôt ZeroTermux-Plugin sur GitHub.\n3. Après relecture, il apparaît dans ce catalogue comme plugin communautaire, avec votre nom.</string>
+    <string name="plugin_open_repository">Ouvrir le dépôt des plugins</string>
     <string name="plugin_rollback">Revenir en arrière</string>
     <string name="plugin_import_failed">Impossible d\'installer le plugin</string>
     <string name="plugin_import_not_zip">Ce fichier n\'est pas un paquet .ztplugin.</string>

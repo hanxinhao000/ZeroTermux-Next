@@ -90,6 +90,7 @@ In order: identity area (56 dp badge, name with edit, runtime, status) and prima
 
 ## Plugins
 
+- The marketplace top bar has two icon buttons beside Settings: "Add plugin" shows the "Install from file" card, and "Upload plugin" shows an "Upload plugin" card that opens the steps for sharing a plugin and can open the plugin repository. Pressing a button again hides its card; neither card shows by default, so the list starts on the first screen.
 - Marketplace: search, filters (All / Installed / Updates, plus a separate "Available in my environments" checkbox). Each row: plugin icon, name, summary, developer and install count, applicable environments; the install state sits at the row's end.
 - Details: install or update button and enable switch, which environments it is installed to (changeable), applicable environments, "What it changes" (two groups, Interface and Runs, noting they are declared by the developer and that plugins run with the user's permissions), about, what's new, source (source code, report an issue, license), uninstall (with confirmation explaining that data is deleted). A plugin whose files changed after installation shows as turned off with the reason and a reinstall hint; a plugin that can run in Termux environments gets a section stating that its scripts can read and change all of the app's data.
 - When installing, choose which environments use the plugin. What a plugin can change and how it runs is in "Plugins" in [runtime.en.md](runtime.en.md).

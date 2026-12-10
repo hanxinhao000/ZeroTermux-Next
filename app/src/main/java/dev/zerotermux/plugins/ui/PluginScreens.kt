@@ -20,6 +20,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -97,6 +98,35 @@ import dev.zerotermux.common.formatTransferRate
 import dev.zerotermux.common.rememberTransferRate
 import androidx.compose.animation.AnimatedVisibility
 
+/** Which card the market's top bar asked for; the market shows none until one is chosen. */
+internal enum class PluginMarketCard { Install, Upload }
+
+/** Where plugins are submitted and reviewed before they are listed in the market. */
+private const val PLUGIN_REPOSITORY_URL = "https://github.com/ixcmstudio/ZeroTermux-Plugin"
+
+@Composable
+private fun MarketCard(icon: Int, title: String, body: String, onClick: () -> Unit) {
+    ListItem(
+        modifier = Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(20.dp))
+            .actionRow(onClickLabel = title, onClick = onClick),
+        leadingContent = {
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                        painterResource(icon),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        },
+        headlineContent = { Text(title) },
+        supportingContent = { Text(body) },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    )
+}
+
 private enum class PluginFilter(val label: Int) { All(R.string.filter_all), Installed(R.string.filter_installed), Updates(R.string.filter_updates) }
 
 @Composable
@@ -114,8 +144,27 @@ internal fun PluginMarket(
     onOpen: (String) -> Unit,
     onImportFile: (Uri) -> Unit,
     onRefreshCatalog: () -> Unit,
+    card: PluginMarketCard?,
     modifier: Modifier = Modifier,
 ) {
+    var showUploadSteps by rememberSaveable { mutableStateOf(false) }
+    if (showUploadSteps) {
+        val context = LocalContext.current
+        AlertDialog(
+            onDismissRequest = { showUploadSteps = false },
+            title = { Text(stringResource(R.string.plugin_upload)) },
+            text = { Text(stringResource(R.string.plugin_upload_steps)) },
+            dismissButton = {
+                ActionTextButton(onClick = { showUploadSteps = false }) { Text(stringResource(R.string.close)) }
+            },
+            confirmButton = {
+                ActionTextButton(onClick = {
+                    showUploadSteps = false
+                    context.startActivity(Intent(Intent.ACTION_VIEW, PLUGIN_REPOSITORY_URL.toUri()))
+                }) { Text(stringResource(R.string.plugin_open_repository)) }
+            },
+        )
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(PluginFilter.All) }
     var mineOnly by rememberSaveable { mutableStateOf(false) }
@@ -139,27 +188,29 @@ internal fun PluginMarket(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
             ) {
             item {
-                ListItem(
-                    modifier = Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(20.dp))
-                        .actionRow(onClickLabel = stringResource(R.string.plugin_install_from_file)) {
-                            importPicker.launch(arrayOf("*/*"))
-                        },
-                    leadingContent = {
-                        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)) {
-                            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                                Icon(
-                                    painterResource(R.drawable.ic_file_import),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
+                // The top bar's two buttons open these cards; neither shows until asked for.
+                AnimatedContent(
+                    targetState = card,
+                    transitionSpec = {
+                        fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) using
+                            SizeTransform(clip = false)
                     },
-                    headlineContent = { Text(stringResource(R.string.plugin_install_from_file)) },
-                    supportingContent = { Text(stringResource(R.string.plugin_install_from_file_body)) },
-                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                )
+                    label = "market card",
+                ) { shown ->
+                    when (shown) {
+                        PluginMarketCard.Install -> MarketCard(
+                            icon = R.drawable.ic_file_import,
+                            title = stringResource(R.string.plugin_install_from_file),
+                            body = stringResource(R.string.plugin_install_from_file_body),
+                        ) { importPicker.launch(arrayOf("*/*")) }
+                        PluginMarketCard.Upload -> MarketCard(
+                            icon = R.drawable.ic_cloud_upload,
+                            title = stringResource(R.string.plugin_upload),
+                            body = stringResource(R.string.plugin_upload_body),
+                        ) { showUploadSteps = true }
+                        null -> Spacer(Modifier.fillMaxWidth())
+                    }
+                }
             }
             when (catalogState) {
                 PluginCatalogState.Unreachable -> item {

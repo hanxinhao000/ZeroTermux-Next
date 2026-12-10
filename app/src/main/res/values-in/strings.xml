@@ -443,6 +443,11 @@
     <string name="plugin_task_failed">Gagal</string>
     <string name="plugin_install_from_file">Instal dari file</string>
     <string name="plugin_install_from_file_body">Pilih paket .ztplugin dari file Anda.</string>
+    <string name="plugin_add">Tambahkan plugin</string>
+    <string name="plugin_upload">Unggah plugin</string>
+    <string name="plugin_upload_body">Bagikan plugin buatan Anda kepada orang lain.</string>
+    <string name="plugin_upload_steps">1. Buat plugin dengan mengikuti panduan pengembangan plugin, lalu coba di sini dengan Pasang dari berkas.\n2. Kirimkan sebagai pull request ke repositori ZeroTermux-Plugin di GitHub.\n3. Setelah ditinjau, plugin muncul di pasar ini sebagai plugin komunitas dengan nama Anda.</string>
+    <string name="plugin_open_repository">Buka repositori plugin</string>
     <string name="plugin_rollback">Kembalikan versi sebelumnya</string>
     <string name="plugin_import_failed">Tidak dapat memasang plugin</string>
     <string name="plugin_import_not_zip">File ini bukan paket .ztplugin.</string>

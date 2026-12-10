@@ -443,6 +443,11 @@
     <string name="plugin_task_failed">失敗</string>
     <string name="plugin_install_from_file">ファイルからインストール</string>
     <string name="plugin_install_from_file_body">ファイルから .ztplugin パッケージを選択します。</string>
+    <string name="plugin_add">プラグインを追加</string>
+    <string name="plugin_upload">プラグインを公開</string>
+    <string name="plugin_upload_body">作成したプラグインを他の人と共有します。</string>
+    <string name="plugin_upload_steps">1. プラグイン開発ガイドに沿ってプラグインを作成し、ここで「ファイルからインストール」を使って試します。\n2. GitHub の ZeroTermux-Plugin リポジトリにプルリクエストとして提出します。\n3. レビュー後、コミュニティのプラグインとしてあなたの名前付きでこのマーケットに表示されます。</string>
+    <string name="plugin_open_repository">プラグインのリポジトリを開く</string>
     <string name="plugin_rollback">以前のバージョンに戻す</string>
     <string name="plugin_import_failed">プラグインをインストールできませんでした</string>
     <string name="plugin_import_not_zip">このファイルは .ztplugin パッケージではありません。</string>
