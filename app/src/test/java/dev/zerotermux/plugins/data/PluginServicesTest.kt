@@ -32,6 +32,7 @@ import dev.zerotermux.plugins.PluginEnvironmentInfo
 import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginRequest
+import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.plugins.PluginScriptEvent
 import dev.zerotermux.plugins.PluginServiceKey
 import dev.zerotermux.plugins.PluginServiceState
@@ -68,6 +69,7 @@ private fun testPlugin(
         sourceUrl = "https://example.com",
         environments = null,
         capabilities = emptySet(),
+        requires = PluginRequires(),
         contributions = PluginContributions(services = services),
     ),
     previousVersion = null,
@@ -467,26 +469,49 @@ class PluginServicesTest {
     // region event line parsing
 
     @Test
-    fun parseScriptEventReadsTheThreeEventShapes() {
-        assertEquals(PluginScriptEvent.Status("up"), parseScriptEvent("""{"status":"up"}"""))
-        assertEquals(PluginScriptEvent.Open("https://x"), parseScriptEvent("""{"open":"https://x"}"""))
-        assertEquals(PluginScriptEvent.Progress(0.5), parseScriptEvent("""{"progress":0.5}"""))
-        assertEquals(PluginScriptEvent.Progress(null), parseScriptEvent("""{"progress":null}"""))
-        for (line in listOf(
-            "not json", """{"ok":true}""", """{"status":""}""", """{"status":5}""",
-            """{"progress":"x"}""", """{"other":1}""", "[1,2]", "",
-        )) {
-            assertNull("expected null for <$line>", parseScriptEvent(line))
-        }
+    fun streamDecoderReadsTheEventShapesAndTheResponse() {
+        val events = mutableListOf<PluginScriptEvent>()
+        val decoder = PluginScriptProtocol.StreamDecoder(eventsAfterResponse = true)
+        decoder.feed("""{"status":"up"}""") { events += it }
+        decoder.feed("""{"open":"https://x"}""") { events += it }
+        decoder.feed("""{"progress":0.5}""") { events += it }
+        decoder.feed("""{"progress":null}""") { events += it }
+        assertEquals(
+            listOf(
+                PluginScriptEvent.Status("up"),
+                PluginScriptEvent.Open("https://x"),
+                PluginScriptEvent.Progress(0.5),
+                PluginScriptEvent.Progress(null),
+            ),
+            events,
+        )
+        assertNull(decoder.response)
+        assertNull(decoder.invalid)
+
+        decoder.feed("""{"ok":true,"text":"done"}""")
+        assertEquals(true, decoder.response?.ok)
+        assertEquals("done", decoder.response?.text)
     }
 
     @Test
-    fun isResponseLineNeedsAnOkField() {
-        assertTrue(isResponseLine("""{"ok":true}"""))
-        assertTrue(isResponseLine("""{"ok":false,"error":"x"}"""))
-        assertTrue(!isResponseLine("""{"status":"up"}"""))
-        assertTrue(!isResponseLine("not json"))
-        assertTrue(!isResponseLine("[1]"))
+    fun streamDecoderRejectsMalformedOutputAndIgnoresUnknownObjects() {
+        for (line in listOf("not json", "[1,2]", """{"ok":"yes"}""")) {
+            val decoder = PluginScriptProtocol.StreamDecoder()
+            decoder.feed(line)
+            assertTrue("expected invalid for <$line>", decoder.invalid != null)
+        }
+        // Valid JSON that is neither a response nor a known event is ignored, not an error.
+        val events = mutableListOf<PluginScriptEvent>()
+        val decoder = PluginScriptProtocol.StreamDecoder()
+        for (line in listOf(
+            """{"other":1}""", """{"progress":"x"}""", """{"progress":1.5}""",
+            """{"status":5}""",
+        )) {
+            decoder.feed(line) { events += it }
+        }
+        assertTrue(events.isEmpty())
+        assertNull(decoder.invalid)
+        assertNull(decoder.response)
     }
 
     // endregion

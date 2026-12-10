@@ -52,6 +52,7 @@ class PluginEnvironmentScopeTest {
             sourceUrl = "https://example.com",
             environments = environments,
             capabilities = emptySet(),
+            requires = PluginRequires(),
             contributions = contributions,
             settings = settings,
         ),
