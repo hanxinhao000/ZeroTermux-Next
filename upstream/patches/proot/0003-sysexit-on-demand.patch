@@ -1,0 +1,476 @@
+tracee: stop at syscall exit only when the exit stage has work
+
+PRoot stopped twice for every traced syscall -- once when it was
+entered, once when it returned -- but the exit stage patches the
+result of a minority of them.  Ask for that second stop only when
+there is work to do there:
+
+- link2symlink no longer filters the exit stop of the unlink(2),
+  link(2) and rename(2) family by default; it asks for it while
+  the removed-link bookkeeping may have something to forget, and
+  unconditionally for rmdir(2).
+
+- fake_id0 answers the chmod(2) family itself at the enter stage
+  when it runs as the fake root and only asks for the exit stop
+  when the target isn't owned by the host user, the only case the
+  exit stage still patches; the fchown(2) family does its id swap
+  at enter and is answered there too.
+
+- rename(2) and renameat(2) ask for the exit stop only when
+  oldpath is the tracee's virtual current working directory or
+  below it, the only case where the exit stage updates it.
+
+- wait4(2) and waitpid(2) don't filter the exit stop anymore;
+  the enter stage asks for it when the tracee actually waits.
+diff --git a/src/extension/fake_id0/fake_id0.c b/src/extension/fake_id0/fake_id0.c
+index e138414..5fedff1 100644
+--- a/src/extension/fake_id0/fake_id0.c
++++ b/src/extension/fake_id0/fake_id0.c
+@@ -55,6 +55,7 @@
+ #include "extension/fake_id0/sendmsg.h"
+ #include "extension/fake_id0/socket.h"
+ #include "extension/fake_id0/stat.h"
++#include "extension/fake_id0/helper_functions.h"
+ #ifdef USERLAND
+ #include "extension/fake_id0/open.h"
+ #include "extension/fake_id0/unlink.h"
+@@ -67,7 +68,6 @@
+ #include "extension/fake_id0/symlink.h"
+ #include "extension/fake_id0/mk.h"
+ #include "extension/fake_id0/stat.h"
+-#include "extension/fake_id0/helper_functions.h"
+ #endif
+ 
+ /**
+@@ -339,17 +339,17 @@ static FilteredSysnum filtered_sysnums[] = {
+ 	{ PR_utimensat,		FILTER_SYSEXIT },
+ #endif
+ 	{ PR_capset,		FILTER_SYSEXIT },
+-	{ PR_chmod,		FILTER_SYSEXIT },
++	{ PR_chmod,		0 },
+ 	{ PR_chown,		FILTER_SYSEXIT },
+ 	{ PR_chown32,		FILTER_SYSEXIT },
+ 	{ PR_chroot,		FILTER_SYSEXIT },
+ 	{ PR_execve,		FILTER_SYSEXIT },
+-	{ PR_fchmod,		FILTER_SYSEXIT },
+-	{ PR_fchmodat,		FILTER_SYSEXIT },
+-	{ PR_fchmodat2,		FILTER_SYSEXIT },
+-	{ PR_fchown,		FILTER_SYSEXIT },
+-	{ PR_fchown32,		FILTER_SYSEXIT },
+-	{ PR_fchownat,		FILTER_SYSEXIT },
++	{ PR_fchmod,		0 },
++	{ PR_fchmodat,		0 },
++	{ PR_fchmodat2,		0 },
++	{ PR_fchown,		0 },
++	{ PR_fchown32,		0 },
++	{ PR_fchownat,		0 },
+ 	{ PR_fstat,		FILTER_SYSEXIT },
+ 	{ PR_fstat64,		FILTER_SYSEXIT },
+ 	{ PR_fstatat64,		FILTER_SYSEXIT },
+@@ -633,6 +633,194 @@ static int request_sysexit(Tracee *tracee)
+ 	return 0;
+ }
+ 
++#ifndef USERLAND
++/**
++ * stat(2) the target of the chmod(2)-family syscall numbered @sysnum
++ * of @tracee, whose arguments the enter stage already turned into a
++ * host path or left as a descriptor number.  Returns 0 on success,
++ * -errno when the target can't be stated -- the caller then keeps the
++ * exit stage, which tells the permission errors apart from the rest.
++ */
++static int stat_chmod_target(Tracee *tracee, Sysnum sysnum, struct stat *statl)
++{
++	char path[PATH_MAX];
++	char fd_path[64];
++	word_t flags;
++	int fd;
++	int status;
++
++	switch (sysnum) {
++	case PR_chmod:
++		status = read_string(tracee, path,
++				peek_reg(tracee, CURRENT, SYSARG_1), sizeof(path));
++		if (status <= 0 || path[0] != '/')
++			return -EINVAL;
++		return stat(path, statl) < 0 ? -errno : 0;
++
++	case PR_fchmod:
++		fd = (int) peek_reg(tracee, CURRENT, SYSARG_1);
++		snprintf(fd_path, sizeof(fd_path), "/proc/%d/fd/%d",
++				tracee->pid, fd);
++		return stat(fd_path, statl) < 0 ? -errno : 0;
++
++	case PR_fchmodat:
++	case PR_fchmodat2:
++		flags = peek_reg(tracee, CURRENT, SYSARG_4);
++		status = read_string(tracee, path,
++				peek_reg(tracee, CURRENT, SYSARG_2), sizeof(path));
++		if (status < 0)
++			return status;
++		if (path[0] == '\0') {
++			/* fchmodat2() with AT_EMPTY_PATH acts on the
++			 * directory descriptor itself, as fchmod() does;
++			 * fchmodat() has no such flag and fails on an
++			 * empty path.  */
++			if (sysnum != PR_fchmodat2
++			    || (flags & AT_EMPTY_PATH) == 0)
++				return -EINVAL;
++			fd = (int) peek_reg(tracee, CURRENT, SYSARG_1);
++			snprintf(fd_path, sizeof(fd_path), "/proc/%d/fd/%d",
++					tracee->pid, fd);
++			return stat(fd_path, statl) < 0 ? -errno : 0;
++		}
++		if (path[0] != '/')
++			return -EINVAL;
++		if (sysnum == PR_fchmodat2
++		    && (flags & AT_SYMLINK_NOFOLLOW) != 0)
++			return lstat(path, statl) < 0 ? -errno : 0;
++		return stat(path, statl) < 0 ? -errno : 0;
++
++	default:
++		return -EINVAL;
++	}
++}
++
++/**
++ * Ask for the exit stage of the chmod(2)-family syscall @sysnum of
++ * @tracee only when the kernel may answer it with the permission
++ * error handle_perm_err_exit_end() turns into a success: the tracee
++ * has no capability, so that is when the target isn't owned by it.
++ * This function always returns 0.
++ */
++static int check_chmod_sysexit(Tracee *tracee, Config *config, Sysnum sysnum)
++{
++	struct stat statl;
++
++	if (config->euid != 0)
++		return 0;
++
++	if (stat_chmod_target(tracee, sysnum, &statl) < 0
++	    || statl.st_uid != get_host_uid())
++		return request_sysexit(tracee);
++
++	return 0;
++}
++
++/**
++ * Answer the fchown(2)-family syscall of @tracee at the enter stage
++ * when it emulates root.  Its exit stage only turned EPERM and EACCES
++ * into successes, see handle_perm_err_exit_end(): running the same
++ * call here -- PRoot and the tracee share their credentials, so the
++ * kernel reports what it would have for the tracee -- gives the same
++ * result without the second stop.  This function always returns 0.
++ */
++static int handle_fchown_enter_end(Tracee *tracee, Config *config)
++{
++	Sysnum sysnum = get_sysnum(tracee, ORIGINAL);
++	char path[PATH_MAX];
++	char fd_path[64];
++	const char *target;
++	word_t flags;
++	Reg uid_sysarg;
++	Reg gid_sysarg;
++	uid_t uid;
++	gid_t gid;
++	bool follow;
++	int fd;
++	int status;
++	int result;
++
++	switch (sysnum) {
++	case PR_fchown:
++	case PR_fchown32:
++		uid_sysarg = SYSARG_2;
++		gid_sysarg = SYSARG_3;
++		break;
++	case PR_fchownat:
++		uid_sysarg = SYSARG_3;
++		gid_sysarg = SYSARG_4;
++		break;
++	default:
++		return 0;
++	}
++
++	/* Swap actual and emulated ids to get a chance of success, as
++	 * handle_chown_enter_end() does: only the owner may chown(2),
++	 * and the tracee owns its files through the real uid.  */
++	uid = (uid_t) peek_reg(tracee, ORIGINAL, uid_sysarg);
++	gid = (gid_t) peek_reg(tracee, ORIGINAL, gid_sysarg);
++	if (uid == config->ruid) {
++		uid = get_host_uid();
++		poke_reg(tracee, uid_sysarg, uid);
++	}
++	if (gid == config->rgid) {
++		gid = get_host_gid();
++		poke_reg(tracee, gid_sysarg, gid);
++	}
++
++	if (config->euid != 0)
++		return 0;
++
++	follow = true;
++	switch (sysnum) {
++	case PR_fchown:
++	case PR_fchown32:
++		fd = (int) peek_reg(tracee, CURRENT, SYSARG_1);
++		snprintf(fd_path, sizeof(fd_path), "/proc/%d/fd/%d",
++				tracee->pid, fd);
++		target = fd_path;
++		break;
++
++	case PR_fchownat:
++		fd = (int) peek_reg(tracee, CURRENT, SYSARG_1);
++		flags = peek_reg(tracee, CURRENT, SYSARG_5);
++		status = read_string(tracee, path,
++				peek_reg(tracee, CURRENT, SYSARG_2), sizeof(path));
++		if (status < 0)
++			return request_sysexit(tracee);
++		if (status == 0 || path[0] == '\0') {
++			if ((flags & AT_EMPTY_PATH) == 0)
++				return answer_at_enter(tracee, (word_t) -ENOENT);
++			snprintf(fd_path, sizeof(fd_path), "/proc/%d/fd/%d",
++					tracee->pid, fd);
++			target = fd_path;
++			break;
++		}
++		if (path[0] != '/')
++			return request_sysexit(tracee);
++		target = path;
++		follow = (flags & AT_SYMLINK_NOFOLLOW) == 0;
++		break;
++
++	default:
++		return 0;
++	}
++
++	if (follow)
++		result = chown(target, uid, gid);
++	else
++		result = lchown(target, uid, gid);
++
++	if (result < 0) {
++		result = -errno;
++		if (result == -EPERM || result == -EACCES)
++			result = 0;
++	}
++
++	return answer_at_enter(tracee, (word_t) result);
++}
++#endif /* ifndef USERLAND */
++
+ static int handle_getresuid_exit_end(Tracee *tracee, Config *config, Sysnum sysnum) {
+ 	POKE_MEM_ID(sysnum, SYSARG_1, ruid);
+ 	POKE_MEM_ID(sysnum, SYSARG_2, euid);
+@@ -654,8 +842,6 @@ static int handle_getresgid_exit_end(Tracee *tracee, Config *config, Sysnum sysn
+ static int handle_sysenter_end(Tracee *tracee, Config *config)
+ {
+ 	word_t sysnum;
+-	Reg uid_sysarg = SYSARG_2;
+-	Reg gid_sysarg = SYSARG_3;
+ 
+ 	sysnum = get_sysnum(tracee, ORIGINAL);
+ 	switch (sysnum) {
+@@ -838,16 +1024,22 @@ static int handle_sysenter_end(Tracee *tracee, Config *config)
+ 		return 0;
+ 
+ #ifndef USERLAND
+-	case PR_fchownat: 
+-		uid_sysarg = SYSARG_3;
+-		gid_sysarg = SYSARG_4;
++	case PR_fchownat:
++	case PR_fchown:
++	case PR_fchown32:
++		return handle_fchown_enter_end(tracee, config);
++
+ 	case PR_chown:
+ 	case PR_chown32:
+ 	case PR_lchown:
+ 	case PR_lchown32:
+-	case PR_fchown:
+-	case PR_fchown32:
+-		return handle_chown_enter_end(tracee, config, uid_sysarg, gid_sysarg);
++		return handle_chown_enter_end(tracee, config, SYSARG_2, SYSARG_3);
++
++	case PR_chmod:
++	case PR_fchmod:
++	case PR_fchmodat:
++	case PR_fchmodat2:
++		return check_chmod_sysexit(tracee, config, sysnum);
+ #endif
+ 
+ #ifndef USERLAND
+diff --git a/src/extension/link2symlink/link2symlink.c b/src/extension/link2symlink/link2symlink.c
+index 256dfee..5248c1f 100644
+--- a/src/extension/link2symlink/link2symlink.c
++++ b/src/extension/link2symlink/link2symlink.c
+@@ -2751,10 +2751,10 @@ int link2symlink_callback(Extension *extension, ExtensionEvent event,
+ 	case INITIALIZATION: {
+ 		/* List of syscalls handled by this extensions.  */
+ 		static FilteredSysnum filtered_sysnums[] = {
+-			{ PR_link,		FILTER_SYSEXIT },
+-			{ PR_linkat,		FILTER_SYSEXIT },
+-			{ PR_unlink,		FILTER_SYSEXIT },
+-			{ PR_unlinkat,		FILTER_SYSEXIT },
++			{ PR_link,		0 },
++			{ PR_linkat,		0 },
++			{ PR_unlink,		0 },
++			{ PR_unlinkat,		0 },
+ 			{ PR_fstat,		FILTER_SYSEXIT },
+ 			{ PR_fstat64,		FILTER_SYSEXIT },
+ 			{ PR_fstatat64,		FILTER_SYSEXIT },
+@@ -2763,9 +2763,9 @@ int link2symlink_callback(Extension *extension, ExtensionEvent event,
+ 			{ PR_newfstatat,	FILTER_SYSEXIT },
+ 			{ PR_stat,		FILTER_SYSEXIT },
+ 			{ PR_stat64,		FILTER_SYSEXIT },
+-			{ PR_rename,		FILTER_SYSEXIT },
+-			{ PR_renameat,		FILTER_SYSEXIT },
+-			{ PR_renameat2,		FILTER_SYSEXIT },
++			{ PR_rename,		0 },
++			{ PR_renameat,		0 },
++			{ PR_renameat2,		0 },
+ 			{ PR_getdents,		FILTER_SYSEXIT },
+ 			{ PR_getdents64,	FILTER_SYSEXIT },
+ 			{ PR_rmdir,		FILTER_SYSEXIT },
+@@ -2846,9 +2846,13 @@ int link2symlink_callback(Extension *extension, ExtensionEvent event,
+ 
+ 		case PR_unlinkat:
+ 			/* If this is request to delete directory, don't handle it here.
+-			 * directories cannot be hard links.  */
++			 * directories cannot be hard links.  The exit stage is
++			 * still needed: handle_rmdir_exit() undoes the removal of
++			 * the internal files a non-empty l2s directory holds.  */
+ 			if ((peek_reg(tracee, CURRENT, SYSARG_3) & AT_REMOVEDIR) != 0)
+ 			{
++				tracee->sysexit_pending = true;
++				tracee->restart_how = PTRACE_SYSCALL;
+ 				return 0;
+ 			}
+ 
+@@ -2925,6 +2929,19 @@ int link2symlink_callback(Extension *extension, ExtensionEvent event,
+ 		default:
+ 			break;
+ 		}
++
++		/* The exit stage only has work to do -- forget_removed_link()
++		 * -- when this syscall is about to remove a faked hard link,
++		 * which the handlers above remembered.  Every other unlink,
++		 * link or rename goes through without it.  */
++		{
++			Link2SymlinkConfig *config = get_config(extension, false);
++			if (config != NULL && config->removed_link[0] != '\0') {
++				tracee->sysexit_pending = true;
++				tracee->restart_how = PTRACE_SYSCALL;
++			}
++		}
++
+ 		return 0;
+ 	}
+ 
+diff --git a/src/ptrace/wait.c b/src/ptrace/wait.c
+index af447d1..5c4db4d 100644
+--- a/src/ptrace/wait.c
++++ b/src/ptrace/wait.c
+@@ -105,9 +105,13 @@ int translate_wait_enter(Tracee *ptracer)
+ 	}
+ 
+ 	/* This syscall is canceled at the enter stage in order to be
+-	 * handled at the exit stage.  */
++	 * handled at the exit stage.  The seccomp filter doesn't ask
++	 * for that stage itself: nearly every wait*() of a tracee
++	 * that traces nothing reaches the kernel.  */
+ 	set_sysnum(ptracer, PR_void);
+ 	PTRACER.waits_in = WAITS_IN_PROOT;
++	ptracer->sysexit_pending = true;
++	ptracer->restart_how = PTRACE_SYSCALL;
+ 
+ 	return 0;
+ }
+diff --git a/src/syscall/enter.c b/src/syscall/enter.c
+index c46b6bc..a01458a 100644
+--- a/src/syscall/enter.c
++++ b/src/syscall/enter.c
+@@ -153,6 +153,33 @@ static void request_sysexit(Tracee *tracee)
+ 	tracee->restart_how = PTRACE_SYSCALL;
+ }
+ 
++/**
++ * Ask for the exit stage of the rename(2)/renameat(2) the @tracee is
++ * entering when the moved path contains its virtual current working
++ * directory: only then does translate_syscall_exit() have work to do
++ * there, see its PR_rename case.  The path in @old_reg was translated
++ * already, so it is brought back to the guest point-of-view the cwd
++ * is expressed in before the comparison, as the exit stage does.
++ */
++static void maybe_request_rename_sysexit(Tracee *tracee, Reg old_reg)
++{
++	char old_path[PATH_MAX];
++	Comparison comparison;
++	int status;
++
++	status = read_path(tracee, old_path, peek_reg(tracee, CURRENT, old_reg));
++	if (status < 0)
++		return;
++
++	status = detranslate_path(tracee, old_path, NULL);
++	if (status < 0)
++		return;
++
++	comparison = compare_paths(old_path, tracee->fs->cwd);
++	if (comparison == PATH1_IS_PREFIX || comparison == PATHS_ARE_EQUAL)
++		request_sysexit(tracee);
++}
++
+ /**
+  * Translate @path and put the result in the @tracee's memory address
+  * space pointed to by the @reg argument of the current syscall. See
+@@ -3703,8 +3730,11 @@ int translate_syscall_enter(Tracee *tracee)
+ 
+ 			status = translate_path2_parent(tracee, AT_FDCWD, path, SYSARG_2);
+ 		}
+-		else
++		else {
+ 			status = translate_sysarg(tracee, SYSARG_2, SYMLINK);
++			if (status >= 0)
++				maybe_request_rename_sysexit(tracee, SYSARG_1);
++		}
+ 		break;
+ 
+ 	case PR_renameat:
+@@ -3725,6 +3755,8 @@ int translate_syscall_enter(Tracee *tracee)
+ 			break;
+ 
+ 		status = translate_path2(tracee, newdirfd, newpath, SYSARG_4, SYMLINK);
++		if (status >= 0 && syscall_number == PR_renameat)
++			maybe_request_rename_sysexit(tracee, SYSARG_2);
+ 		break;
+ 
+ 	case PR_symlink:
+diff --git a/src/syscall/seccomp.c b/src/syscall/seccomp.c
+index af0279e..ea71144 100644
+--- a/src/syscall/seccomp.c
++++ b/src/syscall/seccomp.c
+@@ -413,9 +413,9 @@ static FilteredSysnum proot_sysnums[] = {
+ 	{ PR_readlink,		FILTER_SYSEXIT },
+ 	{ PR_readlinkat,	FILTER_SYSEXIT },
+ 	{ PR_removexattr,	0 },
+-	{ PR_rename,		FILTER_SYSEXIT },
+-	{ PR_renameat,		FILTER_SYSEXIT },
+-	{ PR_renameat2,		FILTER_SYSEXIT },
++	{ PR_rename,		0 },
++	{ PR_renameat,		0 },
++	{ PR_renameat2,		0 },
+ 	{ PR_rmdir,		0 },
+ 	{ PR_setrlimit,		0 },
+ 	{ PR_setxattr,		0 },
+@@ -444,8 +444,8 @@ static FilteredSysnum proot_sysnums[] = {
+ 	{ PR_utime,		FILTER_SYSEXIT },
+ 	{ PR_utimensat,		0 },
+ 	{ PR_utimes,		0 },
+-	{ PR_wait4,		FILTER_SYSEXIT },
+-	{ PR_waitpid,		FILTER_SYSEXIT },
++	{ PR_wait4,		0 },
++	{ PR_waitpid,		0 },
+ 	FILTERED_SYSNUM_END,
+ };
+ 
