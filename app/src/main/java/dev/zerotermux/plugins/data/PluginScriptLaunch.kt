@@ -1,8 +1,20 @@
 package dev.zerotermux.plugins.data
 
+import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.environment.data.chrootOptions
+import dev.zerotermux.environment.data.environmentRootfsDir
+import dev.zerotermux.environment.data.requireProfile
+import dev.zerotermux.environment.data.rootfsShell
+import dev.zerotermux.environment.data.sessionDnsContent
+import dev.zerotermux.environment.data.writeIfChanged
 import dev.zerotermux.plugins.PLUGIN_ID
+import dev.zerotermux.runtime.ChrootBind
 import dev.zerotermux.runtime.LaunchSpec
+import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.TERMUX_PREFIX
+import dev.zerotermux.runtime.data.ChrootLaunch
+import java.io.File
 
 /**
  * Adds what a plugin script needs to a runtime engine [LaunchSpec]: the plugin's
@@ -67,6 +79,49 @@ internal object PluginScriptLaunch {
     }
 
     /**
+     * Rootfs environment on ruri chroot. Its launch is a `su -c` command string, so the
+     * plugin binds and variables cannot be patched into an existing spec — the spec is
+     * built here from the same profile options the session launch derives, plus the
+     * plugin's own mounts: `-M` keeps the sealed files read-only, `-m` leaves the data
+     * directory writable.
+     */
+    fun rootfsChroot(
+        paths: RuntimePaths,
+        filesDir: File,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        plugin: PluginFiles,
+        script: String,
+    ): LaunchSpec {
+        val p = requireProfile(profile, environment)
+        val rootfs = environmentRootfsDir(filesDir, environment)
+        // The profile's DNS list must land in resolv.conf before the launch binds it.
+        sessionDnsContent(p)?.let { content ->
+            writeIfChanged(
+                File(ChrootLaunch.resolvConfPath(rootfs.path)).apply { parentFile?.mkdirs() },
+                content,
+            )
+        }
+        val guestPlugin = "$GUEST_OPT_PLUGINS/${plugin.id}"
+        val guestData = "$GUEST_VAR_PLUGINS/${plugin.id}"
+        val base = chrootOptions(p)
+        val options = base.copy(
+            extraBinds = base.extraBinds + pluginChrootBinds(plugin, guestPlugin, guestData),
+        )
+        val homeDir = if (p.fakeRoot == false) "/" else "/root"
+        return ChrootLaunch.launch(
+            paths = paths,
+            rootfs = rootfs.path,
+            options = options,
+            program = "/bin/sh",
+            args = listOf(guestScriptPath(guestPlugin, script)),
+            extraEnv = mapOf("HOME" to homeDir, "SHELL" to rootfsShell(rootfs)) +
+                pluginEnvMap(plugin.id, guestPlugin, guestData),
+            workDir = homeDir,
+        )
+    }
+
+    /**
      * `-b SRC:DST` pairs. PRoot has no read-only bind, so under it the plugin
      * directory is bound normally; the installed files carry no write permission
      * bits, which denies writes unless the profile's fake root passes the checks
@@ -80,12 +135,30 @@ internal object PluginScriptLaunch {
         return listOf("-b", pluginBind, "-b", "${plugin.dataDir}:$guestData")
     }
 
+    /** ruri binds: the sealed plugin files mount read-only, the data directory writable. */
+    private fun pluginChrootBinds(
+        plugin: PluginFiles,
+        guestPlugin: String,
+        guestData: String,
+    ): List<ChrootBind> {
+        requireSafeId(plugin.id)
+        return listOf(
+            ChrootBind(plugin.dir, guestPlugin, readOnly = true),
+            ChrootBind(plugin.dataDir, guestData),
+        )
+    }
+
     /** `KEY=VALUE` guest environment pairs; chroot-ng turns them into `-E` args. */
-    private fun pluginEnvPairs(id: String, guestPlugin: String, guestData: String): List<String> = listOf(
-        "ZT_PLUGIN_DIR=$guestPlugin",
-        "ZT_PLUGIN_DATA=$guestData",
-        "ZT_PLUGIN_ID=$id",
-    )
+    private fun pluginEnvPairs(id: String, guestPlugin: String, guestData: String): List<String> =
+        pluginEnvMap(id, guestPlugin, guestData).map { "${it.key}=${it.value}" }
+
+    /** The ZT_PLUGIN_* variables as a map; ruri's `-e` args take key and value separately. */
+    private fun pluginEnvMap(id: String, guestPlugin: String, guestData: String): Map<String, String> =
+        linkedMapOf(
+            "ZT_PLUGIN_DIR" to guestPlugin,
+            "ZT_PLUGIN_DATA" to guestData,
+            "ZT_PLUGIN_ID" to id,
+        )
 
     /**
      * PRoot specs run `env -i` pairs and then the guest program; everything

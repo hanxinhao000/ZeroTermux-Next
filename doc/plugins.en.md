@@ -8,7 +8,7 @@ For people writing their first ZeroTermux‑Next plugin. What plugins can do and
 
 A plugin is a `.ztplugin` file (a zip) with no Android code, and the app loads no plugin code. Everything a plugin does is a script running inside an environment as your user, started through the runtime engine: it has the same permissions as commands you run in the terminal. It can use packages installed in the environment, reach the network, and change files in the environment; in return it gets no extra permissions and no sandbox.
 
-On screen a plugin can only fill seven fixed extension points, drawn with the app's own components so they look native:
+On screen a plugin can only fill eight fixed extension points, drawn with the app's own components so they look native:
 
 | Extension point | `contributes` key | Plugin provides | How the app shows it |
 | --- | --- | --- | --- |
@@ -19,6 +19,7 @@ On screen a plugin can only fill seven fixed extension points, drawn with the ap
 | Environment info row | `infoRows` | A script returning one line of text | A row on the environment details page |
 | Runtime | `runtimes` | Create, start, stop, and status scripts | A new runtime on the creation page, driven by plugin scripts |
 | Background task | `backgroundTasks` | A script and an interval | Status on the plugin page, stoppable one by one |
+| Service | `services` | A script that stays resident while the environment runs | Status on the environment page, stoppable and restartable per service |
 
 Each is described below; every `contributes` entry uses this plugin as the example: `dev.example.mirror`, a mirror switcher.
 
@@ -152,6 +153,27 @@ A script run on an interval. The app uses the system job scheduler to run `task.
 ]
 ```
 
+### Services `services`
+
+A process that stays resident while its environment runs, such as a web server or a file sync. Once the environment reaches Running, the app calls `service.start` for every applicable service; after the script answers it keeps running as the service's supervisor until the environment stops, the plugin is disabled or removed, or the script and runtime profile change. Before the environment stops the app calls `service.stop` to give the script a chance to shut down, then kills the process tree; the script exiting on its own also ends the service, with a non-zero exit counting as a failure. Each service can be stopped and restarted on its own; a failed start or a self-exit is not retried automatically — it waits for a manual restart or the next environment start. Repair mode neither starts nor runs services.
+
+```json
+"services": [
+  {"id": "web", "name": {"en": "Web server", "zh": "网站服务"},
+   "script": "svc/web.sh"}
+]
+```
+
+`service.start` differs from a one-shot call: standard output is JSON Lines, one complete JSON object per line. The first line carrying `ok` is the response, under the same rules as other calls' responses; the script then keeps running and every later complete JSON line is an event the app keeps reading until the process exits. Event lines printed before the response count too. There are three events:
+
+- `{"status": "..."}`: a one-line status, a non-empty string that replaces the previous one.
+- `{"open": "<address>"}`: an openable address that replaces the previous one; the interface asks the user to confirm before opening it.
+- `{"progress": 0.4}`: progress from 0 to 1; an explicit `null` means indeterminate.
+
+`open` (allowed on the response and on event lines alike) is filtered first: it must be an address with a valid URI scheme and must not be `intent:`, `file:` or `content:`; every other scheme (`https:`, `vnc:`, a plugin's own) passes. Rejected values are ignored — they never reach the state or the interface.
+
+`service.stop` is an ordinary one-shot call: the app writes the request, waits for the response (30-second cap), then kills the process tree whatever the answer. `service.start` has a 2-minute response deadline. A service's state is one of four: not running, starting, running (with the latest `status` and `open`), or failed (with an error message or exit code).
+
 ### What you cannot do
 
 - No Android code, no changes to the app's interface itself; the terminal top bar is not open to plugins.
@@ -206,13 +228,13 @@ The manifest is a JSON object holding exactly one value: nothing may follow it, 
 | `feedback` | string | Optional. Issue tracker or feedback page URL, must be a full https link; the details page shows a feedback row only when present |
 | `environments` | string array | Optional. Environments the plugin applies to: `termux`, `debian`, `ubuntu`, `alpine`, `other` (covers distributions without their own bucket); omitted means all environments |
 | `capabilities` | string array | Optional. Execution capabilities the scripts need: `network` (reach the network), `modify-files` (change files in the environment), `background` (keep running after the app closes); omitted means none declared |
-| `contributes` | object | Optional. Extension point contributions, keyed by the seven names above, each an array of entries |
+| `contributes` | object | Optional. Extension point contributions, keyed by the eight names above, each an array of entries |
 
 A text object holds both `en` and `zh`: `en` is required and non-empty, `zh` optional; the app picks by the user's language and falls back to English. `name`, `summary`, `description` and every contribution's `name`, `title`, or `label` are text objects.
 
 `capabilities` are shown to users before install and on updates. Plugin scripts are not sandboxed, so the declaration is an honest statement of what they will do; behavior outside the manifest cannot be constrained by it. Declare only what you really need. Also, every contribution except color schemes and key layouts (pure data files) adds "runs scripts" to the plugin page's "What it changes".
 
-Common rules for contribution entries: `id` is 1 to 100 characters of lowercase letters, digits, `-`, `_`, unique within its own list; path fields such as `file`, `script`, `schema`, `create` are relative to the package root under the same rules as zip entries. `terminalActions` entries use `title`, `panels` use `title`, `infoRows` use `label`, and `colorSchemes`, `extraKeys`, `runtimes` use `name`.
+Common rules for contribution entries: `id` is 1 to 100 characters of lowercase letters, digits, `-`, `_`, unique within its own list; path fields such as `file`, `script`, `schema`, `create` are relative to the package root under the same rules as zip entries. `terminalActions` entries use `title`, `panels` use `title`, `infoRows` use `label`, and `colorSchemes`, `extraKeys`, `runtimes`, `services` use `name`.
 
 `backgroundTasks`' `everyMinutes` is an integer, minimum 15. All four scripts of a `runtimes` entry are required.
 
@@ -285,7 +307,7 @@ Standard input is one JSON object, which the app closes after writing:
 ```
 
 - `protocol`: protocol version, currently `1`.
-- `kind`: the call kind: `action`, `panel.load`, `panel.submit`, `info`, `runtime.create`, `runtime.start`, `runtime.stop`, `runtime.status`, or `task.run`.
+- `kind`: the call kind: `action`, `panel.load`, `panel.submit`, `info`, `runtime.create`, `runtime.start`, `runtime.stop`, `runtime.status`, `task.run`, `service.start`, or `service.stop`.
 - `environment`: where the script runs. `id` is the app's record number for the environment; `distribution` is the distribution name, one of `termux`, `debian`, `ubuntu`, `alpine`, `other`.
 - `values`: the call's argument object: the form values on panel submit, parameters for terminal actions, input for background tasks; an empty object when unused. Values may be strings, numbers, booleans, null, objects, and arrays.
 
@@ -307,8 +329,9 @@ Standard output must be exactly one JSON object:
 - `items`: array; entries of a list panel.
 - `command`: string; a `runtime.start` or `runtime.status` response may carry it — sessions opened in that environment afterwards run this command.
 - `state`: string; the runtime's state word in a `runtime.status` response; the app recognises `running`, `stopped` and `failed`.
+- `open`: string, optional; an address the app may offer to open, filtered as described under "Services"; one-shot responses may carry it too.
 
-Use the fields the call needs; a `null` value counts as absent, and a wrongly typed field invalidates the whole response. Print nothing else to standard output: logs and debug output go to standard error, or the response fails to parse. One exception is `runtime.start`: its answer is the first complete JSON object, after which the script keeps running as the supervisor and anything it prints later stays out of the protocol.
+Use the fields the call needs; a `null` value counts as absent, and a wrongly typed field invalidates the whole response. Print nothing else to standard output: logs and debug output go to standard error, or the response fails to parse. One exception is `runtime.start`: its answer is the first complete JSON object, after which the script keeps running as the supervisor and anything it prints later stays out of the protocol. `service.start` is also a resident call, but its standard output is read as JSON Lines: the first line carrying `ok` is the response and every other complete JSON line is an event (`status`, `open`, `progress`), as described under "Services".
 
 ### Timeouts and output limits per call
 
@@ -318,13 +341,15 @@ Use the fields the call needs; a `null` value counts as absent, and a wrongly ty
 | `panel.load`, `panel.submit` | 30 seconds |
 | `action` | 10 minutes |
 | `runtime.*`, `task.run` | set by the caller, no default |
+| `service.start` | 2-minute response deadline, then the process stays resident |
+| `service.stop` | 30 seconds |
 
-Standard output is capped at 256 KB and the process is killed past it; standard error keeps only the last 64 KB. Timeout or overflow terminates the process and counts as a failure.
+Standard output is capped at 256 KB and the process is killed past it; event lines during `service.start`'s residency do not count toward this cap (a single line still does). Standard error keeps only the last 64 KB. Timeout or overflow terminates the process and counts as a failure.
 
 ### What the interface shows on failure
 
 - A non-blank `error` in the response is shown.
-- Otherwise the interface shows its own text for the failure kind, in the user's language; the script's standard error never reaches the interface. Failure kinds: timeout, output too large, non-zero exit code, standard output not valid JSON, or a response without `ok`; in a persistent call (`runtime.start`) a process that exits after answering counts as an early exit, not invalid JSON.
+- Otherwise the interface shows its own text for the failure kind, in the user's language; the script's standard error never reaches the interface. Failure kinds: timeout, output too large, non-zero exit code, standard output not valid JSON, or a response without `ok`; in a persistent call (`runtime.start`, `service.start`) a process that exits after answering counts as an early exit, not invalid JSON.
 - Standard error keeps only the last 64 KB and goes to the app log (logcat, tag `PluginRuntime`) together with the failure kind and exit code, for troubleshooting.
 - A non-zero exit code always fails the call even when the script printed valid JSON: the response is still read and `error` is preferred for display. End normally with exit code 0 and a `{"ok": ...}` object.
 
@@ -340,7 +365,7 @@ Inside the environment, the plugin's files and data directory appear as binds at
 
 `$PREFIX` in a Termux environment is `/data/data/com.termux/files/usr`.
 
-`ZT_PLUGIN_DIR` is the mount point of the package files and is treated as read-only: under chroot-ng it is a real read-only mount; under PRoot there is no read-only bind, and the environment's default fake root passes permission checks as root, so the removed write bits do not stop writes — a script's changes are caught by the integrity check at the next start and the plugin is turned off. Put anything that must persist in `ZT_PLUGIN_DATA`, which is writable by the plugin and deleted together with it on uninstall. After a plugin update `ZT_PLUGIN_DIR` holds the new version while the data directory is unchanged.
+`ZT_PLUGIN_DIR` is the mount point of the package files and is treated as read-only: under chroot-ng and chroot it is a real read-only mount; under PRoot there is no read-only bind, and the environment's default fake root passes permission checks as root, so the removed write bits do not stop writes — a script's changes are caught by the integrity check at the next start and the plugin is turned off. Put anything that must persist in `ZT_PLUGIN_DATA`, which is writable by the plugin and deleted together with it on uninstall. After a plugin update `ZT_PLUGIN_DIR` holds the new version while the data directory is unchanged.
 
 A Termux environment changes no root directory, so `ZT_PLUGIN_DIR` is just an ordinary directory: the plugin's scripts share the app's user and can read and change all of the app's data, including other plugins, settings and the integrity records themselves; a file change that does not also rewrite the records is caught at the next start.
 
@@ -450,7 +475,7 @@ Once installed:
 - `backgroundTasks` appear on the plugin page: each task's schedule, last run time and result, with a switch to stop them one by one.
 - Panels open from `terminalActions` and are drawn with the app's own form and list components.
 
-Scripts only run in environments whose files are really on the device and whose runtime can host them (Termux, PRoot, chroot-ng, and plugin-provided runtimes — their sessions and scripts launch through the same PRoot); example environments and SSH sessions never run plugin scripts. To debug a script, run the protocol by hand as above first, then read the failure reason shown in the interface (timeout, too much output, exit code, and unreadable response each have their own message).
+Scripts only run in environments whose files are really on the device and whose runtime can host them (Termux, PRoot, chroot-ng, chroot, and plugin-provided runtimes — their sessions and scripts launch through the same PRoot); example environments and SSH sessions never run plugin scripts. To debug a script, run the protocol by hand as above first, then read the failure reason shown in the interface (timeout, too much output, exit code, and unreadable response each have their own message).
 
 ## Publishing
 

@@ -17,6 +17,7 @@ import dev.zerotermux.plugins.PluginPanelData
 import dev.zerotermux.plugins.PluginPanelResult
 import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.ScriptFailureKind
+import dev.zerotermux.plugins.ServiceContribution
 import dev.zerotermux.plugins.panelItems
 import dev.zerotermux.plugins.PluginRequest
 import dev.zerotermux.plugins.PluginScriptResult
@@ -27,6 +28,7 @@ import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.data.runtimePaths
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -36,14 +38,14 @@ import kotlinx.coroutines.withContext
  * [PluginScriptLaunch], writes the protocol request to the script's standard input and reads
  * the answer through [PluginScriptRunner].
  */
-internal class PluginRuntime(context: Context) {
+internal class PluginRuntime(context: Context) : PluginServiceBackend {
     private val appContext = context.applicationContext
     private val paths = runtimePaths(appContext)
     private val pluginsRoot = File(appContext.filesDir, PluginDirs.ROOT)
     private val dataRoot = File(appContext.filesDir, PluginDirs.DATA)
 
     /** Whether [environment] can host plugin scripts: real files on a runtime with a script launch. */
-    fun supportsScripts(environment: LinuxEnvironment): Boolean =
+    override fun supportsScripts(environment: LinuxEnvironment): Boolean =
         environment.runtime in SCRIPT_HOST_RUNTIMES &&
             environmentFilesPresent(appContext.filesDir, environment)
 
@@ -67,6 +69,8 @@ internal class PluginRuntime(context: Context) {
         // directory), so it runs on the IO dispatcher like the process spawn itself.
         val spec = try {
             withContext(Dispatchers.IO) { scriptSpec(plugin, environment, profile, script) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: IOException) {
             // Launch errors are internal; the interface words the failure itself.
             return PluginCallResult.Failed(kind = null, message = null)
@@ -83,7 +87,10 @@ internal class PluginRuntime(context: Context) {
                 ?: PluginScriptProtocol.defaultTimeoutMs(kind)
                 ?: error("plugin call $kind has no timeout")
             when (val result = PluginScriptRunner.run(spec, request, timeout)) {
-                is PluginScriptResult.Responded -> PluginCallResult.Responded(result.response)
+                is PluginScriptResult.Responded -> {
+                    PluginOpens.emit(result.response.open)
+                    PluginCallResult.Responded(result.response)
+                }
                 is PluginScriptResult.Failed -> {
                     logScriptFailure(plugin, kind, result.failure)
                     // The interface words failures itself per ScriptFailureKind; the
@@ -95,6 +102,8 @@ internal class PluginRuntime(context: Context) {
                     )
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: IOException) {
             PluginCallResult.Failed(kind = null, message = null)
         } catch (e: RuntimeException) {
@@ -168,7 +177,6 @@ internal class PluginRuntime(context: Context) {
         script: String,
     ): LaunchSpec? {
         if (!supportsScripts(environment)) return null
-        val base = environmentLaunchSpec(appContext.filesDir, paths, environment, profile) ?: return null
         val files = PluginScriptLaunch.PluginFiles(
             id = plugin.id,
             dir = File(pluginsRoot, plugin.id).resolve(plugin.manifest.version).path,
@@ -176,6 +184,14 @@ internal class PluginRuntime(context: Context) {
             dataDir = File(dataRoot, plugin.id).apply { mkdirs() }.path,
         )
         if (!File(files.dir).isDirectory) return null
+        // chroot's launch is a su -c command string, not a spec the proot/chroot-ng
+        // rewriters can patch, so its script spec is built directly.
+        if (environment.runtime == RuntimeKind.Chroot) {
+            return PluginScriptLaunch.rootfsChroot(
+                paths, appContext.filesDir, environment, profile, files, script,
+            )
+        }
+        val base = environmentLaunchSpec(appContext.filesDir, paths, environment, profile) ?: return null
         return when (environment.runtime) {
             RuntimeKind.Termux -> PluginScriptLaunch.termuxProot(base, files, script)
             RuntimeKind.PRoot, RuntimeKind.Plugin -> PluginScriptLaunch.rootfsProot(base, files, script)
@@ -199,6 +215,8 @@ internal class PluginRuntime(context: Context) {
     ): PluginRuntimeCall {
         val spec = try {
             withContext(Dispatchers.IO) { scriptSpec(plugin, environment, null, script) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: IOException) {
             return PluginRuntimeCall.Failed(kind = null, message = null)
         } catch (e: RuntimeException) {
@@ -210,8 +228,10 @@ internal class PluginRuntime(context: Context) {
                 environment = PluginEnvironmentInfo(environment.id, environment.distribution.pluginEnvironment),
             )
             when (val result = PluginScriptRunner.runPersistent(spec, request, responseTimeoutMs)) {
-                is PluginScriptRunner.PersistentScriptResult.Ready ->
+                is PluginScriptRunner.PersistentScriptResult.Ready -> {
+                    PluginOpens.emit(result.response.open)
                     PluginRuntimeCall.Ready(result.response, result.call)
+                }
                 is PluginScriptRunner.PersistentScriptResult.Failed -> {
                     logScriptFailure(plugin, kind, result.failure)
                     PluginRuntimeCall.Failed(
@@ -221,6 +241,96 @@ internal class PluginRuntime(context: Context) {
                     )
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            PluginRuntimeCall.Failed(kind = null, message = null)
+        } catch (e: RuntimeException) {
+            PluginRuntimeCall.Failed(kind = null, message = null)
+        }
+    }
+
+    /**
+     * The JSON-Lines variant of [callPersistent] for `service.start`: the script answers
+     * once, then keeps running as the service's supervisor and reports `status`/`open`/
+     * `progress` event lines until it exits.
+     */
+    override suspend fun startService(
+        plugin: InstalledPlugin,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        service: ServiceContribution,
+        onEvent: (PluginScriptEvent) -> Unit,
+    ): PluginRuntimeCall = callPersistentEvents(
+        plugin, environment, profile, PluginKind.ServiceStart, service.script,
+        responseTimeoutMs = SERVICE_START_RESPONSE_TIMEOUT_MS,
+        onEvent = onEvent,
+    )
+
+    /**
+     * `service.stop` for [PluginServiceManager]: a bounded one-shot call; the caller kills
+     * the process tree right after regardless of the answer.
+     */
+    override suspend fun stopService(
+        plugin: InstalledPlugin,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        service: ServiceContribution,
+    ) {
+        call(
+            plugin, environment, profile, PluginKind.ServiceStop, service.script,
+            timeoutMs = SERVICE_STOP_TIMEOUT_MS,
+        )
+    }
+
+    /**
+     * [callPersistent] with a [PluginServiceBackend.startService] twist: standard output is
+     * JSON Lines, so the first ok-carrying line is the response and every later JSON line
+     * reaches [onEvent] while the process stays alive.
+     */
+    suspend fun callPersistentEvents(
+        plugin: InstalledPlugin,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        kind: PluginKind,
+        script: String,
+        responseTimeoutMs: Long,
+        onEvent: (PluginScriptEvent) -> Unit = {},
+    ): PluginRuntimeCall {
+        val spec = try {
+            withContext(Dispatchers.IO) { scriptSpec(plugin, environment, profile, script) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            return PluginRuntimeCall.Failed(kind = null, message = null)
+        } catch (e: RuntimeException) {
+            return PluginRuntimeCall.Failed(kind = null, message = null)
+        } ?: return PluginRuntimeCall.Unsupported
+        return try {
+            val request = PluginRequest(
+                kind = kind,
+                environment = PluginEnvironmentInfo(environment.id, environment.distribution.pluginEnvironment),
+            )
+            when (
+                val result = PluginScriptRunner.runPersistentEvents(
+                    spec, request, responseTimeoutMs, onEvent = onEvent,
+                )
+            ) {
+                is PluginScriptRunner.PersistentScriptResult.Ready -> {
+                    PluginOpens.emit(result.response.open)
+                    PluginRuntimeCall.Ready(result.response, result.call)
+                }
+                is PluginScriptRunner.PersistentScriptResult.Failed -> {
+                    logScriptFailure(plugin, kind, result.failure)
+                    PluginRuntimeCall.Failed(
+                        result.failure.kind,
+                        result.failure.response?.error?.takeIf { it.isNotBlank() }
+                            ?: result.failure.response?.message?.takeIf { it.isNotBlank() },
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: IOException) {
             PluginRuntimeCall.Failed(kind = null, message = null)
         } catch (e: RuntimeException) {

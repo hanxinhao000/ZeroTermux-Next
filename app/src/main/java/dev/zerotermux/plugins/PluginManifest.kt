@@ -49,6 +49,7 @@ internal data class PluginContributions(
     val infoRows: List<InfoRowContribution> = emptyList(),
     val runtimes: List<RuntimeContribution> = emptyList(),
     val backgroundTasks: List<BackgroundTaskContribution> = emptyList(),
+    val services: List<ServiceContribution> = emptyList(),
 )
 
 // Every path below is relative to the package root and stays inside it.
@@ -90,3 +91,9 @@ internal data class BackgroundTaskContribution(
     val script: String,
     val everyMinutes: Int,
 )
+
+/**
+ * A process the environment runs while it is up: [script] answers `service.start` when the
+ * environment starts and `service.stop` before the environment's process tree is killed.
+ */
+internal data class ServiceContribution(val id: String, val name: LocalizedText, val script: String)

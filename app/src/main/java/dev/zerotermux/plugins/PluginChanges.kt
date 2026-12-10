@@ -145,7 +145,7 @@ private fun contributionKinds(contributions: PluginContributions): Set<Contribut
 internal val PluginManifest.dataOnly: Boolean
     get() = contributions.let {
         it.terminalActions.isEmpty() && it.panels.isEmpty() && it.infoRows.isEmpty() &&
-            it.runtimes.isEmpty() && it.backgroundTasks.isEmpty()
+            it.runtimes.isEmpty() && it.backgroundTasks.isEmpty() && it.services.isEmpty()
     }
 
 /** Color schemes and key layouts are data the app reads; every other contribution runs scripts. */
@@ -154,4 +154,5 @@ private fun runsScripts(contributions: PluginContributions): Boolean =
         contributions.panels.isNotEmpty() ||
         contributions.infoRows.isNotEmpty() ||
         contributions.runtimes.isNotEmpty() ||
-        contributions.backgroundTasks.isNotEmpty()
+        contributions.backgroundTasks.isNotEmpty() ||
+        contributions.services.isNotEmpty()

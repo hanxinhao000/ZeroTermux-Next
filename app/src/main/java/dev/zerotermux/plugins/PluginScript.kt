@@ -30,6 +30,10 @@ internal enum class PluginKind(val wireName: String) {
     RuntimeStatus("runtime.status"),
     /** One run of a background task. */
     TaskRun("task.run"),
+    /** Bring one contributed service up; the script then keeps running as its supervisor. */
+    ServiceStart("service.start"),
+    /** Let one contributed service shut down before its process tree is killed. */
+    ServiceStop("service.stop"),
 }
 
 /** The environment a script runs in, sent as the request's "environment". */
@@ -64,7 +68,31 @@ internal data class PluginResponse(
     val command: String? = null,
     /** `runtime.status`: the runtime's own state word, such as "running" or "stopped". */
     val state: String? = null,
+    /**
+     * An address the interface may offer to open — `https`, `vnc`, a plugin's own scheme.
+     * Any final response may carry it; [openablePluginUri] decides what survives.
+     */
+    val open: String? = null,
 )
+
+/** URI schemes a script's `open` may never name: they reach local content, not a handler. */
+private val REFUSED_OPEN_SCHEMES = setOf("intent", "file", "content")
+
+private val URI_SCHEME = Regex("[A-Za-z][A-Za-z0-9+.-]*")
+
+/**
+ * The open link a script response or event may hand to the interface, or null when the
+ * value is absent, has no scheme, or names a refused one. Every other scheme — `https`,
+ * `vnc`, a plugin's own — passes; confirming and opening it is the interface's job.
+ */
+internal fun openablePluginUri(raw: String?): String? {
+    val uri = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val colon = uri.indexOf(':')
+    if (colon <= 0) return null
+    val scheme = uri.substring(0, colon)
+    if (!URI_SCHEME.matches(scheme)) return null
+    return if (scheme.lowercase() in REFUSED_OPEN_SCHEMES) null else uri
+}
 
 /** Why a script call failed before or without a usable response. */
 internal enum class ScriptFailureKind {

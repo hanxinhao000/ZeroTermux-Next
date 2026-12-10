@@ -322,7 +322,7 @@ private fun LaunchSpec.withLink2SymlinkDir(rootfs: File): LaunchSpec {
     return copy(environment = environment + ("PROOT_L2S_DIR" to dir.canonicalPath))
 }
 
-private fun requireProfile(profile: RuntimeProfile?, environment: LinuxEnvironment): RuntimeProfile {
+internal fun requireProfile(profile: RuntimeProfile?, environment: LinuxEnvironment): RuntimeProfile {
     requireNotNull(profile) {
         "environment ${environment.id} runs on ${environment.runtime} but has no runtime profile"
     }
@@ -342,7 +342,7 @@ private fun sessionBinds(profile: RuntimeProfile, rootfsDir: String): List<Chroo
     return binds
 }
 
-private fun chrootOptions(profile: RuntimeProfile) = ChrootOptions(
+internal fun chrootOptions(profile: RuntimeProfile) = ChrootOptions(
     extraBinds = profile.binds.map { ChrootBind(it.host, it.guest, it.readOnly) },
     bindSharedStorage = profile.sharedStorage,
     unshare = profile.isolate,

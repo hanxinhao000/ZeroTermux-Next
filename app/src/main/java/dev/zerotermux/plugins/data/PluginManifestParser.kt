@@ -17,6 +17,7 @@ import dev.zerotermux.plugins.PluginEnvironment
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PLUGIN_ID
 import dev.zerotermux.plugins.RuntimeContribution
+import dev.zerotermux.plugins.ServiceContribution
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.plugins.isSemanticVersion
 
@@ -238,6 +239,7 @@ private fun readContributions(document: JSONObject, problems: MutableList<Manife
         infoRows = readInfoRows(value, problems),
         runtimes = readRuntimes(value, problems),
         backgroundTasks = readBackgroundTasks(value, problems),
+        services = readServices(value, problems),
     )
 }
 
@@ -402,6 +404,20 @@ private fun readBackgroundTasks(
             title = readText(item, "title", "$path.title", problems),
             script = readPath(item, "script", "$path.script", problems),
             everyMinutes = everyMinutes ?: 0,
+        )
+    }
+}
+
+private fun readServices(contributes: JSONObject, problems: MutableList<ManifestProblem>): List<ServiceContribution> {
+    val array = readContributionArray(contributes, "services", problems) ?: return emptyList()
+    val seen = mutableSetOf<String>()
+    return (0 until array.length()).mapNotNull { i ->
+        val path = "contributes.services[$i]"
+        val item = itemAt(array, i, path, problems) ?: return@mapNotNull null
+        ServiceContribution(
+            id = readContributionId(item, path, seen, problems),
+            name = readText(item, "name", "$path.name", problems),
+            script = readPath(item, "script", "$path.script", problems),
         )
     }
 }

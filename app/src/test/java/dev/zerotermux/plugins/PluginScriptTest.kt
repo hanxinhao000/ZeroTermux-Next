@@ -101,6 +101,7 @@ class PluginScriptTest {
             setOf(
                 "action", "panel.load", "panel.submit", "info",
                 "runtime.create", "runtime.start", "runtime.stop", "runtime.status", "task.run",
+                "service.start", "service.stop",
             ),
             PluginKind.entries.map { it.wireName }.toSet(),
         )
@@ -217,6 +218,7 @@ class PluginScriptTest {
         for (kind in listOf(
             PluginKind.RuntimeCreate, PluginKind.RuntimeStart, PluginKind.RuntimeStop,
             PluginKind.RuntimeStatus, PluginKind.TaskRun,
+            PluginKind.ServiceStart, PluginKind.ServiceStop,
         )) {
             assertNull("expected no default for $kind", PluginScriptProtocol.defaultTimeoutMs(kind))
         }

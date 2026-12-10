@@ -73,13 +73,11 @@ class PluginEntryTest {
 
     @Test
     fun dataOnlyPluginAppliesOnRuntimesWithoutAScriptHost() {
-        val chroot = environment(RuntimeKind.Chroot)
         val avf = environment(RuntimeKind.Avf)
-        assertTrue(entry(dataOnly = true).appliesTo(chroot))
         assertTrue(entry(dataOnly = true).appliesTo(avf))
-        assertFalse(entry(dataOnly = false).appliesTo(chroot))
         assertFalse(entry(dataOnly = false).appliesTo(avf))
         assertTrue(entry(dataOnly = false).appliesTo(environment(RuntimeKind.PRoot)))
+        assertTrue(entry(dataOnly = false).appliesTo(environment(RuntimeKind.Chroot)))
     }
 
     @Test
@@ -110,8 +108,8 @@ class PluginEntryTest {
         val environments = listOf(
             environment(RuntimeKind.PRoot, id = 1, distribution = Distribution.Ubuntu),
             environment(RuntimeKind.PRoot, id = 2, distribution = Distribution.Debian),
-            // chroot cannot host the scripted plugin, so it is not applicable either.
-            environment(RuntimeKind.Chroot, id = 3, distribution = Distribution.Ubuntu),
+            // avf cannot host the scripted plugin, so it is not applicable either.
+            environment(RuntimeKind.Avf, id = 3, distribution = Distribution.Ubuntu),
         )
         assertEquals(setOf(1L), ubuntuOnly.applicableEnvironmentIds(environments))
         assertEquals(setOf(1L, 2L), entry().applicableEnvironmentIds(environments.take(2)))

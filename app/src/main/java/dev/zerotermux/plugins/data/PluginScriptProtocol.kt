@@ -38,7 +38,8 @@ internal object PluginScriptProtocol {
         PluginKind.PanelLoad, PluginKind.PanelSubmit -> 30_000L
         PluginKind.Action -> 600_000L
         PluginKind.RuntimeCreate, PluginKind.RuntimeStart, PluginKind.RuntimeStop,
-        PluginKind.RuntimeStatus, PluginKind.TaskRun -> null
+        PluginKind.RuntimeStatus, PluginKind.TaskRun,
+        PluginKind.ServiceStart, PluginKind.ServiceStop -> null
     }
 
     /** The request as the single JSON object written to the script's standard input. */
@@ -82,6 +83,7 @@ internal object PluginScriptProtocol {
                 items = json.reqItems("items"),
                 command = json.reqText("command"),
                 state = json.reqText("state"),
+                open = json.reqText("open"),
             )
             DecodedResponse.Response(response)
         } catch (e: JSONException) {
