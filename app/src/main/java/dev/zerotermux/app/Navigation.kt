@@ -5,8 +5,6 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -261,13 +259,11 @@ internal fun predictiveBack(): ContentTransform =
  * and steps aside while the finger moves, then slides off after release; the page beneath
  * starts slightly smaller and dimmed and settles into place. Neither moves sideways when the
  * swipe is cancelled, so cancelling only grows the top page back. Inactive outside a swipe.
+ * [progress] is the page transition's own fraction, so the layers follow the gesture however
+ * long the animations inside the pages run.
  */
 @Composable
-internal fun AnimatedVisibilityScope.predictiveBackLayer(active: Boolean, fromRightEdge: Boolean): Modifier {
-    val progress by transition.animateFloat(
-        transitionSpec = { tween(PREDICTIVE_BACK_MS, easing = LinearEasing) },
-        label = "predictive back",
-    ) { state -> if (state == EnterExitState.Visible) 0f else 1f }
+internal fun AnimatedVisibilityScope.predictiveBackLayer(active: Boolean, fromRightEdge: Boolean, progress: Float): Modifier {
     if (!active) return Modifier
     val leaving = transition.targetState == EnterExitState.PostExit
     val direction = if (fromRightEdge) -1f else 1f
