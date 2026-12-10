@@ -3,10 +3,12 @@ package dev.zerotermux.plugins.data
 import android.content.Context
 import android.util.Log
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.OsReleaseInfo
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.data.environmentFilesPresent
 import dev.zerotermux.environment.data.environmentLaunchSpec
+import dev.zerotermux.environment.data.uiLocaleTag
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PanelSchema
@@ -22,7 +24,7 @@ import dev.zerotermux.plugins.PluginRequest
 import dev.zerotermux.plugins.PluginScriptResult
 import dev.zerotermux.plugins.SCRIPT_HOST_RUNTIMES
 import dev.zerotermux.plugins.ScriptFailure
-import dev.zerotermux.plugins.pluginEnvironment
+import dev.zerotermux.plugins.scriptRunsAsRoot
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.data.runtimePaths
 import java.io.File
@@ -63,10 +65,13 @@ internal class PluginRuntime(context: Context) {
         values: Map<String, Any?> = emptyMap(),
         timeoutMs: Long? = null,
     ): PluginCallResult {
+        val request = pluginRequest(environment, profile, kind, values)
         // Building the spec touches the filesystem (rootfs checks, resolv.conf, the data
-        // directory), so it runs on the IO dispatcher like the process spawn itself.
+        // directory), so it runs on the IO dispatcher like the process spawn itself. The
+        // request's ZT_* variables ride the same spec as environment pairs.
+        val variables = PluginScriptProtocol.environmentVariables(request)
         val spec = try {
-            withContext(Dispatchers.IO) { scriptSpec(plugin, environment, profile, script) }
+            withContext(Dispatchers.IO) { scriptSpec(plugin, environment, profile, script, variables) }
         } catch (e: IOException) {
             // Launch errors are internal; the interface words the failure itself.
             return PluginCallResult.Failed(kind = null, message = null)
@@ -74,11 +79,6 @@ internal class PluginRuntime(context: Context) {
             return PluginCallResult.Failed(kind = null, message = null)
         } ?: return PluginCallResult.Unsupported
         return try {
-            val request = PluginRequest(
-                kind = kind,
-                environment = PluginEnvironmentInfo(environment.id, environment.distribution.pluginEnvironment),
-                values = values,
-            )
             val timeout = timeoutMs
                 ?: PluginScriptProtocol.defaultTimeoutMs(kind)
                 ?: error("plugin call $kind has no timeout")
@@ -166,6 +166,7 @@ internal class PluginRuntime(context: Context) {
         environment: LinuxEnvironment,
         profile: RuntimeProfile?,
         script: String,
+        extraEnv: Map<String, String>,
     ): LaunchSpec? {
         if (!supportsScripts(environment)) return null
         val base = environmentLaunchSpec(appContext.filesDir, paths, environment, profile) ?: return null
@@ -177,12 +178,34 @@ internal class PluginRuntime(context: Context) {
         )
         if (!File(files.dir).isDirectory) return null
         return when (environment.runtime) {
-            RuntimeKind.Termux -> PluginScriptLaunch.termuxProot(base, files, script)
-            RuntimeKind.PRoot, RuntimeKind.Plugin -> PluginScriptLaunch.rootfsProot(base, files, script)
-            RuntimeKind.ChrootNg -> PluginScriptLaunch.rootfsChrootNg(base, files, script)
+            RuntimeKind.Termux -> PluginScriptLaunch.termuxProot(base, files, script, extraEnv)
+            RuntimeKind.PRoot, RuntimeKind.Plugin -> PluginScriptLaunch.rootfsProot(base, files, script, extraEnv)
+            RuntimeKind.ChrootNg -> PluginScriptLaunch.rootfsChrootNg(base, files, script, extraEnv)
             else -> null
         }
     }
+
+    /**
+     * The protocol request for one call: the UI locale, the environment's os-release
+     * identity and whether its scripts run as uid 0. An environment whose os-release is
+     * not on record yet reports [OsReleaseInfo.EMPTY] — plugins match it like any other.
+     */
+    private fun pluginRequest(
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        kind: PluginKind,
+        values: Map<String, Any?>,
+    ): PluginRequest = PluginRequest(
+        kind = kind,
+        locale = uiLocaleTag(appContext),
+        environment = PluginEnvironmentInfo(
+            id = environment.id,
+            os = environment.osRelease ?: OsReleaseInfo.EMPTY,
+            runtime = environment.runtime,
+            root = scriptRunsAsRoot(environment.runtime, profile),
+        ),
+        values = values,
+    )
 
     /**
      * The `runtime.start` call: the script answers, then keeps running as the runtime's
@@ -197,18 +220,16 @@ internal class PluginRuntime(context: Context) {
         script: String,
         responseTimeoutMs: Long,
     ): PluginRuntimeCall {
+        val request = pluginRequest(environment, null, kind, emptyMap())
+        val variables = PluginScriptProtocol.environmentVariables(request)
         val spec = try {
-            withContext(Dispatchers.IO) { scriptSpec(plugin, environment, null, script) }
+            withContext(Dispatchers.IO) { scriptSpec(plugin, environment, null, script, variables) }
         } catch (e: IOException) {
             return PluginRuntimeCall.Failed(kind = null, message = null)
         } catch (e: RuntimeException) {
             return PluginRuntimeCall.Failed(kind = null, message = null)
         } ?: return PluginRuntimeCall.Unsupported
         return try {
-            val request = PluginRequest(
-                kind = kind,
-                environment = PluginEnvironmentInfo(environment.id, environment.distribution.pluginEnvironment),
-            )
             when (val result = PluginScriptRunner.runPersistent(spec, request, responseTimeoutMs)) {
                 is PluginScriptRunner.PersistentScriptResult.Ready ->
                     PluginRuntimeCall.Ready(result.response, result.call)

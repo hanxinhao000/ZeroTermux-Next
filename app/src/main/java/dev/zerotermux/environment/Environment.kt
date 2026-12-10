@@ -150,6 +150,13 @@ internal data class LinuxEnvironment(
     val rootfs: RootfsSource? = null,
     /** For [RuntimeKind.Plugin] environments, the plugin runtime they run on; null otherwise. */
     val pluginRuntime: PluginRuntimeRef? = null,
+    /**
+     * The guest's os-release identity (`ID`, `ID_LIKE`, `VERSION_ID`), read when the
+     * environment's files finish installing; Termux reports the fixed [OsReleaseInfo.TERMUX].
+     * Null until the backend fills it in once; afterwards it stays [OsReleaseInfo.EMPTY] when
+     * no os-release could be read.
+     */
+    val osRelease: OsReleaseInfo? = null,
     /** Why the last start or install failed; null for any other failure. */
     val failure: EnvironmentFailure? = null,
     /**

@@ -17,6 +17,7 @@ import dev.zerotermux.plugins.PluginInstall
 import dev.zerotermux.plugins.PluginKeyLayoutEntry
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginRejectReason
+import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.sync.SyncPluginEntry
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -109,6 +110,8 @@ internal class PluginStore(
         val keyLayouts: List<PluginKeyLayoutEntry>,
         /** The version directory's content differs from the hash recorded at install. */
         val tampered: Boolean,
+        /** plugin.json declares manifest schema 1: disabled until a schema-2 package replaces it. */
+        val outdatedSchema: Boolean,
     )
 
     // Written on the store's IO scope, read when publishing on any thread.
@@ -460,9 +463,10 @@ internal class PluginStore(
             InstalledPlugin(
                 manifest = disk.manifest,
                 previousVersion = disk.previousVersion,
-                enabled = (saved?.enabled ?: true) && !disk.tampered,
+                enabled = (saved?.enabled ?: true) && !disk.tampered && !disk.outdatedSchema,
                 environments = saved?.environments,
                 tampered = disk.tampered,
+                outdatedSchema = disk.outdatedSchema,
             )
         }
         _plugins.value = plugins
@@ -498,8 +502,9 @@ internal class PluginStore(
         val id = dir.name
         if (!SAFE_ID.matches(id)) return null
         val versionDir = currentVersionDir(dir) ?: return null
-        val manifest = File(versionDir, MANIFEST_FILE).takeIf { it.isFile }
+        val json = File(versionDir, MANIFEST_FILE).takeIf { it.isFile }
             ?.let { runCatching { it.readText() }.getOrNull() }
+        val manifest = json
             ?.let(::parseManifest)
             ?.let { (it as? ManifestResult.Success)?.manifest }
             ?.takeIf { it.id == id }
@@ -509,19 +514,27 @@ internal class PluginStore(
         val recorded = integrity[id]
         if (manifest == null) {
             // A plugin that was installed but whose manifest no longer parses is
-            // surfaced as tampered so the detail page can say why and offer
-            // uninstall, instead of the plugin silently disappearing. Plugins
-            // without integrity records were never installed through the app.
+            // surfaced so the detail page can say why and offer uninstall, instead of
+            // the plugin silently disappearing. A schema-1 manifest is not damage: it is
+            // simply a version this app no longer runs, so it reports outdatedSchema and
+            // stays disabled until a schema-2 package replaces it. Plugins without
+            // integrity records were never installed through the app.
             if (recorded.isNullOrEmpty()) return null
+            val outdated = json != null && isSchemaOneManifest(json)
             runCatching {
-                Log.w(TAG, "plugin $id ${versionDir.name} manifest unreadable; keeping it disabled")
+                Log.w(
+                    TAG,
+                    "plugin $id ${versionDir.name} manifest unreadable" +
+                        if (outdated) " (schema 1); keeping it disabled" else "; keeping it disabled",
+                )
             }
             return DiskPlugin(
                 manifest = unreadableManifest(id, versionDir.name),
                 previousVersion = previous,
                 colorSchemes = emptyList(),
                 keyLayouts = emptyList(),
-                tampered = true,
+                tampered = !outdated,
+                outdatedSchema = outdated,
             )
         }
         // A version directory without a recorded hash predates integrity records and is
@@ -546,6 +559,7 @@ internal class PluginStore(
             colorSchemes = colorEntries(versionDir, manifest),
             keyLayouts = keyEntries(versionDir, manifest),
             tampered = tampered,
+            outdatedSchema = false,
         )
     }
 
@@ -557,14 +571,15 @@ internal class PluginStore(
         id = id,
         version = version,
         minAppVersion = 0,
-        name = LocalizedText(en = id, zh = null),
-        summary = LocalizedText(en = "", zh = null),
-        description = LocalizedText(en = "", zh = null),
+        name = LocalizedText(mapOf("en" to id)),
+        summary = LocalizedText(emptyMap()),
+        description = LocalizedText(emptyMap()),
         developer = "",
         license = "",
         sourceUrl = "",
         environments = emptySet(),
         capabilities = emptySet(),
+        requires = PluginRequires(),
         contributions = PluginContributions(),
     )
 

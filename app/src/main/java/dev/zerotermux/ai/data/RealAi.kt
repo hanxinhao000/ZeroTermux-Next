@@ -10,7 +10,7 @@ import dev.zerotermux.ai.AiConnection
 import dev.zerotermux.ai.AiFailure
 import dev.zerotermux.ai.AiFormat
 import dev.zerotermux.ai.AiSettings
-import dev.zerotermux.ai.PackageManager
+import dev.zerotermux.environment.PackageManager
 import dev.zerotermux.ai.isValidAiAddress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow

@@ -21,22 +21,69 @@ internal data class PluginManifest(
     val sourceUrl: String,
     /** Issue tracker or feedback page; null hides the row on the detail page. */
     val feedbackUrl: String? = null,
-    /** null means every environment. */
-    val environments: Set<PluginEnvironment>?,
+    /**
+     * os-release words the plugin's scripts understand (`ID` or an `ID_LIKE` word, lowercased)
+     * plus the literal `termux`; null means every environment. Matching lives in
+     * [PluginManifest.scriptsApplyTo]-adjacent helpers in PluginRequires.kt.
+     */
+    val environments: Set<String>?,
     val capabilities: Set<PluginCapability>,
+    /** What the plugin's scripts need before they may run; empty means no requirements. */
+    val requires: PluginRequires,
     val contributions: PluginContributions,
 )
 
-/** Text in the languages the app offers; English is required and used when Chinese is missing. */
-internal data class LocalizedText(val en: String, val zh: String?)
+/**
+ * Plugin text keyed by BCP 47 language tag. `en` is required and is the fallback; resolution
+ * tries the UI locale's full tag, then its language part, then `en`.
+ */
+internal data class LocalizedText(val texts: Map<String, String>) {
+    /** The text for [localeTag]; falls back to the language part, then to English. */
+    fun resolve(localeTag: String): String {
+        val tag = localeTag.trim()
+        if (tag.isNotEmpty()) {
+            find(tag)?.let { return it }
+            val language = tag.substringBefore('-')
+            if (language != tag) find(language)?.let { return it }
+        }
+        return find("en").orEmpty()
+    }
+
+    private fun find(tag: String): String? =
+        texts.entries.firstOrNull { it.key.equals(tag, ignoreCase = true) }?.value
+}
+
+/**
+ * What a plugin's scripts need from an environment before its script contributions may
+ * appear there (doc/plugins.md, `requires`). Both parts are optional; a manifest without
+ * `requires` parses to [PluginRequires] with nothing set.
+ */
+internal data class PluginRequires(
+    /**
+     * True: script contributions appear only where scripts run as uid 0 (rootfs under chroot
+     * or as PRoot's fake root, plugin runtimes, and chroot-ng's real root is NOT root — see
+     * PluginScript.scriptRunsAsRoot for the per-runtime answer).
+     */
+    val root: Boolean = false,
+    /** Commands the scripts need; each entry maps package-manager keys to package names. */
+    val commands: List<RequiredCommand> = emptyList(),
+)
+
+/**
+ * One command a plugin's scripts call, e.g. `bash`. [packages] maps a package-manager key —
+ * the same keys [dev.zerotermux.environment.PackageManager.manifestKey] produces — to the
+ * package name that provides the command on that manager.
+ */
+internal data class RequiredCommand(
+    val name: String,
+    val packages: Map<String, String>,
+)
 
 /**
  * The plugin id format shared by the manifest parser and the script launcher: 3 to 100
  * characters of lowercase letters, digits, `.`, `-` and `_`, starting with a letter or digit.
  */
 internal val PLUGIN_ID = Regex("[a-z0-9][a-z0-9._-]{2,99}")
-
-internal enum class PluginEnvironment { Termux, Debian, Ubuntu, Alpine, Other }
 
 /** What a plugin's scripts may do beyond reading; shown to people before install and on updates. */
 internal enum class PluginCapability { Network, ModifyFiles, Background }

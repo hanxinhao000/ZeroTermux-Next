@@ -9,6 +9,7 @@ import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginContributions
 import dev.zerotermux.plugins.PluginManifest
+import dev.zerotermux.plugins.PluginRequires
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,7 +18,7 @@ class PluginTaskPlanTest {
 
     private fun task(id: String, everyMinutes: Int = 60) = BackgroundTaskContribution(
         id = id,
-        title = LocalizedText(en = id, zh = null),
+        title = LocalizedText(mapOf("en" to id)),
         script = "scripts/$id.sh",
         everyMinutes = everyMinutes,
     )
@@ -27,20 +28,21 @@ class PluginTaskPlanTest {
         enabled: Boolean = true,
         environments: Set<Long>? = null,
         tasks: List<BackgroundTaskContribution> = listOf(task("backup")),
-        declaredEnvironments: Set<dev.zerotermux.plugins.PluginEnvironment>? = null,
+        declaredEnvironments: Set<String>? = null,
     ) = InstalledPlugin(
         manifest = PluginManifest(
             id = id,
             version = "1.0.0",
             minAppVersion = 1,
-            name = LocalizedText(en = id, zh = null),
-            summary = LocalizedText(en = "", zh = null),
-            description = LocalizedText(en = "", zh = null),
+            name = LocalizedText(mapOf("en" to id)),
+            summary = LocalizedText(mapOf("en" to "")),
+            description = LocalizedText(mapOf("en" to "")),
             developer = "dev",
             license = "MIT",
             sourceUrl = "https://example.com",
             environments = declaredEnvironments,
             capabilities = emptySet(),
+            requires = PluginRequires(),
             contributions = PluginContributions(backgroundTasks = tasks),
         ),
         previousVersion = null,
@@ -98,7 +100,7 @@ class PluginTaskPlanTest {
         val envs = PluginTaskPlan.envsFor(
             p,
             listOf(debian, ubuntu, termux),
-            supportsScripts = { it.distribution != Distribution.Termux },
+            scriptApplies = { it.distribution != Distribution.Termux },
         )
         assertEquals(listOf(debian, ubuntu), envs)
     }
@@ -109,7 +111,7 @@ class PluginTaskPlanTest {
         val envs = PluginTaskPlan.envsFor(
             scoped,
             listOf(env(10), env(11)),
-            supportsScripts = { true },
+            scriptApplies = { true },
         )
         assertEquals(listOf(10L), envs.map { it.id })
     }

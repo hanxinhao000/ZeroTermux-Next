@@ -9,6 +9,7 @@ import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.PluginScriptResult
 import dev.zerotermux.plugins.ScriptFailure
 import dev.zerotermux.plugins.ScriptFailureKind
+import dev.zerotermux.plugins.scriptWireName
 
 /**
  * Encoding, limits and failure reporting of the plugin script protocol. Pure
@@ -17,7 +18,7 @@ import dev.zerotermux.plugins.ScriptFailureKind
  */
 internal object PluginScriptProtocol {
 
-    const val PROTOCOL_VERSION = 1
+    const val PROTOCOL_VERSION = 2
 
     /** Standard output cap for every call; the runner kills the script past it. */
     const val DEFAULT_MAX_OUTPUT = 256 * 1024
@@ -41,11 +42,23 @@ internal object PluginScriptProtocol {
         PluginKind.RuntimeStatus, PluginKind.TaskRun -> null
     }
 
-    /** The request as the single JSON object written to the script's standard input. */
+    /**
+     * The request as the single JSON object written to the script's standard input
+     * (doc/plugins.md, script protocol): `environment` carries the environment id, its
+     * os-release identity, the runtime engine and whether scripts run as uid 0.
+     */
     fun encodeRequest(request: PluginRequest): String {
         val environment = JSONObject()
             .put("id", request.environment.id)
-            .put("distribution", request.environment.distribution.name.lowercase())
+            .put(
+                "os",
+                JSONObject()
+                    .put("id", request.environment.os.id)
+                    .put("idLike", JSONArray(request.environment.os.idLike))
+                    .put("versionId", request.environment.os.versionId ?: JSONObject.NULL),
+            )
+            .put("runtime", request.environment.runtime.scriptWireName)
+            .put("root", request.environment.root)
         val values = JSONObject()
         for ((key, value) in request.values) {
             values.put(key, JSONObject.wrap(value))
@@ -53,10 +66,45 @@ internal object PluginScriptProtocol {
         return JSONObject()
             .put("protocol", PROTOCOL_VERSION)
             .put("kind", request.kind.wireName)
+            .put("locale", request.locale)
             .put("environment", environment)
             .put("values", values)
             .toString()
     }
+
+    /**
+     * The `ZT_*` environment a script call carries into the environment, mirroring the
+     * request so scripts never have to parse the JSON for the common facts: identity,
+     * locale, os-release, runtime, root, and each top-level scalar `values` entry as
+     * `ZT_VALUE_<key>` (keys outside [VALUE_KEY] set no variable).
+     */
+    fun environmentVariables(request: PluginRequest): Map<String, String> {
+        val environment = request.environment
+        val variables = linkedMapOf(
+            "ZT_PROTOCOL" to PROTOCOL_VERSION.toString(),
+            "ZT_KIND" to request.kind.wireName,
+            "ZT_LOCALE" to request.locale,
+            "ZT_ENV_ID" to environment.id.toString(),
+            "ZT_OS_ID" to environment.os.id,
+            "ZT_OS_ID_LIKE" to environment.os.idLike.joinToString(" "),
+            "ZT_OS_VERSION_ID" to (environment.os.versionId ?: ""),
+            "ZT_RUNTIME" to environment.runtime.scriptWireName,
+            "ZT_ROOT" to if (environment.root) "1" else "0",
+        )
+        for ((key, value) in request.values) {
+            if (!VALUE_KEY.matches(key)) continue
+            val text = when (value) {
+                is String -> value
+                is Boolean, is Number -> value.toString()
+                else -> continue
+            }
+            variables["ZT_VALUE_$key"] = text
+        }
+        return variables
+    }
+
+    /** A `values` key usable as the tail of a `ZT_VALUE_` variable name. */
+    private val VALUE_KEY = Regex("[A-Za-z0-9_]+")
 
     /**
      * Decodes and validates a script's standard output. The envelope must be a

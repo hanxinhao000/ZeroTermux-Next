@@ -19,6 +19,7 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginContributions
 import dev.zerotermux.plugins.PluginManifest
+import dev.zerotermux.plugins.PluginRequires
 
 class CatalogTest {
 
@@ -52,7 +53,7 @@ class CatalogTest {
     private fun parse(bytes: ByteArray) = CatalogStore.parse(bytes)
 
     private fun pluginManifestJson(id: String = "dev.example.plugin", version: String = "1.0.0") = """
-        {"schema":1,"id":"$id","version":"$version","minAppVersion":1,
+        {"schema":2,"id":"$id","version":"$version","minAppVersion":1,
          "name":{"en":"Test plugin","zh":"测试插件"},"summary":{"en":"Summary","zh":"简介"},
          "description":{"en":"Description","zh":"描述"},"developer":"tester","license":"MIT",
          "source":"https://example.com/source"}
@@ -172,7 +173,7 @@ class CatalogTest {
         assertEquals(CatalogOrigin.Official, rootfs.origin)
         assertNull(rootfs.sharedBy)
         assertNull(rootfs.publishedAt)
-        assertEquals(LocalizedText("Debian 13", "Debian 13"), rootfs.name)
+        assertEquals(LocalizedText(mapOf("en" to "Debian 13", "zh" to "Debian 13")), rootfs.name)
         assertEquals("debian", rootfs.distribution)
         assertEquals("trixie", rootfs.release)
         assertEquals(listOf("arm64-v8a"), rootfs.arch)
@@ -423,14 +424,15 @@ class CatalogTest {
         id = id,
         version = version,
         minAppVersion = 1,
-        name = LocalizedText("Test", null),
-        summary = LocalizedText("Test", null),
-        description = LocalizedText("Test", null),
+        name = LocalizedText(mapOf("en" to "Test")),
+        summary = LocalizedText(mapOf("en" to "Test")),
+        description = LocalizedText(mapOf("en" to "Test")),
         developer = "tester",
         license = "MIT",
         sourceUrl = "https://example.com/source",
         environments = null,
         capabilities = emptySet(),
+        requires = PluginRequires(),
         contributions = PluginContributions(),
     )
 

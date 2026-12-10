@@ -13,6 +13,7 @@ import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.FIRST_USER_ENVIRONMENT_ID
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.OsReleaseInfo
 import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RootfsSource
@@ -127,9 +128,9 @@ internal class RealEnvironmentBackend(
     override val snapshot: StateFlow<EnvironmentSnapshot> = _snapshot
 
     init {
-        scope.launch { termux.states.collect { refresh() } }
-        scope.launch { rootfsInstaller.states.collect { refresh() } }
-        scope.launch { imports.states.collect { refresh() } }
+        scope.launch { termux.states.collect { fillMissingOsRelease(); refresh() } }
+        scope.launch { rootfsInstaller.states.collect { fillMissingOsRelease(); refresh() } }
+        scope.launch { imports.states.collect { fillMissingOsRelease(); refresh() } }
         scope.launch { sessions.changes.collect { refresh() } }
         scope.launch { plugins.collect { onPluginsChanged() } }
         scope.launch { storageLoop() }
@@ -371,6 +372,8 @@ internal class RealEnvironmentBackend(
             profileId = profileId,
             rootfs = rootfs,
             pluginRuntime = pluginRuntime,
+            // Termux's identity is fixed; a rootfs environment's is read when its files land.
+            osRelease = if (runtime == RuntimeKind.Termux) OsReleaseInfo.TERMUX else null,
         )
         records += environment
         persist()
@@ -611,6 +614,19 @@ internal class RealEnvironmentBackend(
     }
 
     private fun persist() = persistEnvironmentRecords(preferences, records, nextId, recordsFailure)
+
+    /**
+     * One-time fill of [LinuxEnvironment.osRelease] for records saved before the field
+     * existed: Termux is fixed, a rootfs environment is read once its files are on disk.
+     * Records that already carry a value are skipped, so this runs as a migration, not a
+     * fallback — after it, nothing reads os-release again.
+     */
+    private fun fillMissingOsRelease() {
+        records.filter { it.osRelease == null }.forEach { env ->
+            val os = environmentOsRelease(filesDir, env) ?: return@forEach
+            updateRecord(env.id) { it.copy(osRelease = os) }
+        }
+    }
 
     private fun failStart(id: Long, failure: EnvironmentFailure?) {
         synchronized(lock) { startFailures[id] = failure }

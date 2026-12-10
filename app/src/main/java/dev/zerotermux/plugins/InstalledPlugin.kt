@@ -1,9 +1,9 @@
 package dev.zerotermux.plugins
 
-import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.RuntimeProfile
 
 /**
  * A plugin installed from a `.ztplugin` file: the manifest of its current version plus the
@@ -19,17 +19,22 @@ internal data class InstalledPlugin(
     val environments: Set<Long>?,
     /** The version directory's content changed after install; the plugin stays disabled. */
     val tampered: Boolean = false,
+    /**
+     * The installed plugin.json declares manifest schema 1: protocol v2 cannot run it, so it
+     * stays disabled until a schema-2 package replaces it — the detail page's "needs update".
+     */
+    val outdatedSchema: Boolean = false,
 ) {
     val id: String get() = manifest.id
     val install: PluginInstall get() = PluginInstall(manifest.version, enabled, environments)
 
     /**
-     * Whether the plugin may touch [environment]: its declared distributions and the user's
-     * per-environment choice. Enabled state is checked separately. Runtime support is part of
-     * [appliesTo] on [PluginEntry] instead, because script hosting also needs real files.
+     * Whether the plugin may touch [environment]: its declared os-release words and the
+     * user's per-environment choice. Enabled state and `requires` are checked separately —
+     * requires narrows script contributions per environment, it never gates the install.
      */
     fun appliesTo(environment: LinuxEnvironment): Boolean =
-        (manifest.environments == null || environment.distribution.pluginEnvironment in manifest.environments) &&
+        (manifest.environments == null || environmentsMatch(manifest.environments, environment)) &&
             (environments == null || environment.id in environments)
 }
 
@@ -59,37 +64,26 @@ internal data class PluginInfoRow(
 )
 
 /**
- * The manifest's distribution names map onto the app's buckets one to one; both enums share
- * the names, and [PluginEnvironment.Other] covers every distribution without its own bucket.
- */
-internal val PluginEnvironment.distribution: Distribution
-    get() = when (this) {
-        PluginEnvironment.Termux -> Distribution.Termux
-        PluginEnvironment.Debian -> Distribution.Debian
-        PluginEnvironment.Ubuntu -> Distribution.Ubuntu
-        PluginEnvironment.Alpine -> Distribution.Alpine
-        PluginEnvironment.Other -> Distribution.Other
-    }
-
-internal val Distribution.pluginEnvironment: PluginEnvironment
-    get() = when (this) {
-        Distribution.Termux -> PluginEnvironment.Termux
-        Distribution.Debian -> PluginEnvironment.Debian
-        Distribution.Ubuntu -> PluginEnvironment.Ubuntu
-        Distribution.Alpine -> PluginEnvironment.Alpine
-        Distribution.Other, Distribution.Kali, Distribution.Arch, Distribution.Fedora, Distribution.Rocky, Distribution.OpenSuse, Distribution.OpenEuler, Distribution.Void -> PluginEnvironment.Other
-    }
-
-/**
  * Runtimes whose engines can host plugin scripts; AVF and chroot have no script launch path.
  * Plugin runtimes host scripts through the same PRoot launch their sessions use.
  */
 internal val SCRIPT_HOST_RUNTIMES =
     setOf(RuntimeKind.Termux, RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Plugin)
 
-/** The enabled plugins' terminal actions that apply to [environment]. */
-internal fun List<InstalledPlugin>.terminalActionsFor(environment: LinuxEnvironment): List<TerminalPluginAction> =
-    filter { it.enabled && it.appliesTo(environment) && environment.runtime in SCRIPT_HOST_RUNTIMES }
+/**
+ * The enabled plugins' terminal actions whose script contributions apply to [environment]:
+ * enabled, the user's environment choice, a script-hosting runtime with files on disk, and
+ * the manifest's `environments`/`requires` rules ([PluginManifest.scriptsApplyTo]).
+ */
+internal fun List<InstalledPlugin>.terminalActionsFor(
+    environment: LinuxEnvironment,
+    profile: RuntimeProfile?,
+): List<TerminalPluginAction> =
+    filter {
+        it.enabled && it.appliesTo(environment) &&
+            it.manifest.scriptsApplyTo(environment, profile) &&
+            environment.runtime in SCRIPT_HOST_RUNTIMES
+    }
         .flatMap { plugin ->
             plugin.manifest.contributions.terminalActions.mapNotNull { action ->
                 if (action.script == null && action.panel == null) {
@@ -106,9 +100,16 @@ internal fun List<InstalledPlugin>.terminalActionsFor(environment: LinuxEnvironm
             }
         }
 
-/** The enabled plugins' info rows that apply to [environment]. */
-internal fun List<InstalledPlugin>.infoRowsFor(environment: LinuxEnvironment): List<InfoRowSpec> =
-    filter { it.enabled && it.appliesTo(environment) && environment.runtime in SCRIPT_HOST_RUNTIMES }
+/** The enabled plugins' info rows whose script contributions apply to [environment]. */
+internal fun List<InstalledPlugin>.infoRowsFor(
+    environment: LinuxEnvironment,
+    profile: RuntimeProfile?,
+): List<InfoRowSpec> =
+    filter {
+        it.enabled && it.appliesTo(environment) &&
+            it.manifest.scriptsApplyTo(environment, profile) &&
+            environment.runtime in SCRIPT_HOST_RUNTIMES
+    }
         .flatMap { plugin ->
             plugin.manifest.contributions.infoRows.map { InfoRowSpec(plugin, it) }
         }

@@ -1,5 +1,9 @@
 package dev.zerotermux.plugins
 
+import dev.zerotermux.environment.OsReleaseInfo
+import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.RuntimeProfile
+
 /**
  * The call protocol between the app and plugin scripts (doc/runtime.md, Plugins). The app
  * writes a [PluginRequest] as one JSON object to the script's standard input and
@@ -35,16 +39,48 @@ internal enum class PluginKind(val wireName: String) {
 /** The environment a script runs in, sent as the request's "environment". */
 internal data class PluginEnvironmentInfo(
     val id: Long,
-    val distribution: PluginEnvironment,
+    /** The guest's os-release identity; [OsReleaseInfo.EMPTY] when it could not be read. */
+    val os: OsReleaseInfo,
+    val runtime: RuntimeKind,
+    /** Whether the script runs as uid 0 — the request's "root" and `requires.root`'s input. */
+    val root: Boolean,
 )
 
 /** The JSON object written to the script's standard input. */
 internal data class PluginRequest(
     val kind: PluginKind,
+    /** BCP 47 tag of the language the interface shows; sent as "locale". */
+    val locale: String,
     val environment: PluginEnvironmentInfo,
     /** Form values, action parameters or task input; an empty object when unused. */
     val values: Map<String, Any?> = emptyMap(),
 )
+
+/**
+ * The request's `environment.runtime` word (doc/plugins.md, script protocol): the runtime
+ * engine names the script was launched through. [RuntimeKind.Avf] is never a script host.
+ */
+internal val RuntimeKind.scriptWireName: String
+    get() = when (this) {
+        RuntimeKind.PRoot -> "proot"
+        RuntimeKind.Chroot -> "chroot"
+        RuntimeKind.ChrootNg -> "chroot-ng"
+        RuntimeKind.Termux -> "termux"
+        RuntimeKind.Plugin -> "plugin"
+        RuntimeKind.Avf -> "avf"
+    }
+
+/**
+ * Whether plugin scripts run as uid 0 under [runtime]: PRoot's fake root follows the
+ * environment's [RuntimeProfile.fakeRoot] (the default profile fakes root), chroot's real
+ * root and plugin runtimes — which launch through the same fake-root PRoot — are root,
+ * while chroot-ng, Termux and AVF are not.
+ */
+internal fun scriptRunsAsRoot(runtime: RuntimeKind, profile: RuntimeProfile?): Boolean = when (runtime) {
+    RuntimeKind.PRoot -> profile?.fakeRoot ?: true
+    RuntimeKind.Chroot, RuntimeKind.Plugin -> true
+    RuntimeKind.ChrootNg, RuntimeKind.Termux, RuntimeKind.Avf -> false
+}
 
 /**
  * The JSON object read back from the script's standard output. Only the fields

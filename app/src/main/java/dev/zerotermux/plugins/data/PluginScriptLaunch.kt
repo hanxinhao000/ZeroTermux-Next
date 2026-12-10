@@ -30,37 +30,55 @@ internal object PluginScriptLaunch {
     private const val GUEST_OPT_PLUGINS = "/opt/zerotermux/plugins"
     private const val GUEST_VAR_PLUGINS = "/var/lib/zerotermux/plugins"
 
-    /** Termux environment: the prefix paths sit under the bound com.termux prefix. */
-    fun termuxProot(base: LaunchSpec, plugin: PluginFiles, script: String): LaunchSpec {
+    /**
+     * Termux environment: the prefix paths sit under the bound com.termux prefix.
+     * [extraEnv] holds the request's `ZT_*` variables as `KEY`/`value` pairs.
+     */
+    fun termuxProot(
+        base: LaunchSpec,
+        plugin: PluginFiles,
+        script: String,
+        extraEnv: Map<String, String> = emptyMap(),
+    ): LaunchSpec {
         val guestPlugin = "$TERMUX_PREFIX$GUEST_OPT_PLUGINS/${plugin.id}"
         val guestData = "$TERMUX_PREFIX$GUEST_VAR_PLUGINS/${plugin.id}"
         return base.withPluginProot(
             envPath = "$TERMUX_PREFIX/bin/env",
             binds = pluginBinds(plugin, guestPlugin, guestData, readOnly = false),
-            envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData),
+            envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData) + extraEnvPairs(extraEnv),
             program = listOf("$TERMUX_PREFIX/bin/sh", guestScriptPath(guestPlugin, script)),
         )
     }
 
     /** Rootfs environment on PRoot. */
-    fun rootfsProot(base: LaunchSpec, plugin: PluginFiles, script: String): LaunchSpec {
+    fun rootfsProot(
+        base: LaunchSpec,
+        plugin: PluginFiles,
+        script: String,
+        extraEnv: Map<String, String> = emptyMap(),
+    ): LaunchSpec {
         val guestPlugin = "$GUEST_OPT_PLUGINS/${plugin.id}"
         val guestData = "$GUEST_VAR_PLUGINS/${plugin.id}"
         return base.withPluginProot(
             envPath = "/usr/bin/env",
             binds = pluginBinds(plugin, guestPlugin, guestData, readOnly = false),
-            envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData),
+            envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData) + extraEnvPairs(extraEnv),
             program = listOf("/bin/sh", guestScriptPath(guestPlugin, script)),
         )
     }
 
     /** Rootfs environment on chroot-ng, whose binds take a `:ro` suffix for read-only. */
-    fun rootfsChrootNg(base: LaunchSpec, plugin: PluginFiles, script: String): LaunchSpec {
+    fun rootfsChrootNg(
+        base: LaunchSpec,
+        plugin: PluginFiles,
+        script: String,
+        extraEnv: Map<String, String> = emptyMap(),
+    ): LaunchSpec {
         val guestPlugin = "$GUEST_OPT_PLUGINS/${plugin.id}"
         val guestData = "$GUEST_VAR_PLUGINS/${plugin.id}"
         return base.withPluginChrootNg(
             binds = pluginBinds(plugin, guestPlugin, guestData, readOnly = true),
-            envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData)
+            envPairs = (pluginEnvPairs(plugin.id, guestPlugin, guestData) + extraEnvPairs(extraEnv))
                 .flatMap { listOf("-E", it) },
             program = listOf("/bin/sh", guestScriptPath(guestPlugin, script)),
         )
@@ -86,6 +104,10 @@ internal object PluginScriptLaunch {
         "ZT_PLUGIN_DATA=$guestData",
         "ZT_PLUGIN_ID=$id",
     )
+
+    /** The request's `ZT_*` variables as `KEY=VALUE` pairs, after the plugin's own. */
+    private fun extraEnvPairs(extraEnv: Map<String, String>): List<String> =
+        extraEnv.map { "${it.key}=${it.value}" }
 
     /**
      * PRoot specs run `env -i` pairs and then the guest program; everything

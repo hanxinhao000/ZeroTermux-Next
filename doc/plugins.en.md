@@ -193,7 +193,7 @@ The manifest is a JSON object holding exactly one value: nothing may follow it, 
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `schema` | integer | Manifest format version, must be `1` |
+| `schema` | integer | Manifest format version, must be `2`; schema 1 plugins installed by an older app stay listed but disabled, with the details page asking for an update |
 | `id` | string | Plugin id: 3 to 100 characters of lowercase letters, digits, `.`, `-`, `_`, with at least one `.`; conventionally reverse-domain, e.g. `dev.example.mirror` |
 | `version` | string | Semantic version `major.minor.patch`, optionally with `-prerelease` and `+build` metadata; the app uses it to detect updates |
 | `minAppVersion` | integer | Lowest app versionCode the plugin works with (the current release is 1) |
@@ -204,11 +204,12 @@ The manifest is a JSON object holding exactly one value: nothing may follow it, 
 | `license` | string | License, non-empty; an SPDX identifier such as `Apache-2.0`, `MIT`, `GPL-3.0-only` |
 | `source` | string | Source code or homepage URL, must be a full https link |
 | `feedback` | string | Optional. Issue tracker or feedback page URL, must be a full https link; the details page shows a feedback row only when present |
-| `environments` | string array | Optional. Environments the plugin applies to: `termux`, `debian`, `ubuntu`, `alpine`, `other` (covers distributions without their own bucket); omitted means all environments |
+| `environments` | string array | Optional. Systems the plugin applies to: each word is matched against the environment's `/etc/os-release` `ID` and `ID_LIKE` words (e.g. `debian`, `ubuntu`, `fedora`, `arch`, `alpine`, `kali`, `rocky`, `opensuse`, `void`, `openeuler`); the literal `termux` matches the native Termux environment. Words are not limited to the list and matching ignores case; omitted means all environments |
 | `capabilities` | string array | Optional. Execution capabilities the scripts need: `network` (reach the network), `modify-files` (change files in the environment), `background` (keep running after the app closes); omitted means none declared |
+| `requires` | object | Optional. Prerequisites for running scripts: `root` (boolean; the scripts need root — PRoot's fake root, chroot and plugin runtimes count, chroot-ng and Termux do not) and `commands` (array of entries with a `name` command and a `packages` object keyed by package manager `apt`, `apk`, `pkg`, `pacman`, `dnf`, `zypper`, `xbps`, each value the package providing the command). An environment that fails these shows none of the plugin's script contributions |
 | `contributes` | object | Optional. Extension point contributions, keyed by the seven names above, each an array of entries |
 
-A text object holds both `en` and `zh`: `en` is required and non-empty, `zh` optional; the app picks by the user's language and falls back to English. `name`, `summary`, `description` and every contribution's `name`, `title`, or `label` are text objects.
+A text object maps BCP 47 language tags (such as `en`, `zh`, `zh-Hant`, `fr-CA`) to strings: `en` is required and non-empty, other tags optional; the app picks by the user's language — full tag first, then the language part, then English. `name`, `summary`, `description` and every contribution's `name`, `title`, or `label` are text objects.
 
 `capabilities` are shown to users before install and on updates. Plugin scripts are not sandboxed, so the declaration is an honest statement of what they will do; behavior outside the manifest cannot be constrained by it. Declare only what you really need. Also, every contribution except color schemes and key layouts (pure data files) adds "runs scripts" to the plugin page's "What it changes".
 
@@ -220,7 +221,7 @@ A complete example:
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
   "id": "dev.example.mirror",
   "version": "1.2.0",
   "minAppVersion": 1,
@@ -234,6 +235,7 @@ A complete example:
   "license": "Apache-2.0",
   "source": "https://github.com/example/mirror",
   "environments": ["debian", "ubuntu"],
+  "requires": {"root": false, "commands": [{"name": "curl", "packages": {"apt": "curl", "apk": "curl", "xbps": "curl"}}]},
   "capabilities": ["network", "modify-files"],
   "contributes": {
     "colorSchemes": [
@@ -267,6 +269,8 @@ A complete example:
 
 Unused `contributes` keys may be omitted; unrecognized fields are ignored, but a wrong required field rejects the whole manifest. The app checks every problem: the interface shows the rejection reason, and the full list (each item's location and kind) goes to the app log (logcat, tag `PluginStore`).
 
+`environments` and `requires` are judged at runtime: environment details, terminal actions, panels, info rows, runtime contributions and background tasks appear only in environments they apply to; missing `requires.commands` are checked and their packages installed by the run flow first. Schema 1 plugins installed by an older app no longer parse: they stay listed, disabled, with the details page asking for an update — uninstall and install the new version.
+
 ## Script protocol
 
 Every script call is a separate process: the app starts it inside the environment as `/bin/sh <script>` (Termux environments use `$PREFIX/bin/sh`), with the script path relative to the plugin root as written in the manifest. The script reads one JSON request from standard input and writes one JSON response to standard output; standard error goes to the log for troubleshooting.
@@ -277,16 +281,23 @@ Standard input is one JSON object, which the app closes after writing:
 
 ```json
 {
-  "protocol": 1,
+  "protocol": 2,
   "kind": "info",
-  "environment": {"id": 7, "distribution": "debian"},
+  "locale": "en-US",
+  "environment": {
+    "id": 7,
+    "os": {"id": "ubuntu", "idLike": ["debian"], "versionId": "24.04"},
+    "runtime": "chroot-ng",
+    "root": false
+  },
   "values": {}
 }
 ```
 
-- `protocol`: protocol version, currently `1`.
+- `protocol`: protocol version, currently `2`.
 - `kind`: the call kind: `action`, `panel.load`, `panel.submit`, `info`, `runtime.create`, `runtime.start`, `runtime.stop`, `runtime.status`, or `task.run`.
-- `environment`: where the script runs. `id` is the app's record number for the environment; `distribution` is the distribution name, one of `termux`, `debian`, `ubuntu`, `alpine`, `other`.
+- `locale`: the app interface's language tag (BCP 47); scripts may answer in that language.
+- `environment`: where the script runs. `id` is the app's record number for the environment; `os` is the environment's `/etc/os-release` identity — `id` is `ID` (lowercase, empty when unreadable), `idLike` the `ID_LIKE` words, `versionId` the `VERSION_ID` (null when absent); a Termux environment reports `os.id` as `termux`. `runtime` is the runtime the script was launched through: `proot`, `chroot`, `chroot-ng`, `termux` or `plugin`; `root` tells whether the script runs as root (true for PRoot's fake root, chroot and plugin runtimes; false for chroot-ng and Termux).
 - `values`: the call's argument object: the form values on panel submit, parameters for terminal actions, input for background tasks; an empty object when unused. Values may be strings, numbers, booleans, null, objects, and arrays.
 
 Branch on `kind`; the same script may receive several kinds (a panel's `script` answers both `panel.load` and `panel.submit`).
@@ -332,13 +343,23 @@ Standard output is capped at 256 KB and the process is killed past it; standard 
 
 Inside the environment, the plugin's files and data directory appear as binds at fixed locations:
 
-| Variable | rootfs environments (Debian, Ubuntu, Alpine) | Termux environment |
-| --- | --- | --- |
-| `ZT_PLUGIN_DIR` | `/opt/zerotermux/plugins/<plugin id>` | `$PREFIX/opt/zerotermux/plugins/<plugin id>` |
-| `ZT_PLUGIN_DATA` | `/var/lib/zerotermux/plugins/<plugin id>` | `$PREFIX/var/lib/zerotermux/plugins/<plugin id>` |
-| `ZT_PLUGIN_ID` | the plugin id | the plugin id |
+| Variable | Meaning |
+| --- | --- |
+| `ZT_PLUGIN_DIR` | Mount point of the package files; rules below |
+| `ZT_PLUGIN_DATA` | Writable data directory for the plugin, deleted on uninstall |
+| `ZT_PLUGIN_ID` | The plugin id |
+| `ZT_PROTOCOL` | Script protocol version, currently `2` |
+| `ZT_KIND` | Call kind, same as the request JSON's `kind` |
+| `ZT_LOCALE` | App interface language tag (BCP 47) |
+| `ZT_ENV_ID` | Environment record number, same as `environment.id` |
+| `ZT_OS_ID` | os-release `ID` (lowercase), empty when unreadable; `termux` in Termux environments |
+| `ZT_OS_ID_LIKE` | The `ID_LIKE` words separated by spaces, empty when unreadable |
+| `ZT_OS_VERSION_ID` | `VERSION_ID`, empty when absent |
+| `ZT_RUNTIME` | Runtime name: `proot`, `chroot`, `chroot-ng`, `termux` or `plugin` |
+| `ZT_ROOT` | `1` when running as root, `0` otherwise |
+| `ZT_VALUE_<key>` | A copy of each scalar `values` entry (string, number, boolean) whose key matches `[A-Za-z0-9_]+`; objects and arrays are not exported |
 
-`$PREFIX` in a Termux environment is `/data/data/com.termux/files/usr`.
+`ZT_PLUGIN_DIR` is `/opt/zerotermux/plugins/<plugin id>` in rootfs environments (Debian, Ubuntu and others) and `$PREFIX/opt/zerotermux/plugins/<plugin id>` in Termux environments; `ZT_PLUGIN_DATA` is `/var/lib/zerotermux/plugins/<plugin id>` and `$PREFIX/var/lib/zerotermux/plugins/<plugin id>` respectively. `$PREFIX` in a Termux environment is `/data/data/com.termux/files/usr`.
 
 `ZT_PLUGIN_DIR` is the mount point of the package files and is treated as read-only: under chroot-ng it is a real read-only mount; under PRoot there is no read-only bind, and the environment's default fake root passes permission checks as root, so the removed write bits do not stop writes — a script's changes are caught by the integrity check at the next start and the plugin is turned off. Put anything that must persist in `ZT_PLUGIN_DATA`, which is writable by the plugin and deleted together with it on uninstall. After a plugin update `ZT_PLUGIN_DIR` holds the new version while the data directory is unchanged.
 
@@ -427,7 +448,7 @@ The `plugin.json` rules are in the section above; locally you can first confirm 
 The script protocol is just JSON on standard input and output, so it can be tried by hand on any machine with `sh`, no Android needed:
 
 ```sh
-printf '%s' '{"protocol":1,"kind":"info","environment":{"id":0,"distribution":"debian"},"values":{}}' \
+printf '%s' '{"protocol":2,"kind":"info","locale":"en","environment":{"id":0,"os":{"id":"debian","idLike":[],"versionId":"12"},"runtime":"proot","root":true},"values":{}}' \
   | ZT_PLUGIN_DIR=$PWD ZT_PLUGIN_DATA=/tmp/zt-plugin-data ZT_PLUGIN_ID=dev.example.mirror \
   /bin/sh scripts/mirror.sh
 ```

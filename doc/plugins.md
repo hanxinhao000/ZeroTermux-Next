@@ -193,7 +193,7 @@ mirror.ztplugin
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `schema` | 整数 | 清单格式版本，必须为 `1` |
+| `schema` | 整数 | 清单格式版本，必须为 `2`；旧版应用装下的 schema 1 插件保留在列表中但停用，详情页提示需要更新 |
 | `id` | 字符串 | 插件标识：3 到 100 个字符，小写字母、数字、`.`、`-`、`_`，至少含一个 `.`，惯例是反域名形式，如 `dev.example.mirror` |
 | `version` | 字符串 | 语义化版本 `主版本.次版本.修订号`，可带 `-预发布` 和 `+构建元数据`；应用据此判断是否有更新 |
 | `minAppVersion` | 整数 | 插件要求的最低应用版本（应用的 versionCode；当前发布版为 1） |
@@ -204,11 +204,12 @@ mirror.ztplugin
 | `license` | 字符串 | 许可证，非空，写 SPDX 标识，如 `Apache-2.0`、`MIT`、`GPL-3.0-only` |
 | `source` | 字符串 | 源码或主页地址，必须是完整的 https 链接 |
 | `feedback` | 字符串 | 可选。问题反馈或工单页面地址，必须是完整的 https 链接；详情页只在提供时显示反馈入口 |
-| `environments` | 字符串数组 | 可选。适用的环境，取值 `termux`、`debian`、`ubuntu`、`alpine`、`other`（覆盖没有单独归类的发行版）；省略表示所有环境 |
+| `environments` | 字符串数组 | 可选。插件适用的系统：每个词与环境 `/etc/os-release` 的 `ID` 或 `ID_LIKE` 逐词匹配（如 `debian`、`ubuntu`、`fedora`、`arch`、`alpine`、`kali`、`rocky`、`opensuse`、`void`、`openeuler`），字面量 `termux` 匹配原生 Termux 环境；词不限于上列取值，匹配不分大小写；省略表示所有环境 |
 | `capabilities` | 字符串数组 | 可选。脚本需要的执行能力，取值 `network`（访问网络）、`modify-files`（修改环境中的文件）、`background`（应用关闭后继续运行）；省略表示不声明 |
+| `requires` | 对象 | 可选。脚本运行的前提：`root`（布尔，脚本需要 root 身份；PRoot 的假 root、chroot 与插件运行时算满足，chroot-ng 与 Termux 不算）与 `commands`（数组，每项含 `name` 命令名和 `packages` 对象——键为包管理器 `apt`、`apk`、`pkg`、`pacman`、`dnf`、`zypper`、`xbps`，值为提供该命令的包名）。环境不满足时该插件的脚本贡献不在其中出现 |
 | `contributes` | 对象 | 可选。扩展点贡献，键为上面七节的名字，值是条目数组 |
 
-文本对象是同时含 `en` 与 `zh` 的对象：`en` 必填且非空，`zh` 可选；应用按用户语言取用，没有中文时用英文。`name`、`summary`、`description` 和每个贡献条目的 `name`、`title`、`label` 都是文本对象。
+文本对象是键为 BCP 47 语言标签（如 `en`、`zh`、`zh-Hant`、`fr-CA`）的对象：`en` 必填且非空，其余标签可选；应用按用户语言取用，先找完整标签，再找语言部分，最后回退英文。`name`、`summary`、`description` 和每个贡献条目的 `name`、`title`、`label` 都是文本对象。
 
 `capabilities` 的声明会在安装前和更新时展示给用户。插件的脚本不做沙箱，声明是如实说明实际会做什么；清单之外的行为无法被声明约束，所以只声明真实需要的能力。另外，除了配色和按键（纯数据文件）之外，每一种贡献都会让插件详情的“会改变什么”里出现“运行脚本”。
 
@@ -220,7 +221,7 @@ mirror.ztplugin
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
   "id": "dev.example.mirror",
   "version": "1.2.0",
   "minAppVersion": 1,
@@ -234,6 +235,7 @@ mirror.ztplugin
   "license": "Apache-2.0",
   "source": "https://github.com/example/mirror",
   "environments": ["debian", "ubuntu"],
+  "requires": {"root": false, "commands": [{"name": "curl", "packages": {"apt": "curl", "apk": "curl", "xbps": "curl"}}]},
   "capabilities": ["network", "modify-files"],
   "contributes": {
     "colorSchemes": [
@@ -267,6 +269,8 @@ mirror.ztplugin
 
 清单里没有用到的 `contributes` 键可以省略；未知字段会被忽略，但写错必填字段会让整个清单被拒绝。应用会检查出全部问题：安装被拒时界面给出拒绝原因，完整的问题清单（每一项的位置与类型）写入应用日志（logcat，标签 `PluginStore`）。
 
+`environments` 与 `requires` 在运行时判定：环境详情页、终端操作、面板、信息行、运行时贡献和后台任务只在适用的环境里出现；`requires.commands` 声明的命令缺失时由运行流程先检查再安装对应包。由旧版应用安装的 schema 1 插件不再解析，保留在插件列表中、处于停用状态，详情页提示需要更新；卸载后安装新版即可。
+
 ## 脚本协议
 
 每个脚本调用都是一次独立的进程：应用通过运行引擎在环境里以 `/bin/sh <脚本>` 启动它（Termux 环境用 `$PREFIX/bin/sh`），脚本路径相对插件根，与清单里写的路径一致。脚本从标准输入读一个 JSON 请求，把一个 JSON 回应写到标准输出；标准错误进日志，供排错。
@@ -277,16 +281,23 @@ mirror.ztplugin
 
 ```json
 {
-  "protocol": 1,
+  "protocol": 2,
   "kind": "info",
-  "environment": {"id": 7, "distribution": "debian"},
+  "locale": "zh-CN",
+  "environment": {
+    "id": 7,
+    "os": {"id": "ubuntu", "idLike": ["debian"], "versionId": "24.04"},
+    "runtime": "chroot-ng",
+    "root": false
+  },
   "values": {}
 }
 ```
 
-- `protocol`：协议版本，当前为 `1`。
+- `protocol`：协议版本，当前为 `2`。
 - `kind`：调用种类，取值 `action`、`panel.load`、`panel.submit`、`info`、`runtime.create`、`runtime.start`、`runtime.stop`、`runtime.status`、`task.run`。
-- `environment`：脚本运行在哪个环境里。`id` 是应用记录的环境编号，`distribution` 是发行版名，取值 `termux`、`debian`、`ubuntu`、`alpine`、`other`。
+- `locale`：应用界面的语言标签（BCP 47），脚本可据此输出对应语言的内容。
+- `environment`：脚本运行在哪个环境里。`id` 是应用记录的环境编号；`os` 是环境 `/etc/os-release` 的身份——`id` 为 `ID`（小写，读不到时为空串），`idLike` 为 `ID_LIKE` 词列表，`versionId` 为 `VERSION_ID`（没有时为 null）；Termux 环境的 `os.id` 固定为 `termux`。`runtime` 是脚本经由的运行时，取值 `proot`、`chroot`、`chroot-ng`、`termux`、`plugin`；`root` 表示脚本以 root 身份运行（PRoot 假 root、chroot、插件运行时为 true，chroot-ng 与 Termux 为 false）。
 - `values`：调用带的参数对象。面板提交时是用户填的表单值，终端操作可带参数，后台任务可带输入；不需要时是空对象。值可以是字符串、数字、布尔、null、对象和数组。
 
 脚本按 `kind` 分支处理；同一份脚本可能收到多种 `kind`（例如面板的 `script` 同时应答 `panel.load` 与 `panel.submit`）。
@@ -332,13 +343,23 @@ mirror.ztplugin
 
 脚本运行在环境内部，插件文件和数据目录以绑定的方式出现在固定位置：
 
-| 变量 | rootfs 环境（Debian、Ubuntu、Alpine） | Termux 环境 |
-| --- | --- | --- |
-| `ZT_PLUGIN_DIR` | `/opt/zerotermux/plugins/<插件标识>` | `$PREFIX/opt/zerotermux/plugins/<插件标识>` |
-| `ZT_PLUGIN_DATA` | `/var/lib/zerotermux/plugins/<插件标识>` | `$PREFIX/var/lib/zerotermux/plugins/<插件标识>` |
-| `ZT_PLUGIN_ID` | 插件标识 | 插件标识 |
+| 变量 | 含义 |
+| --- | --- |
+| `ZT_PLUGIN_DIR` | 插件包文件的挂载点，规则见下 |
+| `ZT_PLUGIN_DATA` | 插件可写的数据目录，卸载时随插件删除 |
+| `ZT_PLUGIN_ID` | 插件标识 |
+| `ZT_PROTOCOL` | 脚本协议版本，当前为 `2` |
+| `ZT_KIND` | 调用种类，与请求 JSON 的 `kind` 相同 |
+| `ZT_LOCALE` | 应用界面语言标签（BCP 47） |
+| `ZT_ENV_ID` | 环境编号，与请求 JSON 的 `environment.id` 相同 |
+| `ZT_OS_ID` | os-release `ID`（小写），读不到为空串；Termux 环境为 `termux` |
+| `ZT_OS_ID_LIKE` | `ID_LIKE` 各词以空格分隔，读不到为空串 |
+| `ZT_OS_VERSION_ID` | `VERSION_ID`，没有时为空串 |
+| `ZT_RUNTIME` | 运行时名：`proot`、`chroot`、`chroot-ng`、`termux`、`plugin` |
+| `ZT_ROOT` | `1` 表示以 root 身份运行，`0` 表示不是 |
+| `ZT_VALUE_<键>` | `values` 里标量值（字符串、数字、布尔）的副本，键名限 `[A-Za-z0-9_]+`；对象与数组不导出 |
 
-`$PREFIX` 在 Termux 环境里是 `/data/data/com.termux/files/usr`。
+`ZT_PLUGIN_DIR` 在 rootfs 环境（Debian、Ubuntu 等）里是 `/opt/zerotermux/plugins/<插件标识>`，在 Termux 环境里是 `$PREFIX/opt/zerotermux/plugins/<插件标识>`；`ZT_PLUGIN_DATA` 对应 `/var/lib/zerotermux/plugins/<插件标识>` 与 `$PREFIX/var/lib/zerotermux/plugins/<插件标识>`。`$PREFIX` 在 Termux 环境里是 `/data/data/com.termux/files/usr`。
 
 `ZT_PLUGIN_DIR` 是插件包文件的挂载点，按只读对待：chroot-ng 下它是真只读挂载；PRoot 没有只读绑定，环境默认的假根会让权限检查按 root 通过，安装时去掉的写权限位无法阻止写入，文件改动在下次启动被完整性核对发现，插件随即停用。需要持久化的数据写 `ZT_PLUGIN_DATA`，它对插件可写，卸载插件时随插件一起删除。插件包升级后 `ZT_PLUGIN_DIR` 的内容就是新版本，数据目录保持不变。
 
@@ -425,7 +446,7 @@ else:
 脚本协议只是标准输入输出上的 JSON，在任何有 `sh` 的机器上都能手动试，不需要 Android：
 
 ```sh
-printf '%s' '{"protocol":1,"kind":"info","environment":{"id":0,"distribution":"debian"},"values":{}}' \
+printf '%s' '{"protocol":2,"kind":"info","locale":"en","environment":{"id":0,"os":{"id":"debian","idLike":[],"versionId":"12"},"runtime":"proot","root":true},"values":{}}' \
   | ZT_PLUGIN_DIR=$PWD ZT_PLUGIN_DATA=/tmp/zt-plugin-data ZT_PLUGIN_ID=dev.example.mirror \
   /bin/sh scripts/mirror.sh
 ```

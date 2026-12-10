@@ -24,6 +24,7 @@ import dev.zerotermux.common.plainText
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.OsReleaseInfo
 import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RootfsSource
@@ -113,20 +114,23 @@ internal class MockEnvironmentBackend(
         LinuxEnvironment(
             1, Distribution.Debian, RuntimeKind.PRoot, "12.4 GB", EnvironmentStatus.Running,
             startedAt = loadedAt - 42 * MINUTE, lastUsedAt = loadedAt - 6 * MINUTE,
+            osRelease = OsReleaseInfo("debian", listOf("debian")),
         ),
         // Refers to the example "dev" profile, so editing a profile shared by environments can be tried.
         LinuxEnvironment(
             2, Distribution.Ubuntu, RuntimeKind.PRoot, "4.8 GB", EnvironmentStatus.Stopped,
             lastUsedAt = loadedAt - 3 * DAY, profileId = RuntimeProfileStore.EXAMPLE_DEVELOPMENT,
+            osRelease = OsReleaseInfo("ubuntu", listOf("debian", "ubuntu")),
         ),
         // Example of a failed start, of a renamed environment and of one that runs on chroot-ng.
         LinuxEnvironment(
             0, Distribution.Alpine, RuntimeKind.ChrootNg, "96 MB", EnvironmentStatus.Failed,
             customName = "alpine-ci", lastUsedAt = loadedAt - 5 * DAY,
+            osRelease = OsReleaseInfo("alpine"),
         ),
         LinuxEnvironment(
             3, Distribution.Termux, RuntimeKind.Termux, "820 MB", EnvironmentStatus.Ready,
-            lastUsedAt = loadedAt - 26 * HOUR,
+            lastUsedAt = loadedAt - 26 * HOUR, osRelease = OsReleaseInfo.TERMUX,
         ),
     )
     private val exampleTerminals = listOf(
@@ -162,10 +166,12 @@ internal class MockEnvironmentBackend(
         // The install state drives each environment's card status; a process restart
         // mid-install resumes it because the installer keeps its staged files, and
         // unfinished ones resume via resumeInstalls once the app is really in front.
-        scope.launch { termux.states.collect { applyInstallStates() } }
-        scope.launch { rootfsInstaller.states.collect { applyInstallStates() } }
+        scope.launch { termux.states.collect { fillMissingOsRelease(); applyInstallStates() } }
+        scope.launch { rootfsInstaller.states.collect { fillMissingOsRelease(); applyInstallStates() } }
         // A backup restore reads as the Termux environment's install while it runs.
-        imports?.let { jobs -> scope.launch { jobs.states.collect { applyInstallStates() } } }
+        imports?.let { jobs ->
+            scope.launch { jobs.states.collect { fillMissingOsRelease(); applyInstallStates() } }
+        }
     }
 
     override suspend fun cancelInstall(id: Long) {
@@ -343,6 +349,8 @@ internal class MockEnvironmentBackend(
                 profileId = profileId,
                 rootfs = rootfs,
                 pluginRuntime = pluginRuntime,
+                // Termux's identity is fixed; a rootfs environment's is read when its files land.
+                osRelease = if (runtime == RuntimeKind.Termux) OsReleaseInfo.TERMUX else null,
             )
         state.update { current -> current.copy(environments = current.environments + environment) }
         persistEnvironmentRecords(preferences, state.value.environments, nextId.get(), recordsFailure)
@@ -577,5 +585,25 @@ internal class MockEnvironmentBackend(
             val updated = current.environments.map(::withInstallState)
             if (updated != current.environments) current.copy(environments = updated) else current
         }
+    }
+
+    /**
+     * Same one-time os-release fill as the real backend: records saved before the field
+     * existed get it once their files are on disk; records that carry a value are skipped.
+     */
+    private fun fillMissingOsRelease() {
+        val filled = state.value.environments
+            .filter { it.osRelease == null }
+            .mapNotNull { env -> environmentOsRelease(filesDir, env)?.let { env.id to it } }
+            .toMap()
+        if (filled.isEmpty()) return
+        state.update { current ->
+            current.copy(
+                environments = current.environments.map {
+                    filled[it.id]?.let { os -> it.copy(osRelease = os) } ?: it
+                },
+            )
+        }
+        persistEnvironmentRecords(preferences, state.value.environments, nextId.get(), recordsFailure)
     }
 }

@@ -19,7 +19,7 @@ class PluginManifestTest {
 
     private val baseManifest = """
         {
-          "schema": 1,
+          "schema": 2,
           "id": "dev.example.mirror",
           "version": "1.2.0",
           "minAppVersion": 1,
@@ -91,12 +91,12 @@ class PluginManifestTest {
         assertEquals("dev.example.mirror", m.id)
         assertEquals("1.2.0", m.version)
         assertEquals(1, m.minAppVersion)
-        assertEquals("Mirror switcher", m.name.en)
-        assertEquals("Mirror switcher zh", m.name.zh)
+        assertEquals("Mirror switcher", m.name.texts["en"])
+        assertEquals("Mirror switcher zh", m.name.texts["zh"])
         assertEquals("Example", m.developer)
         assertEquals("Apache-2.0", m.license)
         assertEquals("https://github.com/example/mirror", m.sourceUrl)
-        assertEquals(setOf(PluginEnvironment.Debian, PluginEnvironment.Ubuntu), m.environments)
+        assertEquals(setOf("debian", "ubuntu"), m.environments)
         assertEquals(setOf(PluginCapability.Network, PluginCapability.ModifyFiles), m.capabilities)
         val c = m.contributions
         assertEquals(1, c.colorSchemes.size)
@@ -125,16 +125,19 @@ class PluginManifestTest {
     }
 
     @Test
-    fun schemaMustBeOne() {
+    fun schemaMustBeTwo() {
         val missing = validManifest().apply { remove("schema") }
         assertProblems(parse(missing), ProblemKind.MissingField to "schema")
-        // A newer schema means the manifest was written for a newer app: the version
-        // gate answers before the strict checks run.
-        val two = validManifest().apply { put("schema", 2) }
-        assertEquals(ManifestResult.NewerAppRequired(2), parse(two))
+        // Schema 1 is a version this app no longer runs: a hard failure, not the
+        // newer-app gate. A schema above 2 means the manifest was written for a
+        // newer app: the version gate answers before the strict checks run.
+        val one = validManifest().apply { put("schema", 1) }
+        assertProblems(parse(one), ProblemKind.UnsupportedSchema to "schema")
+        val three = validManifest().apply { put("schema", 3) }
+        assertEquals(ManifestResult.NewerAppRequired(2), parse(three))
         val zero = validManifest().apply { put("schema", 0) }
         assertProblems(parse(zero), ProblemKind.UnsupportedSchema to "schema")
-        val text = validManifest().apply { put("schema", "1") }
+        val text = validManifest().apply { put("schema", "2") }
         assertProblems(parse(text), ProblemKind.WrongType to "schema")
     }
 
@@ -174,7 +177,11 @@ class PluginManifestTest {
             val blankEn = validManifest().apply { put(field, JSONObject().put("en", "  ")) }
             assertProblems(parse(blankEn), ProblemKind.InvalidText to "$field.en")
             val numericEn = validManifest().apply { put(field, JSONObject().put("en", 5)) }
-            assertProblems(parse(numericEn), ProblemKind.InvalidText to "$field.en")
+            assertProblems(
+                parse(numericEn),
+                ProblemKind.WrongType to "$field.en",
+                ProblemKind.InvalidText to "$field.en",
+            )
             val badZh = validManifest().apply {
                 put(field, JSONObject().put("en", "English").put("zh", 5))
             }
@@ -212,19 +219,59 @@ class PluginManifestTest {
     }
 
     @Test
-    fun environmentsAndCapabilitiesTakeKnownValues() {
+    fun textObjectsTakeAnyBcp47Tag() {
+        val m = manifest {
+            put(
+                "name",
+                JSONObject()
+                    .put("en", "Mirror switcher")
+                    .put("fr-CA", "Sélecteur de miroir")
+                    .put("zh-Hant", "映像切換器"),
+            )
+        }
+        assertEquals("Sélecteur de miroir", m.name.texts["fr-CA"])
+        assertEquals("映像切換器", m.name.texts["zh-Hant"])
+        // English may be spelled in any letter case and still counts as the fallback.
+        val upper = manifest {
+            put("summary", JSONObject().put("EN", "Uppercase english"))
+        }
+        assertEquals("Uppercase english", upper.summary.resolve("fr"))
+    }
+
+    @Test
+    fun localizedTextResolvesFullTagThenLanguageThenEnglish() {
+        val text = LocalizedText(
+            mapOf("en" to "English", "zh" to "中文", "fr" to "Français", "fr-CA" to "Français canadien"),
+        )
+        assertEquals("Français canadien", text.resolve("fr-CA"))
+        assertEquals("Français", text.resolve("fr-FR"))
+        assertEquals("中文", text.resolve("zh-CN"))
+        assertEquals("English", text.resolve("de-DE"))
+        assertEquals("English", text.resolve(""))
+        // Tag matching ignores letter case, like the parser's en check.
+        assertEquals("Français canadien", text.resolve("FR-ca"))
+    }
+
+    @Test
+    fun environmentsTakeAnyOsReleaseWord() {
         val wrongType = validManifest().apply { put("environments", "debian") }
         assertProblems(parse(wrongType), ProblemKind.WrongType to "environments")
-        val unknown = validManifest().apply {
-            put("environments", JSONArray().put("debian").put("plan9"))
+        val blank = validManifest().apply {
+            put("environments", JSONArray().put("debian").put("  "))
         }
-        assertProblems(parse(unknown), ProblemKind.UnknownValue to "environments[1]")
+        assertProblems(parse(blank), ProblemKind.EmptyValue to "environments[1]")
+        val nonString = validManifest().apply {
+            put("environments", JSONArray().put("debian").put(5))
+        }
+        assertProblems(parse(nonString), ProblemKind.WrongType to "environments[1]")
 
+        // The os set is open-ended: any non-blank word is a valid declaration, and
+        // matching against a guest's os-release happens at runtime, not here.
         val m = manifest {
-            put("environments", JSONArray().put("termux").put("alpine"))
+            put("environments", JSONArray().put("DeBIAN").put("termux").put("my-custom-os"))
             put("capabilities", JSONArray().put("background"))
         }
-        assertEquals(setOf(PluginEnvironment.Termux, PluginEnvironment.Alpine), m.environments)
+        assertEquals(setOf("debian", "termux", "my-custom-os"), m.environments)
         assertEquals(setOf(PluginCapability.Background), m.capabilities)
 
         val absent = manifest {
@@ -240,6 +287,111 @@ class PluginManifestTest {
             put("capabilities", JSONArray().put("network").put("root"))
         }
         assertProblems(parse(unknownCap), ProblemKind.UnknownValue to "capabilities[1]")
+    }
+
+    @Test
+    fun requiresParsesRootAndCommands() {
+        val m = manifest {
+            put(
+                "requires",
+                JSONObject()
+                    .put("root", true)
+                    .put(
+                        "commands",
+                        JSONArray()
+                            .put(
+                                JSONObject()
+                                    .put("name", "bash")
+                                    .put("packages", JSONObject().put("apt", "bash").put("apk", "bash")),
+                            )
+                            .put(
+                                JSONObject()
+                                    .put("name", "rsync")
+                                    .put("packages", JSONObject().put("xbps", "rsync")),
+                            ),
+                    ),
+            )
+        }
+        assertTrue(m.requires.root)
+        assertEquals(
+            listOf(
+                RequiredCommand("bash", mapOf("apt" to "bash", "apk" to "bash")),
+                RequiredCommand("rsync", mapOf("xbps" to "rsync")),
+            ),
+            m.requires.commands,
+        )
+
+        // Absent requires parses to no requirements.
+        val absent = manifest { remove("requires") }
+        assertEquals(PluginRequires(), absent.requires)
+    }
+
+    @Test
+    fun requiresRejectsBadShapes() {
+        val wrongType = validManifest().apply { put("requires", "root") }
+        assertProblems(parse(wrongType), ProblemKind.WrongType to "requires")
+        val badRoot = validManifest().apply {
+            put("requires", JSONObject().put("root", "yes"))
+        }
+        assertProblems(parse(badRoot), ProblemKind.WrongType to "requires.root")
+        val badCommands = validManifest().apply {
+            put("requires", JSONObject().put("commands", "bash"))
+        }
+        assertProblems(parse(badCommands), ProblemKind.WrongType to "requires.commands")
+
+        // A packages key must be a known package manager.
+        val unknownManager = validManifest().apply {
+            put(
+                "requires",
+                JSONObject().put(
+                    "commands",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("name", "bash")
+                            .put("packages", JSONObject().put("apt", "bash").put("nix", "bash")),
+                    ),
+                ),
+            )
+        }
+        assertProblems(parse(unknownManager), ProblemKind.UnknownValue to "requires.commands[0].packages.nix")
+
+        // Every command needs a name and a packages object.
+        val missingPackages = validManifest().apply {
+            put(
+                "requires",
+                JSONObject().put(
+                    "commands",
+                    JSONArray().put(JSONObject().put("name", "bash")),
+                ),
+            )
+        }
+        assertProblems(parse(missingPackages), ProblemKind.MissingField to "requires.commands[0].packages")
+        val blankName = validManifest().apply {
+            put(
+                "requires",
+                JSONObject().put(
+                    "commands",
+                    JSONArray().put(
+                        JSONObject().put("name", " ").put("packages", JSONObject().put("apt", "bash")),
+                    ),
+                ),
+            )
+        }
+        assertProblems(parse(blankName), ProblemKind.EmptyValue to "requires.commands[0].name")
+        val blankPackage = validManifest().apply {
+            put(
+                "requires",
+                JSONObject().put(
+                    "commands",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("name", "bash")
+                            .put("packages", JSONObject().put("apt", " ")),
+                    ),
+                ),
+            )
+        }
+        assertProblems(parse(blankPackage), ProblemKind.EmptyValue to "requires.commands[0].packages.apt")
     }
 
     @Test
@@ -399,7 +551,7 @@ class PluginManifestTest {
             put("license", "")
             put("source", "http://example.com")
             remove("name")
-            put("environments", JSONArray().put("plan9"))
+            put("environments", JSONArray().put(5))
             firstOf(this, "colorSchemes").put("file", "../x.json")
             firstOf(this, "backgroundTasks").put("everyMinutes", 5)
         }
@@ -410,19 +562,19 @@ class PluginManifestTest {
             ProblemKind.EmptyValue to "license",
             ProblemKind.InvalidSource to "source",
             ProblemKind.MissingField to "name",
-            ProblemKind.UnknownValue to "environments[0]",
+            ProblemKind.WrongType to "environments[0]",
             ProblemKind.InvalidPath to "contributes.colorSchemes[0].file",
             ProblemKind.InvalidInterval to "contributes.backgroundTasks[0].everyMinutes",
         )
     }
 
     @Test
-    fun otherEnvironmentAndFeedbackUrlAreAccepted() {
+    fun otherEnvironmentWordsAndFeedbackUrlAreAccepted() {
         val m = manifest {
-            put("environments", JSONArray().put("other"))
+            put("environments", JSONArray().put("my-custom-os"))
             put("feedback", "https://github.com/example/mirror/issues")
         }
-        assertEquals(setOf(PluginEnvironment.Other), m.environments)
+        assertEquals(setOf("my-custom-os"), m.environments)
         assertEquals("https://github.com/example/mirror/issues", m.feedbackUrl)
 
         val absent = manifest { remove("feedback") }
@@ -595,7 +747,7 @@ class PluginManifestTest {
     @Test
     fun newerSchemaAsksForNewerAppBeforeOtherChecks() {
         // A schema this app cannot read must not surface as manifest problems.
-        val document = validManifest().apply { put("schema", 2) }
+        val document = validManifest().apply { put("schema", 3) }
         val result = parse(document)
         assertEquals(ManifestResult.NewerAppRequired(2), result)
     }

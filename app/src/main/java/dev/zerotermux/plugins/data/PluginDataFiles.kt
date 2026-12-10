@@ -134,10 +134,20 @@ internal object PluginDataFiles {
         return if (hex.length == 6) (parsed or 0xFF000000L).toInt() else parsed.toInt()
     }
 
+    /** A panel-schema text object: any BCP 47 keys, `en` required — same rule as the manifest's. */
     private fun parseLocalized(value: Any?): LocalizedText? {
         val obj = value as? JSONObject ?: return null
-        val en = obj.optString("en").takeIf { it.isNotBlank() } ?: return null
-        return LocalizedText(en, obj.optString("zh").takeIf { it.isNotBlank() })
+        val texts = linkedMapOf<String, String>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val tag = keys.next()
+            val text = obj.opt(tag) as? String ?: return null
+            texts[tag] = text
+        }
+        if (texts.entries.none { it.key.equals("en", ignoreCase = true) && it.value.isNotBlank() }) {
+            return null
+        }
+        return LocalizedText(texts)
     }
 
     private val FIELD_KEY = Regex("[A-Za-z0-9_-]{1,64}")

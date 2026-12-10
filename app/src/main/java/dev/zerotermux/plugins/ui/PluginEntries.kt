@@ -8,8 +8,8 @@ import dev.zerotermux.plugins.Plugin
 import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.dataOnly
 import dev.zerotermux.plugins.declaredChanges
-import dev.zerotermux.plugins.distribution
 import dev.zerotermux.plugins.labelRes
+import dev.zerotermux.plugins.pluginOsWord
 
 /**
  * The catalog example as a [PluginEntry]; strings resolve to the current locale here so the
@@ -18,9 +18,9 @@ import dev.zerotermux.plugins.labelRes
 @Composable
 internal fun Plugin.toEntry(): PluginEntry = PluginEntry(
     id = id,
-    name = LocalizedText(stringResource(name), null),
-    summary = LocalizedText(stringResource(summary), null),
-    about = LocalizedText(stringResource(about), null),
+    name = LocalizedText(mapOf("en" to stringResource(name))),
+    summary = LocalizedText(mapOf("en" to stringResource(summary))),
+    about = LocalizedText(mapOf("en" to stringResource(about))),
     developer = developer ?: stringResource(developerRes!!),
     verified = verified,
     version = version,
@@ -29,11 +29,11 @@ internal fun Plugin.toEntry(): PluginEntry = PluginEntry(
     sourceUrl = sourceUrl,
     feedbackUrl = feedbackUrl,
     icon = icon,
-    worksIn = worksIn,
+    environments = worksIn?.mapNotNull { it.pluginOsWord }?.toSet(),
     runtimes = runtimes,
     uiChanges = uiChanges,
     execChanges = execChanges,
-    whatsNew = LocalizedText(stringResource(whatsNew), null),
+    whatsNew = LocalizedText(mapOf("en" to stringResource(whatsNew))),
     installed = null,
     origin = null,
     sharedBy = null,
@@ -56,7 +56,7 @@ internal fun InstalledPlugin.toEntry(): PluginEntry {
         sourceUrl = manifest.sourceUrl,
         feedbackUrl = manifest.feedbackUrl,
         icon = null,
-        worksIn = manifest.environments?.map { it.distribution }?.toList(),
+        environments = manifest.environments,
         runtimes = null,
         uiChanges = changes.ui.map { it.labelRes },
         execChanges = changes.exec.map { it.labelRes },

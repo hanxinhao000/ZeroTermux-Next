@@ -404,7 +404,7 @@ internal object CatalogStore {
         val en = value.opt("en") as? String
         val zh = value.opt("zh") as? String
         if (en.isNullOrBlank() || zh.isNullOrBlank()) return null
-        return LocalizedText(en, zh)
+        return LocalizedText(mapOf("en" to en, "zh" to zh))
     }
 
     private fun readStringList(item: JSONObject, key: String): List<String>? {

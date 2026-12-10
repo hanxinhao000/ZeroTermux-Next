@@ -56,6 +56,22 @@ internal object AppLanguages {
         }
     }
 
+    /**
+     * The BCP 47 tag of the language the interface shows: the per-app pick on Android 13+,
+     * the stored pick before that, and the device language when the choice is System or
+     * nothing was ever picked. Plugin requests carry it as `locale`.
+     */
+    fun uiLocaleTag(context: Context): String {
+        val tag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.getSystemService(LocaleManager::class.java).applicationLocales
+                .takeIf { !it.isEmpty }?.get(0)?.toLanguageTag()
+                ?: LocaleList.getDefault().takeIf { !it.isEmpty }?.get(0)?.toLanguageTag()
+        } else {
+            context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getString(KEY, null)
+        }
+        return tag ?: Locale.getDefault().toLanguageTag()
+    }
+
     /** The language [tag] resolves to; empty when there is no tag to read. */
     fun languageOf(tag: String?): String =
         tag?.let { Locale.forLanguageTag(it).language }.orEmpty()
