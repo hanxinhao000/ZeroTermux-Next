@@ -1,11 +1,10 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.common.PAGE_TRANSITION_MS
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -201,7 +200,6 @@ internal class AppNavigation(startPage: Destination) {
 internal fun rememberAppNavigation(startPage: Destination): AppNavigation =
     rememberSaveable(saver = AppNavigation.Saver) { AppNavigation(startPage) }
 
-private const val PAGE_TRANSITION_MS = 300
 
 /** Going deeper: the new page comes in from the right while the old one drifts left and fades. */
 internal fun pageForward(): ContentTransform =
@@ -236,6 +234,9 @@ internal const val PREDICTIVE_BACK_MS = 450
 /** The share of the back transition the finger drives; the rest plays after release. */
 internal const val PREDICTIVE_BACK_PEEK = 0.4f
 
+/** How dark the page beneath is when a back swipe starts; it clears as the swipe goes on. */
+internal const val PREDICTIVE_BACK_SCRIM = 0.3f
+
 /**
  * The share of the remaining distance to the finger's progress the page covers each frame
  * during a back swipe: close enough to feel attached, smooth enough that a flick is drawn.
@@ -258,17 +259,19 @@ internal fun predictiveBack(): ContentTransform =
 
 /**
  * One page's part in a back swipe. The page being left shrinks a little, rounds its corners
- * and steps aside while the finger moves, then slides off after release; the page beneath
- * starts slightly smaller and dimmed and settles into place. Neither moves sideways when the
- * swipe is cancelled, so cancelling only grows the top page back. Inactive outside a swipe.
+ * and steps aside while the finger moves, then slides off after release. The page beneath
+ * stays full size, edge to edge, under a scrim that is darkest when the swipe starts and
+ * clears as the page is uncovered, reaching nothing exactly when the swipe completes; scaling
+ * it showed its square edges and the window around it. Cancelling only grows the top page
+ * back. Inactive outside a swipe.
+ * [progress] is the page transition's own fraction, so the layers follow the gesture however
+ * long the animations inside the pages run.
  */
 @Composable
-internal fun AnimatedVisibilityScope.predictiveBackLayer(active: Boolean, fromRightEdge: Boolean): Modifier {
-    val progress by transition.animateFloat(
-        transitionSpec = { tween(PREDICTIVE_BACK_MS, easing = LinearEasing) },
-        label = "predictive back",
-    ) { state -> if (state == EnterExitState.Visible) 0f else 1f }
-    if (!active) return Modifier
+internal fun AnimatedVisibilityScope.predictiveBackLayer(active: Boolean, fromRightEdge: Boolean, progress: Float): Modifier {
+    // Once the transition has settled the swipe is over: its fraction falls back to zero a frame
+    // before the swipe flag clears, and drawing the layers then flashed the scrim at its darkest.
+    if (!active || transition.currentState == transition.targetState) return Modifier
     val leaving = transition.targetState == EnterExitState.PostExit
     val direction = if (fromRightEdge) -1f else 1f
     return Modifier
@@ -284,14 +287,10 @@ internal fun AnimatedVisibilityScope.predictiveBackLayer(active: Boolean, fromRi
                 translationX = direction * size.width * (0.08f * peek + 0.92f * exit)
                 shape = RoundedCornerShape(32.dp * peek)
                 clip = true
-            } else {
-                val scale = 1f - 0.08f * progress
-                scaleX = scale
-                scaleY = scale
             }
         }
         .drawWithContent {
             drawContent()
-            if (!leaving) drawRect(Color.Black, alpha = 0.35f * progress)
+            if (!leaving) drawRect(Color.Black, alpha = PREDICTIVE_BACK_SCRIM * (1f - progress))
         }
 }

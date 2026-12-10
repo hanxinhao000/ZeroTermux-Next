@@ -239,7 +239,7 @@ internal fun HomeDisplayPage(
 }
 
 @Composable
-private fun AppearanceModes(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
+internal fun AppearanceModes(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
     SegmentedChoice(
         options = listOf(
             SegmentOption(stringResource(R.string.system_theme), R.drawable.ic_theme_system,
@@ -254,7 +254,7 @@ private fun AppearanceModes(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) 
 }
 
 @Composable
-private fun AppearanceColors(selected: ThemeColor, dark: Boolean, onSelect: (ThemeColor) -> Unit) {
+internal fun AppearanceColors(selected: ThemeColor, dark: Boolean, onSelect: (ThemeColor) -> Unit) {
     val options = ThemeColor.entries.filter { it != ThemeColor.System || supportsSystemColors }
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme

@@ -38,6 +38,10 @@ internal interface PluginStateStore {
     /** The stored selection key ("<plugin id>/<contribution id>") for [key], or null for the default. */
     fun readSelection(key: String): String?
     fun writeSelection(key: String, value: String?)
+
+    /** A stored on/off choice for [key]; null when the user never touched it. */
+    fun readToggle(key: String): Boolean?
+    fun writeToggle(key: String, value: Boolean?)
 }
 
 internal class SharedPluginStateStore(
@@ -116,6 +120,15 @@ internal class SharedPluginStateStore(
     override fun writeSelection(key: String, value: String?) {
         preferences.edit {
             if (value == null) remove("style_$key") else putString("style_$key", value)
+        }
+    }
+
+    override fun readToggle(key: String): Boolean? =
+        if (preferences.contains("toggle_$key")) preferences.getBoolean("toggle_$key", true) else null
+
+    override fun writeToggle(key: String, value: Boolean?) {
+        preferences.edit {
+            if (value == null) remove("toggle_$key") else putBoolean("toggle_$key", value)
         }
     }
 

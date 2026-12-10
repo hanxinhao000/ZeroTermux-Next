@@ -95,6 +95,7 @@ internal fun SettingsRoute(
     val colorSchemes by model.plugins.colorSchemes.collectAsStateWithLifecycle()
     val keyLayouts by model.plugins.keyLayouts.collectAsStateWithLifecycle()
     val colorSelection by model.plugins.colorSelection.collectAsStateWithLifecycle()
+    val cursorBlink by model.plugins.cursorBlink.collectAsStateWithLifecycle()
     val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
     val schemeName = colorSchemes.firstOrNull { it.key == colorSelection }?.name?.resolve()
     val layoutName = keyLayouts.firstOrNull { it.key == keySelection }?.name?.resolve()
@@ -146,6 +147,8 @@ internal fun SettingsRoute(
             keySelection = keySelection,
             onColorScheme = model.plugins::selectColorScheme,
             onKeyLayout = model.plugins::selectKeyLayout,
+            cursorBlink = cursorBlink,
+            onCursorBlink = model.plugins::setCursorBlink,
             modifier = modifier,
         )
         Page.SshKeys -> SshKeysPage(

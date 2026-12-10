@@ -1,5 +1,12 @@
 package dev.zerotermux
 
+import dev.zerotermux.common.PAGE_TRANSITION_MS
+import dev.zerotermux.app.Onboarding
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.getValue
@@ -55,6 +62,7 @@ class MainActivity : ComponentActivity() {
             val ssh by model.ssh.snapshot.collectAsStateWithLifecycle()
             val navigation by model.navigation.collectAsStateWithLifecycle()
             val sync by model.sync.configuration.collectAsStateWithLifecycle()
+            val onboarded by model.onboarded.collectAsStateWithLifecycle()
             val dark = when (appearance.mode) {
                 ThemeMode.System -> isSystemInDarkTheme()
                 ThemeMode.Light -> false
@@ -71,7 +79,17 @@ class MainActivity : ComponentActivity() {
             }
             ZeroTermuxTheme(appearance.color, dark) {
                 LanguageTransition {
-                    ZeroTermuxApp(snapshot, ssh, appearance, navigation, sync, dark, isDebugBuild, model)
+                    AnimatedContent(
+                        targetState = onboarded,
+                        transitionSpec = { fadeIn(tween(PAGE_TRANSITION_MS)) togetherWith fadeOut(tween(PAGE_TRANSITION_MS)) },
+                        label = "first run",
+                    ) { done ->
+                        if (done) {
+                            ZeroTermuxApp(snapshot, ssh, appearance, navigation, sync, dark, isDebugBuild, model)
+                        } else {
+                            Onboarding(appearance, dark, onAppearance = model::setAppearance, onFinish = model::finishOnboarding)
+                        }
+                    }
                 }
             }
         }

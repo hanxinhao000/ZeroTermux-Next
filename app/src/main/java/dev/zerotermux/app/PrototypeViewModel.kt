@@ -221,7 +221,11 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         application, viewModelScope, pluginRuntime, backend, sessions,
     ) { session, environment, profile -> terminalTransport(session, environment, profile) }
     /** Each terminal session's command line and AI, kept here so they survive the terminal page. */
-    val workspace = TerminalWorkspace(viewModelScope, screenTextEnabled = { ai.settings.value.ready }).also { workspace ->
+    val workspace = TerminalWorkspace(
+        viewModelScope,
+        screenTextEnabled = { ai.settings.value.ready },
+        cursorBlinkEnabled = { plugins.cursorBlink.value },
+    ).also { workspace ->
         // An SSH session only takes the AI's input while its link is up; a dropped link means
         // the remote shell and whatever it ran are gone. Local sessions report through exitStatus.
         workspace.linkAlive = { key ->
@@ -250,6 +254,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
             }.distinctUntilChanged()
                 .collect { workspace.retain(it) }
         }
+        // The cursor-blink toggle reaches every live emulator at once; sessions opened
+        // later pick the preference up when their runtime starts.
+        viewModelScope.launch { plugins.cursorBlink.collect { workspace.applyCursorBlink() } }
     }
 
     private val reportSessionState = MutableStateFlow<ProblemReportSession?>(null)
@@ -282,6 +289,15 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         ),
     )
     val navigation = navigationState.asStateFlow()
+
+    // The first run ends once; until then the app opens on it, statement included.
+    private val onboardedState = MutableStateFlow(preferences.getBoolean("onboarded", false))
+    val onboarded = onboardedState.asStateFlow()
+
+    fun finishOnboarding() {
+        onboardedState.value = true
+        preferences.edit { putBoolean("onboarded", true) }
+    }
 
     fun setAppearance(settings: AppearanceSettings) {
         appearanceState.value = settings

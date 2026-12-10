@@ -11,6 +11,7 @@ import androidx.activity.BackEventCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -585,7 +586,16 @@ internal fun ZeroTermuxApp(
     var swipingBack by remember { mutableStateOf(false) }
     var swipeFromRight by remember { mutableStateOf(false) }
     LaunchedEffect(screenKey) {
-        pageTransition.animateTo(screenKey)
+        // A back swipe finishes the stretch of the gesture still left, at the swipe's own pace;
+        // other navigation plays the pages' transitions as declared.
+        if (swipingBack) {
+            pageTransition.animateTo(
+                screenKey,
+                tween(((1f - pageTransition.fraction) * PREDICTIVE_BACK_MS).toInt(), easing = LinearEasing),
+            )
+        } else {
+            pageTransition.animateTo(screenKey)
+        }
         swipingBack = false
     }
     PredictiveBackHandler(enabled = nav.page != null || nav.destination != Destination.Environments || selectionVisible) { events ->
@@ -624,7 +634,10 @@ internal fun ZeroTermuxApp(
         } catch (e: CancellationException) {
             if (preview != null) {
                 scope.launch {
-                    pageTransition.animateTo(pageTransition.currentState)
+                    pageTransition.animateTo(
+                        pageTransition.currentState,
+                        tween((pageTransition.fraction * PREDICTIVE_BACK_MS).toInt(), easing = LinearEasing),
+                    )
                     swipingBack = false
                 }
             }
@@ -694,7 +707,7 @@ internal fun ZeroTermuxApp(
             }
         },
     ) { key ->
-        Box(Modifier.fillMaxSize().then(predictiveBackLayer(swipingBack, swipeFromRight))) {
+        Box(Modifier.fillMaxSize().then(predictiveBackLayer(swipingBack, swipeFromRight, pageTransition.fraction))) {
             // The leaving page keeps drawing what it showed, even after its state was cleared.
             val environment = latestNonNull(snapshot.environments.find { it.id == key.environmentId })
             val terminalSession = latestNonNull(
