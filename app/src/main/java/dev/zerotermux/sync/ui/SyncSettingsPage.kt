@@ -111,7 +111,8 @@ internal fun SyncSettingsPage(
     onRestoreSnapshot: (String) -> Unit,
     onPassphrase: (String) -> Unit,
     onCancelPassphrase: () -> Unit,
-    onSetSyncPassphrase: (String) -> Unit,
+    /** Sets (current null) or changes the shared passphrase; null means it worked. */
+    onSubmitPassphrase: suspend (current: String?, passphrase: String) -> SyncFailure?,
     onRemoveSyncPassphrase: () -> Unit,
     onAutoSyncChanged: (Boolean) -> Unit,
     onAuthComplete: () -> Unit,
@@ -131,7 +132,9 @@ internal fun SyncSettingsPage(
     // Secrets must not end up in saved instance state, so they use remember rather than rememberSaveable.
     var apiToken by remember(method) { mutableStateOf("") }
     var webdavPassword by remember(method) { mutableStateOf("") }
+    // Which passphrase dialog is open: setting a first one or changing the current one.
     var setupPassphrase by rememberSaveable { mutableStateOf(false) }
+    var changePassphrase by rememberSaveable { mutableStateOf(false) }
     var pendingSnapshot by remember { mutableStateOf<SyncSnapshot?>(null) }
     val authentication = SshAuthentication(authMethod, keyId)
     val tokenSet = apiToken.isNotBlank() || workersTokenSet
@@ -397,7 +400,7 @@ internal fun SyncSettingsPage(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
                             )
-                            ActionTextButton(onClick = { setupPassphrase = true }) {
+                            ActionTextButton(onClick = { changePassphrase = true }) {
                                 Text(stringResource(R.string.sync_key_sync_change))
                             }
                             ActionTextButton(onClick = onRemoveSyncPassphrase) {
@@ -441,13 +444,14 @@ internal fun SyncSettingsPage(
         )
     }
     passphraseRequest?.let { SyncPassphraseDialog(it, onAnswer = onPassphrase, onCancel = onCancelPassphrase) }
-    if (setupPassphrase) {
+    if (setupPassphrase || changePassphrase) {
         SyncPassphraseSetupDialog(
-            onSave = {
+            changing = changePassphrase,
+            onSubmit = onSubmitPassphrase,
+            onDismiss = {
                 setupPassphrase = false
-                onSetSyncPassphrase(it)
+                changePassphrase = false
             },
-            onDismiss = { setupPassphrase = false },
         )
     }
     authRequest?.let { request ->
@@ -473,7 +477,12 @@ private fun syncStatusText(status: SyncStatus): String {
         SyncOutcome.Canceled -> stringResource(R.string.sync_result_canceled)
         SyncOutcome.RemoteNewer -> stringResource(R.string.sync_result_remote_newer)
         SyncOutcome.Conflicts -> stringResource(R.string.sync_result_conflicts)
-        is SyncOutcome.Failed -> stringResource(outcome.kind.label)
+        // The configuration came back; only the keys stayed behind, sealed with another passphrase.
+        is SyncOutcome.Failed -> if (status.keysSkippedForPassphrase) {
+            stringResource(R.string.sync_keys_skipped)
+        } else {
+            stringResource(outcome.kind.label)
+        }
     }
     return if (at != null && at > 0) {
         facts(stringResource(R.string.sync_last_sync), relativeTime(at, rememberNow()), outcomeText)
@@ -482,7 +491,7 @@ private fun syncStatusText(status: SyncStatus): String {
     }
 }
 
-private val SyncFailure.label: Int
+internal val SyncFailure.label: Int
     get() = when (this) {
         SyncFailure.Network -> R.string.sync_fail_network
         SyncFailure.Auth -> R.string.sync_fail_auth

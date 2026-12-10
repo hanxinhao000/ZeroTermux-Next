@@ -1,5 +1,6 @@
 package dev.zerotermux.sync.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -23,6 +25,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
+import kotlinx.coroutines.launch
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
@@ -31,6 +34,7 @@ import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.sync.SyncConflict
+import dev.zerotermux.sync.SyncFailure
 import dev.zerotermux.sync.SyncConflictChoice
 import dev.zerotermux.sync.SyncConflictRequest
 import dev.zerotermux.sync.SyncPassphrasePurpose
@@ -244,56 +248,110 @@ internal fun SyncPassphraseDialog(request: SyncPassphraseRequest, onAnswer: (Str
 }
 
 /**
- * Setting or changing the sync passphrase from the settings page: entered twice and checked for
- * a match here; the service then verifies it round-trips through the cipher before enabling
- * key sync.
+ * Setting or changing the shared sync passphrase from the settings page. Every device uses the
+ * same passphrase, so it is checked against the keys already on the remote before it takes
+ * effect, and changing it asks for the current one to re-seal those keys. The dialog stays open
+ * while that runs and says what went wrong in place.
  */
 @Composable
-internal fun SyncPassphraseSetupDialog(onSave: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun SyncPassphraseSetupDialog(
+    changing: Boolean,
+    /** Takes the current passphrase (null when setting one) and the new one; null means it worked. */
+    onSubmit: suspend (current: String?, passphrase: String) -> SyncFailure?,
+    onDismiss: () -> Unit,
+) {
     // The passphrases must not end up in saved instance state, so they use remember rather than rememberSaveable.
+    var current by remember { mutableStateOf("") }
     var passphrase by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
+    var working by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<SyncFailure?>(null) }
+    val scope = rememberCoroutineScope()
     val mismatch = confirm.isNotEmpty() && passphrase != confirm
+    val ready = passphrase.isNotEmpty() && passphrase == confirm && (!changing || current.isNotEmpty())
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.sync_passphrase_title)) },
+        onDismissRequest = { if (!working) onDismiss() },
+        title = {
+            Text(stringResource(if (changing) R.string.sync_passphrase_change_title else R.string.sync_passphrase_title))
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.sync_passphrase_hint))
-                OutlinedTextField(
-                    value = passphrase,
-                    onValueChange = { passphrase = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.sync_passphrase_label)) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                )
-                OutlinedTextField(
-                    value = confirm,
-                    onValueChange = { confirm = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.sync_passphrase_confirm_label)) },
-                    isError = mismatch,
-                    supportingText = if (mismatch) {
-                        { Text(stringResource(R.string.sync_passphrase_mismatch)) }
-                    } else null,
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                )
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(if (changing) R.string.sync_passphrase_change_hint else R.string.sync_passphrase_hint))
+                if (changing) {
+                    PassphraseField(current, R.string.sync_passphrase_current_label, enabled = !working) {
+                        current = it
+                        failure = null
+                    }
+                }
+                PassphraseField(
+                    passphrase,
+                    if (changing) R.string.sync_passphrase_new_label else R.string.sync_passphrase_label,
+                    enabled = !working,
+                ) {
+                    passphrase = it
+                    failure = null
+                }
+                PassphraseField(
+                    confirm,
+                    R.string.sync_passphrase_confirm_label,
+                    enabled = !working,
+                    error = if (mismatch) stringResource(R.string.sync_passphrase_mismatch) else null,
+                ) { confirm = it }
+                AnimatedVisibility(working || failure != null) {
+                    Text(
+                        when (val shown = failure) {
+                            null -> stringResource(R.string.sync_passphrase_checking)
+                            SyncFailure.Passphrase -> stringResource(
+                                if (changing) R.string.sync_passphrase_current_wrong else R.string.sync_passphrase_differs,
+                            )
+                            else -> stringResource(shown.label)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (failure != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         },
         dismissButton = {
-            ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            ActionTextButton(enabled = !working, onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
         confirmButton = {
             ActionTextButton(
-                enabled = passphrase.isNotEmpty() && passphrase == confirm,
-                onClick = { onSave(passphrase) },
+                enabled = ready && !working,
+                onClick = {
+                    working = true
+                    failure = null
+                    scope.launch {
+                        val result = onSubmit(current.takeIf { changing }, passphrase)
+                        working = false
+                        if (result == null) onDismiss() else failure = result
+                    }
+                },
             ) {
                 Text(stringResource(R.string.save))
             }
         },
+    )
+}
+
+@Composable
+private fun PassphraseField(
+    value: String,
+    label: Int,
+    enabled: Boolean,
+    error: String? = null,
+    onChange: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(stringResource(label)) },
+        enabled = enabled,
+        isError = error != null,
+        supportingText = error?.let { { Text(it) } },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
     )
 }

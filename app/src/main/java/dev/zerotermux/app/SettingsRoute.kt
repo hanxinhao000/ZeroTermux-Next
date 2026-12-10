@@ -4,7 +4,6 @@ import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -43,11 +42,11 @@ import dev.zerotermux.ssh.SshKeyActions
 import dev.zerotermux.ssh.ui.SshKeyDetailPage
 import dev.zerotermux.ssh.ui.SshKeysPage
 import dev.zerotermux.sync.SyncConfiguration
+import dev.zerotermux.sync.SyncFailure
 import dev.zerotermux.sync.SyncMethod
 import dev.zerotermux.sync.WORKERS_DEPLOY_URL
 import dev.zerotermux.sync.data.SyncSecrets
 import dev.zerotermux.sync.ui.SyncSettingsPage
-import kotlinx.coroutines.launch
 
 /** Settings and the pages under it, which share one set of inputs from the app layer. */
 @Composable
@@ -274,7 +273,6 @@ internal fun SettingsRoute(
             val unreadableSecrets by model.syncSecrets.unreadable.collectAsStateWithLifecycle()
             val keySyncEnabled by model.sync.keySyncEnabled.collectAsStateWithLifecycle()
             val autoSyncEnabled by model.sync.autoSyncEnabled.collectAsStateWithLifecycle()
-            val scope = rememberCoroutineScope()
             SyncSettingsPage(
                 saved = sync,
                 keys = sshKeys,
@@ -308,8 +306,17 @@ internal fun SettingsRoute(
                 onRestoreSnapshot = model.syncService::restoreSnapshot,
                 onPassphrase = model.syncService::answerPassphrase,
                 onCancelPassphrase = model.syncService::cancelPassphrase,
-                onSetSyncPassphrase = { passphrase ->
-                    scope.launch { model.syncService.setSyncPassphrase(passphrase) }
+                onSubmitPassphrase = { current, passphrase ->
+                    if (current == null) {
+                        model.syncService.setSyncPassphrase(passphrase)
+                    } else {
+                        // With no keys file on the remote there is nothing to re-seal: the new
+                        // passphrase simply becomes the shared one.
+                        when (val failure = model.syncService.changeSyncPassphrase(current, passphrase)) {
+                            SyncFailure.Missing -> model.syncService.setSyncPassphrase(passphrase)
+                            else -> failure
+                        }
+                    }
                 },
                 onRemoveSyncPassphrase = model.syncService::removeSyncPassphrase,
                 onAutoSyncChanged = model.sync::setAutoSyncEnabled,
