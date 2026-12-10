@@ -31,7 +31,7 @@ python3 tools/upstream.py prepare
 - `prepare` 生成运行核心的原生库（不入库）：Termux 包解包，以及 chroot-ng（只 arm64）与 ruri 两个 git-source 引擎的源码交叉编译。两者都需要本机安装指定版本的 Android NDK，版本只在 `app/build.gradle.kts` 的 `ndkVersion` 改一处，`prepare` 识别 `$ANDROID_HOME/ndk/` 下的该版本；chroot-ng 走上游 Makefile，还需要本机有 make，ruri 用 NDK clang 直接编译。没有 NDK 时 prepare 生成其余产物后单独报错。
 - 同步上游（更新运行核心依赖、Termux 包、rootfs 镜像等）时照 [doc/upstreams.md](doc/upstreams.md) 的流程做。
 - 每次改动都要能编译通过，lint 不能新增错误。
-- 改了界面，要在模拟器或真机上亲自操作一遍：每个选项、保存、出错、取消都走到。检查简体中文和英语、浅色和深色；改动布局时再检查 150% 字号和横屏。只看代码不算验证。
+- 改了界面，要在模拟器或真机上亲自操作一遍：每个选项、保存、出错、取消都走到。检查简体中文和英语、浅色和深色；改动布局时再检查 150% 字号和横屏；打开 TalkBack，只用读屏把改动涉及的流程走一遍。只看代码不算验证。
 - 新增页面或状态时，同步补充调试工具里的示例数据，让每种状态都能看到。
 
 ## 代码约定

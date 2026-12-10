@@ -19,8 +19,8 @@
   I ran and verified these changes myself, can explain each modification, and am responsible for them
 - [ ] `./gradlew :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkNativeAlignment` 通过，没有新增 lint 错误
   Passes with no new lint errors
-- [ ] 界面改动已检查简体中文和英语、浅色和深色；改动布局时也检查了 150% 字号和横屏
-  Interface changes checked in Simplified Chinese and English, light and dark; layout changes also checked at 150% font size and in landscape
+- [ ] 界面改动已检查简体中文和英语、浅色和深色；改动布局时也检查了 150% 字号和横屏；已打开 TalkBack 只用读屏走过改动涉及的流程
+  Interface changes checked in Simplified Chinese and English, light and dark; layout changes also checked at 150% font size and in landscape; the changed flows walked through with TalkBack only
 - [ ] 新文案同时写进了中文和英文资源
   New copy was added to both the Chinese and English resources
 - [ ] 新增的页面或状态已补充示例数据
