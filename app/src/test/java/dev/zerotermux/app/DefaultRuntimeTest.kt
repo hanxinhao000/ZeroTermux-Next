@@ -41,4 +41,13 @@ class DefaultRuntimeTest {
         )
         assertEquals(RuntimeKind.PRoot, result)
     }
+
+    @Test
+    fun `root manager grant required keeps chroot selectable when it is the only allowed option`() {
+        val result = defaultRuntime(
+            checks(RuntimeSupport.DeviceUnsupported, RuntimeSupport.RootManagerGrantRequired("KernelSU")),
+            setOf(RuntimeKind.ChrootNg, RuntimeKind.Chroot),
+        )
+        assertEquals(RuntimeKind.Chroot, result)
+    }
 }

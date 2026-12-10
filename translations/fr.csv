@@ -65,6 +65,7 @@ profile_hostname_hint,,Leave empty to keep the device's,留空则沿用设备主
 profile_read_only_root,,Read-only system,系统目录只读,Système en lecture seule,
 profile_read_only_root_body,,Only the folders you add can be written.,只有添加的目录可以写入。,Seuls les dossiers ajoutés peuvent être modifiés.,
 debug_rooted,,Device is rooted,设备已 root,L'appareil est rooté,
+debug_root_manager_needs_grant,,Root manager detected without grant,检测到 root 管理器但未授权,Gestionnaire root détecté sans autorisation,
 debug_device_no_chroot,,Device does not support chroot,设备不支持 chroot,L'appareil ne prend pas en charge chroot,
 debug_environment_no_chroot,,Environment does not support chroot,环境不支持 chroot,L'environnement ne prend pas en charge chroot,
 debug_not_responding,,Runtime does not respond on start,启动时运行核心无响应,Le runtime ne répond pas au démarrage,

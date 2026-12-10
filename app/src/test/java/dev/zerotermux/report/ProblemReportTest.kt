@@ -267,6 +267,35 @@ class ProblemReportTest {
     }
 
     @Test
+    fun `environment draft carries root manager name when manager grant is required`() {
+        val draft = environmentReportDraft(
+            environment(
+                EnvironmentFailure.RuntimeCheck(RuntimeSupport.RootManagerGrantRequired("KernelSU")),
+                runtime = RuntimeKind.Chroot,
+            ),
+        )
+        assertEquals("start.check.root_manager_grant_required", draft.code)
+        assertEquals(
+            ReportDetail(
+                step = "check",
+                kind = null,
+                su = null,
+                exit = null,
+                output = null,
+                manager = "KernelSU",
+            ),
+            draft.detail,
+        )
+        val wire = report(kind = ProblemKind.Start, code = draft.code, stack = null)
+            .copy(environment = ReportEnvironment("chroot", "debian", null), detail = draft.detail)
+            .toJson()
+        val detail = JSONObject(wire).getJSONObject("detail")
+        assertEquals("check", detail.getString("step"))
+        assertEquals("KernelSU", detail.getString("manager"))
+        assertEquals(draft.detail, parseProblemReport(wire)?.detail)
+    }
+
+    @Test
     fun `install draft carries phase runtime and distribution`() {
         val draft = installReportDraft(
             EnvironmentFailure.Install.Verify,

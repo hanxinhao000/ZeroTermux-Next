@@ -15,6 +15,8 @@ internal object MockRuntimeProbe {
     val chrootNgEnvironmentUnsupported = MutableStateFlow(false)
     /** Whether su is available; off by default, as on most phones. */
     val rooted = MutableStateFlow(false)
+    /** Simulates an ungranted root manager (e.g. KernelSU) when [rooted] is false. */
+    val rootManagerNeedsGrant = MutableStateFlow(false)
     val chrootDeviceUnsupported = MutableStateFlow(false)
     val chrootEnvironmentUnsupported = MutableStateFlow(false)
     /** Every start fails as if the runtime never answered, whatever the runtime. */
@@ -25,6 +27,7 @@ internal object MockRuntimeProbe {
     fun checks(): RuntimeChecks = checks(
         chrootNgDeviceUnsupported.value, chrootNgEnvironmentUnsupported.value,
         rooted.value, chrootDeviceUnsupported.value, chrootEnvironmentUnsupported.value,
+        rootManagerNeedsGrant.value,
     )
 
     fun checks(
@@ -33,6 +36,7 @@ internal object MockRuntimeProbe {
         rooted: Boolean,
         chrootDevice: Boolean,
         chrootEnvironment: Boolean,
+        rootManagerNeedsGrant: Boolean = false,
     ) = RuntimeChecks(
         chrootNg = when {
             chrootNgDevice -> RuntimeSupport.DeviceUnsupported
@@ -40,8 +44,9 @@ internal object MockRuntimeProbe {
             else -> RuntimeSupport.Supported
         },
         chroot = when {
-            !rooted -> RuntimeSupport.NotRooted
             chrootDevice -> RuntimeSupport.DeviceUnsupported
+            !rooted && rootManagerNeedsGrant -> RuntimeSupport.RootManagerGrantRequired("KernelSU")
+            !rooted -> RuntimeSupport.NotRooted
             chrootEnvironment -> RuntimeSupport.EnvironmentUnsupported
             else -> RuntimeSupport.Supported
         },

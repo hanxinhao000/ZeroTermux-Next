@@ -67,6 +67,7 @@
     <string name="profile_read_only_root">Système en lecture seule</string>
     <string name="profile_read_only_root_body">Seuls les dossiers ajoutés peuvent être modifiés.</string>
     <string name="debug_rooted">L\'appareil est rooté</string>
+    <string name="debug_root_manager_needs_grant">Gestionnaire root détecté sans autorisation</string>
     <string name="debug_device_no_chroot">L\'appareil ne prend pas en charge chroot</string>
     <string name="debug_environment_no_chroot">L\'environnement ne prend pas en charge chroot</string>
     <string name="debug_not_responding">Le runtime ne répond pas au démarrage</string>

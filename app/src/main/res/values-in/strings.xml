@@ -67,6 +67,7 @@
     <string name="profile_read_only_root">Sistem hanya baca</string>
     <string name="profile_read_only_root_body">Hanya folder yang Anda tambahkan yang dapat ditulis.</string>
     <string name="debug_rooted">Perangkat di-root</string>
+    <string name="debug_root_manager_needs_grant">Manajer root terdeteksi tanpa izin</string>
     <string name="debug_device_no_chroot">Perangkat tidak mendukung chroot</string>
     <string name="debug_environment_no_chroot">Lingkungan tidak mendukung chroot</string>
     <string name="debug_not_responding">Runtime tidak merespons saat memulai</string>

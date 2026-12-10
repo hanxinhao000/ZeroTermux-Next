@@ -40,12 +40,13 @@ internal val ROOTFS_RUNTIMES = listOf(RuntimeKind.PRoot, RuntimeKind.ChrootNg, R
 /** Whether [runtime] is allowed by a declaration; a missing declaration allows every runtime. */
 internal fun Set<RuntimeKind>?.allows(runtime: RuntimeKind): Boolean = this == null || runtime in this
 
-/** Whether the person can pick this runtime now: it runs, or a tap would ask for root. */
+/** Whether the person can pick this runtime now: it runs, or a tap would ask for root or show a manager hint. */
 internal val RuntimeSupport.userSelectable: Boolean
     get() = this == RuntimeSupport.Supported ||
         this == RuntimeSupport.Unasked ||
         this == RuntimeSupport.RootRefused ||
-        this == RuntimeSupport.RootFailed
+        this == RuntimeSupport.RootFailed ||
+        this is RuntimeSupport.RootManagerGrantRequired
 
 /**
  * The runtime a new environment starts on: the first declared one this device can actually
@@ -61,19 +62,21 @@ internal fun defaultRuntime(checks: RuntimeChecks, declared: Set<RuntimeKind>?):
  * with its reason, so people learn it exists and why it isn't available; starting an environment on
  * it fails with the same reason.
  */
-internal enum class RuntimeSupport {
-    Supported,
+internal sealed interface RuntimeSupport {
+    data object Supported : RuntimeSupport
     /** A probe or a root request is still running; the option shows progress, not a verdict. */
-    Checking,
+    data object Checking : RuntimeSupport
     /** chroot only: su exists but nobody asked for root yet; tapping the option asks. */
-    Unasked,
+    data object Unasked : RuntimeSupport
     /** chroot only: the last root request was denied or timed out; asking again is allowed. */
-    RootRefused,
+    data object RootRefused : RuntimeSupport
     /** chroot only: the root request itself errored; asking again is allowed. */
-    RootFailed,
-    NotRooted,
-    DeviceUnsupported,
-    EnvironmentUnsupported,
+    data object RootFailed : RuntimeSupport
+    /** chroot only: no su on PATH, but a known root manager is installed and needs to grant access. */
+    data class RootManagerGrantRequired(val managerName: String) : RuntimeSupport
+    data object NotRooted : RuntimeSupport
+    data object DeviceUnsupported : RuntimeSupport
+    data object EnvironmentUnsupported : RuntimeSupport
 }
 
 /**

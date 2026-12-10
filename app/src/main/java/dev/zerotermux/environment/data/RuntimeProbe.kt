@@ -32,8 +32,16 @@ import kotlinx.coroutines.withContext
 /**
  * Where the chroot runtime stands on this device, independent of any single environment.
  * [Failed] is the ask itself erroring — distinct from [Refused], which is su answering no.
+ * [ManagerGrantRequired] means su is absent on PATH, but a known root manager is installed.
  */
-internal enum class RootAccess { Unasked, Checking, Allowed, Refused, Failed }
+internal sealed interface RootAccess {
+    data object Unasked : RootAccess
+    data object Checking : RootAccess
+    data object Allowed : RootAccess
+    data object Refused : RootAccess
+    data object Failed : RootAccess
+    data class ManagerGrantRequired(val managerName: String) : RootAccess
+}
 
 /**
  * The su request as a state machine, kept free of Android so unit tests can drive it with a
@@ -44,7 +52,7 @@ internal class RootAccessController(
     /** False on devices without the ruri engine. */
     private val askable: Boolean,
 ) {
-    private val _state = MutableStateFlow(RootAccess.Unasked)
+    private val _state = MutableStateFlow<RootAccess>(RootAccess.Unasked)
     val state: StateFlow<RootAccess> = _state.asStateFlow()
     private val mutex = Mutex()
 
@@ -113,7 +121,7 @@ internal class RuntimeProbe(context: Context) {
 
     @Volatile
     private var deviceProbed = false
-    private var chrootNgSupport = RuntimeSupport.Checking
+    private var chrootNgSupport: RuntimeSupport = RuntimeSupport.Checking
 
     private val probeDeferred = scope.async { probeChrootNgDevice() }
 
@@ -145,11 +153,20 @@ internal class RuntimeProbe(context: Context) {
             // Resolved per request, not once: a su that appeared after startup — or one
             // KernelSU's sucompat only shows to an authorized uid — must be found here.
             val su = findSuPath()
-            val attempt = if (su == null) {
-                SuProbeResult(null, false, null, false, "su was not found on the app PATH")
-            } else {
-                withContext(Dispatchers.IO) { probeSu(su, REQUEST_TIMEOUT_MS) }
+            if (su == null) {
+                val manager = detectRootManager(app)
+                if (manager != null) {
+                    return@request RootAccess.ManagerGrantRequired(manager)
+                }
+                val attempt = SuProbeResult(null, false, null, false, "su was not found on the app PATH")
+                diagnostics = attempt.diagnostics()
+                Log.w(
+                    TAG,
+                    "su probe ${attempt.access}: path=null spawned=false exit=null timedOut=false output=${attempt.output}",
+                )
+                return@request attempt.access
             }
+            val attempt = withContext(Dispatchers.IO) { probeSu(su, REQUEST_TIMEOUT_MS) }
             diagnostics = attempt.diagnostics()
             if (attempt.access != RootAccess.Allowed) {
                 Log.w(
@@ -188,20 +205,12 @@ internal class RuntimeProbe(context: Context) {
         )
     }
 
-    private fun chrootSupport(): RuntimeSupport = when {
-        chrootBase == ChrootBase.DeviceUnsupported -> RuntimeSupport.DeviceUnsupported
-        // Live resolution: a su that appears after startup flips NotRooted to a real
-        // verdict, and a revoked grant reads as missing again. When su is absent the
-        // controller's answer does not make the runtime available.
-        findSuPath() == null -> RuntimeSupport.NotRooted
-        else -> when (rootAccessController.state.value) {
-            RootAccess.Unasked -> RuntimeSupport.Unasked
-            RootAccess.Checking -> RuntimeSupport.Checking
-            RootAccess.Allowed -> RuntimeSupport.Supported
-            RootAccess.Refused -> RuntimeSupport.RootRefused
-            RootAccess.Failed -> RuntimeSupport.RootFailed
-        }
-    }
+    private fun chrootSupport(): RuntimeSupport = resolveChrootSupport(
+        hasRuri = chrootBase == ChrootBase.Askable,
+        suPath = findSuPath(),
+        rootAccess = rootAccessController.state.value,
+        detectRootManager = { detectRootManager(app) },
+    )
 
     /** `libchrootng.so --probe`: exit 0 and a WORKS seccomp filter mean the in-process tier runs. */
     private suspend fun probeChrootNg(): RuntimeSupport {
@@ -422,6 +431,36 @@ internal fun chrootNgProbeWorks(output: String): Boolean =
         val trimmed = line.trimStart()
         trimmed.startsWith("filter") && trimmed.contains("WORKS")
     }
+
+/**
+ * Resolves chroot availability from ruri presence, live PATH su discovery, root access state
+ * and installed root manager detection. When su is absent on PATH, a detected root manager
+ * keeps the chroot option visible with [RuntimeSupport.RootManagerGrantRequired] instead of
+ * [RuntimeSupport.NotRooted].
+ */
+internal fun resolveChrootSupport(
+    hasRuri: Boolean,
+    suPath: String?,
+    rootAccess: RootAccess,
+    detectRootManager: () -> String?,
+): RuntimeSupport {
+    if (!hasRuri) return RuntimeSupport.DeviceUnsupported
+    if (suPath == null) {
+        val manager = detectRootManager()
+        return if (manager != null) {
+            RuntimeSupport.RootManagerGrantRequired(manager)
+        } else {
+            RuntimeSupport.NotRooted
+        }
+    }
+    return when (rootAccess) {
+        RootAccess.Unasked, is RootAccess.ManagerGrantRequired -> RuntimeSupport.Unasked
+        RootAccess.Checking -> RuntimeSupport.Checking
+        RootAccess.Allowed -> RuntimeSupport.Supported
+        RootAccess.Refused -> RuntimeSupport.RootRefused
+        RootAccess.Failed -> RuntimeSupport.RootFailed
+    }
+}
 
 /** The process-wide [RuntimeProbe]; the backend and the creation screens share it. */
 internal object RuntimeProbes {

@@ -65,6 +65,7 @@ profile_hostname_hint,,Leave empty to keep the device's,留空则沿用设备主
 profile_read_only_root,,Read-only system,系统目录只读,읽기 전용 시스템,
 profile_read_only_root_body,,Only the folders you add can be written.,只有添加的目录可以写入。,추가한 폴더에만 파일을 쓸 수 있습니다.,
 debug_rooted,,Device is rooted,设备已 root,기기에 root 권한이 있음,
+debug_root_manager_needs_grant,,Root manager detected without grant,检测到 root 管理器但未授权,권한 없는 root 관리자 감지됨,
 debug_device_no_chroot,,Device does not support chroot,设备不支持 chroot,기기가 chroot를 지원하지 않음,
 debug_environment_no_chroot,,Environment does not support chroot,环境不支持 chroot,환경이 chroot를 지원하지 않음,
 debug_not_responding,,Runtime does not respond on start,启动时运行核心无响应,시작할 때 런타임이 응답하지 않음,

@@ -48,7 +48,10 @@ internal fun RuntimeChoice(
             // Unasked, refused and failed chroot stay tappable: the tap itself is the root request.
             val askable = support == RuntimeSupport.Unasked ||
                 support == RuntimeSupport.RootRefused || support == RuntimeSupport.RootFailed
-            val available = support == RuntimeSupport.Supported || askable
+            // Keep chroot selectable when a root manager needs a grant, without firing su on tap.
+            val available = support == RuntimeSupport.Supported ||
+                askable ||
+                support is RuntimeSupport.RootManagerGrantRequired
             val root = runtimeSupportText(runtime, support)
             ChoiceRow(
                 label = stringResource(runtime.choiceLabel),
@@ -118,6 +121,7 @@ internal fun runtimeSupportText(runtime: RuntimeKind, support: RuntimeSupport): 
         RuntimeSupport.Unasked -> R.string.runtime_root_request
         RuntimeSupport.RootRefused -> R.string.runtime_root_refused
         RuntimeSupport.RootFailed -> R.string.runtime_root_failed
+        is RuntimeSupport.RootManagerGrantRequired -> R.string.runtime_root_missing
         RuntimeSupport.NotRooted -> R.string.runtime_root_missing
         RuntimeSupport.DeviceUnsupported ->
             if (needsRoot) R.string.runtime_root_device_unsupported else R.string.runtime_no_root_device_unsupported

@@ -57,14 +57,28 @@ internal fun environmentReportDraft(environment: LinuxEnvironment): ProblemRepor
         code = code,
         runtime = runtimeReportId(environment.runtime),
         distribution = environment.rootfs?.distribution ?: environment.distribution.name.lowercase(),
-        detail = (failure as? EnvironmentFailure.RuntimeCheck)?.su?.let { su ->
-            ReportDetail(
-                step = su.step.name.lowercase(),
-                kind = su.kind.wireName,
-                su = su.suPath,
-                exit = su.exitCode,
-                output = su.output,
-            )
+        detail = (failure as? EnvironmentFailure.RuntimeCheck)?.let { check ->
+            val manager = (check.support as? RuntimeSupport.RootManagerGrantRequired)?.managerName
+            val su = check.su
+            when {
+                su != null -> ReportDetail(
+                    step = su.step.name.lowercase(),
+                    kind = su.kind.wireName,
+                    su = su.suPath,
+                    exit = su.exitCode,
+                    output = su.output,
+                    manager = manager,
+                )
+                manager != null -> ReportDetail(
+                    step = "check",
+                    kind = null,
+                    su = null,
+                    exit = null,
+                    output = null,
+                    manager = manager,
+                )
+                else -> null
+            }
         },
     )
 }
@@ -127,6 +141,7 @@ private fun supportReportCode(support: RuntimeSupport): String = when (support) 
     RuntimeSupport.Unasked -> "root_unasked"
     RuntimeSupport.RootRefused -> "root_refused"
     RuntimeSupport.RootFailed -> "root_failed"
+    is RuntimeSupport.RootManagerGrantRequired -> "root_manager_grant_required"
     RuntimeSupport.NotRooted -> "not_rooted"
     RuntimeSupport.DeviceUnsupported -> "device_unsupported"
     RuntimeSupport.EnvironmentUnsupported -> "environment_unsupported"

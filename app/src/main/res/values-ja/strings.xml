@@ -67,6 +67,7 @@
     <string name="profile_read_only_root">読み取り専用のシステム</string>
     <string name="profile_read_only_root_body">追加したフォルダのみ書き込みできます。</string>
     <string name="debug_rooted">デバイスは root 化済み</string>
+    <string name="debug_root_manager_needs_grant">未許可の root マネージャーを検出</string>
     <string name="debug_device_no_chroot">デバイスは chroot に対応していない</string>
     <string name="debug_environment_no_chroot">環境は chroot に対応していない</string>
     <string name="debug_not_responding">起動時にランタイムが応答しない</string>

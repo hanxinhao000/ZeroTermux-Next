@@ -66,6 +66,7 @@
     <string name="profile_read_only_root">系统目录只读</string>
     <string name="profile_read_only_root_body">只有添加的目录可以写入。</string>
     <string name="debug_rooted">设备已 root</string>
+    <string name="debug_root_manager_needs_grant">检测到 root 管理器但未授权</string>
     <string name="debug_device_no_chroot">设备不支持 chroot</string>
     <string name="debug_environment_no_chroot">环境不支持 chroot</string>
     <string name="debug_not_responding">启动时运行核心无响应</string>

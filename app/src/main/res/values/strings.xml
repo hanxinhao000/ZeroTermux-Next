@@ -69,6 +69,7 @@
     <string name="profile_read_only_root">Read-only system</string>
     <string name="profile_read_only_root_body">Only the folders you add can be written.</string>
     <string name="debug_rooted">Device is rooted</string>
+    <string name="debug_root_manager_needs_grant">Root manager detected without grant</string>
     <string name="debug_device_no_chroot">Device does not support chroot</string>
     <string name="debug_environment_no_chroot">Environment does not support chroot</string>
     <string name="debug_not_responding">Runtime does not respond on start</string>

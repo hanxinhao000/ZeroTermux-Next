@@ -371,6 +371,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         R.string.debug_device_no_chroot_ng to MockRuntimeProbe.chrootNgDeviceUnsupported,
         R.string.debug_environment_no_chroot_ng to MockRuntimeProbe.chrootNgEnvironmentUnsupported,
         R.string.debug_rooted to MockRuntimeProbe.rooted,
+        R.string.debug_root_manager_needs_grant to MockRuntimeProbe.rootManagerNeedsGrant,
         R.string.debug_device_no_chroot to MockRuntimeProbe.chrootDeviceUnsupported,
         R.string.debug_environment_no_chroot to MockRuntimeProbe.chrootEnvironmentUnsupported,
         R.string.debug_not_responding to MockRuntimeProbe.notResponding,
@@ -927,13 +928,16 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         .flatMapLatest { examples ->
             if (examples) {
                 combine(
-                    MockRuntimeProbe.chrootNgDeviceUnsupported,
-                    MockRuntimeProbe.chrootNgEnvironmentUnsupported,
-                    MockRuntimeProbe.rooted,
-                    MockRuntimeProbe.chrootDeviceUnsupported,
-                    MockRuntimeProbe.chrootEnvironmentUnsupported,
-                ) { a, b, c, d, e ->
-                    MockRuntimeProbe.checks(a, b, c, d, e)
+                    listOf(
+                        MockRuntimeProbe.chrootNgDeviceUnsupported,
+                        MockRuntimeProbe.chrootNgEnvironmentUnsupported,
+                        MockRuntimeProbe.rooted,
+                        MockRuntimeProbe.chrootDeviceUnsupported,
+                        MockRuntimeProbe.chrootEnvironmentUnsupported,
+                        MockRuntimeProbe.rootManagerNeedsGrant,
+                    ),
+                ) { flags ->
+                    MockRuntimeProbe.checks(flags[0], flags[1], flags[2], flags[3], flags[4], flags[5])
                 }
             } else {
                 RuntimeProbes.probe(application).checks

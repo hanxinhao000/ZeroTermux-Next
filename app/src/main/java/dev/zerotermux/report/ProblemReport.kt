@@ -53,6 +53,7 @@ internal data class ReportDetail(
     val su: String?,
     val exit: Int?,
     val output: String?,
+    val manager: String? = null,
 )
 
 /** One report as it is sent; also what the preview page lists field by field. */
@@ -109,6 +110,7 @@ internal fun ProblemReport.toJson(): String = JSONObject().apply {
         d.su?.let { obj.put("su", it) }
         d.exit?.let { obj.put("exit", it) }
         d.output?.let { obj.put("output", it) }
+        d.manager?.let { obj.put("manager", it) }
         put("detail", obj)
     }
 }.toString()
@@ -155,6 +157,7 @@ internal fun parseProblemReport(json: String): ProblemReport? = runCatching {
                 su = d.optString("su").ifEmpty { null },
                 exit = if (d.has("exit") && !d.isNull("exit")) d.optInt("exit") else null,
                 output = d.optString("output").ifEmpty { null },
+                manager = d.optString("manager").ifEmpty { null },
             )
         },
     )
