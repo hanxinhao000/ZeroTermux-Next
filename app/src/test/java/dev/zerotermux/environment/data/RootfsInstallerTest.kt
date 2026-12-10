@@ -90,6 +90,7 @@ class RootfsInstallerTest {
                 setupCalls++
                 File(rootfs, "etc").mkdirs()
                 File(rootfs, "etc/resolv.conf").writeText("nameserver 8.8.8.8\n")
+                File(rootfs, "etc/hosts").writeText("127.0.0.1\tlocalhost\n")
             },
             startService = { serviceCalls++ },
         )
@@ -411,6 +412,7 @@ class RootfsInstallerTest {
                 setupCalls++
                 File(rootfs, "etc").mkdirs()
                 File(rootfs, "etc/resolv.conf").writeText("nameserver 8.8.8.8\n")
+                File(rootfs, "etc/hosts").writeText("127.0.0.1\tlocalhost\n")
             },
             startService = {},
         )
@@ -446,6 +448,79 @@ class RootfsInstallerTest {
         assertEquals(1, fetchCalls)
         assertEquals(1, unpackCalls)
         assertEquals(1, setupCalls)
+        installer.cancelAndWait(env.id)
+    }
+
+    @Test
+    fun installKilledDuringSetupRerunsOnlySetup() = runBlocking {
+        var hangSetup = true
+        val setupStarted = java.util.concurrent.CountDownLatch(1)
+        val installer = RootfsInstaller(
+            filesDir = filesDir,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            networkState = network,
+            fetch = { _, target, onProgress ->
+                fetchCalls++
+                target.parentFile?.mkdirs()
+                target.writeText("archive-bytes")
+                onProgress(target.length(), target.length())
+                DownloadResult.Success(target, singleConnectionFallback = false)
+            },
+            unpack = { _, staging, _, _, _, onBytes ->
+                unpackCalls++
+                staging.mkdirs()
+                File(staging, "bin").mkdirs()
+                File(staging, "bin/sh").writeText("#!/bin/sh\n")
+                onBytes(12)
+                RootfsUnpack.Result.Success(files = 1)
+            },
+            setup = { rootfs, _ ->
+                setupCalls++
+                if (hangSetup) {
+                    setupStarted.countDown()
+                    // Parks inside setup the way a killed process leaves it: the phase
+                    // marker already says Setup and the rootfs is already in place, but
+                    // the ready marker is not written yet.
+                    while (hangSetup) Thread.sleep(5)
+                }
+                File(rootfs, "etc").mkdirs()
+                File(rootfs, "etc/resolv.conf").writeText("nameserver 8.8.8.8\n")
+                File(rootfs, "etc/hosts").writeText("127.0.0.1\tlocalhost\n")
+            },
+            startService = {},
+        )
+        val env = environment()
+        installer.install(env)
+        assertTrue(setupStarted.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        // What the kill leaves behind: rootfs moved into place, phase marker on Setup,
+        // no ready marker — so nothing may read this environment as installed.
+        val marker = File(envDir(env.id), ".installing")
+        assertEquals("Setup", marker.readText())
+        assertTrue(rootfsDir(env.id).isDirectory)
+        assertFalse(File(envDir(env.id), ".rootfs-ready").exists())
+
+        // A fresh installer — the restarted process — reads Interrupted and resumes:
+        // the rootfs is already there, so only setup runs again.
+        val restarted = installer()
+        assertEquals(
+            RootfsInstall.Interrupted(RootfsInstall.Phase.Setup),
+            restarted.stateOf(env.id),
+        )
+        restarted.install(env)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (restarted.stateOf(env.id) !is RootfsInstall.Installed &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(RootfsInstall.Installed, restarted.stateOf(env.id))
+        assertEquals(1, fetchCalls)
+        assertEquals(1, unpackCalls)
+        assertEquals(2, setupCalls)
+        assertTrue(File(envDir(env.id), ".rootfs-ready").isFile)
+
+        // Release the parked setup; the cancelled job unwinds without touching the result.
+        hangSetup = false
         installer.cancelAndWait(env.id)
     }
 
@@ -538,6 +613,67 @@ class RootfsInstallerTest {
         assertEquals(1, setupCalls)
         assertTrue(File(envDir(env.id), ".rootfs-ready").isFile)
         assertTrue(File(rootfs, "etc/resolv.conf").isFile)
+    }
+
+    @Test
+    fun ep1LeftoversNeverReadAsInstalled() {
+        val env = environment()
+        // What ep.1 could leave: a rootfs directory with no markers at all — the ready
+        // marker write was swallowed, or the install predates the markers. A fresh
+        // installer must not call that installed; the card offers continue-install.
+        val rootfs = rootfsDir(env.id)
+        rootfs.mkdirs()
+        val unmarked = installer()
+        assertEquals(RootfsInstall.Idle, unmarked.stateOf(env.id))
+        assertFalse(unmarked.installed(env))
+
+        // Or ep.1 wrote `.rootfs-ready` while setup never completed (missing resolv.conf/hosts
+        // or dangling symlink left behind): still incomplete, and nothing is auto-deleted.
+        File(envDir(env.id), ".rootfs-ready").writeText("")
+        File(rootfs, "etc").mkdirs()
+        java.nio.file.Files.createSymbolicLink(
+            File(rootfs, "etc/resolv.conf").toPath(),
+            java.nio.file.Paths.get("/run/systemd/resolve/stub-resolv.conf"),
+        )
+        val halfConfigured = installer()
+        assertEquals(RootfsInstall.Idle, halfConfigured.stateOf(env.id))
+        assertFalse(halfConfigured.installed(env))
+        assertTrue(rootfs.isDirectory)
+
+        // Once setup's real files are present alongside the marker, it reads Installed.
+        File(rootfs, "etc/resolv.conf").delete()
+        File(rootfs, "etc/resolv.conf").writeText("nameserver 8.8.8.8\n")
+        File(rootfs, "etc/hosts").writeText("127.0.0.1\tlocalhost\n")
+        val finished = installer()
+        assertEquals(RootfsInstall.Installed, finished.stateOf(env.id))
+        assertTrue(finished.installed(env))
+    }
+
+    @Test
+    fun deletingLeftoverDoesNotResumeAsUnpackedRootfs() = runBlocking {
+        // EI-1: a failed/killed delete drops `.rootfs-ready` and renames `rootfs` to
+        // `rootfs.deleting`. A fresh installer must treat it as incomplete and re-install
+        // from scratch (cleaning up `rootfs.deleting`), never skipping unpack.
+        val env = environment()
+        val deleting = File(envDir(env.id), DELETING_ROOTFS_NAME)
+        File(deleting, "bin").mkdirs()
+        File(deleting, "bin/sh").writeText("partial")
+        val installer = installer()
+        assertFalse(installer.installed(env))
+        assertEquals(RootfsInstall.Idle, installer.stateOf(env.id))
+
+        installer.install(env)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (installer.stateOf(env.id) !is RootfsInstall.Installed &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(RootfsInstall.Installed, installer.stateOf(env.id))
+        assertEquals(1, fetchCalls)
+        assertEquals(1, unpackCalls)
+        assertEquals(1, setupCalls)
+        assertFalse(deleting.exists())
     }
 
     @Test

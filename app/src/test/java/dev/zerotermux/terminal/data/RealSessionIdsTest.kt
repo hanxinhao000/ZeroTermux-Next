@@ -53,7 +53,10 @@ class RealSessionIdsTest {
     }
 
     private fun installRootfs(environment: LinuxEnvironment) {
-        environmentRootfsDir(filesDir, environment).mkdirs()
+        val rootfs = environmentRootfsDir(filesDir, environment)
+        File(rootfs, "etc").mkdirs()
+        File(rootfs, "etc/resolv.conf").writeText("nameserver 8.8.8.8\n")
+        File(rootfs, "etc/hosts").writeText("127.0.0.1\tlocalhost\n")
         rootfsReadyMarker(filesDir, environment.id).writeText("")
     }
 

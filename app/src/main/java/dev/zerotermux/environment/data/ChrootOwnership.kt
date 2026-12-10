@@ -72,12 +72,19 @@ internal object ChrootOwnership {
      * stay inside the resolved rootfs, and the file must still exist. Entries that fail
      * are dropped and reported so the caller can log them.
      *
-     * Every chown carries `-h` (lchown): the bulk pass is `chown -R -h`, verified on-device
-     * to never enter symlinked directories, and a per-entry link gets its own ownership
-     * changed without its target ever being touched. chmod has no no-dereference form, so
-     * it only ever names a real file or directory — a link entry keeps its chown but loses
-     * its chmod. chown clears the setuid/setgid bits, so every chmod line comes after
-     * every chown line.
+     * Every chown carries `-h` (lchown): the bulk pass is a find that never follows
+     * links, so it cannot enter symlinked directories, and a per-entry link gets its
+     * own ownership changed without its target ever being touched. chmod has no
+     * no-dereference form, so it only ever names a real file or directory — a link
+     * entry keeps its chown but loses its chmod. chown clears the setuid/setgid
+     * bits, so every chmod line comes after every chown line.
+     *
+     * The bulk pass prunes [ChrootLaunch.RURI_ENV_FILE]: ruri marks `.rurienv`
+     * immutable, so chowning it fails with EPERM even as root, and a backup restore
+     * can carry that file into a rootfs whose ownership was never restored. It is
+     * already root:root by construction, so skipping it loses nothing. `-xdev` keeps
+     * the pass off bind mounts a killed chroot session may have left behind —
+     * chowning through one would rewrite host files outside the rootfs.
      */
     fun planRestore(rootfsDir: File, entries: List<Entry>): RestorePlan {
         val root = runCatching { rootfsDir.canonicalFile }.getOrNull() ?: rootfsDir.absoluteFile
@@ -122,7 +129,11 @@ internal object ChrootOwnership {
 
     private fun script(rootfs: String, kept: List<CheckedEntry>): String = buildString {
         append("set -e\n")
-        append("chown -R -h 0:0 ${ChrootLaunch.shellQuote(rootfs)}\n")
+        append(
+            "find ${ChrootLaunch.shellQuote(rootfs)} -xdev " +
+                "-name ${ChrootLaunch.shellQuote(ChrootLaunch.RURI_ENV_FILE)} -prune " +
+                "-o -exec chown -h 0:0 {} +\n",
+        )
         kept.filter { it.entry.uid != 0 || it.entry.gid != 0 }.forEach { checked ->
             val entry = checked.entry
             append("chown -h ${entry.uid}:${entry.gid} ${ChrootLaunch.shellQuote("$rootfs/${entry.path}")}\n")
@@ -144,9 +155,15 @@ internal object ChrootOwnership {
             ChrootLaunch.unmountedSpec(paths, rootfs, "exec sh ${ChrootLaunch.shellQuote(scriptPath)}")
         }
 
-    /** su running `rm -rf <dirPath>` from stdin for a directory that may hold root-owned files; null without su. */
+    /**
+     * `su` removing a directory that may hold root-owned files; null without su. Ruri
+     * marks its `.rurienv` tracking file immutable, which even root's rm cannot remove, so
+     * the pass first strips immutable bits — a guest running as root could have set them
+     * on anything else too.
+     */
     fun deleteSpec(paths: RuntimePaths, dirPath: String): LaunchSpec? =
         paths.suPath?.let {
-            ChrootLaunch.unmountedSpec(paths, dirPath, "exec rm -rf ${ChrootLaunch.shellQuote(dirPath)}")
+            val dir = ChrootLaunch.shellQuote(dirPath)
+            ChrootLaunch.unmountedSpec(paths, dirPath, "chattr -i -R $dir 2>/dev/null; exec rm -rf $dir")
         }
 }

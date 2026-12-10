@@ -14,6 +14,7 @@ import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.TERMUX_PREFIX
 import dev.zerotermux.runtime.data.ChrootLaunch
+import dev.zerotermux.runtime.data.ZtLib
 import java.io.File
 
 /**
@@ -131,12 +132,15 @@ internal object PluginScriptLaunch {
         val guestData = "$GUEST_VAR_PLUGINS/${plugin.id}"
         val base = chrootOptions(p)
         val options = base.copy(
-            extraBinds = base.extraBinds + pluginChrootBinds(plugin, guestPlugin, guestData),
+            // Like every other script launch, the helper library binds read-only and names
+            // itself; ruri creates its mountpoint inside the rootfs as root.
+            extraBinds = base.extraBinds + pluginChrootBinds(plugin, guestPlugin, guestData) +
+                ZtLib.bind(filesDir, termux = false),
         )
         val homeDir = if (p.fakeRoot == false) "/" else "/root"
         val env = linkedMapOf<String, String>()
         // A chroot session always runs as root, so uid 0's passwd line is the login shell.
-        env += mapOf("HOME" to homeDir, "SHELL" to rootfsLoginShell(rootfs, 0))
+        env += mapOf("HOME" to homeDir, "SHELL" to rootfsLoginShell(rootfs, 0)) + ZtLib.env(termux = false)
         env += pluginEnvMap(plugin.id, guestPlugin, guestData)
         env += extraEnv
         if (requestFile != null) env["ZT_REQUEST"] = "$guestData/$requestFile"

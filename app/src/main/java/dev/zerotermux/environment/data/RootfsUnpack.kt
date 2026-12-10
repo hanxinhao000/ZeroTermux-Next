@@ -307,7 +307,7 @@ internal object RootfsUnpack {
                 }
                 currentEntry = null
             }
-            for ((dir, mode) in dirModes) applyMode(dir, mode)
+            for ((dir, mode) in dirModes) applyMode(dir, mode or OWNER_RWX_MODE)
             ensureMountPoints(root, ownership)
             if (ownershipFile != null) {
                 ownershipFile.parentFile?.mkdirs()
@@ -480,6 +480,12 @@ internal object RootfsUnpack {
         }
         return written
     }
+
+    /**
+     * Directories always keep owner rwx so archives with read-only directories (e.g. 0555
+     * on openSUSE or Fedora) stay writable for setup and removable without changing ownership.
+     */
+    private const val OWNER_RWX_MODE = 0b111_000_000
 
     /** Owner, group and other rwx bits from the tar mode; setuid bits cannot be expressed. */
     private fun applyMode(path: Path, mode: Int) {

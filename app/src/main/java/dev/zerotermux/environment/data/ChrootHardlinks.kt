@@ -2,9 +2,13 @@ package dev.zerotermux.environment.data
 
 import dev.zerotermux.runtime.data.ChrootLaunch
 import java.io.File
+import java.io.IOException
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 
 /**
  * Restores the link2symlink groups a rootfs unpack or a PRoot/chroot-ng session left on disk
@@ -50,35 +54,50 @@ internal object ChrootHardlinks {
         val indirections = mutableListOf<Indirection>()
         val dangling = mutableListOf<Pair<Path, String>>()
         val memberTargets = mutableMapOf<String, MutableList<Path>>()
-        Files.walk(root).use { paths ->
-            paths.forEach { path ->
-                if (!Files.isSymbolicLink(path)) return@forEach
-                val target = Files.readSymbolicLink(path)
-                // Only absolute link texts can be link2symlink machinery; guest
-                // symlinks are stored relative and never match the ".l2s." names.
-                if (!target.isAbsolute) return@forEach
-                val name = target.fileName?.toString() ?: return@forEach
-                when {
-                    isBackingName(name) -> {
-                        // An indirection points at its backing file; the format
-                        // keeps them in one directory, so the disk path is the
-                        // indirection's sibling — verified as a real file below.
-                        val backing = path.resolveSibling(name).normalize()
-                        val key = canonicalKey(root, canonicalRoot, path)
-                        if (Files.isRegularFile(backing, LinkOption.NOFOLLOW_LINKS)) {
-                            indirections.add(Indirection(path, backing, key))
-                        } else {
-                            dangling.add(path to key)
+        Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
+            override fun visitFile(path: Path, attrs: BasicFileAttributes): FileVisitResult {
+                // The rootfs can hold entries the app may not inspect: ruri plants
+                // absolute links like etc/mtab -> /proc/mounts as root, and SELinux
+                // denies the app readlink on them. An entry that cannot be read cannot
+                // be link2symlink machinery — it was never written by proot as this
+                // uid — so it is skipped rather than failing the whole restore plan.
+                runCatching {
+                    if (!Files.isSymbolicLink(path)) return@runCatching
+                    val target = Files.readSymbolicLink(path)
+                    // Only absolute link texts can be link2symlink machinery; guest
+                    // symlinks are stored relative and never match the ".l2s." names.
+                    if (!target.isAbsolute) return@runCatching
+                    val name = target.fileName?.toString() ?: return@runCatching
+                    when {
+                        isBackingName(name) -> {
+                            // An indirection points at its backing file; the format
+                            // keeps them in one directory, so the disk path is the
+                            // indirection's sibling — verified as a real file below.
+                            val backing = path.resolveSibling(name).normalize()
+                            val key = canonicalKey(root, canonicalRoot, path)
+                            if (Files.isRegularFile(backing, LinkOption.NOFOLLOW_LINKS)) {
+                                indirections.add(Indirection(path, backing, key))
+                            } else {
+                                dangling.add(path to key)
+                            }
+                        }
+                        isIndirectionName(name) -> {
+                            memberTargets.getOrPut(target.normalize().toString()) {
+                                mutableListOf()
+                            }.add(path)
                         }
                     }
-                    isIndirectionName(name) -> {
-                        memberTargets.getOrPut(target.normalize().toString()) {
-                            mutableListOf()
-                        }.add(path)
-                    }
                 }
+                return FileVisitResult.CONTINUE
             }
-        }
+
+            override fun visitFileFailed(path: Path, exc: IOException): FileVisitResult =
+                // An unreadable directory (root-owned 0700 after the ownership restore)
+                // hides nothing this pass must see: link2symlink groups live in dirs the
+                // unpacker or proot wrote, all app-readable. Skipping keeps the plan —
+                // and the environment start it gates — honest instead of aborted.
+                FileVisitResult.SKIP_SUBTREE
+        })
 
         val script = StringBuilder()
         indirections.sortedBy { it.path.toString() }.forEach { ind ->

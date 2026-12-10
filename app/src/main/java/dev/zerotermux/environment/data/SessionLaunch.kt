@@ -36,7 +36,7 @@ internal fun environmentFilesPresent(filesDir: File, environment: LinuxEnvironme
     when (environment.runtime) {
         RuntimeKind.Termux -> termuxPrefixDir(filesDir, environment.id).isDirectory
         RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot, RuntimeKind.Plugin ->
-            environmentRootfsDir(filesDir, environment).isDirectory &&
+            rootfsConfigured(environmentRootfsDir(filesDir, environment)) &&
                 rootfsReadyMarker(filesDir, environment.id).isFile
         RuntimeKind.Avf -> false
     }
@@ -148,8 +148,6 @@ internal fun environmentLaunchSpec(
     )
     RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> {
         val rootfs = environmentRootfsDir(filesDir, environment)
-        // Bind-mount engines need the library's mountpoint inside an existing rootfs.
-        if (rootfs.isDirectory) ZtLib.ensureGuestDir(rootfs)
         // The profile's DNS list must land in resolv.conf before the launch binds it.
         profile?.let { sessionDnsContent(it) }?.let { content ->
             writeIfChanged(
@@ -187,8 +185,6 @@ private fun pluginRuntimeLaunch(
     val rootfs = environmentRootfsDir(filesDir, environment).path
     // The PRoot launch binds the /proc stand-ins; they are rewritten per launch like PRoot's.
     writeFakeProcFiles(File(rootfs))
-    // The library bind needs its mountpoint inside an existing rootfs, like the rootfs branch.
-    File(rootfs).takeIf { it.isDirectory }?.let(ZtLib::ensureGuestDir)
     val shell = rootfsLoginShell(File(rootfs), 0)
     val command = PluginSessionCommands.get(environment.id)
     return ProotLaunch.rootfsLaunch(

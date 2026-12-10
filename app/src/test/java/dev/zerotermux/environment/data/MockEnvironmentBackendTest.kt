@@ -108,17 +108,19 @@ class MockEnvironmentBackendTest {
         )
         val id = createEnvironment()
         val dir = envDir(id)
-        val blocked = File(dir, "blocked").apply { mkdirs() }
-        File(blocked, "inner.txt").writeText("stuck")
-        Files.setPosixFilePermissions(blocked.toPath(), emptySet())
+        dir.mkdirs()
+        // The tree delete restores owner bits inside, so the honest block is the parent:
+        // without its write bit the environment directory itself cannot be unlinked.
+        val parent = dir.parentFile!!
+        Files.setPosixFilePermissions(parent.toPath(), PosixFilePermissions.fromString("r-xr-xr-x"))
         try {
             assertFalse(backend.deleteAll(setOf(id)))
             // The record stays so the environment is still listed and the delete can retry.
             assertTrue(backend.snapshot.value.environments.any { it.id == id })
-            assertTrue(blocked.isDirectory)
+            assertTrue(dir.isDirectory)
         } finally {
             Files.setPosixFilePermissions(
-                blocked.toPath(), PosixFilePermissions.fromString("rwxr-xr-x"),
+                parent.toPath(), PosixFilePermissions.fromString("rwxr-xr-x"),
             )
         }
     }

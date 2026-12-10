@@ -583,6 +583,74 @@ class SessionLaunchTest {
         val args = spec.arguments
         assertTrue(bindSpecs(args).contains("${dir.path}/zerotermux/lib:/opt/zerotermux/lib"))
         assertEquals("/opt/zerotermux/lib/zt.sh", envMap(args)["ZT_PLUGIN_LIB"])
+        // PRoot underneath: no mountpoint is created inside the rootfs.
+        assertFalse(File(dir, "environments/7/rootfs/opt").exists())
+    }
+
+    // endregion
+
+    // region helper library mountpoint
+
+    private fun specPathsWithSu(dir: File) = RuntimePaths(
+        nativeLibraryDir = nld,
+        filesDir = dir.path,
+        prootTempDir = "${dir.path}/tmp",
+        chrootNgTempDir = "${dir.path}/cng-tmp",
+        suPath = "/system/bin/su",
+    )
+
+    private fun libDir(dir: File) = File(dir, "environments/7/rootfs/opt/zerotermux/lib")
+
+    @Test
+    fun prootLaunchDoesNotCreateTheHelperLibraryDir() {
+        val dir = specFilesDir()
+        val spec = environmentLaunchSpec(
+            dir, specPaths(dir),
+            environment(RuntimeKind.PRoot), profile(RuntimeKind.PRoot),
+        )!!
+        assertTrue(bindSpecs(spec.arguments).contains("${dir.path}/zerotermux/lib:/opt/zerotermux/lib"))
+        assertFalse(libDir(dir).exists())
+    }
+
+    @Test
+    fun chrootNgLaunchDoesNotCreateTheHelperLibraryDir() {
+        val dir = specFilesDir()
+        val spec = environmentLaunchSpec(
+            dir, specPaths(dir),
+            environment(RuntimeKind.ChrootNg), profile(RuntimeKind.ChrootNg),
+        )!!
+        assertTrue(bindSpecs(spec.arguments).contains("${dir.path}/zerotermux/lib:/opt/zerotermux/lib:ro"))
+        assertFalse(libDir(dir).exists())
+    }
+
+    @Test
+    fun chrootLaunchDoesNotCreateTheHelperLibraryDir() {
+        val dir = specFilesDir()
+        val spec = environmentLaunchSpec(
+            dir, specPathsWithSu(dir),
+            environment(RuntimeKind.Chroot), profile(RuntimeKind.Chroot),
+        )!!
+        // ruri builds the mountpoint itself as root when it mounts the bind.
+        assertTrue(spec.arguments[1].contains("-M BIND:${dir.path}/zerotermux/lib /opt/zerotermux/lib"))
+        assertFalse(libDir(dir).exists())
+    }
+
+    @Test
+    fun chrootLaunchDoesNotWriteIntoAnUnwritableRootfs() {
+        val dir = specFilesDir()
+        val rootfsDir = File(dir, "environments/7/rootfs")
+        // The ownership restore leaves the whole rootfs root-owned: the app cannot create
+        // inside it, which is what crashed the launch when the spec build made the dir.
+        assertTrue(rootfsDir.setWritable(false))
+        try {
+            val spec = environmentLaunchSpec(
+                dir, specPathsWithSu(dir),
+                environment(RuntimeKind.Chroot), profile(RuntimeKind.Chroot),
+            )
+            assertTrue(spec!!.arguments[1].contains("libruri.so"))
+        } finally {
+            rootfsDir.setWritable(true)
+        }
     }
 
     // endregion

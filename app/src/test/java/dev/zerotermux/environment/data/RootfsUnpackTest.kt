@@ -1,12 +1,15 @@
 package dev.zerotermux.environment.data
 
+import dev.zerotermux.common.deleteTree
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.UnpackFailure
+import dev.zerotermux.runtime.data.RootfsSetup
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.FileSystems
 import java.nio.file.LinkOption
+import java.nio.file.attribute.PosixFilePermission
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.zip.GZIPOutputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
@@ -846,5 +849,31 @@ class RootfsUnpackTest {
                 result !is RootfsUnpack.Result.Success,
             )
         }
+    }
+
+    @Test
+    fun readOnlyDirectoriesKeepOwnerRwxForSetupAndDelete() {
+        assumePosix()
+        // Distro tarballs (openSUSE, Fedora) seal directories as 0555; unpacking must keep
+        // owner rwx so RootfsSetup and deleteTree succeed without EACCES.
+        val archive = tar(
+            listOf(
+                Entry("etc/", dir = true, mode = 0b101_101_101),
+                Entry("opt/", dir = true, mode = 0b101_101_101),
+                Entry("bin/sh", "#!/bin/sh\n".toByteArray(), mode = 0b111_101_101),
+            ),
+        )
+        val (result, staging) = unpack(archive)
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+        for (dirName in listOf("etc", "opt")) {
+            val perms = Files.getPosixFilePermissions(File(staging, dirName).toPath())
+            assertTrue("$dirName must be owner-writable", PosixFilePermission.OWNER_WRITE in perms)
+            assertTrue("$dirName must be owner-readable", PosixFilePermission.OWNER_READ in perms)
+            assertTrue("$dirName must be owner-executable", PosixFilePermission.OWNER_EXECUTE in perms)
+        }
+        RootfsSetup.configure(staging, "u0_a1", emptyList(), archLinux = false)
+        assertTrue(File(staging, "etc/resolv.conf").isFile)
+        assertTrue(File(staging, "etc/hosts").isFile)
+        assertTrue(deleteTree(staging.toPath()))
     }
 }

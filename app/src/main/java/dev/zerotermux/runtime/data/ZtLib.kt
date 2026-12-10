@@ -5,7 +5,6 @@ import dev.zerotermux.common.writeFileAtomic
 import dev.zerotermux.runtime.ChrootBind
 import dev.zerotermux.runtime.TERMUX_PREFIX
 import java.io.File
-import java.nio.file.Files
 
 /**
  * The plugin script helper library (doc/plugins.md, "Script helpers"): zt.sh ships as an
@@ -13,6 +12,10 @@ import java.nio.file.Files
  * and plugin script launch binds it read-only into the environment. Rootfs guests see it
  * at /opt/zerotermux/lib, Termux guests inside their bound prefix, and ZT_PLUGIN_LIB names
  * the file itself so scripts can `. "$ZT_PLUGIN_LIB"`.
+ *
+ * No engine needs the guest directory pre-created: PRoot and chroot-ng only translate
+ * paths, and ruri makes each bind's target itself as root — which it must, since a chroot
+ * rootfs belongs to root after the ownership restore and the app could not create it.
  */
 internal object ZtLib {
 
@@ -35,15 +38,6 @@ internal object ZtLib {
 
     /** The ZT_PLUGIN_LIB environment pair for a Termux or rootfs guest. */
     fun env(termux: Boolean): Pair<String, String> = "ZT_PLUGIN_LIB" to guestFile(termux)
-
-    /**
-     * Creates the guest library directory inside a rootfs so engines that bind-mount
-     * (chroot, chroot-ng) find their mountpoint; PRoot path translation does not need it
-     * and simply covers the directory with the bind.
-     */
-    fun ensureGuestDir(rootfsDir: File) {
-        Files.createDirectories(File(rootfsDir, guestDir(termux = false).removePrefix("/")).toPath())
-    }
 
     /**
      * Writes the bundled zt.sh under filesDir so launches can bind it. [runtimePaths]

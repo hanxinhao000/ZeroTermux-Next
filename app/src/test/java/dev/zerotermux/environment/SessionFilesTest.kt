@@ -56,6 +56,12 @@ class SessionFilesTest {
         // must not attach to a half-configured rootfs.
         assertFalse(environmentFilesPresent(filesDir, env))
         rootfsReadyMarker(filesDir, env.id).writeText("")
+        // Even with the ready marker (e.g. from 1.0.0-ep.1), missing setup files must not count.
+        assertFalse(environmentFilesPresent(filesDir, env))
+        val rootfs = environmentRootfsDir(filesDir, env)
+        File(rootfs, "etc").mkdirs()
+        File(rootfs, "etc/resolv.conf").writeText("nameserver 8.8.8.8\n")
+        File(rootfs, "etc/hosts").writeText("127.0.0.1\tlocalhost\n")
         assertTrue(environmentFilesPresent(filesDir, env))
         // A different environment's rootfs does not count for this one.
         assertFalse(environmentFilesPresent(filesDir, environment(RuntimeKind.PRoot, id = 8)))

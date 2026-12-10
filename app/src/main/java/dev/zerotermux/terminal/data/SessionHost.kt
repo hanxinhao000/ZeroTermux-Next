@@ -2,6 +2,7 @@ package dev.zerotermux.terminal.data
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeProfile
@@ -14,6 +15,7 @@ import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.terminal.TerminalTransport
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -105,13 +107,19 @@ internal class SessionHost(context: Context) {
             stop(session.id)
         }
         if (!environmentFilesPresent(appContext.filesDir, environment)) return false
-        var executable: String? = null
+        // Building the spec writes the session's DNS and /proc stand-ins, so it fails like a
+        // spawn — the backend turns false into the environment's failed state, not a crash.
+        val spec = try {
+            launchSpec(session, environment, profile)
+        } catch (e: IOException) {
+            Log.w(TAG, "launch spec for session ${session.id} failed", e)
+            onLaunchFailure(null, e)
+            return false
+        } ?: return false
         val process = try {
-            val spec = launchSpec(session, environment, profile) ?: return false
-            executable = spec.executable
             PtyProcess.start(spec, INITIAL_COLUMNS, INITIAL_ROWS)
         } catch (e: Exception) {
-            onLaunchFailure(executable, e)
+            onLaunchFailure(spec.executable, e)
             return false
         }
         register(session.id, process)
@@ -254,6 +262,7 @@ internal class SessionHost(context: Context) {
     } ?: environmentLaunchSpec(appContext.filesDir, suPaths(), environment, profile)
 
     private companion object {
+        const val TAG = "SessionHost"
         // The surface reports the real size right after attach; these only cover the gap.
         const val INITIAL_COLUMNS = 80
         const val INITIAL_ROWS = 24

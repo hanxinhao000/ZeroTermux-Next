@@ -198,6 +198,29 @@ class ChrootHardlinksTest {
     }
 
     @Test
+    fun unreadableDirectoriesAreSkippedNotFatal() {
+        assumePosix()
+        val rootfs = temporaryFolder.newFolder("rootfs")
+        writeGroup(rootfs, "bin", "tool", listOf("tool", "tool2"), "elf")
+        // A directory the process cannot list — what a root-owned 0700 entry is to the app
+        // after the ownership restore — must be skipped, not abort the whole scan.
+        val sealed = File(rootfs, "root/inner")
+        sealed.mkdirs()
+        Files.setPosixFilePermissions(sealed.parentFile!!.toPath(), emptySet())
+        try {
+            val script = ChrootHardlinks.plan(rootfs)
+            assertTrue(script.contains("bin/tool"))
+            runScript(rootfs, script)
+            assertTrue(Files.isRegularFile(File(rootfs, "bin/tool").toPath(), LinkOption.NOFOLLOW_LINKS))
+        } finally {
+            Files.setPosixFilePermissions(
+                sealed.parentFile!!.toPath(),
+                java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"),
+            )
+        }
+    }
+
+    @Test
     fun ordinarySymlinksAndFilesAreUntouched() {
         assumePosix()
         val rootfs = temporaryFolder.newFolder("rootfs")

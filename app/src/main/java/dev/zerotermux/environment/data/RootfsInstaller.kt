@@ -169,9 +169,9 @@ internal class RootfsInstaller(
     private fun installingMarker(id: Long) = File(envDir(id), ".installing")
     private fun ownershipFile(id: Long) = File(envDir(id), ChrootOwnership.MANIFEST_NAME)
 
-    /** Written only after setup ran; "installed" means the rootfs dir and this marker. */
+    /** Written only after setup ran; "installed" means the rootfs dir, setup files and this marker. */
     private fun rootfsReady(id: Long) =
-        rootfsDir(id).isDirectory && rootfsReadyMarker(filesDir, id).isFile
+        rootfsConfigured(rootfsDir(id)) && rootfsReadyMarker(filesDir, id).isFile
 
     /**
      * The install state a fresh process derives from the environment directory alone: the
@@ -269,6 +269,9 @@ internal class RootfsInstaller(
         val staging = stagingDir(id)
         // A retry clears the recorded failure before the new run writes its own markers.
         runCatching { failureMarker(id).delete() }
+        // A previous delete that died after renaming rootfs away leaves rootfs.deleting;
+        // clear it so a re-install does not carry dead files alongside the fresh rootfs.
+        deleteTree(File(envDir(id), DELETING_ROOTFS_NAME).toPath())
 
         if (!rootfsReady(id)) {
             // The in-progress marker names the phase a kill would leave behind; it is
@@ -419,8 +422,12 @@ internal class RootfsInstaller(
             deleteTree(downloadDir(id).toPath())
             deleteTree(staging.toPath())
             // The marker lands last: it is what "installed" means, so a kill anywhere above
-            // resumes at the missing step instead of reporting a half-configured rootfs.
-            runCatching { rootfsReadyMarker(filesDir, id).apply { parentFile?.mkdirs() }.writeText("") }
+            // resumes at the missing step instead of reporting a half-configured rootfs. A
+            // marker that cannot be written is a failed install, not an installed one —
+            // swallowing it would show Ready for files environmentFilesPresent rejects.
+            if (!writeStateMarker(envDir(id), rootfsReadyMarker(filesDir, id).name)) {
+                return fail(id, EnvironmentFailure.Install.Files, RootfsInstall.Phase.Setup)
+            }
         }
         return RootfsInstall.Installed
     }
@@ -495,6 +502,23 @@ internal const val LOCAL_FILE_PREFIX = "file://"
 /** The slot a fetched or staged archive occupies until unpacking moves it into the rootfs. */
 internal fun installArchiveFile(filesDir: File, id: Long): File =
     File(filesDir, "environments/$id/download/rootfs")
+
+internal const val DELETING_ROOTFS_NAME = "rootfs.deleting"
+
+/**
+ * Checks whether [rootfs] has the files [RootfsSetup.configure] writes as real regular files
+ * (not the distro image's dangling symlinks). Environments left by 1.0.0-ep.1 where setup
+ * never finished — even if `.rootfs-ready` landed — fail this check and read incomplete.
+ */
+internal fun rootfsConfigured(rootfs: File): Boolean {
+    if (!rootfs.isDirectory) return false
+    return ROOTFS_SETUP_FILES.all { rel ->
+        val path = File(rootfs, rel).toPath()
+        !Files.isSymbolicLink(path) && Files.isRegularFile(path)
+    }
+}
+
+private val ROOTFS_SETUP_FILES = listOf("etc/resolv.conf", "etc/hosts")
 
 /**
  * The file [RootfsInstaller] writes once setup has run. Its presence — together with the

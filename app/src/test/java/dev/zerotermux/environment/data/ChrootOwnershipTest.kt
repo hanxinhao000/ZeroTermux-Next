@@ -67,7 +67,12 @@ class ChrootOwnershipTest {
         assertTrue(plan.dropped.isEmpty())
         val lines = plan.script.lines().filter { it.isNotBlank() }
         assertEquals("set -e", lines.first())
-        assertTrue(lines[1].startsWith("chown -R -h 0:0 "))
+        // The bulk pass is a find: -xdev stays off bind mounts, and .rurienv — ruri's
+        // immutable tracking file — is pruned because chowning it fails even as root.
+        val bulk = lines[1]
+        assertTrue(bulk.startsWith("find ${rootfs.path} -xdev "))
+        assertTrue(bulk.contains("-name .rurienv -prune"))
+        assertTrue(bulk.endsWith("-o -exec chown -h 0:0 {} +"))
         // Every chown precedes every chmod: chown would strip the bits chmod restores.
         val lastChown = lines.indexOfLast { it.startsWith("chown ") }
         val firstChmod = lines.indexOfFirst { it.startsWith("chmod ") }
@@ -190,6 +195,11 @@ class ChrootOwnershipTest {
         val delete = ChrootOwnership.deleteSpec(paths(), "/data/x/environments/1")
         assertEquals(listOf("--mount-master"), delete?.arguments)
         assertTrue(delete?.stdinScript.orEmpty().contains("done < /proc/mounts || exit 1"))
-        assertTrue(delete?.stdinScript.orEmpty().endsWith("exec rm -rf /data/x/environments/1\n"))
+        // Immutable bits go first: ruri's .rurienv survives even root's rm without it.
+        assertTrue(
+            delete?.stdinScript.orEmpty().endsWith(
+                "chattr -i -R /data/x/environments/1 2>/dev/null; exec rm -rf /data/x/environments/1\n",
+            ),
+        )
     }
 }
