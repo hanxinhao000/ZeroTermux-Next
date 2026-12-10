@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
  * resizes and close pass straight through to [delegate].
  */
 internal open class OrderedTransport(
-    private val delegate: TerminalTransport,
+    val delegate: TerminalTransport,
     private val scope: CoroutineScope,
 ) : TerminalTransport {
 
@@ -95,8 +95,7 @@ internal open class OrderedTransport(
     override fun resize(columns: Int, rows: Int) = delegate.resize(columns, rows)
 
     /**
-     * Stops this wrapper's writer without touching [delegate]: for a transport that lost
-     * its attach race and is never handed to a session.
+     * Stops this wrapper's writer without touching the process-owned [delegate].
      */
     fun discard() = shutdown()
 

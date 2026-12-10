@@ -768,15 +768,11 @@ internal fun ZeroTermuxApp(
             if (key.page == Page.Terminal && environment != null && terminalSession != null) {
                 val terminalEnvironment = environment
                 val envSessions = snapshot.terminalsOf(terminalEnvironment.id)
-                // Each session attaches once: a real pty when the environment's files are on the
-                // device, the mock shell otherwise; a repeated sync keeps the live one.
-                LaunchedEffect(envSessions) {
+                // A restart can publish the session record before its new process is ready.
+                LaunchedEffect(envSessions, terminalEnvironment.status) {
                     val profile = profiles.profileFor(terminalEnvironment)
                     envSessions.forEach { session ->
-                        model.workspace.attach(
-                            session.id.toString(),
-                            model.terminalTransport(session, terminalEnvironment, profile),
-                        )
+                        model.attachTerminal(session, terminalEnvironment, profile)
                     }
                 }
                 // Plugin contributions only reach sessions whose environment can really host scripts.
@@ -916,7 +912,7 @@ internal fun ZeroTermuxApp(
                 // reconnects; example sessions keep the mock shell.
                 LaunchedEffect(hostSessions) {
                     hostSessions.forEach { session ->
-                        model.workspace.attach(session.id, model.sshTransport(session.id, sshHost))
+                        model.attachSshTerminal(session.id, sshHost)
                     }
                 }
                 TerminalPageTheme(barDark, appearance.color) {

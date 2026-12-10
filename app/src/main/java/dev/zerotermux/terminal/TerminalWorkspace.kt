@@ -32,32 +32,39 @@ internal class TerminalWorkspace(
     private val exitJobs = mutableMapOf<String, Job>()
 
     /**
-     * Gives [key] its byte stream; the first attach wins so a repeated sync keeps the live
-     * session. The stored transport is an [OrderedTransport], so the runtime's typed input
-     * and the agent's commands share the one ordered write path into the real transport.
+     * Gives [key] its byte stream. A repeat attach of the same transport keeps the screen
+     * and writer; a new process needs a fresh screen, exit watch and ordered write path.
      */
     fun attach(key: String, transport: TerminalTransport) {
+        if (transports[key]?.delegate === transport) return
+        agents[key]?.endSession()
+        closeTransport(key)
         val ordered = orderedTransport(transport, scope)
-        if (transports.putIfAbsent(key, ordered) != null) {
-            ordered.discard()
-            return
-        }
+        transports[key] = ordered
         // A real process reports its exit once; mock transports simply never do.
         exitJobs[key] = scope.launch {
             ordered.exitStatus.first { it != null }
             ended[key] = true
+            agents[key]?.endSession()
         }
+    }
+
+    /** A mock shell belongs to the workspace and only needs creating on the first attach. */
+    fun attachInitial(key: String, create: () -> TerminalTransport) {
+        if (key !in transports) attach(key, create())
     }
 
     /** Whether the session's process already exited; snapshot state, safe to read in composition. */
     fun isEnded(key: String): Boolean = ended[key] == true
+
+    internal fun transport(key: String): OrderedTransport? = transports[key]
 
     /**
      * The session's runtime for the surface to draw, created on first use; null until [attach]
      * ran for [key]. Reading it in composition is safe: the maps only change when sessions do.
      */
     fun runtime(key: String): TerminalRuntime? {
-        val transport = transports[key] ?: return null
+        val transport = transport(key) ?: return null
         return runtimes.getOrPut(key) {
             TerminalRuntime(transport, scope, screenTextEnabled, cursorBlinkEnabled).also { it.start() }
         }
@@ -95,26 +102,29 @@ internal class TerminalWorkspace(
         next: suspend (task: String, history: List<AgentTurn>) -> AgentReply,
         approval: AiApproval,
     ) {
-        val transport = transports[key] ?: return
-        agents.getOrPut(key) {
+        val transport = transport(key) ?: return
+        val agent = agents[key]?.takeIf { it.transport === transport } ?:
             TerminalAgent(
                 scope,
                 transport,
                 { runtimes[key]?.readScreen().orEmpty() },
                 { transport.exitStatus.value == null && linkAlive(key) },
-            )
-        }.start(task, next, approval)
+            ).also { agents[key] = it }
+        agent.start(task, next, approval)
     }
 
     /** Closing a session stops its AI and releases its runtime and transport. */
     fun close(key: String) {
         agents.remove(key)?.stop()
-        runtimes.remove(key)?.close()
-        // A session attached but never rendered has no runtime to close the transport;
-        // the wrapper's writer must still stop so it cannot outlive the session.
-        transports.remove(key)?.close()
+        closeTransport(key)
+    }
+
+    private fun closeTransport(key: String) {
         exitJobs.remove(key)?.cancel()
         ended.remove(key)
+        val transport = transports.remove(key)
+        val runtime = runtimes.remove(key)
+        if (runtime != null) runtime.close() else transport?.close()
     }
 
     /** The assistant was switched off: every task still running or waiting ends without a "stopped" mark. */
@@ -137,6 +147,7 @@ internal class TerminalWorkspace(
         agents.clear()
         runtimes.values.forEach { it.release() }
         runtimes.clear()
+        transports.values.forEach { it.discard() }
         transports.clear()
         exitJobs.values.forEach { it.cancel() }
         exitJobs.clear()

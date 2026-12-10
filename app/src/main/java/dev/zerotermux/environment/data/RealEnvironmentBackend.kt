@@ -197,7 +197,7 @@ internal class RealEnvironmentBackend(
     override suspend fun start(id: Long) {
         val env = currentEnvironment(id) ?: return
         if (synchronized(lock) { id in deletingIds }) return
-        if (env.runtime == RuntimeKind.Termux) {
+        if (env.runtime == RuntimeKind.Termux && !termux.installed(id)) {
             if (env.status in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed, EnvironmentStatus.Ready)) {
                 termux.install(id)
             }
@@ -267,6 +267,7 @@ internal class RealEnvironmentBackend(
                 serviceManager.stopEnvironment(env)
                 stopPluginRuntime(env)
                 envSessionIds.forEach(sessions::close)
+                terminals.removeAll { it.environmentId == id }
                 finishStop(id)
             }
             return
@@ -276,20 +277,19 @@ internal class RealEnvironmentBackend(
             scope.launch(Dispatchers.IO) {
                 serviceManager.stopEnvironment(env)
                 runChrootTeardown(env, verify = false)
-                envSessionIds.forEach(sessions::close)
+                envSessionIds.forEach(sessions::stop)
                 finishStop(id)
             }
         } else {
             scope.launch(Dispatchers.IO) {
                 serviceManager.stopEnvironment(env)
-                envSessionIds.forEach(sessions::close)
+                envSessionIds.forEach(sessions::stop)
                 finishStop(id)
             }
         }
     }
 
     private fun finishStop(id: Long) {
-        terminals.removeAll { it.environmentId == id }
         synchronized(lock) {
             runningSince.remove(id)
             startFailures.remove(id)
@@ -670,10 +670,11 @@ internal class RealEnvironmentBackend(
     private fun sessionForStart(env: LinuxEnvironment): TerminalSession {
         val now = System.currentTimeMillis()
         terminalsOf(env.id).firstOrNull()?.let { existing ->
+            val restarting = existing.copy(lastActiveAt = now, exitCode = null)
             terminals.removeIf { it.id == existing.id }
-            terminals += existing.copy(lastActiveAt = now)
+            terminals += restarting
             markUsed(env.id, now)
-            return existing.copy(lastActiveAt = now)
+            return restarting
         }
         val session = TerminalSession(
             id = nextSessionId(),
@@ -777,12 +778,13 @@ internal class RealEnvironmentBackend(
     }
 
     /**
-     * Ready once the rootfs is installed — except a chroot environment that still owes its
-     * ownership restore reads Stopped instead: "Open terminal" on Ready spawns through
-     * SessionHost.transport without start(), so only Start can run the restore first.
+     * Opening a Ready environment may spawn its first shell through SessionHost.transport.
+     * Restarting a retained tab or restoring chroot ownership must go through Start.
      */
     private fun installedStatus(env: LinuxEnvironment): Pair<EnvironmentStatus, EnvironmentFailure?> =
-        if (chrootRestorePending(environmentDir(env), env.runtime)) {
+        if (chrootRestorePending(environmentDir(env), env.runtime) ||
+            terminals.any { it.environmentId == env.id && sessions.isStopped(it.id) }
+        ) {
             EnvironmentStatus.Stopped to null
         } else {
             EnvironmentStatus.Ready to null

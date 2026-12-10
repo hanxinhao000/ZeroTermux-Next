@@ -806,26 +806,48 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
      * device, the mock shell while example data is on, and an already-ended transport when
      * neither applies — the boundary is the files on disk, not a flag.
      */
-    fun terminalTransport(
+    private fun terminalTransport(
         session: TerminalSession,
         environment: LinuxEnvironment,
         profile: RuntimeProfile?,
     ): TerminalTransport =
         sessions.transport(session, environment, profile)
-            ?: if (backend.snapshot.value.showExamples) {
-                val (user, host) = mockShellIdentity(environment)
-                MockShellTransport(user, host, session.directory, session.lastCommand)
-            } else {
-                RealSessions.endedTransport()
-            }
+            ?: initialTerminalTransport(session, environment)
+
+    private fun initialTerminalTransport(
+        session: TerminalSession,
+        environment: LinuxEnvironment,
+    ): TerminalTransport = if (backend.snapshot.value.showExamples) {
+        val (user, host) = mockShellIdentity(environment)
+        MockShellTransport(user, host, session.directory, session.lastCommand)
+    } else {
+        RealSessions.endedTransport()
+    }
+
+    fun attachTerminal(session: TerminalSession, environment: LinuxEnvironment, profile: RuntimeProfile?) {
+        val key = session.id.toString()
+        val transport = sessions.transport(session, environment, profile)
+        if (transport != null) {
+            workspace.attach(key, transport)
+        } else {
+            workspace.attachInitial(key) { initialTerminalTransport(session, environment) }
+        }
+    }
 
     /**
      * The transport an SSH session attaches: the session host's wrapper for a real session —
      * which survives reconnects — or the mock shell for example sessions, which have no link.
      */
-    fun sshTransport(sessionId: String, host: SshHost): TerminalTransport =
-        ssh.transport(sessionId)
-            ?: MockShellTransport(host.username, host.address.substringBefore('.'), "~", null)
+    fun attachSshTerminal(sessionId: String, host: SshHost) {
+        val transport = ssh.transport(sessionId)
+        if (transport != null) {
+            workspace.attach(sessionId, transport)
+        } else {
+            workspace.attachInitial(sessionId) {
+                MockShellTransport(host.username, host.address.substringBefore('.'), "~", null)
+            }
+        }
+    }
 
     /** Set from a launcher shortcut's intent; the app performs it once and clears it. */
     val shortcutRequest = MutableStateFlow<ShortcutRequest?>(null)

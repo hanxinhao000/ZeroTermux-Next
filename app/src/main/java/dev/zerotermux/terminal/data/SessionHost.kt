@@ -39,9 +39,9 @@ internal class SessionHost(context: Context) {
     private val appContext = context.applicationContext
     private val paths: RuntimePaths = runtimePaths(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val sessions = mutableMapOf<Long, PtyProcess>()
+    private val sessions = mutableMapOf<Long, TerminalTransport>()
     /** Sessions whose process is still alive; an exited one keeps its tab but not the service. */
-    private val live = mutableSetOf<Long>()
+    private val live = mutableMapOf<Long, PtyProcess>()
     /** Environment ids being deleted; no new process may spawn for them mid-delete. */
     private val blockedEnvironments = mutableSetOf<Long>()
     /**
@@ -64,11 +64,16 @@ internal class SessionHost(context: Context) {
     /** Live process ids by session id, for /proc run stats. */
     @Synchronized
     fun pids(): Map<Long, Int> =
-        sessions.filterKeys { it in live }.mapValues { it.value.pid }
+        live.mapValues { it.value.pid }
 
     /** The exit status the session's process reported, or null while it still runs. */
     @Synchronized
     fun exitCode(sessionId: Long): Int? = sessions[sessionId]?.exitStatus?.value
+
+    /** A retained tab whose shell has stopped, including one stopped before its first attach. */
+    @Synchronized
+    fun isStopped(sessionId: Long): Boolean =
+        sessionId in sessions && (sessionId !in live || exitCode(sessionId) != null)
 
     /** Pins [override]'s spec to [sessionId]; it applies to the session's first launch. */
     @Synchronized
@@ -91,9 +96,8 @@ internal class SessionHost(context: Context) {
         if (environment.id in blockedEnvironments) return false
         val existing = sessions[session.id]
         if (existing != null) {
-            if (session.id in live) return true
-            sessions.remove(session.id)
-            existing.close()
+            if (!isStopped(session.id)) return true
+            stop(session.id)
         }
         if (!environmentFilesPresent(appContext.filesDir, environment)) return false
         val spec = launchSpec(session, environment, profile) ?: return false
@@ -117,7 +121,7 @@ internal class SessionHost(context: Context) {
         environment: LinuxEnvironment,
         profile: RuntimeProfile?,
     ): TerminalTransport? {
-        if (environment.id in blockedEnvironments) return FailedTransport()
+        if (environment.id in blockedEnvironments) return FailedTransport
         sessions[session.id]?.let { return it }
         if (!environmentFilesPresent(appContext.filesDir, environment)) return null
         // Building the spec writes the session's DNS and /proc stand-ins, so it fails like a spawn.
@@ -125,7 +129,7 @@ internal class SessionHost(context: Context) {
             val spec = launchSpec(session, environment, profile) ?: return null
             PtyProcess.start(spec, INITIAL_COLUMNS, INITIAL_ROWS)
         } catch (e: Exception) {
-            return FailedTransport()
+            return FailedTransport
         }
         register(session.id, process)
         return process
@@ -134,7 +138,7 @@ internal class SessionHost(context: Context) {
     /** Books a fresh process as the session's live one and arms its exit watcher. */
     private fun register(sessionId: Long, process: PtyProcess) {
         sessions[sessionId] = process
-        live += sessionId
+        live[sessionId] = process
         _runningCount.value = live.size
         _changes.value++
         // The service exists exactly while a live process does; it stops itself at zero.
@@ -145,12 +149,16 @@ internal class SessionHost(context: Context) {
         scope.launch {
             process.exitStatus.first { it != null }
             synchronized(this@SessionHost) {
-                live -= sessionId
-                _runningCount.value = live.size
-                _changes.value++
-                overrides.remove(sessionId)?.onEnd?.invoke()
+                if (live[sessionId] === process) markStopped(sessionId)
             }
         }
+    }
+
+    /** Ends the shell and keeps its transport so opening the old tab cannot spawn a shell. */
+    @Synchronized
+    fun stop(sessionId: Long) {
+        sessions.getOrPut(sessionId) { FailedTransport }.close()
+        markStopped(sessionId)
     }
 
     /** Ends the session's process, if it has one; the tab may already be gone. */
@@ -185,14 +193,18 @@ internal class SessionHost(context: Context) {
     }
 
     /** Removes the session's process bookkeeping without closing it; the caller holds the lock. */
-    private fun detach(sessionId: Long): PtyProcess? {
+    private fun detach(sessionId: Long): TerminalTransport? {
         val process = sessions.remove(sessionId) ?: return null
+        markStopped(sessionId)
+        return process
+    }
+
+    private fun markStopped(sessionId: Long) {
         overrides.remove(sessionId)?.onEnd?.invoke()
-        if (live.remove(sessionId)) {
+        if (live.remove(sessionId) != null) {
             _runningCount.value = live.size
             _changes.value++
         }
-        return process
     }
 
     /** Keeps only the sessions in [ids]; the rest end their processes. */
@@ -245,7 +257,7 @@ internal class SessionHost(context: Context) {
  * A transport for a session whose process could not start: no output, writes dropped, and
  * the exit status already set so the workspace marks the tab ended at once.
  */
-private class FailedTransport : TerminalTransport {
+private object FailedTransport : TerminalTransport {
     override val output = emptyFlow<ByteArray>()
     private val status = MutableStateFlow<Int?>(1)
     override val exitStatus: StateFlow<Int?> = status
@@ -288,7 +300,7 @@ internal object RealSessions {
     }
 
     /** A transport that reports the session ended at once, for envs that cannot run for real. */
-    fun endedTransport(): TerminalTransport = FailedTransport()
+    fun endedTransport(): TerminalTransport = FailedTransport
 }
 
 /**

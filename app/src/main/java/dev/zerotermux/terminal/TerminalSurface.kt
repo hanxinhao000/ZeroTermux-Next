@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
@@ -86,36 +87,38 @@ internal fun TerminalSurface(
             }
         }.padding(TERMINAL_MARGIN),
     ) {
-        Terminal(
-            terminalEmulator = runtime.emulator,
-            modifier = Modifier.fillMaxSize().graphicsLayer {
-                scaleX = pinchScale
-                scaleY = pinchScale
-                transformOrigin = TransformOrigin(0f, 0f)
-            },
-            typeface = typeface,
-            initialFontSize = fontSize.sp,
-            minFontSize = fontSize.sp,
-            maxFontSize = fontSize.sp,
-            backgroundColor = background,
-            foregroundColor = terminalColor(terminalColors.foreground),
-            keyboardEnabled = inputEnabled,
-            showSoftKeyboard = showSoftKeyboard,
-            focusRequester = focusRequester,
-            modifierManager = runtime.modifierManager,
-            onPasteRequest = onPasteRequest,
-            onComposeControllerAvailable = { runtime.composeController = it },
-        )
+        key(runtime) {
+            Terminal(
+                terminalEmulator = runtime.emulator,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = pinchScale
+                    scaleY = pinchScale
+                    transformOrigin = TransformOrigin(0f, 0f)
+                },
+                typeface = typeface,
+                initialFontSize = fontSize.sp,
+                minFontSize = fontSize.sp,
+                maxFontSize = fontSize.sp,
+                backgroundColor = background,
+                foregroundColor = terminalColor(terminalColors.foreground),
+                keyboardEnabled = inputEnabled,
+                showSoftKeyboard = showSoftKeyboard,
+                focusRequester = focusRequester,
+                modifierManager = runtime.modifierManager,
+                onPasteRequest = onPasteRequest,
+                onComposeControllerAvailable = { runtime.composeController = it },
+            )
+        }
     }
 
     // The palette lives on the emulator, so a scheme change recolors every open session at once.
-    LaunchedEffect(terminalColors) { runtime.applyColors(terminalColors) }
+    LaunchedEffect(runtime, terminalColors) { runtime.applyColors(terminalColors) }
 
     // While compose mode is on, a held CTRL or ALT must still reach the terminal as a shortcut:
     // ask the IME for ASCII/raw keys until the modifier is released (termlib's ImeShortcutInputMode).
     val ctrlHeld = runtime.modifierManager.ctrl
     val altHeld = runtime.modifierManager.alt
-    LaunchedEffect(ctrlHeld, altHeld) {
+    LaunchedEffect(runtime, ctrlHeld, altHeld) {
         runtime.composeController?.syncImeShortcutInputMode(ImeShortcutInputMode.FORCE_ASCII)
     }
 }

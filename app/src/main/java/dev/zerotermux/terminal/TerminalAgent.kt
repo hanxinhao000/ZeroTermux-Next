@@ -43,7 +43,7 @@ internal sealed interface AgentState {
 @Stable
 internal class TerminalAgent(
     private val scope: CoroutineScope,
-    private val transport: TerminalTransport,
+    val transport: TerminalTransport,
     private val screenText: () -> String,
     /**
      * False once the session cannot take the AI's input any more: its process exited, or — for
@@ -263,8 +263,7 @@ internal class TerminalAgent(
         while (true) {
             delay(watchDelayMs)
             if (!sessionAlive() && active) {
-                job?.cancel()
-                state = AgentState.Ended
+                endSession()
                 return
             }
         }
@@ -280,6 +279,17 @@ internal class TerminalAgent(
     /** The person's answer to [AgentState.Asking]: run the command, or skip it and let the AI go on. */
     fun answer(run: Boolean) {
         decision?.complete(run)
+    }
+
+    /** A lost or replaced session ends the task without sending any more input. */
+    fun endSession() {
+        val interrupted = active
+        job?.cancel()
+        watchJob?.cancel()
+        decision = null
+        stepInFlight = false
+        lineDirty = false
+        if (interrupted) state = AgentState.Ended
     }
 
     /** Stops only while the AI is operating; a finished or idle agent keeps its state. */
