@@ -13,7 +13,7 @@ class RootManagerDetectionTest {
 
     @Test
     fun `four combinations of manager detection and su availability`() {
-        // 1. 无管理器 + 无 su -> NotRooted
+        // 1. No manager and no su: NotRooted.
         assertEquals(
             RuntimeSupport.NotRooted,
             resolveChrootSupport(
@@ -24,7 +24,7 @@ class RootManagerDetectionTest {
             ),
         )
 
-        // 2. 检测到管理器 + 无 su -> RootManagerGrantRequired(managerName)
+        // 2. A manager found and no su: RootManagerGrantRequired(managerName).
         assertEquals(
             RuntimeSupport.RootManagerGrantRequired("KernelSU"),
             resolveChrootSupport(
@@ -35,7 +35,7 @@ class RootManagerDetectionTest {
             ),
         )
 
-        // 3. 无管理器 + 有 su -> 沿用 RootAccess 状态
+        // 3. No manager but su present: the existing RootAccess states.
         assertEquals(
             RuntimeSupport.Unasked,
             resolveChrootSupport(
@@ -46,7 +46,7 @@ class RootManagerDetectionTest {
             ),
         )
 
-        // 4. 检测到管理器 + 有 su -> 真有 su 时行为不变，按 RootAccess 状态流转
+        // 4. A manager found and su present: su wins, RootAccess moves on as before.
         assertEquals(
             RuntimeSupport.Unasked,
             resolveChrootSupport(
