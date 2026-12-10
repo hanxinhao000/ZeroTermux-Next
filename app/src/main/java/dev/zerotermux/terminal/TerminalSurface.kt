@@ -44,8 +44,8 @@ import org.connectbot.terminal.VTermKey
 internal fun TerminalSurface(
     runtime: TerminalRuntime,
     inputEnabled: Boolean,
-    showSoftKeyboard: Boolean,
     focusRequester: FocusRequester,
+    onTerminalTap: () -> Unit,
     onPasteRequest: () -> Unit,
     terminalColors: PluginTerminalColors = BuiltInSchemes.Dark,
     /** The font size in sp; a pinch previews a new size and [onFontSize] receives it on release. */
@@ -102,7 +102,11 @@ internal fun TerminalSurface(
                 backgroundColor = background,
                 foregroundColor = terminalColor(terminalColors.foreground),
                 keyboardEnabled = inputEnabled,
-                showSoftKeyboard = showSoftKeyboard,
+                // The screen opens the IME itself for the terminal's input view: termlib's own
+                // show goes through window insets and can run before the input view is the
+                // served target, leaving the keyboard up with nothing to type into.
+                showSoftKeyboard = false,
+                onTerminalTap = onTerminalTap,
                 focusRequester = focusRequester,
                 modifierManager = runtime.modifierManager,
                 onPasteRequest = onPasteRequest,

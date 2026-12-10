@@ -85,6 +85,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.ActionTextButton
@@ -223,9 +226,42 @@ internal fun TerminalScreen(
     val view = LocalView.current
     // The keyboard is opened and closed through the window's input method manager: the Compose
     // keyboard controller does not reach the terminal's input view on older Android (10 kept it
-    // as it was either way).
+    // as it was either way), and termlib's own show goes through window insets, which can run
+    // before the input view is the served target — the keyboard then comes up with nothing to
+    // type into. Every entry point funnels through these two calls instead.
+    // Bumped by every hide so a show attempt still retrying cannot bring the keyboard back
+    // after the session changed its mind — an agent starting or the link dropping mid-retry.
+    val keyboardEpoch = remember { mutableStateOf(0) }
     fun hideKeyboard() {
+        keyboardEpoch.value++
         context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
+    }
+    fun showKeyboard(key: String = current.key) {
+        // The request lands the terminal's input view on Android focus synchronously; the IME
+        // call itself waits a loop turn so the input method's own focus bookkeeping settles.
+        // Entry paths fire while the window is still settling — a fresh session on Android 10
+        // especially — where the focus request or the IME call can fail silently, so a failed
+        // attempt gets a few more tries instead of leaving the keyboard down until the next tap.
+        val epoch = keyboardEpoch.value
+        fun attempt(retriesLeft: Int) {
+            fun retry() {
+                if (keyboardEpoch.value == epoch && retriesLeft > 0) {
+                    view.postDelayed({ attempt(retriesLeft - 1) }, 60)
+                }
+            }
+            val requester = focusRequests[key]
+            if (requester == null || !requester.requestFocus()) {
+                retry()
+                return
+            }
+            view.post {
+                val target = view.findFocus()
+                val shown = target != null && target !== view &&
+                    context.getSystemService(InputMethodManager::class.java).showSoftInput(target, 0)
+                if (!shown) retry()
+            }
+        }
+        attempt(4)
     }
     // The flag sits on the activity's shared view, so it is cleared on the way out; otherwise
     // the screen stayed on over every page after the terminal.
@@ -245,6 +281,24 @@ internal fun TerminalScreen(
     val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Wide screens have room for a tab strip, so sessions switch in one tap without the sheet.
     val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 600.dp
+    val inputEnabled = sessionConnected && !agentActive
+    // The keyboard follows the session's input state: it opens when the session can take
+    // input on a touch screen and closes when it cannot — the AI working the session or a
+    // dropped link both pause typing — or when a hardware keyboard takes over. [runtime]
+    // joins the keys so a session that attaches after the page appeared still gets its
+    // keyboard, the way termlib's own show used to fire on the input view appearing.
+    LaunchedEffect(current.key, runtime, inputEnabled, hardwareKeyboard) {
+        if (inputEnabled && !hardwareKeyboard) showKeyboard() else hideKeyboard()
+    }
+    // Returning to the foreground does not always bring the keyboard back with the window;
+    // ask for it again while the session can take input and no hardware keyboard is connected.
+    LifecycleResumeEffect(current.key, runtime, inputEnabled, hardwareKeyboard) {
+        val insets = ViewCompat.getRootWindowInsets(view)
+        if (inputEnabled && !hardwareKeyboard && insets?.isVisible(WindowInsetsCompat.Type.ime()) != true) {
+            showKeyboard()
+        }
+        onPauseOrDispose { }
+    }
     val keyboardLabel = stringResource(if (imeVisible) R.string.hide_keyboard else R.string.show_keyboard)
     // The scheme recolors the terminal area and the keys row; the bars take the theme's colors,
     // which are the terminal's own when the Appearance page says the bars follow the terminal.
@@ -252,15 +306,7 @@ internal fun TerminalScreen(
     val terminalFg = terminalColor(terminalColors.foreground)
     fun toggleKeyboard() {
         if (agentActive || !sessionConnected) return
-        val requester = focusRequests[current.key] ?: return
-        if (imeVisible) {
-            hideKeyboard()
-        } else {
-            requester.requestFocus()
-            // The terminal takes input through its own view inside the page; the keyboard is
-            // opened for that focused view, the one the input method actually serves.
-            context.getSystemService(InputMethodManager::class.java).showSoftInput(view.findFocus() ?: view, 0)
-        }
+        if (imeVisible) hideKeyboard() else showKeyboard()
     }
 
     // The terminal takes the keyboard's final height as soon as the keyboard starts to move,
@@ -423,9 +469,14 @@ internal fun TerminalScreen(
                 TerminalSurface(
                     runtime = shownRuntime,
                     inputEnabled = sessionConnected && !shownAgentActive,
-                    // A hardware keyboard gets no soft keyboard on tap; the top-bar toggle still works.
-                    showSoftKeyboard = !hardwareKeyboard,
                     focusRequester = requester,
+                    // A tap is the terminal's own request for input: the keyboard comes back
+                    // even after it was dismissed, as long as the session can take input. A
+                    // hardware keyboard keeps taps quiet — its soft-keyboard toggle is the
+                    // top-bar button, same as before.
+                    onTerminalTap = {
+                        if (sessionConnected && !shownAgentActive && !hardwareKeyboard) showKeyboard(key)
+                    },
                     onPasteRequest = { paste(key) },
                     terminalColors = terminalColors,
                     fontSize = fontSize,
