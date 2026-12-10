@@ -439,6 +439,12 @@ internal fun ZeroTermuxApp(
 
     fun openSshSession(id: String) = nav.openSshSession(id)
 
+    /** Closes a local session from a list: its AI, runtime and transport, then the process. */
+    fun closeLocalSession(session: TerminalSession) {
+        model.workspace.close(session.id.toString())
+        model.backend.closeSession(session.id)
+    }
+
     /** Closes an SSH session; closing the one on screen moves to the host's next session or leaves. */
     fun closeSshSession(key: String) {
         val hostId = ssh.sessions.find { it.id == key }?.hostId
@@ -1136,6 +1142,8 @@ internal fun ZeroTermuxApp(
                             onPrimary = { primaryAction(environment) },
                             onNewSession = { model.backend.newSession(environment.id)?.let { showTerminal(environment.id, it) } },
                             onOpenSession = ::resume,
+                            onCloseSession = ::closeLocalSession,
+                            sessionAiActive = model.workspace::agentActive,
                             onOpenPlugin = {
                                 nav.pluginId = it
                                 nav.pluginFromDetails = true
@@ -1268,10 +1276,7 @@ internal fun ZeroTermuxApp(
                             ssh = ssh,
                             onOpen = ::resume,
                             onOpenSsh = ::openSshSession,
-                            onClose = { session ->
-                                model.workspace.close(session.id.toString())
-                                model.backend.closeSession(session.id)
-                            },
+                            onClose = ::closeLocalSession,
                             onCloseSsh = ::closeSshSession,
                             aiActive = model.workspace::agentActive,
                             onEnvironmentTab = { nav.destination = Destination.Environments },

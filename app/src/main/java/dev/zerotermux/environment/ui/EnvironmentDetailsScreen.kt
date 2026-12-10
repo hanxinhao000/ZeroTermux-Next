@@ -88,6 +88,8 @@ import dev.zerotermux.plugins.ui.pluginCallError
 import dev.zerotermux.plugins.ui.pluginResponseText
 import dev.zerotermux.plugins.ui.resolve
 import dev.zerotermux.terminal.TerminalTextStyle
+import dev.zerotermux.terminal.CloseSessionButton
+import dev.zerotermux.terminal.rememberSessionCloser
 
 /**
  * One page that answers "what is this environment doing": identity and the main action first, live
@@ -104,6 +106,9 @@ internal fun EnvironmentDetails(
     onPrimary: () -> Unit,
     onNewSession: () -> Unit,
     onOpenSession: (TerminalSession) -> Unit,
+    onCloseSession: (TerminalSession) -> Unit,
+    /** Whether the AI is operating the session with this terminal key; closing it then asks first. */
+    sessionAiActive: (String) -> Boolean,
     onOpenPlugin: (String) -> Unit,
     onStop: () -> Unit,
     onEdit: () -> Unit,
@@ -262,6 +267,7 @@ internal fun EnvironmentDetails(
                 Box(Modifier.animateItem()) { HomeGroupHeading(stringResource(R.string.details_sessions)) }
             }
             item(key = "sessions") {
+                val requestClose = rememberSessionCloser(sessionAiActive)
                 Surface(
                     modifier = Modifier.animateItem().fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
@@ -278,6 +284,13 @@ internal fun EnvironmentDetails(
                                     Column {
                                         Text(session.directory, style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         session.lastCommand?.let { Text("$ $it", style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                    }
+                                },
+                                trailingContent = {
+                                    CloseSessionButton {
+                                        requestClose(session.number, session.id.toString(), session.runningProgram) {
+                                            onCloseSession(session)
+                                        }
                                     }
                                 },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),

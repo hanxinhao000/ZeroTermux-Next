@@ -76,6 +76,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -439,14 +441,23 @@ internal fun TerminalScreen(
             exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
         ) {
             if (current.ended) {
-                // The process is gone for good: say so where a connection bar would sit.
+                // The process is gone for good: say so where a connection bar would sit, with the
+                // one thing left to do with the session. Nothing runs in it, so closing needs no ask.
                 Surface(color = MaterialTheme.colorScheme.surface) {
-                    Text(
-                        stringResource(R.string.session_ended),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    )
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.session_ended),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                        ActionTextButton(onClick = { onClose(current.key) }) {
+                            Text(stringResource(R.string.close_session))
+                        }
+                    }
                 }
             } else {
                 statusBar()
