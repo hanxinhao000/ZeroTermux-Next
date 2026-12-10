@@ -231,6 +231,15 @@ internal const val PREDICTIVE_BACK_MS = 450
 internal const val PREDICTIVE_BACK_PEEK = 0.4f
 
 /**
+ * The share of the remaining distance to the finger's progress the page covers each frame
+ * during a back swipe: close enough to feel attached, smooth enough that a flick is drawn.
+ */
+internal const val PREDICTIVE_BACK_FOLLOW = 0.25f
+
+/** How close the page must be to the finger's progress before the release animation takes over. */
+internal const val PREDICTIVE_BACK_CAUGHT_UP = 0.005f
+
+/**
  * The back swipe's own transition: the page being left stays on top and the page back lands
  * on lies underneath, so the layers read clearly. Both pages stay composed for the whole
  * swipe; [predictiveBackLayer] draws what each one does.

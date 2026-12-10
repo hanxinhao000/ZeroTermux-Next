@@ -39,6 +39,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.material3.LocalContentColor
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import androidx.compose.runtime.withFrameNanos
 import dev.zerotermux.plugins.ui.PluginMarketCard
 import dev.zerotermux.ai.AgentContext
 import dev.zerotermux.ai.AgentTurn
@@ -582,15 +586,36 @@ internal fun ZeroTermuxApp(
     }
     PredictiveBackHandler(enabled = nav.page != null || nav.destination != Destination.Environments || selectionVisible) { events ->
         val preview = if (nav.page != null) keyFor(nav.backPage(environmentExists = environment != null)) else null
+        // A quick flick delivers a burst of progress events within a few milliseconds and then
+        // releases; seeking straight to them, or releasing from a page that never moved, made the
+        // page jump in a single frame. One follower moves the page a step toward the latest
+        // progress on every frame, and on release it catches up before the release animation
+        // takes over from that point.
+        var shown = 0f
+        var target = 0f
         try {
-            events.collect { event ->
-                if (preview == null) return@collect
-                swipingBack = true
-                swipeFromRight = event.swipeEdge == BackEventCompat.EDGE_RIGHT
-                // The system's progress grows slowly at first; easing it out makes the first
-                // centimetre of the swipe already show the page underneath.
-                val eased = 1f - (1f - event.progress) * (1f - event.progress)
-                pageTransition.seekTo(eased * PREDICTIVE_BACK_PEEK, preview)
+            coroutineScope {
+                var follower: Job? = null
+                events.collect { event ->
+                    if (preview == null) return@collect
+                    swipingBack = true
+                    swipeFromRight = event.swipeEdge == BackEventCompat.EDGE_RIGHT
+                    // The system's progress grows slowly at first; easing it out makes the first
+                    // centimetre of the swipe already show the page underneath.
+                    val eased = 1f - (1f - event.progress) * (1f - event.progress)
+                    target = eased * PREDICTIVE_BACK_PEEK
+                    if (follower == null) {
+                        follower = launch {
+                            while (true) {
+                                withFrameNanos { }
+                                shown += (target - shown) * PREDICTIVE_BACK_FOLLOW
+                                pageTransition.seekTo(shown, preview)
+                            }
+                        }
+                    }
+                }
+                while (follower != null && target - shown > PREDICTIVE_BACK_CAUGHT_UP) withFrameNanos { }
+                follower?.cancelAndJoin()
             }
         } catch (e: CancellationException) {
             if (preview != null) {
