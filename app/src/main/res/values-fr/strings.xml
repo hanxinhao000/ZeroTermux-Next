@@ -223,6 +223,12 @@
     <string name="sync_section_keys">Clés SSH privées</string>
     <string name="sync_webdav_password">Mot de passe</string>
     <string name="sync_secret_clear">Effacer</string>
+    <string name="sync_url_invalid">Cette adresse n\'est pas valide.</string>
+    <string name="sync_url_https_only">Seules les adresses https:// sont prises en charge.</string>
+    <string name="sync_url_credentials">L\'adresse ne peut pas contenir de nom d\'utilisateur ni de mot de passe.</string>
+    <string name="sync_host_invalid">L\'adresse ne peut pas contenir d\'espaces, de / ni de @.</string>
+    <string name="sync_port_invalid">Le port doit être un nombre entre 1 et 65535.</string>
+    <string name="sync_user_invalid">Le nom d\'utilisateur ne peut pas contenir d\'espaces ni de @.</string>
     <string name="sync_secret_unreadable">Le mot de passe ou le jeton enregistré est illisible. Saisissez-le à nouveau.</string>
     <string name="sync_workers_deploy">Déployer sur Cloudflare</string>
     <string name="sync_workers_deploy_hint">Le déploiement demande de définir un jeton. Une fois le déploiement terminé, saisissez le même jeton dans le champ %1$s ci-dessous.</string>

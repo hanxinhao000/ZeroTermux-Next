@@ -245,6 +245,12 @@
     <string name="sync_section_keys">SSH private keys</string>
     <string name="sync_webdav_password">Password</string>
     <string name="sync_secret_clear">Clear</string>
+    <string name="sync_url_invalid">This address is not valid.</string>
+    <string name="sync_url_https_only">Only https:// addresses are supported.</string>
+    <string name="sync_url_credentials">The address cannot contain a user name or password.</string>
+    <string name="sync_host_invalid">The address cannot contain spaces, / or @.</string>
+    <string name="sync_port_invalid">The port must be a number from 1 to 65535.</string>
+    <string name="sync_user_invalid">The user name cannot contain spaces or @.</string>
     <string name="sync_secret_unreadable">A saved password or token cannot be read. Enter it again.</string>
     <string name="sync_workers_deploy">Deploy to Cloudflare</string>
     <string name="sync_workers_deploy_hint">Deployment asks you to set a token. Once deployed, enter the same token in the %1$s field below.</string>

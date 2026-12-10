@@ -223,6 +223,12 @@
     <string name="sync_section_keys">SSH 秘密鍵</string>
     <string name="sync_webdav_password">パスワード</string>
     <string name="sync_secret_clear">消去</string>
+    <string name="sync_url_invalid">このアドレスは無効です。</string>
+    <string name="sync_url_https_only">https:// で始まるアドレスのみ使用できます。</string>
+    <string name="sync_url_credentials">アドレスにユーザー名やパスワードを含めることはできません。</string>
+    <string name="sync_host_invalid">アドレスに空白、/、@ は使えません。</string>
+    <string name="sync_port_invalid">ポートは 1 から 65535 までの数字です。</string>
+    <string name="sync_user_invalid">ユーザー名に空白や @ は使えません。</string>
     <string name="sync_secret_unreadable">保存したパスワードまたはトークンを読み取れません。もう一度入力してください。</string>
     <string name="sync_workers_deploy">Cloudflare にデプロイ</string>
     <string name="sync_workers_deploy_hint">デプロイ時にトークンを設定します。完了後、同じトークンを下の%1$s欄に入力してください。</string>

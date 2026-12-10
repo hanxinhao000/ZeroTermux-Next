@@ -70,6 +70,7 @@ import dev.zerotermux.sync.SyncSnapshot
 import dev.zerotermux.sync.SyncSnapshotOrigin
 import dev.zerotermux.sync.SyncStatus
 import java.net.URI
+import java.net.URISyntaxException
 
 /**
  * The sync settings page: the destination's connection fields on top, then the actions — sync
@@ -135,6 +136,9 @@ internal fun SyncSettingsPage(
     val authentication = SshAuthentication(authMethod, keyId)
     val tokenSet = apiToken.isNotBlank() || workersTokenSet
     val config = buildSyncConfiguration(method, address, username, directory, port, authentication, tokenSet)
+    // Secrets are not part of the configuration, so a newly typed one alone is a change to save.
+    val secretTyped = (method == SyncMethod.Workers && apiToken.isNotBlank()) ||
+        (method == SyncMethod.WebDav && webdavPassword.isNotEmpty())
     // The form never holds the trusted host key; saving keeps it for the same endpoint, so the
     // comparison leaves it out or a trusted SFTP destination would never read as saved.
     val savedFields = saved?.copy(hostKey = null)
@@ -178,6 +182,8 @@ internal fun SyncSettingsPage(
                         onValueChange = { address = it },
                         modifier = input,
                         label = { Text(stringResource(addressLabel)) },
+                        isError = addressProblem(method, address) != null,
+                        supportingText = addressProblem(method, address)?.let { { Text(stringResource(it)) } },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                     )
@@ -210,6 +216,8 @@ internal fun SyncSettingsPage(
                             onValueChange = { port = it },
                             modifier = input,
                             label = { Text(stringResource(R.string.ssh_port)) },
+                            isError = portProblem(port) != null,
+                            supportingText = portProblem(port)?.let { { Text(stringResource(it)) } },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         )
@@ -224,6 +232,9 @@ internal fun SyncSettingsPage(
                                     if (method == SyncMethod.WebDav) R.string.sync_optional_user else R.string.ssh_username,
                                 ))
                             },
+                            isError = method == SyncMethod.Sftp && usernameProblem(username) != null,
+                            supportingText = usernameProblem(username)?.takeIf { method == SyncMethod.Sftp }
+                                ?.let { { Text(stringResource(it)) } },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                         )
@@ -265,17 +276,20 @@ internal fun SyncSettingsPage(
                         }
                     }
                     Button(
-                        enabled = config != null && config != savedFields,
+                        enabled = config != null && (config != savedFields || secretTyped),
                         onClick = {
                             if (config != null) {
                                 onSave(config)
                                 if (apiToken.isNotBlank()) onSaveWorkersToken(apiToken)
                                 if (webdavPassword.isNotEmpty()) onSaveWebdavPassword(webdavPassword)
+                                // Saved secrets show as dots; emptied fields make the button read "Saved".
+                                apiToken = ""
+                                webdavPassword = ""
                             }
                         },
                         elevation = null,
                     ) {
-                        Text(stringResource(if (config != null && config == savedFields) R.string.sync_config_saved
+                        Text(stringResource(if (config != null && config == savedFields && !secretTyped) R.string.sync_config_saved
                         else R.string.save_sync_config))
                     }
                 }
@@ -496,19 +510,11 @@ private fun buildSyncConfiguration(
     tokenSet: Boolean,
 ): SyncConfiguration? {
     val host = address.trim()
+    if (host.isEmpty() || addressProblem(method, host) != null) return null
     if (method == SyncMethod.Sftp) {
-        val portNumber = port.trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
-        if (host.isEmpty() || host.any { it.isWhitespace() || it == '/' || it == '@' } ||
-            username.isBlank() || username.trim().any { it.isWhitespace() || it == '@' } ||
-            !authentication.isReady
-        ) return null
-        return SyncConfiguration(method, host, username.trim(), directory.trim(), portNumber, authentication)
-    }
-    val uri = runCatching { URI(host) }.getOrNull() ?: return null
-    // Sync destinations are https only: cleartext would carry credentials and the encrypted
-    // keys file in the open. Tests reach plain-http fakes below the configuration layer.
-    if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrEmpty() || uri.userInfo != null) {
-        return null
+        if (port.isBlank() || portProblem(port) != null) return null
+        if (username.isBlank() || usernameProblem(username) != null || !authentication.isReady) return null
+        return SyncConfiguration(method, host, username.trim(), directory.trim(), port.trim().toInt(), authentication)
     }
     return if (method == SyncMethod.Workers) {
         if (!tokenSet) null else SyncConfiguration(method, host)
@@ -516,3 +522,33 @@ private fun buildSyncConfiguration(
         SyncConfiguration(method, host, username.trim(), directory.trim())
     }
 }
+
+/**
+ * What is wrong with the address, as the text that says so; null when it is fine or still empty.
+ * Sync destinations are https only: cleartext would carry credentials and the encrypted keys
+ * file in the open. Tests reach plain-http fakes below the configuration layer.
+ */
+private fun addressProblem(method: SyncMethod, address: String): Int? {
+    val host = address.trim()
+    if (host.isEmpty()) return null
+    if (method == SyncMethod.Sftp) {
+        return R.string.sync_host_invalid.takeIf { host.any { it.isWhitespace() || it == '/' || it == '@' } }
+    }
+    val uri = try {
+        URI(host)
+    } catch (e: URISyntaxException) {
+        return R.string.sync_url_invalid
+    }
+    return when {
+        !uri.scheme.equals("https", ignoreCase = true) -> R.string.sync_url_https_only
+        uri.userInfo != null -> R.string.sync_url_credentials
+        uri.host.isNullOrEmpty() -> R.string.sync_url_invalid
+        else -> null
+    }
+}
+
+private fun portProblem(port: String): Int? =
+    R.string.sync_port_invalid.takeIf { port.isNotBlank() && port.trim().toIntOrNull()?.takeIf { it in 1..65535 } == null }
+
+private fun usernameProblem(username: String): Int? =
+    R.string.sync_user_invalid.takeIf { username.trim().any { it.isWhitespace() || it == '@' } }
