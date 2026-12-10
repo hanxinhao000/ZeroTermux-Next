@@ -74,6 +74,7 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AddButton
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.AppTopBar
+import dev.zerotermux.common.PAGE_TRANSITION_MS
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.plainText
 import dev.zerotermux.common.stringResource
@@ -616,7 +617,9 @@ internal fun ZeroTermuxApp(
                 tween(((1f - pageTransition.fraction) * PREDICTIVE_BACK_MS).toInt(), easing = LinearEasing),
             )
         } else {
-            pageTransition.animateTo(screenKey)
+            // The length is spelled out: left to the transition's own, the animation after a back
+            // gesture that previewed nothing ran in zero time and the page cut over in one frame.
+            pageTransition.animateTo(screenKey, tween(PAGE_TRANSITION_MS, easing = LinearEasing))
         }
         swipingBack = false
     }
