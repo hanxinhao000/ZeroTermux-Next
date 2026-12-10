@@ -95,6 +95,9 @@
     <string name="failure_plugin_unavailable">The plugin that provides this runtime is disabled or uninstalled.</string>
     <string name="failure_plugin_script">The runtime could not start.</string>
     <string name="failure_storage">The device could not save the environment state.</string>
+    <string name="failure_delete_sessions">The environment still has sessions that could not be closed.</string>
+    <string name="failure_delete_mounts">The environment still has mounts that could not be removed.</string>
+    <string name="failure_delete_files">The environment\'s files could not be removed.</string>
     <string name="start">Start</string>
     <string name="resume_session">Continue</string>
     <string name="start_environment">Start %1$s</string>
@@ -903,6 +906,7 @@
     <string name="problem_report_kind_start">An environment could not start</string>
     <string name="problem_report_kind_install">An environment could not be installed</string>
     <string name="problem_report_kind_ssh">An SSH connection failed</string>
+    <string name="problem_report_kind_delete">An environment could not be deleted</string>
     <string name="problem_report_confirm">Send</string>
     <string name="problem_report_sending">Sending…</string>
     <string name="problem_report_sent">The report was sent.</string>

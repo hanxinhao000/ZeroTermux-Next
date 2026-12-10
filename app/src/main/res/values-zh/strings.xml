@@ -89,6 +89,9 @@
     <string name="failure_plugin_unavailable">提供此运行时的插件已停用或卸载。</string>
     <string name="failure_plugin_script">运行时无法启动。</string>
     <string name="failure_storage">设备无法保存环境状态。</string>
+    <string name="failure_delete_sessions">环境中还有无法结束的会话。</string>
+    <string name="failure_delete_mounts">环境中还有无法卸载的挂载。</string>
+    <string name="failure_delete_files">环境文件无法删除。</string>
     <string name="start">启动</string>
     <string name="resume_session">继续</string>
     <string name="start_environment">启动 %1$s</string>
@@ -854,6 +857,7 @@
     <string name="problem_report_kind_start">环境启动失败</string>
     <string name="problem_report_kind_install">环境安装失败</string>
     <string name="problem_report_kind_ssh">SSH 连接失败</string>
+    <string name="problem_report_kind_delete">环境删除失败</string>
     <string name="problem_report_confirm">发送</string>
     <string name="problem_report_sending">正在发送…</string>
     <string name="problem_report_sent">问题报告已发送。</string>

@@ -90,6 +90,9 @@
     <string name="failure_plugin_unavailable">Le plugin qui fournit cet environnement est désactivé ou désinstallé.</string>
     <string name="failure_plugin_script">L\'environnement n\'a pas pu démarrer.</string>
     <string name="failure_storage">L\'appareil n\'a pas pu enregistrer l\'état de l\'environnement.</string>
+    <string name="failure_delete_sessions">L\'environnement a encore des sessions qui n\'ont pas pu être fermées.</string>
+    <string name="failure_delete_mounts">L\'environnement a encore des montages qui n\'ont pas pu être démontés.</string>
+    <string name="failure_delete_files">Les fichiers de l\'environnement n\'ont pas pu être supprimés.</string>
     <string name="start">Démarrer</string>
     <string name="resume_session">Continuer</string>
     <string name="start_environment">Démarrer %1$s</string>
@@ -786,6 +789,7 @@
     <string name="problem_report_kind_start">Un environnement n\'a pas pu démarrer</string>
     <string name="problem_report_kind_install">Un environnement n\'a pas pu être installé</string>
     <string name="problem_report_kind_ssh">Une connexion SSH a échoué</string>
+    <string name="problem_report_kind_delete">Impossible de supprimer un environnement</string>
     <string name="problem_report_confirm">Envoyer</string>
     <string name="problem_report_sending">Envoi…</string>
     <string name="problem_report_sent">Le rapport a été envoyé.</string>

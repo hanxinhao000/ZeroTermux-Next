@@ -111,6 +111,8 @@ internal class RealEnvironmentBackend(
     private val runningSince = mutableMapOf<Long, Long>()
     /** env id → why its last start was refused; install failures live on the installers instead. */
     private val startFailures = mutableMapOf<Long, EnvironmentFailure?>()
+    /** env id → why its last delete was refused; the record stays so the card can say why. */
+    private val deleteFailures = mutableMapOf<Long, EnvironmentFailure.Delete>()
     /** env ids whose chroot start is waiting on the su request; they read Starting meanwhile. */
     private val startingIds = mutableSetOf<Long>()
     private val storageBytes = mutableMapOf<Long, Long>()
@@ -205,6 +207,8 @@ internal class RealEnvironmentBackend(
     override suspend fun start(id: Long) {
         val env = currentEnvironment(id) ?: return
         if (synchronized(lock) { id in deletingIds }) return
+        // A start supersedes whatever a refused delete last reported.
+        synchronized(lock) { deleteFailures.remove(id) }
         if (env.runtime == RuntimeKind.Termux && !termux.installed(id)) {
             if (env.status in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed, EnvironmentStatus.Ready)) {
                 termux.install(id)
@@ -535,22 +539,31 @@ internal class RealEnvironmentBackend(
         // process could keep writing into the tree while it is removed. Any rootfs still
         // carrying ruri state needs ruri -U plus an empty mounts table before rm may run —
         // the check keys on what ruri left, so it applies whatever runtime is recorded now.
+        val failures = mutableMapOf<Long, EnvironmentFailure.Delete>()
         for (env in eligible) {
             // Services get service.stop while the environment can still host scripts,
             // before ruri -U, the session kills and the file removal that follows.
             serviceManager.stopEnvironment(env)
             if (env.runtime == RuntimeKind.Plugin) stopPluginRuntimeForDelete(env)
-            if (!runChrootTeardown(env, verify = true)) return false
+            if (!runChrootTeardown(env, verify = true)) {
+                failures[env.id] = EnvironmentFailure.Delete.Mounts
+                continue
+            }
             val sessionIds = terminals.filter { it.environmentId == env.id }.map { it.id }
             for (sessionId in sessionIds) {
-                if (!sessions.closeAndWait(sessionId)) return false
+                if (!sessions.closeAndWait(sessionId)) {
+                    failures[env.id] = EnvironmentFailure.Delete.Sessions
+                    break
+                }
             }
+            if (env.id in failures) continue
         }
         // The session records go before the files so nothing can re-attach a process mid-delete.
-        terminals.removeAll { it.environmentId in ids }
+        terminals.removeAll { it.environmentId in ids - failures.keys }
         // Stop installs still writing into these directories and wait for them to drain;
         // the cancelled jobs keep their partial files, which the delete then removes.
         for (env in eligible) {
+            if (env.id in failures) continue
             when {
                 env.runtime == RuntimeKind.Termux -> {
                     termux.cancelAndWait(env.id)
@@ -560,58 +573,94 @@ internal class RealEnvironmentBackend(
             }
         }
         val envById = eligible.associateBy { it.id }
+        val gone = mutableSetOf<Long>()
         // Files go first: the records drop only when every directory is really gone, so a
         // failed delete leaves the environment listed and retryable instead of orphaned.
-        val deleted = withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO) {
             // One mounts snapshot guards every su delete below: sessions are closed and
             // installs drained by now, so nothing can still be mounting under these trees.
             val mounts = procMounts()
-            var ok = true
             for (id in ids) {
-                if (!deleteEnvironmentDir(envById.getValue(id), mounts)) ok = false
+                if (id in failures) continue
+                val failure = deleteEnvironmentDir(envById.getValue(id), mounts)
+                if (failure != null) failures[id] = failure else gone += id
             }
-            ok
         }
-        if (!deleted) return false
-        records.removeAll { it.id in ids }
         synchronized(lock) {
-            ids.forEach { id ->
-                runningSince.remove(id)
-                startFailures.remove(id)
-                startingIds.remove(id)
-                activityState.remove(id)
-                storageBytes.remove(id)
-                pluginRunning.remove(id)
-                pluginRunningSince.remove(id)
-                pluginAdopted.remove(id)
-                pluginCallsInFlight.remove(id)
-            }
+            ids.forEach(deleteFailures::remove)
+            failures.forEach { (id, failure) -> deleteFailures[id] = failure }
         }
-        ids.forEach { PluginSessionCommands.clear(it) }
-        ids.forEach(rootfsInstaller::reset)
-        persist()
-        return true
+        refresh()
+        // Records drop only for directories really gone; a failed one stays listed with its
+        // reason, and a succeeded one in a mixed batch does not linger as a ghost either.
+        if (gone.isNotEmpty()) {
+            records.removeAll { it.id in gone }
+            synchronized(lock) {
+                gone.forEach { id ->
+                    runningSince.remove(id)
+                    startFailures.remove(id)
+                    startingIds.remove(id)
+                    activityState.remove(id)
+                    storageBytes.remove(id)
+                    pluginRunning.remove(id)
+                    pluginRunningSince.remove(id)
+                    pluginAdopted.remove(id)
+                    pluginCallsInFlight.remove(id)
+                }
+            }
+            gone.forEach(PluginSessionCommands::clear)
+            gone.forEach(rootfsInstaller::reset)
+            persist()
+        }
+        return failures.isEmpty()
     }
 
     /**
-     * Removes one environment's directory. A chroot environment — or one that ran the
-     * ownership restore before switching runtimes — can hold root-owned files the app
-     * cannot remove, so those go through su's `rm -rf`; everything else uses the shared
-     * link-safe delete. Every su delete first proves [mounts] has nothing under the whole
-     * directory — not only under rootfs/, since the delete removes all of it and rm -rf
-     * through a leftover bind mount deletes the mounted filesystem's contents. An
-     * already-gone directory counts as deleted so a retry after a partial batch converges.
-     * The result is honest: false keeps the environment's record.
+     * Removes one environment's directory, answering why it could not when it cannot. A
+     * chroot environment — or one that ran the ownership restore before switching runtimes —
+     * can hold root-owned files the app cannot remove, so those go through su's `rm -rf`;
+     * everything else uses the shared link-safe delete, which restores owner bits on the
+     * way down so read-only distro directories do not block it. Every su delete first
+     * proves [mounts] has nothing under the whole directory — not only under rootfs/,
+     * since the delete removes all of it and rm -rf through a leftover bind mount deletes
+     * the mounted filesystem's contents. An already-gone directory counts as deleted so a
+     * retry after a partial batch converges. Null means the directory is gone.
      */
-    private suspend fun deleteEnvironmentDir(env: LinuxEnvironment, mounts: String?): Boolean {
+    private suspend fun deleteEnvironmentDir(
+        env: LinuxEnvironment,
+        mounts: String?,
+    ): EnvironmentFailure.Delete? {
         val dir = environmentDir(env)
-        if (!dir.exists()) return true
+        if (!dir.exists()) return null
         val mayHoldRootFiles = env.runtime == RuntimeKind.Chroot ||
             File(dir, ChrootOwnership.RESTORED_NAME).exists()
-        if (!mayHoldRootFiles) return deleteTree(dir.toPath())
-        val spec = ChrootOwnership.deleteSpec(suPaths(), dir.absolutePath) ?: return false
-        return mountsAllowDelete(dir.path, mounts) &&
-            runLaunchSpec(spec, DELETE_TIMEOUT_MS).ok && !dir.exists()
+        if (!mayHoldRootFiles) {
+            markDeleting(env.id, dir)
+            return if (deleteTree(dir.toPath())) null else EnvironmentFailure.Delete.Files
+        }
+        val spec = ChrootOwnership.deleteSpec(suPaths(), dir.absolutePath)
+            ?: return EnvironmentFailure.Delete.Files
+        if (!mountsAllowDelete(dir.path, mounts)) return EnvironmentFailure.Delete.Mounts
+        markDeleting(env.id, dir)
+        return when {
+            !runLaunchSpec(spec, DELETE_TIMEOUT_MS).ok -> EnvironmentFailure.Delete.Files
+            dir.exists() -> EnvironmentFailure.Delete.Files
+            else -> null
+        }
+    }
+
+    /**
+     * Drops the ready marker and renames `rootfs` to `rootfs.deleting` before any file is
+     * removed, so a delete killed or failed mid-way never leaves a half-deleted tree that
+     * reads as installed or gets picked up as "unpacked, awaiting setup" on restart.
+     */
+    private fun markDeleting(id: Long, dir: File) {
+        rootfsReadyMarker(filesDir, id).delete()
+        val rootfs = File(dir, "rootfs")
+        val deleting = File(dir, DELETING_ROOTFS_NAME)
+        if (rootfs.exists() && !deleting.exists()) {
+            rootfs.renameTo(deleting)
+        }
     }
 
     /**
@@ -806,6 +855,8 @@ internal class RealEnvironmentBackend(
             installStatus == EnvironmentStatus.Failed -> EnvironmentStatus.Failed to installFailure
             startFailures.containsKey(env.id) ->
                 EnvironmentStatus.Failed to synchronized(lock) { startFailures[env.id] }
+            synchronized(lock) { deleteFailures[env.id] } != null ->
+                EnvironmentStatus.Failed to synchronized(lock) { deleteFailures[env.id] }
             else -> installStatus to null
         }
         val activity = if (running) synchronized(lock) { activityState[env.id] }?.toActivity(totalMemoryBytes) else null
@@ -1189,6 +1240,8 @@ internal class RealEnvironmentBackend(
                 EnvironmentStatus.Starting to null
             installStatus == EnvironmentStatus.Failed -> EnvironmentStatus.Failed to installFailure
             startFailures.containsKey(env.id) -> EnvironmentStatus.Failed to startFailure
+            synchronized(lock) { deleteFailures[env.id] } != null ->
+                EnvironmentStatus.Failed to synchronized(lock) { deleteFailures[env.id] }
             installStatus == EnvironmentStatus.Ready -> EnvironmentStatus.Stopped to null
             else -> installStatus to null
         }

@@ -14,7 +14,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.nio.file.FileSystems
 import java.nio.file.Files
-import java.nio.file.attribute.PosixFilePermission
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -528,18 +528,18 @@ class PluginPackageTest {
         val dataDir = File(dataRoot, "dev.example.test")
         File(dataDir, "state").mkdirs()
 
-        // Losing only the write bit is not enough to block deletion — the package
-        // layer restores it — so the directory loses every permission instead.
-        val ownerAccess = setOf(
-            PosixFilePermission.OWNER_READ,
-            PosixFilePermission.OWNER_WRITE,
-            PosixFilePermission.OWNER_EXECUTE,
+        // The package layer restores owner bits inside the tree on the way down, so the
+        // only honest block left is the parent: without its write bit the package
+        // directory itself cannot be unlinked.
+        Files.setPosixFilePermissions(
+            pluginsRoot.toPath(), PosixFilePermissions.fromString("r-xr-xr-x"),
         )
-        Files.setPosixFilePermissions(pluginDir.toPath(), emptySet())
         val removed = try {
             PluginPackages.uninstall(pluginsRoot, "dev.example.test", dataRoot)
         } finally {
-            Files.setPosixFilePermissions(pluginDir.toPath(), ownerAccess)
+            Files.setPosixFilePermissions(
+                pluginsRoot.toPath(), PosixFilePermissions.fromString("rwxr-xr-x"),
+            )
         }
 
         assertFalse(removed)

@@ -184,6 +184,9 @@ internal sealed interface EnvironmentFailure {
 
     /** The app could not write the environment's own state files, so the start was refused. */
     data object Storage : EnvironmentFailure
+
+    /** The environment's files could not be deleted; [detail] says what stopped the delete. */
+    enum class Delete : EnvironmentFailure { Sessions, Mounts, Files }
 }
 
 /** The distribution's name as a string resource; non-Compose readers such as the documents provider resolve it with Context.getString. */

@@ -157,5 +157,10 @@ internal fun LinuxEnvironment.failureMessage(): String = when (val failure = fai
     is EnvironmentFailure.Install -> stringResource(failure.failureLabel)
     EnvironmentFailure.PluginUnavailable -> stringResource(R.string.failure_plugin_unavailable)
     EnvironmentFailure.Storage -> stringResource(R.string.failure_storage)
+    is EnvironmentFailure.Delete -> stringResource(when (failure) {
+        EnvironmentFailure.Delete.Sessions -> R.string.failure_delete_sessions
+        EnvironmentFailure.Delete.Mounts -> R.string.failure_delete_mounts
+        EnvironmentFailure.Delete.Files -> R.string.failure_delete_files
+    })
     null -> stringResource(R.string.mock_start_failure)
 }

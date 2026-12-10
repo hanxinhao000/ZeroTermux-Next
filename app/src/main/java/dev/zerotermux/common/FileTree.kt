@@ -33,23 +33,32 @@ internal fun deleteTree(root: Path): Boolean {
 }
 
 /**
- * Adds owner write to [dir] when the permission bits lack it, so trees stored without
- * write bits (sealed plugin packages, unpacked rootfs) stay removable. The change only
- * succeeds for the owner, so entries the process does not own keep their bits and the
- * delete reports the failure honestly instead of skipping it.
+ * Adds owner read, write and execute to [dir] when the permission bits lack them, so trees
+ * stored without them (a distro's read-only root directory, sealed plugin packages, unpacked
+ * rootfs) stay listable, traversable and removable. The change only succeeds for the owner,
+ * so entries the process does not own keep their bits and the delete reports the failure
+ * honestly instead of skipping it.
  */
 private fun makeOwnerWritable(dir: Path) {
     runCatching {
         if (POSIX_SUPPORTED) {
             Files.setPosixFilePermissions(
                 dir,
-                Files.getPosixFilePermissions(dir) + PosixFilePermission.OWNER_WRITE,
+                Files.getPosixFilePermissions(dir) + OWNER_DIR_BITS,
             )
         } else {
             dir.toFile().setWritable(true)
+            dir.toFile().setReadable(true)
+            dir.toFile().setExecutable(true)
         }
     }
 }
+
+private val OWNER_DIR_BITS = setOf(
+    PosixFilePermission.OWNER_READ,
+    PosixFilePermission.OWNER_WRITE,
+    PosixFilePermission.OWNER_EXECUTE,
+)
 
 private val POSIX_SUPPORTED =
     FileSystems.getDefault().supportedFileAttributeViews().contains("posix")

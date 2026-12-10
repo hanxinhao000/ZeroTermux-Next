@@ -41,13 +41,6 @@ class PluginStoreTest {
         }
     }
 
-    /** Strips every permission bit under [file]; bottom-up keeps directories listable while walked. */
-    private fun File.stripPermissions() {
-        walkBottomUp().forEach {
-            Files.setPosixFilePermissions(it.toPath(), emptySet())
-        }
-    }
-
     /** Restores owner write on [file], the way a tampering script would before editing. */
     private fun File.makeWritable() {
         setWritable(true)
@@ -293,20 +286,33 @@ class PluginStoreTest {
         store.importPackage(pluginZip("1.0.0"))
         store.setEnabled("dev.example.test", false)
 
-        // A plugin directory that cannot even be listed must keep its saved state:
-        // removing the state anyway would let the surviving plugin rescan as enabled.
+        // A plugin directory that cannot be unlinked — its parent loses the write bit —
+        // must keep its saved state: removing the state anyway would let the surviving
+        // plugin rescan as enabled.
         val pluginDir = File(pluginsRoot, "dev.example.test")
-        pluginDir.stripPermissions()
+        val ownerReadExecute = setOf(
+            PosixFilePermission.OWNER_READ,
+            PosixFilePermission.OWNER_EXECUTE,
+        )
+        val ownerAll = setOf(
+            PosixFilePermission.OWNER_READ,
+            PosixFilePermission.OWNER_WRITE,
+            PosixFilePermission.OWNER_EXECUTE,
+        )
+        Files.setPosixFilePermissions(pluginsRoot.toPath(), ownerReadExecute)
         try {
             store.uninstall("dev.example.test").join()
         } finally {
-            pluginDir.restoreAccess()
+            Files.setPosixFilePermissions(pluginsRoot.toPath(), ownerAll)
         }
 
+        // Only the top directory's own unlink can fail now — the delete restores owner
+        // bits inside the tree — so what survives is an emptied package directory, kept
+        // for the retry that removes it together with the data directory.
         assertTrue(pluginDir.isDirectory)
         assertEquals(false, states.states["dev.example.test"]?.enabled)
         store.refresh()
-        assertTrue(store.plugins.value.any { it.id == "dev.example.test" && !it.enabled })
+        assertTrue(store.plugins.value.none { it.id == "dev.example.test" })
     }
 
     @Test

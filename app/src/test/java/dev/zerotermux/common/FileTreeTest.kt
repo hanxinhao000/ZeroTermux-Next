@@ -77,21 +77,27 @@ class FileTreeTest {
     }
 
     @Test
-    fun undeletableContentReportsFalse() {
+    fun permissionlessTreeIsDeleted() {
         assumeTrue(
             "POSIX file attributes are required",
             FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
         )
-        val blocked = File(root, "blocked").apply { mkdirs() }
-        File(blocked, "inner.txt").writeText("stuck")
-        Files.setPosixFilePermissions(blocked.toPath(), emptySet())
+        // Mode 000 still deletes: the owner bits are restored before the walk, which is
+        // what lets a distro's read-only directories go.
+        val sealed = File(root, "sealed").apply { mkdirs() }
+        File(sealed, "inner.txt").writeText("stuck")
+        File(root, "top.txt").writeText("y")
+        Files.setPosixFilePermissions(sealed.toPath(), emptySet())
         try {
-            assertFalse(deleteTree(root.toPath()))
-            assertTrue("the surviving tree must still be there", root.exists())
+            assertTrue(deleteTree(root.toPath()))
+            assertFalse(root.exists())
         } finally {
-            Files.setPosixFilePermissions(
-                blocked.toPath(), PosixFilePermissions.fromString("rwxr-xr-x"),
-            )
+            // The delete may already have taken the sealed directory with it.
+            if (sealed.isDirectory) {
+                Files.setPosixFilePermissions(
+                    sealed.toPath(), PosixFilePermissions.fromString("rwxr-xr-x"),
+                )
+            }
         }
     }
 

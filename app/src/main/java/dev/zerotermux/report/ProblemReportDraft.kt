@@ -50,6 +50,7 @@ internal fun environmentReportDraft(environment: LinuxEnvironment): ProblemRepor
         EnvironmentFailure.PluginUnavailable -> ProblemKind.Start to "start.plugin_unavailable"
         is EnvironmentFailure.PluginScript -> ProblemKind.Start to "start.plugin_script"
         EnvironmentFailure.Storage -> ProblemKind.Start to "start.storage"
+        is EnvironmentFailure.Delete -> ProblemKind.Delete to "delete." + failure.name.lowercase()
         null -> ProblemKind.Start to "start.no_response"
     }
     return ProblemReportDraft(
