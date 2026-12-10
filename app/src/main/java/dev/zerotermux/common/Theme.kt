@@ -1,5 +1,9 @@
 package dev.zerotermux.common
 
+import kotlin.math.roundToInt
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.text.style.LineBreak
@@ -22,10 +26,25 @@ import androidx.compose.ui.platform.LocalContext
 
 internal enum class ThemeMode { System, Light, Dark }
 internal enum class ThemeColor { System, Blue, Green, Terracotta }
-internal const val SHORT_UI_TRANSITION_MS = 150
+/**
+ * How long transitions run relative to their standard length, from the Interface and behavior
+ * page; 1 is standard. Every duration below scales with it, so the whole app slows down or
+ * speeds up together.
+ */
+internal object MotionScale {
+    /** The choices the page offers, slowest last; the middle one is standard. */
+    val CHOICES = listOf(0.5f, 0.75f, 1f, 1.5f, 2f)
+
+    var factor by mutableFloatStateOf(1f)
+
+    fun ms(standard: Int): Int = (standard * factor).roundToInt()
+}
+
+/** Buttons, states, switches and other local changes. */
+internal val SHORT_UI_TRANSITION_MS: Int get() = MotionScale.ms(150)
 
 /** Whole pages entering and leaving: about twice a local change. */
-internal const val PAGE_TRANSITION_MS = 300
+internal val PAGE_TRANSITION_MS: Int get() = MotionScale.ms(300)
 
 internal val supportsSystemColors: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S

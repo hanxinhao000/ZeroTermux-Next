@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.common.MotionScale
 import dev.zerotermux.common.PAGE_TRANSITION_MS
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
@@ -77,9 +78,9 @@ internal class AppNavigation(startPage: Destination) {
         Page.LicenseDetail -> Page.Licenses
         Page.Licenses -> Page.About
         Page.Community -> if (communityFromReport) Page.ProblemReport else Page.About
-        Page.Debug, Page.StartPage, Page.Language, Page.Sync, Page.SshKeys, Page.About, Page.HomeDisplay, Page.Ai,
+        Page.Debug, Page.Language, Page.Sync, Page.SshKeys, Page.About, Page.Ai,
         Page.RuntimeProfiles, Page.TerminalSettings, Page.Appearance -> Page.Settings
-        Page.TerminalColors -> Page.Appearance
+        Page.TerminalColors, Page.StartPage, Page.HomeDisplay -> Page.Appearance
         Page.Permissions -> Page.Settings.takeIf { permissionsFromSettings }
         Page.Terminal -> Page.Details.takeIf { terminalFromDetails }
         Page.PluginDetail -> Page.Details.takeIf { pluginFromDetails }
@@ -215,8 +216,9 @@ internal fun pageBackward(): ContentTransform =
 
 /** Material fade-through for switching between top-level destinations. */
 internal fun fadeThrough(): ContentTransform =
-    (fadeIn(tween(210, delayMillis = 90)) + scaleIn(tween(210, delayMillis = 90), initialScale = 0.94f)) togetherWith
-        fadeOut(tween(90))
+    (fadeIn(tween(MotionScale.ms(210), delayMillis = MotionScale.ms(90))) +
+        scaleIn(tween(MotionScale.ms(210), delayMillis = MotionScale.ms(90)), initialScale = 0.94f)) togetherWith
+        fadeOut(tween(MotionScale.ms(90)))
 
 /** The leaving page keeps drawing what it showed, even after its state was cleared. */
 @Composable
@@ -228,7 +230,7 @@ internal fun <T : Any> latestNonNull(value: T?): T? {
 }
 
 /** How long a back swipe's transition runs end to end; the finger drives its first [PREDICTIVE_BACK_PEEK]. */
-internal const val PREDICTIVE_BACK_MS = 450
+internal val PREDICTIVE_BACK_MS: Int get() = MotionScale.ms(450)
 
 /** The share of the back transition the finger drives; the rest plays after release. */
 internal const val PREDICTIVE_BACK_PEEK = 0.4f

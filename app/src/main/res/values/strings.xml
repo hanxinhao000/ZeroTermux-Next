@@ -128,6 +128,11 @@
     <string name="theme_color">Theme color</string>
     <string name="predictive_back">Predictive back animation</string>
     <string name="predictive_back_body">While you swipe back, the page you return to shows through; release to go back.</string>
+    <string name="motion_scale">Animation length</string>
+    <string name="motion_scale_standard">Standard</string>
+    <string name="motion_scale_value">%1$s×</string>
+    <string name="motion_scale_body">Left is quicker, right is slower.</string>
+    <string name="terminal_colors_heading">Terminal colors</string>
     <string name="system_colors">System colors</string>
     <string name="blue_theme">Mist blue</string>
     <string name="green_theme">Pine green</string>
@@ -906,7 +911,7 @@
     <string name="statement_nature_body">This is open-source software, provided as is.</string>
     <string name="statement_disclaimer">Terms of use and disclaimer</string>
     <string name="statement_view_disclaimer">Read the full terms of use and disclaimer</string>
-    <string name="appearance_settings">Appearance</string>
+    <string name="appearance_settings">Interface and behavior</string>
     <string name="appearance_app">App</string>
     <string name="terminal_bar">Top bar</string>
     <string name="terminal_bar_app">Follow the app</string>

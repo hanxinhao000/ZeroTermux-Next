@@ -104,6 +104,7 @@ internal fun SettingsRoute(
     val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
     val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
     val predictiveBack by model.predictiveBack.collectAsStateWithLifecycle()
+    val motionScale by model.motionScale.collectAsStateWithLifecycle()
     val customColors by model.plugins.customColors.collectAsStateWithLifecycle()
     // Custom colors start from what the terminal shows now, so the first edit changes one color only.
     fun startCustomColors() {
@@ -118,8 +119,6 @@ internal fun SettingsRoute(
         Page.Settings -> SettingsPage(
             appearance = appearance,
             onAppearance = { nav.page = Page.Appearance },
-            startPage = navigation.startPage,
-            onStartPage = { nav.page = Page.StartPage },
             language = AppLanguages.current(context),
             onLanguage = { nav.page = Page.Language },
             missingPermissions = AppPermission.entries.count { it.checkable && permissionStates[it] == false },
@@ -127,7 +126,6 @@ internal fun SettingsRoute(
                 nav.permissionsFromSettings = true
                 nav.page = Page.Permissions
             },
-            onHomeDisplay = { nav.page = Page.HomeDisplay },
             onTerminal = { nav.page = Page.TerminalSettings },
             terminalSummary = terminalSummary,
             sync = sync,
@@ -172,6 +170,11 @@ internal fun SettingsRoute(
             onFontSize = model.plugins::setFontSize,
             predictiveBack = predictiveBack,
             onPredictiveBack = model::setPredictiveBack,
+            motionScale = motionScale,
+            onMotionScale = model::setMotionScale,
+            startPage = navigation.startPage,
+            onStartPage = { nav.page = Page.StartPage },
+            onHomeDisplay = { nav.page = Page.HomeDisplay },
             modifier = modifier,
         )
         Page.TerminalColors -> TerminalColorsPage(

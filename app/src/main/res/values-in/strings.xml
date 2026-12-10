@@ -119,6 +119,11 @@
     <string name="theme_color">Warna tema</string>
     <string name="predictive_back">Animasi kembali prediktif</string>
     <string name="predictive_back_body">Saat Anda mengusap untuk kembali, halaman tujuan sudah terlihat; lepaskan untuk kembali.</string>
+    <string name="motion_scale">Durasi animasi</string>
+    <string name="motion_scale_standard">Standar</string>
+    <string name="motion_scale_value">%1$s×</string>
+    <string name="motion_scale_body">Ke kiri lebih cepat, ke kanan lebih lambat.</string>
+    <string name="terminal_colors_heading">Warna terminal</string>
     <string name="system_colors">Warna sistem</string>
     <string name="blue_theme">Biru kabut</string>
     <string name="green_theme">Hijau pinus</string>
@@ -793,7 +798,7 @@
     <string name="statement_nature_body">Perangkat lunak ini bersumber terbuka dan disediakan apa adanya.</string>
     <string name="statement_disclaimer">Ketentuan penggunaan dan penafian</string>
     <string name="statement_view_disclaimer">Baca ketentuan penggunaan dan penafian lengkap</string>
-    <string name="appearance_settings">Tampilan</string>
+    <string name="appearance_settings">Antarmuka dan perilaku</string>
     <string name="appearance_app">Aplikasi</string>
     <string name="terminal_bar">Bilah atas</string>
     <string name="terminal_bar_app">Ikuti aplikasi</string>

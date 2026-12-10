@@ -67,13 +67,10 @@ import dev.zerotermux.sync.SyncConfiguration
 internal fun SettingsPage(
     appearance: AppearanceSettings,
     onAppearance: () -> Unit,
-    startPage: Destination,
-    onStartPage: () -> Unit,
     language: AppLanguage,
     onLanguage: () -> Unit,
     missingPermissions: Int,
     onPermissions: () -> Unit,
-    onHomeDisplay: () -> Unit,
     onTerminal: () -> Unit,
     terminalSummary: String?,
     sync: SyncConfiguration?,
@@ -107,12 +104,6 @@ internal fun SettingsPage(
                     value = stringResource(language.label),
                     onClick = onLanguage,
                 )
-                AppActionRow(
-                    label = stringResource(R.string.start_page),
-                    value = stringResource(startPage.label),
-                    onClick = onStartPage,
-                )
-                AppActionRow(label = stringResource(R.string.home_display), onClick = onHomeDisplay)
                 AppActionRow(
                     label = stringResource(R.string.terminal),
                     value = terminalSummary,

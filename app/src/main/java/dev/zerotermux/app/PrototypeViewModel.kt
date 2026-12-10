@@ -59,6 +59,7 @@ import kotlinx.coroutines.withContext
 import dev.zerotermux.common.ThemeColor
 import dev.zerotermux.common.ThemeMode
 import dev.zerotermux.common.supportsSystemColors
+import dev.zerotermux.common.MotionScale
 import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.data.EnvironmentBackend
@@ -281,6 +282,18 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
      */
     private val predictiveBackState = MutableStateFlow(preferences.getBoolean(KEY_PREDICTIVE_BACK, false))
     val predictiveBack = predictiveBackState.asStateFlow()
+
+    /** How long transitions run, from the Interface and behavior page; kept on this device. */
+    private val motionScaleState = MutableStateFlow(
+        preferences.getFloat(KEY_MOTION_SCALE, 1f).takeIf { it in MotionScale.CHOICES } ?: 1f,
+    ).also { MotionScale.factor = it.value }
+    val motionScale = motionScaleState.asStateFlow()
+
+    fun setMotionScale(factor: Float) {
+        motionScaleState.value = factor
+        MotionScale.factor = factor
+        preferences.edit { putFloat(KEY_MOTION_SCALE, factor) }
+    }
 
     fun setPredictiveBack(enabled: Boolean) {
         predictiveBackState.value = enabled
@@ -920,3 +933,4 @@ internal sealed interface SshConnectResult {
 }
 
 private const val KEY_PREDICTIVE_BACK = "predictive_back"
+private const val KEY_MOTION_SCALE = "motion_scale"

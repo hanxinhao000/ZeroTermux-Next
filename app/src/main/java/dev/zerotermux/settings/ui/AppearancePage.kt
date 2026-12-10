@@ -50,17 +50,20 @@ import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
+import dev.zerotermux.common.MotionScale
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
 import dev.zerotermux.common.SwitchRow
+import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.plugins.PluginColorSchemeEntry
 import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.ui.resolve
 import dev.zerotermux.settings.AppearanceSettings
+import dev.zerotermux.settings.Destination
 import dev.zerotermux.plugins.TERMINAL_FONT_SIZES
 import dev.zerotermux.terminal.BuiltInSchemes
 import dev.zerotermux.terminal.terminalColor
@@ -92,6 +95,12 @@ internal fun AppearancePage(
     /** Whether a back swipe previews the page it returns to; off by default. */
     predictiveBack: Boolean,
     onPredictiveBack: (Boolean) -> Unit,
+    /** Transition length relative to standard, one of [MotionScale.CHOICES]. */
+    motionScale: Float,
+    onMotionScale: (Float) -> Unit,
+    startPage: Destination,
+    onStartPage: () -> Unit,
+    onHomeDisplay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // A plugin scheme whose plugin is gone shows as what the terminal actually uses: dark.
@@ -127,6 +136,12 @@ internal fun AppearancePage(
                 onChecked = onPredictiveBack,
                 modifier = Modifier.padding(top = 8.dp),
             )
+            AppActionRow(
+                label = stringResource(R.string.start_page),
+                value = stringResource(startPage.label),
+                onClick = onStartPage,
+            )
+            AppActionRow(label = stringResource(R.string.home_display), onClick = onHomeDisplay)
         }
         item {
             SectionHeading(
@@ -217,11 +232,18 @@ internal fun AppearancePage(
             }
             AnimatedVisibility(shown) {
                 Column(Modifier.selectableGroup().bringIntoViewRequester(reveal)) {
+                    MotionScaleSlider(motionScale, onMotionScale)
+                    SectionHeading(
+                        stringResource(R.string.terminal_colors_heading),
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
                     if (colorSchemes.isNotEmpty()) {
-                        SectionHeading(
+                        Text(
                             stringResource(R.string.plugin_color_schemes),
                             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         colorSchemes.forEach { entry ->
                             ChoiceRow(
@@ -300,4 +322,42 @@ internal fun TerminalSample(colors: PluginTerminalColors, fontSize: Int) {
             style = style,
         )
     }
+}
+
+/**
+ * Transition length on a five-step bar, like the font size: the middle is standard, left is
+ * quicker, right is slower.
+ */
+@Composable
+private fun MotionScaleSlider(factor: Float, onChange: (Float) -> Unit) {
+    val label = stringResource(R.string.motion_scale)
+    val index = MotionScale.CHOICES.indexOf(factor).coerceAtLeast(0)
+    val value = if (factor == 1f) {
+        stringResource(R.string.motion_scale_standard)
+    } else {
+        stringResource(R.string.motion_scale_value, factor.toString().removeSuffix(".0"))
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SectionHeading(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Slider(
+        value = index.toFloat(),
+        onValueChange = { onChange(MotionScale.CHOICES[Math.round(it)]) },
+        valueRange = 0f..(MotionScale.CHOICES.size - 1).toFloat(),
+        steps = MotionScale.CHOICES.size - 2,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics {
+            contentDescription = label
+            stateDescription = value
+        },
+    )
+    Text(
+        stringResource(R.string.motion_scale_body),
+        modifier = Modifier.padding(horizontal = 16.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

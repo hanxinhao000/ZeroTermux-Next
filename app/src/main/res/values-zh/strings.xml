@@ -121,6 +121,11 @@
     <string name="theme_color">主题颜色</string>
     <string name="predictive_back">预测性返回动画</string>
     <string name="predictive_back_body">侧滑返回时先露出要回到的页面，松手后才返回。</string>
+    <string name="motion_scale">动画时长</string>
+    <string name="motion_scale_standard">标准</string>
+    <string name="motion_scale_value">%1$s 倍</string>
+    <string name="motion_scale_body">往左更快，往右更慢。</string>
+    <string name="terminal_colors_heading">终端配色</string>
     <string name="system_colors">系统配色</string>
     <string name="blue_theme">雾蓝</string>
     <string name="green_theme">松绿</string>
@@ -858,7 +863,7 @@
     <string name="statement_nature_body">本软件为开源工具，按现状提供。</string>
     <string name="statement_disclaimer">使用声明与免责声明</string>
     <string name="statement_view_disclaimer">查看完整使用声明与免责声明</string>
-    <string name="appearance_settings">外观</string>
+    <string name="appearance_settings">界面与行为</string>
     <string name="appearance_app">应用</string>
     <string name="terminal_bar">顶栏</string>
     <string name="terminal_bar_app">跟随应用</string>

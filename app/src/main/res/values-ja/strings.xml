@@ -119,6 +119,11 @@
     <string name="theme_color">テーマカラー</string>
     <string name="predictive_back">予測型「戻る」アニメーション</string>
     <string name="predictive_back_body">スワイプで戻る間、戻り先のページが見えます。指を離すと戻ります。</string>
+    <string name="motion_scale">アニメーションの長さ</string>
+    <string name="motion_scale_standard">標準</string>
+    <string name="motion_scale_value">%1$s 倍</string>
+    <string name="motion_scale_body">左ほど速く、右ほどゆっくりになります。</string>
+    <string name="terminal_colors_heading">ターミナルの配色</string>
     <string name="system_colors">システムカラー</string>
     <string name="blue_theme">霞色</string>
     <string name="green_theme">松葉色</string>
@@ -793,7 +798,7 @@
     <string name="statement_nature_body">本ソフトウェアはオープンソースであり、現状のまま提供されます。</string>
     <string name="statement_disclaimer">利用規約と免責事項</string>
     <string name="statement_view_disclaimer">利用規約と免責事項の全文を読む</string>
-    <string name="appearance_settings">外観</string>
+    <string name="appearance_settings">表示と動作</string>
     <string name="appearance_app">アプリ</string>
     <string name="terminal_bar">上部バー</string>
     <string name="terminal_bar_app">アプリに合わせる</string>
