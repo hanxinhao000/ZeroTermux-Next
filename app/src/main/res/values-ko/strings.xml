@@ -829,6 +829,8 @@
     <string name="use_color">이 색 사용</string>
     <string name="terminal_cursor_blink">커서 깜박임</string>
     <string name="terminal_cursor_blink_body">끄면 프로그램이 깜박임을 요청해도 커서가 계속 표시됩니다.</string>
+    <string name="terminal_scrollback">되돌아보기 줄 수</string>
+    <string name="terminal_scrollback_body">터미널이 위로 스크롤해 볼 수 있도록 남겨 두는 출력 줄 수입니다. 새 세션부터 적용됩니다.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">이 환경에는 열려 있는 터미널 세션이 %1$d개 있습니다. 중지하면 모두 종료됩니다.</item>
     </plurals>
@@ -894,5 +896,8 @@
     </plurals>
     <plurals name="runtime_profiles_count">
         <item quantity="other">구성 %1$d개</item>
+    </plurals>
+    <plurals name="terminal_scrollback_value">
+        <item quantity="other">%d줄</item>
     </plurals>
 </resources>

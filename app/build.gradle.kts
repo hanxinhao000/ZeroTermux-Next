@@ -360,6 +360,9 @@ abstract class CheckMinifiedMappingTask : DefaultTask() {
             "nativeGetCells", "nativeSetPaletteColors", "nativeSetDefaultColors",
             "nativeSetBoldHighbright",
         ),
+        // TermlibScrollback replaces the emulator's scrollback history by these names.
+        "org.connectbot.terminal.TerminalEmulatorImpl" to setOf("scrollback"),
+        "org.connectbot.terminal.ScrollbackHistory" to emptySet(),
         // The JCA instantiates these through the class names Ed25519Provider registers.
         "dev.zerotermux.ssh.data.Ed25519PublicKeyFactory" to emptySet(),
         "dev.zerotermux.ssh.data.Ed25519VerifySignature" to emptySet(),

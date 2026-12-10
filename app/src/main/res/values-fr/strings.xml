@@ -829,6 +829,8 @@
     <string name="use_color">Utiliser cette couleur</string>
     <string name="terminal_cursor_blink">Curseur clignotant</string>
     <string name="terminal_cursor_blink_body">Désactivez pour garder le curseur fixe, même quand un programme demande qu\'il clignote.</string>
+    <string name="terminal_scrollback">Lignes d\'historique</string>
+    <string name="terminal_scrollback_body">Nombre de lignes de sortie que le terminal garde pour remonter. Les nouvelles sessions utilisent la nouvelle valeur.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>
@@ -938,5 +940,10 @@
         <item quantity="one">%1$d configuration</item>
         <item quantity="many">%1$d de configurations</item>
         <item quantity="other">%1$d configurations</item>
+    </plurals>
+    <plurals name="terminal_scrollback_value">
+        <item quantity="one">%d ligne</item>
+        <item quantity="many">%d de lignes</item>
+        <item quantity="other">%d lignes</item>
     </plurals>
 </resources>

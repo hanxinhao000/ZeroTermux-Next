@@ -22,6 +22,14 @@ import dev.zerotermux.common.actionSelection
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.plugins.PluginKeyLayoutEntry
 import dev.zerotermux.plugins.ui.resolve
+import dev.zerotermux.plugins.SCROLLBACK_CHOICES
+import dev.zerotermux.common.pluralStringResource
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Slider
+import androidx.compose.foundation.layout.fillMaxWidth
 
 /**
  * Terminal behavior: whether the cursor blinks, and the extra-keys layout in use, the built-in
@@ -35,6 +43,9 @@ internal fun TerminalSettingsPage(
     onKeyLayout: (String?) -> Unit,
     cursorBlink: Boolean,
     onCursorBlink: (Boolean) -> Unit,
+    /** Scrollback lines new sessions keep, one of [SCROLLBACK_CHOICES]. */
+    scrollbackLines: Int,
+    onScrollbackLines: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     CenteredList(modifier) {
@@ -44,6 +55,33 @@ internal fun TerminalSettingsPage(
                 checked = cursorBlink,
                 supporting = stringResource(R.string.terminal_cursor_blink_body),
                 onChecked = onCursorBlink,
+            )
+        }
+        item {
+            val label = stringResource(R.string.terminal_scrollback)
+            val value = pluralStringResource(R.plurals.terminal_scrollback_value, scrollbackLines, scrollbackLines)
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SectionHeading(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Slider(
+                value = SCROLLBACK_CHOICES.indexOf(scrollbackLines).coerceAtLeast(0).toFloat(),
+                onValueChange = { onScrollbackLines(SCROLLBACK_CHOICES[Math.round(it)]) },
+                valueRange = 0f..(SCROLLBACK_CHOICES.size - 1).toFloat(),
+                steps = SCROLLBACK_CHOICES.size - 2,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics {
+                    contentDescription = label
+                    stateDescription = value
+                },
+            )
+            Text(
+                stringResource(R.string.terminal_scrollback_body),
+                modifier = Modifier.padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         item {

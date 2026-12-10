@@ -226,6 +226,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         viewModelScope,
         screenTextEnabled = { ai.settings.value.ready },
         cursorBlinkEnabled = { plugins.cursorBlink.value },
+        scrollbackLines = { plugins.scrollbackLines.value },
     ).also { workspace ->
         // An SSH session only takes the AI's input while its link is up; a dropped link means
         // the remote shell and whatever it ran are gone. Local sessions report through exitStatus.

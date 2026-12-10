@@ -6,7 +6,9 @@ import dev.zerotermux.BuildConfig
 import dev.zerotermux.R
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.plugins.DEFAULT_SCROLLBACK_LINES
 import dev.zerotermux.plugins.DEFAULT_TERMINAL_FONT_SIZE
+import dev.zerotermux.plugins.SCROLLBACK_CHOICES
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.Plugin
@@ -178,6 +180,18 @@ internal class PluginStore(
             ?: DEFAULT_TERMINAL_FONT_SIZE,
     )
     val fontSize = _fontSize.asStateFlow()
+
+    /** Lines of scrollback new sessions keep; kept on this device, since memory differs per device. */
+    private val _scrollbackLines = MutableStateFlow(
+        state.readSelection(KEY_SCROLLBACK)?.toIntOrNull()?.takeIf { it in SCROLLBACK_CHOICES }
+            ?: DEFAULT_SCROLLBACK_LINES,
+    )
+    val scrollbackLines = _scrollbackLines.asStateFlow()
+
+    fun setScrollbackLines(lines: Int) {
+        _scrollbackLines.value = lines
+        state.writeSelection(KEY_SCROLLBACK, lines.toString())
+    }
 
     /** Completed once the first disk scan finished; mutations wait for it so they never race it. */
     private val ready = CompletableDeferred<Unit>()
@@ -732,6 +746,7 @@ internal class PluginStore(
         const val KEY_BAR_DARK = "terminal_bar_dark"
         const val KEY_CUSTOM_COLORS = "terminal_custom_colors"
         const val KEY_FONT_SIZE = "terminal_font_size"
+        const val KEY_SCROLLBACK = "terminal_scrollback"
         val SAFE_ID = Regex("[A-Za-z0-9._+-]+")
     }
 }

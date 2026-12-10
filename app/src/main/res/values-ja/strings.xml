@@ -829,6 +829,8 @@
     <string name="use_color">この色を使う</string>
     <string name="terminal_cursor_blink">カーソルの点滅</string>
     <string name="terminal_cursor_blink_body">オフにすると、プログラムが点滅を指定してもカーソルは点灯したままになります。</string>
+    <string name="terminal_scrollback">さかのぼれる行数</string>
+    <string name="terminal_scrollback_body">ターミナルがさかのぼって見られるように残す出力の行数です。新しいセッションから反映されます。</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>
@@ -894,5 +896,8 @@
     </plurals>
     <plurals name="runtime_profiles_count">
         <item quantity="other">%1$d 個の構成</item>
+    </plurals>
+    <plurals name="terminal_scrollback_value">
+        <item quantity="other">%d 行</item>
     </plurals>
 </resources>

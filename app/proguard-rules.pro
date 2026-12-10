@@ -20,3 +20,8 @@
 # java.`package`.name ("<package>.Ed25519KeyFactory" and friends), so the package and the
 # classes it names must keep their names.
 -keep class org.connectbot.sshlib.crypto.ed25519.** { *; }
+
+# TermlibScrollback replaces the emulator's scrollback history by name (termlib has no setting for it).
+-keep class org.connectbot.terminal.ScrollbackHistory { <init>(int); }
+-keepclassmembers class org.connectbot.terminal.TerminalEmulatorImpl { org.connectbot.terminal.ScrollbackHistory scrollback; }
+-keepnames class org.connectbot.terminal.TerminalEmulatorImpl

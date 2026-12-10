@@ -43,6 +43,7 @@ class TerminalWorkspaceTest {
         CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         screenTextEnabled = { true },
         cursorBlinkEnabled = { true },
+        scrollbackLines = { 1000 },
     )
 
     @Test

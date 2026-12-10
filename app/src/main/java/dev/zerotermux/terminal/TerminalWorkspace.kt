@@ -23,6 +23,8 @@ internal class TerminalWorkspace(
     private val screenTextEnabled: () -> Boolean,
     /** Forwarded to each runtime: the cursor-blink preference the output filter and resets follow. */
     private val cursorBlinkEnabled: () -> Boolean,
+    /** Read when a session's runtime is created: the scrollback length new sessions get. */
+    private val scrollbackLines: () -> Int,
 ) {
     private val transports = mutableStateMapOf<String, OrderedTransport>()
     private val runtimes = mutableMapOf<String, TerminalRuntime>()
@@ -66,7 +68,7 @@ internal class TerminalWorkspace(
     fun runtime(key: String): TerminalRuntime? {
         val transport = transport(key) ?: return null
         return runtimes.getOrPut(key) {
-            TerminalRuntime(transport, scope, screenTextEnabled, cursorBlinkEnabled).also { it.start() }
+            TerminalRuntime(transport, scope, screenTextEnabled, cursorBlinkEnabled, scrollbackLines()).also { it.start() }
         }
     }
 

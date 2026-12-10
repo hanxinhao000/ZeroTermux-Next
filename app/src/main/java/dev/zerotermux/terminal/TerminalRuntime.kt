@@ -35,6 +35,8 @@ internal class TerminalRuntime(
      * re-applied, so a settings toggle takes effect without restarting the session.
      */
     private val cursorBlinkEnabled: () -> Boolean,
+    /** Lines of scrollback the session keeps, from the terminal settings; fixed for its life. */
+    scrollbackLines: Int,
 ) : AutoCloseable {
 
     /** The emulator [TerminalSurface] draws. Created on the main thread, like the transports that own it. */
@@ -46,7 +48,10 @@ internal class TerminalRuntime(
             transport.resize(dimensions.columns, dimensions.rows)
             screenText.resize(dimensions.columns, dimensions.rows)
         },
-    ).also { it.setAnsiPalette(TerminalAnsiColors) }
+    ).also {
+        it.setAnsiPalette(TerminalAnsiColors)
+        TermlibScrollback.set(it, scrollbackLines)
+    }
 
     /**
      * A plugin color scheme's colors, or the built-in palette when [colors] is null. The emulator

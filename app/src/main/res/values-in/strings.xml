@@ -829,6 +829,8 @@
     <string name="use_color">Gunakan warna ini</string>
     <string name="terminal_cursor_blink">Kursor berkedip</string>
     <string name="terminal_cursor_blink_body">Matikan agar kursor tetap menyala, bahkan saat program memintanya berkedip.</string>
+    <string name="terminal_scrollback">Baris riwayat</string>
+    <string name="terminal_scrollback_body">Jumlah baris keluaran yang disimpan terminal untuk digulir kembali. Sesi baru memakai nilai yang baru.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>
@@ -894,5 +896,8 @@
     </plurals>
     <plurals name="runtime_profiles_count">
         <item quantity="other">%1$d konfigurasi</item>
+    </plurals>
+    <plurals name="terminal_scrollback_value">
+        <item quantity="other">%d baris</item>
     </plurals>
 </resources>

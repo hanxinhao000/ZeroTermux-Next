@@ -42,3 +42,7 @@ internal data class PluginKeyLayoutEntry(
  */
 internal val TERMINAL_FONT_SIZES = 8..28
 internal const val DEFAULT_TERMINAL_FONT_SIZE = 13
+
+/** Scrollback lengths the terminal settings offer, in lines; 1000 is termlib's own and the default. */
+internal val SCROLLBACK_CHOICES = listOf(500, 1000, 2000, 5000, 10000)
+internal const val DEFAULT_SCROLLBACK_LINES = 1000

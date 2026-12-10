@@ -114,6 +114,7 @@ internal fun SettingsRoute(
         model.plugins.selectColorScheme(BuiltInSchemes.CUSTOM_KEY)
     }
     val fontSize by model.plugins.fontSize.collectAsStateWithLifecycle()
+    val scrollbackLines by model.plugins.scrollbackLines.collectAsStateWithLifecycle()
     val terminalSummary = keyLayouts.firstOrNull { it.key == keySelection }?.name?.resolve()
     when (page) {
         Page.Settings -> SettingsPage(
@@ -192,6 +193,8 @@ internal fun SettingsRoute(
             onKeyLayout = model.plugins::selectKeyLayout,
             cursorBlink = cursorBlink,
             onCursorBlink = model.plugins::setCursorBlink,
+            scrollbackLines = scrollbackLines,
+            onScrollbackLines = model.plugins::setScrollbackLines,
             modifier = modifier,
         )
         Page.SshKeys -> SshKeysPage(
