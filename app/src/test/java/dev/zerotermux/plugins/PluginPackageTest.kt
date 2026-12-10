@@ -310,13 +310,13 @@ class PluginPackageTest {
 
     private fun dataContributions() = PluginContributions(
         colorSchemes = listOf(
-            ColorSchemeContribution("dark", LocalizedText("Dark", null), "colors/dark.json"),
+            ColorSchemeContribution("dark", LocalizedText(mapOf("en" to "Dark")), "colors/dark.json"),
         ),
         extraKeys = listOf(
-            ExtraKeysContribution("dev", LocalizedText("Dev", null), "keys/dev.json"),
+            ExtraKeysContribution("dev", LocalizedText(mapOf("en" to "Dev")), "keys/dev.json"),
         ),
         panels = listOf(
-            PanelContribution("pick", LocalizedText("Pick", null), "panels/pick.json", "scripts/pick.sh"),
+            PanelContribution("pick", LocalizedText(mapOf("en" to "Pick")), "panels/pick.json", "scripts/pick.sh"),
         ),
     )
 

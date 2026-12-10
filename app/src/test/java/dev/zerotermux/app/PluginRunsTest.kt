@@ -29,7 +29,7 @@ class PluginRunsTest {
         environmentId = 7,
         kind = PluginKind.Action,
         mode = mode,
-        title = LocalizedText(en = "Switch mirror", zh = "切换镜像"),
+        title = LocalizedText(mapOf("en" to "Switch mirror", "zh" to "切换镜像")),
         sessionId = if (mode == PluginRunMode.Session) 42L else null,
         startedAt = 1_700_000_000_000,
         progress = PluginRunProgress.Fraction(0.4),

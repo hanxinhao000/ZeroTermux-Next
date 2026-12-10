@@ -18,8 +18,7 @@ internal data class PanelSchema(
         val text = confirm ?: return null
         if (itemTitle == null) return text
         return LocalizedText(
-            en = text.en.replace("{title}", itemTitle),
-            zh = text.zh?.replace("{title}", itemTitle),
+            text.texts.mapValues { (_, value) -> value.replace("{title}", itemTitle) },
         )
     }
 }
@@ -109,7 +108,7 @@ internal fun panelResponseOptions(options: Map<String, Any?>?): Map<String, List
                 ?: return@mapNotNull null
             val label = (map["label"] as? String)?.takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
-            PanelOption(value, LocalizedText(en = label, zh = null))
+            PanelOption(value, LocalizedText(mapOf("en" to label)))
         }
         key to parsed
     }.toMap()

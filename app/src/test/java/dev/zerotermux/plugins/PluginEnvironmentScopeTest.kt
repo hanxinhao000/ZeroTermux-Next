@@ -44,9 +44,9 @@ class PluginEnvironmentScopeTest {
             id = id,
             version = "1.0.0",
             minAppVersion = 1,
-            name = LocalizedText(en = "Tools", zh = null),
-            summary = LocalizedText(en = "", zh = null),
-            description = LocalizedText(en = "", zh = null),
+            name = LocalizedText(mapOf("en" to "Tools")),
+            summary = LocalizedText(mapOf("en" to "")),
+            description = LocalizedText(mapOf("en" to "")),
             developer = "dev",
             license = "MIT",
             sourceUrl = "https://example.com",
@@ -62,7 +62,7 @@ class PluginEnvironmentScopeTest {
 
     private val panel = PanelContribution(
         id = "opts",
-        title = LocalizedText(en = "Options", zh = null),
+        title = LocalizedText(mapOf("en" to "Options")),
         schema = "panels/opts.json",
         script = "scripts/opts.sh",
     )
@@ -70,7 +70,7 @@ class PluginEnvironmentScopeTest {
     private fun action(id: String, script: String? = null, panelId: String? = null) =
         EnvironmentActionContribution(
             id = id,
-            title = LocalizedText(en = id, zh = null),
+            title = LocalizedText(mapOf("en" to id)),
             script = script,
             panel = panelId,
         )

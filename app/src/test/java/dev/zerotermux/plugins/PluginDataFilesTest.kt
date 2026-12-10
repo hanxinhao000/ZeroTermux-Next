@@ -196,20 +196,23 @@ class PluginDataFilesTest {
             },
         )
         assertNotNull(form)
-        assertEquals("Apply to {title}?", form!!.confirm?.en)
-        assertEquals("应用到 {title}？", form.confirm?.zh)
+        assertEquals("Apply to {title}?", form!!.confirm?.texts?.get("en"))
+        assertEquals("应用到 {title}？", form.confirm?.texts?.get("zh"))
         assertEquals(
-            LocalizedText("Apply to TUNA?", "应用到 TUNA？"),
+            LocalizedText(mapOf("en" to "Apply to TUNA?", "zh" to "应用到 TUNA？")),
             form.confirmFor("TUNA"),
         )
         // A form has no tapped item, so the placeholder stays literal.
-        assertEquals(LocalizedText("Apply to {title}?", "应用到 {title}？"), form.confirmFor(null))
+        assertEquals(
+            LocalizedText(mapOf("en" to "Apply to {title}?", "zh" to "应用到 {title}？")),
+            form.confirmFor(null),
+        )
 
         val list = PluginDataFiles.parsePanelSchema(
             """{"kind":"list","confirm":{"en":"Switch to {title}?"}}""",
         )
         assertNotNull(list)
-        assertEquals(LocalizedText("Switch to Aliyun?", null), list!!.confirmFor("Aliyun"))
+        assertEquals(LocalizedText(mapOf("en" to "Switch to Aliyun?")), list!!.confirmFor("Aliyun"))
 
         // confirm is a text object like submit: without English it reads as absent.
         assertNull(
@@ -238,8 +241,8 @@ class PluginDataFilesTest {
         assertNotNull(merged)
         val region = merged!!.fields[2]
         assertEquals(listOf("us", "eu"), region.options.map { it.value })
-        assertEquals("United States", region.options[0].label.en)
-        assertNull(region.options[0].label.zh)
+        assertEquals("United States", region.options[0].label.texts["en"])
+        assertNull(region.options[0].label.texts["zh"])
         // A response entry for a non-choice field is ignored.
         assertEquals(PanelFieldType.Text, merged.fields[0].type)
         assertTrue(merged.fields[0].options.isEmpty())

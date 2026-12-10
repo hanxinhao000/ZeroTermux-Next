@@ -49,7 +49,7 @@ private fun testEnv(id: Long = 7, status: EnvironmentStatus = EnvironmentStatus.
 )
 
 private fun testService(id: String = "web", script: String = "svc/web.sh") =
-    ServiceContribution(id, LocalizedText("Web", null), script)
+    ServiceContribution(id, LocalizedText(mapOf("en" to "Web")), script)
 
 private fun testPlugin(
     id: String = "dev.example.svc",
@@ -60,9 +60,9 @@ private fun testPlugin(
         id = id,
         version = "1.0.0",
         minAppVersion = 1,
-        name = LocalizedText("Svc", null),
-        summary = LocalizedText("S", null),
-        description = LocalizedText("D", null),
+        name = LocalizedText(mapOf("en" to "Svc")),
+        summary = LocalizedText(mapOf("en" to "S")),
+        description = LocalizedText(mapOf("en" to "D")),
         developer = "T",
         license = "MIT",
         sourceUrl = "https://example.com",

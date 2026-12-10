@@ -929,8 +929,8 @@ class PluginManifestTest {
         }
         val s = m.contributions.services.single()
         assertEquals("web", s.id)
-        assertEquals("Web", s.name.en)
-        assertEquals("网页", s.name.zh)
+        assertEquals("Web", s.name.texts["en"])
+        assertEquals("网页", s.name.texts["zh"])
         assertEquals("svc/web.sh", s.script)
     }
 
