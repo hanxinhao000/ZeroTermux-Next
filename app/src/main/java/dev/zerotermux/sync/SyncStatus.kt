@@ -69,6 +69,8 @@ internal data class SyncStatus(
     val running: Boolean = false,
     val outcome: SyncOutcome? = null,
     val at: Long? = null,
+    /** The configuration was restored, but the remote private keys could not be opened. */
+    val keysSkippedForPassphrase: Boolean = false,
 )
 
 /** One category of app data a sync carries; the confirm dialog lists what would be overwritten. */

@@ -24,6 +24,7 @@ internal class SyncBaselineStore(private val dir: File) {
         val config: SyncAppConfig,
         val keyFingerprints: Map<String, String>,
         val savedAt: Long,
+        val keyRestorePending: Boolean = false,
     )
 
     fun read(config: SyncConfiguration): Baseline? {
@@ -34,7 +35,7 @@ internal class SyncBaselineStore(private val dir: File) {
             ?: return null
         val keys = root.optJSONObject("keys") ?: JSONObject()
         val fingerprints = keys.keys().asSequence().associateWith { keys.optString(it) }
-        return Baseline(configSection, fingerprints, root.optLong("savedAt"))
+        return Baseline(configSection, fingerprints, root.optLong("savedAt"), root.optBoolean("keyRestorePending"))
     }
 
     fun write(config: SyncConfiguration, baseline: Baseline, at: Long) {
@@ -43,6 +44,7 @@ internal class SyncBaselineStore(private val dir: File) {
             .put("format", FORMAT)
             .put("schema", SCHEMA)
             .put("savedAt", at)
+            .put("keyRestorePending", baseline.keyRestorePending)
             .put("config", SyncFileCodec.configSectionJson(baseline.config))
             .put("keys", JSONObject().also { keys ->
                 baseline.keyFingerprints.forEach { (id, fp) -> keys.put(id, fp) }

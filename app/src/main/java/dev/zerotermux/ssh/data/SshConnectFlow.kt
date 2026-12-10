@@ -95,7 +95,7 @@ internal class SshConnectFlow(
     }
 
     private fun finish(step: AuthStep) {
-        if (_state.value.succeeded) return
+        if (_state.value.succeeded || _state.value.step == step) return
         round++
         _state.value = _state.value.copy(step = step, round = round)
     }
@@ -265,7 +265,10 @@ internal class SshConnectFlow(
             return
         }
         canceled = true
-        job?.cancel()
+        val canceledJob = job
+        // A job canceled before its first dispatch never reaches run's cancellation handler.
+        finish(AuthStep.Canceled)
+        canceledJob?.cancel()
     }
 
     override fun retry() {

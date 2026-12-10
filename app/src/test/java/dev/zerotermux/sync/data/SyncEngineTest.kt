@@ -1,11 +1,15 @@
 package dev.zerotermux.sync.data
 
 import dev.zerotermux.environment.data.FakePreferences
+import dev.zerotermux.ssh.SshKey
+import dev.zerotermux.ssh.SshKeyOrigin
+import dev.zerotermux.ssh.SshKeyType
 import dev.zerotermux.sync.SyncAppConfig
 import dev.zerotermux.sync.SyncConfiguration
 import dev.zerotermux.sync.SyncConflictChoice
 import dev.zerotermux.sync.SyncConflictRequest
 import dev.zerotermux.sync.SyncFailure
+import dev.zerotermux.sync.SyncKeyMaterial
 import dev.zerotermux.sync.SyncMethod
 import dev.zerotermux.sync.SyncOutcome
 import dev.zerotermux.sync.targetKey
@@ -14,12 +18,16 @@ import java.nio.file.Files
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -45,26 +53,41 @@ class SyncEngineTest {
     private var localConfig = SyncAppConfig()
     private var importedConfig: SyncAppConfig? = null
     private var sawConflicts: SyncConflictRequest? = null
+    private var passphrase: String? = null
+    private var passphraseRequests = 0
+    private var localKeys = emptyList<SyncKeyMaterial>()
+    private var importKeysFailure = false
 
     @Before
     fun setUp() {
         root = Files.createTempDirectory("sync-engine-test").toFile()
         baselineStore = SyncBaselineStore(File(root, "baselines"))
         settings = LocalSyncSettings(FakePreferences(emptyMap()))
-        engine = SyncEngine(
-            settings = settings,
-            baselineStore = baselineStore,
-            snapshotStore = SyncSnapshotStore(File(root, "snapshots")),
-            exportConfig = { localConfig },
-            importConfig = { importedConfig = it },
-            exportKeys = { emptyList() },
-            importKeys = {},
-            requestPassphrase = { null },
-            openStore = { config -> remoteFor(config) },
-            openAutoStore = { config -> remoteFor(config) },
-            now = { 1_000L },
-        )
+        engine = newEngine()
     }
+
+    private fun newEngine() = SyncEngine(
+        settings = settings,
+        baselineStore = baselineStore,
+        snapshotStore = SyncSnapshotStore(File(root, "snapshots")),
+        exportConfig = { localConfig },
+        importConfig = {
+            importedConfig = it
+            localConfig = it
+        },
+        exportKeys = { localKeys },
+        importKeys = {
+            check(!importKeysFailure)
+            localKeys = it
+        },
+        requestPassphrase = {
+            passphraseRequests++
+            passphrase
+        },
+        openStore = { config -> remoteFor(config) },
+        openAutoStore = { config -> remoteFor(config) },
+        now = { 1_000L },
+    )
 
     @After
     fun tearDown() {
@@ -90,6 +113,121 @@ class SyncEngineTest {
 
     private fun config(hostsJson: String?) = SyncAppConfig(sshHostsJson = hostsJson)
 
+    @Test
+    fun `wrong restore passphrase still imports the remote configuration`() = runBlocking {
+        val previousKeys = listOf(key("local"))
+        localKeys = previousKeys
+        val remoteConfig = config(hostsJson(host("h1")))
+        seedRemote(remoteConfig)
+        passphrase = "wrong passphrase"
+
+        restore()
+
+        assertEquals(remoteConfig, importedConfig)
+        assertEquals(previousKeys, localKeys)
+        assertEquals(SyncOutcome.Failed(SyncFailure.Passphrase), engine.status.value.outcome)
+        assertTrue(engine.status.value.keysSkippedForPassphrase)
+
+        passphrase = "correct passphrase"
+        restore()
+        assertEquals(2, passphraseRequests)
+        assertEquals(SyncOutcome.Restored, engine.status.value.outcome)
+        assertFalse(engine.status.value.keysSkippedForPassphrase)
+        assertEquals(listOf("remote"), localKeys.map { it.key.id })
+    }
+
+    @Test
+    fun `upload with a formerly valid passphrase leaves both remote files untouched`() = runBlocking {
+        settings.save(configA)
+        assertNull(engine.setSyncPassphrase("previous passphrase"))
+        val envelope = seedRemote()
+        localKeys = listOf(key("local"))
+        localConfig = config(hostsJson(host("local")))
+
+        assertEquals(SyncOutcome.Failed(SyncFailure.Passphrase), runSync())
+        assertArrayEquals(envelope, remoteFor(configA).read(SyncObject.Keys)!!.data)
+        assertEquals(SyncAppConfig(), SyncFileCodec.decodeConfig(remoteFor(configA).read(SyncObject.Config)!!.data).config)
+    }
+
+    @Test
+    fun `setting verifies the remote and rotating re-seals only with the correct old passphrase`() = runBlocking {
+        val previous = seedRemote()
+        settings.setKeySyncEnabled(false)
+        assertEquals(SyncFailure.Passphrase, engine.setSyncPassphrase("wrong passphrase"))
+        assertFalse(settings.keySyncEnabled.value)
+        assertNull(engine.setSyncPassphrase("correct passphrase"))
+        assertEquals(SyncFailure.Passphrase, engine.changeSyncPassphrase("wrong passphrase", "new passphrase"))
+        assertArrayEquals(previous, remoteFor(configA).read(SyncObject.Keys)!!.data)
+
+        assertNull(engine.changeSyncPassphrase("correct passphrase", "new passphrase"))
+        val updated = remoteFor(configA).read(SyncObject.Keys)!!.data
+        assertArrayEquals(SyncCipher.open(previous, "correct passphrase"), SyncCipher.open(updated, "new passphrase"))
+        val oldFailure = runCatching { SyncCipher.open(updated, "correct passphrase") }.exceptionOrNull()
+        assertEquals(SyncFailure.Passphrase, (oldFailure as SyncException).failure)
+        assertEquals(SyncOutcome.Synced, runSync())
+        assertEquals(0, passphraseRequests)
+    }
+
+    @Test
+    fun `the next sync takes remote keys after an incomplete restore even after restart`() = runBlocking {
+        val envelope = seedRemote()
+        localKeys = listOf(key("stale"))
+        passphrase = "correct passphrase"
+        importKeysFailure = true
+        restore()
+        assertEquals(SyncOutcome.Failed(SyncFailure.Local), engine.status.value.outcome)
+        assertEquals(listOf("stale"), localKeys.map { it.key.id })
+
+        importKeysFailure = false
+        engine = newEngine()
+        assertEquals(SyncOutcome.Synced, runSync())
+        assertArrayEquals(envelope, remoteFor(configA).read(SyncObject.Keys)!!.data)
+        assertEquals(listOf("remote"), localKeys.map { it.key.id })
+        assertFalse(baselineStore.read(configA)!!.keyRestorePending)
+    }
+
+    @Test
+    fun `the next sync never uploads stale keys skipped due to a wrong passphrase`() = runBlocking {
+        val envelope = seedRemote()
+        localKeys = listOf(key("stale"))
+        passphrase = "wrong passphrase"
+        restore()
+
+        passphrase = "correct passphrase"
+        assertEquals(SyncOutcome.Synced, runSync())
+        assertEquals(2, passphraseRequests)
+        assertArrayEquals(envelope, remoteFor(configA).read(SyncObject.Keys)!!.data)
+        assertEquals(listOf("remote"), localKeys.map { it.key.id })
+    }
+
+    private suspend fun restore() {
+        withTimeout(5_000) {
+            val restored = async { engine.restoreRemote() }
+            val confirmed = async {
+                engine.plan.filterNotNull().first()
+                engine.confirmPlan()
+            }
+            restored.await()
+            confirmed.cancel()
+        }
+    }
+
+    private suspend fun seedRemote(remoteConfig: SyncAppConfig = SyncAppConfig()): ByteArray {
+        settings.save(configA)
+        settings.setKeySyncEnabled(true)
+        val remote = remoteFor(configA)
+        val envelope = SyncCipher.seal(
+            SyncFileCodec.encodeKeys(listOf(key("remote"))), "correct passphrase", 1L,
+        )
+        remote.write(SyncObject.Config, SyncFileCodec.encodeConfig(remoteConfig, 1L), SyncExpectation.Absent)
+        remote.write(SyncObject.Keys, envelope, SyncExpectation.Absent)
+        return envelope
+    }
+
+    private fun key(id: String) = SyncKeyMaterial(
+        SshKey(id, id, SshKeyType.Ed25519, SshKeyOrigin.Imported, false, false, 1L, blob = "blob-$id"),
+        byteArrayOf(id.length.toByte()),
+    )
     /**
      * Runs one manual sync to its end, answering the confirmation or conflict dialog the
      * moment it appears; conflicts are always resolved for the local side.

@@ -81,7 +81,9 @@
 同步文件由两个对象组成，三种传输方式只是存放它们的不同位置：
 
 - `config.json`：明文 JSON。顶层有 `format`（`zerotermux-sync`）、`schema`（格式版本号）与 `modifiedAt`（写入方的本地时间，Unix 毫秒）；`config` 段按小节组织（`sshHosts`、`runtimeProfiles`、`plugins`、`appearance`、`navigation`、`language`），小节缺省即不同步该项。读到无法识别的 `format` 或 `schema` 直接拒绝，无法识别的小节忽略，以后加内容不破坏旧版本。
-- `keys.ztenc`：私钥列表的 JSON 明文，用同步口令派生的密钥做 AES-GCM 加密后装入一个同样带 `format`、`schema`、`kdf`、`iterations`、`salt`、`iv`、`modifiedAt`、`data` 的 JSON 封套。KDF 用 PBKDF2-HMAC-SHA256（当前 210000 次迭代、16 字节盐），与 SSH 私钥口令保护同一套 JDK 自带算法，不引入新依赖；参数写在封套头部，以后可以调高迭代次数而不影响已写出的文件。GCM 同时负责完整性，口令错误与文件被改动报同一种失败。同步口令本身不保存、不上传，只在一次同步运行期间存在于内存；WebDAV 密码与 Workers 令牌用 Android Keystore 封存（与私钥材料同一机制、不同别名），界面上只显示“已设置”。
+- `keys.ztenc`：私钥列表的 JSON 明文，用同步口令派生的密钥做 AES-GCM 加密后装入一个同样带 `format`、`schema`、`kdf`、`iterations`、`salt`、`iv`、`modifiedAt`、`data` 的 JSON 封套。KDF 用 PBKDF2-HMAC-SHA256（当前 210000 次迭代、16 字节盐），与 SSH 私钥口令保护同一套 JDK 自带算法，不引入新依赖；参数写在封套头部，以后可以调高迭代次数而不影响已写出的文件。GCM 同时负责完整性，口令错误与文件被改动报同一种失败。同步口令本身不保存、不上传，验证通过后才在本次应用进程内记住；WebDAV 密码与 Workers 令牌用 Android Keystore 封存（与私钥材料同一机制、不同别名），界面上只显示“已设置”。
+
+同一个同步目标的所有设备共用一个同步口令。修改口令时，先用旧口令打开远端私钥文件，再用新口令立即重新加密并上传。其他设备随后也要改用新口令。从远端恢复时，口令不一致只会跳过私钥，主机、运行配置、插件、外观和语言仍会恢复。私钥恢复完成前，手动同步会先尝试取回远端私钥，避免把本机旧私钥上传。
 
 传输方式：
 

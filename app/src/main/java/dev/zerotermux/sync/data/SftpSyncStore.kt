@@ -1,8 +1,32 @@
 package dev.zerotermux.sync.data
 
+import dev.zerotermux.ssh.data.SshClientSession
 import dev.zerotermux.ssh.data.SshFileStore
 import dev.zerotermux.sync.SyncFailure
 import java.security.MessageDigest
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+
+internal suspend fun openSyncSftpStore(session: SshClientSession, directory: String): SyncFileStore {
+    try {
+        val files = session.openSftp()
+        val path = directory.trim()
+        val base = if (path.startsWith('/')) path else {
+            val home = files.realpath(".")
+            if (path.isEmpty()) home else "${home.trimEnd('/')}/$path"
+        }
+        return SftpSyncStore(files, base.trimEnd('/').ifEmpty { "/" }) {
+            withContext(NonCancellable) { session.disconnect() }
+        }
+    } catch (e: Throwable) {
+        try {
+            withContext(NonCancellable) { session.disconnect() }
+        } catch (cleanup: Throwable) {
+            if (cleanup !== e) e.addSuppressed(cleanup)
+        }
+        throw e
+    }
+}
 
 /**
  * A [SyncFileStore] rooted at one directory on the SFTP server. The connection and the
@@ -22,7 +46,7 @@ internal class SftpSyncStore(
     private val onClose: suspend () -> Unit = {},
 ) : SyncFileStore {
 
-    private fun path(obj: SyncObject): String = "$baseDirectory/${obj.fileName}"
+    private fun path(obj: SyncObject): String = "${baseDirectory.trimEnd('/')}/${obj.fileName}"
 
     override suspend fun stat(obj: SyncObject): SyncFileStat? =
         files.stat(path(obj))?.let { SyncFileStat(it.size, it.modifiedAtMs) }

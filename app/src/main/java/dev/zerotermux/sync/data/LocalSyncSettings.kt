@@ -28,6 +28,7 @@ internal class LocalSyncSettings(private val preferences: SharedPreferences) {
 
     val lastSyncAt: Long get() = preferences.getLong("last_sync_at", 0L)
     val lastOutcome: String? get() = preferences.getString("last_outcome", null)
+    val lastKeysSkippedForPassphrase: Boolean get() = preferences.getBoolean("last_keys_skipped", false)
 
     /**
      * When the last run that answered definitively finished — synced, restored, up to date or
@@ -36,7 +37,7 @@ internal class LocalSyncSettings(private val preferences: SharedPreferences) {
      */
     val lastSuccessAt: Long get() = preferences.getLong("last_success_at", 0L)
 
-    fun recordSync(at: Long, outcome: SyncOutcome) {
+    fun recordSync(at: Long, outcome: SyncOutcome, keysSkippedForPassphrase: Boolean = false) {
         val name = when (outcome) {
             SyncOutcome.Synced -> "synced"
             SyncOutcome.Restored -> "restored"
@@ -52,6 +53,7 @@ internal class LocalSyncSettings(private val preferences: SharedPreferences) {
         preferences.edit {
             putLong("last_sync_at", at)
             putString("last_outcome", name)
+            putBoolean("last_keys_skipped", keysSkippedForPassphrase)
             if (answered) putLong("last_success_at", at)
         }
     }

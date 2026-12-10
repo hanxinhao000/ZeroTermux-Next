@@ -1,5 +1,6 @@
 package dev.zerotermux.sync.data
 
+import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.sync.AutoSync
 import dev.zerotermux.sync.SyncAppConfig
 import dev.zerotermux.sync.SyncConflictChoice
@@ -18,6 +19,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -67,8 +70,101 @@ internal class SyncEngine(
     private val _conflicts = MutableStateFlow<SyncConflictRequest?>(null)
     val conflicts: StateFlow<SyncConflictRequest?> = _conflicts.asStateFlow()
 
-    private var confirmation: CompletableDeferred<Boolean>? = null
-    private var conflictAnswer: CompletableDeferred<Map<String, SyncConflictChoice>?>? = null
+    private val syncLock = Mutex()
+    @Volatile private var confirmation: CompletableDeferred<Boolean>? = null
+    @Volatile private var conflictAnswer: CompletableDeferred<Map<String, SyncConflictChoice>?>? = null
+    @Volatile private var cachedPassphrase: String? = null
+
+    private suspend fun runIfIdle(action: suspend () -> Unit) {
+        if (!syncLock.tryLock()) return
+        try {
+            action()
+        } finally {
+            syncLock.unlock()
+        }
+    }
+
+    fun removeSyncPassphrase() {
+        settings.setKeySyncEnabled(false)
+        cachedPassphrase = null
+    }
+
+    private fun rememberPassphrase(passphrase: String) {
+        if (settings.keySyncEnabled.value) cachedPassphrase = passphrase
+    }
+
+    private suspend fun passphrase(purpose: SyncPassphrasePurpose): String =
+        cachedPassphrase ?: requestPassphrase(purpose)
+            ?: throw CancellationException("the sync passphrase was declined")
+
+    private suspend fun openKeys(envelope: ByteArray, passphrase: String): ByteArray = try {
+        withContext(Dispatchers.Default) { SyncCipher.open(envelope, passphrase) }
+    } catch (e: SyncException) {
+        if (e.failure == SyncFailure.Passphrase) cachedPassphrase = null
+        throw e
+    }
+
+    suspend fun restoreSnapshot(id: String) = runIfIdle {
+        val entry = withContext(Dispatchers.IO) { snapshotStore.read(id) } ?: return@runIfIdle
+        val keys = try {
+            entry.keysEnvelope?.let { envelope ->
+                val passphrase = passphrase(SyncPassphrasePurpose.DecryptKeys)
+                // A snapshot can still be sealed with a previous remote passphrase.
+                SyncFileCodec.decodeKeys(openKeys(envelope, passphrase))
+            }
+        } catch (e: SyncException) {
+            finish(SyncOutcome.Failed(e.failure))
+            return@runIfIdle
+        }
+        entry.config?.let { importConfig(it) }
+        keys?.let { importKeys(it) }
+    }
+
+    suspend fun setSyncPassphrase(passphrase: String): SyncFailure? = updatePassphrase(passphrase) {
+        val config = settings.configuration.value ?: return@updatePassphrase
+        val store = openStore(config)
+        try {
+            store.read(SyncObject.Keys)?.let { openKeys(it.data, passphrase) }
+        } finally {
+            store.close()
+        }
+    }
+
+    suspend fun changeSyncPassphrase(oldPassphrase: String, newPassphrase: String): SyncFailure? =
+        updatePassphrase(newPassphrase) {
+            if (oldPassphrase.isBlank()) throw SyncException(SyncFailure.Passphrase, "empty old passphrase")
+            val config = settings.configuration.value
+                ?: throw SyncException(SyncFailure.Missing, "no sync destination")
+            val store = openStore(config)
+            try {
+                val keys = store.read(SyncObject.Keys)
+                    ?: throw SyncException(SyncFailure.Missing, "the remote holds no keys file")
+                val sealed = withContext(Dispatchers.Default) {
+                    val plain = SyncCipher.open(keys.data, oldPassphrase)
+                    SyncCipher.seal(plain, newPassphrase, now())
+                }
+                store.write(SyncObject.Keys, sealed, expectFor(keys))
+            } finally {
+                store.close()
+            }
+        }
+
+    private suspend fun updatePassphrase(
+        passphrase: String,
+        updateRemote: suspend () -> Unit,
+    ): SyncFailure? = syncLock.withLock {
+        if (passphrase.isBlank()) return@withLock SyncFailure.Passphrase
+        try {
+            withContext(Dispatchers.IO) { updateRemote() }
+            settings.setKeySyncEnabled(true)
+            rememberPassphrase(passphrase)
+            null
+        } catch (e: SyncException) {
+            e.failure
+        } catch (e: SshConnectException) {
+            e.kind.toSyncFailure()
+        }
+    }
 
     /** Automatic direction: merge and exchange, confirm or resolve first. */
     suspend fun syncNow() = run(false)
@@ -101,11 +197,8 @@ internal class SyncEngine(
      * applies the toggle, the 24-hour gate and the local-change check before anything runs;
      * a run that fails any of them returns silently and leaves the status untouched.
      */
-    suspend fun autoSync() {
+    suspend fun autoSync() = runIfIdle {
         withContext(Dispatchers.IO) {
-            // A manual run may still be in flight — with its confirmation dialog waiting —
-            // when the app returns; two runs must never overlap.
-            if (_status.value.running) return@withContext
             val config = settings.configuration.value ?: return@withContext
             if (!settings.autoSyncEnabled.value) return@withContext
             val localConfig = exportConfig()
@@ -172,6 +265,7 @@ internal class SyncEngine(
                             config = localConfig,
                             keyFingerprints = baseline?.keyFingerprints.orEmpty(),
                             savedAt = now(),
+                            keyRestorePending = baseline?.keyRestorePending == true,
                         ),
                         now(),
                     )
@@ -183,8 +277,8 @@ internal class SyncEngine(
         }
     }
 
-    private suspend fun run(restore: Boolean) {
-        val config = settings.configuration.value ?: return
+    private suspend fun run(restore: Boolean) = runIfIdle {
+        val config = settings.configuration.value ?: return@runIfIdle
         _status.value = SyncStatus(running = true)
         try {
             withContext(Dispatchers.IO) {
@@ -228,10 +322,10 @@ internal class SyncEngine(
             val remoteConfig = remote?.config ?: baseline?.config ?: SyncAppConfig()
 
             val keysRead = if (keysEnabled) store.read(SyncObject.Keys) else null
+            val verifiedPassphrase = keysRead?.let { passphrase(SyncPassphrasePurpose.DecryptKeys) }
             val remoteKeys = keysRead?.let { read ->
-                val passphrase = requestPassphrase(SyncPassphrasePurpose.DecryptKeys)
-                    ?: throw CancellationException("the sync passphrase was declined")
-                SyncFileCodec.decodeKeys(SyncCipher.open(read.data, passphrase))
+                val verified = checkNotNull(verifiedPassphrase)
+                SyncFileCodec.decodeKeys(openKeys(read.data, verified)).also { rememberPassphrase(verified) }
             }
             // An absent keys file claims the baseline's key set; a present one is authoritative
             // even when it decodes to zero keys.
@@ -239,7 +333,8 @@ internal class SyncEngine(
                 ?: if (keysRead == null) baseKeyFps else emptyMap()
 
             val configMerge = SyncMerge.mergeConfig(baseline?.config, localConfig, remoteConfig)
-            val keysMerge = if (keysEnabled) {
+            val keyRestorePending = baseline?.keyRestorePending == true
+            val keysMerge = if (keysEnabled && !keyRestorePending) {
                 SyncMerge.mergeKeys(baseline?.keyFingerprints, localKeys, remoteKeys)
             } else {
                 null
@@ -264,11 +359,18 @@ internal class SyncEngine(
             val sideFor = { key: String -> choices?.getValue(key) ?: SyncConflictChoice.Local }
 
             val mergedConfig = configMerge.config(sideFor)
-            val mergedKeyFps = keysMerge?.fingerprints(sideFor)
+            // A past restore left the local keys behind. Apply the remote set before treating
+            // any local fingerprints as edits, including when the remote set is empty.
+            val mergedKeyFps = if (keyRestorePending) {
+                remoteKeys?.let { remoteKeyFps }
+            } else {
+                keysMerge?.fingerprints(sideFor)
+            }
             val incoming = SyncFileCodec.differingSections(localConfig, mergedConfig)
             val outgoing = SyncFileCodec.differingSections(remoteConfig, mergedConfig)
-            val keysIncoming = keysEnabled && mergedKeyFps != localKeyFps
-            val keysOutgoing = keysEnabled && mergedKeyFps != remoteKeyFps
+            val keysIncoming = mergedKeyFps != null && mergedKeyFps != localKeyFps
+            val keysOutgoing = !keyRestorePending && mergedKeyFps != null && mergedKeyFps != remoteKeyFps
+            val restoreStillPending = keyRestorePending && remoteKeys == null
 
             if (incoming.isEmpty() && outgoing.isEmpty() && !keysIncoming && !keysOutgoing) {
                 // Nothing to exchange; still refresh the baseline so a first sync that found
@@ -279,6 +381,7 @@ internal class SyncEngine(
                         config = mergedConfig,
                         keyFingerprints = mergedKeyFps ?: baseKeyFps,
                         savedAt = now(),
+                        keyRestorePending = restoreStillPending,
                     ),
                     now(),
                 )
@@ -303,7 +406,11 @@ internal class SyncEngine(
 
             // The merged key materials are needed both for the remote write and for the local
             // import; fingerprints alone cannot carry secrets, so resolve them once here.
-            val mergedKeys = if (keysIncoming || keysOutgoing) keysMerge!!.keys(sideFor) else null
+            val mergedKeys = when {
+                keyRestorePending -> remoteKeys
+                keysIncoming || keysOutgoing -> keysMerge!!.keys(sideFor)
+                else -> null
+            }
             // The passphrase seals what leaves this device — the remote keys file and the
             // local-keys snapshot — and is asked before anything is written, so a declined
             // prompt leaves both sides untouched.
@@ -313,8 +420,7 @@ internal class SyncEngine(
                 null
             }
             val passphrase = if (keysOutgoing || snapshotKeysPlain != null) {
-                requestPassphrase(SyncPassphrasePurpose.EncryptKeys)
-                    ?: throw CancellationException("the sync passphrase was declined")
+                verifiedPassphrase ?: passphrase(SyncPassphrasePurpose.EncryptKeys).also(::rememberPassphrase)
             } else {
                 null
             }
@@ -374,6 +480,7 @@ internal class SyncEngine(
                     config = mergedConfig,
                     keyFingerprints = mergedKeyFps ?: baseKeyFps,
                     savedAt = at,
+                    keyRestorePending = restoreStillPending,
                 ),
                 at,
             )
@@ -399,22 +506,26 @@ internal class SyncEngine(
             val remote = configRead?.let { SyncFileCodec.decodeConfig(it.data) }
                 ?: throw SyncException(SyncFailure.Missing, "the remote holds no sync data")
             val keysRead = if (keysEnabled) store.read(SyncObject.Keys) else null
-            // Keys decrypt before anything local changes: a wrong passphrase must fail the run
-            // while the device is still untouched.
-            val remoteKeys = keysRead?.let { read ->
-                val passphrase = requestPassphrase(SyncPassphrasePurpose.DecryptKeys)
-                    ?: throw CancellationException("the sync passphrase was declined")
-                SyncFileCodec.decodeKeys(SyncCipher.open(read.data, passphrase))
+            val passphrase = keysRead?.let { passphrase(SyncPassphrasePurpose.DecryptKeys) }
+            val remoteKeys = try {
+                keysRead?.let { read ->
+                    val verified = checkNotNull(passphrase)
+                    SyncFileCodec.decodeKeys(openKeys(read.data, verified)).also { rememberPassphrase(verified) }
+                }
+            } catch (e: SyncException) {
+                if (e.failure != SyncFailure.Passphrase) throw e
+                null
             }
+            val keysSkipped = keysRead != null && remoteKeys == null
 
             val incoming = SyncFileCodec.differingSections(localConfig, remote.config)
                 .toMutableSet()
-            if (keysEnabled && keysRead != null) incoming += SyncSection.Keys
+            if (remoteKeys != null) incoming += SyncSection.Keys
             if (incoming.isNotEmpty()) {
                 val plan = SyncPlan(
                     incoming = incoming.toList(),
                     outgoing = emptyList(),
-                    keysIncoming = if (keysEnabled && keysRead != null) remoteKeys?.size ?: 0 else null,
+                    keysIncoming = remoteKeys?.size,
                     keysOutgoing = null,
                     remoteHasKeys = keysRead != null,
                     restore = true,
@@ -425,16 +536,8 @@ internal class SyncEngine(
                 }
             }
 
-            // The local keys snapshot needs the passphrase to seal; it is the same one the
-            // decrypt above cached, or the person is asked once more before anything changes.
-            val snapshotKeys = if (keysEnabled && keysRead != null && localKeys.isNotEmpty()) {
+            val snapshotKeys = if (remoteKeys != null && localKeys.isNotEmpty()) {
                 SyncFileCodec.encodeKeys(localKeys)
-            } else {
-                null
-            }
-            val passphrase = if (snapshotKeys != null) {
-                requestPassphrase(SyncPassphrasePurpose.EncryptKeys)
-                    ?: throw CancellationException("the sync passphrase was declined")
             } else {
                 null
             }
@@ -450,22 +553,35 @@ internal class SyncEngine(
                     },
                 )
             }
+            // Record the incomplete restore before either local import can fail or be interrupted.
+            if (keysRead != null) {
+                baselineStore.write(
+                    config,
+                    SyncBaselineStore.Baseline(
+                        config = baseline?.config ?: SyncAppConfig(),
+                        keyFingerprints = baseline?.keyFingerprints.orEmpty(),
+                        savedAt = at,
+                        keyRestorePending = true,
+                    ),
+                    at,
+                )
+            }
             importConfig(remote.config)
             if (remoteKeys != null) importKeys(remoteKeys)
             baselineStore.write(
                 config,
                 SyncBaselineStore.Baseline(
                     config = remote.config,
-                    keyFingerprints = if (keysEnabled) {
-                        remoteKeys?.let { keyFingerprints(it) }.orEmpty()
-                    } else {
-                        baseline?.keyFingerprints.orEmpty()
-                    },
+                    keyFingerprints = remoteKeys?.let(::keyFingerprints)
+                        ?: baseline?.keyFingerprints.orEmpty(),
                     savedAt = at,
+                    keyRestorePending = remoteKeys == null &&
+                        (keysSkipped || baseline?.keyRestorePending == true),
                 ),
                 at,
             )
-            finish(SyncOutcome.Restored)
+            val outcome = if (keysSkipped) SyncOutcome.Failed(SyncFailure.Passphrase) else SyncOutcome.Restored
+            finish(outcome, keysSkippedForPassphrase = keysSkipped)
         } finally {
             store.close()
         }
@@ -480,9 +596,9 @@ internal class SyncEngine(
         }
 
     private suspend fun awaitConfirmation(plan: SyncPlan): Boolean {
-        _plan.value = plan
         val deferred = CompletableDeferred<Boolean>()
         confirmation = deferred
+        _plan.value = plan
         try {
             return deferred.await()
         } finally {
@@ -492,9 +608,9 @@ internal class SyncEngine(
     }
 
     private suspend fun awaitConflicts(request: SyncConflictRequest): Map<String, SyncConflictChoice>? {
-        _conflicts.value = request
         val deferred = CompletableDeferred<Map<String, SyncConflictChoice>?>()
         conflictAnswer = deferred
+        _conflicts.value = request
         try {
             return deferred.await()
         } finally {
@@ -503,9 +619,10 @@ internal class SyncEngine(
         }
     }
 
-    private fun finish(outcome: SyncOutcome) {
-        _status.value = SyncStatus(outcome = outcome, at = now())
-        settings.recordSync(now(), outcome)
+    private fun finish(outcome: SyncOutcome, keysSkippedForPassphrase: Boolean = false) {
+        val at = now()
+        settings.recordSync(at, outcome, keysSkippedForPassphrase)
+        _status.value = SyncStatus(outcome = outcome, at = at, keysSkippedForPassphrase = keysSkippedForPassphrase)
     }
 
     private fun initialStatus(): SyncStatus {
@@ -521,6 +638,10 @@ internal class SyncEngine(
                 ?.let { runCatching { SyncFailure.valueOf(it) }.getOrNull() }
                 ?.let { SyncOutcome.Failed(it) }
         }
-        return SyncStatus(outcome = outcome, at = at)
+        return SyncStatus(
+            outcome = outcome,
+            at = at,
+            keysSkippedForPassphrase = settings.lastKeysSkippedForPassphrase,
+        )
     }
 }

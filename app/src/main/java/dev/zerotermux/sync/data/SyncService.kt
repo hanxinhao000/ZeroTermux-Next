@@ -12,7 +12,6 @@ import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.data.SshClientSession
 import dev.zerotermux.ssh.data.SshConnectFlow
 import dev.zerotermux.ssh.data.SshConnector
-import dev.zerotermux.ssh.data.SshFileStore
 import dev.zerotermux.ssh.data.SshKeyStore
 import dev.zerotermux.sync.AutoSync
 import dev.zerotermux.sync.SyncAppConfig
@@ -33,6 +32,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * The sync feature's entry point for the app layer: owns the [SyncEngine], the passphrase
- * prompt (cached in memory only — it is never persisted) and, for SFTP, the sign-in dialog
+ * prompt and, for SFTP, the sign-in dialog
  * request shaped like the SSH connect flow's.
  */
 internal class SyncService(
@@ -50,9 +50,11 @@ internal class SyncService(
     private val keyStore: SshKeyStore,
     private val scope: CoroutineScope,
     private val exportConfig: () -> SyncAppConfig,
-    private val importConfig: suspend (SyncAppConfig) -> Unit,
+    importConfig: suspend (SyncAppConfig) -> Unit,
     private val baselineStore: SyncBaselineStore,
     private val snapshotStore: SyncSnapshotStore,
+    private val connectSsh: suspend (SshHost, SshConnectCallbacks, Long) -> SshClientSession =
+        { host, callbacks, timeout -> SshConnector().connect(host, callbacks, handshakeTimeoutMs = timeout) },
 ) {
     private val engine = SyncEngine(
         settings = settings,
@@ -85,8 +87,7 @@ internal class SyncService(
     val exampleConflicts = MutableStateFlow<SyncConflictRequest?>(null)
     val exampleSnapshots = MutableStateFlow<List<SyncSnapshot>>(emptyList())
 
-    private var passphraseDeferred: CompletableDeferred<String?>? = null
-    private var cachedPassphrase: String? = null
+    @Volatile private var passphraseDeferred: CompletableDeferred<String?>? = null
 
     init {
         refreshSnapshots()
@@ -160,18 +161,7 @@ internal class SyncService(
      * the snapshot need the sync passphrase; the passphrase is asked before anything changes.
      */
     fun restoreSnapshot(id: String) {
-        scope.launch {
-            val entry = withContext(Dispatchers.IO) { snapshotStore.read(id) } ?: return@launch
-            val keys = entry.keysEnvelope?.let { envelope ->
-                val passphrase = requestPassphrase(SyncPassphrasePurpose.DecryptKeys)
-                    ?: return@launch
-                SyncFileCodec.decodeKeys(SyncCipher.open(envelope, passphrase))
-            }
-            entry.config?.let { importConfig(it) }
-            if (keys != null) {
-                keyStore.replaceSyncedKeys(keys.map { it.key to it.material })
-            }
-        }
+        scope.launch { engine.restoreSnapshot(id) }
     }
 
     /** The dialog's answer to a [SyncPassphraseRequest]; null or blank cancels the run. */
@@ -183,32 +173,25 @@ internal class SyncService(
         passphraseDeferred?.complete(null)
     }
 
-    /** The SFTP dialog finished; drops the request so the page stops rendering it. */
+    /** Closing the SFTP dialog also ends an unfinished connection. */
     fun clearAuthRequest() {
-        authRequest.value = null
+        val request = authRequest.value ?: return
+        request.flow.cancel()
+        authRequest.compareAndSet(request, null)
     }
 
     /**
-     * Verifies [passphrase] by sealing and opening a probe, then turns key sync on and keeps the
-     * passphrase in memory for the rest of the process so the next run does not ask again.
+     * Verifies the current shared passphrase against the remote keys, if present.
+     * Returns null on success, or the failure for the settings page to show.
      */
-    suspend fun setSyncPassphrase(passphrase: String): Boolean {
-        if (passphrase.isEmpty()) return false
-        val probe = "zerotermux-sync-passphrase-probe".toByteArray()
-        val ok = runCatching {
-            SyncCipher.open(SyncCipher.seal(probe, passphrase, 0L), passphrase).contentEquals(probe)
-        }.getOrDefault(false)
-        if (!ok) return false
-        settings.setKeySyncEnabled(true)
-        cachedPassphrase = passphrase
-        return true
-    }
+    suspend fun setSyncPassphrase(passphrase: String): SyncFailure? = engine.setSyncPassphrase(passphrase)
+
+    /** Re-seals the existing remote keys. Returns null on success. */
+    suspend fun changeSyncPassphrase(oldPassphrase: String, newPassphrase: String): SyncFailure? =
+        engine.changeSyncPassphrase(oldPassphrase, newPassphrase)
 
     /** Turns key sync off; already-synced remote keys stay where they are. */
-    fun removeSyncPassphrase() {
-        settings.setKeySyncEnabled(false)
-        cachedPassphrase = null
-    }
+    fun removeSyncPassphrase() = engine.removeSyncPassphrase()
 
     fun setWorkersToken(token: String) = secrets.write(SyncSecrets.WORKERS_TOKEN, token)
     fun clearWorkersToken() = secrets.write(SyncSecrets.WORKERS_TOKEN, null)
@@ -216,14 +199,11 @@ internal class SyncService(
     fun clearWebdavPassword() = secrets.write(SyncSecrets.WEB_DAV_PASSWORD, null)
 
     private suspend fun requestPassphrase(purpose: SyncPassphrasePurpose): String? {
-        cachedPassphrase?.let { return it }
         val deferred = CompletableDeferred<String?>()
         passphraseDeferred = deferred
         passphraseRequest.value = SyncPassphraseRequest(purpose)
         return try {
-            deferred.await().also {
-                if (it != null) cachedPassphrase = it
-            }
+            deferred.await()
         } finally {
             passphraseDeferred = null
             passphraseRequest.value = null
@@ -289,9 +269,7 @@ internal class SyncService(
         val host = syncHost(config)
         val key = keyStore.find(config.authentication.keyId)
         val session = authenticate(host, key)
-        val files = session.openSftp()
-        val base = resolveBaseDirectory(files, config.directory)
-        return SftpSyncStore(files, base, onClose = { session.disconnect() })
+        return openSyncSftpStore(session, config.directory)
     }
 
     /**
@@ -305,10 +283,10 @@ internal class SyncService(
             throw SyncException(SyncFailure.NeedsInput, "the sync needs a person to answer a prompt")
         }
         val host = syncHost(config)
-        val session = SshConnector().connect(host, AutoSyncCallbacks(keyStore, config.authentication.keyId))
-        val files = session.openSftp()
-        val base = resolveBaseDirectory(files, config.directory)
-        return SftpSyncStore(files, base, onClose = { session.disconnect() })
+        val session = connectSsh(
+            host, AutoSyncCallbacks(keyStore, config.authentication.keyId), AUTO_HANDSHAKE_TIMEOUT_MS,
+        )
+        return openSyncSftpStore(session, config.directory)
     }
 
     private suspend fun authenticate(host: SshHost, key: SshKey?): SshClientSession {
@@ -323,6 +301,7 @@ internal class SyncService(
                 if (!deferred.complete(session)) scope.launch { session.disconnect() }
             },
             currentHost = { currentSyncHost() ?: host },
+            connect = { target, callbacks -> connectSsh(target, callbacks, 0L) },
         )
         val request = SyncAuthRequest(host, key, flow)
         authRequest.value = request
@@ -340,9 +319,15 @@ internal class SyncService(
         }
         try {
             return deferred.await()
+        } catch (e: CancellationException) {
+            flow.cancel()
+            deferred.cancel()
+            // Cancellation may have interrupted await after the connection was handed off.
+            if (!deferred.isCancelled) withContext(NonCancellable) { deferred.await().disconnect() }
+            throw e
         } finally {
             watcher.cancel()
-            if (authRequest.value === request) authRequest.value = null
+            authRequest.compareAndSet(request, null)
         }
     }
 
@@ -365,25 +350,16 @@ internal class SyncService(
         hostKey = config.hostKey,
     )
 
-    private suspend fun resolveBaseDirectory(files: SshFileStore, directory: String): String {
-        val trimmed = directory.trim().trimEnd('/')
-        if (trimmed.isNotEmpty()) {
-            if (trimmed.startsWith('/')) return trimmed
-            val home = runCatching { files.realpath(".") }.getOrDefault("/")
-            return "$home/$trimmed"
-        }
-        return runCatching { files.realpath(".") }.getOrDefault("/")
-    }
-
-    private fun SshConnectException.Kind.toSyncFailure(): SyncFailure = when (this) {
-        SshConnectException.Kind.Connect -> SyncFailure.Network
-        SshConnectException.Kind.HostKeyRefused, SshConnectException.Kind.AuthFailed -> SyncFailure.Auth
-        SshConnectException.Kind.Session -> SyncFailure.Remote
-    }
-
     private companion object {
         const val SYNC_HOST_ID = "sync"
+        const val AUTO_HANDSHAKE_TIMEOUT_MS = 15_000L
     }
+}
+
+internal fun SshConnectException.Kind.toSyncFailure(): SyncFailure = when (this) {
+    SshConnectException.Kind.Connect -> SyncFailure.Network
+    SshConnectException.Kind.HostKeyRefused, SshConnectException.Kind.AuthFailed -> SyncFailure.Auth
+    SshConnectException.Kind.Session -> SyncFailure.Remote
 }
 
 /**
