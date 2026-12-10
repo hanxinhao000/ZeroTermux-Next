@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
+import dev.zerotermux.common.inactiveWhile
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
@@ -67,9 +68,11 @@ internal fun LazyListScope.sshHostItems(
     connectingId: String?,
     onOpenSsh: (String) -> Unit,
     onEditSsh: (String) -> Unit,
+    /** True while the environment list is in multi-select, which SSH hosts take no part in. */
+    inactive: Boolean,
 ) {
     item(key = "ssh-hosts-title") {
-        Box(Modifier.animateItem()) { HomeGroupHeading(stringResource(R.string.ssh_hosts)) }
+        Box(Modifier.animateItem().inactiveWhile(inactive)) { HomeGroupHeading(stringResource(R.string.ssh_hosts)) }
     }
     itemsIndexed(hosts, key = { _, host -> host.id }) { index, host ->
         SshHostRow(
@@ -80,7 +83,7 @@ internal fun LazyListScope.sshHostItems(
             last = index == hosts.lastIndex,
             onConnect = { onOpenSsh(host.id) },
             onEdit = { onEditSsh(host.id) },
-            modifier = Modifier.animateItem(),
+            modifier = Modifier.animateItem().inactiveWhile(inactive),
         )
     }
 }

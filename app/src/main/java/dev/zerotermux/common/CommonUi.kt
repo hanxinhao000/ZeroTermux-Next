@@ -53,6 +53,9 @@ import androidx.compose.runtime.remember
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -519,3 +522,36 @@ internal fun InlineTag(text: String, modifier: Modifier = Modifier) {
 
 /** Material's opacity for content that can't be used, so dimmed rows read the same everywhere. */
 private const val DISABLED_CONTENT_ALPHA = 0.38f
+
+/**
+ * Keeps an item in place but out of use while another mode owns the page, such as the home
+ * list's multi-select: it dims, takes no touches and leaves the accessibility tree. Staying in
+ * place matters because removing items above the one under the finger makes the list jump.
+ */
+@Composable
+internal fun Modifier.inactiveWhile(inactive: Boolean): Modifier = outOfUseWhile(inactive, DISABLED_CONTENT_ALPHA)
+
+/**
+ * Like [inactiveWhile] but fully transparent: the item disappears while still holding its
+ * space, so whatever replaces it in that mode does not change the layout around it.
+ */
+@Composable
+internal fun Modifier.hiddenWhile(hidden: Boolean): Modifier = outOfUseWhile(hidden, 0f)
+
+@Composable
+private fun Modifier.outOfUseWhile(outOfUse: Boolean, alpha: Float): Modifier {
+    val shown by animateFloatAsState(if (outOfUse) alpha else 1f, tween(SHORT_UI_TRANSITION_MS), label = "out of use")
+    return alpha(shown).then(
+        if (outOfUse) {
+            Modifier
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                    }
+                }
+                .clearAndSetSemantics {}
+        } else {
+            Modifier
+        },
+    )
+}

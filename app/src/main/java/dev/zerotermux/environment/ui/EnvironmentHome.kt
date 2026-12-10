@@ -89,6 +89,9 @@ import dev.zerotermux.settings.AppPermission
 import dev.zerotermux.settings.HomeDisplaySettings
 import dev.zerotermux.settings.ui.PermissionReminder
 import dev.zerotermux.ssh.SshHost
+import dev.zerotermux.common.inactiveWhile
+import androidx.compose.animation.AnimatedVisibility
+import dev.zerotermux.common.hiddenWhile
 import dev.zerotermux.ssh.ui.sshHostItems
 
 @Composable
@@ -128,7 +131,7 @@ internal fun EnvironmentHome(
     val environments = snapshot.environments
     val selecting = selectedIds != null
     val showLocal = display.showLocal && environments.isNotEmpty()
-    val showSsh = display.showSsh && sshHosts.isNotEmpty() && !selecting
+    val showSsh = display.showSsh && sshHosts.isNotEmpty()
     // Unreadable records are not a first run: the error card explains the empty list instead.
     val firstRun = !selecting && environments.isEmpty() && sshHosts.isEmpty() &&
         snapshot.recordsFailure == null
@@ -145,16 +148,18 @@ internal fun EnvironmentHome(
             modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         ) {
-            if (!selecting && missingPermissions.isNotEmpty()) {
+            // Items that take no part in a selection stay where they are, dimmed, so the row
+            // under the finger does not move when a long press starts one.
+            if (missingPermissions.isNotEmpty()) {
                 item(key = "permissions") {
-                    Box(Modifier.animateItem()) {
+                    Box(Modifier.animateItem().inactiveWhile(selecting)) {
                         PermissionReminder(missingPermissions, onDismiss = onDismissPermissions, onOpen = onOpenPermissions)
                     }
                 }
             }
-            if (!selecting && latest != null && latestEnvironment != null) {
+            if (latest != null && latestEnvironment != null) {
                 item(key = "continue") {
-                    Box(Modifier.animateItem()) {
+                    Box(Modifier.animateItem().inactiveWhile(selecting)) {
                         ContinueRow(latestEnvironment, relativeTime(latest.lastActiveAt, now)) { onResume(latest) }
                     }
                 }
@@ -176,14 +181,14 @@ internal fun EnvironmentHome(
                     ) }
                 }
             }
-            if (showSsh && display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh)
+            if (showSsh && display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh, inactive = selecting)
             if (showLocal) {
                 localEnvironmentItems(
                     snapshot, now, stackedRows, onDetails, onPrimary, selectedIds, onSelect, onSendReport,
                     deletingIds, pluginRuntimeNames,
                 )
             }
-            if (showSsh && !display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh)
+            if (showSsh && !display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh, inactive = selecting)
             // Hidden or empty lists used to leave a blank page; say why and offer an entry.
             if (!selecting && !firstRun && !showLocal && !showSsh) {
                 item(key = "empty") {
@@ -424,6 +429,8 @@ private fun EnvironmentRow(
         bottomStart = if (last) 20.dp else 0.dp,
         bottomEnd = if (last) 20.dp else 0.dp,
     )
+    // An environment being deleted takes no clicks at all, so it never joins a selection.
+    val selectable = environment.canDelete && !deleting
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
@@ -434,9 +441,6 @@ private fun EnvironmentRow(
             Column(
                 Modifier.animateContentSize(tween(SHORT_UI_TRANSITION_MS), Alignment.TopStart),
             ) {
-                // Termux native can't be exported or removed, so it never joins a selection;
-                // an environment being deleted takes no clicks at all.
-                val selectable = environment.canDelete && !deleting
                 val rowAction = when {
                     deleting -> Modifier
                     selected == null -> Modifier.actionRow(
@@ -476,41 +480,39 @@ private fun EnvironmentRow(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.weight(1f),
                     )
-                    // Entering or leaving selection swaps the row action and the selection circle in place.
-                    AnimatedContent(
-                        targetState = selected != null,
-                        transitionSpec = {
-                            (fadeIn(tween(SHORT_UI_TRANSITION_MS)) + scaleIn(tween(SHORT_UI_TRANSITION_MS), 0.8f)) togetherWith
-                                fadeOut(tween(SHORT_UI_TRANSITION_MS))
-                        },
-                        contentAlignment = Alignment.CenterEnd,
-                        label = "row trailing",
-                    ) { inSelection ->
-                        if (inSelection) {
-                            if (selectable) SelectionCircle(selected == true)
-                        } else if (!stacked) {
-                            AnimatedContent(
-                                // The install's kind, not its byte counts, decides the button.
-                                targetState = Triple(deleting, environment.status, environment.install?.let { it::class }),
-                                transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
-                                contentAlignment = Alignment.CenterEnd,
-                                label = "row action",
-                            ) { (isDeleting, status, _) ->
-                                if (isDeleting) {
-                                    CircularProgressIndicator(
-                                        Modifier.size(20.dp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        strokeWidth = 2.dp,
-                                    )
-                                } else {
-                                    EnvironmentAction(status, onPrimary, sessionCount > 0, compactFor = name, install = environment.install)
+                    // In selection the row action turns invisible but keeps its width and the
+                    // circle fades in over it, so text beside it does not rewrap and the row keeps
+                    // its height: a row that changed height would move the one under the finger.
+                    Box(contentAlignment = Alignment.CenterEnd) {
+                        if (!stacked) {
+                            Box(Modifier.hiddenWhile(selected != null)) {
+                                AnimatedContent(
+                                    // The install's kind, not its byte counts, decides the button.
+                                    targetState = Triple(deleting, environment.status, environment.install?.let { it::class }),
+                                    transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+                                    contentAlignment = Alignment.CenterEnd,
+                                    label = "row action",
+                                ) { (isDeleting, status, _) ->
+                                    if (isDeleting) {
+                                        CircularProgressIndicator(
+                                            Modifier.size(20.dp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        EnvironmentAction(status, onPrimary, sessionCount > 0, compactFor = name, install = environment.install)
+                                    }
                                 }
                             }
                         }
+                        SelectionMark(visible = selected != null && selectable, checked = selected == true)
                     }
                 }
-                if (stacked && selected == null && !deleting && environment.status != EnvironmentStatus.Starting) {
-                    Box(Modifier.fillMaxWidth().padding(end = 12.dp, bottom = 8.dp), Alignment.CenterEnd) {
+                if (stacked && !deleting && environment.status != EnvironmentStatus.Starting) {
+                    Box(
+                        Modifier.fillMaxWidth().padding(end = 12.dp, bottom = 8.dp).hiddenWhile(selected != null),
+                        Alignment.CenterEnd,
+                    ) {
                         EnvironmentAction(environment.status, onPrimary, sessionCount > 0, compactFor = name, install = environment.install)
                     }
                 }
@@ -543,6 +545,18 @@ private fun EnvironmentRow(
                 }
             }
         }
+    }
+}
+
+/** The selection circle, fading and growing in where the row action was. */
+@Composable
+private fun SelectionMark(visible: Boolean, checked: Boolean) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + scaleIn(tween(SHORT_UI_TRANSITION_MS), 0.8f),
+        exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)),
+    ) {
+        SelectionCircle(checked)
     }
 }
 
