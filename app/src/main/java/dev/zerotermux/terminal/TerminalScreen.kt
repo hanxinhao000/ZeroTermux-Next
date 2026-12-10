@@ -38,7 +38,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -247,7 +248,10 @@ internal fun TerminalScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().background(terminalBg).imePadding()) {
+    // The terminal takes the keyboard's final height as soon as the keyboard starts to move,
+    // instead of following the animation: every intermediate height resized the terminal and
+    // reflowed its whole screen, which showed as a flash. The keyboard then slides in below.
+    Column(Modifier.fillMaxSize().background(terminalBg).windowInsetsPadding(WindowInsets.imeAnimationTarget)) {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Row(
                 Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 64.dp).padding(end = 4.dp),
