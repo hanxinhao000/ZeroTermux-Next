@@ -16,6 +16,8 @@ import java.io.File
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -844,14 +846,64 @@ class RootfsInstallerTest {
     }
 
     @Test
-    fun resetDropsThePickedCopyClaim() = runBlocking {
-        // startService parks install() after the claim but before the job launches; reset()
-        // in that window is what deleting the environment does to a copy still waiting.
-        val gate = java.util.concurrent.CountDownLatch(1)
-        val started = java.util.concurrent.CountDownLatch(1)
+    fun `a job cancelled before its first dispatch leaves no picked-copy claim`() = runBlocking {
+        // The dispatcher parks the install block until runAll: cancelling while it is
+        // still queued is the pre-dispatch cancel that must not leak the picked-copy
+        // claim — installSteps never ran, so nothing would ever release it.
+        val dispatcher = QueuedDispatcher()
         val installer = RootfsInstaller(
             filesDir = filesDir,
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            scope = CoroutineScope(SupervisorJob() + dispatcher),
+            networkState = network,
+            fetch = { _, _, _ -> DownloadResult.IoError("local imports never fetch") },
+            unpack = { _, staging, _, _, _, _ ->
+                staging.mkdirs()
+                RootfsUnpack.Result.Success(files = 1)
+            },
+            setup = { _, _ -> },
+            startService = {},
+            dispatcher = dispatcher,
+        )
+        val picked = pickedArchive()
+        val env = localEnvironment(archive = picked)
+        try {
+            installer.install(env)
+            // A queued coroutine only completes its cancellation when the dispatcher runs
+            // its block, so the drain — not cancelAndWait's join — is what ends the job.
+            installer.cancel(env.id)
+            dispatcher.runAll()
+            installer.cancelAndWait(env.id)
+            assertFalse(
+                "a job that never ran must not keep the picked copy claimed",
+                PickedBackups.distroIsSoleClaimant(env.id, picked),
+            )
+            assertTrue(picked.isFile)
+            // The environment still installs: the retry claims the copy inside its
+            // job and stages it into the download slot like any local import.
+            installer.install(env)
+            dispatcher.runAll()
+            val deadline = System.currentTimeMillis() + 10_000
+            while (installer.stateOf(env.id) !is RootfsInstall.Installed &&
+                System.currentTimeMillis() < deadline
+            ) {
+                Thread.sleep(10)
+            }
+            assertEquals(RootfsInstall.Installed, installer.stateOf(env.id))
+            assertFalse(picked.exists())
+        } finally {
+            PickedBackups.releaseDistro(filesDir, env.id)
+        }
+    }
+
+    @Test
+    fun resetOnAQueuedInstallLeavesTheCopyForTheRecord() = runBlocking {
+        // install() parks before the job's first dispatch; until then the picked copy
+        // is protected by the environment record, not a claim — reset() has nothing
+        // to release, and the record keeps the copy for the install that never ran.
+        val dispatcher = QueuedDispatcher()
+        val installer = RootfsInstaller(
+            filesDir = filesDir,
+            scope = CoroutineScope(SupervisorJob() + dispatcher),
             networkState = network,
             fetch = { _, _, _ -> DownloadResult.IoError("unused") },
             unpack = { _, staging, _, _, _, _ ->
@@ -859,24 +911,32 @@ class RootfsInstallerTest {
                 RootfsUnpack.Result.Success(files = 1)
             },
             setup = { _, _ -> },
-            startService = {
-                started.countDown()
-                gate.await()
-            },
+            startService = {},
+            dispatcher = dispatcher,
         )
         val picked = pickedArchive()
         val env = localEnvironment(archive = picked)
-        val caller = Thread { installer.install(env) }
-        caller.start()
-        assertTrue(started.await(10, java.util.concurrent.TimeUnit.SECONDS))
-        // The claim protects the copy from the sweep while the install is still pending.
-        PickedBackups.sweep(filesDir, emptyList())
-        assertTrue(picked.isFile)
-        installer.reset(env.id)
-        assertFalse("reset released the claim and deleted the copy", picked.exists())
-        gate.countDown()
-        caller.join(10_000)
-        installer.cancelAndWait(env.id)
+        try {
+            installer.install(env)
+            PickedBackups.sweep(filesDir, listOf(env))
+            assertTrue(picked.isFile)
+            installer.reset(env.id)
+            PickedBackups.sweep(filesDir, listOf(env))
+            assertTrue("the record still needs the copy", picked.isFile)
+            // A later install claims the copy inside its job and stages it as usual.
+            installer.install(env)
+            dispatcher.runAll()
+            val deadline = System.currentTimeMillis() + 10_000
+            while (installer.stateOf(env.id) !is RootfsInstall.Installed &&
+                System.currentTimeMillis() < deadline
+            ) {
+                Thread.sleep(10)
+            }
+            assertEquals(RootfsInstall.Installed, installer.stateOf(env.id))
+            assertFalse(picked.exists())
+        } finally {
+            PickedBackups.releaseDistro(filesDir, env.id)
+        }
     }
 
     @Test
@@ -908,5 +968,26 @@ class RootfsInstallerTest {
         }
         assertTrue(installer.stateOf(env.id) is RootfsInstall.Failed)
         assertFalse(File(filesDir, "environments/42/rootfs.tmp").exists())
+    }
+}
+
+/**
+ * A dispatcher that parks every block until the test drains it, so a test decides
+ * exactly when a launched coroutine gets its first dispatch — the window a
+ * pre-dispatch cancel lives in.
+ */
+private class QueuedDispatcher : CoroutineDispatcher() {
+    private val queue = java.util.concurrent.ConcurrentLinkedQueue<Runnable>()
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        queue += block
+    }
+
+    /** Runs every block queued so far; a block re-queues itself at each suspension. */
+    fun runAll() {
+        while (true) {
+            val next = queue.poll() ?: return
+            next.run()
+        }
     }
 }

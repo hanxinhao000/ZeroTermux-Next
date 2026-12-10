@@ -117,15 +117,6 @@ internal class RootfsInstaller(
                 setState(environment.id, RootfsInstall.Installed)
                 return
             }
-            // A backup import's picked copy is claimed until the install stages it into the
-            // download slot; installSteps releases the claim at that point or when it turns
-            // out nothing will read the copy, and a retry re-claims the same path.
-            if (source.url.startsWith(LOCAL_FILE_PREFIX)) {
-                PickedBackups.claimDistro(
-                    environment.id,
-                    File(source.url.removePrefix(LOCAL_FILE_PREFIX)),
-                )
-            }
             _activeJobs.update { it + 1 }
             startService()
             scope.launch(dispatcher) { runInstall(environment, source) }
@@ -237,6 +228,14 @@ internal class RootfsInstaller(
 
     private suspend fun runInstall(environment: LinuxEnvironment, source: RootfsSource) {
         val id = environment.id
+        // A backup import's picked copy is claimed inside the job, not in install(): a job
+        // cancelled before its first dispatch never runs this and can never leak a claim —
+        // installSteps releases it at staging time or when nothing will read the copy, and
+        // a retry re-claims the same path. Until then the environment record is what keeps
+        // the copy alive against PickedBackups.sweep.
+        if (source.url.startsWith(LOCAL_FILE_PREFIX)) {
+            PickedBackups.claimDistro(id, File(source.url.removePrefix(LOCAL_FILE_PREFIX)))
+        }
         try {
             val result = installSteps(environment, source)
             setState(id, result)
