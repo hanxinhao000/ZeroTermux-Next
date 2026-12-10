@@ -529,22 +529,32 @@ abstract class GenerateUpstreamAssetsTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val registry: RegularFileProperty
 
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val disclaimers: ConfigurableFileCollection
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
     @TaskAction
     fun copy() {
-        val target = outputDir.get().asFile.resolve("upstream")
-        target.deleteRecursively()
-        registry.get().asFile.copyTo(target.resolve(registry.get().asFile.name))
+        val root = outputDir.get().asFile
+        root.deleteRecursively()
+        registry.get().asFile.copyTo(root.resolve("upstream/${registry.get().asFile.name}"))
+        disclaimers.forEach { it.copyTo(root.resolve("disclaimer/${it.name}")) }
     }
 }
 
 // Registered as a generated asset directory so every task reading assets, lint included,
-// depends on the copy.
+// depends on the copy. The disclaimer is read from the repository's own DISCLAIMER files so
+// the text in the app and the text on GitHub cannot drift apart.
 val generateUpstreamAssets = tasks.register<GenerateUpstreamAssetsTask>("generateUpstreamAssets") {
-    description = "Copies the upstream registry files the app reads into generated assets"
+    description = "Copies the upstream registry and the disclaimer the app reads into generated assets"
     registry.set(rootProject.layout.projectDirectory.file("upstream/termux-bootstrap.json"))
+    disclaimers.from(
+        rootProject.layout.projectDirectory.file("DISCLAIMER.md"),
+        rootProject.layout.projectDirectory.file("DISCLAIMER.en.md"),
+    )
 }
 
 androidComponents {

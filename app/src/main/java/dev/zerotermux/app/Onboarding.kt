@@ -51,6 +51,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.heading
+import dev.zerotermux.common.keepWordsTogether
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
@@ -238,8 +244,9 @@ private fun Statement(onRead: () -> Unit) {
 @Composable
 private fun DisclaimerReader(onClose: () -> Unit) {
     val context = LocalContext.current
-    val text = remember(context) {
-        context.resources.openRawResource(R.raw.disclaimer).bufferedReader().use { it.readText() }.trim()
+    val language = LocalConfiguration.current.locales[0]?.language
+    val blocks = remember(context, language) {
+        context.assets.open(disclaimerAsset(language)).bufferedReader().use { parseDisclaimer(it.readText()) }
     }
     BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -256,11 +263,45 @@ private fun DisclaimerReader(onClose: () -> Unit) {
                 style = MaterialTheme.typography.titleLarge,
             )
         }
-        Text(
-            text,
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.bodyMedium,
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp),
+        ) {
+            items(blocks) { DisclaimerBlockView(it) }
+        }
+    }
+}
+
+@Composable
+private fun DisclaimerBlockView(block: DisclaimerBlock) {
+    val typography = MaterialTheme.typography
+    when (block) {
+        is DisclaimerBlock.Chapter -> Text(
+            remember(block) { keepWordsTogether(block.text) },
+            Modifier.padding(top = 32.dp, bottom = 4.dp).semantics { heading() },
+            style = typography.titleLarge,
         )
+        is DisclaimerBlock.Article -> Text(
+            remember(block) { keepWordsTogether(block.text) },
+            Modifier.padding(top = 20.dp, bottom = 4.dp).semantics { heading() },
+            style = typography.titleSmall,
+        )
+        is DisclaimerBlock.Emphasis -> Text(
+            remember(block) { keepWordsTogether(block.text) },
+            Modifier.padding(vertical = 2.dp),
+            style = typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        is DisclaimerBlock.Paragraph -> Text(
+            remember(block) { keepWordsTogether(block.text) },
+            Modifier.padding(vertical = 6.dp),
+            style = typography.bodyMedium,
+        )
+        is DisclaimerBlock.Bullet -> Row(Modifier.padding(start = 8.dp, top = 2.dp, bottom = 2.dp)) {
+            Text("•", Modifier.width(16.dp), style = typography.bodyMedium)
+            Text(remember(block) { keepWordsTogether(block.text) }, style = typography.bodyMedium)
+        }
+        DisclaimerBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 16.dp))
     }
 }
 
