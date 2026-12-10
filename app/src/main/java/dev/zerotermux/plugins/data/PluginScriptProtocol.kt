@@ -85,25 +85,28 @@ internal object PluginScriptProtocol {
      * failing the call. The first malformed line makes the whole output invalid.
      */
     internal class StreamDecoder(private val eventsAfterResponse: Boolean = false) {
-        /** The decoded final response; null until the `ok` line arrives and validates. */
-        var response: PluginResponse? = null
+        /**
+         * The decoded final response; null until the `ok` line arrives and validates.
+         * [feed] runs on the runner's pipe-reader thread while callers poll [responded]
+         * on their own, so the fields are volatile: [responded] must never turn true
+         * before the payload it stands for is visible.
+         */
+        @Volatile var response: PluginResponse? = null
             private set
 
         /** Why the output was rejected, when a line could not be used. */
-        var invalid: String? = null
+        @Volatile var invalid: String? = null
             private set
 
         /**
          * The stream has its answer: an `ok` line arrived, or a malformed line already
          * doomed it. Persistent callers stop waiting on this.
          */
-        val responded: Boolean get() = sawOk || invalid != null
-
-        private var sawOk = false
+        val responded: Boolean get() = response != null || invalid != null
 
         fun feed(line: String, onEvent: (PluginScriptEvent) -> Unit = {}) {
             if (invalid != null || line.isBlank()) return
-            if (sawOk) {
+            if (response != null) {
                 if (eventsAfterResponse) {
                     // A persistent script keeps writing after its answer; only event-shaped
                     // objects reach the caller, everything else is ignored like log noise.
@@ -119,13 +122,10 @@ internal object PluginScriptProtocol {
             }
             when (val decoded = decodeLine(line)) {
                 is ScriptLine.Invalid -> invalid = decoded.detail
-                is ScriptLine.Response -> {
-                    sawOk = true
-                    when (val result = decodeResponse(decoded.text)) {
-                        is DecodedResponse.Response -> response = result.response
-                        is DecodedResponse.Invalid -> invalid = result.detail
-                        DecodedResponse.MissingOk -> invalid = "response has no boolean ok"
-                    }
+                is ScriptLine.Response -> when (val result = decodeResponse(decoded.text)) {
+                    is DecodedResponse.Response -> response = result.response
+                    is DecodedResponse.Invalid -> invalid = result.detail
+                    DecodedResponse.MissingOk -> invalid = "response has no boolean ok"
                 }
                 is ScriptLine.Event -> onEvent(decoded.event)
                 ScriptLine.Ignored -> Unit

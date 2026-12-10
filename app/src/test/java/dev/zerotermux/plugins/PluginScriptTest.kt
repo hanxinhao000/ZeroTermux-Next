@@ -1,6 +1,9 @@
 package dev.zerotermux.plugins
 
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -463,6 +466,35 @@ class PluginScriptTest {
         assertEquals(listOf(PluginScriptEvent.Status("still up")), events)
         assertNull(decoder.invalid)
         assertNotNull(decoder.response)
+    }
+
+    @Test
+    fun streamDecoderResponseIsVisibleOnceRespondedTurnsTrue() {
+        // feed() runs on the runner's pipe-reader thread while runPersistent polls
+        // `responded` on its own; once it turns true the response must be there.
+        // The big payload widens the decode window so the poll lands inside it.
+        val line = """{"ok":true,"text":"${"x".repeat(256 * 1024)}"}"""
+        repeat(20) {
+            val decoder = PluginScriptProtocol.StreamDecoder(eventsAfterResponse = true)
+            val polling = CountDownLatch(1)
+            val feeder = thread {
+                polling.await()
+                decoder.feed(line)
+            }
+            var violated = false
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            polling.countDown()
+            while (System.nanoTime() < deadline) {
+                if (decoder.responded) {
+                    violated = decoder.response == null
+                    break
+                }
+                Thread.yield()
+            }
+            feeder.join()
+            assertTrue(decoder.responded)
+            assertFalse("responded turned true before the response was visible", violated)
+        }
     }
 
     // endregion
