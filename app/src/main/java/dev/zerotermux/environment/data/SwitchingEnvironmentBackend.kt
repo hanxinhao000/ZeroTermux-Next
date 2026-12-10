@@ -106,7 +106,7 @@ internal class SwitchingEnvironmentBackend(
     override fun stop(id: Long) = active().stop(id)
     override fun repair(id: Long) = active().repair(id)
     override fun openSession(id: Long): Long? = active().openSession(id)
-    override fun newSession(id: Long): Long? = active().newSession(id)
+    override fun newSession(id: Long, title: String?): Long? = active().newSession(id, title)
     override fun closeSession(sessionId: Long) = active().closeSession(sessionId)
     override fun touchSession(sessionId: Long) = active().touchSession(sessionId)
     override fun createEnvironment(

@@ -12,9 +12,10 @@ internal sealed interface PluginCallResult {
     /**
      * The call failed; [kind] is null when the launch itself failed (bad spec, spawn
      * error). [message] is only the script's declared error; the interface words the
-     * failure itself per [kind], and raw stderr stays in the log.
+     * failure itself per [kind], and raw stderr stays in the log. [open] carries a URI
+     * the script still asked to open on an `ok: false` answer.
      */
-    data class Failed(val kind: ScriptFailureKind?, val message: String?) : PluginCallResult
+    data class Failed(val kind: ScriptFailureKind?, val message: String?, val open: String? = null) : PluginCallResult
 
     /** The environment has no files or a runtime that cannot host plugin scripts. */
     data object Unsupported : PluginCallResult

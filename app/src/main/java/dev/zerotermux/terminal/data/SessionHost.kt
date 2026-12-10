@@ -44,6 +44,13 @@ internal class SessionHost(context: Context) {
     private val live = mutableSetOf<Long>()
     /** Environment ids being deleted; no new process may spawn for them mid-delete. */
     private val blockedEnvironments = mutableSetOf<Long>()
+    /**
+     * Launch specs a caller pinned to a session before its first attach — plugin `run:
+     * session` scripts and one-off commands. An override lives until the session's process
+     * ends or the session closes, then [SessionOverride.onEnd] runs (deleting the request
+     * file a plugin session carried).
+     */
+    private val overrides = mutableMapOf<Long, SessionOverride>()
     private val _runningCount = MutableStateFlow(0)
     /** Bumped whenever a process starts or exits; the environment backend re-reads run stats on it. */
     private val _changes = MutableStateFlow(0L)
@@ -58,6 +65,16 @@ internal class SessionHost(context: Context) {
     @Synchronized
     fun pids(): Map<Long, Int> =
         sessions.filterKeys { it in live }.mapValues { it.value.pid }
+
+    /** The exit status the session's process reported, or null while it still runs. */
+    @Synchronized
+    fun exitCode(sessionId: Long): Int? = sessions[sessionId]?.exitStatus?.value
+
+    /** Pins [override]'s spec to [sessionId]; it applies to the session's first launch. */
+    @Synchronized
+    fun setOverride(sessionId: Long, override: SessionOverride) {
+        overrides[sessionId] = override
+    }
 
     /**
      * Starts the session's process without handing out the transport — the environment
@@ -79,7 +96,7 @@ internal class SessionHost(context: Context) {
             existing.close()
         }
         if (!environmentFilesPresent(appContext.filesDir, environment)) return false
-        val spec = launchSpec(environment, profile) ?: return false
+        val spec = launchSpec(session, environment, profile) ?: return false
         val process = try {
             PtyProcess.start(spec, INITIAL_COLUMNS, INITIAL_ROWS)
         } catch (e: Exception) {
@@ -105,7 +122,7 @@ internal class SessionHost(context: Context) {
         if (!environmentFilesPresent(appContext.filesDir, environment)) return null
         // Building the spec writes the session's DNS and /proc stand-ins, so it fails like a spawn.
         val process = try {
-            val spec = launchSpec(environment, profile) ?: return null
+            val spec = launchSpec(session, environment, profile) ?: return null
             PtyProcess.start(spec, INITIAL_COLUMNS, INITIAL_ROWS)
         } catch (e: Exception) {
             return FailedTransport()
@@ -131,6 +148,7 @@ internal class SessionHost(context: Context) {
                 live -= sessionId
                 _runningCount.value = live.size
                 _changes.value++
+                overrides.remove(sessionId)?.onEnd?.invoke()
             }
         }
     }
@@ -169,6 +187,7 @@ internal class SessionHost(context: Context) {
     /** Removes the session's process bookkeeping without closing it; the caller holds the lock. */
     private fun detach(sessionId: Long): PtyProcess? {
         val process = sessions.remove(sessionId) ?: return null
+        overrides.remove(sessionId)?.onEnd?.invoke()
         if (live.remove(sessionId)) {
             _runningCount.value = live.size
             _changes.value++
@@ -201,9 +220,18 @@ internal class SessionHost(context: Context) {
         sessions.keys.toList().forEach(::close)
     }
 
-    /** The LaunchSpec for [environment]; null for runtimes that cannot open a session. */
-    private fun launchSpec(environment: LinuxEnvironment, profile: RuntimeProfile?): LaunchSpec? =
-        environmentLaunchSpec(appContext.filesDir, paths, environment, profile)
+    /**
+     * The LaunchSpec for [session]: its pinned [SessionOverride] when one was registered,
+     * otherwise the environment's normal session launch. Null for runtimes that cannot
+     * open a session.
+     */
+    private fun launchSpec(
+        session: TerminalSession,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+    ): LaunchSpec? = synchronized(this) {
+        overrides[session.id]?.spec
+    } ?: environmentLaunchSpec(appContext.filesDir, paths, environment, profile)
 
     private companion object {
         // The surface reports the real size right after attach; these only cover the gap.
@@ -262,3 +290,13 @@ internal object RealSessions {
     /** A transport that reports the session ended at once, for envs that cannot run for real. */
     fun endedTransport(): TerminalTransport = FailedTransport()
 }
+
+/**
+ * A launch pinned to one session before its first attach: [spec] replaces the environment's
+ * own session launch, and [onEnd] runs once when the session's process exits or the session
+ * closes — the plugin session's request-file cleanup hangs here.
+ */
+internal class SessionOverride(
+    val spec: LaunchSpec,
+    val onEnd: (() -> Unit)? = null,
+)

@@ -17,6 +17,7 @@ import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PLUGIN_ID
 import dev.zerotermux.plugins.PACKAGE_MANAGER_KEYS
 import dev.zerotermux.plugins.PluginRequires
+import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.RequiredCommand
 import dev.zerotermux.plugins.RuntimeContribution
 import dev.zerotermux.plugins.TerminalActionContribution
@@ -431,6 +432,7 @@ private fun readTerminalActions(
             title = readText(item, "title", "$path.title", problems),
             script = script,
             panel = panel,
+            run = readRunMode(item, "$path.run", problems),
         )
     }
 }
@@ -446,6 +448,7 @@ private fun readPanels(contributes: JSONObject, problems: MutableList<ManifestPr
             title = readText(item, "title", "$path.title", problems),
             schema = readPath(item, "schema", "$path.schema", problems),
             script = readPath(item, "script", "$path.script", problems),
+            run = readRunMode(item, "$path.run", problems),
         )
     }
 }
@@ -606,6 +609,23 @@ private fun readOptionalPath(
     }
     if (!isPackagePath(value)) problems += ManifestProblem(Kind.InvalidPath, path)
     return value
+}
+
+/** `run` is "background" or "session"; absent means background, anything else is reported. */
+private fun readRunMode(
+    parent: JSONObject,
+    path: String,
+    problems: MutableList<ManifestProblem>,
+): PluginRunMode {
+    if (!isPresent(parent, "run")) return PluginRunMode.Background
+    return when (val value = parent.opt("run")) {
+        "background" -> PluginRunMode.Background
+        "session" -> PluginRunMode.Session
+        else -> {
+            problems += ManifestProblem(Kind.UnknownValue, path)
+            PluginRunMode.Background
+        }
+    }
 }
 
 private fun readOptionalString(

@@ -230,6 +230,42 @@ internal fun writeIfChanged(file: File, content: String) {
     }
 }
 
+/**
+ * Replaces the guest program of a session [LaunchSpec] — the same surgery the plugin script
+ * launcher does, for callers that are not plugin scripts (a `run: session` contribution's
+ * `sh <script>` comes through [dev.zerotermux.plugins.data.PluginScriptLaunch] instead).
+ * Returns null for engines without a recognized program position (chroot/ruri, AVF).
+ */
+internal fun LaunchSpec.withGuestProgram(program: String, args: List<String>): LaunchSpec? {
+    val replacement = listOf(program) + args
+    return when {
+        // PRoot specs run `<env> -i KEY=VALUE… <program> <args…>`; the first argument
+        // without '=' after the env executable is the program.
+        executable.endsWith("libproot.so") -> {
+            var envIndex = -1
+            for (i in 0 until arguments.size - 1) {
+                if (arguments[i].endsWith("/env") && arguments[i + 1] == "-i") {
+                    envIndex = i
+                    break
+                }
+            }
+            if (envIndex < 0) return null
+            var programStart = envIndex + 2
+            while (programStart < arguments.size && '=' in arguments[programStart]) programStart++
+            if (programStart >= arguments.size) return null
+            copy(arguments = arguments.subList(0, programStart) + replacement)
+        }
+        // chroot-ng specs end `<workdir> <rootfs> <program> <args…>` after `-w`.
+        executable.endsWith("libchrootng.so") -> {
+            val wIndex = arguments.indexOf("-w")
+            val programStart = wIndex + 3
+            if (wIndex < 0 || programStart >= arguments.size) return null
+            copy(arguments = arguments.subList(0, programStart) + replacement)
+        }
+        else -> null
+    }
+}
+
 private fun rootfsSession(
     environment: LinuxEnvironment,
     profile: RuntimeProfile?,

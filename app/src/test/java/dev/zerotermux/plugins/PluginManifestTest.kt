@@ -501,6 +501,28 @@ class PluginManifestTest {
     }
 
     @Test
+    fun runModeParsesOnActionsAndPanels() {
+        // Absent means background; "session" opens a terminal session instead.
+        val plain = manifest()
+        assertEquals(PluginRunMode.Background, plain.contributions.terminalActions[0].run)
+        assertEquals(PluginRunMode.Background, plain.contributions.panels[0].run)
+
+        val session = manifest {
+            firstOf(this, "terminalActions").put("run", "session")
+            firstOf(this, "panels").put("run", "session")
+        }
+        assertEquals(PluginRunMode.Session, session.contributions.terminalActions[0].run)
+        assertEquals(PluginRunMode.Session, session.contributions.panels[0].run)
+
+        val bad = validManifest()
+        firstOf(bad, "terminalActions").put("run", "foreground")
+        assertProblems(
+            parse(bad),
+            ProblemKind.UnknownValue to "contributes.terminalActions[0].run",
+        )
+    }
+
+    @Test
     fun backgroundTaskIntervalHasAMinimum() {
         val missing = validManifest()
         firstOf(missing, "backgroundTasks").remove("everyMinutes")

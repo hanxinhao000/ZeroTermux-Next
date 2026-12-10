@@ -32,20 +32,23 @@ internal object PluginScriptLaunch {
 
     /**
      * Termux environment: the prefix paths sit under the bound com.termux prefix.
-     * [extraEnv] holds the request's `ZT_*` variables as `KEY`/`value` pairs.
+     * [extraEnv] holds the request's `ZT_*` variables as `KEY`/`value` pairs;
+     * [requestFile] names a file inside the data directory whose guest path becomes
+     * `ZT_REQUEST` — the session run mode's request delivery.
      */
     fun termuxProot(
         base: LaunchSpec,
         plugin: PluginFiles,
         script: String,
         extraEnv: Map<String, String> = emptyMap(),
+        requestFile: String? = null,
     ): LaunchSpec {
         val guestPlugin = "$TERMUX_PREFIX$GUEST_OPT_PLUGINS/${plugin.id}"
         val guestData = "$TERMUX_PREFIX$GUEST_VAR_PLUGINS/${plugin.id}"
         return base.withPluginProot(
             envPath = "$TERMUX_PREFIX/bin/env",
             binds = pluginBinds(plugin, guestPlugin, guestData, readOnly = false),
-            envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData) + extraEnvPairs(extraEnv),
+            envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData, extraEnv, requestFile),
             program = listOf("$TERMUX_PREFIX/bin/sh", guestScriptPath(guestPlugin, script)),
         )
     }
@@ -56,13 +59,14 @@ internal object PluginScriptLaunch {
         plugin: PluginFiles,
         script: String,
         extraEnv: Map<String, String> = emptyMap(),
+        requestFile: String? = null,
     ): LaunchSpec {
         val guestPlugin = "$GUEST_OPT_PLUGINS/${plugin.id}"
         val guestData = "$GUEST_VAR_PLUGINS/${plugin.id}"
         return base.withPluginProot(
             envPath = "/usr/bin/env",
             binds = pluginBinds(plugin, guestPlugin, guestData, readOnly = false),
-            envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData) + extraEnvPairs(extraEnv),
+            envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData, extraEnv, requestFile),
             program = listOf("/bin/sh", guestScriptPath(guestPlugin, script)),
         )
     }
@@ -73,12 +77,13 @@ internal object PluginScriptLaunch {
         plugin: PluginFiles,
         script: String,
         extraEnv: Map<String, String> = emptyMap(),
+        requestFile: String? = null,
     ): LaunchSpec {
         val guestPlugin = "$GUEST_OPT_PLUGINS/${plugin.id}"
         val guestData = "$GUEST_VAR_PLUGINS/${plugin.id}"
         return base.withPluginChrootNg(
             binds = pluginBinds(plugin, guestPlugin, guestData, readOnly = true),
-            envPairs = (pluginEnvPairs(plugin.id, guestPlugin, guestData) + extraEnvPairs(extraEnv))
+            envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData, extraEnv, requestFile)
                 .flatMap { listOf("-E", it) },
             program = listOf("/bin/sh", guestScriptPath(guestPlugin, script)),
         )
@@ -98,12 +103,24 @@ internal object PluginScriptLaunch {
         return listOf("-b", pluginBind, "-b", "${plugin.dataDir}:$guestData")
     }
 
-    /** `KEY=VALUE` guest environment pairs; chroot-ng turns them into `-E` args. */
-    private fun pluginEnvPairs(id: String, guestPlugin: String, guestData: String): List<String> = listOf(
-        "ZT_PLUGIN_DIR=$guestPlugin",
-        "ZT_PLUGIN_DATA=$guestData",
-        "ZT_PLUGIN_ID=$id",
-    )
+    /**
+     * `KEY=VALUE` guest environment pairs; chroot-ng turns them into `-E` args.
+     * [requestFile] is a plain file name inside the data directory: the guest sees the
+     * data directory at [guestData], so `ZT_REQUEST` points at `<guestData>/<requestFile>`.
+     */
+    private fun pluginEnvPairs(
+        id: String,
+        guestPlugin: String,
+        guestData: String,
+        extraEnv: Map<String, String>,
+        requestFile: String?,
+    ): List<String> = buildList {
+        add("ZT_PLUGIN_DIR=$guestPlugin")
+        add("ZT_PLUGIN_DATA=$guestData")
+        add("ZT_PLUGIN_ID=$id")
+        addAll(extraEnvPairs(extraEnv))
+        if (requestFile != null) add("ZT_REQUEST=$guestData/$requestFile")
+    }
 
     /** The request's `ZT_*` variables as `KEY=VALUE` pairs, after the plugin's own. */
     private fun extraEnvPairs(extraEnv: Map<String, String>): List<String> =

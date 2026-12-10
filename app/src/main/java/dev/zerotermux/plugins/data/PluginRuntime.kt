@@ -17,13 +17,14 @@ import dev.zerotermux.plugins.PluginEnvironmentInfo
 import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginPanelData
 import dev.zerotermux.plugins.PluginPanelResult
-import dev.zerotermux.plugins.PluginResponse
-import dev.zerotermux.plugins.ScriptFailureKind
-import dev.zerotermux.plugins.panelItems
 import dev.zerotermux.plugins.PluginRequest
+import dev.zerotermux.plugins.PluginResponse
+import dev.zerotermux.plugins.PluginScriptEvent
 import dev.zerotermux.plugins.PluginScriptResult
 import dev.zerotermux.plugins.SCRIPT_HOST_RUNTIMES
 import dev.zerotermux.plugins.ScriptFailure
+import dev.zerotermux.plugins.ScriptFailureKind
+import dev.zerotermux.plugins.panelItems
 import dev.zerotermux.plugins.scriptRunsAsRoot
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.data.runtimePaths
@@ -52,9 +53,9 @@ internal class PluginRuntime(context: Context) {
     /**
      * One script call. [kind] picks the default timeout unless [timeoutMs] overrides it —
      * the `runtime.*` and `task.run` kinds have no default because their callers decide.
-     * [values] is the request payload (form values, the selected panel item). The plugin
-     * must be enabled and apply to [environment] — the callers filter contributions,
-     * this does not check again.
+     * [values] is the request payload (form values, the selected panel item). Event lines
+     * the script prints reach [onEvent] while it runs. The plugin must be enabled and
+     * apply to [environment] — the callers filter contributions, this does not check again.
      */
     suspend fun call(
         plugin: InstalledPlugin,
@@ -64,14 +65,19 @@ internal class PluginRuntime(context: Context) {
         script: String,
         values: Map<String, Any?> = emptyMap(),
         timeoutMs: Long? = null,
+        onEvent: (PluginScriptEvent) -> Unit = {},
     ): PluginCallResult {
         val request = pluginRequest(environment, profile, kind, values)
         // Building the spec touches the filesystem (rootfs checks, resolv.conf, the data
         // directory), so it runs on the IO dispatcher like the process spawn itself. The
         // request's ZT_* variables ride the same spec as environment pairs.
-        val variables = PluginScriptProtocol.environmentVariables(request)
         val spec = try {
-            withContext(Dispatchers.IO) { scriptSpec(plugin, environment, profile, script, variables) }
+            withContext(Dispatchers.IO) {
+                scriptSpec(
+                    plugin, environment, profile, script,
+                    PluginScriptProtocol.environmentVariables(request),
+                )
+            }
         } catch (e: IOException) {
             // Launch errors are internal; the interface words the failure itself.
             return PluginCallResult.Failed(kind = null, message = null)
@@ -82,7 +88,11 @@ internal class PluginRuntime(context: Context) {
             val timeout = timeoutMs
                 ?: PluginScriptProtocol.defaultTimeoutMs(kind)
                 ?: error("plugin call $kind has no timeout")
-            when (val result = PluginScriptRunner.run(spec, request, timeout)) {
+            when (
+                val result = PluginScriptRunner.run(
+                    spec, PluginScriptProtocol.encodeRequest(request), timeout, onEvent = onEvent,
+                )
+            ) {
                 is PluginScriptResult.Responded -> PluginCallResult.Responded(result.response)
                 is PluginScriptResult.Failed -> {
                     logScriptFailure(plugin, kind, result.failure)
@@ -108,9 +118,15 @@ internal class PluginRuntime(context: Context) {
         panel: PanelContribution,
         environment: LinuxEnvironment,
         profile: RuntimeProfile?,
+        onEvent: (PluginScriptEvent) -> Unit = {},
     ): PluginPanelResult {
         val schema = readSchema(plugin, panel) ?: return PluginPanelResult.Failed(null)
-        return when (val result = call(plugin, environment, profile, PluginKind.PanelLoad, panel.script)) {
+        return when (
+            val result = call(
+                plugin, environment, profile, PluginKind.PanelLoad, panel.script,
+                onEvent = onEvent,
+            )
+        ) {
             PluginCallResult.Unsupported -> PluginPanelResult.Unsupported
             is PluginCallResult.Failed -> PluginPanelResult.Failed(result.message)
             is PluginCallResult.Responded -> {
@@ -129,15 +145,6 @@ internal class PluginRuntime(context: Context) {
             }
         }
     }
-
-    /** Submits a panel's values (or the tapped list item's id under "item") to its script. */
-    suspend fun submitPanel(
-        plugin: InstalledPlugin,
-        panel: PanelContribution,
-        environment: LinuxEnvironment,
-        profile: RuntimeProfile?,
-        values: Map<String, Any?>,
-    ): PluginCallResult = call(plugin, environment, profile, PluginKind.PanelSubmit, panel.script, values)
 
     /** Writes the failure's diagnostics — kind, exit status, stderr tail — to logcat. */
     private fun logScriptFailure(plugin: InstalledPlugin, kind: PluginKind, failure: ScriptFailure) {
@@ -159,17 +166,22 @@ internal class PluginRuntime(context: Context) {
 
     /**
      * The session launch for [environment] with the plugin's files bound in and `sh <script>`
-     * as the program. Null when the environment cannot host scripts.
+     * as the program. Null when the environment cannot host scripts. [extraEnv] are extra
+     * guest `KEY=VALUE` pairs (the protocol-2 `ZT_*` variables); [requestFile] names a file
+     * inside the data directory exposed to the guest as `ZT_REQUEST` for session runs.
      */
-    private fun scriptSpec(
+    suspend fun scriptSpec(
         plugin: InstalledPlugin,
         environment: LinuxEnvironment,
         profile: RuntimeProfile?,
         script: String,
-        extraEnv: Map<String, String>,
+        extraEnv: Map<String, String> = emptyMap(),
+        requestFile: String? = null,
     ): LaunchSpec? {
         if (!supportsScripts(environment)) return null
-        val base = environmentLaunchSpec(appContext.filesDir, paths, environment, profile) ?: return null
+        val base = withContext(Dispatchers.IO) {
+            environmentLaunchSpec(appContext.filesDir, paths, environment, profile)
+        } ?: return null
         val files = PluginScriptLaunch.PluginFiles(
             id = plugin.id,
             dir = File(pluginsRoot, plugin.id).resolve(plugin.manifest.version).path,
@@ -178,9 +190,11 @@ internal class PluginRuntime(context: Context) {
         )
         if (!File(files.dir).isDirectory) return null
         return when (environment.runtime) {
-            RuntimeKind.Termux -> PluginScriptLaunch.termuxProot(base, files, script, extraEnv)
-            RuntimeKind.PRoot, RuntimeKind.Plugin -> PluginScriptLaunch.rootfsProot(base, files, script, extraEnv)
-            RuntimeKind.ChrootNg -> PluginScriptLaunch.rootfsChrootNg(base, files, script, extraEnv)
+            RuntimeKind.Termux -> PluginScriptLaunch.termuxProot(base, files, script, extraEnv, requestFile)
+            RuntimeKind.PRoot, RuntimeKind.Plugin ->
+                PluginScriptLaunch.rootfsProot(base, files, script, extraEnv, requestFile)
+            RuntimeKind.ChrootNg ->
+                PluginScriptLaunch.rootfsChrootNg(base, files, script, extraEnv, requestFile)
             else -> null
         }
     }
@@ -190,7 +204,7 @@ internal class PluginRuntime(context: Context) {
      * identity and whether its scripts run as uid 0. An environment whose os-release is
      * not on record yet reports [OsReleaseInfo.EMPTY] — plugins match it like any other.
      */
-    private fun pluginRequest(
+    internal fun pluginRequest(
         environment: LinuxEnvironment,
         profile: RuntimeProfile?,
         kind: PluginKind,
@@ -221,16 +235,22 @@ internal class PluginRuntime(context: Context) {
         responseTimeoutMs: Long,
     ): PluginRuntimeCall {
         val request = pluginRequest(environment, null, kind, emptyMap())
-        val variables = PluginScriptProtocol.environmentVariables(request)
         val spec = try {
-            withContext(Dispatchers.IO) { scriptSpec(plugin, environment, null, script, variables) }
+            scriptSpec(
+                plugin, environment, null, script,
+                PluginScriptProtocol.environmentVariables(request),
+            )
         } catch (e: IOException) {
             return PluginRuntimeCall.Failed(kind = null, message = null)
         } catch (e: RuntimeException) {
             return PluginRuntimeCall.Failed(kind = null, message = null)
         } ?: return PluginRuntimeCall.Unsupported
         return try {
-            when (val result = PluginScriptRunner.runPersistent(spec, request, responseTimeoutMs)) {
+            when (
+                val result = PluginScriptRunner.runPersistent(
+                    spec, PluginScriptProtocol.encodeRequest(request), responseTimeoutMs,
+                )
+            ) {
                 is PluginScriptRunner.PersistentScriptResult.Ready ->
                     PluginRuntimeCall.Ready(result.response, result.call)
                 is PluginScriptRunner.PersistentScriptResult.Failed -> {

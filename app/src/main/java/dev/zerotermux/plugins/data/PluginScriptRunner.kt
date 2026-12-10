@@ -8,16 +8,24 @@ import java.io.OutputStream
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
-import dev.zerotermux.plugins.PluginRequest
+import dev.zerotermux.plugins.BackgroundScriptResult
 import dev.zerotermux.plugins.PluginResponse
+import dev.zerotermux.plugins.PluginScriptEvent
 import dev.zerotermux.plugins.PluginScriptResult
 import dev.zerotermux.plugins.ScriptFailure
 import dev.zerotermux.plugins.ScriptFailureKind
@@ -56,24 +64,36 @@ internal object PluginScriptRunner {
     private const val SPAWN_SCRIPT = "echo \$\$ >\"\$1\"; shift; exec \"\$@\""
 
     /**
-     * Runs [request] under [spec]. [timeoutMs] must be positive; [maxOutput] is
-     * the standard-output cap in bytes. A failure to spawn the process throws
-     * [IOException] instead of producing a [PluginScriptResult]. Cancelling the
-     * call kills the process tree before the cancellation proceeds.
+     * Background runs outlive the call that started them, so their waiters live on a
+     * process-wide scope; the app's death ends them and the registry marks them interrupted.
+     */
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Runs the encoded request [requestJson] under [spec]. [timeoutMs] must be positive;
+     * [maxOutput] is the standard-output cap in bytes. Standard output is JSON Lines: event
+     * lines reach [onEvent] as they arrive and the `ok` line becomes the response. A failure
+     * to spawn the process throws [IOException] instead of producing a
+     * [PluginScriptResult]. Cancelling the call kills the process tree before the
+     * cancellation proceeds.
      */
     suspend fun run(
         spec: LaunchSpec,
-        request: PluginRequest,
+        requestJson: String,
         timeoutMs: Long,
         maxOutput: Int = PluginScriptProtocol.DEFAULT_MAX_OUTPUT,
+        onEvent: (PluginScriptEvent) -> Unit = {},
     ): PluginScriptResult {
         require(timeoutMs > 0) { "timeoutMs must be positive" }
         require(maxOutput > 0) { "maxOutput must be positive" }
         return withContext(Dispatchers.IO) {
             val spawned = spawn(spec)
-            writeRequestAsync(spawned.process, request)
-            val stdout = PipeReader(spawned.process.inputStream, limit = maxOutput) {
+            writeRequestAsync(spawned.process, requestJson)
+            val decoder = PluginScriptProtocol.StreamDecoder()
+            val stdout = LineReader(spawned.process.inputStream, maxOutput, onOverflow = {
                 killTree(spawned, force = true)
+            }) { line ->
+                decoder.feed(line, onEvent)
             }
             val stderr = PipeReader(spawned.process.errorStream, keepTail = true)
             try {
@@ -102,7 +122,7 @@ internal object PluginScriptRunner {
                     exitCode = if (spawned.process.isAlive) -1 else spawned.process.exitValue(),
                     timedOut = timedOut,
                     stdoutOverflowed = stdout.overflowed(),
-                    stdout = stdout.text(),
+                    decoder = decoder,
                     stderrTail = stderr.text(),
                 )
             } catch (e: CancellationException) {
@@ -116,14 +136,16 @@ internal object PluginScriptRunner {
     /**
      * Spawns [spec] for a call that answers and then keeps running — the `runtime.start`
      * supervisor. The request goes to standard input as usual, but instead of waiting for
-     * the process to exit this waits up to [responseTimeoutMs] for the first complete JSON
-     * object on standard output. Once it arrives the process stays alive under the returned
-     * [PersistentScriptCall]; the caller owns its lifetime through [PersistentScriptCall.close].
-     * A process that exits or stays silent past the deadline is killed like a timed-out call.
+     * the process to exit this waits up to [responseTimeoutMs] for the first line carrying
+     * `ok` on standard output. Once it arrives the process stays alive under the returned
+     * [PersistentScriptCall]; the caller owns its lifetime through
+     * [PersistentScriptCall.close]. Event lines — before and after the response — reach
+     * [PersistentScriptCall.events]. A process that exits or stays silent past the
+     * deadline is killed like a timed-out call.
      */
     suspend fun runPersistent(
         spec: LaunchSpec,
-        request: PluginRequest,
+        requestJson: String,
         responseTimeoutMs: Long,
         maxOutput: Int = PluginScriptProtocol.DEFAULT_MAX_OUTPUT,
     ): PersistentScriptResult {
@@ -131,9 +153,13 @@ internal object PluginScriptRunner {
         require(maxOutput > 0) { "maxOutput must be positive" }
         return withContext(Dispatchers.IO) {
             val spawned = spawn(spec)
-            writeRequestAsync(spawned.process, request)
-            val stdout = ResponseReader(spawned.process.inputStream, maxOutput) {
+            writeRequestAsync(spawned.process, requestJson)
+            val decoder = PluginScriptProtocol.StreamDecoder(eventsAfterResponse = true)
+            val events = MutableSharedFlow<PluginScriptEvent>(extraBufferCapacity = 64)
+            val stdout = LineReader(spawned.process.inputStream, maxOutput, onOverflow = {
                 killTree(spawned, force = true)
+            }) { line ->
+                decoder.feed(line) { events.tryEmit(it) }
             }
             val stderr = PipeReader(spawned.process.errorStream, keepTail = true)
             var ready = false
@@ -146,37 +172,29 @@ internal object PluginScriptRunner {
             try {
                 val deadline = System.nanoTime() +
                     TimeUnit.MILLISECONDS.toNanos(responseTimeoutMs)
-                while (!stdout.responded && spawned.process.isAlive &&
+                while (!decoder.responded && spawned.process.isAlive &&
                     System.nanoTime() < deadline
                 ) {
                     delay(EXIT_POLL_MS)
                 }
                 when {
-                    stdout.responded -> when (
-                        val decoded = PluginScriptProtocol.decodeResponse(stdout.responseText())
-                    ) {
-                        is DecodedResponse.Response -> {
-                            ready = true
-                            PersistentScriptResult.Ready(decoded.response, PersistentScriptCall(spawned))
-                        }
-                        is DecodedResponse.Invalid -> {
-                            killTree(spawned, force = true)
-                            drainStderr()
-                            PersistentScriptResult.Failed(
-                                ScriptFailure(
-                                    ScriptFailureKind.InvalidJson,
-                                    stderrTail = stderr.text(),
-                                    detail = decoded.detail,
-                                ),
-                            )
-                        }
-                        DecodedResponse.MissingOk -> {
-                            killTree(spawned, force = true)
-                            drainStderr()
-                            PersistentScriptResult.Failed(
-                                ScriptFailure(ScriptFailureKind.MissingOk, stderrTail = stderr.text()),
-                            )
-                        }
+                    decoder.responded && decoder.invalid == null -> {
+                        ready = true
+                        PersistentScriptResult.Ready(
+                            decoder.response!!,
+                            PersistentScriptCall(spawned, events),
+                        )
+                    }
+                    decoder.invalid != null -> {
+                        killTree(spawned, force = true)
+                        drainStderr()
+                        PersistentScriptResult.Failed(
+                            ScriptFailure(
+                                ScriptFailureKind.InvalidJson,
+                                stderrTail = stderr.text(),
+                                detail = decoder.invalid,
+                            ),
+                        )
                     }
                     spawned.process.isAlive -> {
                         // The deadline passed with no response: same treatment as a timeout.
@@ -209,7 +227,7 @@ internal object PluginScriptRunner {
                             PluginScriptProtocol.exitedEarlyFailure(
                                 exitCode = spawned.process.exitValue(),
                                 stdoutOverflowed = stdout.overflowed(),
-                                stdout = stdout.responseText(),
+                                decoder = decoder,
                                 stderrTail = stderr.text(),
                             ),
                         )
@@ -231,11 +249,45 @@ internal object PluginScriptRunner {
     }
 
     /**
+     * Spawns [spec] for a run with no time limit — a user-triggered background operation.
+     * The request goes to standard input as usual and standard output decodes as JSON
+     * Lines exactly like [run]; the difference is that nothing here ever times out.
+     * The returned [BackgroundScriptCall] carries the outcome once the process ends and
+     * its [BackgroundScriptCall.cancel] sends SIGTERM, then SIGKILL after the cancel
+     * grace period.
+     */
+    suspend fun startBackground(
+        spec: LaunchSpec,
+        requestJson: String,
+        maxOutput: Int = PluginScriptProtocol.DEFAULT_MAX_OUTPUT,
+        onEvent: (PluginScriptEvent) -> Unit = {},
+    ): BackgroundScriptCall {
+        require(maxOutput > 0) { "maxOutput must be positive" }
+        return withContext(Dispatchers.IO) {
+            val spawned = spawn(spec)
+            writeRequestAsync(spawned.process, requestJson)
+            val decoder = PluginScriptProtocol.StreamDecoder()
+            val stdout = LineReader(spawned.process.inputStream, maxOutput, onOverflow = {
+                killTree(spawned, force = true)
+            }) { line ->
+                decoder.feed(line, onEvent)
+            }
+            val stderr = PipeReader(spawned.process.errorStream, keepTail = true)
+            BackgroundScriptCall(spawned, decoder, stdout, stderr)
+        }
+    }
+
+    /**
      * Blocks on [Process.waitFor] inside [runInterruptible]: zero wakeups while the
      * process runs, and coroutine cancellation interrupts the wait instead of polling.
      */
     private suspend fun awaitExit(process: Process, timeoutMs: Long): Boolean =
         runInterruptible { process.waitFor(timeoutMs, TimeUnit.MILLISECONDS) }
+
+    /** Waits for the process to exit with no deadline; cancellation still interrupts it. */
+    private suspend fun awaitExit(process: Process) {
+        runInterruptible { process.waitFor() }
+    }
 
     /**
      * A spawned engine plus its pid, learned from the wrapper's pid file. [treePids]
@@ -255,6 +307,8 @@ internal object PluginScriptRunner {
      */
     class PersistentScriptCall internal constructor(
         private val spawned: Spawned,
+        /** Event lines the supervisor prints after (and before) its response. */
+        val events: SharedFlow<PluginScriptEvent>,
     ) {
         val alive: Boolean get() = spawned.process.isAlive
 
@@ -272,6 +326,60 @@ internal object PluginScriptRunner {
             awaitExit(spawned.process, KILL_WAIT_MS)
             runCatching { spawned.process.inputStream.close() }
             runCatching { spawned.process.errorStream.close() }
+        }
+    }
+
+    /**
+     * A background run in flight: [await] suspends until the process ends and yields its
+     * [BackgroundScriptResult]; [cancel] asks the whole process tree to stop — SIGTERM
+     * first, SIGKILL after [PluginScriptProtocol.CANCEL_GRACE_MS] — and the run then
+     * reports [BackgroundScriptResult.Cancelled]. Both are idempotent.
+     */
+    class BackgroundScriptCall internal constructor(
+        private val spawned: Spawned,
+        private val decoder: PluginScriptProtocol.StreamDecoder,
+        private val stdout: LineReader,
+        private val stderr: PipeReader,
+    ) {
+        private val cancelRequested = AtomicBoolean(false)
+        private val done: Deferred<BackgroundScriptResult> = backgroundScope.async { finish() }
+
+        suspend fun await(): BackgroundScriptResult = done.await()
+
+        fun cancel() {
+            if (done.isCompleted || !cancelRequested.compareAndSet(false, true)) return
+            killTree(spawned, force = false)
+            backgroundScope.launch {
+                delay(PluginScriptProtocol.CANCEL_GRACE_MS)
+                if (spawned.process.isAlive) killTree(spawned, force = true)
+            }
+        }
+
+        private suspend fun finish(): BackgroundScriptResult {
+            awaitExit(spawned.process)
+            // Same bounded grace as run(): grandchildren may hold the pipes open.
+            coroutineScope {
+                val outDone = async { stdout.await(READER_GRACE_MS) }
+                val errDone = async { stderr.await(READER_GRACE_MS) }
+                outDone.await()
+                errDone.await()
+            }
+            runCatching { spawned.process.inputStream.close() }
+            runCatching { spawned.process.errorStream.close() }
+            if (cancelRequested.get()) return BackgroundScriptResult.Cancelled
+            return when (
+                val result = PluginScriptProtocol.interpret(
+                    exitCode = if (spawned.process.isAlive) -1 else spawned.process.exitValue(),
+                    timedOut = false,
+                    stdoutOverflowed = stdout.overflowed(),
+                    decoder = decoder,
+                    stderrTail = stderr.text(),
+                )
+            ) {
+                is PluginScriptResult.Responded ->
+                    BackgroundScriptResult.Responded(result.response)
+                is PluginScriptResult.Failed -> BackgroundScriptResult.Failed(result.failure)
+            }
         }
     }
 
@@ -423,10 +531,10 @@ internal object PluginScriptRunner {
     }
 
     /** Writes the request and closes standard input so the script sees end of file. */
-    private fun writeRequest(stream: OutputStream, request: PluginRequest) {
+    private fun writeRequest(stream: OutputStream, requestJson: String) {
         try {
             stream.use {
-                it.write(PluginScriptProtocol.encodeRequest(request).toByteArray(StandardCharsets.UTF_8))
+                it.write(requestJson.toByteArray(StandardCharsets.UTF_8))
             }
         } catch (e: IOException) {
             // The script may exit before reading its request; its exit status and
@@ -435,9 +543,9 @@ internal object PluginScriptRunner {
     }
 
     /** The request write runs beside the readers; nobody waits on it past the call's end. */
-    private fun writeRequestAsync(process: Process, request: PluginRequest) {
+    private fun writeRequestAsync(process: Process, requestJson: String) {
         thread(isDaemon = true, name = "plugin-script-stdin") {
-            writeRequest(process.outputStream, request)
+            writeRequest(process.outputStream, requestJson)
         }
     }
 
@@ -447,7 +555,7 @@ internal object PluginScriptRunner {
      * for standard output (past it [onOverflow] fires once); [keepTail] keeps only
      * the last [PluginScriptProtocol.STDERR_TAIL_BYTES] for standard error.
      */
-    private class PipeReader(
+    class PipeReader(
         private val input: InputStream,
         private val limit: Int = Int.MAX_VALUE,
         private val keepTail: Boolean = false,
@@ -503,24 +611,26 @@ internal object PluginScriptRunner {
     }
 
     /**
-     * Reads standard output until the first complete JSON object arrives, then keeps
-     * draining the pipe so a chatty supervisor cannot block on a full buffer. Bytes past
-     * the object are discarded; bytes before it stay in [buffer] for diagnostics.
+     * Reads standard output as JSON Lines: bytes accumulate until a `\n` and each complete
+     * line goes to [onLine]; a trailing line without a newline is delivered when the pipe
+     * closes. The byte count is capped at [limit] — past it [onOverflow] fires once and
+     * further lines are dropped while the pipe keeps draining so a runaway script cannot
+     * block on a full buffer. `\n` never occurs inside a multi-byte UTF-8 sequence, so
+     * splitting on it cannot cut a character in half.
      */
-    private class ResponseReader(
+    class LineReader(
         private val input: InputStream,
         private val limit: Int,
         private val onOverflow: (() -> Unit)? = null,
+        private val onLine: (String) -> Unit,
     ) {
-        private val buffer = StringBuilder()
-        private var span: IntRange? = null
+        private val pending = ByteArrayOutputStream()
+        private var total = 0
         private var overflowed = false
         private val done = CountDownLatch(1)
 
-        val responded: Boolean get() = synchronized(buffer) { span != null }
-
         init {
-            thread(isDaemon = true, name = "plugin-script-response") {
+            thread(isDaemon = true, name = "plugin-script-lines") {
                 val chunk = ByteArray(READ_BUFFER)
                 try {
                     while (true) {
@@ -530,34 +640,63 @@ internal object PluginScriptRunner {
                             -1 // the stream was closed after the process died
                         }
                         if (read < 0) break
-                        var overflowNow = false
-                        synchronized(buffer) {
-                            if (span == null && !overflowed) {
-                                buffer.append(String(chunk, 0, read, StandardCharsets.UTF_8))
-                                if (buffer.length > limit) {
-                                    overflowed = true
-                                    overflowNow = true
-                                } else {
-                                    span = PluginScriptProtocol.jsonObjectSpan(buffer.toString())
-                                }
-                            }
+                        var start = 0
+                        for (i in 0 until read) {
+                            if (chunk[i] != '\n'.code.toByte()) continue
+                            emit(chunk, start, i)
+                            start = i + 1
                         }
-                        if (overflowNow) onOverflow?.invoke()
+                        if (start < read) append(chunk, start, read)
                     }
                 } finally {
+                    // The last line may end at EOF without a newline.
+                    synchronized(pending) {
+                        if (pending.size() > 0 && !overflowed) {
+                            onLine(String(pending.toByteArray(), StandardCharsets.UTF_8))
+                        }
+                    }
                     done.countDown()
                 }
             }
         }
 
-        /** The response object's text once [responded]; everything read so far otherwise. */
-        fun responseText(): String = synchronized(buffer) {
-            span?.let { buffer.substring(it.first, it.last + 1) } ?: buffer.toString()
+        private fun append(chunk: ByteArray, from: Int, to: Int) {
+            var overflowNow = false
+            synchronized(pending) {
+                if (overflowed) return
+                total += to - from
+                if (total > limit) {
+                    overflowed = true
+                    overflowNow = true
+                    pending.reset()
+                } else {
+                    pending.write(chunk, from, to - from)
+                }
+            }
+            if (overflowNow) onOverflow?.invoke()
+        }
+
+        private fun emit(chunk: ByteArray, from: Int, to: Int) {
+            var overflowNow = false
+            synchronized(pending) {
+                if (overflowed) return
+                total += to - from + 1 // the newline itself counts toward the cap
+                if (total > limit) {
+                    overflowed = true
+                    overflowNow = true
+                    pending.reset()
+                } else {
+                    pending.write(chunk, from, to - from)
+                    onLine(String(pending.toByteArray(), StandardCharsets.UTF_8))
+                    pending.reset()
+                }
+            }
+            if (overflowNow) onOverflow?.invoke()
         }
 
         /** Waits up to [timeoutMs] for the pipe to close; false means a writer still holds it. */
         fun await(timeoutMs: Long): Boolean = done.await(timeoutMs, TimeUnit.MILLISECONDS)
 
-        fun overflowed(): Boolean = synchronized(buffer) { overflowed }
+        fun overflowed(): Boolean = synchronized(pending) { overflowed }
     }
 }

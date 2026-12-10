@@ -12,6 +12,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -63,6 +64,16 @@ class PluginScriptTest {
         values = values,
     )
 
+    private fun requestJson(kind: PluginKind = PluginKind.Info): String =
+        PluginScriptProtocol.encodeRequest(request(kind = kind))
+
+    /** A decoder that already saw [lines], the way the runner feeds it. */
+    private fun fedDecoder(vararg lines: String): PluginScriptProtocol.StreamDecoder {
+        val decoder = PluginScriptProtocol.StreamDecoder()
+        lines.forEach { decoder.feed(it) }
+        return decoder
+    }
+
     /** The "spec" argument of every -b option, in order. */
     private fun bindSpecs(args: List<String>): List<String> =
         args.windowed(2).filter { it[0] == "-b" }.map { it[1] }
@@ -70,7 +81,7 @@ class PluginScriptTest {
     private fun envPairSpecs(args: List<String>): List<String> =
         args.windowed(2).filter { it[0] == "-E" }.map { it[1] }
 
-    // region encodeRequest
+    // region encode (protocol 2 request)
 
     @Test
     fun encodeRequestWritesTheProtocolEnvelope() {
@@ -91,11 +102,13 @@ class PluginScriptTest {
                         "force" to true,
                         "nested" to mapOf("a" to listOf(1, 2)),
                         "nothing" to null,
+                        "has-dash" to "skipped",
                     ),
                 ),
             ),
         )
         assertEquals(PluginScriptProtocol.PROTOCOL_VERSION, json.getInt("protocol"))
+        assertEquals(2, json.getInt("protocol"))
         assertEquals("panel.submit", json.getString("kind"))
         assertEquals("fr-CA", json.getString("locale"))
         val environment = json.getJSONObject("environment")
@@ -115,6 +128,7 @@ class PluginScriptTest {
         assertEquals(1, values.getJSONObject("nested").getJSONArray("a").getInt(0))
         assertEquals(2, values.getJSONObject("nested").getJSONArray("a").getInt(1))
         assertTrue(values.isNull("nothing"))
+        assertEquals("skipped", values.getString("has-dash"))
     }
 
     @Test
@@ -203,9 +217,14 @@ class PluginScriptTest {
     @Test
     fun encodeRequestWritesEmptyValuesAndEveryKindName() {
         for (kind in PluginKind.entries) {
-            val json = JSONObject(PluginScriptProtocol.encodeRequest(request(kind)))
+            val json = JSONObject(PluginScriptProtocol.encodeRequest(request(kind = kind)))
             assertEquals(kind.wireName, json.getString("kind"))
             assertEquals(0, json.getJSONObject("values").length())
+            assertEquals(7L, json.getJSONObject("environment").getLong("id"))
+            val variables = PluginScriptProtocol.environmentVariables(request(kind = kind))
+            assertEquals("1", variables["ZT_ROOT"])
+            assertEquals("proot", variables["ZT_RUNTIME"])
+            assertEquals("7", variables["ZT_ENV_ID"])
         }
         assertEquals(
             setOf(
@@ -322,9 +341,9 @@ class PluginScriptTest {
     fun defaultTimeoutsFollowTheProtocol() {
         assertEquals(10_000L, PluginScriptProtocol.defaultTimeoutMs(PluginKind.Info))
         assertEquals(30_000L, PluginScriptProtocol.defaultTimeoutMs(PluginKind.PanelLoad))
-        assertEquals(30_000L, PluginScriptProtocol.defaultTimeoutMs(PluginKind.PanelSubmit))
-        assertEquals(600_000L, PluginScriptProtocol.defaultTimeoutMs(PluginKind.Action))
+        // User-triggered contributions run in the background registry or a session: no cap.
         for (kind in listOf(
+            PluginKind.Action, PluginKind.PanelSubmit,
             PluginKind.RuntimeCreate, PluginKind.RuntimeStart, PluginKind.RuntimeStop,
             PluginKind.RuntimeStatus, PluginKind.TaskRun,
         )) {
@@ -336,25 +355,25 @@ class PluginScriptTest {
     fun interpretMapsOutcomesToResults() {
         val responded = PluginScriptProtocol.interpret(
             exitCode = 0, timedOut = false, stdoutOverflowed = false,
-            stdout = """{"ok":true,"text":"hi"}""", stderrTail = "",
+            decoder = fedDecoder("""{"ok":true,"text":"hi"}"""), stderrTail = "",
         )
         assertEquals("hi", (responded as PluginScriptResult.Responded).response.text)
 
         val timedOut = PluginScriptProtocol.interpret(
             exitCode = 0, timedOut = true, stdoutOverflowed = true,
-            stdout = """{"ok":true}""", stderrTail = "killed",
+            decoder = fedDecoder("""{"ok":true}"""), stderrTail = "killed",
         ) as PluginScriptResult.Failed
         assertEquals(ScriptFailureKind.Timeout, timedOut.failure.kind)
 
         val overflowed = PluginScriptProtocol.interpret(
             exitCode = 0, timedOut = false, stdoutOverflowed = true,
-            stdout = "", stderrTail = "",
+            decoder = fedDecoder(), stderrTail = "",
         ) as PluginScriptResult.Failed
         assertEquals(ScriptFailureKind.OutputTooLarge, overflowed.failure.kind)
 
         val exited = PluginScriptProtocol.interpret(
             exitCode = 3, timedOut = false, stdoutOverflowed = false,
-            stdout = """{"ok":false,"error":"denied"}""", stderrTail = "oops",
+            decoder = fedDecoder("""{"ok":false,"error":"denied"}"""), stderrTail = "oops",
         ) as PluginScriptResult.Failed
         assertEquals(ScriptFailureKind.ExitCode, exited.failure.kind)
         assertEquals(3, exited.failure.exitCode)
@@ -362,15 +381,85 @@ class PluginScriptTest {
 
         val invalid = PluginScriptProtocol.interpret(
             exitCode = 0, timedOut = false, stdoutOverflowed = false,
-            stdout = "junk", stderrTail = "",
+            decoder = fedDecoder("junk"), stderrTail = "",
         ) as PluginScriptResult.Failed
         assertEquals(ScriptFailureKind.InvalidJson, invalid.failure.kind)
 
         val missingOk = PluginScriptProtocol.interpret(
             exitCode = 0, timedOut = false, stdoutOverflowed = false,
-            stdout = """{"text":"hi"}""", stderrTail = "",
+            decoder = fedDecoder("""{"text":"hi"}"""), stderrTail = "",
         ) as PluginScriptResult.Failed
         assertEquals(ScriptFailureKind.MissingOk, missingOk.failure.kind)
+    }
+
+    @Test
+    fun streamDecoderCollectsEventsAndReadsTheResponse() {
+        val events = mutableListOf<PluginScriptEvent>()
+        val decoder = PluginScriptProtocol.StreamDecoder()
+        decoder.feed("""{"progress":0.4}""") { events += it }
+        decoder.feed("""{"status":"刷新索引"}""") { events += it }
+        decoder.feed("""{"progress":null}""") { events += it }
+        decoder.feed("""{"open":"https://example.com"}""") { events += it }
+        decoder.feed("""{"ok":true,"message":"done"}""")
+        assertEquals(
+            listOf(
+                PluginScriptEvent.Progress(0.4),
+                PluginScriptEvent.Status("刷新索引"),
+                PluginScriptEvent.Progress(null),
+                PluginScriptEvent.Open("https://example.com"),
+            ),
+            events,
+        )
+        assertTrue(decoder.responded)
+        assertEquals("done", decoder.response?.message)
+        assertNull(decoder.invalid)
+    }
+
+    @Test
+    fun streamDecoderRejectsMalformedAndOutOfRangeEventsQuietly() {
+        val events = mutableListOf<PluginScriptEvent>()
+        val decoder = PluginScriptProtocol.StreamDecoder()
+        // Unknown objects, malformed event values and non-object lines-that-are-JSON are
+        // not fatal before the response; a non-JSON line is.
+        decoder.feed("""{"future":true}""") { events += it }
+        decoder.feed("""{"progress":1.5}""") { events += it }
+        decoder.feed("""{"status":42}""") { events += it }
+        decoder.feed("""{"progress":"half"}""") { events += it }
+        assertTrue(events.isEmpty())
+        assertFalse(decoder.responded)
+        decoder.feed("""{"ok":true}""")
+        assertTrue(decoder.response?.ok == true)
+
+        // A line that is not JSON at all is malformed output, not an ignorable event.
+        val bad = PluginScriptProtocol.StreamDecoder()
+        bad.feed("this is not json")
+        assertNotNull(bad.invalid)
+        assertTrue(bad.responded)
+    }
+
+    @Test
+    fun streamDecoderRejectsDataAfterTheResponse() {
+        // The `ok` line must be the last one: anything after it fails the call.
+        for (tail in listOf("""{"progress":0.5}""", "plain text", """{"ok":false}""")) {
+            val decoder = PluginScriptProtocol.StreamDecoder()
+            decoder.feed("""{"ok":true}""")
+            decoder.feed(tail)
+            assertEquals("data after the final response", decoder.invalid)
+            assertTrue(decoder.responded)
+        }
+    }
+
+    @Test
+    fun streamDecoderForwardsOnlyEventsAfterResponseWhenAllowed() {
+        val events = mutableListOf<PluginScriptEvent>()
+        val decoder = PluginScriptProtocol.StreamDecoder(eventsAfterResponse = true)
+        decoder.feed("""{"ok":true}""") { events += it }
+        decoder.feed("""{"status":"still up"}""") { events += it }
+        decoder.feed("not json at all") { events += it }
+        decoder.feed("""{"ok":false}""") { events += it }
+        assertEquals(listOf(PluginScriptEvent.Status("still up")), events)
+        assertNull(decoder.invalid)
+        assertNotNull(decoder.response)
     }
 
     // endregion
@@ -547,7 +636,7 @@ class PluginScriptTest {
     fun runnerReturnsTheScriptResponse() = runBlocking {
         val result = PluginScriptRunner.run(
             shSpec("""cat >/dev/null; printf '%s' '{"ok":true,"text":"hello","values":{"n":1}}'"""),
-            request(),
+            requestJson(),
             timeoutMs = 10_000,
         )
         val responded = result as PluginScriptResult.Responded
@@ -557,9 +646,40 @@ class PluginScriptTest {
     }
 
     @Test
+    fun runnerStreamsEventsAndReturnsTheResponse() = runBlocking {
+        val events = mutableListOf<PluginScriptEvent>()
+        val result = PluginScriptRunner.run(
+            shSpec(
+                """cat >/dev/null; printf '%s\n' '{"progress":0.5}' '{"status":"working"}' '{"ok":true,"message":"done"}'""",
+            ),
+            requestJson(),
+            timeoutMs = 10_000,
+            onEvent = { events += it },
+        )
+        assertEquals("done", (result as PluginScriptResult.Responded).response.message)
+        assertEquals(
+            listOf(PluginScriptEvent.Progress(0.5), PluginScriptEvent.Status("working")),
+            events,
+        )
+    }
+
+    @Test
+    fun runnerFailsWhenDataFollowsTheResponse() = runBlocking {
+        // The `ok` line is the final response and must be the last line.
+        val result = PluginScriptRunner.run(
+            shSpec("""cat >/dev/null; printf '%s\n' '{"ok":true}' 'trailing'"""),
+            requestJson(),
+            timeoutMs = 10_000,
+        )
+        val failed = result as PluginScriptResult.Failed
+        assertEquals(ScriptFailureKind.InvalidJson, failed.failure.kind)
+        assertEquals("data after the final response", failed.failure.detail)
+    }
+
+    @Test
     fun runnerDeliversTheRequestOnStandardInput() = runBlocking {
         // cat echoes the request back; it is a JSON object without "ok".
-        val result = PluginScriptRunner.run(shSpec("cat"), request(), timeoutMs = 10_000)
+        val result = PluginScriptRunner.run(shSpec("cat"), requestJson(), timeoutMs = 10_000)
         val failed = result as PluginScriptResult.Failed
         assertEquals(ScriptFailureKind.MissingOk, failed.failure.kind)
     }
@@ -568,7 +688,7 @@ class PluginScriptTest {
     fun runnerKeepsAnOkFalseAnswerAsAResponse() = runBlocking {
         val result = PluginScriptRunner.run(
             shSpec("""cat >/dev/null; printf '%s' '{"ok":false,"error":"offline"}'"""),
-            request(),
+            requestJson(),
             timeoutMs = 10_000,
         )
         val responded = result as PluginScriptResult.Responded
@@ -580,7 +700,7 @@ class PluginScriptTest {
     fun runnerFailsOnTimeout() = runBlocking {
         val result = PluginScriptRunner.run(
             shSpec("sleep 30"),
-            request(),
+            requestJson(),
             timeoutMs = 500,
         )
         val failed = result as PluginScriptResult.Failed
@@ -591,7 +711,7 @@ class PluginScriptTest {
     fun runnerFailsOnOutputOverflow() = runBlocking {
         val result = PluginScriptRunner.run(
             shSpec("cat >/dev/null; while :; do echo x; done"),
-            request(),
+            requestJson(),
             timeoutMs = 10_000,
             maxOutput = 1024,
         )
@@ -603,7 +723,7 @@ class PluginScriptTest {
     fun runnerFailsOnNonZeroExitAndReadsStderr() = runBlocking {
         val result = PluginScriptRunner.run(
             shSpec("""cat >/dev/null; echo 'boom' >&2; exit 3"""),
-            request(),
+            requestJson(),
             timeoutMs = 10_000,
         )
         val failed = result as PluginScriptResult.Failed
@@ -617,7 +737,7 @@ class PluginScriptTest {
     fun runnerFailsOnNonZeroExitButKeepsJsonError() = runBlocking {
         val result = PluginScriptRunner.run(
             shSpec("""cat >/dev/null; printf '%s' '{"ok":false,"error":"denied"}' >&1; echo 'ignored' >&2; exit 1"""),
-            request(),
+            requestJson(),
             timeoutMs = 10_000,
         )
         val failed = result as PluginScriptResult.Failed
@@ -629,7 +749,7 @@ class PluginScriptTest {
     fun runnerFailsOnInvalidJson() = runBlocking {
         val result = PluginScriptRunner.run(
             shSpec("""cat >/dev/null; printf 'this is not json'"""),
-            request(),
+            requestJson(),
             timeoutMs = 10_000,
         )
         val failed = result as PluginScriptResult.Failed
@@ -640,7 +760,7 @@ class PluginScriptTest {
     @Test
     fun runnerKeepsOnlyTheStderrTail() = runBlocking {
         val script = """cat >/dev/null; for i in ${'$'}(seq 1 9000); do echo "stderrline${'$'}i" >&2; done; exit 1"""
-        val result = PluginScriptRunner.run(shSpec(script), request(), timeoutMs = 30_000)
+        val result = PluginScriptRunner.run(shSpec(script), requestJson(), timeoutMs = 30_000)
         val failed = result as PluginScriptResult.Failed
         assertEquals(ScriptFailureKind.ExitCode, failed.failure.kind)
         val tail = failed.failure.stderrTail
@@ -657,7 +777,7 @@ class PluginScriptTest {
         marker.delete()
         val result = PluginScriptRunner.run(
             shSpec("( sleep 2; touch '${marker.path}' ) & exec sleep 30"),
-            request(),
+            requestJson(),
             timeoutMs = 500,
         )
         val failed = result as PluginScriptResult.Failed
@@ -675,7 +795,7 @@ class PluginScriptTest {
         pidFile.delete()
         val result = PluginScriptRunner.run(
             shSpec("sleep 300 & echo \$! >'${pidFile.path}'; sleep 300"),
-            request(),
+            requestJson(),
             timeoutMs = 1_000,
         )
         val failed = result as PluginScriptResult.Failed
@@ -700,7 +820,7 @@ class PluginScriptTest {
         // hanging the call.
         val result = PluginScriptRunner.run(
             shSpec("""printf '%s' '{"ok":true,"text":"done"}'; (sleep 30) & exit 0"""),
-            request(),
+            requestJson(),
             timeoutMs = 10_000,
         )
         val responded = result as PluginScriptResult.Responded
@@ -710,7 +830,7 @@ class PluginScriptTest {
     @Test
     fun runnerCancellationKillsTheProcess() = runBlocking {
         val job = launch {
-            PluginScriptRunner.run(shSpec("sleep 30"), request(), timeoutMs = 60_000)
+            PluginScriptRunner.run(shSpec("sleep 30"), requestJson(), timeoutMs = 60_000)
         }
         delay(300)
         // Cancelling must unwind the wait and kill the process; a blocking waitFor would
@@ -767,36 +887,10 @@ class PluginScriptTest {
     }
 
     @Test
-    fun jsonObjectSpanFindsTheFirstCompleteObject() {
-        assertNull(PluginScriptProtocol.jsonObjectSpan(""))
-        assertNull(PluginScriptProtocol.jsonObjectSpan("no json here"))
-        assertNull(PluginScriptProtocol.jsonObjectSpan("""{"ok":true,"a":{"b":1"""))
-        assertEquals(
-            0 until 11,
-            PluginScriptProtocol.jsonObjectSpan("""{"ok":true}"""),
-        )
-        // Log lines before the response are skipped; the span ends at the balanced close.
-        assertEquals(
-            11 until 22,
-            PluginScriptProtocol.jsonObjectSpan("""noise then {"ok":true}"""),
-        )
-        // A brace inside a string does not close the object early: "}" is data, not depth.
-        assertEquals(
-            3 until 22,
-            PluginScriptProtocol.jsonObjectSpan("""xx {"ok":true,"s":"}"} more"""),
-        )
-        // The span ends at the first balanced close, ignoring what follows.
-        assertEquals(
-            0 until 11,
-            PluginScriptProtocol.jsonObjectSpan("""{"ok":true} trailing"""),
-        )
-    }
-
-    @Test
     fun runPersistentAnswersAndStaysAlive() = runBlocking {
         val result = PluginScriptRunner.runPersistent(
-            shSpec("""cat >/dev/null; printf '%s' '{"ok":true,"command":"serve","state":"running"}'; exec sleep 30"""),
-            request(PluginKind.RuntimeStart),
+            shSpec("""cat >/dev/null; printf '%s\n' '{"ok":true,"command":"serve","state":"running"}'; exec sleep 30"""),
+            requestJson(PluginKind.RuntimeStart),
             responseTimeoutMs = 10_000,
         )
         val ready = result as PluginScriptRunner.PersistentScriptResult.Ready
@@ -811,9 +905,9 @@ class PluginScriptTest {
         // The supervisor logs after answering; the call must still be Ready, not InvalidJson.
         val result = PluginScriptRunner.runPersistent(
             shSpec(
-                """cat >/dev/null; printf '%s' '{"ok":true}'; echo 'still running' >&2; exec sleep 30""",
+                """cat >/dev/null; printf '%s\n' '{"ok":true}'; echo 'still running' >&2; exec sleep 30""",
             ),
-            request(PluginKind.RuntimeStart),
+            requestJson(PluginKind.RuntimeStart),
             responseTimeoutMs = 10_000,
         )
         val ready = result as PluginScriptRunner.PersistentScriptResult.Ready
@@ -825,7 +919,7 @@ class PluginScriptTest {
     fun runPersistentFailsWhenTheScriptExitsBeforeAnswering() = runBlocking {
         val result = PluginScriptRunner.runPersistent(
             shSpec("""cat >/dev/null; echo 'boom' >&2; exit 3"""),
-            request(PluginKind.RuntimeStart),
+            requestJson(PluginKind.RuntimeStart),
             responseTimeoutMs = 10_000,
         )
         val failed = result as PluginScriptRunner.PersistentScriptResult.Failed
@@ -837,7 +931,7 @@ class PluginScriptTest {
     fun runPersistentTimesOutWhenNothingAnswers() = runBlocking {
         val result = PluginScriptRunner.runPersistent(
             shSpec("sleep 30"),
-            request(PluginKind.RuntimeStart),
+            requestJson(PluginKind.RuntimeStart),
             responseTimeoutMs = 500,
         )
         val failed = result as PluginScriptRunner.PersistentScriptResult.Failed
@@ -850,7 +944,7 @@ class PluginScriptTest {
         // output would; one that stays alive but never answers is a Timeout instead.
         val result = PluginScriptRunner.runPersistent(
             shSpec("""cat >/dev/null; printf 'not json'; exit 0"""),
-            request(PluginKind.RuntimeStart),
+            requestJson(PluginKind.RuntimeStart),
             responseTimeoutMs = 10_000,
         )
         val failed = result as PluginScriptRunner.PersistentScriptResult.Failed
@@ -864,7 +958,7 @@ class PluginScriptTest {
         val failure = PluginScriptProtocol.exitedEarlyFailure(
             exitCode = 0,
             stdoutOverflowed = false,
-            stdout = """{"ok":false,"error":"port busy"}""",
+            decoder = fedDecoder("""{"ok":false,"error":"port busy"}"""),
             stderrTail = "boom",
         )
         assertEquals(ScriptFailureKind.EarlyExit, failure.kind)
@@ -877,22 +971,22 @@ class PluginScriptTest {
     fun exitedEarlyFailureKeepsRealExitCodesAndDecodeFailures() {
         // A non-zero exit stays ExitCode even though the output was not JSON; the
         // decode failures a dead process can produce pass through unchanged.
-        val exit = PluginScriptProtocol.exitedEarlyFailure(3, false, "not json", "boom")
+        val exit = PluginScriptProtocol.exitedEarlyFailure(3, false, fedDecoder("not json"), "boom")
         assertEquals(ScriptFailureKind.ExitCode, exit.kind)
         assertEquals(3, exit.exitCode)
 
-        val invalid = PluginScriptProtocol.exitedEarlyFailure(0, false, "not json", "")
+        val invalid = PluginScriptProtocol.exitedEarlyFailure(0, false, fedDecoder("not json"), "")
         assertEquals(ScriptFailureKind.InvalidJson, invalid.kind)
 
-        val missing = PluginScriptProtocol.exitedEarlyFailure(0, false, """{"text":"hi"}""", "")
+        val missing = PluginScriptProtocol.exitedEarlyFailure(0, false, fedDecoder("""{"text":"hi"}"""), "")
         assertEquals(ScriptFailureKind.MissingOk, missing.kind)
     }
 
     @Test
     fun persistentAwaitExitReturnsPromptlyOnCancellation() = runBlocking {
         val result = PluginScriptRunner.runPersistent(
-            shSpec("""cat >/dev/null; printf '%s' '{"ok":true}'; exec sleep 30"""),
-            request(PluginKind.RuntimeStart),
+            shSpec("""cat >/dev/null; printf '%s\n' '{"ok":true}'; exec sleep 30"""),
+            requestJson(PluginKind.RuntimeStart),
             responseTimeoutMs = 10_000,
         )
         val ready = result as PluginScriptRunner.PersistentScriptResult.Ready
@@ -905,6 +999,85 @@ class PluginScriptTest {
         } finally {
             ready.call.close()
         }
+    }
+
+    @Test
+    fun runPersistentStreamsEventsAfterTheResponse() = runBlocking {
+        // A supervisor keeps reporting after its answer; the events flow carries them.
+        val result = PluginScriptRunner.runPersistent(
+            shSpec(
+                """cat >/dev/null; printf '%s\n' '{"ok":true}'; sleep 1; printf '%s\n' '{"status":"still up"}'; exec sleep 30""",
+            ),
+            requestJson(PluginKind.RuntimeStart),
+            responseTimeoutMs = 10_000,
+        )
+        val ready = result as PluginScriptRunner.PersistentScriptResult.Ready
+        try {
+            val event = withTimeout(5_000) { ready.call.events.first() }
+            assertEquals(PluginScriptEvent.Status("still up"), event)
+        } finally {
+            ready.call.close()
+        }
+    }
+
+    // endregion
+
+    // region background runs
+
+    @Test
+    fun backgroundRunDeliversTheRequestAndReturnsEventsAndResult() = runBlocking {
+        val events = mutableListOf<PluginScriptEvent>()
+        val call = PluginScriptRunner.startBackground(
+            shSpec(
+                """cat >/dev/null; printf '%s\n' '{"progress":0.25}' '{"status":"half"}'; printf '%s\n' '{"ok":true,"message":"finished"}'""",
+            ),
+            requestJson(PluginKind.Action),
+            onEvent = { events += it },
+        )
+        val result = call.await()
+        assertEquals("finished", (result as BackgroundScriptResult.Responded).response.message)
+        assertEquals(
+            listOf(PluginScriptEvent.Progress(0.25), PluginScriptEvent.Status("half")),
+            events,
+        )
+    }
+
+    @Test
+    fun backgroundCancelEndsTheRunAsCancelled() = runBlocking {
+        val call = PluginScriptRunner.startBackground(shSpec("sleep 30"), requestJson(PluginKind.Action))
+        delay(200)
+        call.cancel()
+        assertEquals(BackgroundScriptResult.Cancelled, call.await())
+    }
+
+    @Test
+    fun backgroundCancelEscalatesToSigkillAfterTheGracePeriod() = runBlocking {
+        // A script that ignores SIGTERM must still die: the runner escalates after
+        // CANCEL_GRACE_MS and the run still reports Cancelled, not a failure.
+        val call = PluginScriptRunner.startBackground(
+            shSpec("trap '' TERM; while :; do sleep 5; done"),
+            requestJson(PluginKind.Action),
+        )
+        delay(300)
+        val started = System.currentTimeMillis()
+        call.cancel()
+        assertEquals(BackgroundScriptResult.Cancelled, call.await())
+        val elapsed = System.currentTimeMillis() - started
+        assertTrue(
+            "cancel returned after ${elapsed}ms, before the ${PluginScriptProtocol.CANCEL_GRACE_MS}ms grace",
+            elapsed >= PluginScriptProtocol.CANCEL_GRACE_MS - 1_000,
+        )
+    }
+
+    @Test
+    fun backgroundRunKeepsAFailedOutcome() = runBlocking {
+        val call = PluginScriptRunner.startBackground(
+            shSpec("""cat >/dev/null; echo 'boom' >&2; exit 3"""),
+            requestJson(PluginKind.Action),
+        )
+        val result = call.await() as BackgroundScriptResult.Failed
+        assertEquals(ScriptFailureKind.ExitCode, result.failure.kind)
+        assertEquals(3, result.failure.exitCode)
     }
 
     // endregion

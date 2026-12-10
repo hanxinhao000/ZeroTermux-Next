@@ -48,7 +48,7 @@ private class StubBackend(val tag: String) : EnvironmentBackend {
     override fun stop(id: Long) { calls += "stop:$id" }
     override fun repair(id: Long) { calls += "repair:$id" }
     override fun openSession(id: Long): Long? { calls += "open:$id"; return null }
-    override fun newSession(id: Long): Long? { calls += "new:$id"; return null }
+    override fun newSession(id: Long, title: String?): Long? { calls += "new:$id"; return null }
     override fun closeSession(sessionId: Long) { calls += "close:$sessionId" }
     override fun touchSession(sessionId: Long) { calls += "touch:$sessionId" }
     override fun createEnvironment(
