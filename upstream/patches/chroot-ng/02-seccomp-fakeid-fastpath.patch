@@ -1,0 +1,412 @@
+seccomp+cred: answer fake-id getters in the filter, re-trap on drop
+
+With --fake-id 0:0 the four id getters have a constant answer, but the
+filter still trapped every one into the dispatcher: a SIGSYS, a
+~24 KiB handler frame and a credential lookup per call, ~1.1 us apiece
+on this hardware.
+
+The filter now returns RET_ERRNO|0 for getuid/geteuid/getgid/getegid
+themselves when the configured identity is 0:0 — the kernel answers 0
+without a signal. The gate-IP check runs first so the monitor's own
+re-issues still execute natively, and the getters leave the nsys trap
+list for that configuration only; getresuid/setters and a nonzero
+configured id trap exactly as before.
+
+Filters cannot be removed, so the fast answer has to be undone the
+moment a setter moves a reported id off 0. cng_cred_write_end stacks a
+13-insn overlay through seccomp(2) SECCOMP_FILTER_FLAG_TSYNC — every
+thread at once, since the credential set is shared — before publishing
+the new ids, so no getter can observe the new ids through the stale
+fast answer. The overlay re-traps exactly the four getters (through
+the same gate check) and ALLOWs everything else, deferring to the base
+filter's verdict: TRAP outranks the base's ERRNO|0 in the kernel's
+most-restrictive stacking. Guest seccomp(2) calls keep their ENOSYS —
+the syscall left the designed-ENOSYS list only so the monitor can
+issue it in-gate; cng_denied_syscall still refuses it on the -R tier.
+
+bpftest covers the fast path, the in-gate escape, the nonzero-id
+fallback and the overlay's own verdicts.
+
+
+diff --git a/include/cng/monitor.h b/include/cng/monitor.h
+index c577d05..63bd9e1 100644
+--- a/include/cng/monitor.h
++++ b/include/cng/monitor.h
+@@ -652,6 +652,12 @@ void cng_sigsys_body(struct cng_ucontext *uc, cng_siginfo_t *si);
+  * gate IP range, allows everything else). Returns 0 or -errno. */
+ int cng_install_seccomp(void);
+ 
++/* Stack the id-getter trap overlay on every thread (seccomp(2) TSYNC, prctl
++ * on the caller as fallback): called when the fake identity leaves 0:0 so
++ * getuid/geteuid/getgid/getegid reach the dispatcher for the real answer
++ * again. Returns 0 process-wide, 1 caller-only, -errno on failure. */
++int cng_seccomp_id_overlay(void);
++
+ /* Stack a second filter on the calling task when it enters a ptrace role:
+  * _traceall traps every syscall (a tracee must stop on all of them), _tracer
+  * traps only wait4/waitid/kill/process_vm_* (a tracer's answers must account
+@@ -677,9 +683,11 @@ int cng_install_seccomp_tracer(void);
+  * traces, and guest filters do not run under qemu-user at all. */
+ #define CNG_SECCOMP_TRACEALL_INSNS 24
+ #define CNG_SECCOMP_TRACER_INSNS   24
++#define CNG_SECCOMP_ID_OVERLAY_INSNS 13
+ struct sock_filter;
+ int cng_build_seccomp_traceall(struct sock_filter *f, int cap);
+ int cng_build_seccomp_tracer(struct sock_filter *f, int cap);
++int cng_build_seccomp_id_overlay(struct sock_filter *f, int cap);
+ 
+ /* Upper bound on the filter's instruction count: prologue + the designed-ENOSYS
+  * block + gate + the clone/prctl/ioctl/mmap/mprotect/mremap/wait/read blocks +
+diff --git a/include/cng/uapi.h b/include/cng/uapi.h
+index 5a92611..2e6e257 100644
+--- a/include/cng/uapi.h
++++ b/include/cng/uapi.h
+@@ -171,6 +171,8 @@ struct cng_prctl_mm_map {
+ /* seccomp */
+ #define CNG_SECCOMP_MODE_FILTER      2
+ #define CNG_SECCOMP_SET_MODE_FILTER  1
++#define CNG_SECCOMP_FILTER_FLAG_TSYNC       (1UL << 0)
++#define CNG_SECCOMP_FILTER_FLAG_TSYNC_ESRCH (1UL << 4)
+ #define CNG_SECCOMP_RET_KILL_THREAD  0x00000000U
+ #define CNG_SECCOMP_RET_TRAP         0x00030000U
+ #define CNG_SECCOMP_RET_ERRNO        0x00050000U
+diff --git a/src/debug.c b/src/debug.c
+index 494490c..1f5b214 100644
+--- a/src/debug.c
++++ b/src/debug.c
+@@ -8651,11 +8651,13 @@ int cng_cmd_bpftest(int argc, char **argv, char **envp, unsigned long *auxv) {
+         {"plain clone still traps for the conversion", __NR_clone, 0x1000,
+          CNG_CLONE_VM | CNG_CLONE_VFORK, CNG_SECCOMP_RET_TRAP},
+         /* seccomp(2): a guest filter would also govern the syscalls the handler
+-         * re-issues through the gate. Refused by the filter itself. */
++         * re-issues through the gate, so the guest spelling is refused by the
++         * filter itself — but the monitor's own TSYNC install for the id
++         * overlay must get through, hence the gate check. */
+         {"seccomp(2) is refused ENOSYS", __NR_seccomp, 0x1000, 0,
+          CNG_SECCOMP_RET_ERRNO | 38},
+-        {"in-gate seccomp(2) is refused too", __NR_seccomp, gate, 0,
+-         CNG_SECCOMP_RET_ERRNO | 38},
++        {"in-gate seccomp(2) runs for the monitor", __NR_seccomp, gate, 0,
++         CNG_SECCOMP_RET_ALLOW},
+         /* prctl is selective: the four ops that describe OUR confinement are
+          * trapped, and the rest of the syscall — real process state, some of it
+          * on the hot path — is not. */
+@@ -8959,6 +8961,65 @@ int cng_cmd_bpftest(int argc, char **argv, char **envp, unsigned long *auxv) {
+                     off_ok, proc_ok, on_ok, ch_ok, ok2 ? "OK" : "FAIL");
+         fails += !ok2;
+ 
++        /* fake-id 0:0: the four getters are answered inside the filter
++         * (RET_ERRNO with data 0), a re-issue from the gate still executes,
++         * and the rest of the id set still traps. A nonzero configured id
++         * puts the getters back on the trap path for the dispatcher. */
++        {
++            int was_uid = cng_g_fake_uid, was_gid = cng_g_fake_gid;
++            cng_g_fake_uid = cng_g_fake_gid = 0;
++            cng_g_fake_id = 1;
++            int nf0 = cng_build_seccomp(f, CNG_SECCOMP_MAX_INSNS);
++            bpf_data(d, __NR_getuid, 0x1000, 0);
++            int g0 = nf0 > 0 &&
++                     bpf_run(f, nf0, d, &bad) == CNG_SECCOMP_RET_ERRNO;
++            bpf_data(d, __NR_geteuid, gate, 0);
++            int gi0 = nf0 > 0 &&
++                      bpf_run(f, nf0, d, &bad) == CNG_SECCOMP_RET_ALLOW;
++            bpf_data(d, __NR_getresuid, 0x1000, 0);
++            int gr0 = nf0 > 0 &&
++                      bpf_run(f, nf0, d, &bad) == CNG_SECCOMP_RET_TRAP;
++            bpf_data(d, __NR_setuid, 0x1000, 1000);
++            int gs0 = nf0 > 0 &&
++                      bpf_run(f, nf0, d, &bad) == CNG_SECCOMP_RET_TRAP;
++            cng_g_fake_uid = cng_g_fake_gid = 1000;
++            int nf1 = cng_build_seccomp(f, CNG_SECCOMP_MAX_INSNS);
++            bpf_data(d, __NR_getuid, 0x1000, 0);
++            int g1 = nf1 > 0 &&
++                     bpf_run(f, nf1, d, &bad) == CNG_SECCOMP_RET_TRAP;
++            /* The drop overlay the dispatcher stacks on a privilege drop:
++             * the four getters trap for the guest, the gate's own re-issue
++             * stays native, and every other syscall defers to the base
++             * filter's verdict. */
++            static struct sock_filter of[CNG_SECCOMP_ID_OVERLAY_INSNS];
++            int no = cng_build_seccomp_id_overlay(
++                of, CNG_SECCOMP_ID_OVERLAY_INSNS);
++            bpf_data(d, __NR_getuid, 0x1000, 0);
++            int ov0 = no > 0 &&
++                      bpf_run(of, no, d, &bad) == CNG_SECCOMP_RET_TRAP;
++            bpf_data(d, __NR_geteuid, 0x1000, 0);
++            ov0 &= no > 0 &&
++                   bpf_run(of, no, d, &bad) == CNG_SECCOMP_RET_TRAP;
++            bpf_data(d, __NR_getgid, gate, 0);
++            int ov1 = no > 0 &&
++                      bpf_run(of, no, d, &bad) == CNG_SECCOMP_RET_ALLOW;
++            bpf_data(d, __NR_getpid, 0x1000, 0);
++            int ov2 = no > 0 &&
++                      bpf_run(of, no, d, &bad) == CNG_SECCOMP_RET_ALLOW;
++            cng_g_fake_uid = was_uid;
++            cng_g_fake_gid = was_gid;
++            cng_g_fake_id = was;
++            int ok5 = !bad && g0 && gi0 && gr0 && gs0 && g1 && ov0 && ov1 &&
++                      ov2;
++            cng_dprintf(1,
++                        "bpftest fake-id 0:0: getuid_errno0=%d in_gate=%d "
++                        "getresuid_trap=%d setuid_trap=%d nonzero_trap=%d "
++                        "overlay=%d%d%d -> %s\n",
++                        g0, gi0, gr0, gs0, g1, ov0, ov1, ov2,
++                        ok5 ? "OK" : "FAIL");
++            fails += !ok5;
++        }
++
+         /* The hidden-process view by pid (M46): process_vm_readv/writev and
+          * pidfd_open trap while there is a view to apply, and run native
+          * under --no-proc, where nothing is hidden. */
+diff --git a/src/monitor/cred.c b/src/monitor/cred.c
+index 5536d4e..26cdf71 100644
+--- a/src/monitor/cred.c
++++ b/src/monitor/cred.c
+@@ -56,6 +56,12 @@ const struct cng_cred *cng_g_cred = &g_cred_buf[0];
+ static unsigned g_cred_seq;
+ static long g_cred_owner;
+ 
++/* Set once the id-getter trap overlay is stacked (seccomp.c): the base
++ * filter's RET_ERRNO|0 fast answer for getuid/geteuid/getgid/getegid is only
++ * valid while all four reported ids are 0, and filters cannot be removed, so
++ * the first commit that takes them off 0 stacks it for good. */
++static int g_id_overlay;
++
+ unsigned cng_cred_read_begin(const struct cng_cred **c) {
+     unsigned s = __atomic_load_n(&g_cred_seq, __ATOMIC_ACQUIRE);
+     *c = __atomic_load_n(&cng_g_cred, __ATOMIC_ACQUIRE);
+@@ -140,6 +146,19 @@ struct cng_cred *cng_cred_write_begin(struct cng_cred_write *w) {
+ 
+ void cng_cred_write_end(struct cng_cred_write *w, int commit) {
+     if (commit) {
++        /* Stack the getter trap overlay BEFORE publishing the new ids, while
++         * this lock still keeps other writers out: a getter that runs between
++         * the overlay landing and the store below still reads the old 0:0 set
++         * — the answer it should give — and one after the store finds the
++         * overlay already on its thread, so the new ids can never surface
++         * through the base filter's RET_ERRNO|0. Only the four getters the
++         * fast path covers matter here; suid/fsuid and the group list never
++         * feed it. */
++        if (!g_id_overlay && cng_g_fake_id && cng_g_fake_uid == 0 &&
++            cng_g_fake_gid == 0 &&
++            (w->dst->ruid || w->dst->euid || w->dst->rgid || w->dst->egid) &&
++            cng_seccomp_id_overlay() >= 0)
++            g_id_overlay = 1;
+         __atomic_store_n(&cng_g_cred, w->dst, __ATOMIC_RELEASE);
+         __atomic_fetch_add(&g_cred_seq, 1, __ATOMIC_RELEASE);
+         /* What a socket peer is told about us (procreg.h), published while
+diff --git a/src/monitor/seccomp.c b/src/monitor/seccomp.c
+index 4274fc0..1a7012d 100644
+--- a/src/monitor/seccomp.c
++++ b/src/monitor/seccomp.c
+@@ -221,16 +221,13 @@ static const int enosys_syscalls[] = {
+      * the synthesized /proc/self/mounts entirely. */
+     __NR_statmount,
+     __NR_listmount,
+-    /* seccomp(2). A guest filter is layered on top of ours by the kernel and
+-     * applies to every thread it is installed on — including the syscalls the
+-     * SIGSYS handler re-issues through the gate, which the guest's filter knows
+-     * nothing about. A guest that refuses openat, or kills on an unlisted
+-     * syscall, would therefore take the monitor down with it. There is no way to
+-     * honor a second filter here, so the capability is refused rather than
+-     * half-granted; the prctl spelling is answered in the dispatcher (it shares
+-     * its syscall number with ops we must keep working). We never issue
+-     * seccomp(2) ourselves — the filter goes in via prctl — so refusing it ahead
+-     * of the gate allowlist costs nothing. */
++    /* seccomp(2) is designed-ENOSYS for the guest like the rest of this set —
++     * but the monitor itself issues it with SECCOMP_FILTER_FLAG_TSYNC to
++     * re-trap the fake-id getters after a privilege drop
++     * (cng_seccomp_id_overlay), so the filter gives it a conditional block
++     * (gate-checked, below) instead of a spot in the JEQ chain. It stays in
++     * this list because cng_denied_syscall() — the -R tier's only policy —
++     * must still refuse it there. */
+     __NR_seccomp,
+     /* POSIX message queues — the same escape as the System V family's, in the
+      * one namespace the emulation cannot take over. An mq name is not a
+@@ -386,9 +383,23 @@ int cng_build_seccomp(struct sock_filter *f, int cap) {
+         nr[nsys++] = path_syscalls[i];
+     for (int i = 0; i < NIPC; i++)
+         nr[nsys++] = ipc_syscalls[i];
++    /* With --fake-id 0:0 the four id getters have a constant answer, so the
++     * filter itself returns it (RET_ERRNO|0 below) instead of trapping into
++     * the dispatcher for every call. Anything else about the identity —
++     * getresuid writing memory, the setters, a nonzero configured id — still
++     * traps. Once a setter drops the process off 0:0 the dispatcher stacks
++     * cng_seccomp_id_overlay's filter, which re-traps exactly these four on
++     * every thread; TRAP outranks the ERRNO below, so they then get the real
++     * (dropped) answer from the dispatcher again. */
++    int fake0 = cng_g_fake_id && cng_g_fake_uid == 0 && cng_g_fake_gid == 0;
+     if (cng_g_fake_id)
+-        for (int i = 0; i < NID; i++)
+-            nr[nsys++] = id_syscalls[i];
++        for (int i = 0; i < NID; i++) {
++            int id = id_syscalls[i];
++            if (fake0 && (id == __NR_getuid || id == __NR_geteuid ||
++                          id == __NR_getgid || id == __NR_getegid))
++                continue;
++            nr[nsys++] = id;
++        }
+     /* CNG_SETID_DENY without the id set: the setters it takes as refused are
+      * trapped, which is how Android's filter hands them over — as a SIGSYS
+      * for the dispatcher to answer (cred.c). Fewer than the id set, and only
+@@ -478,16 +489,28 @@ int cng_build_seccomp(struct sock_filter *f, int cap) {
+      * re-issued syscalls are not re-trapped, but we never issue any of these,
+      * so exempting them by instruction pointer would only leave a hole. The
+      * last check's jf skips the RET; earlier ones fall through to the next
+-     * check. */
+-    if (NENOSYS > 0) {
++     * check. seccomp(2) is the one exception: it IS issued in-gate (the id
++     * overlay), so it is skipped here and gets the conditional block below —
++     * the jump offsets count emitted checks, not list entries. */
++    {
++        int neno = 0;
+         for (int i = 0; i < NENOSYS; i++)
++            if (enosys_syscalls[i] != __NR_seccomp)
++                neno++;
++        int j = 0;
++        for (int i = 0; i < NENOSYS; i++) {
++            if (enosys_syscalls[i] == __NR_seccomp)
++                continue;
+             f[n++] = (struct sock_filter)CNG_BPF_JUMP(
+                 CNG_BPF_JMP | CNG_BPF_JEQ | CNG_BPF_K,
+-                (uint32_t)enosys_syscalls[i], (uint8_t)(NENOSYS - 1 - i),
+-                (uint8_t)(i == NENOSYS - 1 ? 1 : 0));
+-        f[n++] = (struct sock_filter)CNG_BPF_STMT(
+-            CNG_BPF_RET | CNG_BPF_K,
+-            CNG_SECCOMP_RET_ERRNO | (ENOSYS & CNG_SECCOMP_RET_DATA));
++                (uint32_t)enosys_syscalls[i], (uint8_t)(neno - 1 - j),
++                (uint8_t)(j == neno - 1 ? 1 : 0));
++            j++;
++        }
++        if (neno > 0)
++            f[n++] = (struct sock_filter)CNG_BPF_STMT(
++                CNG_BPF_RET | CNG_BPF_K,
++                CNG_SECCOMP_RET_ERRNO | (ENOSYS & CNG_SECCOMP_RET_DATA));
+     }
+ 
+     /* clone: trap process creation, let thread creation run natively.
+@@ -557,6 +580,21 @@ int cng_build_seccomp(struct sock_filter *f, int cap) {
+     f[n++] = (struct sock_filter)CNG_BPF_STMT(
+         CNG_BPF_LD | CNG_BPF_W | CNG_BPF_ABS, CNG_SD_NR); /* reload A=nr */
+ 
++    /* seccomp(2): the monitor issues it with SECCOMP_FILTER_FLAG_TSYNC to
++     * stack the id-getter trap overlay when the fake identity leaves 0:0
++     * (cng_seccomp_id_overlay), so a call from the gate runs for real; the
++     * guest spelling gets the same ENOSYS the designed set gives everything
++     * else it must not do — answered here, without a signal. */
++    f[n++] = (struct sock_filter)CNG_BPF_JUMP(
++        CNG_BPF_JMP | CNG_BPF_JEQ | CNG_BPF_K, (uint32_t)__NR_seccomp, 0,
++        7); /* not seccomp -> reload nr */
++    n += emit_gate_allow(f + n); /* in-gate -> ALLOW */
++    f[n++] = (struct sock_filter)CNG_BPF_STMT(
++        CNG_BPF_RET | CNG_BPF_K,
++        CNG_SECCOMP_RET_ERRNO | (ENOSYS & CNG_SECCOMP_RET_DATA));
++    f[n++] = (struct sock_filter)CNG_BPF_STMT(
++        CNG_BPF_LD | CNG_BPF_W | CNG_BPF_ABS, CNG_SD_NR); /* reload A=nr */
++
+     /* ioctl, for the interface-query band, the terminal requests a libc turns
+      * into a verdict about its terminal (cng_ioctl_tty) -- and, with a :ro
+      * bind in the view, the requests that write the mount
+@@ -786,6 +824,29 @@ int cng_build_seccomp(struct sock_filter *f, int cap) {
+             CNG_BPF_LD | CNG_BPF_W | CNG_BPF_ABS, CNG_SD_NR); /* reload A=nr */
+     }
+ 
++    /* fake-id 0:0: the four getters' answer is the constant 0, returned by
++     * the filter itself — RET_ERRNO with data 0 makes the kernel hand back
++     * -0, i.e. 0, without executing the call or raising SIGSYS. The gate
++     * check runs first so the monitor's own re-issued getters still execute
++     * and answer the REAL id; once a setter drops the process off 0:0 the
++     * dispatcher stacks the trap overlay, whose TRAP outranks this ERRNO
++     * and returns the getters to the dispatcher for the real answer. Only
++     * nr/arch are read on the way here for every other syscall, so the
++     * kernel's per-nr always-allow cache is unaffected. */
++    if (fake0) {
++        static const int id0[] = {__NR_getuid, __NR_geteuid, __NR_getgid,
++                                  __NR_getegid};
++        for (int i = 0; i < 4; i++)
++            f[n++] = (struct sock_filter)CNG_BPF_JUMP(
++                CNG_BPF_JMP | CNG_BPF_JEQ | CNG_BPF_K, (uint32_t)id0[i],
++                (uint8_t)(3 - i), (uint8_t)(i == 3 ? 8 : 0));
++        n += emit_gate_allow(f + n);
++        f[n++] = (struct sock_filter)CNG_BPF_STMT(
++            CNG_BPF_RET | CNG_BPF_K, CNG_SECCOMP_RET_ERRNO);
++        f[n++] = (struct sock_filter)CNG_BPF_STMT(
++            CNG_BPF_LD | CNG_BPF_W | CNG_BPF_ABS, CNG_SD_NR); /* reload A=nr */
++    }
++
+     /* nsys checks; a match lands on the gated trap tail just past the
+      * default ALLOW, so the jt math below is unchanged. */
+     for (int i = 0; i < nsys; i++)
+@@ -971,6 +1032,73 @@ int cng_install_seccomp(void) {
+     return (int)r;
+ }
+ 
++/* The id-getter trap overlay, emitted separately so bpftest can check it the
++ * way it checks the base filter. cap bounds `f`; returns the length or -1.
++ * No arch check: the base filter already kills a non-AArch64 caller, and the
++ * overlay only ever adds traps for four syscall numbers. */
++int cng_build_seccomp_id_overlay(struct sock_filter *f, int cap) {
++    if (cap < CNG_SECCOMP_ID_OVERLAY_INSNS)
++        return -1;
++    static const int ids[] = {__NR_getuid, __NR_geteuid, __NR_getgid,
++                              __NR_getegid};
++    int n = 0;
++    f[n++] = (struct sock_filter)CNG_BPF_STMT(
++        CNG_BPF_LD | CNG_BPF_W | CNG_BPF_ABS, CNG_SD_NR); /* A = nr */
++    for (int k = 0; k < 4; k++)
++        f[n++] = (struct sock_filter)CNG_BPF_JUMP(
++            CNG_BPF_JMP | CNG_BPF_JEQ | CNG_BPF_K, (uint32_t)ids[k],
++            (uint8_t)(3 - k), (uint8_t)(k == 3 ? 7 : 0));
++    n += emit_gate_allow(f + n);
++    f[n++] = (struct sock_filter)CNG_BPF_STMT(CNG_BPF_RET | CNG_BPF_K,
++                                              CNG_SECCOMP_RET_TRAP);
++    f[n++] = (struct sock_filter)CNG_BPF_STMT(CNG_BPF_RET | CNG_BPF_K,
++                                              CNG_SECCOMP_RET_ALLOW);
++    return n;
++}
++
++/* Stack the id-getter trap overlay on every thread of this process.
++ *
++ * The base filter answers getuid/geteuid/getgid/getegid with RET_ERRNO|0
++ * while the fake identity is 0:0. The moment a setter moves any of the four
++ * reported ids off 0 the answer is no longer constant, and the getters have
++ * to reach the dispatcher again — on EVERY thread, since the credential set
++ * is shared. cred.c calls this inside the credential write lock, before the
++ * new ids are published, so no getter can observe the new ids through the
++ * stale fast answer: one that runs before the overlay lands still reads the
++ * old 0:0 set, which is the answer it should give anyway.
++ *
++ * The overlay is 13 insns: the four getters jump through the same gate-IP
++ * check the base filter uses (in-gate re-issues stay native) to TRAP;
++ * everything else ALLOWs and defers to the base filter's verdict, since the
++ * kernel keeps the most restrictive action across the stack and TRAP
++ * outranks the base's ERRNO|0. seccomp(2) with SECCOMP_FILTER_FLAG_TSYNC is
++ * the only way to reach every thread at once — prctl installs on the calling
++ * thread alone — which is also why seccomp(2) got its gate-checked block in
++ * the base filter rather than the ENOSYS set.
++ *
++ * Returns 0 once the overlay is stacked process-wide, 1 when only the
++ * calling thread carries it (the prctl spelling, used if TSYNC fails), and
++ * -errno when neither worked. */
++int cng_seccomp_id_overlay(void) {
++    struct sock_filter f[CNG_SECCOMP_ID_OVERLAY_INSNS];
++    int n = cng_build_seccomp_id_overlay(f, CNG_SECCOMP_ID_OVERLAY_INSNS);
++    if (n < 0)
++        return -1;
++    struct sock_fprog prog = {.len = (uint16_t)n, .filter = f};
++    long r = sys_seccomp(CNG_SECCOMP_SET_MODE_FILTER,
++                         CNG_SECCOMP_FILTER_FLAG_TSYNC |
++                             CNG_SECCOMP_FILTER_FLAG_TSYNC_ESRCH,
++                         &prog);
++    if (r == 0)
++        return 0;
++    /* TSYNC can only fail on a thread that cannot take the filter; the
++     * calling thread always can, and its future children inherit the stack,
++     * so covering it alone is strictly better than nothing. */
++    r = sys_prctl(CNG_PR_SET_SECCOMP, CNG_SECCOMP_MODE_FILTER,
++                  (unsigned long)&prog, 0, 0);
++    return r == 0 ? 1 : (int)r;
++}
++
+ uint32_t cng_bpf_run(const struct sock_filter *f, int n, const uint32_t *data,
+                      int *bad) {
+     uint32_t A = 0;
