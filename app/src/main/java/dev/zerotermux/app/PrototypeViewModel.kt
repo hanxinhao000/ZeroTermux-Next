@@ -270,6 +270,15 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     )
     val navigation = navigationState.asStateFlow()
 
+    // The first run ends once; until then the app opens on it, statement included.
+    private val onboardedState = MutableStateFlow(preferences.getBoolean("onboarded", false))
+    val onboarded = onboardedState.asStateFlow()
+
+    fun finishOnboarding() {
+        onboardedState.value = true
+        preferences.edit { putBoolean("onboarded", true) }
+    }
+
     fun setAppearance(settings: AppearanceSettings) {
         appearanceState.value = settings
         preferences.edit {

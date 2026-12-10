@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.common.PAGE_TRANSITION_MS
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
@@ -201,7 +202,6 @@ internal class AppNavigation(startPage: Destination) {
 internal fun rememberAppNavigation(startPage: Destination): AppNavigation =
     rememberSaveable(saver = AppNavigation.Saver) { AppNavigation(startPage) }
 
-private const val PAGE_TRANSITION_MS = 300
 
 /** Going deeper: the new page comes in from the right while the old one drifts left and fades. */
 internal fun pageForward(): ContentTransform =

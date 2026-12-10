@@ -22,6 +22,9 @@ internal enum class ThemeMode { System, Light, Dark }
 internal enum class ThemeColor { System, Blue, Green, Terracotta }
 internal const val SHORT_UI_TRANSITION_MS = 150
 
+/** Whole pages entering and leaving: about twice a local change. */
+internal const val PAGE_TRANSITION_MS = 300
+
 internal val supportsSystemColors: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
