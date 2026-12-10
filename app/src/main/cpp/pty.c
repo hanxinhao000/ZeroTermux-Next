@@ -61,12 +61,9 @@ JNIEXPORT jint JNICALL
 Java_dev_zerotermux_terminal_data_PtyProcess_nativeSpawn(
     JNIEnv *env, jclass clazz,
     jbyteArray executable, jobjectArray arguments, jobjectArray environment,
-    jbyteArray workingDirectory, jbyteArray preamble,
-    jint rows, jint columns, jintArray pidOut) {
+    jbyteArray workingDirectory, jint rows, jint columns, jintArray pidOut) {
     char *path = NULL;
     char *cwd = NULL;
-    char *preamble_text = NULL;
-    size_t preamble_len = 0;
     char **argv = NULL;
     char **envp = NULL;
     int master = -1;
@@ -78,13 +75,6 @@ Java_dev_zerotermux_terminal_data_PtyProcess_nativeSpawn(
     path = jbytes_to_cstr(env, executable);
     cwd = jbytes_to_cstr(env, workingDirectory);
     if (path == NULL || cwd == NULL) goto fail;
-    /* The spec's stdin script (su specs hand their work over this way). A NULL
-       jbyteArray is "no script"; a non-NULL one that cannot be copied is ENOMEM. */
-    if (preamble != NULL) {
-        preamble_text = jbytes_to_cstr(env, preamble);
-        if (preamble_text == NULL) goto fail;
-        preamble_len = strlen(preamble_text); /* execField rejected NUL, so strlen is exact */
-    }
     jsize argc = (*env)->GetArrayLength(env, arguments);
     jsize envc = (*env)->GetArrayLength(env, environment);
 
@@ -121,18 +111,6 @@ Java_dev_zerotermux_terminal_data_PtyProcess_nativeSpawn(
 #ifdef IUTF8
     ioctl(master, IUTF8, 1); /* best effort: the line discipline speaks UTF-8 */
 #endif
-    /* Only a spec with a stdin script needs this: the pty starts in
-       canonical+echo mode and input queued before the exec'd program sets its
-       own termios would echo and hit the canonical 4095-byte line limit.
-       Raw mode keeps the script a plain byte stream; sessions without a
-       script keep the default mode their program always saw. */
-    if (preamble_len > 0) {
-        struct termios tio;
-        if (tcgetattr(master, &tio) == 0) {
-            cfmakeraw(&tio);
-            tcsetattr(master, TCSANOW, &tio);
-        }
-    }
     /* The Kotlin side polls with a timeout and retries writes on EAGAIN, so
        the master must never block inside a syscall. */
     int flags = fcntl(master, F_GETFL, 0);
@@ -237,36 +215,6 @@ Java_dev_zerotermux_terminal_data_PtyProcess_nativeSpawn(
         goto fail;
     }
 
-    /* The exec'd program is up; queue the spec's stdin script on the pty input
-       before anyone can read it. The master is O_NONBLOCK, so a full input
-       queue reports EAGAIN — retry briefly; a dead child surfaces as EIO and
-       fails the spawn the same way a failed execve does. */
-    if (preamble_len > 0) {
-        size_t off = 0;
-        int eagain_retries = 0;
-        while (off < preamble_len) {
-            ssize_t w = write(master, preamble_text + off, preamble_len - off);
-            if (w > 0) {
-                off += (size_t)w;
-                eagain_retries = 0;
-                continue;
-            }
-            if (w < 0 && errno == EINTR) continue;
-            if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-                if (++eagain_retries > 3000) {
-                    saved_errno = errno;
-                    goto fail;
-                }
-                usleep(1000);
-                continue;
-            }
-            saved_errno = w < 0 ? errno : EIO;
-            goto fail;
-        }
-    }
-    free(preamble_text);
-    preamble_text = NULL;
-
     free_launch(path, argv, (int)argc, envp, (int)envc, cwd);
     jint jp = (jint)pid;
     (*env)->SetIntArrayRegion(env, pidOut, 0, 1, &jp);
@@ -285,7 +233,6 @@ fail:
         kill(pid, SIGKILL);
         while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
     }
-    free(preamble_text);
     free_launch(path, argv, (int)argc, envp, (int)envc, cwd);
     return result;
 }

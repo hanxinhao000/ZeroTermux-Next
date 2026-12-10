@@ -26,10 +26,9 @@ internal data class LaunchSpec(
     /** Host-side working directory; the guest working directory is an argument (-w). */
     val workingDirectory: String,
     /**
-     * Shell commands fed to the child's standard input right after spawn, before any
-     * caller-driven input. su specs use it to hand the root shell its work: su with no
-     * arguments reads commands from stdin on every mainstream su (Magisk, KernelSU,
-     * APatch), while `-c` handling differs between them. The text ends with a newline;
+     * Commands handed to the root shell before caller-driven input. Non-interactive
+     * callers feed the script through stdin. PTY launches run it as a shell file,
+     * since su can flush the terminal input queue during startup. `-c` handling differs between them. The text ends with a newline;
      * the last command usually `exec`s so the child's exit status is the command's.
      */
     val stdinScript: String? = null,

@@ -262,17 +262,31 @@ internal class RealEnvironmentBackend(
         }
         val session = sessionForStart(env)
         val profile = profiles.profiles.value.profileFor(env)
-        val spawned = withContext(Dispatchers.IO) { sessions.ensure(session, env, profile) }
+        var launchFailure: SuDiagnostics? = null
+        val spawned = withContext(Dispatchers.IO) {
+            sessions.ensure(session, env, profile) { executable, error ->
+                Log.w(TAG, "Cannot launch environment session", error)
+                if (env.runtime == RuntimeKind.Chroot) {
+                    launchFailure = SuDiagnostics(
+                        step = SuStep.Launch,
+                        kind = if (executable == null) SuFailureKind.NoExitStatus else SuFailureKind.SpawnFailed,
+                        suPath = executable,
+                        exitCode = null,
+                        output = suOutputHead(error.toString()),
+                    )
+                }
+            }
+        }
         if (!spawned) {
             failStart(
                 id,
                 if (env.runtime == RuntimeKind.Chroot) {
                     EnvironmentFailure.RuntimeCheck(
                         RuntimeSupport.RootFailed,
-                        SuDiagnostics(
+                        launchFailure ?: SuDiagnostics(
                             step = SuStep.Launch,
                             kind = SuFailureKind.NoExitStatus,
-                            suPath = findSuPath(),
+                            suPath = null,
                             exitCode = null,
                             output = null,
                         ),
@@ -1298,32 +1312,28 @@ internal class RealEnvironmentBackend(
         return true
     }
 
-    /** What one one-shot LaunchSpec run produced: the verdict plus what su showed for diagnostics. */
-    private data class LaunchOutcome(val ok: Boolean, val exitCode: Int?, val output: String?)
+    private data class LaunchOutcome(
+        val suPath: String,
+        val spawned: Boolean,
+        val timedOut: Boolean,
+        val exitCode: Int?,
+        val output: String?,
+    ) {
+        val ok: Boolean get() = !timedOut && exitCode == 0
+    }
 
     /**
      * [paths] with su resolved again: KernelSU's su "exists" only for authorized uids
-     * and that answer can change while the app runs, so every spec that goes through su
-     * re-resolves instead of trusting the startup-time snapshot.
+     * and that answer can change while the app runs.
      */
     private fun suPaths(): RuntimePaths = paths.copy(suPath = findSuPath())
 
-    /**
-     * The ownership step's diagnostics: [outcome] is null when the pass failed before su
-     * ran (mounts still present, unreadable manifest, unwritable script), so only the
-     * step and the resolved su path are known then. A one-shot run cannot tell a refused
-     * spawn from a killed process — both end without an exit code — so they share
-     * [SuFailureKind.NoExitStatus].
-     */
     private fun ownershipDiagnostics(outcome: LaunchOutcome?): SuDiagnostics =
         SuDiagnostics(
             step = SuStep.Ownership,
-            kind = suFailureKind(
-                spawned = true,
-                timedOut = false,
-                exitCode = outcome?.exitCode,
-            ),
-            suPath = findSuPath(),
+            kind = outcome?.let { suFailureKind(it.spawned, it.timedOut, it.exitCode) }
+                ?: SuFailureKind.NoExitStatus,
+            suPath = outcome?.suPath,
             exitCode = outcome?.exitCode,
             output = outcome?.output?.let(::suOutputHead),
         )
@@ -1344,7 +1354,7 @@ internal class RealEnvironmentBackend(
                     redirectErrorStream(true)
                 }.start()
             } catch (e: Exception) {
-                return@withContext LaunchOutcome(ok = false, exitCode = null, output = null)
+                return@withContext LaunchOutcome(spec.executable, false, false, null, e.toString())
             }
             process.feedStdinScript(spec)
             val output = StringBuilder()
@@ -1366,7 +1376,9 @@ internal class RealEnvironmentBackend(
             }
             reader.join(1_000)
             LaunchOutcome(
-                ok = finished && process.exitValue() == 0,
+                suPath = spec.executable,
+                spawned = true,
+                timedOut = !finished,
                 exitCode = if (finished) process.exitValue() else null,
                 output = output.toString().ifEmpty { null },
             )

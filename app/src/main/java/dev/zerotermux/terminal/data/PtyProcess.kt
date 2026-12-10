@@ -8,6 +8,7 @@ import android.system.StructPollfd
 import android.util.Log
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.terminal.TerminalTransport
+import java.io.File
 import java.io.FileDescriptor
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -101,6 +102,7 @@ internal class PtyProcess private constructor(
     fd: Int,
     /** The child's pid; the environment backend reads it for /proc run stats. */
     val pid: Int,
+    private val startupScript: File?,
 ) : TerminalTransport {
 
     private val masterFd: Int = fd
@@ -161,27 +163,45 @@ internal class PtyProcess private constructor(
             require(columns in 1..MAX_WINDOW_SIZE && rows in 1..MAX_WINDOW_SIZE) {
                 "window size out of range: ${columns}x$rows"
             }
-            val pidOut = IntArray(1)
-            val fd = nativeSpawn(
-                executable = execField(spec.executable),
-                arguments = ptyArgv(spec),
-                environment = ptyEnv(spec),
-                workingDirectory = execField(spec.workingDirectory),
-                // su specs hand their work to the root shell on stdin; the pty queues it
-                // before the session's first user input can arrive.
-                preamble = spec.stdinScript?.let(::execField),
-                rows = rows,
-                columns = columns,
-                pidOut = pidOut,
-            )
-            if (fd < 0) throw IOException(Os.strerror(-fd))
-            return try {
-                PtyProcess(fd, pidOut[0])
+            // su implementations may rebuild the PTY and flush input during startup.
+            // Run the script as the requested root shell so the PTY carries only guest input.
+            val startupScript = spec.stdinScript?.let { body ->
+                File.createTempFile(".zt-su-", ".sh", File(spec.workingDirectory)).also { script ->
+                    try {
+                        script.writeText("#!/system/bin/sh\n/system/bin/rm -f -- \"$0\"\n$body")
+                        if (!script.setExecutable(true, true)) throw IOException("Cannot mark su script executable")
+                    } catch (e: Exception) {
+                        script.delete()
+                        throw e
+                    }
+                }
+            }
+            try {
+                val launch = startupScript?.let {
+                    spec.copy(arguments = spec.arguments + listOf("--shell", it.absolutePath), stdinScript = null)
+                } ?: spec
+                val pidOut = IntArray(1)
+                val fd = nativeSpawn(
+                    executable = execField(launch.executable),
+                    arguments = ptyArgv(launch),
+                    environment = ptyEnv(launch),
+                    workingDirectory = execField(launch.workingDirectory),
+                    rows = rows,
+                    columns = columns,
+                    pidOut = pidOut,
+                )
+                if (fd < 0) throw IOException(Os.strerror(-fd))
+                return try {
+                    PtyProcess(fd, pidOut[0], startupScript)
+                } catch (t: Throwable) {
+                    // The child is running but its master fd could not be wrapped.
+                    nativeKill(pidOut[0], OsConstants.SIGKILL)
+                    nativeWaitPid(pidOut[0])
+                    nativeClose(fd)
+                    throw t
+                }
             } catch (t: Throwable) {
-                // The child is running but its master fd could not be wrapped.
-                nativeKill(pidOut[0], OsConstants.SIGKILL)
-                nativeWaitPid(pidOut[0])
-                nativeClose(fd)
+                startupScript?.delete()
                 throw t
             }
         }
@@ -192,7 +212,6 @@ internal class PtyProcess private constructor(
             arguments: Array<ByteArray>,
             environment: Array<ByteArray>,
             workingDirectory: ByteArray,
-            preamble: ByteArray?,
             rows: Int,
             columns: Int,
             pidOut: IntArray,
@@ -278,6 +297,7 @@ internal class PtyProcess private constructor(
     /** Reaps the child and publishes its exit status. */
     private suspend fun waitForExit() {
         val status = nativeWaitPid(pid)
+        startupScript?.delete()
         exitStatusFlow.value = waitStatusExitCode(status)
     }
 

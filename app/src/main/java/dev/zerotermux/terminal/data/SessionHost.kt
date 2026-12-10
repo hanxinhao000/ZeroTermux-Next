@@ -96,6 +96,7 @@ internal class SessionHost(context: Context) {
         session: TerminalSession,
         environment: LinuxEnvironment,
         profile: RuntimeProfile?,
+        onLaunchFailure: (String?, Exception) -> Unit,
     ): Boolean {
         if (environment.id in blockedEnvironments) return false
         val existing = sessions[session.id]
@@ -104,10 +105,13 @@ internal class SessionHost(context: Context) {
             stop(session.id)
         }
         if (!environmentFilesPresent(appContext.filesDir, environment)) return false
-        val spec = launchSpec(session, environment, profile) ?: return false
+        var executable: String? = null
         val process = try {
+            val spec = launchSpec(session, environment, profile) ?: return false
+            executable = spec.executable
             PtyProcess.start(spec, INITIAL_COLUMNS, INITIAL_ROWS)
         } catch (e: Exception) {
+            onLaunchFailure(executable, e)
             return false
         }
         register(session.id, process)
