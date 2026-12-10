@@ -604,6 +604,55 @@ class SshConnectorTest {
         }
     }
 
+    @Test(timeout = 60_000)
+    fun `silent connect times out when server accepts TCP and stalls during authentication`() = runBlocking {
+        val authStarted = CompletableDeferred<Unit>()
+        val releaseServer = CompletableDeferred<Unit>()
+        val server = startServer(hostKeyPair(), EchoShellFactory()) {
+            passwordAuthenticator = PasswordAuthenticator { _, _, _ ->
+                authStarted.complete(Unit)
+                // Simulate a server that completes KEX and then never replies to USERAUTH.
+                runBlocking { releaseServer.await() }
+                false
+            }
+        }
+        val callbacks = TestCallbacks().apply { passwordResult = "s3cret" }
+        try {
+            val outcome = withTimeout(5_000) {
+                try {
+                    SshConnector().connect(sshHost(server), callbacks, handshakeTimeoutMs = 400L)
+                    null
+                } catch (e: SshConnectException) {
+                    e
+                }
+            }
+            assertEquals(SshConnectException.Kind.Connect, outcome?.kind)
+        } finally {
+            releaseServer.complete(Unit)
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun `interactive connect without timeout waits for slow user input`() = runBlocking {
+        val server = startServer(hostKeyPair(), EchoShellFactory()) {
+            passwordAuthenticator = PasswordAuthenticator { username, password, _ ->
+                username == "user" && password == "s3cret"
+            }
+        }
+        val callbacks = TestCallbacks().apply {
+            passwordResult = null
+            passwordAnswer = null
+        }
+        val slowCallbacks = object : SshConnectCallbacks by callbacks {
+            override suspend fun password(): String {
+                delay(600)
+                return "s3cret"
+            }
+        }
+        val connection = SshConnector().connect(sshHost(server), slowCallbacks, handshakeTimeoutMs = 0L)
+        connection.disconnect()
+    }
+
     @Test
     fun `os-release parsing reads id and pretty name`() {
         val debian = """

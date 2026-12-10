@@ -113,53 +113,15 @@ internal class SshConnector(
         )
 
         try {
-            when (val connectResult = client.connect()) {
-                ConnectResult.Success -> Unit
-                is ConnectResult.HostKeyRejected -> throw SshConnectException(
-                    SshConnectException.Kind.HostKeyRefused,
-                    "the host key was refused",
-                )
-                is ConnectResult.AlgorithmMismatch -> throw SshConnectException(
+            if (handshakeTimeoutMs > 0L) {
+                return withTimeoutOrNull(handshakeTimeoutMs) {
+                    connectAndAuthenticate(client, host, callbacks, method)
+                } ?: throw SshConnectException(
                     SshConnectException.Kind.Connect,
-                    connectResult.message,
-                )
-                is ConnectResult.TransportError -> throw SshConnectException(
-                    SshConnectException.Kind.Connect,
-                    connectResult.cause.message ?: "the transport failed",
-                    connectResult.cause,
-                )
-                is ConnectResult.ProtocolError -> throw SshConnectException(
-                    SshConnectException.Kind.Connect,
-                    connectResult.message,
-                    connectResult.cause,
+                    "connection timed out",
                 )
             }
-
-            var attempts = 0
-            while (true) {
-                attempts++
-                val handler = ConnectAuthHandler(callbacks, method)
-                when (val auth = client.authenticate(host.username, handler)) {
-                    AuthResult.Success -> return Connection(client)
-                    is AuthResult.Error -> {
-                        val cause = auth.cause
-                        if (cause is CancellationException) throw cause
-                        throw SshConnectException(SshConnectException.Kind.Connect, auth.message, cause)
-                    }
-                    is AuthResult.Failure -> {
-                        // Only an interactive password (or answers) may be re-asked: a
-                        // rejected key cannot succeed again unchanged, and a silent callback
-                        // has nothing new to offer.
-                        val retryable = method == SshAuthMethod.Password && callbacks.allowsAuthRetry
-                        if (!handler.suppliedCredentials || !retryable || attempts >= MAX_AUTH_ATTEMPTS) {
-                            throw SshConnectException(
-                                SshConnectException.Kind.AuthFailed,
-                                "the server rejected every sign-in it allows",
-                            )
-                        }
-                    }
-                }
-            }
+            return connectAndAuthenticate(client, host, callbacks, method)
         } catch (e: Exception) {
             // A failed connect must not leave the transport open; disconnect even when the
             // caller's coroutine is being cancelled.
@@ -170,6 +132,61 @@ internal class SshConnector(
                 }
             }
             throw e
+        }
+    }
+
+    private suspend fun connectAndAuthenticate(
+        client: SshClient,
+        host: SshHost,
+        callbacks: SshConnectCallbacks,
+        method: SshAuthMethod,
+    ): SshClientSession {
+        when (val connectResult = client.connect()) {
+            ConnectResult.Success -> Unit
+            is ConnectResult.HostKeyRejected -> throw SshConnectException(
+                SshConnectException.Kind.HostKeyRefused,
+                "the host key was refused",
+            )
+            is ConnectResult.AlgorithmMismatch -> throw SshConnectException(
+                SshConnectException.Kind.Connect,
+                connectResult.message,
+            )
+            is ConnectResult.TransportError -> throw SshConnectException(
+                SshConnectException.Kind.Connect,
+                connectResult.cause.message ?: "the transport failed",
+                connectResult.cause,
+            )
+            is ConnectResult.ProtocolError -> throw SshConnectException(
+                SshConnectException.Kind.Connect,
+                connectResult.message,
+                connectResult.cause,
+            )
+        }
+
+        var attempts = 0
+        while (true) {
+            attempts++
+            val handler = ConnectAuthHandler(callbacks, method)
+            when (val auth = client.authenticate(host.username, handler)) {
+                AuthResult.Success -> return Connection(client)
+                is AuthResult.Error -> {
+                    val cause = auth.cause
+                    if (cause is CancellationException) throw cause
+                    throw SshConnectException(SshConnectException.Kind.Connect, auth.message, cause)
+                }
+                is AuthResult.Failure -> {
+                    // Only an interactive password (or answers) may be re-asked: a
+                    // rejected key cannot succeed again unchanged, and a silent callback
+                    // has nothing new to offer.
+                    val retryable = method == SshAuthMethod.Password && callbacks.allowsAuthRetry
+                    if (!handler.suppliedCredentials || !retryable || attempts >= MAX_AUTH_ATTEMPTS) {
+                        throw SshConnectException(
+                            SshConnectException.Kind.AuthFailed,
+                            "the server rejected every sign-in it allows",
+                        )
+                    }
+                }
+            }
         }
     }
 
