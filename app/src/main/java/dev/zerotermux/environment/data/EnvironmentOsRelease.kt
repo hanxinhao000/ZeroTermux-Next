@@ -5,6 +5,7 @@ import dev.zerotermux.environment.OsReleaseInfo
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.parseOsReleaseInfo
 import java.io.File
+import java.io.IOException
 
 /**
  * The os-release identity of [environment], read once its files are really on disk:
@@ -18,9 +19,18 @@ internal fun environmentOsRelease(filesDir: File, environment: LinuxEnvironment)
     if (environment.rootfs == null) return OsReleaseInfo.EMPTY
     if (!environmentFilesPresent(filesDir, environment)) return null
     val rootfs = environmentRootfsDir(filesDir, environment)
+    // A present-but-unreadable file falls through like an absent one and ends at EMPTY,
+    // which is the honest "could not be read" state — only IOException is caught so a
+    // serious failure still propagates instead of posing as a missing os-release.
     val text = OS_RELEASE_PATHS.firstNotNullOfOrNull { relative ->
         File(rootfs, relative).takeIf { it.isFile }
-            ?.let { runCatching { it.readText() }.getOrNull() }
+            ?.let {
+                try {
+                    it.readText()
+                } catch (e: IOException) {
+                    null
+                }
+            }
     }
     return text?.let(::parseOsReleaseInfo) ?: OsReleaseInfo.EMPTY
 }
