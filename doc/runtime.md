@@ -175,6 +175,15 @@
 - WebView 页面：样式、无障碍、深色模式、中文断行都要插件作者自己处理。
 - 只有脚本、没有面板：需要设置项的插件只能让用户改配置文件。
 
+## 终端配置
+
+终端页“更多”菜单的“加载终端配置文件”读取当前环境 home 下的 `.termux/` 目录，把 Termux 的终端配置应用到应用设置；解析在 `terminal/data/TermuxConfig.kt`，界面把读到的结果分类展示。
+
+- home 按会话用户算，与文档提供器同一个解析：Termux 环境是它绑定的 home，rootfs 环境是会话 home（fake root 时是 rootfs 里的 /root，否则是 rootfs 本身），插件运行时取 /root；AVF 没有保存在本机的文件，没有可读目录。
+- `termux.properties` 只读 `extra-keys`：JSON 数组的数组，元素是按键名字符串或 `{key, popup, display, macro}` 对象；按键名先走 Termux 的别名表（ESCAPE、BACKSPACE、PAGEUP 等）再映射成应用的按键标签。读到的行成为一个名为 `termux.properties` 的按键布局，排在插件布局之后，选中后应用到终端。`popup`、`macro`、`display`、`extra-keys` 里的 KEYBOARD/DRAWER/PASTE/SCROLL 以及应用没有对应物的 SHIFT/FN 逐项列为不支持；`extra-keys-style` 等其余属性不处理。
+- `colors.properties` 读 `foreground`、`background`、`cursor`、`color0`–`color15`，颜色写法同 Termux（`#rgb` 到 `#rrrrggggbbbb`、`rgb:r/g/b`）。文件没写的颜色项用当前生效配色补齐，应用后成为自定义配色并被选中。`cursor`（termlib 用文字颜色画光标）与 `color16`–`color255` 列为不支持；`color256` 起、未知属性与坏颜色值按格式错误处理。
+- 任一文件有格式错误只拒绝该文件，错误带文件名与行号；两个文件都不存在时返回“没有配置文件”，菜单据此不显示入口。
+
 ## 问题报告
 
 出问题时应用提供“发送问题报告”，用户在预览页确认后才上传；崩溃报告同样先存本机、下次打开询问，绝不自动发送，也没有统计和遥测。

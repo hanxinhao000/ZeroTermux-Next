@@ -169,6 +169,7 @@ private fun TerminalRuntime.pressNamedKey(label: String, mask: Int) {
         ExtraKeyNames[label] != null -> dispatch(ExtraKeyNames.getValue(label), mask)
         label == "PGUP" -> sendPaging("\u001b[5~".toByteArray())
         label == "PGDN" -> sendPaging("\u001b[6~".toByteArray())
+        label == "SPACE" -> dispatchCharacter(' ', mask)
         label.length == 1 -> dispatchCharacter(label[0], mask)
         // Anything longer is a literal text snippet the plugin wants typed.
         else -> emulator.pasteText(label)
@@ -179,6 +180,22 @@ private fun TerminalRuntime.pressNamedKey(label: String, mask: Int) {
 private val ExtraKeyNames = mapOf(
     "ESC" to VTermKey.ESCAPE,
     "TAB" to VTermKey.TAB,
+    "ENTER" to VTermKey.ENTER,
+    "BKSP" to VTermKey.BACKSPACE,
+    "DEL" to VTermKey.DEL,
+    "INS" to VTermKey.INS,
+    "F1" to VTermKey.FUNCTION_1,
+    "F2" to VTermKey.FUNCTION_2,
+    "F3" to VTermKey.FUNCTION_3,
+    "F4" to VTermKey.FUNCTION_4,
+    "F5" to VTermKey.FUNCTION_5,
+    "F6" to VTermKey.FUNCTION_6,
+    "F7" to VTermKey.FUNCTION_7,
+    "F8" to VTermKey.FUNCTION_8,
+    "F9" to VTermKey.FUNCTION_9,
+    "F10" to VTermKey.FUNCTION_10,
+    "F11" to VTermKey.FUNCTION_11,
+    "F12" to VTermKey.FUNCTION_12,
     "↑" to VTermKey.UP, "UP" to VTermKey.UP,
     "↓" to VTermKey.DOWN, "DOWN" to VTermKey.DOWN,
     "←" to VTermKey.LEFT, "LEFT" to VTermKey.LEFT,

@@ -37,6 +37,13 @@ internal data class PluginKeyLayoutEntry(
 }
 
 /**
+ * Selection key of the extra-keys layout read from an environment's `.termux` config.
+ * It uses the same `builtin/` prefix as the built-in color schemes' keys; a plugin
+ * contribution could only collide by being literally named "builtin/termux-config".
+ */
+internal const val TERMUX_CONFIG_LAYOUT_KEY = "builtin/termux-config"
+
+/**
  * Terminal font sizes in sp the Appearance page and the pinch gesture can set. They sit with the
  * other terminal look types here, where the store, the terminal and the settings pages all reach.
  */

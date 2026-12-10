@@ -3,6 +3,8 @@ package dev.zerotermux.plugins
 import dev.zerotermux.plugins.data.PluginStateStore
 import dev.zerotermux.plugins.data.PluginStore
 import dev.zerotermux.plugins.data.SavedPluginState
+import dev.zerotermux.plugins.data.decodeKeyLayout
+import dev.zerotermux.plugins.data.encodeKeyLayout
 import java.io.File
 import java.nio.file.FileSystems
 import java.nio.file.Files
@@ -676,5 +678,46 @@ class PluginStoreTest {
         assertTrue(plugin.tampered)
         assertFalse(plugin.enabled)
         assertNull(states.integrity["dev.example.test"]?.get("9.9.9"))
+    }
+
+    @Test
+    fun fileKeyLayoutJoinsSelectableLayoutsAndPersists() = runBlocking {
+        val rows = listOf(listOf("ESC", "CTRL"), listOf("/"))
+        val store = newStore()
+        store.refresh()
+        assertTrue(store.keyLayouts.value.isEmpty())
+
+        store.applyFileKeyLayout(rows)
+
+        val entry = store.keyLayouts.value.single()
+        assertEquals("builtin/termux-config", entry.key)
+        assertEquals("termux.properties", entry.name.texts["en"])
+        assertEquals(rows, entry.rows)
+        assertEquals("builtin/termux-config", store.keySelection.value)
+        assertEquals("builtin/termux-config", states.selections["extra_keys_layout"])
+        assertEquals(encodeKeyLayout(rows), states.selections["terminal_config_key_layout"])
+
+        // The stored layout survives a restart and a rescan, like custom colors do.
+        val restarted = PluginStore(pluginsRoot, dataRoot, states, showExamples = false)
+        restarted.refresh()
+        assertEquals(rows, restarted.keyLayouts.value.single().rows)
+        assertEquals("builtin/termux-config", restarted.keySelection.value)
+
+        // Plugin layouts still come first; the file layout appends after them.
+        store.importPackage(pluginZip("1.0.0", styleContributes, styleFiles))
+        store.refresh()
+        assertEquals(
+            listOf("dev.example.test/dev", "builtin/termux-config"),
+            store.keyLayouts.value.map { it.key },
+        )
+    }
+
+    @Test
+    fun keyLayoutCodecRoundTripsAndRejectsJunk() {
+        val rows = listOf(listOf("ESC", "CTRL", " "), listOf("/"), emptyList())
+        assertEquals(rows, decodeKeyLayout(encodeKeyLayout(rows)))
+        assertNull(decodeKeyLayout("not json"))
+        assertNull(decodeKeyLayout("""{"rows":[]}"""))
+        assertNull(decodeKeyLayout("""[["""))
     }
 }

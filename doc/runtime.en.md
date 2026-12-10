@@ -175,6 +175,15 @@ Not adopted:
 - WebView pages: style, accessibility, dark mode, and Chinese line breaking would be left to each plugin author.
 - Scripts only, without panels: plugins that need settings would make users edit configuration files.
 
+## Terminal configuration
+
+"Load terminal configuration" in the terminal page's "More" menu reads the `.termux/` directory under the current environment's home and applies the Termux terminal configuration to the app's settings. Parsing lives in `terminal/data/TermuxConfig.kt`; the interface presents what was read by category.
+
+- The home is the session user's, resolved the same way as for document access: a Termux environment's bound home, a rootfs environment's session home (/root inside the rootfs under fake root, the rootfs itself otherwise), /root for plugin runtimes; AVF keeps no files on the device and has no readable directory.
+- `termux.properties` reads only `extra-keys`: a JSON array of arrays whose elements are key-name strings or `{key, popup, display, macro}` objects. Key names go through Termux's alias table (ESCAPE, BACKSPACE, PAGEUP, and so on) and are then mapped to the app's key labels. The rows become a key layout named `termux.properties`, listed after plugin layouts and applied to the terminal once selected. `popup`, `macro`, `display`, the KEYBOARD/DRAWER/PASTE/SCROLL keys inside `extra-keys`, and SHIFT/FN, which have no app counterpart, are each listed as unsupported; other properties such as `extra-keys-style` are ignored.
+- `colors.properties` reads `foreground`, `background`, `cursor`, and `color0`–`color15`, with Termux's color syntax (`#rgb` through `#rrrrggggbbbb`, `rgb:r/g/b`). Colors the file omits are filled from the scheme in effect, and applying them selects the custom scheme. `cursor` (the terminal draws it in the text color) and `color16`–`color255` are listed as unsupported; `color256` and beyond, unknown properties, and bad color values count as format errors.
+- A format error rejects only the file it sits in and is reported with the file name and line number; when neither file exists the result is "no configuration" and the menu shows no entry.
+
 ## Problem reports
 
 When something goes wrong the app offers "Send report"; the upload happens only after the person confirms on the preview page. A crash report is likewise saved on the device first and the next launch asks whether to send it. Nothing is ever sent automatically, and there is no analytics or telemetry.
