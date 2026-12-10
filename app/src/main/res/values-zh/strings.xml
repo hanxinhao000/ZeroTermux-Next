@@ -639,8 +639,9 @@
     <string name="share">分享</string>
     <string name="ssh_copy_public_key">复制公钥</string>
     <string name="ssh_fingerprint">指纹</string>
-    <string name="ssh_key_hosts">使用此密钥的主机</string>
-    <string name="ssh_key_hosts_none">暂未用于任何主机。</string>
+    <string name="ssh_key_hosts">使用此密钥的连接</string>
+    <string name="ssh_key_hosts_none">暂未用于任何连接。</string>
+    <string name="ssh_key_used_by_sync">SFTP 同步</string>
     <string name="ssh_key_delete">删除密钥</string>
     <string name="ssh_key_delete_title">删除“%1$s”？</string>
     <string name="ssh_key_delete_body">删除后无法恢复。服务器上的公钥不会随之移除。</string>

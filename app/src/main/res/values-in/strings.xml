@@ -589,8 +589,9 @@
     <string name="share">Bagikan</string>
     <string name="ssh_copy_public_key">Salin kunci publik</string>
     <string name="ssh_fingerprint">Sidik jari</string>
-    <string name="ssh_key_hosts">Host yang menggunakan kunci ini</string>
-    <string name="ssh_key_hosts_none">Belum digunakan oleh host mana pun.</string>
+    <string name="ssh_key_hosts">Koneksi yang memakai kunci ini</string>
+    <string name="ssh_key_hosts_none">Belum dipakai oleh koneksi mana pun.</string>
+    <string name="ssh_key_used_by_sync">Sinkronisasi SFTP</string>
     <string name="ssh_key_delete">Hapus kunci</string>
     <string name="ssh_key_delete_title">Hapus “%1$s”?</string>
     <string name="ssh_key_delete_body">Tindakan ini tidak dapat dibatalkan. Kunci publik tetap ada di server sampai Anda menghapusnya di sana.</string>

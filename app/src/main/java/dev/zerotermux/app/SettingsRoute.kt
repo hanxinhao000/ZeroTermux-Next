@@ -43,6 +43,7 @@ import dev.zerotermux.ssh.SshKeyActions
 import dev.zerotermux.ssh.ui.SshKeyDetailPage
 import dev.zerotermux.ssh.ui.SshKeysPage
 import dev.zerotermux.sync.SyncConfiguration
+import dev.zerotermux.sync.SyncMethod
 import dev.zerotermux.sync.WORKERS_DEPLOY_URL
 import dev.zerotermux.sync.data.SyncSecrets
 import dev.zerotermux.sync.ui.SyncSettingsPage
@@ -200,6 +201,7 @@ internal fun SettingsRoute(
             SshKeyDetailPage(
                 key = shownKey,
                 hosts = sshHosts,
+                usedBySync = sync?.takeIf { it.method == SyncMethod.Sftp }?.authentication?.keyId == shownKey.id,
                 onRename = { model.sshKeys.rename(shownKey.id, it) },
                 onDelete = {
                     onClose()

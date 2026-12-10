@@ -64,6 +64,7 @@ import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.stringResource
+import dev.zerotermux.common.rememberNow
 import dev.zerotermux.ssh.KeyImportResult
 import dev.zerotermux.ssh.KeyRequest
 import dev.zerotermux.ssh.SECURITY_KEY_TIMEOUT_MS
@@ -420,6 +421,8 @@ internal fun SshKeysPage(
 internal fun SshKeyDetailPage(
     key: SshKey,
     hosts: List<SshHost>,
+    /** Whether SFTP sync signs in with this key; deleting the key clears it there too. */
+    usedBySync: Boolean,
     onRename: (String) -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
@@ -427,9 +430,11 @@ internal fun SshKeyDetailPage(
     val context = LocalContext.current
     val clipboard = rememberCopyConfirmation(context)
     val usedBy = hosts.filter { it.authentication.keyId == key.id }
+    val syncName = stringResource(R.string.ssh_key_used_by_sync)
+    val userNames = usedBy.map { it.name } + listOfNotNull(syncName.takeIf { usedBySync })
     var renaming by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
-    val now = System.currentTimeMillis()
+    val now = rememberNow()
     CenteredList(modifier) {
         item(key = "identity") {
             Row(
@@ -495,7 +500,7 @@ internal fun SshKeyDetailPage(
         item(key = "hosts") {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeading(stringResource(R.string.ssh_key_hosts), style = MaterialTheme.typography.titleSmall)
-                if (usedBy.isEmpty()) {
+                if (userNames.isEmpty()) {
                     Text(
                         stringResource(R.string.ssh_key_hosts_none),
                         style = MaterialTheme.typography.bodyMedium,
@@ -506,6 +511,12 @@ internal fun SshKeyDetailPage(
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             SshHostIcon(host, size = 32.dp)
                             Text(facts(host.name, "${host.username}@${host.address}"), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    if (usedBySync) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { AppIcon(R.drawable.ic_cloud_upload) }
+                            Text(syncName, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -551,12 +562,12 @@ internal fun SshKeyDetailPage(
             title = { Text(stringResource(R.string.ssh_key_delete_title, key.name)) },
             text = {
                 Text(
-                    if (usedBy.isEmpty()) {
+                    if (userNames.isEmpty()) {
                         stringResource(R.string.ssh_key_delete_body)
                     } else {
                         stringResource(
                             R.string.ssh_key_delete_body_hosts,
-                            usedBy.joinToString(stringResource(R.string.list_separator)) { keepTogether(it.name) },
+                            userNames.joinToString(stringResource(R.string.list_separator)) { keepTogether(it) },
                         )
                     },
                 )

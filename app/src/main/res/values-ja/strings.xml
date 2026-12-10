@@ -589,8 +589,9 @@
     <string name="share">共有</string>
     <string name="ssh_copy_public_key">公開鍵をコピー</string>
     <string name="ssh_fingerprint">フィンガープリント</string>
-    <string name="ssh_key_hosts">この鍵を使用しているホスト</string>
-    <string name="ssh_key_hosts_none">まだどのホストでも使用されていません。</string>
+    <string name="ssh_key_hosts">この鍵を使う接続</string>
+    <string name="ssh_key_hosts_none">まだどの接続にも使われていません。</string>
+    <string name="ssh_key_used_by_sync">SFTP 同期</string>
     <string name="ssh_key_delete">鍵を削除</string>
     <string name="ssh_key_delete_title">「%1$s」を削除しますか？</string>
     <string name="ssh_key_delete_body">この操作は元に戻せません。サーバー上の公開鍵は、そちらで削除するまで残ります。</string>

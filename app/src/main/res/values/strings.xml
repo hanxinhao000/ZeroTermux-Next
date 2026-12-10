@@ -681,8 +681,9 @@
     <string name="share">Share</string>
     <string name="ssh_copy_public_key">Copy public key</string>
     <string name="ssh_fingerprint">Fingerprint</string>
-    <string name="ssh_key_hosts">Hosts using this key</string>
-    <string name="ssh_key_hosts_none">Not used by any host yet.</string>
+    <string name="ssh_key_hosts">Connections using this key</string>
+    <string name="ssh_key_hosts_none">Not used by any connection yet.</string>
+    <string name="ssh_key_used_by_sync">SFTP sync</string>
     <string name="ssh_key_delete">Delete key</string>
     <string name="ssh_key_delete_title">Delete “%1$s”?</string>
     <string name="ssh_key_delete_body">This cannot be undone. The public key stays on servers until you remove it there.</string>

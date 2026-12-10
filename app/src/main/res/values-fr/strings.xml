@@ -589,8 +589,9 @@
     <string name="share">Partager</string>
     <string name="ssh_copy_public_key">Copier la clé publique</string>
     <string name="ssh_fingerprint">Empreinte</string>
-    <string name="ssh_key_hosts">Hôtes utilisant cette clé</string>
-    <string name="ssh_key_hosts_none">Aucun hôte ne l\'utilise pour l\'instant.</string>
+    <string name="ssh_key_hosts">Connexions qui utilisent cette clé</string>
+    <string name="ssh_key_hosts_none">Utilisée par aucune connexion pour l\'instant.</string>
+    <string name="ssh_key_used_by_sync">Synchronisation SFTP</string>
     <string name="ssh_key_delete">Supprimer la clé</string>
     <string name="ssh_key_delete_title">Supprimer « %1$s » ?</string>
     <string name="ssh_key_delete_body">Action irréversible. La clé publique reste sur les serveurs jusqu\'à ce que vous la supprimiez.</string>
