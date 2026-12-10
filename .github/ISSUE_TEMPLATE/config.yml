@@ -1,1 +1,5 @@
 blank_issues_enabled: false
+contact_links:
+  - name: 提交或讨论插件 / Submit or discuss a plugin
+    url: https://github.com/ixcmstudio/ZeroTermux-Plugin
+    about: 插件在插件仓库提交和审核，本仓库只改应用和扩展点。/ Plugins are submitted and reviewed in the plugin repository; this one changes the app and its extension points.

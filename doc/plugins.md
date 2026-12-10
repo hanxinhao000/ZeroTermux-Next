@@ -452,7 +452,7 @@ printf '%s' '{"protocol":1,"kind":"info","environment":{"id":0,"distribution":"d
 
 ## 发布
 
-插件通过社区分享上架：沿用原版 ZeroTermux 的传统，把 `.ztplugin` 文件交给维护者，审核通过后收录进下载站的 `catalog.json` 清单，条目标为 `origin: "community"` 并写明分享者 `sharedBy` 和发布时间 `publishedAt`（Unix 秒）。审核看清单是否完整、能力声明是否属实、脚本是否有明显的安全或隐私问题。
+插件的源码提交到插件仓库 [ZeroTermux-Plugin](https://github.com/ixcmstudio/ZeroTermux-Plugin)：官方插件和社区插件都在那里提交、审核，流程与规则见该仓库的 `CONTRIBUTING.md` 和 `AGENTS.md`（制作插件的 AI 编程工具先读后者）。不要向本仓库提交插件。审核通过后，维护者打包并收录进下载站的 `catalog.json` 清单，条目标为 `origin: "community"` 并写明分享者 `sharedBy` 和发布时间 `publishedAt`（Unix 秒）。审核看清单是否完整、能力声明是否属实、脚本是否有明显的安全或隐私问题。
 
 清单条目可以声明 `runtimes`，取值 `avf`、`proot`、`chroot-ng`、`chroot`、`termux`，表示插件测试过哪些运行后端；声明后插件只能安装到这些后端上的环境。不写表示都支持，分享者最清楚包在哪些后端上测过。
 

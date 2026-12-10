@@ -454,7 +454,7 @@ Scripts only run in environments whose files are really on the device and whose 
 
 ## Publishing
 
-Plugins are shared through the community: following the original ZeroTermux tradition, hand the `.ztplugin` file to the maintainers; once reviewed it is listed in the download site's `catalog.json` catalog with `origin: "community"`, the sharer `sharedBy`, and the publication time `publishedAt` (Unix seconds). Review looks at whether the manifest is complete, whether the capability declarations are honest, and whether the scripts have obvious security or privacy problems.
+Plugin source goes to the plugin repository [ZeroTermux-Plugin](https://github.com/ixcmstudio/ZeroTermux-Plugin): official and community plugins are submitted and reviewed there, following its `CONTRIBUTING.en.md` and `AGENTS.md` (AI coding tools that make plugins read the latter first). Do not submit plugins to this repository. Once reviewed, the maintainers package the plugin and list it in the download site's `catalog.json` catalog with `origin: "community"`, the sharer `sharedBy`, and the publication time `publishedAt` (Unix seconds). Review looks at whether the manifest is complete, whether the capability declarations are honest, and whether the scripts have obvious security or privacy problems.
 
 A catalog entry may declare `runtimes`, a list of `avf`, `proot`, `chroot-ng`, `chroot`, `termux`, naming the runtime backends the package was tested on; once declared, the plugin can only be installed into environments on those backends. Leaving it out means all are supported; the sharer knows best which backends the package was tested on.
 
