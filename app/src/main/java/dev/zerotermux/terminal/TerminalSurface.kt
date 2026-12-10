@@ -1,5 +1,10 @@
 package dev.zerotermux.terminal
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import android.graphics.Typeface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,20 +32,25 @@ internal fun TerminalSurface(
     terminalColors: PluginTerminalColors? = null,
     modifier: Modifier = Modifier,
 ) {
-    Terminal(
-        terminalEmulator = runtime.emulator,
-        modifier = modifier,
-        typeface = Typeface.MONOSPACE,
-        initialFontSize = TerminalTextStyle.fontSize,
-        backgroundColor = terminalColor(terminalColors?.background ?: 0xFF15161B.toInt()),
-        foregroundColor = terminalColor(terminalColors?.foreground ?: 0xFFE4E4EA.toInt()),
-        keyboardEnabled = inputEnabled,
-        showSoftKeyboard = showSoftKeyboard,
-        focusRequester = focusRequester,
-        modifierManager = runtime.modifierManager,
-        onPasteRequest = onPasteRequest,
-        onComposeControllerAvailable = { runtime.composeController = it },
-    )
+    val background = terminalColor(terminalColors?.background ?: 0xFF15161B.toInt())
+    // termlib draws the first cell flush with its bounds, so the cursor touched the top bar and
+    // text the screen edge; a margin in the terminal's own color keeps it off both.
+    Box(modifier.background(background).padding(TERMINAL_MARGIN)) {
+        Terminal(
+            terminalEmulator = runtime.emulator,
+            modifier = Modifier.fillMaxSize(),
+            typeface = Typeface.MONOSPACE,
+            initialFontSize = TerminalTextStyle.fontSize,
+            backgroundColor = background,
+            foregroundColor = terminalColor(terminalColors?.foreground ?: 0xFFE4E4EA.toInt()),
+            keyboardEnabled = inputEnabled,
+            showSoftKeyboard = showSoftKeyboard,
+            focusRequester = focusRequester,
+            modifierManager = runtime.modifierManager,
+            onPasteRequest = onPasteRequest,
+            onComposeControllerAvailable = { runtime.composeController = it },
+        )
+    }
 
     // The palette lives on the emulator, so a scheme change recolors every open session at once.
     LaunchedEffect(terminalColors) { runtime.applyColors(terminalColors) }
@@ -53,6 +63,9 @@ internal fun TerminalSurface(
         runtime.composeController?.syncImeShortcutInputMode(ImeShortcutInputMode.FORCE_ASCII)
     }
 }
+
+/** Space between the terminal's cells and the bars and screen edges around it. */
+private val TERMINAL_MARGIN = 4.dp
 
 /** ARGB int to a Compose color; plugin schemes carry the same packing. */
 internal fun terminalColor(argb: Int): Color = Color(argb.toLong() and 0xFFFF_FFFFL)
