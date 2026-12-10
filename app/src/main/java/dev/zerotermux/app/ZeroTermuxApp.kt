@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import android.util.Log
 import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.background
@@ -66,6 +67,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import dev.zerotermux.R
 import dev.zerotermux.terminal.TerminalPageTheme
 import dev.zerotermux.terminal.BuiltInSchemes
@@ -133,6 +135,10 @@ import dev.zerotermux.terminal.LoginShellOptions
 import dev.zerotermux.terminal.TerminalScreen
 import dev.zerotermux.terminal.TerminalTab
 import dev.zerotermux.terminal.ExtraKeyRows
+import dev.zerotermux.terminal.data.TermuxConfigResult
+import dev.zerotermux.terminal.data.TERMUX_PROPERTIES
+import dev.zerotermux.terminal.data.TERMUX_COLORS
+import dev.zerotermux.terminal.TermuxConfigReport
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -886,6 +892,27 @@ internal fun ZeroTermuxApp(
                             null
                         },
                         onSetLoginShell = { shell -> model.backend.setLoginShell(terminalEnvironment.id, shell) },
+                        hasTermuxConfig = { model.hasTermuxConfig(terminalEnvironment) },
+                        loadTermuxConfig = {
+                            // The files sit in the environment, where its own processes can
+                            // change their permissions or remove them between check and read.
+                            val result = try {
+                                model.loadTermuxConfig(terminalEnvironment)
+                            } catch (e: IOException) {
+                                Log.w("TermuxConfig", "reading the terminal config failed", e)
+                                null
+                            }
+                            when (result) {
+                                is TermuxConfigResult.Loaded -> TermuxConfigReport(
+                                    keysFrom = TERMUX_PROPERTIES.takeIf { result.config.keyRows != null },
+                                    colorsFrom = TERMUX_COLORS.takeIf { result.config.colors != null },
+                                    skipped = result.config.unsupported.map { it.file to it.name },
+                                    errors = result.config.errors.map { it.file to it.line },
+                                )
+                                TermuxConfigResult.NoConfig, null ->
+                                    TermuxConfigReport(null, null, emptyList(), emptyList(), unreadable = true)
+                            }
+                        },
                         onBack = ::closePage,
                         onSelect = { key ->
                             model.backend.touchSession(key.toLong())

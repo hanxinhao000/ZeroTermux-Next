@@ -104,6 +104,8 @@ import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.TerminalPluginAction
 import dev.zerotermux.plugins.ui.resolve
 import org.connectbot.terminal.ImeShortcutInputMode
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 
 /** Terminal colors stay dark in both themes, as in Termux, so output reads the same everywhere. */
 internal val TerminalBackground = Color(0xFF15161B)
@@ -181,6 +183,14 @@ internal fun TerminalScreen(
      */
     loadLoginShells: (suspend () -> LoginShellOptions)? = null,
     onSetLoginShell: suspend (String) -> Boolean = { false },
+    /**
+     * Whether the environment holds a Termux terminal config, checked each time the menu
+     * opens since the files can be written from inside the session; null for sessions
+     * without one, such as SSH.
+     */
+    hasTermuxConfig: (suspend () -> Boolean)? = null,
+    /** Applies the environment's Termux terminal config and reports what it did. */
+    loadTermuxConfig: suspend () -> TermuxConfigReport = { TermuxConfigReport(null, null, emptyList(), emptyList()) },
 ) {
     val current = tabs.find { it.key == currentKey } ?: return
     // An ended session keeps its last screen but is as good as disconnected for input.
@@ -189,6 +199,9 @@ internal fun TerminalScreen(
     var showSessions by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showLoginShell by remember { mutableStateOf(false) }
+    var termuxConfigPresent by remember { mutableStateOf(false) }
+    var termuxConfigReport by remember { mutableStateOf<TermuxConfigReport?>(null) }
+    val menuScope = rememberCoroutineScope()
     var keepScreenOn by rememberSaveable { mutableStateOf(false) }
     var confirmClose by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmCloseAi by rememberSaveable { mutableStateOf(false) }
@@ -373,7 +386,13 @@ internal fun TerminalScreen(
                     AppIcon(R.drawable.ic_paste, description = stringResource(R.string.paste))
                 }
                 Box {
-                    ActionIconButton(onClick = { showMenu = true }) {
+                    ActionIconButton(onClick = {
+                        // Checked before the menu opens, so the entry never pops in under the finger.
+                        menuScope.launch {
+                            termuxConfigPresent = hasTermuxConfig?.invoke() == true
+                            showMenu = true
+                        }
+                    }) {
                         AppIcon(R.drawable.ic_more_vert, description = stringResource(R.string.more_options))
                     }
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
@@ -411,6 +430,15 @@ internal fun TerminalScreen(
                                 }
                             },
                         )
+                        if (termuxConfigPresent) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.load_termux_config)) },
+                                onClick = {
+                                    showMenu = false
+                                    menuScope.launch { termuxConfigReport = loadTermuxConfig() }
+                                },
+                            )
+                        }
                         if (loadLoginShells != null) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.default_shell)) },
@@ -453,6 +481,9 @@ internal fun TerminalScreen(
             }
         }
 
+        termuxConfigReport?.let { report ->
+            TermuxConfigReportDialog(report, onDismiss = { termuxConfigReport = null })
+        }
         if (showLoginShell && loadLoginShells != null) {
             LoginShellDialog(
                 load = loadLoginShells,

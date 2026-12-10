@@ -357,6 +357,16 @@
     <string name="default_shell_hint">新しいセッションは選んだシェルで始まります。開いているセッションはそのままです。</string>
     <string name="default_shell_none">この環境に使えるシェルが見つかりません。</string>
     <string name="default_shell_failed">保存できませんでした。環境の設定は変わっていません。</string>
+    <string name="load_termux_config">端末設定ファイルを読み込む</string>
+    <string name="termux_config_loaded">端末設定を読み込みました</string>
+    <string name="termux_config_not_loaded">端末設定を読み込めませんでした</string>
+    <string name="termux_config_keys_applied">追加キーを %1$s の配置に切り替えました。</string>
+    <string name="termux_config_colors_applied">端末の配色を %1$s の色に切り替えました。</string>
+    <string name="termux_config_skipped">アプリに対応する設定がないため、次の項目は読み飛ばしました</string>
+    <string name="termux_config_errors">次の箇所の形式に誤りがあり、そのファイルは読み込んでいません</string>
+    <string name="termux_config_error_line">%1$s の %2$d 行目</string>
+    <string name="termux_config_unreadable">設定ファイルを読み取れませんでした。</string>
+    <string name="termux_config_nothing">ファイルに読み込める extra-keys の配置や配色がありません。</string>
     <string name="ime_composition">IME の変換入力</string>
     <string name="first_run_title">最初の Linux 環境をインストール</string>
     <string name="first_run_body">%1$s はほとんどの開発作業に適しています。ダウンロードサイズは約 %2$s です。</string>

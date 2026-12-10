@@ -386,6 +386,16 @@
     <string name="default_shell_hint">新开的会话使用所选的 shell，已开的会话不变。</string>
     <string name="default_shell_none">这个环境里没有找到可用的 shell。</string>
     <string name="default_shell_failed">未能保存，环境里的设置没有改动。</string>
+    <string name="load_termux_config">加载终端配置文件</string>
+    <string name="termux_config_loaded">已加载终端配置</string>
+    <string name="termux_config_not_loaded">未能加载终端配置</string>
+    <string name="termux_config_keys_applied">扩展按键已改用 %1$s 中的布局。</string>
+    <string name="termux_config_colors_applied">终端配色已改用 %1$s 中的颜色。</string>
+    <string name="termux_config_skipped">以下项在应用中没有对应的设置，已跳过</string>
+    <string name="termux_config_errors">以下位置格式有误，所在文件未加载</string>
+    <string name="termux_config_error_line">%1$s 第 %2$d 行</string>
+    <string name="termux_config_unreadable">无法读取配置文件。</string>
+    <string name="termux_config_nothing">文件里没有可加载的扩展按键布局或配色。</string>
     <string name="ime_composition">输入法组字</string>
     <string name="first_run_title">安装第一个 Linux 环境</string>
     <string name="first_run_body">%1$s 适合大多数开发工作，下载量约 %2$s。</string>

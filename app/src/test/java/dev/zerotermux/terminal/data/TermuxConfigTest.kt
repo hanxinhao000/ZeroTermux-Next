@@ -179,6 +179,16 @@ class TermuxConfigTest {
         assertTrue(readTermuxConfig(termuxDir, currentColors()) is TermuxConfigResult.Loaded)
     }
 
+    @Test
+    fun `a termux properties file with only comments has nothing to load`() {
+        termuxDir.mkdirs()
+        // The shape of the file Termux's bootstrap ships: every setting commented out.
+        writeConfig("termux.properties" to "# extra-keys = [['ESC','TAB']]\n# bell-character = vibrate\n")
+        assertFalse(hasTermuxConfig(termuxDir))
+        writeConfig("termux.properties" to "extra-keys = [['ESC','TAB']]\n")
+        assertTrue(hasTermuxConfig(termuxDir))
+    }
+
     private fun environment(id: Long, runtime: RuntimeKind, profileId: String? = null) = LinuxEnvironment(
         id = id,
         distribution = Distribution.Other,

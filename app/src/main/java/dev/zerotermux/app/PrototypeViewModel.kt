@@ -875,8 +875,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         termuxConfigDir(getApplication<Application>().filesDir, environment, profiles.profiles.value)
 
     /** Whether the environment's `.termux` holds a terminal config file; cheap enough for the terminal menu. */
-    fun hasTermuxConfig(environment: LinuxEnvironment): Boolean =
+    suspend fun hasTermuxConfig(environment: LinuxEnvironment): Boolean = withContext(Dispatchers.IO) {
         termuxConfigDir(environment)?.let { hasTermuxConfig(it) } == true
+    }
 
     /**
      * Reads the environment's `.termux` terminal config and applies what the app supports:
@@ -885,9 +886,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
      * when the environment has no config directory, [TermuxConfigResult.NoConfig] when it
      * holds neither file.
      */
-    fun loadTermuxConfig(environment: LinuxEnvironment): TermuxConfigResult? {
+    suspend fun loadTermuxConfig(environment: LinuxEnvironment): TermuxConfigResult? {
         val dir = termuxConfigDir(environment) ?: return null
-        val result = readTermuxConfig(dir, terminalColors())
+        val result = withContext(Dispatchers.IO) { readTermuxConfig(dir, terminalColors()) }
         if (result is TermuxConfigResult.Loaded) {
             result.config.keyRows?.let(plugins::applyFileKeyLayout)
             result.config.colors?.let { colors ->

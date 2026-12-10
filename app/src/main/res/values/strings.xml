@@ -415,6 +415,16 @@
     <string name="default_shell_hint">New sessions start with the selected shell. Open sessions keep theirs.</string>
     <string name="default_shell_none">No shell was found in this environment.</string>
     <string name="default_shell_failed">Could not save. The environment\'s setting was not changed.</string>
+    <string name="load_termux_config">Load terminal config</string>
+    <string name="termux_config_loaded">Terminal config loaded</string>
+    <string name="termux_config_not_loaded">Terminal config not loaded</string>
+    <string name="termux_config_keys_applied">Extra keys now use the layout in %1$s.</string>
+    <string name="termux_config_colors_applied">Terminal colors now use %1$s.</string>
+    <string name="termux_config_skipped">Skipped, no matching setting in this app</string>
+    <string name="termux_config_errors">Format errors, so the file was not loaded</string>
+    <string name="termux_config_error_line">%1$s, line %2$d</string>
+    <string name="termux_config_unreadable">The config files could not be read.</string>
+    <string name="termux_config_nothing">The files hold no extra-keys layout or colors to load.</string>
     <string name="ime_composition">IME composition</string>
     <string name="first_run_title">Install your first Linux environment</string>
     <string name="first_run_body">%1$s suits most development work. Download size about %2$s.</string>

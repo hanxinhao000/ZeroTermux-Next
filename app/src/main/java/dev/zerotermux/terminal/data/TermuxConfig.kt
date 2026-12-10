@@ -15,8 +15,8 @@ import org.json.JSONObject
 /** Name of the per-environment directory holding Termux-style terminal configuration. */
 internal const val TERMUX_DIR_NAME = ".termux"
 
-private const val TERMUX_PROPERTIES = "termux.properties"
-private const val TERMUX_COLORS = "colors.properties"
+internal const val TERMUX_PROPERTIES = "termux.properties"
+internal const val TERMUX_COLORS = "colors.properties"
 private const val EXTRA_KEYS = "extra-keys"
 private const val ANSI_COLORS = 16
 
@@ -48,9 +48,16 @@ internal sealed interface TermuxConfigResult {
     data class Loaded(val config: TermuxConfig) : TermuxConfigResult
 }
 
-/** Whether [termuxDir] holds either config file, without parsing them. */
-internal fun hasTermuxConfig(termuxDir: File): Boolean =
-    File(termuxDir, TERMUX_PROPERTIES).isFile || File(termuxDir, TERMUX_COLORS).isFile
+/**
+ * Whether [termuxDir] holds something to load: a colors file, or an `extra-keys` entry in
+ * termux.properties. Termux's bootstrap ships a termux.properties that is all comments, so
+ * the file existing says nothing; its entries are scanned, not parsed.
+ */
+internal fun hasTermuxConfig(termuxDir: File): Boolean {
+    if (File(termuxDir, TERMUX_COLORS).isFile) return true
+    val properties = File(termuxDir, TERMUX_PROPERTIES)
+    return properties.isFile && propertyEntries(properties, Charsets.UTF_8).any { it.key == EXTRA_KEYS }
+}
 
 /**
  * The `.termux` directory of [environment] as a host [File]: the session user's home —

@@ -357,6 +357,16 @@
     <string name="default_shell_hint">Les nouvelles sessions démarrent avec le shell choisi. Les sessions ouvertes gardent le leur.</string>
     <string name="default_shell_none">Aucun shell n\'a été trouvé dans cet environnement.</string>
     <string name="default_shell_failed">Enregistrement impossible. Le réglage de l\'environnement n\'a pas changé.</string>
+    <string name="load_termux_config">Charger la configuration du terminal</string>
+    <string name="termux_config_loaded">Configuration du terminal chargée</string>
+    <string name="termux_config_not_loaded">Configuration du terminal non chargée</string>
+    <string name="termux_config_keys_applied">Les touches supplémentaires utilisent maintenant la disposition de %1$s.</string>
+    <string name="termux_config_colors_applied">Les couleurs du terminal utilisent maintenant %1$s.</string>
+    <string name="termux_config_skipped">Ignorés, sans réglage correspondant dans l\'application</string>
+    <string name="termux_config_errors">Erreurs de format, le fichier n\'a pas été chargé</string>
+    <string name="termux_config_error_line">%1$s, ligne %2$d</string>
+    <string name="termux_config_unreadable">Les fichiers de configuration n\'ont pas pu être lus.</string>
+    <string name="termux_config_nothing">Les fichiers ne contiennent ni disposition extra-keys ni couleurs à charger.</string>
     <string name="ime_composition">Composition de la méthode de saisie</string>
     <string name="first_run_title">Installez votre premier environnement Linux</string>
     <string name="first_run_body">%1$s convient à la plupart des travaux de développement. Taille du téléchargement : environ %2$s.</string>
