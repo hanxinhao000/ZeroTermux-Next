@@ -498,11 +498,20 @@ private fun ActivityPanel(environment: LinuxEnvironment, now: Long, showExamples
             }
             if (samples.size >= 2) {
                 val chartLabel = stringResource(R.string.metric_cpu_trend)
+                // CPU use usually sits within a few percent, so on a fixed 0–100% axis the line lay
+                // flat along the bottom. The axis follows the samples' own range instead, never
+                // narrower than TREND_MIN_SPAN so a fraction of a percent of jitter is not blown up
+                // into a full-height swing.
+                val low = samples.min()
+                val high = samples.max()
+                val span = maxOf(high - low, TREND_MIN_SPAN)
+                val bottom = ((low + high) / 2f - span / 2f).coerceIn(0f, 1f - span)
                 Canvas(Modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = chartLabel }) {
                     val step = size.width / (samples.size - 1)
+                    val inset = 2.dp.toPx()
                     val path = Path()
                     samples.forEachIndexed { index, value ->
-                        val point = Offset(index * step, size.height * (1f - value))
+                        val point = Offset(index * step, inset + (size.height - 2 * inset) * (1f - (value - bottom) / span))
                         if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
                     }
                     drawPath(path, accent, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
@@ -518,6 +527,9 @@ private fun ActivityPanel(environment: LinuxEnvironment, now: Long, showExamples
         }
     }
 }
+
+/** The narrowest range the CPU trend's axis covers, as a fraction of full use: five percentage points. */
+private const val TREND_MIN_SPAN = 0.05f
 
 /**
  * The activity section exists only while it has something honest to show: readings the backend
