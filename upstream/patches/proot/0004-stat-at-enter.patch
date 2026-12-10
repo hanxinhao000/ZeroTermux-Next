@@ -1,0 +1,666 @@
+tracee: answer the stat(2)-family at the enter stage
+
+fstatat(2), newfstatat(2) and fstat(2) are the most frequent
+syscalls of a traced process, and both extensions patched their
+result only at the exit stage: fake_id0 rewrote the owner of the
+files the tracee owns, link2symlink fixed the link count of the
+hard links it fakes.  PRoot now performs the host stat(2) itself
+at the enter stage -- the path was translated already -- lets the
+extensions amend the 'stat' structure through the new
+STAT_SYSCALL event, and writes it back, all in the single stop
+the enter stage already costs.  The exit stage is kept for the
+calls it still serves: the stat(2) variants PRoot doesn't
+answer, 32-on-64 tracees whose 'stat' layout differs, and
+USERLAND builds.
+diff --git a/src/GNUmakefile b/src/GNUmakefile
+index 687e659..27582a6 100644
+--- a/src/GNUmakefile
++++ b/src/GNUmakefile
+@@ -57,6 +57,7 @@ OBJECTS += \
+ 	tracee/event.o		\
+ 	tracee/seccomp.o        \
+ 	tracee/statx.o		\
++	tracee/stat.o		\
+ 	ptrace/ptrace.o		\
+ 	ptrace/user.o		\
+ 	ptrace/wait.o		\
+diff --git a/src/extension/extension.h b/src/extension/extension.h
+index 32fd087..7343a73 100644
+--- a/src/extension/extension.h
++++ b/src/extension/extension.h
+@@ -161,6 +161,12 @@ typedef enum {
+ 	 * */
+ 	STATX_SYSCALL,
+ 
++	/* A stat(2)-family syscall is being answered by PRoot at the
++	 * enter stage: "(struct stat_syscall_state *) data1" -- defined
++	 * in tracee/stat.h -- holds the result the host reported, which
++	 * extensions can amend before it is written back to the tracee.  */
++	STAT_SYSCALL,
++
+ 	/* The tracee has read the content of "/proc/<PID>/fd/<FD>" and
+ 	 * PRoot is about to report it: "(struct readlink_proc_fd_state *)
+ 	 * data1" -- defined in syscall/syscall.h -- tells which descriptor
+diff --git a/src/extension/fake_id0/fake_id0.c b/src/extension/fake_id0/fake_id0.c
+index 5fedff1..b3cb0b3 100644
+--- a/src/extension/fake_id0/fake_id0.c
++++ b/src/extension/fake_id0/fake_id0.c
+@@ -56,6 +56,7 @@
+ #include "extension/fake_id0/socket.h"
+ #include "extension/fake_id0/stat.h"
+ #include "extension/fake_id0/helper_functions.h"
++#include "tracee/stat.h"
+ #ifdef USERLAND
+ #include "extension/fake_id0/open.h"
+ #include "extension/fake_id0/unlink.h"
+@@ -317,6 +318,15 @@ typedef struct {
+ 	mode_t mode;
+ } ModifiedNode;
+ 
++/* The stat(2)-family calls answered by PRoot at the enter stage
++ * spare their exit stop; USERLAND builds keep it, see
++ * handle_stat_syscall_enter().  */
++#ifdef USERLAND
++#define STAT_SYSEXIT	FILTER_SYSEXIT
++#else
++#define STAT_SYSEXIT	0
++#endif
++
+ /* List of syscalls handled by this extensions.  */
+ static FilteredSysnum filtered_sysnums[] = {
+ #ifdef USERLAND
+@@ -350,9 +360,9 @@ static FilteredSysnum filtered_sysnums[] = {
+ 	{ PR_fchown,		0 },
+ 	{ PR_fchown32,		0 },
+ 	{ PR_fchownat,		0 },
+-	{ PR_fstat,		FILTER_SYSEXIT },
++	{ PR_fstat,		STAT_SYSEXIT },
+ 	{ PR_fstat64,		FILTER_SYSEXIT },
+-	{ PR_fstatat64,		FILTER_SYSEXIT },
++	{ PR_fstatat64,		STAT_SYSEXIT },
+ 	{ PR_getegid,		0 },
+ 	{ PR_getegid32,		0 },
+ 	{ PR_geteuid,		0 },
+@@ -374,7 +384,7 @@ static FilteredSysnum filtered_sysnums[] = {
+ 	{ PR_lstat64,		FILTER_SYSEXIT },
+ 	{ PR_mknod,		FILTER_SYSEXIT },
+ 	{ PR_mknodat,		FILTER_SYSEXIT },
+-	{ PR_newfstatat,	FILTER_SYSEXIT },
++	{ PR_newfstatat,	STAT_SYSEXIT },
+ 	{ PR_oldlstat,		FILTER_SYSEXIT },
+ 	{ PR_oldstat,		FILTER_SYSEXIT },
+ 	{ PR_prctl,		0 },
+@@ -1787,6 +1797,14 @@ int fake_id0_callback(Extension *extension, ExtensionEvent event, intptr_t data1
+ 		return fake_id0_handle_statx_syscall(tracee, config, data1);
+ 	}
+ 
++	case STAT_SYSCALL: {
++		Tracee *tracee = TRACEE(extension);
++		Config *config = talloc_get_type_abort(extension->config, Config);
++
++		return fake_id0_handle_stat_syscall(tracee, config,
++						(struct stat_syscall_state *) data1);
++	}
++
+ 	default:
+ 		return 0;
+ 	}
+diff --git a/src/extension/fake_id0/stat.c b/src/extension/fake_id0/stat.c
+index 18f95ff..d94454c 100644
+--- a/src/extension/fake_id0/stat.c
++++ b/src/extension/fake_id0/stat.c
+@@ -13,6 +13,7 @@
+ #include "extension/fake_id0/stat.h"
+ #include "extension/fake_id0/helper_functions.h"
+ #include "tracee/statx.h"
++#include "tracee/stat.h"
+ 
+ /**
+  * Report the files the current user owns as owned by the user @config
+@@ -218,3 +219,22 @@ int fake_id0_handle_statx_syscall(Tracee *tracee, Config *config, uintptr_t stat
+ 	}
+ 	return 0;
+ }
++
++/**
++ * Same owner override as override_stat_owner(), but on the 'stat'
++ * structure PRoot is about to report for a stat(2)-family syscall
++ * answered at the enter stage, c.f. handle_stat_syscall_enter().
++ */
++int fake_id0_handle_stat_syscall(Tracee *tracee UNUSED, Config *config,
++				struct stat_syscall_state *state)
++{
++	if (state->stat_buf.st_uid == get_host_uid()) {
++		state->stat_buf.st_uid = config->suid;
++		state->updated_stats = true;
++	}
++	if (state->stat_buf.st_gid == get_host_gid()) {
++		state->stat_buf.st_gid = config->sgid;
++		state->updated_stats = true;
++	}
++	return 0;
++}
+diff --git a/src/extension/fake_id0/stat.h b/src/extension/fake_id0/stat.h
+index 9f2ed90..98b2c44 100644
+--- a/src/extension/fake_id0/stat.h
++++ b/src/extension/fake_id0/stat.h
+@@ -3,11 +3,13 @@
+ 
+ #include "tracee/tracee.h"
+ #include "tracee/reg.h"
++#include "tracee/stat.h"
+ #include "extension/fake_id0/config.h"
+ 
+ int handle_stat_enter_end(Tracee *tracee, Reg fd_sysarg);
+ void override_stat_owner(Tracee *tracee, const Config *config, word_t address);
+ int fake_id0_handle_statx_syscall(Tracee *tracee, Config *config, uintptr_t statx_state_raw);
++int fake_id0_handle_stat_syscall(Tracee *tracee, Config *config, struct stat_syscall_state *state);
+ #ifndef USERLAND
+ int handle_stat_exit_end(Tracee *tracee, Config *config, Reg stat_sysarg);
+ #endif
+diff --git a/src/extension/link2symlink/link2symlink.c b/src/extension/link2symlink/link2symlink.c
+index 5248c1f..2eb47ea 100644
+--- a/src/extension/link2symlink/link2symlink.c
++++ b/src/extension/link2symlink/link2symlink.c
+@@ -19,6 +19,7 @@
+ #include "tracee/tracee.h"
+ #include "tracee/mem.h"
+ #include "tracee/statx.h"
++#include "tracee/stat.h"
+ #include "syscall/syscall.h"
+ #include "syscall/sysnum.h"
+ #include "syscall/chain.h"
+@@ -35,6 +36,15 @@
+ #endif 
+ #define DELETED_SUFFIX " (deleted)"
+ 
++/* The stat(2)-family calls answered by PRoot at the enter stage
++ * spare their exit stop; USERLAND builds keep it, see
++ * handle_stat_syscall_enter().  */
++#ifdef USERLAND
++#define STAT_SYSEXIT	FILTER_SYSEXIT
++#else
++#define STAT_SYSEXIT	0
++#endif
++
+ #ifndef RENAME_NOREPLACE
+ #define RENAME_NOREPLACE (1 << 0)
+ #endif
+@@ -2262,6 +2272,84 @@ static void handle_rmdir_exit(Tracee *tracee, Reg sysarg)
+  */
+ #define SIZEOF_RELEVANT_STRUCT_STAT 72
+ 
++/**
++ * Resolve the 'stat' structure a faked hard link must report: the
++ * file @original names on the host leads through the l2s chain to
++ * its final file, whose own 'stat' -- completed with the link count
++ * the guest sees -- is copied into @finalStat.  Returns 0 when
++ * @original is such a link, 1 when it isn't and @finalStat is left
++ * untouched, as is the case for a faked hard link whose backing
++ * files were removed: it is then reported as the dangling symbolic
++ * link it is, so that lstat(2) keeps working on it.
++ */
++static int resolve_faked_stat(const char original[PATH_MAX], struct stat *finalStat)
++{
++	struct stat statl = {};
++	char intermediate[PATH_MAX];
++	char final[PATH_MAX];
++	char *name;
++	int status;
++	int link_count;
++
++	name = strrchr(original, '/');
++	if (name == NULL)
++		name = original;
++	else
++		name++;
++
++	/* Check if it is a link */
++	status = lstat(original, &statl);
++
++	if (strncmp(name, PREFIX, strlen(PREFIX)) == 0) {
++		if (S_ISLNK(statl.st_mode)) {
++			strcpy(intermediate,original);
++			goto intermediate_proc;
++		} else {
++			/* Not every file named like this is one of
++			 * this extension: the tracee can make some,
++			 * by extracting an archive that contains them
++			 * for instance.  Only a final file has an
++			 * intermediate that points to it.  */
++			if (status < 0 || !is_final_file(original))
++				return 1;
++
++			strcpy(final,original);
++			*finalStat = statl;
++			goto final_proc_stat;
++		}
++	}
++
++	if (!S_ISLNK(statl.st_mode))
++		return 1;
++
++	if (read_chain_link(original, intermediate) < 0)
++		return 1;
++
++	name = strrchr(intermediate, '/');
++	if (name == NULL)
++		name = intermediate;
++	else
++		name++;
++
++	if (strncmp(name, PREFIX, strlen(PREFIX)) != 0)
++		return 1;
++
++	intermediate_proc:
++	if (read_intermediate(intermediate, final) < 0)
++		return 1;
++
++	if (lstat(final, finalStat) < 0)
++		return 1;
++
++	final_proc_stat:
++	link_count = get_link_count(final);
++	if (link_count < 0)
++		return 1;
++
++	finalStat->st_nlink = link_count;
++	return 0;
++}
++
+ /**
+  * Make it so fake hard links look like real hard link with respect to number of links and inode
+  * This function returns -errno if an error occured, otherwise 0.
+@@ -2295,14 +2383,9 @@ static int handle_sysexit_end(Extension *extension)
+ 		Reg sysarg_stat;
+ 		Reg sysarg_path;
+ 		int status;
+-		struct stat statl = {};
+ 		ssize_t size;
+ 		char original[PATH_MAX];
+-		char intermediate[PATH_MAX];
+-		char final[PATH_MAX];
+-		char * name;
+ 		struct stat finalStat;
+-		int link_count;
+ 
+ 		/* Override only if it succeed.  */
+ 		result = peek_reg(tracee, CURRENT, SYSARG_RESULT);
+@@ -2339,70 +2422,9 @@ static int handle_sysexit_end(Extension *extension)
+ 				return -ENAMETOOLONG;
+ 		}
+ 
+-		name = strrchr(original, '/');
+-		if (name == NULL)
+-			name = original;
+-		else
+-			name++;
+-
+-		/* Check if it is a link */
+-		status = lstat(original, &statl);
+-
+-		if (strncmp(name, PREFIX, strlen(PREFIX)) == 0) {
+-			if (S_ISLNK(statl.st_mode)) {
+-				strcpy(intermediate,original);
+-				goto intermediate_proc;
+-			} else {
+-				/* Not every file named like this is one of
+-				 * this extension: the tracee can make some,
+-				 * by extracting an archive that contains them
+-				 * for instance.  Only a final file has an
+-				 * intermediate that points to it.  */
+-				if (status < 0 || !is_final_file(original))
+-					return 0;
+-
+-				strcpy(final,original);
+-				finalStat = statl;
+-				goto final_proc_stat;
+-			}
+-		}
+-
+-		if (!S_ISLNK(statl.st_mode))
+-			return 0;
+-
+-		/* From here on, a faked hard link that can't be followed
+-		 * down to its file -- whose backing files were removed
+-		 * along with the directory of its first name, typically --
+-		 * is left as the kernel reported it, that is, as the
+-		 * dangling symbolic link it is.  Failing this syscall made it
+-		 * impossible to lstat(2), hence to list or to remove with
+-		 * most tools.  */
+-		if (read_chain_link(original, intermediate) < 0)
++		if (resolve_faked_stat(original, &finalStat) != 0)
+ 			return 0;
+ 
+-		name = strrchr(intermediate, '/');
+-		if (name == NULL)
+-			name = intermediate;
+-		else
+-			name++;
+-
+-		if (strncmp(name, PREFIX, strlen(PREFIX)) != 0)
+-			return 0;
+-
+-		intermediate_proc:
+-		if (read_intermediate(intermediate, final) < 0)
+-			return 0;
+-
+-		if (lstat(final, &finalStat) < 0)
+-			return 0;
+-
+-		final_proc_stat:
+-		link_count = get_link_count(final);
+-		if (link_count < 0)
+-			return 0;
+-
+-		finalStat.st_nlink = link_count;
+-
+ 		/* Get the address of the 'stat' structure.  */
+ 		if (sysnum == PR_fstatat64 || sysnum == PR_newfstatat)
+ 			sysarg_stat = SYSARG_3;
+@@ -2411,6 +2433,7 @@ static int handle_sysexit_end(Extension *extension)
+ 
+ 		#ifdef USERLAND
+ 			/* Overwrite the stat struct with the correct number of "links". */
++			struct stat statl = {};
+ 			read_data(tracee, &statl, peek_reg(tracee, ORIGINAL, sysarg_stat), sizeof(statl));
+ 			finalStat.st_mode = statl.st_mode;
+ 			finalStat.st_uid = statl.st_uid;
+@@ -2496,6 +2519,46 @@ static void link2symlink_handle_statx(struct statx_syscall_state *state)
+ 	state->updated_stats = true;
+ }
+ 
++/**
++ * Amend the 'stat' structure of a stat(2)-family call PRoot answers
++ * at the enter stage, for a faked hard link: the link count the
++ * guest sees is the one of the file the l2s chain leads to, not the
++ * one of the link itself.  This is what handle_sysexit_end() does
++ * for the calls that still reach the exit stage.
++ */
++static int link2symlink_handle_stat_syscall(Extension *extension,
++					    struct stat_syscall_state *state)
++{
++	Tracee *tracee = TRACEE(extension);
++	char original[PATH_MAX];
++	struct stat finalStat;
++
++	if (state->sysnum == PR_fstat) {
++		int status = readlink_proc_pid_fd(tracee->pid, state->fd, original);
++		if (status < 0) {
++			VERBOSE(tracee, 3, "link2symlink: readlink_proc_pid_fd failed, status=%d", status);
++			return 0;
++		}
++		if (strlen(original) > strlen(DELETED_SUFFIX) &&
++				strcmp(original + strlen(original) - strlen(DELETED_SUFFIX), DELETED_SUFFIX) == 0)
++			original[strlen(original) - strlen(DELETED_SUFFIX)] = '\0';
++	} else {
++		/* An empty host_path is fstatat(2) with AT_EMPTY_PATH:
++		 * the exit stage this replaces reported no fix for it
++		 * either, it couldn't read a path back.  */
++		if (state->host_path[0] == '\0')
++			return 0;
++		strcpy(original, state->host_path);
++	}
++
++	if (resolve_faked_stat(original, &finalStat) != 0)
++		return 0;
++
++	state->stat_buf = finalStat;
++	state->updated_stats = true;
++	return 0;
++}
++
+ /**
+  * Remember the name the tracee of @extension used for the file it is
+  * about to open, when @host_path -- the path this open was redirected
+@@ -2755,12 +2818,12 @@ int link2symlink_callback(Extension *extension, ExtensionEvent event,
+ 			{ PR_linkat,		0 },
+ 			{ PR_unlink,		0 },
+ 			{ PR_unlinkat,		0 },
+-			{ PR_fstat,		FILTER_SYSEXIT },
++			{ PR_fstat,		STAT_SYSEXIT },
+ 			{ PR_fstat64,		FILTER_SYSEXIT },
+-			{ PR_fstatat64,		FILTER_SYSEXIT },
++			{ PR_fstatat64,		STAT_SYSEXIT },
+ 			{ PR_lstat,		FILTER_SYSEXIT },
+ 			{ PR_lstat64,		FILTER_SYSEXIT },
+-			{ PR_newfstatat,	FILTER_SYSEXIT },
++			{ PR_newfstatat,	STAT_SYSEXIT },
+ 			{ PR_stat,		FILTER_SYSEXIT },
+ 			{ PR_stat64,		FILTER_SYSEXIT },
+ 			{ PR_rename,		0 },
+@@ -2998,6 +3061,10 @@ int link2symlink_callback(Extension *extension, ExtensionEvent event,
+ 		link2symlink_handle_statx((struct statx_syscall_state *) data1);
+ 		return 0;
+ 
++	case STAT_SYSCALL:
++		return link2symlink_handle_stat_syscall(extension,
++				(struct stat_syscall_state *) data1);
++
+ 	case READLINK_PROC_FD:
+ 		readlink_proc_fd((struct readlink_proc_fd_state *) data1);
+ 		return 0;
+diff --git a/src/syscall/enter.c b/src/syscall/enter.c
+index a01458a..a117cb5 100644
+--- a/src/syscall/enter.c
++++ b/src/syscall/enter.c
+@@ -77,6 +77,7 @@
+ #include "tracee/mem.h"
+ #include "tracee/abi.h"
+ #include "tracee/event.h"
++#include "tracee/stat.h"
+ #include "path/path.h"
+ #include "path/canon.h"
+ #include "path/binding.h"
+@@ -3997,5 +3998,11 @@ end:
+ 		set_sysnum(tracee, PR_void);
+ 	}
+ 
++	/* The stat(2)-family is answered here, once the extensions
++	 * had their say at the enter stage: ashmem_memfd needs to see
++	 * the original syscall number to chain its own work.  */
++	if (status >= 0)
++		(void) handle_stat_syscall_enter(tracee);
++
+ 	return status;
+ }
+diff --git a/src/tracee/stat.c b/src/tracee/stat.c
+new file mode 100644
+index 0000000..ec98639
+--- /dev/null
++++ b/src/tracee/stat.c
+@@ -0,0 +1,144 @@
++#include <errno.h>          /* E*, */
++#include <fcntl.h>          /* AT_*, */
++#include <stdio.h>          /* snprintf(3), */
++#include <string.h>         /* snprintf(3), */
++#include <sys/ptrace.h>     /* PTRACE_SYSCALL, */
++#include <sys/stat.h>       /* stat(2), lstat(2), */
++
++#include "tracee/stat.h"
++#include "tracee/mem.h"
++#include "tracee/abi.h"
++#include "path/path.h"
++#include "extension/extension.h"
++#include "syscall/syscall.h"
++
++/**
++ * Answer the stat(2)-family syscall @tracee is entering without
++ * letting the kernel run it: PRoot already translated its path, so
++ * the host stat(2) gives the same result the kernel would, and the
++ * extensions amend the 'stat' structure through the STAT_SYSCALL
++ * event -- the owner fake_id0 reports and the link count
++ * link2symlink maintains, which used to be patched at the exit
++ * stage.  Answering here spares that second stop.  Only the calls
++ * whose 'stat' structure is the host one are answered: 32-bit
++ * tracees keep the exit stage, which knows their layout.
++ * This function always returns 0.
++ */
++int handle_stat_syscall_enter(Tracee *tracee)
++{
++#ifdef USERLAND
++	/* USERLAND keeps the exit stage: it applies the meta-file
++	 * handling there, on the result the kernel reported.  */
++	(void) tracee;
++	return 0;
++#else
++	struct stat_syscall_state state = {};
++	struct stat stat_buf;
++	char fd_path[64];
++	word_t sysnum;
++	word_t flags;
++	int dirfd;
++	int fd;
++	int status;
++
++	sysnum = get_sysnum(tracee, CURRENT);
++	switch (sysnum) {
++	case PR_fstatat64:
++	case PR_newfstatat:
++	case PR_fstat:
++		break;
++	default:
++		return 0;
++	}
++
++	/* The 'stat' structure written back below is the host one:
++	 * only a tracee of the host ABI can be answered here.  The
++	 * others keep the exit stage, which knows their layout and
++	 * still patches the result the kernel reported.  */
++	if (is_32on64_mode(tracee)) {
++		tracee->sysexit_pending = true;
++		tracee->restart_how = PTRACE_SYSCALL;
++		return 0;
++	}
++
++	switch (sysnum) {
++	case PR_fstatat64:
++	case PR_newfstatat:
++		state.stat_arg = SYSARG_3;
++		state.fd = -1;
++		dirfd = (int) peek_reg(tracee, CURRENT, SYSARG_1);
++		flags = peek_reg(tracee, CURRENT, SYSARG_4);
++
++		status = read_path(tracee, state.host_path,
++				peek_reg(tracee, CURRENT, SYSARG_2));
++		if (status == 0)
++			goto answer_fault;
++		if (status < 0)
++			goto answer_error;
++
++		if (state.host_path[0] == '\0') {
++			/* The empty path names the descriptor itself
++			 * when AT_EMPTY_PATH allows it, anything else
++			 * is rejected by the kernel.  */
++			if ((flags & AT_EMPTY_PATH) == 0)
++				goto answer_enoent;
++			fd = dirfd;
++			state.fd = fd;
++			goto stat_fd;
++		}
++
++		if ((flags & AT_SYMLINK_NOFOLLOW) != 0)
++			status = lstat(state.host_path, &stat_buf);
++		else
++			status = stat(state.host_path, &stat_buf);
++		break;
++
++	case PR_fstat:
++		state.stat_arg = SYSARG_2;
++		state.fd = fd = (int) peek_reg(tracee, CURRENT, SYSARG_1);
++
++	stat_fd:
++		snprintf(fd_path, sizeof(fd_path), "/proc/%d/fd/%d",
++				tracee->pid, fd);
++		status = stat(fd_path, &stat_buf);
++		/* A descriptor the tracee doesn't have shows up here
++		 * as ENOENT, where fstat(2) would report EBADF.  */
++		if (status < 0 && errno == ENOENT)
++			errno = EBADF;
++		break;
++	}
++
++	if (status < 0) {
++		status = -errno;
++		goto answer_error;
++	}
++
++	state.sysnum = sysnum;
++	state.stat_buf = stat_buf;
++	status = notify_extensions(tracee, STAT_SYSCALL, (intptr_t) &state, 0);
++	if (status < 0)
++		goto answer_error;
++
++	status = write_data(tracee, peek_reg(tracee, CURRENT, state.stat_arg),
++			&state.stat_buf, sizeof(state.stat_buf));
++	if (status < 0)
++		goto answer_error;
++
++	poke_reg(tracee, SYSARG_RESULT, 0);
++	set_sysnum(tracee, PR_void);
++	return 0;
++
++answer_enoent:
++	status = -ENOENT;
++	goto answer_error;
++
++answer_fault:
++	status = -EFAULT;
++	goto answer_error;
++
++answer_error:
++	poke_reg(tracee, SYSARG_RESULT, (word_t) status);
++	set_sysnum(tracee, PR_void);
++	return 0;
++#endif /* ifndef USERLAND */
++}
+diff --git a/src/tracee/stat.h b/src/tracee/stat.h
+new file mode 100644
+index 0000000..a6436b8
+--- /dev/null
++++ b/src/tracee/stat.h
+@@ -0,0 +1,44 @@
++#ifndef TRACEE_STAT_H
++#define TRACEE_STAT_H
++
++#include <limits.h>         /* PATH_MAX, */
++#include <sys/stat.h>       /* struct stat, */
++
++#include "tracee/tracee.h"
++#include "tracee/reg.h"
++#include "syscall/sysnum.h"
++
++/*
++ * This structure is passed to extensions
++ * for STAT_SYSCALL event
++ */
++struct stat_syscall_state {
++	/* The stat(2)-family syscall being answered: one of
++	 * PR_fstatat64, PR_newfstatat or PR_fstat.  */
++	Sysnum sysnum;
++
++	/* Host path the syscall was translated to, for the path
++	 * forms; empty when the call stats a descriptor.  */
++	char host_path[PATH_MAX];
++
++	/* Descriptor the call stats, for PR_fstat and for
++	 * fstatat(2) with AT_EMPTY_PATH; -1 otherwise.  */
++	int fd;
++
++	/* The 'stat' structure PRoot got from the host, which
++	 * extensions can amend before it is reported to the
++	 * tracee.  */
++	struct stat stat_buf;
++
++	/* Whether stat_buf was amended and must be written back
++	 * even when it matches what the host reported.  */
++	bool updated_stats;
++
++	/* Register holding the address of the 'stat' structure
++	 * in the tracee's memory space.  */
++	Reg stat_arg;
++};
++
++int handle_stat_syscall_enter(Tracee *tracee);
++
++#endif // TRACEE_STAT_H
