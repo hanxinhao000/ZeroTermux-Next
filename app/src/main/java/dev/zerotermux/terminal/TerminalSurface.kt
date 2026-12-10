@@ -95,9 +95,11 @@ private fun TerminalRuntime.pressModified(label: String, ctrl: Boolean = false, 
     val mask = modifierManager.mask or
         (if (ctrl) SessionModifierManager.MODIFIER_CTRL else 0) or
         (if (alt) SessionModifierManager.MODIFIER_ALT else 0)
+    // Key names first: the arrow keys are single characters ("↑"), and checking for one
+    // character first sent them as text instead of as keys.
     when {
-        label.length == 1 -> dispatchCharacter(label[0], mask)
         ExtraKeyNames[label] != null -> dispatch(ExtraKeyNames.getValue(label), mask)
+        label.length == 1 -> dispatchCharacter(label[0], mask)
         // A modifier cannot combine with a text snippet; send the text as typed.
         else -> emulator.pasteText(label)
     }
@@ -105,10 +107,10 @@ private fun TerminalRuntime.pressModified(label: String, ctrl: Boolean = false, 
 
 private fun TerminalRuntime.pressNamedKey(label: String, mask: Int) {
     when {
-        label.length == 1 -> dispatchCharacter(label[0], mask)
+        ExtraKeyNames[label] != null -> dispatch(ExtraKeyNames.getValue(label), mask)
         label == "PGUP" -> sendPaging("\u001b[5~".toByteArray())
         label == "PGDN" -> sendPaging("\u001b[6~".toByteArray())
-        ExtraKeyNames[label] != null -> dispatch(ExtraKeyNames.getValue(label), mask)
+        label.length == 1 -> dispatchCharacter(label[0], mask)
         // Anything longer is a literal text snippet the plugin wants typed.
         else -> emulator.pasteText(label)
     }
