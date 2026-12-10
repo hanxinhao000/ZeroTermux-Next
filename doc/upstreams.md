@@ -134,7 +134,7 @@ gh release upload runtime-2026-12-07 \
 | `libchrootng.so` | `chroot-ng` 源码编译 | 见 `upstream/chroot-ng.json` | Apache-2.0 | <https://github.com/sylirre/fake-chroot-ng> |
 | `libruri.so` | `ruri` 源码编译 | 见 `upstream/ruri.json` | MIT | <https://github.com/RuriOSS/ruri> |
 
-`libproot.so`、`libproot_loader.so`、`libchrootng.so`、`libruri.so` 由源码用 Android NDK 交叉编译（proot 的补丁在 `upstream/patches/proot/`）；`libtalloc.so` 与 `libandroid-shmem.so` 由 Termux 官方软件包生成。`prepare` 时 `tools/upstream.py` 改写产物的 ELF 条目（依赖名与库搜索路径），具体改动在应用「开源许可」页逐项说明。
+`libproot.so`、`libproot_loader.so`、`libchrootng.so`、`libruri.so` 由源码用 Android NDK 交叉编译（proot 与 chroot-ng 的补丁分别在 `upstream/patches/proot/`、`upstream/patches/chroot-ng/`）；`libtalloc.so` 与 `libandroid-shmem.so` 由 Termux 官方软件包生成。`prepare` 时 `tools/upstream.py` 改写产物的 ELF 条目（依赖名与库搜索路径），具体改动在应用「开源许可」页逐项说明。
 
 许可证以各包内 `usr/share/doc/<包名>/copyright` 为准：proot 的 copyright 链接到 GPL-2.0 文本，libtalloc 上游声明为 LGPL-3.0-or-later（包内 copyright 链接到 GPL-3.0 文本，LGPL-3.0 是在 GPL-3.0 上附加条款），libandroid-shmem 的 copyright 为 BSD 三条款。
 

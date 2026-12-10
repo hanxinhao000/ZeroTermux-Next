@@ -134,7 +134,7 @@ The libraries under `app/src/main/jniLibs/` are not committed. Their origins, ve
 | `libchrootng.so` | `chroot-ng` source build | see `upstream/chroot-ng.json` | Apache-2.0 | <https://github.com/sylirre/fake-chroot-ng> |
 | `libruri.so` | `ruri` source build | see `upstream/ruri.json` | MIT | <https://github.com/RuriOSS/ruri> |
 
-`libproot.so`, `libproot_loader.so`, `libchrootng.so` and `libruri.so` are cross-compiled from source with the Android NDK (proot's patches live in `upstream/patches/proot/`); `libtalloc.so` and `libandroid-shmem.so` come from official Termux packages. `prepare` rewrites ELF entries in the artifacts (dependency names and library search paths) with `tools/upstream.py`, and the app's "Open source licenses" page describes each change.
+`libproot.so`, `libproot_loader.so`, `libchrootng.so` and `libruri.so` are cross-compiled from source with the Android NDK (the patches for proot and chroot-ng live in `upstream/patches/proot/` and `upstream/patches/chroot-ng/`); `libtalloc.so` and `libandroid-shmem.so` come from official Termux packages. `prepare` rewrites ELF entries in the artifacts (dependency names and library search paths) with `tools/upstream.py`, and the app's "Open source licenses" page describes each change.
 
 Licenses follow each package's `usr/share/doc/<package>/copyright`: proot's copyright links to the GPL-2.0 text, libtalloc upstream declares LGPL-3.0-or-later (the package copyright links to the GPL-3.0 text; LGPL-3.0 is GPL-3.0 with additional terms), and libandroid-shmem's copyright is the three-clause BSD license.
 

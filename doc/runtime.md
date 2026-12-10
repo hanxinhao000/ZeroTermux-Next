@@ -26,7 +26,7 @@
 
 - 发行版环境可用 PRoot 或 [chroot-ng](https://github.com/sylirre/fake-chroot-ng)，默认 PRoot。两者使用同一份 rootfs，硬链接的处理方式兼容，切换只需重启环境。Termux 环境不提供这个选择：实测 chroot-ng 下 clang 崩溃、git 和 dpkg 出错。
 - chroot-ng 在进程内用 seccomp 处理系统调用，不用 ptrace。同一份 Debian 13 实测，启动 1000 个进程 0.86 秒（PRoot 5.7 秒），遍历 /usr 0.33 秒（PRoot 3.8 秒），编译、apt、脚本这类工作快 7 到 11 倍。它还在早期开发，所以默认 PRoot，只让愿意尝试的人选择。
-- chroot-ng 需要 arm64，且设备上实测可用（seccomp 可用、系统允许 execmem），所选 rootfs 也能用它运行。和 PRoot 一样作为原生库打包进 APK，按固定提交从源码编译。应用启动时运行 `libchrootng.so --probe` 实测（`environment/data/RuntimeProbe`），seccomp、execmem 或架构不满足时运行方式的检查直接判为不支持，不依赖推测。
+- chroot-ng 需要 arm64，且设备上实测可用（seccomp 可用、系统允许 execmem），所选 rootfs 也能用它运行。和 PRoot 一样作为原生库打包进 APK，按固定提交从源码编译，编译前打上 `upstream/patches/chroot-ng/` 的补丁序列。应用启动时运行 `libchrootng.so --probe` 实测（`environment/data/RuntimeProbe`），seccomp、execmem 或架构不满足时运行方式的检查直接判为不支持，不依赖推测。
 - 不做自动回退：chroot-ng 出错时如实报告，由用户决定是否改回 PRoot。
 - PRoot 与插件运行时（底层同为 PRoot）的启动把 `PROOT_L2S_DIR` 固定到 `<rootfs>/.l2s` 并放进 proot 进程的环境：不固定时 proot 把每个硬链接的间接文件放在原文件旁边，原文件被改名或删除后链就断，libzypp 的 link()+rename 会因此丢 solv 缓存（termux/proot#111，openSUSE 的 `zypper refresh` 退出码 4）；固定后间接文件集中一处，重命名不再误伤。`.l2s` 必须是真实目录——guest 里放的符号链接会把 proot 的落盘写到任意位置——不是目录就不设置变量，proot 退回原文件旁的老位置；值取 rootfs 的规范路径，与 proot 对 `-r` 参数的 realpath 一致，guest 侧链接目标才能解析回来。变量只在 proot 进程环境里，`env -i` 不会带进 guest；chroot-ng 与 ruri 不读它——chroot-ng 用 `-l` 直接读盘上 `.l2s.` 格式，ruri 靠首启还原成真硬链接——都不受影响。
 - 已 root 的设备还有第三种运行方式“需要 root · chroot”，引擎是 [ruri](https://github.com/RuriOSS/ruri)：经 su 以 root 身份运行，rootfs 是真正的根目录，不靠 PRoot 的系统调用拦截。和其他引擎一样按固定提交从源码用 Android NDK 交叉编译成静态可执行文件，打包进 APK。解包出的 `.l2s.` 链接文本是宿主绝对路径，真实 chroot 内不解析；chroot 首次启动的属主还原步骤（下述）会把这些组还原成真硬链接，还原后 PRoot 与 chroot-ng 照常使用。
