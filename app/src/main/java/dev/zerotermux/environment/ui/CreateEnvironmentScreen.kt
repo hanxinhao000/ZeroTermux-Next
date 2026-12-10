@@ -539,45 +539,49 @@ internal fun CreateEnvironmentScreen(
                             label = { Text(stringResource(R.string.environment_name)) },
                             singleLine = true,
                         )
-                        Column {
-                            Text(stringResource(R.string.runtime_method), style = MaterialTheme.typography.labelLarge)
-                            // Plugin runtimes need the environment's real files, so they only
-                            // appear for a catalog package that really downloads.
-                            val pluginOptions = pluginRuntimes.takeIf {
-                                source == CreationSource.Cloud && chosenPackage?.source != null
-                            }.orEmpty()
-                            val selectedPlugin = pickedPluginRuntime
-                                ?.takeIf { ref -> pluginOptions.any { it.ref == ref } }
-                            RuntimeChoice(
-                                selected = if (selectedPlugin != null) RuntimeKind.Plugin else runtime,
-                                onSelect = {
-                                    runtime = it
-                                    // A profile belongs to one runtime; a new runtime starts from its default.
-                                    profileId = null
-                                },
-                                checks = checks,
-                                declared = declaredRuntimes,
-                                onRequestRoot = onRequestRoot,
-                                pluginRuntimes = pluginOptions,
-                                selectedPlugin = selectedPlugin,
-                                onSelectPlugin = { ref ->
-                                    pluginRuntimeKey = ref?.let { "${it.pluginId}/${it.runtimeId}" }
-                                    if (ref != null) {
-                                        runtime = RuntimeKind.Plugin
+                        // A Termux backup always restores as Native Termux: runtime and
+                        // configuration choices would change nothing, so they are not offered.
+                        if (probedTermux == null) {
+                            Column {
+                                Text(stringResource(R.string.runtime_method), style = MaterialTheme.typography.labelLarge)
+                                // Plugin runtimes need the environment's real files, so they only
+                                // appear for a catalog package that really downloads.
+                                val pluginOptions = pluginRuntimes.takeIf {
+                                    source == CreationSource.Cloud && chosenPackage?.source != null
+                                }.orEmpty()
+                                val selectedPlugin = pickedPluginRuntime
+                                    ?.takeIf { ref -> pluginOptions.any { it.ref == ref } }
+                                RuntimeChoice(
+                                    selected = if (selectedPlugin != null) RuntimeKind.Plugin else runtime,
+                                    onSelect = {
+                                        runtime = it
+                                        // A profile belongs to one runtime; a new runtime starts from its default.
                                         profileId = null
-                                    }
-                                },
+                                    },
+                                    checks = checks,
+                                    declared = declaredRuntimes,
+                                    onRequestRoot = onRequestRoot,
+                                    pluginRuntimes = pluginOptions,
+                                    selectedPlugin = selectedPlugin,
+                                    onSelectPlugin = { ref ->
+                                        pluginRuntimeKey = ref?.let { "${it.pluginId}/${it.runtimeId}" }
+                                        if (ref != null) {
+                                            runtime = RuntimeKind.Plugin
+                                            profileId = null
+                                        }
+                                    },
+                                )
+                            }
+                            RuntimeProfileField(
+                                runtime = if (pickedPluginRuntime != null) RuntimeKind.Plugin else runtime,
+                                selectedId = profileId,
+                                profiles = profiles,
+                                usage = profileUsage,
+                                actions = profileActions,
+                                onSelect = { profileId = it },
+                                modifier = Modifier.rowBleed(),
                             )
                         }
-                        RuntimeProfileField(
-                            runtime = if (pickedPluginRuntime != null) RuntimeKind.Plugin else runtime,
-                            selectedId = profileId,
-                            profiles = profiles,
-                            usage = profileUsage,
-                            actions = profileActions,
-                            onSelect = { profileId = it },
-                            modifier = Modifier.rowBleed(),
-                        )
                         if (source == CreationSource.Cloud) {
                             val amount = "$packageSizeMb\u00A0MB"
                             Text(stringResource(R.string.preview_download_size, amount))
