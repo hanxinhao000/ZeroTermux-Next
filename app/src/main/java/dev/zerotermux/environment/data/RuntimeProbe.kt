@@ -2,6 +2,9 @@ package dev.zerotermux.environment.data
 
 import android.content.Context
 import android.util.Log
+import dev.zerotermux.environment.SuDiagnostics
+import dev.zerotermux.environment.SuStep
+import dev.zerotermux.environment.suFailureKind
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeChecks
 import dev.zerotermux.environment.RuntimeKind
@@ -11,6 +14,7 @@ import dev.zerotermux.runtime.ElfArchitecture
 import dev.zerotermux.runtime.data.elfArchitecture
 import dev.zerotermux.runtime.data.findSuPath
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -33,32 +37,32 @@ internal enum class RootAccess { Unasked, Checking, Allowed, Refused, Failed }
 
 /**
  * The su request as a state machine, kept free of Android so unit tests can drive it with a
- * fake [ask]. Every [request] runs one fresh check: a grant is remembered only as the current
+ * fake request. Every [request] runs one fresh check: a grant is remembered only as the current
  * state, never as a permanent verdict, so a revoked grant fails the next request.
  */
 internal class RootAccessController(
-    /** False when the device cannot ask at all (no su on PATH, no ruri); [ask] never runs then. */
+    /** False on devices without the ruri engine. */
     private val askable: Boolean,
-    private val ask: suspend () -> Boolean,
 ) {
     private val _state = MutableStateFlow(RootAccess.Unasked)
     val state: StateFlow<RootAccess> = _state.asStateFlow()
     private val mutex = Mutex()
 
     /** Asks for root now; concurrent callers serialize, each getting a fresh answer. */
-    suspend fun request(): RootAccess {
+    suspend fun request(ask: suspend () -> RootAccess): RootAccess {
         if (!askable) return RootAccess.Unasked
         return mutex.withLock {
             val previous = _state.value
             _state.value = RootAccess.Checking
             _state.value = try {
-                if (ask()) RootAccess.Allowed else RootAccess.Refused
+                ask()
             } catch (cancelled: CancellationException) {
                 // No verdict was reached; the last known state is the honest one.
                 _state.value = previous
                 throw cancelled
             } catch (failure: Exception) {
-                RootAccess.Failed
+                _state.value = RootAccess.Failed
+                throw failure
             }
             _state.value
         }
@@ -99,35 +103,8 @@ internal class RuntimeProbe(context: Context) {
 
     private val rootAccessController = RootAccessController(
         askable = chrootBase == ChrootBase.Askable,
-    ) {
-        // Resolved per request, not once: a su that appeared after startup — or one
-        // KernelSU's sucompat only shows to an authorized uid — must be found here.
-        val su = findSuPath() ?: return@RootAccessController false
-        lastRootAttempt = withContext(Dispatchers.IO) { probeSu(su, REQUEST_TIMEOUT_MS) }
-        lastRootAttempt?.let { attempt ->
-            if (!attempt.rooted) {
-                // The same facts the start-failure report carries, in logcat for on-device
-                // debugging before a report is ever sent.
-                Log.w(
-                    TAG,
-                    "su probe found no root: path=$su spawned=${attempt.spawned} " +
-                        "exit=${attempt.exitCode} timedOut=${attempt.timedOut} " +
-                        "output=${suOutputHead(attempt.output)}",
-                )
-            }
-        }
-        lastRootAttempt?.rooted == true
-    }
+    )
     val rootAccess: StateFlow<RootAccess> = rootAccessController.state
-
-    /**
-     * What the most recent su probe produced — exit code, timeout flag and output — kept
-     * for the start-failure report. Null until [requestRoot] has run once; overwritten by
-     * every ask, so it always describes the latest attempt on this device.
-     */
-    @Volatile
-    var lastRootAttempt: SuProbeResult? = null
-        private set
 
     private val _checks = MutableStateFlow(
         RuntimeChecks(chrootNg = RuntimeSupport.Checking, chroot = chrootSupport()),
@@ -160,10 +137,32 @@ internal class RuntimeProbe(context: Context) {
 
     /**
      * Asks the device for root on behalf of the chroot runtime. Safe to call repeatedly: every
-     * call re-verifies, so a revoked grant comes back Refused. Does nothing when the device
-     * cannot ask at all (no su on PATH, no ruri) — the checks already say why.
+     * call re-verifies the grant. The request runs only on devices with the ruri engine.
      */
-    suspend fun requestRoot(): RootAccess = rootAccessController.request()
+    suspend fun requestRoot(): SuDiagnostics? {
+        var diagnostics: SuDiagnostics? = null
+        rootAccessController.request {
+            // Resolved per request, not once: a su that appeared after startup — or one
+            // KernelSU's sucompat only shows to an authorized uid — must be found here.
+            val su = findSuPath()
+            val attempt = if (su == null) {
+                SuProbeResult(null, false, null, false, "su was not found on the app PATH")
+            } else {
+                withContext(Dispatchers.IO) { probeSu(su, REQUEST_TIMEOUT_MS) }
+            }
+            diagnostics = attempt.diagnostics()
+            if (attempt.access != RootAccess.Allowed) {
+                Log.w(
+                    TAG,
+                    "su probe ${attempt.access}: path=$su spawned=${attempt.spawned} " +
+                        "exit=${attempt.exitCode} timedOut=${attempt.timedOut} " +
+                        "output=${suOutputHead(attempt.output)}",
+                )
+            }
+            attempt.access
+        }
+        return diagnostics
+    }
 
     /**
      * The support verdict for [environment]'s runtime on this device and rootfs. Device checks
@@ -193,7 +192,7 @@ internal class RuntimeProbe(context: Context) {
         chrootBase == ChrootBase.DeviceUnsupported -> RuntimeSupport.DeviceUnsupported
         // Live resolution: a su that appears after startup flips NotRooted to a real
         // verdict, and a revoked grant reads as missing again. When su is absent the
-        // controller's answer is moot — Refused from "no su found" is not a refusal.
+        // controller's answer does not make the runtime available.
         findSuPath() == null -> RuntimeSupport.NotRooted
         else -> when (rootAccessController.state.value) {
             RootAccess.Unasked -> RuntimeSupport.Unasked
@@ -319,13 +318,32 @@ internal class RuntimeProbe(context: Context) {
  * what exit status a successful root shell reports.
  */
 internal data class SuProbeResult(
+    val suPath: String?,
     val spawned: Boolean,
     val exitCode: Int?,
     val timedOut: Boolean,
     val output: String,
 ) {
+    fun diagnostics(): SuDiagnostics? = if (access == RootAccess.Allowed) null else SuDiagnostics(
+        step = SuStep.Check,
+        kind = suFailureKind(spawned, timedOut, exitCode),
+        suPath = suPath,
+        exitCode = exitCode,
+        output = suOutputHead(output),
+    )
+
     val rooted: Boolean
-        get() = output.lineSequence().any { it.startsWith("uid=0") }
+        get() = access == RootAccess.Allowed
+
+    val access: RootAccess
+        get() = when {
+            !spawned || timedOut -> RootAccess.Failed
+            output.lineSequence().any { line ->
+                line.startsWith("uid=0") && line.getOrNull(5).let { it == null || it == '(' || it.isWhitespace() }
+            } -> RootAccess.Allowed
+            exitCode == 0 -> RootAccess.Failed
+            else -> RootAccess.Refused
+        }
 }
 
 private const val PROBE_OUTPUT_LIMIT = 64 * 1024
@@ -355,21 +373,26 @@ internal fun probeSu(
             }
             redirectErrorStream(true)
         }.start()
-    } catch (e: Exception) {
-        return SuProbeResult(spawned = false, exitCode = null, timedOut = false, output = "")
+    } catch (e: IOException) {
+        return SuProbeResult(suPath, false, null, false, e.toString())
     }
     try {
         // `use` closes the pipe: the shell sees end of file after `exit` regardless.
         process.outputStream.use { it.write("id\nexit\n".toByteArray(Charsets.UTF_8)) }
-    } catch (e: Exception) {
+    } catch (e: IOException) {
         // The su may exit before reading its commands; its exit status describes that.
     }
-    val output = StringBuilder()
+    val output = StringBuffer()
     val reader = Thread {
-        runCatching {
+        try {
             process.inputStream.bufferedReader().useLines { lines ->
-                lines.forEach { if (output.length < PROBE_OUTPUT_LIMIT) output.appendLine(it) }
+                lines.forEach { line ->
+                    val remaining = PROBE_OUTPUT_LIMIT - output.length
+                    if (remaining > 0) output.appendLine(line.take(remaining - 1))
+                }
             }
+        } catch (e: IOException) {
+            if (output.length < PROBE_OUTPUT_LIMIT) output.appendLine(e.toString())
         }
     }
     reader.isDaemon = true
@@ -378,19 +401,13 @@ internal fun probeSu(
     if (!finished) {
         process.destroyForcibly()
         process.waitFor(5, TimeUnit.SECONDS)
-        reader.join(1_000)
-        return SuProbeResult(
-            spawned = true,
-            exitCode = null,
-            timedOut = true,
-            output = output.toString(),
-        )
     }
     reader.join(1_000)
     return SuProbeResult(
+        suPath = suPath,
         spawned = true,
-        exitCode = runCatching { process.exitValue() }.getOrNull(),
-        timedOut = false,
+        exitCode = if (finished) process.exitValue() else null,
+        timedOut = !finished,
         output = output.toString(),
     )
 }

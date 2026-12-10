@@ -221,19 +221,18 @@ internal class RealEnvironmentBackend(
         }
         // chroot asks for root here — the one place besides picking the runtime in the UI —
         // and the environment reads Starting while the request is in flight.
-        var checkAttempt: SuProbeResult? = null
+        var checkDiagnostics: SuDiagnostics? = null
         if (env.runtime == RuntimeKind.Chroot) {
             synchronized(lock) { startingIds += id }
             refresh()
-            probe.requestRoot()
-            checkAttempt = probe.lastRootAttempt
+            checkDiagnostics = probe.requestRoot()
         }
         val support = probe.environmentSupport(env)
         if (support != RuntimeSupport.Supported) {
             synchronized(lock) { startingIds -= id }
             failStart(
                 id,
-                EnvironmentFailure.RuntimeCheck(support, checkDiagnostics(support, checkAttempt)),
+                EnvironmentFailure.RuntimeCheck(support, checkDiagnostics),
             )
             return
         }
@@ -617,6 +616,7 @@ internal class RealEnvironmentBackend(
         val spec = ChrootOwnership.restoreSpec(
             suPaths(),
             File(dir, ChrootOwnership.SCRIPT_NAME).absolutePath,
+            rootfsDir.absolutePath,
         )
         if (spec == null) {
             failStart(env.id, EnvironmentFailure.RuntimeCheck(
@@ -1290,8 +1290,8 @@ internal class RealEnvironmentBackend(
                 }
                 is ChrootTeardownStep.VerifyUnmounted -> {
                     if (!verify) continue
-                    val mounts = withContext(Dispatchers.IO) { procMounts() }
-                    if (!mountsAllowDelete(step.rootfs, mounts)) return false
+                    val check = ChrootLaunch.unmountedSpec(freshPaths, step.rootfs, "exit 0")
+                    if (!runLaunchSpec(check, TEARDOWN_TIMEOUT_MS).ok) return false
                 }
             }
         }
@@ -1307,28 +1307,6 @@ internal class RealEnvironmentBackend(
      * re-resolves instead of trusting the startup-time snapshot.
      */
     private fun suPaths(): RuntimePaths = paths.copy(suPath = findSuPath())
-
-    /**
-     * The su fields of a check-step failure: present only when su actually ran and was
-     * refused or errored — other supports (not rooted, unsupported device) have no su
-     * output to report.
-     */
-    private fun checkDiagnostics(
-        support: RuntimeSupport,
-        attempt: SuProbeResult?,
-    ): SuDiagnostics? {
-        if (support != RuntimeSupport.RootRefused && support != RuntimeSupport.RootFailed) {
-            return null
-        }
-        return SuDiagnostics(
-            step = SuStep.Check,
-            kind = attempt?.let { suFailureKind(it.spawned, it.timedOut, it.exitCode) }
-                ?: SuFailureKind.NoExitStatus,
-            suPath = findSuPath(),
-            exitCode = attempt?.exitCode,
-            output = attempt?.output?.let(::suOutputHead),
-        )
-    }
 
     /**
      * The ownership step's diagnostics: [outcome] is null when the pass failed before su
@@ -1388,8 +1366,8 @@ internal class RealEnvironmentBackend(
             }
             reader.join(1_000)
             LaunchOutcome(
-                ok = !process.isAlive && process.exitValue() == 0,
-                exitCode = runCatching { process.exitValue() }.getOrNull(),
+                ok = finished && process.exitValue() == 0,
+                exitCode = if (finished) process.exitValue() else null,
                 output = output.toString().ifEmpty { null },
             )
         }

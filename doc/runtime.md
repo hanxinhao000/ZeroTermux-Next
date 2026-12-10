@@ -199,7 +199,7 @@
   - `environment`（可选）：`runtime`（`proot`、`chroot-ng`、`chroot`、`termux`、`avf`、`plugin`）、`distribution`、`system`（SSH 远端系统 id）。
   - `phase`（可选）：安装失败的步骤，`download`、`unpack` 或 `setup`。
   - `stack`（可选）：崩溃调用栈，组装时脱敏并限制在 120 行、48 KB 内。
-  - `detail`（可选）：chroot 启动失败的 su 诊断。`step` 是失败步骤：`check`（root 探测）、`ownership`（属主还原）、`launch`（会话启动）；`kind` 是失败种类：`spawn_failed`（su 进程没能启动，未授权或未开传统 SU）、`timed_out`（到点仍在运行被杀）、`exit_nonzero`（su 非零退出，`output` 带它自己的报错）、`exit_zero`（su 退出 0 但没有得到预期结果——check 步即输出里没有 `uid=0`，KernelSU 放行 exec 却没给 root 的情形）、`no_exit`（su 没有产生退出状态）；`su` 是按 PATH 解析到的 su 路径，`exit` 是 su 的退出码（进程被杀或未退出时缺省），`output` 是 su 输出的前几行。su 字段在失败发生在 su 运行之前时为 null；`output` 与调用栈走同一套脱敏规则。
+  - `detail`（可选）：chroot 启动失败的 su 诊断。`step` 是失败步骤：`check`（root 探测）、`ownership`（属主还原）、`launch`（会话启动）；`kind` 是失败种类：`spawn_failed`（su 进程没能启动，未授权或未开传统 SU）、`timed_out`（到点仍在运行被杀）、`exit_nonzero`（su 非零退出，`output` 带它自己的报错）、`exit_zero`（su 退出 0 但没有得到预期结果——check 步即输出里没有 `uid=0`，KernelSU 放行 exec 却没给 root 的情形）、`no_exit`（su 没有产生退出状态）；`su` 是按 PATH 解析到的 su 路径，`exit` 是 su 的退出码（进程被杀或未退出时缺省），`output` 是 su 输出的前五行。未找到 su 时省略路径，无法启动时用 output 记录启动错误。`output` 与调用栈走同一套脱敏规则。
 - 不收集：终端内容、命令、文件名、主机地址、用户名、密钥、令牌与任何用户输入。调用栈组装前先按规则脱敏：配置的敏感值（主机地址、用户名、环境名、密钥名）先替换，再去网址、`Bearer` 与 `键=值` 形式的凭据、绝对路径、IP 地址与长令牌；代码位置与异常类名保留。规则在 `report/ProblemReport.kt`，有测试。
 - 崩溃报告存在应用私有目录的一个 JSON 文件里，发送成功或用户拒绝后删除；文件损坏按没有处理。
 

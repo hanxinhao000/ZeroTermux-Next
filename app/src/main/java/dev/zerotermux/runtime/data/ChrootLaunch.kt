@@ -215,6 +215,24 @@ internal object ChrootLaunch {
     fun suSpec(paths: RuntimePaths, command: String, mountMaster: Boolean = false): LaunchSpec =
         suScriptSpec(paths, "exec $command\n", mountMaster)
 
+    /** Check the same mount namespace used by ruri before touching a root-owned tree. */
+    fun unmountedSpec(paths: RuntimePaths, directory: String, command: String): LaunchSpec {
+        val mountPoint = normalizeRootfs(directory)
+            .replace("\\", "\\134").replace(" ", "\\040").replace("\t", "\\011").replace("\n", "\\012")
+        val quoted = shellQuote(mountPoint)
+        val script = """
+            while read -r device mount rest; do
+                case "${'$'}mount" in
+                    $quoted|$quoted/*)
+                        printf '%s\n' 'Mounts remain under the environment directory' >&2
+                        exit 1 ;;
+                esac
+            done < /proc/mounts || exit 1
+            $command
+        """.trimIndent() + "\n"
+        return suScriptSpec(paths, script, mountMaster = true)
+    }
+
     private fun ruriPath(paths: RuntimePaths) = "${paths.nativeLibraryDir}/libruri.so"
 
     private fun normalizeRootfs(rootfs: String): String {

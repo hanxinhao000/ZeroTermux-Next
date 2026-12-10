@@ -128,4 +128,34 @@ class SuProbeTest {
         assertTrue(result.output.contains("permission denied"))
         assertTrue(result.output.contains("uid=1000"))
     }
+    @Test
+    fun `missing executable reports a failed request and the attempted path`() {
+        val missing = temporaryFolder.root.resolve("missing-su").path
+        val result = probeSu(missing, timeoutMs = 10_000)
+        assertEquals(RootAccess.Failed, result.access)
+        assertEquals(missing, result.suPath)
+        assertFalse(result.spawned)
+        assertTrue(result.output.isNotBlank())
+    }
+
+    @Test
+    fun `a hung su reports failure even if it printed uid zero`() {
+        assumePosixShell()
+        val su = fakeSu(
+            temporaryFolder.newFolder("su-timeout"),
+            "echo 'uid=0(root)'; exec /bin/sleep 30",
+        )
+        val result = probeSu(su, timeoutMs = 200)
+        assertEquals(RootAccess.Failed, result.access)
+        assertTrue(result.timedOut)
+    }
+
+    @Test
+    fun `zero exit without a root uid reports failure`() {
+        assumePosixShell()
+        val su = fakeSu(temporaryFolder.newFolder("su-unprivileged"), "echo 'uid=00001(app)'; exit 0")
+        val result = probeSu(su, timeoutMs = 10_000)
+        assertEquals(0, result.exitCode)
+        assertEquals(RootAccess.Failed, result.access)
+    }
 }

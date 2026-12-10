@@ -178,9 +178,9 @@ class ChrootOwnershipTest {
 
     @Test
     fun specsRequireSu() {
-        assertNull(ChrootOwnership.restoreSpec(paths(su = null), "/tmp/x.sh"))
+        assertNull(ChrootOwnership.restoreSpec(paths(su = null), "/tmp/x.sh", "/tmp/rootfs"))
         assertNull(ChrootOwnership.deleteSpec(paths(su = null), "/tmp/env"))
-        val restore = ChrootOwnership.restoreSpec(paths(), "/data/x/.restore-owners.sh")
+        val restore = ChrootOwnership.restoreSpec(paths(), "/data/x/.restore-owners.sh", "/data/x/rootfs")
         assertEquals("/system/bin/su", restore?.executable)
         // The command reaches su's stdin shell as `exec …`; su gets the app environment.
         assertEquals("exec sh /data/x/.restore-owners.sh\n", restore?.stdinScript)
