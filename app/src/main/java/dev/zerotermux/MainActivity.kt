@@ -25,6 +25,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zerotermux.app.PrototypeViewModel
 import dev.zerotermux.app.ShortcutAction
+import dev.zerotermux.app.ShortcutHandoff
 import dev.zerotermux.app.ShortcutRequest
 import dev.zerotermux.app.ZeroTermuxApp
 import dev.zerotermux.common.RepairMode
@@ -36,12 +37,19 @@ import dev.zerotermux.app.LanguageTransition
 class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        val request = consumeShortcut(intent) ?: return
         // A repair launch on a warm start cannot rebuild the backends; the plugin
         // store toggles at runtime instead, driven by the app layer.
-        RepairMode.requested = ShortcutAction.from(intent) == ShortcutAction.Repair
-        ShortcutRequest.from(intent)?.let {
-            ViewModelProvider(this)[PrototypeViewModel::class.java].shortcutRequest.value = it
-        }
+        ViewModelProvider(this)[PrototypeViewModel::class.java].shortcutRequest.value = request
+    }
+
+    private fun consumeShortcut(intent: Intent): ShortcutRequest? {
+        // Recents can redeliver an old launch. Only a new, authenticated handoff may change state.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+        val request = ShortcutHandoff.consume(intent.getStringExtra(ShortcutHandoff.EXTRA_TOKEN))
+            ?: return null
+        RepairMode.requested = request.action == ShortcutAction.Repair
+        return request
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -52,13 +60,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // Must precede the view model: it builds the backends that read the flag.
-        RepairMode.requested = ShortcutAction.from(intent) == ShortcutAction.Repair
+        val request = consumeShortcut(intent)
         val model = ViewModelProvider(this)[PrototypeViewModel::class.java]
-        // A relaunch from the history stack still carries the shortcut's intent; firing it again
-        // would reopen a page the person already left.
-        val freshLaunch = savedInstanceState == null &&
-            intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
-        if (freshLaunch) model.shortcutRequest.value = ShortcutRequest.from(intent)
+        request?.let { model.shortcutRequest.value = it }
         val isDebugBuild = BuildConfig.SAMPLE_TOOLS
         setContent {
             val snapshot by model.backend.snapshot.collectAsStateWithLifecycle()

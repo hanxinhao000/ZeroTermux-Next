@@ -11,6 +11,8 @@ import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.label
 import dev.zerotermux.ssh.SshHost
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /** What a launcher shortcut (long press on the app icon) asks the app to do. */
 internal enum class ShortcutAction(val action: String) {
@@ -18,17 +20,15 @@ internal enum class ShortcutAction(val action: String) {
     NewSession("dev.zerotermux.action.NEW_SESSION"),
     Ssh("dev.zerotermux.action.SSH"),
     Plugins("dev.zerotermux.action.PLUGINS"),
-    Repair("dev.zerotermux.action.REPAIR");
-
-    companion object {
-        fun from(intent: Intent?): ShortcutAction? = entries.firstOrNull { it.action == intent?.action }
-    }
+    Repair("dev.zerotermux.action.REPAIR"),
 }
 
 /**
  * A shortcut request as delivered to the app: the action plus what its label promised. The
  * environment or host id keeps a cold start honest — there is no in-memory session to resume yet,
  * so the request opens a new session in the named environment or connects the named host.
+ * Only [ShortcutActivity] parses shortcut intents; [ShortcutHandoff] carries the result to
+ * MainActivity inside the process.
  */
 internal data class ShortcutRequest(
     val action: ShortcutAction,
@@ -38,23 +38,28 @@ internal data class ShortcutRequest(
     companion object {
         const val EXTRA_ENVIRONMENT_ID = "dev.zerotermux.extra.ENVIRONMENT_ID"
         const val EXTRA_HOST_ID = "dev.zerotermux.extra.HOST_ID"
-        /** Marks an intent that came through [ShortcutActivity]; anything else is ignored. */
-        const val EXTRA_FROM_SHORTCUT = "dev.zerotermux.extra.FROM_SHORTCUT"
-
-        fun from(intent: Intent?): ShortcutRequest? {
-            if (intent?.getBooleanExtra(EXTRA_FROM_SHORTCUT, false) != true) return null
-            val action = ShortcutAction.from(intent) ?: return null
-            return ShortcutRequest(
-                action = action,
-                environmentId = if (intent.hasExtra(EXTRA_ENVIRONMENT_ID)) {
-                    intent.getLongExtra(EXTRA_ENVIRONMENT_ID, -1L)
-                } else {
-                    null
-                },
-                hostId = intent.getStringExtra(EXTRA_HOST_ID),
-            )
-        }
     }
+}
+
+/**
+ * Keeps shortcut payloads in-process because the launcher activity is exported. A random token
+ * sent only to that activity binds each launch to its request, and consuming it prevents replay.
+ */
+internal object ShortcutHandoff {
+    /** Extra on the MainActivity intent naming the issued request. */
+    const val EXTRA_TOKEN = "dev.zerotermux.extra.SHORTCUT_HANDOFF"
+
+    private val pending = ConcurrentHashMap<String, ShortcutRequest>()
+
+    /** Registers [request] for one MainActivity launch and returns the token naming it. */
+    fun issue(request: ShortcutRequest): String {
+        val token = UUID.randomUUID().toString()
+        pending[token] = request
+        return token
+    }
+
+    /** Returns and forgets the request [token] names; anything else yields null. */
+    fun consume(token: String?): ShortcutRequest? = token?.let { pending.remove(it) }
 }
 
 /**

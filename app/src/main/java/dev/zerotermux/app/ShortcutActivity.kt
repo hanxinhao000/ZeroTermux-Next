@@ -6,20 +6,32 @@ import android.os.Bundle
 import dev.zerotermux.MainActivity
 
 /**
- * Launcher shortcuts point here instead of MainActivity so their custom actions stay unreachable
- * from other apps: this activity is not exported, and a shortcut's pending intent runs with this
- * app's identity. It only forwards the request and finishes.
+ * The launcher can invoke this private activity through the system shortcut API. Resolve the
+ * action here and forward only the single-use token to the exported activity.
  */
 internal class ShortcutActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val request = parseShortcut(intent)
+        if (request == null) {
+            finish()
+            return
+        }
         val forward = Intent(this, MainActivity::class.java).apply {
-            action = intent.action
-            putExtras(intent)
-            putExtra(ShortcutRequest.EXTRA_FROM_SHORTCUT, true)
+            putExtra(ShortcutHandoff.EXTRA_TOKEN, ShortcutHandoff.issue(request))
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         startActivity(forward)
         finish()
+    }
+
+    private fun parseShortcut(intent: Intent): ShortcutRequest? {
+        val action = ShortcutAction.entries.firstOrNull { it.action == intent.action } ?: return null
+        val environmentId = ShortcutRequest.EXTRA_ENVIRONMENT_ID
+        return ShortcutRequest(
+            action = action,
+            environmentId = if (intent.hasExtra(environmentId)) intent.getLongExtra(environmentId, -1L) else null,
+            hostId = intent.getStringExtra(ShortcutRequest.EXTRA_HOST_ID),
+        )
     }
 }
