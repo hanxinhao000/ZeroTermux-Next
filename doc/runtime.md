@@ -8,7 +8,7 @@
 
 - 停止 Termux 或由内置引擎运行的发行版环境时，shell 进程结束，终端标签保留。再次启动会在最近使用的标签中启动新的 shell。进程结束时，正在运行的 AI 任务会中止，终端会说明任务未完成。
 - 运行引擎用 [termux/proot](https://github.com/termux/proot)，Termux 环境和发行版共用。引擎放在后端接口之后，界面和环境管理不依赖 PRoot 的参数，以后可以替换或增加引擎。
-- PRoot、它的加载器和依赖库作为原生库打包进 APK（`lib*.so`），在原生库目录执行；环境里的程序由加载器载入，不直接执行。从 Android 10 起，targetSdk 29 及以上的应用不能执行数据目录里的程序，本项目是 35。依赖库的名称在打包时改写，不在运行时用符号链接指向原生库目录，因为应用更新后这个目录的路径会变。
+- PRoot、它的加载器和依赖库作为原生库打包进 APK（`lib*.so`），在原生库目录执行；环境里的程序由加载器载入，不直接执行。从 Android 10 起，targetSdk 29 及以上的应用不能执行数据目录里的程序，本项目是 35。依赖库的名称在打包时改写，不在运行时用符号链接指向原生库目录，因为应用更新后这个目录的路径会变。PRoot 本体按 `upstream/proot.json` 登记的固定提交从源码用 Android NDK 编译，本项目的补丁在 `upstream/patches/proot/`、由 `prepare` 在构建前打上，不再分发 Termux 的预编译 deb；libtalloc 与 libandroid-shmem 仍取自锁定的 Termux 包，只提供头文件和链接用的库。
 - 原生库用 `useLegacyPackaging` 打包：安装时解压到原生库目录，PRoot 的加载器是按路径执行的静态程序，必须是磁盘上的真实文件。16 KB 页设备和应用商店的要求不因此放宽：包里每个 `.so` 的 LOAD 段都要按 16 KB 对齐，由 `checkNativeAlignment` 在构建时检查。
 - Termux 环境原样使用官方初始文件包和官方软件源，保留 `/data/data/com.termux/files/usr` 前缀：PRoot 把应用目录绑定到环境目录下的 `usr`、`home` 和 `tcache`（`environments/<id>/`），进入前清空宿主的环境变量，安装后运行初始文件包自带的第二阶段脚本。不必维护改写流程，原版 ZeroTermux 的备份也能直接运行。
 - 初始文件包随 APK 分发：`tools/upstream.py prepare` 按 `upstream/termux-bootstrap.json` 登记的 release 资产下载并校验 sha256，产物打进 `assets/upstream/termux-bootstrap/`（不压缩），安装时从 assets 解出，不再联网下载。运行时没有下载、续传和网络失败路径。

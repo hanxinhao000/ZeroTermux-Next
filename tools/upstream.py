@@ -43,6 +43,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 UPSTREAM_DIR = ROOT / "upstream"
+PATCHES_DIR = UPSTREAM_DIR / "patches"
 CACHE_DIR = ROOT / "build" / "upstream-cache"
 SOURCE_OUT_DIR = ROOT / "build" / "source-packages"
 JNILIBS_DIR = ROOT / "app" / "src" / "main" / "jniLibs"
@@ -57,14 +58,9 @@ ET_NAMES = {0: "ET_NONE", 1: "ET_REL", 2: "ET_EXEC", 3: "ET_DYN", 4: "ET_CORE"}
 KINDS = ("termux-package", "release-asset", "git-source")
 
 # Deb package -> (path pattern below the Termux prefix inside data.tar, output name).
-# The loader is a static ET_EXEC bootstrap without a dynamic section, so it is
-# shipped byte for byte. A termux-package upstream without an entry here cannot
-# be prepared; add its layout when registering it.
+# A termux-package upstream without an entry here cannot be prepared; add its
+# layout when registering it.
 PACKAGE_LAYOUT = {
-    "proot": [
-        ("bin/proot", "libproot.so"),
-        ("libexec/proot/loader", "libproot_loader.so"),
-    ],
     "libtalloc": [
         ("lib/libtalloc.so.*", "libtalloc.so"),
     ],
@@ -775,6 +771,21 @@ def ndk_target(arch):
 # every packaged .so to have LOAD segments aligned to 16 KB, which
 # checkNativeAlignment verifies. It is harmless on NDKs that already default
 # to it and required on the ones that do not.
+#
+# Optional make-only fields:
+#   "make_dir"    directory holding the Makefile, relative to the source root
+#   "deps"        termux-package upstreams whose pinned debs provide headers
+#                 and libraries; each is unpacked under build/<name>-deps/<abi>/
+#                 and contributes -I<dir>/include and -L<dir>/lib
+#   "version_define"  add -DVERSION="<registry version>" to CPPFLAGS
+#   "env"         extra environment variables for make
+#   "tools"       names materialized as llvm-<name> from the NDK bin directory
+#                 and prepended to PATH (e.g. "readelf" for GNUmakefile rules)
+#   "members"     {installed file name: {"path", "elf", "rewrite_elf"}} for
+#                 recipes producing several outputs; "path" is relative to the
+#                 source root, "elf" is "static" (no PT_INTERP) or "pie"
+#                 (ET_DYN with PT_INTERP), "rewrite_elf" applies the
+#                 talloc/RUNPATH rewrite used for Termux packages
 GIT_SOURCE_BUILD = {
     "chroot-ng": {
         "tool": "make",
@@ -789,6 +800,36 @@ GIT_SOURCE_BUILD = {
         "defines": ["DISABLE_LIBCAP", "DISABLE_LIBSECCOMP"],
         "ldflags": ["-Wl,-z,max-page-size=16384"],
         "output": "ruri",
+    },
+    "proot": {
+        "tool": "make",
+        "arches": ["aarch64"],
+        "make_dir": "src",
+        "deps": ["libtalloc", "libandroid-shmem"],
+        "defines": ["ARG_MAX=131072"],
+        "version_define": True,
+        "env": {
+            "PROOT_WITH_LIBANDROID_SHMEM": "true",
+            # The codebase predates C99 implicit-declaration errors; the
+            # tree's own patches fix the real cases, this covers stragglers.
+            "CFLAGS": "-Wno-error=implicit-function-declaration",
+        },
+        # readelf feeds loader-info.awk, objcopy/objdump/strip build the
+        # loader blobs embedded into libproot.so (the Makefile's default
+        # goal produces them through the wrapped-object rules).
+        "tools": ["readelf", "objcopy", "objdump", "strip"],
+        "ldflags": ["-Wl,-z,max-page-size=16384"],
+        "members": {
+            "libproot.so": {
+                "path": "src/proot",
+                "elf": "pie",
+                "rewrite_elf": True,
+            },
+            "libproot_loader.so": {
+                "path": "src/loader/loader",
+                "elf": "static",
+            },
+        },
     },
 }
 
@@ -877,31 +918,122 @@ def extract_git_source(archive_path, src_dir):
     fail("cannot locate the source root inside the extracted archive")
 
 
-def build_make_source(src_dir, clang, arch, spec):
+def apply_patches(name, src_dir):
+    """Apply this project's patches to an extracted git-source tree.
+
+    Patches live in upstream/patches/<name>/*.patch, generated with
+    `git diff` at the upstream source root so they apply with -p1. They run
+    in file-name order; a patch that no longer applies fails the prepare.
+    """
+    patch_dir = PATCHES_DIR / name
+    if not patch_dir.is_dir():
+        return
+    patches = sorted(patch_dir.glob("*.patch"))
+    for patch in patches:
+        result = subprocess.run(
+            ["git", "apply", "--whitespace=nowarn", str(patch)],
+            cwd=src_dir,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            detail = result.stderr.strip() or result.stdout.strip()
+            fail(f"{name}: patch {patch.name} does not apply cleanly: {detail}")
+        print(f"{name}: applied {patch.name}")
+
+
+def materialize_deb_dep(name, arch):
+    """Unpack a termux-package upstream's pinned deb for build-time use.
+
+    The files land below build/<name>-deps/<arch>/ with the same layout as
+    the Termux prefix (include/, lib/, ...). Debs ship only the versioned
+    library (libtalloc.so.2.5.0); linkers look for lib<name>.so, so a copy
+    under that name is added when missing.
+    """
+    reg = find_registry(name)
+    if reg["kind"] != "termux-package":
+        fail(f"{name}: build dep must be a termux-package upstream")
+    if arch not in reg.get("files", {}):
+        fail(f"{name}: no {arch} package registered for build dep {name}")
+    dest = ROOT / "build" / f"{name}-deps" / arch
+    url = file_url(reg, arch)
+    deb_path = CACHE_DIR / Path(urllib.parse.urlparse(url).path).name
+    download(url, deb_path, reg["files"][arch]["sha256"])
+    files = extract_prefix_files(deb_path)
+    for rel, content in files.items():
+        target = dest.joinpath(*rel.split("/"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+    libdir = dest / "lib"
+    if libdir.is_dir():
+        for so in sorted(libdir.glob("lib*.so.*")):
+            alias = libdir / (so.name.split(".so.", 1)[0] + ".so")
+            if not alias.exists():
+                alias.write_bytes(so.read_bytes())
+    return dest
+
+
+def materialize_ndk_tool(clang, tool, dest_dir):
+    """Copy the NDK's llvm-<tool> next to [clang] as <tool>[.exe] for PATH."""
+    exe = ".exe" if os.name == "nt" else ""
+    source = clang.parent / f"llvm-{tool}{exe}"
+    if not source.is_file():
+        fail(f"NDK tool llvm-{tool} not found at {source}")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    target = dest_dir / f"{tool}{exe}"
+    if not target.is_file() or target.stat().st_size != source.stat().st_size:
+        shutil.copyfile(source, target)
+    # copyfile keeps no mode bits; the Makefile invokes these by name.
+    os.chmod(target, 0o755)
+    return dest_dir
+
+
+def build_make_source(src_dir, clang, arch, spec, version, name):
     if any(char.isspace() for char in str(clang)):
         fail(f"NDK path contains spaces, which the upstream Makefile cannot "
              f"handle: {clang}")
     cc = f"{clang} --target={ndk_target(arch)}"
     print(f"building with CC={cc}")
-    env = None
-    ldflags = " ".join(spec.get("ldflags", []))
+    env = dict(os.environ)
+    cppflags = []
+    ldflags = []
+    for dep in spec.get("deps", []):
+        dep_root = materialize_deb_dep(dep, arch)
+        cppflags.append(f"-I{dep_root / 'include'}")
+        ldflags.append(f"-L{dep_root / 'lib'}")
+    for define in spec.get("defines", []):
+        cppflags.append(f"-D{define}")
+    if spec.get("version_define") and version:
+        cppflags.append(f'-DVERSION=\\"{version}\\"')
+    ldflags += spec.get("ldflags", [])
+    # Makefile assignments like `CPPFLAGS += ...` extend these env values;
+    # a command-line variable would replace the upstream's own flags.
+    if cppflags:
+        env["CPPFLAGS"] = " ".join(cppflags)
     if ldflags:
-        # LDFLAGS goes through the environment, not the command line: upstream
-        # Makefiles build it with `?=`/`+=`, and a command-line variable would
-        # replace their whole link flag set instead of prepending to it.
-        env = {**os.environ, "LDFLAGS": ldflags}
+        env["LDFLAGS"] = " ".join(ldflags)
+    env.update(spec.get("env", {}))
+    tool_dirs = []
+    for tool in spec.get("tools", []):
+        tool_dirs.append(materialize_ndk_tool(
+            clang, tool, ROOT / "build" / f"{name}-tools"))
+    if tool_dirs:
+        env["PATH"] = os.pathsep.join(
+            [str(path) for path in tool_dirs] + [env.get("PATH", "")])
+    make_dir = src_dir / spec.get("make_dir", ".")
+    command = ["make", f"-j{os.cpu_count() or 1}", f"CC={cc}"]
     try:
-        result = subprocess.run(
-            ["make", f"-j{os.cpu_count() or 1}", f"CC={cc}"], cwd=src_dir, env=env
-        )
+        result = subprocess.run(command, cwd=make_dir, env=env)
     except FileNotFoundError:
         fail("`make` was not found; install it and re-run")
     if result.returncode != 0:
         fail(f"make exited with status {result.returncode}")
-    binary = src_dir / spec["output"]
-    if not binary.is_file():
-        fail(f"expected build output {binary} was not produced")
-    return binary
+    if "output" in spec:
+        binary = src_dir / spec["output"]
+        if not binary.is_file():
+            fail(f"expected build output {binary} was not produced")
+        return binary
+    return None
 
 
 def build_clang_source(src_dir, clang, arch, spec, name):
@@ -938,17 +1070,25 @@ def build_clang_source(src_dir, clang, arch, spec, name):
     return binary
 
 
-def build_git_source(src_dir, clang, name):
-    """Cross-compile the pinned source; returns {arch: built binary path}."""
+def build_git_source(src_dir, clang, name, version):
+    """Cross-compile the pinned source; returns {arch: built binary path}.
+
+    Recipes with "members" instead of "output" produce several binaries;
+    their paths are resolved from the member spec in prepare_git_source.
+    """
     spec = GIT_SOURCE_BUILD.get(name)
     if spec is None:
         fail(f"{name} is a git-source but has no build recipe in "
              "tools/upstream.py; add its layout when registering it")
+    if "output" not in spec and "members" not in spec:
+        fail(f"{name}: build recipe needs 'output' or 'members'")
     tool = spec["tool"]
     binaries = {}
     for arch in spec["arches"]:
         if tool == "make":
-            binaries[arch] = build_make_source(src_dir, clang, arch, spec)
+            binary = build_make_source(src_dir, clang, arch, spec, version, name)
+            if binary is not None:
+                binaries[arch] = binary
         elif tool == "clang":
             binaries[arch] = build_clang_source(src_dir, clang, arch, spec, name)
         else:
@@ -956,13 +1096,23 @@ def build_git_source(src_dir, clang, name):
     return binaries
 
 
-def check_static_elf(path, arch):
-    """Pure-Python readelf equivalent: ELF64, machine for [arch], no PT_INTERP."""
+def check_elf_kind(path, arch, kind):
+    """Pure-Python readelf equivalent: ELF64, machine for [arch], [kind] shape.
+
+    "static" rejects PT_INTERP (a self-contained executable); "pie" requires
+    ET_DYN with PT_INTERP (a position-independent executable).
+    """
     elf = Elf64(path.read_bytes())
     if elf.machine != MACHINE[arch]:
         fail(f"{path}: ELF machine {elf.machine} does not match {arch}")
-    if elf.has_interp:
-        fail(f"{path}: has PT_INTERP, so it is not static")
+    if kind == "static":
+        if elf.has_interp:
+            fail(f"{path}: has PT_INTERP, so it is not static")
+    elif kind == "pie":
+        if elf.etype != 3 or not elf.has_interp:
+            fail(f"{path}: expected a PIE executable (ET_DYN with PT_INTERP)")
+    else:
+        fail(f"unknown elf kind {kind!r}")
     return ET_NAMES.get(elf.etype, f"type {elf.etype}")
 
 
@@ -978,6 +1128,16 @@ def output_arch(output):
                     return arch
     fail(f"cannot tell which architecture {output!r} targets; "
          "git-source outputs must live under jniLibs/<abi>/")
+
+
+def install_output_bytes(data, output):
+    rel = Path(output)
+    if rel.is_absolute() or ".." in rel.parts:
+        fail(f"unsafe output path in registration: {output!r}")
+    target = ROOT / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    print(f"{output}: {len(data)} bytes")
 
 
 def install_outputs(binary, outputs):
@@ -1039,18 +1199,44 @@ def prepare_git_source(reg):
         expected,
     )
     src_dir = extract_git_source(tarball, ROOT / "build" / f"{name}-src")
-    binaries = build_git_source(src_dir, clang, name)
+    apply_patches(name, src_dir)
+    spec = GIT_SOURCE_BUILD[name]
+    binaries = build_git_source(src_dir, clang, name, reg.get("version", ""))
     by_arch = {}
     for output in reg.get("outputs", []):
         by_arch.setdefault(output_arch(output), []).append(output)
+    members = spec.get("members")
     for arch, arch_outputs in by_arch.items():
-        binary = binaries.get(arch)
-        if binary is None:
-            fail(f"{name}: output needs an {arch} build, but the recipe only "
-                 f"builds {sorted(binaries)}")
-        etype = check_static_elf(binary, arch)
-        print(f"ELF check: 64-bit {arch}, {etype}, static (no PT_INTERP)")
-        install_outputs(binary, arch_outputs)
+        if members is None:
+            binary = binaries.get(arch)
+            if binary is None:
+                fail(f"{name}: output needs an {arch} build, but the recipe only "
+                     f"builds {sorted(binaries)}")
+            etype = check_elf_kind(binary, arch, "static")
+            print(f"ELF check: 64-bit {arch}, {etype}, static (no PT_INTERP)")
+            install_outputs(binary, arch_outputs)
+            continue
+        for output in arch_outputs:
+            member = members.get(Path(output).name)
+            if member is None:
+                fail(f"{name}: no build member registered for {output}")
+            binary = src_dir / member["path"]
+            if not binary.is_file():
+                fail(f"expected build output {binary} was not produced")
+            etype = check_elf_kind(binary, arch, member.get("elf", "static"))
+            print(f"ELF check: 64-bit {arch}, {Path(output).name}: {etype}")
+            data = binary.read_bytes()
+            if member.get("rewrite_elf"):
+                data, info = rewrite_elf(data, arch)
+                print(
+                    f"{Path(output).name}: ELF rewrite "
+                    f"renamed={info['renamed']}, "
+                    f"runpaths_cleared={info['runpaths_cleared']}, "
+                    f"needed={[s.decode() for s in info['needed']]}, "
+                    f"soname={[s.decode() for s in info['soname']]}, "
+                    f"runpath={[s.decode() for s in info['runpath']]}"
+                )
+            install_output_bytes(data, output)
     print(f"{name} {reg.get('version', '')} ({commit[:12]}) installed from {ndk}")
 
 
@@ -1325,14 +1511,17 @@ def source_readme(reg):
                  "tools/upstream.py (see GIT_SOURCE_BUILD).")
     else:
         built = "The release assets listed in upstream/" + reg["name"] + ".json are shipped as-is."
+    patches = ""
+    if (PATCHES_DIR / reg["name"]).is_dir():
+        patches = ("\n  zerotermux-next/patches/  this project's patches applied to the\n"
+                   "                            upstream source before building")
     return f"""Corresponding source for {reg['name']} {reg.get('version', '')}, as distributed
 by ZeroTermux-Next.
 
 Layout:
   upstream/            {reg['name']} source, unmodified
   zerotermux-next/     this project's build scripts that turn it into the
-                       shipped binaries (tools/upstream.py and this README)
-
+                       shipped binaries (tools/upstream.py and this README){patches}
 {built} The full process is documented in doc/upstreams.md of the project
 repository: https://github.com/hanxinhao000/ZeroTermux-Next
 
@@ -1371,6 +1560,16 @@ def build_source_package(reg, out_dir):
                             recursive=False)
             tar.add(scripts, arcname=f"{prefix}/zerotermux-next/tools/upstream.py", recursive=False)
             tar.add(readme, arcname=f"{prefix}/zerotermux-next/README.txt", recursive=False)
+            # Patches are part of the corresponding source: the shipped
+            # binaries are built from upstream + these diffs.
+            patch_dir = PATCHES_DIR / name
+            if patch_dir.is_dir():
+                for patch in sorted(patch_dir.glob("*.patch")):
+                    tar.add(
+                        patch,
+                        arcname=f"{prefix}/zerotermux-next/patches/{patch.name}",
+                        recursive=False,
+                    )
     print(f"{name}: {target}")
     return target
 

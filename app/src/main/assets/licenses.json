@@ -37,8 +37,8 @@
       "upstream": "proot",
       "modified": true,
       "modifications": {
-        "en": "The shared library's dependency names are rewritten while packaging (tools/upstream.py): the talloc dependency is renamed to the bundled library, and the Termux library path is removed. The binaries are otherwise unchanged. Source and build scripts are on the project release page.",
-        "zh": "打包时改写了共享库的依赖名（tools/upstream.py）：talloc 依赖改为随包库的名字，去掉 Termux 库路径，其余不变。对应源码与构建脚本见本项目发布页。"
+        "en": "Built from the pinned upstream source with the project patches in upstream/patches/proot/ (shipped in the corresponding-source package). While packaging, the shared library's dependency names are rewritten (tools/upstream.py): the talloc dependency is renamed to the bundled library and the library search path is removed. Source and build scripts are on the project release page.",
+        "zh": "按固定的上游源码加 upstream/patches/proot/ 中的项目补丁编译（补丁随对应源码包分发）。打包时改写了共享库的依赖名（tools/upstream.py）：talloc 依赖改名为随包库名，并去掉库搜索路径。对应源码与构建脚本在项目发布页。"
       }
     },
     {

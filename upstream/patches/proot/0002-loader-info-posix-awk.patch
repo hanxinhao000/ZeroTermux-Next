@@ -1,0 +1,39 @@
+loader-info: decode symbol values without gawk-only awk features
+
+readelf -s prints symbol values in hex and POSIX awk has no
+strtonum(); the build hosts ship BWK awk (macOS) where the original
+script silently produced offset 0. Decode hex digits portably,
+match symbol names by last field instead of \y word boundaries,
+which BWK awk does not support either, and fail loudly when the
+symbols are missing instead of emitting a wrong offset.
+
+diff --git a/src/loader/loader-info.awk b/src/loader/loader-info.awk
+index 578c843..b86ca48 100644
+--- a/src/loader/loader-info.awk
++++ b/src/loader/loader-info.awk
+@@ -1,7 +1,21 @@
+-# Note: This file is included only for targets which have pokedata workaround
+-/\ypokedata_workaround\y/{pokedata_workaround=strtonum("0x" $2)}
+-/\y_start\y/{start=strtonum("0x" $2)}
++# Note: This file is included only for targets which have pokedata workaround.
++# readelf -s prints symbol values in hex and POSIX awk has no strtonum(),
++# so decode them here; the build hosts' awk is not always gawk.
++function hex2dec(digits,    n, i, c) {
++	n = 0
++	for (i = 1; i <= length(digits); i++) {
++		c = index("0123456789abcdef", tolower(substr(digits, i, 1))) - 1
++		n = n * 16 + c
++	}
++	return n
++}
++$NF == "pokedata_workaround" { pokedata_workaround = hex2dec($2) }
++$NF == "_start" { start = hex2dec($2) }
+ END {
++	if (pokedata_workaround == "" || start == "") {
++		print "loader-info.awk: pokedata_workaround or _start missing from readelf output" > "/dev/stderr"
++		exit 1
++	}
+ 	print "#include <unistd.h>"
+-	print "const ssize_t offset_to_pokedata_workaround=" (pokedata_workaround-start) ";"
++	print "const ssize_t offset_to_pokedata_workaround=" (pokedata_workaround - start) ";"
+ }

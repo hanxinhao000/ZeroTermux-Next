@@ -13,9 +13,9 @@
 | chroot-ng | git-source | 1.6.0 | 发行版环境可选的 chroot-ng 运行引擎，打包为 arm64 原生库 |
 | libandroid-shmem | termux-package | 0.7 | PRoot 的依赖库：Android 共享内存 |
 | libtalloc | termux-package | 2.5.0 | PRoot 的依赖库：talloc 内存管理 |
-| proot | termux-package | 5.1.107.104 | PRoot 运行引擎：libproot.so 与加载器 libproot_loader.so |
+| proot | git-source | 5.1.107.104 | PRoot 运行引擎：libproot.so 与加载器 libproot_loader.so |
 | ruri | git-source | v3.9.5 | 已 root 设备上发行版环境可选的 ruri chroot 运行引擎，打包为 arm64 原生库 |
-| termux-bootstrap | release-asset | bootstrap-2026.12.06-r1+apt.android-7 | Termux 官方初始文件包：解压后得到 Termux 前缀 |
+| termux-bootstrap | release-asset | bootstrap-2026.12.06-r1+apt.android-7 | Termux 官方初始文件包，随应用内置：解压后得到 Termux 前缀 |
 
 ## 登记格式
 
@@ -33,6 +33,8 @@
 - `verify`：验证条目，写法见下。
 - `notes`：特殊情况，同样是 `en`/`zh` 对象。
 
+`git-source` 上游的本地补丁放在 `upstream/patches/<名称>/*.patch`，`prepare` 在解包源码后、编译前按文件名顺序用 `git apply` 打上；补丁打不上时 prepare 直接失败，更新上游提交后要把补丁重新对到新代码。补丁也随 `source` 生成的对应源码包一起分发。
+
 `verify` 条目三种写法：`unittest:<测试类全名>` 在本机运行对应单元测试；`run:<命令>` 在本机执行该命令（按空白分词、不经 shell，所以登记文件里的条目仍是可执行内容，评审时按脚本审查）；其他文字原样打印为待办，设备实测清单的条目编号写在这里。
 
 ## 同步步骤
@@ -45,7 +47,7 @@ python3 tools/upstream.py prepare            # 按登记文件生成全部构建
 python3 tools/upstream.py verify <名称>      # 运行登记的验证，设备项打印为待办
 ```
 
-`prepare` 生成全部产物；`git-source` 类上游（chroot-ng、ruri）从固定提交源码用 Android NDK 交叉编译，需要本机安装指定版本的 NDK（版本见 `app/build.gradle.kts` 的 `ndkVersion`，装在 `$ANDROID_HOME/ndk/` 下，缺了报错写明安装方法）。chroot-ng 走上游 Makefile，ruri 用 NDK clang 直接编译源码，两个都只产出 arm64 静态可执行文件。没有 NDK 时其余产物照常生成，两个 git-source 上游各自单独报错、退出码非 0。
+`prepare` 生成全部产物；`git-source` 类上游（chroot-ng、ruri、proot）从固定提交源码用 Android NDK 交叉编译，需要本机安装指定版本的 NDK（版本见 `app/build.gradle.kts` 的 `ndkVersion`，装在 `$ANDROID_HOME/ndk/` 下，缺了报错写明安装方法）与 make。chroot-ng 走上游 Makefile，ruri 用 NDK clang 直接编译源码，proot 走上游 `src/GNUmakefile` 并在编译前打上 `upstream/patches/proot/` 的补丁：它的头文件与库取自 `libtalloc`、`libandroid-shmem` 两个 termux-package 锁定的 deb（配方里 `deps` 声明），产物是 PIE 可执行 `libproot.so` 与静态加载器 `libproot_loader.so` 两个文件（配方里 `members` 声明，`libproot.so` 还做与 Termux 包相同的 ELF 改写）。没有 NDK 时其余产物照常生成，git-source 上游各自单独报错、退出码非 0。
 
 1. `check` 的输出里出现「可更新」才继续；全是「已是最新」就不用做。
 2. `update` 会改登记文件并重新生成该上游的产物。需要指定版本时用 `--version`：`termux-package` 填版本号，`release-asset` 填 release 标签，`git-source` 填分支、标签或提交。`update` 下载文件并计算 sha256：Termux 包的 `Packages` 索引先验 `dists/stable/InRelease` 的仓库签名（`gpgv` 加 `tools/keys/termux-autobuilds.gpg` 里固定的公钥，出自 termux-packages 仓库的 `packages/termux-keyring/termux-autobuilds.gpg`，签名者 "Termux Releases (Termux automatic builds)"，指纹 CC72CF8BA7DBFA0182877D045A897D96E57CF20C），再按签名覆盖的 SHA256 核对索引本身，然后与 GitHub release 资产一样和官方公布的校验值交叉核对，不一致就中止；没有官方校验值的（git-source）以下载值为准，同一提交重复执行时与登记值核对。
@@ -95,7 +97,6 @@ gh release create runtime-2026-12-07 --title "Runtime archives 2026-12-07" --not
 
 # 2. 上传锁定版本的 .deb（在 build/upstream-cache/ 里，文件名与官方地址一致）
 gh release upload runtime-2026-12-07 \
-  build/upstream-cache/proot_5.1.107.104_aarch64.deb \
   build/upstream-cache/libtalloc_2.5.0_aarch64.deb \
   build/upstream-cache/libandroid-shmem_0.7_aarch64.deb
 
@@ -106,7 +107,7 @@ gh release upload runtime-2026-12-07 \
 
 ```json
 "archive": {
-  "aarch64": "https://github.com/<组织>/<仓库>/releases/download/runtime-2026-12-07/proot_5.1.107.104_aarch64.deb"
+  "aarch64": "https://github.com/<组织>/<仓库>/releases/download/runtime-2026-12-07/libtalloc_2.5.0_aarch64.deb"
 }
 ```
 
@@ -117,7 +118,7 @@ gh release upload runtime-2026-12-07 \
 - 同一个提交里必须新增 `upstream/<名称>.json`，否则不合入。
 - `termux-package`：在 `tools/upstream.py` 的 `PACKAGE_LAYOUT` 里补 deb 成员路径到产物名的映射；`files` 的键用 Termux 架构名，`outputs` 列出全部生成路径。
 - `release-asset`：`source` 是 GitHub 仓库地址；release 资产名要包含 abi 名（如 `bootstrap-aarch64.zip`），`update` 按此匹配。
-- `git-source`：`source` 是 GitHub 仓库地址；`commit` 写完整 40 位哈希，`tarball_sha256` 用 `update` 生成；产物由 `prepare` 用 Android NDK 交叉编译，在 `GIT_SOURCE_BUILD` 里登记构建方式（`make` 走上游 Makefile，`clang` 用 NDK clang 直接编译 `sources` 匹配的源文件）、架构列表、编译定义与产物文件名，`outputs` 按 `jniLibs/<abi>/` 路径决定每个架构装哪个产物。
+- `git-source`：`source` 是 GitHub 仓库地址；`commit` 写完整 40 位哈希，`tarball_sha256` 用 `update` 生成；产物由 `prepare` 用 Android NDK 交叉编译，在 `GIT_SOURCE_BUILD` 里登记构建方式（`make` 走上游 Makefile，`clang` 用 NDK clang 直接编译 `sources` 匹配的源文件）、架构列表、编译定义与产物文件名，`outputs` 按 `jniLibs/<abi>/` 路径决定每个架构装哪个产物。一个上游产出多个文件时用 `members` 按安装文件名声明各自的源码路径与 ELF 形态；编译要用 termux-package 依赖库时用 `deps` 声明，`prepare` 会把对应 deb 解到 `build/<名称>-deps/<abi>/` 供 `-I`/`-L` 使用。本项目对上游源码的改动写成 `upstream/patches/<名称>/*.patch` 补丁，`prepare` 自动打上。
 - 涉及运行核心的上游要在上方实测清单里补对应条目，并在 `verify` 里引用条目编号。
 
 ## 许可证与对应源码
@@ -126,17 +127,17 @@ gh release upload runtime-2026-12-07 \
 
 | 生成文件 | 来自 | 版本 | 许可证 | 对应源码 |
 | --- | --- | --- | --- | --- |
-| `libproot.so` | `proot` 软件包 | 见 `upstream/proot.json` | GPL-2.0-only | <https://github.com/termux/proot> |
-| `libproot_loader.so` | `proot` 软件包 | 见 `upstream/proot.json` | GPL-2.0-only | <https://github.com/termux/proot> |
+| `libproot.so` | `proot` 源码编译 | 见 `upstream/proot.json` | GPL-2.0-only | <https://github.com/termux/proot> |
+| `libproot_loader.so` | `proot` 源码编译 | 见 `upstream/proot.json` | GPL-2.0-only | <https://github.com/termux/proot> |
 | `libtalloc.so` | `libtalloc` 软件包 | 见 `upstream/libtalloc.json` | LGPL-3.0-or-later | <https://github.com/samba-team/samba/tree/master/lib/talloc> |
 | `libandroid-shmem.so` | `libandroid-shmem` 软件包 | 见 `upstream/libandroid-shmem.json` | BSD-3-Clause | <https://github.com/termux/libandroid-shmem> |
 | `libchrootng.so` | `chroot-ng` 源码编译 | 见 `upstream/chroot-ng.json` | Apache-2.0 | <https://github.com/sylirre/fake-chroot-ng> |
 | `libruri.so` | `ruri` 源码编译 | 见 `upstream/ruri.json` | MIT | <https://github.com/RuriOSS/ruri> |
 
-前四个库由 Termux 官方软件包生成，`prepare` 时 `tools/upstream.py` 改写其中的 ELF 条目（依赖名与库搜索路径）；具体改动在应用「开源许可」页逐项说明。
+`libproot.so`、`libproot_loader.so`、`libchrootng.so`、`libruri.so` 由源码用 Android NDK 交叉编译（proot 的补丁在 `upstream/patches/proot/`）；`libtalloc.so` 与 `libandroid-shmem.so` 由 Termux 官方软件包生成。`prepare` 时 `tools/upstream.py` 改写产物的 ELF 条目（依赖名与库搜索路径），具体改动在应用「开源许可」页逐项说明。
 
 许可证以各包内 `usr/share/doc/<包名>/copyright` 为准：proot 的 copyright 链接到 GPL-2.0 文本，libtalloc 上游声明为 LGPL-3.0-or-later（包内 copyright 链接到 GPL-3.0 文本，LGPL-3.0 是在 GPL-3.0 上附加条款），libandroid-shmem 的 copyright 为 BSD 三条款。
 
 `app/src/main/assets/licenses.json` 登记随包分发的全部组件（运行库与 `app/build.gradle.kts` 的运行时依赖），「开源许可」页列出它们并内置各许可证全文；`LicenseManifestTest` 保证清单与 `upstream/*.json`、Gradle 依赖保持一致，缺项即测试失败。
 
-GPL-2.0-only 与 LGPL-3.0-or-later 对随二进制分发有对应义务：发布 APK 前运行 `python3 tools/upstream.py source`，为每个上游生成对应源码包（上游源码 + `tools/upstream.py` 与说明 README，输出到 `build/source-packages/<名称>-<版本>-src.tar.gz`），与 .deb 存档一起上传到发布页；许可证页的「对应源码」链接指向该发布页。
+GPL-2.0-only 与 LGPL-3.0-or-later 对随二进制分发有对应义务：发布 APK 前运行 `python3 tools/upstream.py source`，为每个上游生成对应源码包（上游源码 + `tools/upstream.py`、说明 README 与 `upstream/patches/<名称>/` 补丁，输出到 `build/source-packages/<名称>-<版本>-src.tar.gz`），与 .deb 存档一起上传到发布页；许可证页的「对应源码」链接指向该发布页。

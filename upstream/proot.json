@@ -7,21 +7,10 @@
   "license": "GPL-2.0-only",
   "source": "https://github.com/termux/proot",
   "homepage": "https://github.com/termux/proot",
-  "kind": "termux-package",
+  "kind": "git-source",
   "version": "5.1.107.104",
-  "files": {
-    "aarch64": {
-      "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.104_aarch64.deb",
-      "sha256": "deecd14c8f2e05f2235d9edddc211ba288033091e10dbc06c0619a5af6f064db"
-    }
-  },
-  "archive": {
-    "aarch64": "https://github.com/hanxinhao000/ZeroTermux-Next/releases/download/runtime-2026-12-08/proot_5.1.107.104_aarch64.deb"
-  },
-  "source_archive": {
-    "url": "https://github.com/termux/proot/archive/refs/tags/v5.1.107.104.zip",
-    "sha256": "7d4886c519b743afcdb30a0b796038c7bf58ecd3447e9edb517062ba3ca15de8"
-  },
+  "commit": "c0b2d098469a64a88c0a7e240b1a1dc252988cdb",
+  "tarball_sha256": "192da4ee65a8ee73768069ba232c706f97a2002864e6d29ea35024075529abfd",
   "outputs": [
     "app/src/main/jniLibs/arm64-v8a/libproot.so",
     "app/src/main/jniLibs/arm64-v8a/libproot_loader.so"
@@ -31,7 +20,7 @@
     "设备实测清单第 4 条至第 6 条（PRoot 发行版环境）"
   ],
   "notes": {
-    "en": "The official Termux repository keeps only the latest version of each package; once a pinned version is removed the URLs in files stop working. Before updating, archive the artifacts on this project's release page and fill in the archive field; builds prefer the archive URLs.",
-    "zh": "Termux 官方源只保留每个包的最新版，锁定版本被移除后 files 里的地址会失效；更新前先把产物存档到本项目发布页并填写 archive 字段，构建优先使用存档地址。"
+    "en": "Built from the pinned termux/proot commit with the Android NDK, replacing the Termux .deb binaries. libtalloc and libandroid-shmem headers and libraries come from the pinned termux-package debs of the same names. Project patches live in upstream/patches/proot/ and are applied by prepare; update proot with --version <tag> so the VERSION define follows the release.",
+    "zh": "按固定提交用 Android NDK 从源码编译，替代原来的 Termux .deb 二进制；libtalloc 与 libandroid-shmem 的头文件和库取自同名 termux-package 锁定的 deb。项目补丁放在 upstream/patches/proot/，由 prepare 打上；更新时用 update proot --version <标签>，VERSION 宏才会跟随版本。"
   }
 }
