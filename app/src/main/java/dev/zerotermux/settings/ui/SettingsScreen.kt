@@ -1,5 +1,7 @@
 package dev.zerotermux.settings.ui
 
+import dev.zerotermux.common.ThemeMode
+import dev.zerotermux.common.facts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -50,7 +52,6 @@ import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
 import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.ThemeColor
-import dev.zerotermux.common.ThemeMode
 import dev.zerotermux.common.actionSelection
 import dev.zerotermux.common.appearanceColorScheme
 import dev.zerotermux.common.pluralStringResource
@@ -65,8 +66,7 @@ import dev.zerotermux.sync.SyncConfiguration
 @Composable
 internal fun SettingsPage(
     appearance: AppearanceSettings,
-    dark: Boolean,
-    onAppearance: (AppearanceSettings) -> Unit,
+    onAppearance: () -> Unit,
     startPage: Destination,
     onStartPage: () -> Unit,
     language: AppLanguage,
@@ -90,23 +90,12 @@ internal fun SettingsPage(
 ) {
     CenteredList(modifier) {
         item {
-            SectionHeading(
-                stringResource(R.string.appearance),
-                modifier = Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            AppearanceModes(appearance.mode) { onAppearance(appearance.copy(mode = it)) }
-        }
-        item {
-            SectionHeading(
-                stringResource(R.string.theme_color),
-                modifier = Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            AppearanceColors(appearance.color, dark) { onAppearance(appearance.copy(color = it)) }
-        }
-        item {
-            Column(Modifier.padding(top = 12.dp)) {
+            Column {
+                AppActionRow(
+                    label = stringResource(R.string.appearance_settings),
+                    value = facts(stringResource(appearance.mode.label), stringResource(appearance.color.label)),
+                    onClick = onAppearance,
+                )
                 AppActionRow(
                     label = stringResource(R.string.permissions),
                     value = if (missingPermissions == 0) stringResource(R.string.permissions_all_allowed)
@@ -238,14 +227,31 @@ internal fun HomeDisplayPage(
     }
 }
 
+/** The theme color's name, as the color picker and the Appearance row's summary show it. */
+internal val ThemeColor.label: Int
+    get() = when (this) {
+        ThemeColor.System -> R.string.system_colors
+        ThemeColor.Blue -> R.string.blue_theme
+        ThemeColor.Green -> R.string.green_theme
+        ThemeColor.Terracotta -> R.string.terracotta_theme
+    }
+
+/** The appearance mode's name, as the mode buttons and the Appearance row's summary show it. */
+internal val ThemeMode.label: Int
+    get() = when (this) {
+        ThemeMode.System -> R.string.system_theme
+        ThemeMode.Light -> R.string.light_theme
+        ThemeMode.Dark -> R.string.dark_theme
+    }
+
 @Composable
 internal fun AppearanceModes(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
     SegmentedChoice(
         options = listOf(
-            SegmentOption(stringResource(R.string.system_theme), R.drawable.ic_theme_system,
+            SegmentOption(stringResource(ThemeMode.System.label), R.drawable.ic_theme_system,
                 compactLabel = stringResource(R.string.system_theme_compact)),
-            SegmentOption(stringResource(R.string.light_theme), R.drawable.ic_theme_light),
-            SegmentOption(stringResource(R.string.dark_theme), R.drawable.ic_theme_dark),
+            SegmentOption(stringResource(ThemeMode.Light.label), R.drawable.ic_theme_light),
+            SegmentOption(stringResource(ThemeMode.Dark.label), R.drawable.ic_theme_dark),
         ),
         selected = selected.ordinal,
         onSelect = { onSelect(ThemeMode.entries[it]) },
@@ -266,12 +272,7 @@ internal fun AppearanceColors(selected: ThemeColor, dark: Boolean, onSelect: (Th
                     row.forEach { color ->
                         val active = selected == color
                         val palette = appearanceColorScheme(context, color, dark)
-                        val label = when (color) {
-                            ThemeColor.System -> R.string.system_colors
-                            ThemeColor.Blue -> R.string.blue_theme
-                            ThemeColor.Green -> R.string.green_theme
-                            ThemeColor.Terracotta -> R.string.terracotta_theme
-                        }
+                        val label = color.label
                         Column(
                             modifier = Modifier.weight(1f).heightIn(min = 64.dp)
                                 .actionSelection(

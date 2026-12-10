@@ -12,7 +12,6 @@ import androidx.core.net.toUri
 import dev.zerotermux.R
 import dev.zerotermux.ai.AiSettings
 import dev.zerotermux.ai.ui.AiSettingsPage
-import dev.zerotermux.common.facts
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.ui.RuntimeProfilesPage
@@ -34,6 +33,9 @@ import dev.zerotermux.settings.ui.PermissionsPage
 import dev.zerotermux.plugins.ui.resolve
 import dev.zerotermux.settings.ui.SettingsPage
 import dev.zerotermux.settings.ui.StartPageSettings
+import dev.zerotermux.settings.ui.AppearancePage
+import dev.zerotermux.settings.ui.TerminalColorsPage
+import dev.zerotermux.terminal.BuiltInSchemes
 import dev.zerotermux.settings.ui.TerminalSettingsPage
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshKey
@@ -64,6 +66,8 @@ internal fun settingsTitle(page: Page): String = when (page) {
         Page.Ai -> stringResource(R.string.ai_assistant)
         Page.RuntimeProfiles -> stringResource(R.string.runtime_profiles)
         Page.TerminalSettings -> stringResource(R.string.terminal)
+        Page.Appearance -> stringResource(R.string.appearance_settings)
+        Page.TerminalColors -> stringResource(R.string.custom_colors)
     else -> error("$page is not a settings page")
 }
 
@@ -97,14 +101,21 @@ internal fun SettingsRoute(
     val colorSelection by model.plugins.colorSelection.collectAsStateWithLifecycle()
     val cursorBlink by model.plugins.cursorBlink.collectAsStateWithLifecycle()
     val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
-    val schemeName = colorSchemes.firstOrNull { it.key == colorSelection }?.name?.resolve()
-    val layoutName = keyLayouts.firstOrNull { it.key == keySelection }?.name?.resolve()
-    val terminalSummary = facts(schemeName, layoutName).takeIf { it.isNotEmpty() }
+    val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
+    val customColors by model.plugins.customColors.collectAsStateWithLifecycle()
+    // Custom colors start from what the terminal shows now, so the first edit changes one color only.
+    fun startCustomColors() {
+        if (customColors == null) {
+            model.plugins.setCustomColors(BuiltInSchemes.resolve(colorSelection, colorSchemes, null))
+        }
+        model.plugins.selectColorScheme(BuiltInSchemes.CUSTOM_KEY)
+    }
+    val fontSize by model.plugins.fontSize.collectAsStateWithLifecycle()
+    val terminalSummary = keyLayouts.firstOrNull { it.key == keySelection }?.name?.resolve()
     when (page) {
         Page.Settings -> SettingsPage(
             appearance = appearance,
-            dark = dark,
-            onAppearance = model::setAppearance,
+            onAppearance = { nav.page = Page.Appearance },
             startPage = navigation.startPage,
             onStartPage = { nav.page = Page.StartPage },
             language = AppLanguages.current(context),
@@ -140,12 +151,37 @@ internal fun SettingsRoute(
             onChange = { model.setNavigation(navigation.copy(home = it)) },
             modifier = modifier,
         )
-        Page.TerminalSettings -> TerminalSettingsPage(
+        Page.Appearance -> AppearancePage(
+            appearance = appearance,
+            dark = dark,
+            onAppearance = model::setAppearance,
             colorSchemes = colorSchemes,
-            keyLayouts = keyLayouts,
             colorSelection = colorSelection,
-            keySelection = keySelection,
             onColorScheme = model.plugins::selectColorScheme,
+            customColors = customColors,
+            onCustomColors = ::startCustomColors,
+            onEditCustomColors = {
+                startCustomColors()
+                nav.page = Page.TerminalColors
+            },
+            barDark = barDark,
+            onBarDark = model.plugins::setBarDark,
+            fontSize = fontSize,
+            onFontSize = model.plugins::setFontSize,
+            modifier = modifier,
+        )
+        Page.TerminalColors -> TerminalColorsPage(
+            colors = customColors ?: BuiltInSchemes.resolve(colorSelection, colorSchemes, null),
+            fontSize = fontSize,
+            onChange = { colors ->
+                model.plugins.setCustomColors(colors)
+                model.plugins.selectColorScheme(BuiltInSchemes.CUSTOM_KEY)
+            },
+            modifier = modifier,
+        )
+        Page.TerminalSettings -> TerminalSettingsPage(
+            keyLayouts = keyLayouts,
+            keySelection = keySelection,
             onKeyLayout = model.plugins::selectKeyLayout,
             cursorBlink = cursorBlink,
             onCursorBlink = model.plugins::setCursorBlink,

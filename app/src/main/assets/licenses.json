@@ -212,6 +212,16 @@
       "modified": false
     },
     {
+      "id": "jetbrains-mono",
+      "name": "JetBrains Mono",
+      "purpose": { "en": "Terminal font", "zh": "终端字体" },
+      "license": "OFL-1.1",
+      "licenseText": "OFL-1.1-jetbrains-mono.txt",
+      "source": "https://github.com/JetBrains/JetBrainsMono",
+      "version": "2.304",
+      "modified": false
+    },
+    {
       "id": "material-symbols",
       "name": "Material Symbols",
       "purpose": { "en": "Interface icons", "zh": "界面图标" },

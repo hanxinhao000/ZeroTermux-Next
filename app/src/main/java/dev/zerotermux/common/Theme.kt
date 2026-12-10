@@ -1,5 +1,7 @@
 package dev.zerotermux.common
 
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.MutableState
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.Typography
@@ -160,4 +162,13 @@ private val PhraseTypography = Typography().let { base ->
         labelLarge = base.labelLarge.phrase(), labelMedium = base.labelMedium.phrase(),
         labelSmall = base.labelSmall.phrase(),
     )
+}
+
+/**
+ * Whether the status and navigation bar icons sit on a dark page, set by a page that draws
+ * under the bars in colors other than the theme's, such as a terminal page following its
+ * colors; null follows the theme. The activity owns the bars and reads this.
+ */
+internal val LocalSystemBarsDark = staticCompositionLocalOf<MutableState<Boolean?>> {
+    error("LocalSystemBarsDark is provided by the activity")
 }

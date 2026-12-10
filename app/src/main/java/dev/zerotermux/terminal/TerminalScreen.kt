@@ -1,5 +1,6 @@
 package dev.zerotermux.terminal
 
+import dev.zerotermux.settings.DEFAULT_TERMINAL_FONT_SIZE
 import androidx.compose.ui.semantics.selected
 import dev.zerotermux.ai.AgentReply
 import dev.zerotermux.ai.AgentTurn
@@ -158,8 +159,11 @@ internal fun TerminalScreen(
     statusBar: @Composable () -> Unit = {},
     /** The extra-keys rows to draw; the built-in layout when the caller passes none. */
     extraKeyRows: List<List<String>> = ExtraKeyRows,
-    /** A plugin color scheme's colors; null keeps the built-in dark palette. */
-    terminalColors: PluginTerminalColors? = null,
+    /** The selected scheme's colors. */
+    terminalColors: PluginTerminalColors = BuiltInSchemes.Dark,
+    /** The terminal font size in sp, set on the Appearance page or by pinching the terminal. */
+    fontSize: Int = DEFAULT_TERMINAL_FONT_SIZE,
+    onFontSize: (Int) -> Unit = {},
     /** Plugin "More" menu entries that apply to this session's environment. */
     pluginActions: List<TerminalPluginAction> = emptyList(),
     /** Runs a plugin action: a script call or a panel, decided by the app layer. */
@@ -235,9 +239,10 @@ internal fun TerminalScreen(
     // Wide screens have room for a tab strip, so sessions switch in one tap without the sheet.
     val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 600.dp
     val keyboardLabel = stringResource(if (imeVisible) R.string.hide_keyboard else R.string.show_keyboard)
-    // A plugin scheme recolors the terminal area and the keys row; the bars keep the theme's colors.
-    val terminalBg = terminalColor(terminalColors?.background ?: 0xFF15161B.toInt())
-    val terminalFg = terminalColor(terminalColors?.foreground ?: 0xFFE4E4EA.toInt())
+    // The scheme recolors the terminal area and the keys row; the bars take the theme's colors,
+    // which are the terminal's own when the Appearance page says the bars follow the terminal.
+    val terminalBg = terminalColor(terminalColors.background)
+    val terminalFg = terminalColor(terminalColors.foreground)
     fun toggleKeyboard() {
         if (agentActive || !sessionConnected) return
         val requester = focusRequests[current.key] ?: return
@@ -416,6 +421,8 @@ internal fun TerminalScreen(
                     focusRequester = requester,
                     onPasteRequest = { paste(key) },
                     terminalColors = terminalColors,
+                    fontSize = fontSize,
+                    onFontSize = onFontSize,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

@@ -10,7 +10,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import androidx.compose.ui.graphics.toArgb
 import dev.zerotermux.plugins.PluginTerminalColors
 import org.connectbot.terminal.ComposeController
 import org.connectbot.terminal.ModifierManager
@@ -53,12 +52,8 @@ internal class TerminalRuntime(
      * A plugin color scheme's colors, or the built-in palette when [colors] is null. The emulator
      * keeps per-cell palette indices, so swapping the palette recolors the live screen.
      */
-    fun applyColors(colors: PluginTerminalColors?) {
-        if (colors == null) {
-            emulator.applyColorScheme(TerminalAnsiColors, TerminalForeground.toArgb(), TerminalBackground.toArgb())
-        } else {
-            emulator.applyColorScheme(colors.ansi.toIntArray(), colors.foreground, colors.background)
-        }
+    fun applyColors(colors: PluginTerminalColors) {
+        emulator.applyColorScheme(colors.ansi.toIntArray(), colors.foreground, colors.background)
     }
 
     /** Sticky CTRL/ALT state for the extra keys row; termlib reads it for typed input too. */

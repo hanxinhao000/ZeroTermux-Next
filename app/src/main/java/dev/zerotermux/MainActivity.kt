@@ -1,5 +1,9 @@
 package dev.zerotermux
 
+import dev.zerotermux.common.LocalSystemBarsDark
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
 import dev.zerotermux.common.PAGE_TRANSITION_MS
 import dev.zerotermux.app.Onboarding
 import androidx.compose.animation.togetherWith
@@ -68,26 +72,32 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.Light -> false
                 ThemeMode.Dark -> true
             }
+            // A page drawing under the bars in its own colors, such as a terminal page following
+            // its colors, decides the icons' brightness while it is shown.
+            val systemBars = remember { mutableStateOf<Boolean?>(null) }
+            val barsDark = systemBars.value ?: dark
             SideEffect {
                 val transparent = android.graphics.Color.TRANSPARENT
-                val barStyle = if (dark) {
+                val barStyle = if (barsDark) {
                     SystemBarStyle.dark(transparent)
                 } else {
                     SystemBarStyle.light(transparent, android.graphics.Color.BLACK)
                 }
                 enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
             }
-            ZeroTermuxTheme(appearance.color, dark) {
-                LanguageTransition {
-                    AnimatedContent(
-                        targetState = onboarded,
-                        transitionSpec = { fadeIn(tween(PAGE_TRANSITION_MS)) togetherWith fadeOut(tween(PAGE_TRANSITION_MS)) },
-                        label = "first run",
-                    ) { done ->
-                        if (done) {
-                            ZeroTermuxApp(snapshot, ssh, appearance, navigation, sync, dark, isDebugBuild, model)
-                        } else {
-                            Onboarding(appearance, dark, onAppearance = model::setAppearance, onFinish = model::finishOnboarding)
+            CompositionLocalProvider(LocalSystemBarsDark provides systemBars) {
+                ZeroTermuxTheme(appearance.color, dark) {
+                    LanguageTransition {
+                        AnimatedContent(
+                            targetState = onboarded,
+                            transitionSpec = { fadeIn(tween(PAGE_TRANSITION_MS)) togetherWith fadeOut(tween(PAGE_TRANSITION_MS)) },
+                            label = "first run",
+                        ) { done ->
+                            if (done) {
+                                ZeroTermuxApp(snapshot, ssh, appearance, navigation, sync, dark, isDebugBuild, model)
+                            } else {
+                                Onboarding(appearance, dark, onAppearance = model::setAppearance, onFinish = model::finishOnboarding)
+                            }
                         }
                     }
                 }

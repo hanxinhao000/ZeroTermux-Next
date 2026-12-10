@@ -33,7 +33,7 @@ import dev.zerotermux.settings.Destination
 internal enum class Page {
     Settings, Debug, HomeDisplay, StartPage, Language, Permissions, Repair, Sync, SshKeys, SshKeyDetail,
     About, Licenses, LicenseDetail, Ai, Details, Terminal, SshTerminal, Creation, PluginDetail, PluginImport,
-    RuntimeProfiles, TerminalSettings, ProblemReport, Community,
+    RuntimeProfiles, TerminalSettings, ProblemReport, Community, Appearance, TerminalColors,
 }
 
 /** Identifies one screen; a change of key is a page transition, anything else updates in place. */
@@ -78,7 +78,8 @@ internal class AppNavigation(startPage: Destination) {
         Page.Licenses -> Page.About
         Page.Community -> if (communityFromReport) Page.ProblemReport else Page.About
         Page.Debug, Page.StartPage, Page.Language, Page.Sync, Page.SshKeys, Page.About, Page.HomeDisplay, Page.Ai,
-        Page.RuntimeProfiles, Page.TerminalSettings -> Page.Settings
+        Page.RuntimeProfiles, Page.TerminalSettings, Page.Appearance -> Page.Settings
+        Page.TerminalColors -> Page.Appearance
         Page.Permissions -> Page.Settings.takeIf { permissionsFromSettings }
         Page.Terminal -> Page.Details.takeIf { terminalFromDetails }
         Page.PluginDetail -> Page.Details.takeIf { pluginFromDetails }

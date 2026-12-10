@@ -1,5 +1,7 @@
 package dev.zerotermux.plugins.data
 
+import dev.zerotermux.settings.DEFAULT_TERMINAL_FONT_SIZE
+import dev.zerotermux.settings.TERMINAL_FONT_SIZES
 import android.content.Context
 import android.util.Log
 import dev.zerotermux.BuildConfig
@@ -9,6 +11,7 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.Plugin
+import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.PluginColorSchemeEntry
 import dev.zerotermux.plugins.PluginContributions
 import dev.zerotermux.plugins.PluginImportResult
@@ -160,6 +163,21 @@ internal class PluginStore(
     /** Whether the terminal cursor blinks; on unless the user turned it off. */
     private val _cursorBlink = MutableStateFlow(state.readToggle(KEY_CURSOR_BLINK) ?: true)
     val cursorBlink = _cursorBlink.asStateFlow()
+
+    /** Whether the terminal page's bars stay dark whatever the app's mode; off, they follow the app. */
+    private val _barDark = MutableStateFlow(state.readToggle(KEY_BAR_DARK) ?: false)
+    val barDark = _barDark.asStateFlow()
+
+    /** The person's own terminal colors; null until they first choose custom colors. */
+    private val _customColors = MutableStateFlow(state.readSelection(KEY_CUSTOM_COLORS)?.let(::decodeTerminalColors))
+    val customColors = _customColors.asStateFlow()
+
+    /** The terminal font size in sp; kept on this device, since it depends on the screen. */
+    private val _fontSize = MutableStateFlow(
+        state.readSelection(KEY_FONT_SIZE)?.toIntOrNull()?.takeIf { it in TERMINAL_FONT_SIZES }
+            ?: DEFAULT_TERMINAL_FONT_SIZE,
+    )
+    val fontSize = _fontSize.asStateFlow()
 
     /** Completed once the first disk scan finished; mutations wait for it so they never race it. */
     private val ready = CompletableDeferred<Unit>()
@@ -393,6 +411,22 @@ internal class PluginStore(
     fun setCursorBlink(enabled: Boolean) {
         _cursorBlink.value = enabled
         state.writeToggle(KEY_CURSOR_BLINK, enabled)
+    }
+
+    fun setBarDark(dark: Boolean) {
+        _barDark.value = dark
+        state.writeToggle(KEY_BAR_DARK, dark)
+    }
+
+    fun setCustomColors(colors: PluginTerminalColors) {
+        _customColors.value = colors
+        state.writeSelection(KEY_CUSTOM_COLORS, encodeTerminalColors(colors))
+    }
+
+    fun setFontSize(size: Int) {
+        val value = size.coerceIn(TERMINAL_FONT_SIZES)
+        _fontSize.value = value
+        state.writeSelection(KEY_FONT_SIZE, value.toString())
     }
 
     /** Re-reads the plugins root; tests call it directly after arranging files on disk. */
@@ -695,6 +729,9 @@ internal class PluginStore(
         const val KEY_COLOR_SCHEME = "terminal_color_scheme"
         const val KEY_KEY_LAYOUT = "extra_keys_layout"
         const val KEY_CURSOR_BLINK = "cursor_blink"
+        const val KEY_BAR_DARK = "terminal_bar_dark"
+        const val KEY_CUSTOM_COLORS = "terminal_custom_colors"
+        const val KEY_FONT_SIZE = "terminal_font_size"
         val SAFE_ID = Regex("[A-Za-z0-9._+-]+")
     }
 }
@@ -707,3 +744,24 @@ private val ExampleInstalls = mapOf(
     "backup" to PluginInstall("1.0.1", enabled = false, environments = setOf(1L)),
     "prootkit" to PluginInstall("0.3.0", enabled = true),
 )
+
+/**
+ * Custom terminal colors as stored: text, background, then the 16 ANSI colors, each as six hex
+ * digits. The cursor is not stored: the terminal draws it in the text color.
+ */
+internal fun encodeTerminalColors(colors: PluginTerminalColors): String =
+    (listOf(colors.foreground, colors.background) + colors.ansi)
+        .joinToString(",") { "%06X".format(it and 0xFFFFFF) }
+
+internal fun decodeTerminalColors(stored: String): PluginTerminalColors? {
+    val values = stored.split(",").map { it.toIntOrNull(16) ?: return null }
+    if (values.size != 18) return null
+    return PluginTerminalColors(
+        foreground = values[0] or OPAQUE,
+        background = values[1] or OPAQUE,
+        cursor = null,
+        ansi = values.drop(2).map { it or OPAQUE },
+    )
+}
+
+private const val OPAQUE = 0xFF000000.toInt()

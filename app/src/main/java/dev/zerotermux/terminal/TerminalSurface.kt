@@ -1,11 +1,28 @@
 package dev.zerotermux.terminal
 
+import kotlin.math.roundToInt
+import dev.zerotermux.settings.TERMINAL_FONT_SIZES
+import dev.zerotermux.R
+import androidx.core.content.res.ResourcesCompat
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
-import android.graphics.Typeface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
@@ -29,20 +46,59 @@ internal fun TerminalSurface(
     showSoftKeyboard: Boolean,
     focusRequester: FocusRequester,
     onPasteRequest: () -> Unit,
-    terminalColors: PluginTerminalColors? = null,
+    terminalColors: PluginTerminalColors = BuiltInSchemes.Dark,
+    /** The font size in sp; a pinch previews a new size and [onFontSize] receives it on release. */
+    fontSize: Int,
+    onFontSize: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val background = terminalColor(terminalColors?.background ?: 0xFF15161B.toInt())
+    val background = terminalColor(terminalColors.background)
+    val context = LocalContext.current
+    // The app's own monospace font: some phone makers replace the system monospace font with one
+    // whose glyphs are not equally wide, which spaced letters unevenly and broke the borders
+    // of text interfaces drawn with box characters.
+    val typeface = remember(context) { checkNotNull(ResourcesCompat.getFont(context, R.font.jetbrains_mono_nl_regular)) }
+    var pinchScale by remember { mutableFloatStateOf(1f) }
+    // termlib's own pinch only magnifies until release; the minimum and maximum equal to the
+    // size turn it off, and the gesture here changes the size itself. The new size is applied
+    // once on release, so the terminal reflows once instead of on every frame of the pinch.
     // termlib draws the first cell flush with its bounds, so the cursor touched the top bar and
     // text the screen edge; a margin in the terminal's own color keeps it off both.
-    Box(modifier.background(background).padding(TERMINAL_MARGIN)) {
+    Box(
+        modifier.background(background).clipToBounds().pointerInput(fontSize) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                var pinching = false
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.count { it.pressed } >= 2) {
+                        pinching = true
+                        val min = TERMINAL_FONT_SIZES.first.toFloat() / fontSize
+                        val max = TERMINAL_FONT_SIZES.last.toFloat() / fontSize
+                        pinchScale = (pinchScale * event.calculateZoom()).coerceIn(min, max)
+                    }
+                    if (pinching) event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+                if (pinching) {
+                    onFontSize((fontSize * pinchScale).roundToInt().coerceIn(TERMINAL_FONT_SIZES))
+                    pinchScale = 1f
+                }
+            }
+        }.padding(TERMINAL_MARGIN),
+    ) {
         Terminal(
             terminalEmulator = runtime.emulator,
-            modifier = Modifier.fillMaxSize(),
-            typeface = Typeface.MONOSPACE,
-            initialFontSize = TerminalTextStyle.fontSize,
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                scaleX = pinchScale
+                scaleY = pinchScale
+                transformOrigin = TransformOrigin(0f, 0f)
+            },
+            typeface = typeface,
+            initialFontSize = fontSize.sp,
+            minFontSize = fontSize.sp,
+            maxFontSize = fontSize.sp,
             backgroundColor = background,
-            foregroundColor = terminalColor(terminalColors?.foreground ?: 0xFFE4E4EA.toInt()),
+            foregroundColor = terminalColor(terminalColors.foreground),
             keyboardEnabled = inputEnabled,
             showSoftKeyboard = showSoftKeyboard,
             focusRequester = focusRequester,

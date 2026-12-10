@@ -67,6 +67,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import dev.zerotermux.R
+import dev.zerotermux.terminal.TerminalPageTheme
+import dev.zerotermux.terminal.BuiltInSchemes
 import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AddButton
@@ -248,7 +250,10 @@ internal fun ZeroTermuxApp(
         CatalogState.Unreachable -> PluginCatalogState.Unreachable
         CatalogState.Unconfigured -> PluginCatalogState.Unconfigured
     }
-    val terminalColors = colorSchemes.firstOrNull { it.key == colorSelection }?.colors
+    val customColors by model.plugins.customColors.collectAsStateWithLifecycle()
+    val terminalColors = BuiltInSchemes.resolve(colorSelection, colorSchemes, customColors)
+    val terminalFontSize by model.plugins.fontSize.collectAsStateWithLifecycle()
+    val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
     val extraKeyRows = keyLayouts.firstOrNull { it.key == keySelection }?.rows ?: ExtraKeyRows
     var pluginImportError by remember { mutableStateOf<PluginImportResult?>(null) }
     val sshConnect by model.sshConnectResult.collectAsStateWithLifecycle()
@@ -747,7 +752,7 @@ internal fun ZeroTermuxApp(
             val title = when (key.page) {
                 Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
                 Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.LicenseDetail, Page.Ai, Page.RuntimeProfiles,
-                Page.TerminalSettings, Page.Community -> settingsTitle(key.page)
+                Page.TerminalSettings, Page.Community, Page.Appearance, Page.TerminalColors -> settingsTitle(key.page)
                 Page.Repair -> stringResource(R.string.repair_mode)
                 Page.Creation -> stringResource(R.string.create_environment_title)
                 Page.Details -> stringResource(R.string.environment_details)
@@ -817,59 +822,63 @@ internal fun ZeroTermuxApp(
                         }
                     }
                 }
-                TerminalScreen(
-                    aiModel = ai.connection?.model?.takeIf { ai.ready },
-                    aiSendsContext = ai.sendContext,
-                    aiSystem = terminalEnvironment.rootfs?.distribution
-                        ?: terminalEnvironment.distribution.name.lowercase(),
-                    aiEnabled = ai.ready,
-                    aiNext = if (ai.ready) {
-                        val context = AgentContext(
-                            system = terminalEnvironment.rootfs?.distribution
-                                ?: terminalEnvironment.distribution.name.lowercase(),
-                            directory = terminalSession.directory,
-                            distribution = terminalEnvironment.distribution,
-                        )
-                        val next = suspend { task: String, history: List<AgentTurn> ->
-                            model.aiClient.next(task, history, context)
-                        }
-                        next
-                    } else {
-                        null
-                    },
-                    aiApproval = ai.approval,
-                    workspace = model.workspace,
-                    aiWaiting = model.workspace.asking,
-                    title = terminalEnvironment.displayName(),
-                    leading = { DistributionIcon(terminalEnvironment.distribution) },
-                    tabs = envSessions.sortedBy { it.number }.map {
-                        TerminalTab(
-                            it.id.toString(), it.number, it.directory, it.lastCommand, it.lastActiveAt,
-                            it.runningProgram, model.workspace.isEnded(it.id.toString()),
-                        )
-                    },
-                    currentKey = terminalSession.id.toString(),
-                    extraKeyRows = extraKeyRows,
-                    terminalColors = terminalColors,
-                    pluginActions = pluginActions,
-                    onPluginAction = ::runPluginAction,
-                    pluginActionRunning = { pluginActionKey(it) == runningPluginAction },
-                    onBack = ::closePage,
-                    onSelect = { key ->
-                        model.backend.touchSession(key.toLong())
-                        nav.terminalSessionId = key.toLong()
-                    },
-                    onNew = { model.backend.newSession(terminalEnvironment.id)?.let { nav.terminalSessionId = it } },
-                    onClose = { key ->
-                        model.workspace.close(key)
-                        val remaining = snapshot.terminalsOf(terminalEnvironment.id).filterNot { it.id == key.toLong() }
-                        model.backend.closeSession(key.toLong())
-                        if (key.toLong() == nav.terminalSessionId) {
-                            val next = remaining.firstOrNull()
-                            if (next == null) closePage() else nav.terminalSessionId = next.id
-                        }
-                    },
-                )
+                TerminalPageTheme(barDark, appearance.color) {
+                    TerminalScreen(
+                        aiModel = ai.connection?.model?.takeIf { ai.ready },
+                        aiSendsContext = ai.sendContext,
+                        aiSystem = terminalEnvironment.rootfs?.distribution
+                            ?: terminalEnvironment.distribution.name.lowercase(),
+                        aiEnabled = ai.ready,
+                        aiNext = if (ai.ready) {
+                            val context = AgentContext(
+                                system = terminalEnvironment.rootfs?.distribution
+                                    ?: terminalEnvironment.distribution.name.lowercase(),
+                                directory = terminalSession.directory,
+                                distribution = terminalEnvironment.distribution,
+                            )
+                            val next = suspend { task: String, history: List<AgentTurn> ->
+                                model.aiClient.next(task, history, context)
+                            }
+                            next
+                        } else {
+                            null
+                        },
+                        aiApproval = ai.approval,
+                        workspace = model.workspace,
+                        aiWaiting = model.workspace.asking,
+                        title = terminalEnvironment.displayName(),
+                        leading = { DistributionIcon(terminalEnvironment.distribution) },
+                        tabs = envSessions.sortedBy { it.number }.map {
+                            TerminalTab(
+                                it.id.toString(), it.number, it.directory, it.lastCommand, it.lastActiveAt,
+                                it.runningProgram, model.workspace.isEnded(it.id.toString()),
+                            )
+                        },
+                        currentKey = terminalSession.id.toString(),
+                        extraKeyRows = extraKeyRows,
+                        terminalColors = terminalColors,
+                        fontSize = terminalFontSize,
+                        onFontSize = model.plugins::setFontSize,
+                        pluginActions = pluginActions,
+                        onPluginAction = ::runPluginAction,
+                        pluginActionRunning = { pluginActionKey(it) == runningPluginAction },
+                        onBack = ::closePage,
+                        onSelect = { key ->
+                            model.backend.touchSession(key.toLong())
+                            nav.terminalSessionId = key.toLong()
+                        },
+                        onNew = { model.backend.newSession(terminalEnvironment.id)?.let { nav.terminalSessionId = it } },
+                        onClose = { key ->
+                            model.workspace.close(key)
+                            val remaining = snapshot.terminalsOf(terminalEnvironment.id).filterNot { it.id == key.toLong() }
+                            model.backend.closeSession(key.toLong())
+                            if (key.toLong() == nav.terminalSessionId) {
+                                val next = remaining.firstOrNull()
+                                if (next == null) closePage() else nav.terminalSessionId = next.id
+                            }
+                        },
+                    )
+                }
                 openPluginPanel?.let { action ->
                     action.panel?.let { panel ->
                         PluginPanelSheet(
@@ -910,52 +919,57 @@ internal fun ZeroTermuxApp(
                         model.workspace.attach(session.id, model.sshTransport(session.id, sshHost))
                     }
                 }
-                TerminalScreen(
-                    aiModel = ai.connection?.model?.takeIf { ai.ready },
-                    aiSendsContext = ai.sendContext,
-                    aiSystem = sshHost.system?.id,
-                    aiEnabled = ai.ready,
-                    aiNext = if (ai.ready) {
-                        val context = AgentContext(
-                            system = sshHost.system?.id,
-                            directory = "~",
-                            distribution = sshHost.system?.distribution,
-                        )
-                        val next = suspend { task: String, history: List<AgentTurn> ->
-                            model.aiClient.next(task, history, context)
-                        }
-                        next
-                    } else {
-                        null
-                    },
-                    aiApproval = ai.approval,
-                    workspace = model.workspace,
-                    aiWaiting = model.workspace.asking,
-                    title = sshHost.name,
-                    leading = { SshHostIcon(sshHost) },
-                    tabs = hostSessions.map {
-                        TerminalTab(it.id, it.number, "~", null, it.openedAt, ended = model.workspace.isEnded(it.id))
-                    },
-                    connected = sshSession.connection == SshConnection.Connected,
-                    statusBar = {
-                        SshConnectionBar(
-                            connection = sshSession.connection,
-                            onStop = { model.ssh.stopReconnecting(sshSession.id) },
-                            onReconnect = { model.ssh.reconnect(sshSession.id) },
-                            onClose = { closeSshSession(sshSession.id) },
-                            onSendReport = if (reportConfigured) {
-                                { openReport(sshReportDraft(null, sshHost.system)) }
-                            } else {
-                                null
-                            },
-                        )
-                    },
-                    currentKey = sshSession.id,
-                    onBack = ::closePage,
-                    onSelect = { nav.sshSessionId = it },
-                    onNew = { model.openSsh(sshHost.id, fallbackToSignIn = true) },
-                    onClose = ::closeSshSession,
-                )
+                TerminalPageTheme(barDark, appearance.color) {
+                    TerminalScreen(
+                        terminalColors = terminalColors,
+                        fontSize = terminalFontSize,
+                        onFontSize = model.plugins::setFontSize,
+                        aiModel = ai.connection?.model?.takeIf { ai.ready },
+                        aiSendsContext = ai.sendContext,
+                        aiSystem = sshHost.system?.id,
+                        aiEnabled = ai.ready,
+                        aiNext = if (ai.ready) {
+                            val context = AgentContext(
+                                system = sshHost.system?.id,
+                                directory = "~",
+                                distribution = sshHost.system?.distribution,
+                            )
+                            val next = suspend { task: String, history: List<AgentTurn> ->
+                                model.aiClient.next(task, history, context)
+                            }
+                            next
+                        } else {
+                            null
+                        },
+                        aiApproval = ai.approval,
+                        workspace = model.workspace,
+                        aiWaiting = model.workspace.asking,
+                        title = sshHost.name,
+                        leading = { SshHostIcon(sshHost) },
+                        tabs = hostSessions.map {
+                            TerminalTab(it.id, it.number, "~", null, it.openedAt, ended = model.workspace.isEnded(it.id))
+                        },
+                        connected = sshSession.connection == SshConnection.Connected,
+                        statusBar = {
+                            SshConnectionBar(
+                                connection = sshSession.connection,
+                                onStop = { model.ssh.stopReconnecting(sshSession.id) },
+                                onReconnect = { model.ssh.reconnect(sshSession.id) },
+                                onClose = { closeSshSession(sshSession.id) },
+                                onSendReport = if (reportConfigured) {
+                                    { openReport(sshReportDraft(null, sshHost.system)) }
+                                } else {
+                                    null
+                                },
+                            )
+                        },
+                        currentKey = sshSession.id,
+                        onBack = ::closePage,
+                        onSelect = { nav.sshSessionId = it },
+                        onNew = { model.openSsh(sshHost.id, fallbackToSignIn = true) },
+                        onClose = ::closeSshSession,
+                    )
+                }
             } else if (key.page == Page.Creation) {
                 CreateEnvironmentScreen(
                     initialDistribution = nav.createFor,
@@ -1076,7 +1090,7 @@ internal fun ZeroTermuxApp(
                     Page.Creation -> Unit
                     Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
                     Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.LicenseDetail, Page.Ai,
-                    Page.RuntimeProfiles, Page.TerminalSettings, Page.Community -> SettingsRoute(
+                    Page.RuntimeProfiles, Page.TerminalSettings, Page.Community, Page.Appearance, Page.TerminalColors -> SettingsRoute(
                         page = key.page,
                         keyId = key.itemId,
                         nav = nav,
