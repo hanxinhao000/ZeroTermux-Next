@@ -6,6 +6,7 @@ import dev.zerotermux.ai.AgentText
 import dev.zerotermux.ai.AiConnection
 import dev.zerotermux.ai.AiFailure
 import dev.zerotermux.ai.AiFormat
+import dev.zerotermux.ai.containsForbiddenCommandChars
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -174,10 +175,10 @@ internal object AiApi {
     /**
      * Parses the model's reply into the next step. The model is asked for one JSON object; prose
      * or code fences around it are tolerated by extracting the outermost braces, but anything
-     * that is not the agreed shape — unknown action, missing fields, control characters in the
-     * command — is a [AiFailure.Malformed], never a guess. A carriage return is the one control
-     * character let through: it reaches the confirmation bar, which draws it visibly, and every
-     * approval mode asks before such a command runs.
+     * that is not the agreed shape — unknown action, missing fields, unreadable characters in
+     * the command — is a [AiFailure.Malformed], never a guess. A carriage return is the one
+     * control character let through: it reaches the confirmation bar, which draws it visibly,
+     * and every approval mode asks before such a command runs.
      */
     fun agentReply(raw: String): AgentReply {
         val json = extractJson(raw) ?: throw AiHttpException(AiFailure.Malformed)
@@ -200,13 +201,14 @@ internal object AiApi {
     }
 
     /**
-     * A command is runnable when it is one line the terminal can type: no control characters —
-     * a newline would submit it halfway; a carriage return is let through so the confirmation
-     * bar can show it — and short enough to be a command, not a payload.
+     * A command is runnable when it is one line the terminal can type: no forbidden characters
+     * ([containsForbiddenCommandChars] — a newline would submit it halfway, a bidi override
+     * would show a different command than the one typed) — a carriage return is let through so
+     * the confirmation bar can show it — and short enough to be a command, not a payload.
      */
     private fun isRunnableCommand(command: String): Boolean =
         command.isNotEmpty() && command.length <= MAX_COMMAND_CHARS &&
-            command.none { (it.code < 0x20 && it.code != 0x0D) || it.code == 0x7F }
+            !containsForbiddenCommandChars(command)
 
     /** The outermost {...} of the reply; null when there is none. */
     private fun extractJson(raw: String): String? {

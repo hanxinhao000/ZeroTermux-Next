@@ -35,6 +35,26 @@ class ReadOnlyCommandsTest {
     }
 
     @Test
+    fun invisibleAndFormatCharactersAreNotReadOnly() {
+        // Characters a person cannot see cannot be judged read-only: they can hide a change
+        // inside what looks like a plain command. Zero-width space, bidi isolate, C1 NEL,
+        // paragraph separator, private use and an unassigned code point.
+        val commands = listOf(
+            "ls -la\u200B",
+            "echo done\u202E",
+            "cat README.md\u2066",
+            "echo ok\u0085",
+            "tail -n 5 app.log\u2029",
+            "echo a\uE000",
+            "echo a\u0378",
+        )
+        commands.forEach { assertFalse("$it should not be read-only", isReadOnlyCommand(it)) }
+        // Text a person can read, in any script, still is read-only.
+        assertTrue(isReadOnlyCommand("echo 你好"))
+        assertTrue(isReadOnlyCommand("echo \uD83D\uDE04"))
+    }
+
+    @Test
     fun versionAndHelpQueriesNeedAKnownTool() {
         assertFalse(isReadOnlyCommand("go --version"))
         assertFalse(isReadOnlyCommand("htop --version"))

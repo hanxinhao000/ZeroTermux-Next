@@ -10,11 +10,13 @@ package dev.zerotermux.ai
  */
 internal fun isReadOnlyCommand(command: String): Boolean {
     val text = command.trim()
-    // Control characters end or rewrite the line (CR submits it early, LF chains commands) —
-    // checked before trimming, which would otherwise hide them at the edges — history expansion
-    // can substitute an earlier command, and each of ! | ; & > < ` $ \ can hide a change or a
-    // sensitive read inside what looks like one word.
-    if (text.isEmpty() || command.any { it.code < 0x20 || it.code == 0x7F } || text.any { it in UNSAFE_CHARACTERS }) return false
+    // Control characters end or rewrite the line (CR submits it early, LF chains commands) and
+    // unreadable ones can hide inside any word — both checked before trimming, which would
+    // otherwise hide them at the edges (CR counts here too: the shared rule leaves it to the
+    // confirmation bar, but it is never read-only) — while history expansion can substitute an
+    // earlier command, and each of ! | ; & > < ` $ \ can hide a change or a sensitive read
+    // inside what looks like one word.
+    if (text.isEmpty() || containsForbiddenCommandChars(command) || '\r' in command || text.any { it in UNSAFE_CHARACTERS }) return false
     val words = text.split(WHITESPACE)
     val name = words.first()
     val args = words.drop(1)
@@ -81,13 +83,15 @@ private fun String.touchesSensitiveName(): Boolean =
 
 /**
  * Commands that must ask even under "run everything": control characters can hide a second
- * command or rewrite the line, and readers of keys, credentials or the environment hand them
- * to the model's provider. Everything else — including commands the read-only check rejects
- * for changing things — runs at once in that mode, by the person's choice.
+ * command or rewrite the line, unreadable ones can show a different command than the one typed,
+ * and readers of keys, credentials or the environment hand them to the model's provider.
+ * Everything else — including commands the read-only check rejects for changing things —
+ * runs at once in that mode, by the person's choice.
  */
 internal fun alwaysRequiresConfirmation(command: String): Boolean {
-    // Checked before trimming, which would otherwise hide them at the edges.
-    if (command.any { it.code < 0x20 || it.code == 0x7F }) return true
+    // Checked before trimming, which would otherwise hide them at the edges; CR counts here
+    // because it submits the line early, even though the shared rule lets it reach the bar.
+    if (containsForbiddenCommandChars(command) || '\r' in command) return true
     val words = command.trim().split(WHITESPACE)
     if (words.firstOrNull() in SENSITIVE_READERS) return true
     return words.any { it.touchesSensitiveName() }

@@ -197,6 +197,35 @@ class AiApiTest {
     }
 
     @Test
+    fun invisibleCharactersMakeTheCommandMalformed() {
+        // Zero-width spaces, bidi controls and C1 controls change what the person would see in
+        // the confirmation bar, so a command carrying them is a bad reply, never one to run.
+        val bad = listOf(
+            """{"action":"command","command":"ls\u200B -la","purpose":"p"}""",
+            """{"action":"command","command":"echo done\u202E","purpose":"p"}""",
+            """{"action":"command","command":"echo ok\u2066","purpose":"p"}""",
+            """{"action":"command","command":"echo ok\u0085","purpose":"p"}""",
+        )
+        bad.forEach { raw ->
+            try {
+                AiApi.agentReply(raw)
+                fail("expected Malformed for: $raw")
+            } catch (e: AiHttpException) {
+                assertEquals(AiFailure.Malformed, e.failure)
+            }
+        }
+    }
+
+    @Test
+    fun commandReplyWithReadableTextStillRuns() {
+        // Any script the person can read, and emoji, stay runnable; only unreadable characters are banned.
+        val run = AiApi.agentReply("""{"action":"command","command":"echo 你好","purpose":"p"}""") as AgentReply.Run
+        assertEquals("echo 你好", run.step.command)
+        val emoji = AiApi.agentReply("""{"action":"command","command":"echo \uD83D\uDE04","purpose":"p"}""") as AgentReply.Run
+        assertEquals("echo \uD83D\uDE04", emoji.step.command)
+    }
+
+    @Test
     fun replyWrappedInProseOrFencesStillParses() {
         val fenced = "Here is the step:\n```json\n{\"action\":\"done\",\"summary\":\"finished\"}\n```\nHope that helps!"
         val reply = AiApi.agentReply(fenced)
