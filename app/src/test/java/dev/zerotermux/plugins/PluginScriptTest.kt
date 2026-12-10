@@ -26,6 +26,7 @@ import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.data.ChrootNgLaunch
 import dev.zerotermux.runtime.data.ProotLaunch
+import dev.zerotermux.runtime.data.ZtLib
 
 class PluginScriptTest {
 
@@ -472,6 +473,7 @@ class PluginScriptTest {
     fun termuxProotAddsBindsEnvAndScript() {
         val base = ProotLaunch.termuxLaunch(
             paths(), "$filesDir/environments/7", "/data/data/com.termux/files/usr/bin/bash", listOf("-l"),
+            binds = listOf(ZtLib.bind(File(filesDir), termux = true)),
         )
         val spec = PluginScriptLaunch.termuxProot(base, plugin(), "scripts/switch.sh")
         val args = spec.arguments
@@ -479,15 +481,22 @@ class PluginScriptTest {
         val guestPlugin = "$prefix/opt/zerotermux/plugins/dev.example.mirror"
         val guestData = "$prefix/var/lib/zerotermux/plugins/dev.example.mirror"
 
-        val envIndex = args.indexOf("$prefix/bin/env")
-        // The plugin binds join the engine options right before the env executable.
+        // The plugin binds follow the bind containing them — the Termux prefix —
+        // and precede the session's own binds: a later ancestor mount would cover
+        // them, and a later sibling under opt/zerotermux would shadow zt.sh the
+        // way PRoot's parent materialization exposed the real rootfs directory.
+        val prefixBind = "$filesDir/environments/7/usr:$prefix"
+        val prefixBindIndex = args.indexOf(prefixBind)
+        assertTrue(prefixBindIndex > 0)
         assertEquals(
             listOf(
                 "-b", "${plugin().dir}:$guestPlugin",
                 "-b", "${plugin().dataDir}:$guestData",
             ),
-            args.subList(envIndex - 4, envIndex),
+            args.subList(prefixBindIndex + 1, prefixBindIndex + 5),
         )
+        val ztBind = "$filesDir/zerotermux/lib:$prefix/opt/zerotermux/lib"
+        assertTrue(args.indexOf(ztBind) > prefixBindIndex + 4)
         // PRoot has no read-only bind, so the plugin directory is bound plainly.
         assertFalse(bindSpecs(args).any { it.endsWith(":ro") })
         // The ZT_PLUGIN_* pairs join the environment after the standard pairs.
@@ -513,18 +522,24 @@ class PluginScriptTest {
     fun rootfsProotFakeRootAddsBindsEnvAndScript() {
         val base = ProotLaunch.rootfsLaunch(
             paths(), rootfs, "/bin/bash", listOf("-l"), fakeRoot = true,
+            binds = listOf(ZtLib.bind(File(filesDir), termux = false)),
         )
         val spec = PluginScriptLaunch.rootfsProot(base, plugin(), "scripts/status.sh")
         val args = spec.arguments
 
-        val envIndex = args.indexOf("/usr/bin/env")
+        // No session bind contains the plugin paths, so the plugin binds lead
+        // the engine options — ahead of the zt.sh bind they share a guest
+        // parent with, whose later position would shadow them.
+        val firstBind = args.indexOf("-b")
         assertEquals(
             listOf(
                 "-b", "${plugin().dir}:/opt/zerotermux/plugins/dev.example.mirror",
                 "-b", "${plugin().dataDir}:/var/lib/zerotermux/plugins/dev.example.mirror",
             ),
-            args.subList(envIndex - 4, envIndex),
+            args.subList(firstBind, firstBind + 4),
         )
+        val ztBind = "$filesDir/zerotermux/lib:/opt/zerotermux/lib"
+        assertTrue(args.indexOf(ztBind) > firstBind + 4)
         assertEquals(
             listOf(
                 "ZT_PLUGIN_DIR=/opt/zerotermux/plugins/dev.example.mirror",

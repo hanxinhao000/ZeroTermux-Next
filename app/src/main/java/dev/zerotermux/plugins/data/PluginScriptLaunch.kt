@@ -230,9 +230,41 @@ internal object PluginScriptLaunch {
         while (programStart < arguments.size && '=' in arguments[programStart]) {
             programStart++
         }
-        val args = arguments.subList(0, envIndex) + binds +
+        val bindIndex = pluginBindIndex(envIndex, binds)
+        val args = arguments.subList(0, bindIndex) + binds +
+            arguments.subList(bindIndex, envIndex) +
             arguments.subList(envIndex, programStart) + envPairs + program
         return copy(arguments = args)
+    }
+
+    /**
+     * Where the plugin binds slot into the engine options. PRoot applies binds
+     * in order, so they must follow every bind whose guest path contains them —
+     * the Termux prefix bind — because a later mount covers what an earlier one
+     * placed beneath it. They must also precede the session's own binds under
+     * the same guest parent: PRoot materializes a bind's missing guest parents
+     * from the real rootfs, so a plugin bind placed after the zt.sh bind
+     * exposes the rootfs's real directory over it. With no containing bind the
+     * plugins lead the options.
+     */
+    private fun LaunchSpec.pluginBindIndex(envIndex: Int, binds: List<String>): Int {
+        val pluginGuests = binds.mapNotNull { it.split(':').getOrNull(1) }
+        var insertAt = -1
+        var i = 0
+        while (i + 1 < envIndex) {
+            if (arguments[i] == "-b") {
+                val guest = arguments[i + 1].split(':').getOrNull(1).orEmpty()
+                val contains = guest == "/" || pluginGuests.any {
+                    it == guest || it.startsWith("$guest/")
+                }
+                if (guest.isNotEmpty() && contains) insertAt = i + 2
+                i += 2
+            } else {
+                i++
+            }
+        }
+        if (insertAt >= 0) return insertAt
+        return arguments.indexOf("-b").takeIf { it in 0 until envIndex } ?: envIndex
     }
 
     /**
