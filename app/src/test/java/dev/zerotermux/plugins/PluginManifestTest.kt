@@ -504,6 +504,20 @@ class PluginManifestTest {
     }
 
     @Test
+    fun scriptContributionsFlagCoversEveryScriptKind() {
+        // The "plugin has script contributions" data the interface reads (plugin-protocol-v2 §10).
+        assertTrue(manifest().hasScriptContributions)
+        assertFalse(manifest().dataOnly)
+        val dataOnly = manifest {
+            val contributes = getJSONObject("contributes")
+            listOf("terminalActions", "panels", "infoRows", "runtimes", "backgroundTasks")
+                .forEach { contributes.remove(it) }
+        }
+        assertFalse(dataOnly.hasScriptContributions)
+        assertTrue(dataOnly.dataOnly)
+    }
+
+    @Test
     fun declaredChangesBackgroundTaskRunsInBackground() {
         val m = manifest {
             put("capabilities", JSONArray().put("background"))

@@ -104,7 +104,7 @@ internal fun declaredChanges(manifest: PluginManifest): DeclaredChanges {
             if (PluginCapability.Network in manifest.capabilities) add(PluginExecChange.AccessNetwork)
             if (PluginCapability.ModifyFiles in manifest.capabilities) add(PluginExecChange.ModifyFiles)
             if (PluginCapability.Background in manifest.capabilities) add(PluginExecChange.RunInBackground)
-            if (runsScripts(manifest.contributions)) add(PluginExecChange.RunScripts)
+            if (manifest.contributions.hasScriptContributions) add(PluginExecChange.RunScripts)
         },
     )
 }
@@ -138,20 +138,26 @@ private fun contributionKinds(contributions: PluginContributions): Set<Contribut
 }
 
 /**
+ * Whether any contribution's behavior is a script run inside an environment — the "plugin has
+ * script contributions" data of plugin-protocol-v2 §10. Color schemes and key layouts are data
+ * the app reads; every other contribution kind runs scripts. This is the single list of
+ * script-bearing kinds: a contribution type that runs scripts joins it here.
+ */
+internal val PluginContributions.hasScriptContributions: Boolean
+    get() = terminalActions.isNotEmpty() ||
+        panels.isNotEmpty() ||
+        infoRows.isNotEmpty() ||
+        runtimes.isNotEmpty() ||
+        backgroundTasks.isNotEmpty()
+
+/** [PluginContributions.hasScriptContributions] on this manifest's contributions. */
+internal val PluginManifest.hasScriptContributions: Boolean
+    get() = contributions.hasScriptContributions
+
+/**
  * True when every contribution is a data file the app reads itself (color schemes, key
  * layouts): environment scope cannot affect such a plugin, so the detail page does not offer
  * it. A plugin with no contributions at all counts as data-only too.
  */
 internal val PluginManifest.dataOnly: Boolean
-    get() = contributions.let {
-        it.terminalActions.isEmpty() && it.panels.isEmpty() && it.infoRows.isEmpty() &&
-            it.runtimes.isEmpty() && it.backgroundTasks.isEmpty()
-    }
-
-/** Color schemes and key layouts are data the app reads; every other contribution runs scripts. */
-private fun runsScripts(contributions: PluginContributions): Boolean =
-    contributions.terminalActions.isNotEmpty() ||
-        contributions.panels.isNotEmpty() ||
-        contributions.infoRows.isNotEmpty() ||
-        contributions.runtimes.isNotEmpty() ||
-        contributions.backgroundTasks.isNotEmpty()
+    get() = !contributions.hasScriptContributions

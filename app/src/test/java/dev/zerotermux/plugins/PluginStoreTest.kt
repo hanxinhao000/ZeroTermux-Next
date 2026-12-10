@@ -319,24 +319,74 @@ class PluginStoreTest {
     }
 
     @Test
-    fun brokenDataFilesOnlyDropTheirContribution() = runBlocking {
+    fun importRejectsBadDataFileWithDetail() = runBlocking {
         val store = newStore()
         store.refresh()
-        store.importPackage(
+
+        // Install-time validation rejects the whole package and names the file and kind.
+        val rejected = store.importPackage(
             pluginZip(
                 "1.0.0",
                 """, "contributes": {
+                    "colorSchemes": [{"id": "bad", "name": {"en": "Bad"}, "file": "colors/bad.json"}]
+                }""",
+                mapOf("colors/bad.json" to "not json"),
+            ),
+        )
+        assertTrue(rejected is PluginImportResult.Rejected)
+        val failure = rejected as PluginImportResult.Rejected
+        assertEquals(PluginRejectReason.InvalidManifest, failure.reason)
+        assertEquals(
+            PluginRejectDetail.InvalidDataFile("colors/bad.json", PluginDataFileKind.ColorScheme),
+            failure.detail,
+        )
+        assertTrue(store.plugins.value.isEmpty())
+
+        // The confirm-page inspection reports the same detail.
+        val inspected = store.inspectPackage(
+            pluginZip(
+                "1.0.0",
+                """, "contributes": {
+                    "extraKeys": [{"id": "bad", "name": {"en": "Bad"}, "file": "keys/bad.json"}]
+                }""",
+                mapOf("keys/bad.json" to """{"rows":[[{"key":"ESC"}]]}"""),
+            ),
+        )
+        assertTrue(inspected is PluginInspection.Rejected)
+        val inspection = inspected as PluginInspection.Rejected
+        assertEquals(PluginRejectReason.InvalidManifest, inspection.reason)
+        assertEquals(
+            PluginRejectDetail.InvalidDataFile("keys/bad.json", PluginDataFileKind.KeyLayout),
+            inspection.detail,
+        )
+    }
+
+    @Test
+    fun brokenDataFilesOnlyDropTheirContribution() = runBlocking {
+        val store = newStore()
+        store.refresh()
+        // A version directory planted on disk bypasses install checks; the scan still
+        // parses data files leniently and drops only the broken contribution.
+        val pluginDir = File(pluginsRoot, "dev.example.test")
+        val versionDir = File(pluginDir, "1.0.0")
+        File(versionDir, "colors").mkdirs()
+        File(versionDir, "plugin.json").writeText(
+            manifestJson(
+                "1.0.0",
+                contributes = """, "contributes": {
                     "colorSchemes": [
                         {"id": "good", "name": {"en": "Good"}, "file": "colors/good.json"},
                         {"id": "bad", "name": {"en": "Bad"}, "file": "colors/bad.json"}
                     ]
                 }""",
-                mapOf(
-                    "colors/good.json" to """{"foreground":"#FFFFFF","background":"#000000","ansi":["#000000","#111111","#222222","#333333","#444444","#555555","#666666","#777777","#888888","#999999","#AAAAAA","#BBBBBB","#CCCCCC","#DDDDDD","#EEEEEE","#FFFFFF"]}""",
-                    "colors/bad.json" to "not json",
-                ),
             ),
         )
+        File(versionDir, "colors/good.json").writeText(
+            """{"foreground":"#FFFFFF","background":"#000000","ansi":["#000000","#111111","#222222","#333333","#444444","#555555","#666666","#777777","#888888","#999999","#AAAAAA","#BBBBBB","#CCCCCC","#DDDDDD","#EEEEEE","#FFFFFF"]}""",
+        )
+        File(versionDir, "colors/bad.json").writeText("not json")
+        File(pluginDir, "current").writeText("1.0.0")
+        store.refresh()
         val schemes = store.colorSchemes.value
         assertEquals(1, schemes.size)
         assertEquals("dev.example.test/good", schemes.single().key)
