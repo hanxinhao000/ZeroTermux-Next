@@ -48,7 +48,7 @@ internal fun SshConnectionBar(
         targetState = connection,
         contentKey = { it::class },
         transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
-        modifier = Modifier.fillMaxWidth().background(ExtraKeysBackground).semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = Modifier.fillMaxWidth().background(ExtraKeysBackground),
         label = "ssh connection",
     ) { shown ->
         when (shown) {
@@ -61,8 +61,11 @@ internal fun SshConnectionBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
+                        // Only the state is announced; the attempt count below changes on every retry
+                        // and would be read out each time.
                         Text(
                             stringResource(R.string.ssh_reconnecting),
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             style = MaterialTheme.typography.bodyMedium,
                             color = TerminalForeground,
                         )
@@ -84,7 +87,7 @@ internal fun SshConnectionBar(
             ) {
                 Text(
                     stringResource(R.string.ssh_disconnected),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.bodyMedium,
                     color = TerminalForeground,
                 )
