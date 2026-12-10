@@ -21,18 +21,42 @@ internal class SiteSelector(
     private val maxContentBytes: Int = 256 * 1024,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
+
     /**
-     * Bytes of [path] fetched from [site] alone; null when the site fails, refuses http without
-     * [allowInsecureHttp], or answers with a non-200 or an over-cap body. The catalog repository
-     * fetches catalog.json and its signature as a pair per site and races the sites itself.
+     * The outcome of [get]: the fetched bytes, or why the site could not answer. The
+     * reason is what a losing or broken site leaves in logcat instead of a bare null.
      */
-    suspend fun get(site: DownloadSite, path: String): ByteArray? {
-        if (!allowInsecureHttp && !site.rootUrl.startsWith("https://", ignoreCase = true)) return null
+    sealed interface Fetch {
+        data class Bytes(val data: ByteArray) : Fetch
+        data class Failed(val reason: String) : Fetch
+    }
+
+    /**
+     * [path] fetched from [site] alone; [Fetch.Failed] when the site fails, refuses http
+     * without [allowInsecureHttp], or answers with a non-200 or an over-cap body. The
+     * catalog repository fetches catalog.json and its signature as a pair per site and
+     * races the sites itself.
+     */
+    suspend fun get(site: DownloadSite, path: String): Fetch {
+        if (!allowInsecureHttp && !site.rootUrl.startsWith("https://", ignoreCase = true)) {
+            return Fetch.Failed("site url is not https")
+        }
         return withContext(dispatcher) { fetch(site, path) }
     }
 
-    private suspend fun fetch(site: DownloadSite, path: String): ByteArray? {
-        val conn = openConnection(site, path) ?: return null
+    private suspend fun fetch(site: DownloadSite, path: String): Fetch {
+        val url = site.rootUrl.removeSuffix("/") + "/" + path.removePrefix("/")
+        val conn = try {
+            (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+            }
+        } catch (e: IOException) {
+            return Fetch.Failed(e.javaClass.simpleName)
+        } catch (e: ClassCastException) {
+            // openConnection() only yields HttpURLConnection for http(s) URLs.
+            return Fetch.Failed("not an http url")
+        }
         return try {
             suspendCancellableCoroutine { continuation ->
                 // Coroutine cancellation cannot interrupt a connect or read parked in a
@@ -48,33 +72,23 @@ internal class SiteSelector(
         }
     }
 
-    private fun openConnection(site: DownloadSite, path: String): HttpURLConnection? {
-        val url = site.rootUrl.removeSuffix("/") + "/" + path.removePrefix("/")
-        return try {
-            (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = connectTimeoutMs
-                readTimeout = readTimeoutMs
-            }
-        } catch (e: IOException) {
-            null
-        } catch (e: ClassCastException) {
-            // openConnection() only yields HttpURLConnection for http(s) URLs.
-            null
-        }
-    }
-
     /** The blocking half of [fetch]: status check, scheme check, capped body read. */
-    private fun readResponse(conn: HttpURLConnection): ByteArray? = try {
-        if (conn.responseCode != 200) return null
-        if (!allowInsecureHttp && !conn.url.protocol.equals("https", ignoreCase = true)) return null
+    private fun readResponse(conn: HttpURLConnection): Fetch = try {
+        val code = conn.responseCode
+        if (code != 200) return Fetch.Failed("http $code")
+        if (!allowInsecureHttp && !conn.url.protocol.equals("https", ignoreCase = true)) {
+            return Fetch.Failed("response is not https")
+        }
         readCapped(conn)
     } catch (e: IOException) {
-        null
+        Fetch.Failed(e.javaClass.simpleName)
     }
 
     /** Reads the body but gives up past [maxContentBytes]; the signature file is tiny. */
-    private fun readCapped(conn: HttpURLConnection): ByteArray? {
-        if (conn.contentLengthLong > maxContentBytes) return null
+    private fun readCapped(conn: HttpURLConnection): Fetch {
+        if (conn.contentLengthLong > maxContentBytes) {
+            return Fetch.Failed("body exceeds $maxContentBytes bytes")
+        }
         val out = ByteArrayOutputStream()
         var total = 0
         conn.inputStream.use { input ->
@@ -83,10 +97,12 @@ internal class SiteSelector(
                 val read = input.read(buffer)
                 if (read < 0) break
                 total += read
-                if (total > maxContentBytes) return null
+                if (total > maxContentBytes) {
+                    return Fetch.Failed("body exceeds $maxContentBytes bytes")
+                }
                 out.write(buffer, 0, read)
             }
         }
-        return out.toByteArray()
+        return Fetch.Bytes(out.toByteArray())
     }
 }

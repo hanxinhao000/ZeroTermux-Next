@@ -1,10 +1,12 @@
 package dev.zerotermux.catalog.data
 
+import android.util.Log
 import dev.zerotermux.BuildConfig
 import dev.zerotermux.catalog.Catalog
 import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.download.DownloadSite
 import dev.zerotermux.download.data.SiteSelector
+import dev.zerotermux.download.data.SiteSelector.Fetch
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -67,7 +69,13 @@ internal class CatalogRepository(
             return
         }
         val (cached, recordedBaseline) = withContext(dispatcher) {
-            CatalogStore.readCache(cacheDir, publicKey) to CatalogStore.readBaseline(cacheDir)
+            val cached = CatalogStore.readCache(cacheDir, publicKey)
+            // A cache file that no longer verifies reads exactly like no cache; without
+            // this line an offline launch's Unreachable hides a corrupted record.
+            if (cached == null && File(cacheDir, CatalogStore.CACHE_FILE).isFile) {
+                logWarn("cached catalog rejected: signature or contents failed verification")
+            }
+            cached to CatalogStore.readBaseline(cacheDir)
         }
         if (cached != null) _state.value = CatalogState.Ready(cached.catalog, cached.writtenAt)
         // Rollback protection: a catalog is only adopted when it is at least as new as the
@@ -82,8 +90,12 @@ internal class CatalogRepository(
             // write can only make the next refresh re-adopt the same catalog, never
             // accept an older one.
             withContext(dispatcher) {
-                CatalogStore.writeBaseline(cacheDir, fresh.catalog.generatedAt)
-                CatalogStore.writeCache(cacheDir, fresh.bytes, fresh.signature, publicKey)
+                if (!CatalogStore.writeBaseline(cacheDir, fresh.catalog.generatedAt)) {
+                    logWarn("catalog baseline write failed")
+                }
+                if (!CatalogStore.writeCache(cacheDir, fresh.bytes, fresh.signature, publicKey)) {
+                    logWarn("verified catalog cache write failed")
+                }
             }
             _state.value = CatalogState.Ready(fresh.catalog, cachedAt = null)
         } else if (_state.value !is CatalogState.Ready) {
@@ -120,32 +132,61 @@ internal class CatalogRepository(
      */
     private suspend fun fetchVerified(site: DownloadSite, minGeneratedAt: Long): VerifiedCatalog? {
         val (bytes, sig) = fetchSite?.invoke(site) ?: fetchSitePair(site) ?: return null
-        if (!CatalogStore.verifySignature(bytes, sig, publicKey)) return null
-        val catalog = CatalogStore.parse(bytes) ?: return null
-        if (catalog.generatedAt < minGeneratedAt) return null
+        if (!CatalogStore.verifySignature(bytes, sig, publicKey)) {
+            logWarn("catalog signature verification failed for site ${site.rootUrl}")
+            return null
+        }
+        val catalog = CatalogStore.parse(bytes)
+        if (catalog == null) {
+            logWarn("catalog parse failed for site ${site.rootUrl}")
+            return null
+        }
+        if (catalog.generatedAt < minGeneratedAt) {
+            logWarn(
+                "catalog from ${site.rootUrl} rejected: generatedAt ${catalog.generatedAt} " +
+                    "is older than the accepted ${minGeneratedAt}",
+            )
+            return null
+        }
         return VerifiedCatalog(catalog, bytes, sig)
     }
 
-    /** catalog.json and catalog.json.sig from one site over HTTP; null on any failure. */
+    /**
+     * catalog.json and catalog.json.sig from one site over HTTP; null on any failure — the
+     * reason is logged here so a losing or broken site leaves a trace in logcat.
+     */
     private suspend fun fetchSitePair(site: DownloadSite): Pair<ByteArray, String>? = coroutineScope {
         val catalogBytes = async(dispatcher) {
             selector.get(site, CatalogStore.CATALOG_FILE)
         }
         val signature = async(dispatcher) {
-            selector.get(site, CatalogStore.SIGNATURE_FILE)?.toString(Charsets.UTF_8)
+            selector.get(site, CatalogStore.SIGNATURE_FILE)
         }
         // The signature is tiny and answers first; when it fails the pair is dead, so
         // the catalog download is cancelled — its socket disconnects instead of
         // running out the read timeout.
-        val sig = signature.await()
-        val bytes = if (sig == null) {
-            catalogBytes.cancel()
-            null
-        } else {
-            catalogBytes.await()
+        val sigText = when (val sig = signature.await()) {
+            is Fetch.Failed -> {
+                catalogBytes.cancel()
+                logWarn("catalog signature fetch from ${site.rootUrl} failed: ${sig.reason}")
+                return@coroutineScope null
+            }
+            is Fetch.Bytes -> sig.data.toString(Charsets.UTF_8)
         }
-        if (bytes == null || sig == null) null else bytes to sig
+        when (val bytes = catalogBytes.await()) {
+            is Fetch.Failed -> {
+                logWarn("catalog fetch from ${site.rootUrl} failed: ${bytes.reason}")
+                null
+            }
+            is Fetch.Bytes -> bytes.data to sigText
+        }
     }
 
     private data class VerifiedCatalog(val catalog: Catalog, val bytes: ByteArray, val signature: String)
+}
+
+private const val TAG = "CatalogRepository"
+
+private fun logWarn(message: String) {
+    Log.w(TAG, message)
 }
