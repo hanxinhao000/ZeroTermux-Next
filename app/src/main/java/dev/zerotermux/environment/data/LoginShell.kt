@@ -19,13 +19,8 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "LoginShell"
 
-/** Logcat is an Android stub under unit tests; ignore only the "not mocked" stub error. */
 private fun logWarn(message: String, error: Throwable? = null) {
-    try {
-        if (error == null) Log.w(TAG, message) else Log.w(TAG, message, error)
-    } catch (e: RuntimeException) {
-        if (e.message?.contains("not mocked") != true) throw e
-    }
+    if (error == null) Log.w(TAG, message) else Log.w(TAG, message, error)
 }
 
 /**
