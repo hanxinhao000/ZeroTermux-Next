@@ -385,6 +385,7 @@ class RootfsInstallerTest {
     @Test
     fun installKilledDuringUnpackResumesWithoutDownloadingAgain() = runBlocking {
         var hangUnpack = true
+        val unpackStarted = java.util.concurrent.CountDownLatch(1)
         val installer = RootfsInstaller(
             filesDir = filesDir,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
@@ -397,7 +398,12 @@ class RootfsInstallerTest {
                 DownloadResult.Success(target, singleConnectionFallback = false)
             },
             unpack = { _, _, _, _, _, _ ->
-                if (hangUnpack) awaitCancellation() else RootfsUnpack.Result.Success(files = 1)
+                if (hangUnpack) {
+                    unpackStarted.countDown()
+                    awaitCancellation()
+                } else {
+                    RootfsUnpack.Result.Success(files = 1)
+                }
             },
             setup = { rootfs, _ ->
                 setupCalls++
@@ -408,13 +414,12 @@ class RootfsInstallerTest {
         )
         val env = environment()
         installer.install(env)
+        // Wait until the unpack call itself is parked: the phase marker lands a few calls
+        // before it, and releasing hangUnpack inside that gap would let this install
+        // finish alongside the resumed one.
+        assertTrue(unpackStarted.await(10, java.util.concurrent.TimeUnit.SECONDS))
         // The unpack phase marker is what a kill during unpack leaves behind.
         val marker = File(envDir(env.id), ".installing")
-        val markerDeadline = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < markerDeadline) {
-            if (marker.isFile && marker.readText() == "Unpack") break
-            Thread.sleep(10)
-        }
         assertEquals("Unpack", marker.readText())
         assertTrue(File(envDir(env.id), "download/rootfs").isFile)
 
@@ -713,12 +718,16 @@ class RootfsInstallerTest {
 
     @Test
     fun sharedLocalArchiveIsCopiedIntoTheDownloadSlot() = runBlocking {
+        val unpackStarted = java.util.concurrent.CountDownLatch(1)
         val installer = RootfsInstaller(
             filesDir = filesDir,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             networkState = network,
             fetch = { _, _, _ -> DownloadResult.IoError("local imports never fetch") },
-            unpack = { _, _, _, _, _, _ -> awaitCancellation() },
+            unpack = { _, _, _, _, _, _ ->
+                unpackStarted.countDown()
+                awaitCancellation()
+            },
             setup = { _, _ -> },
             startService = {},
         )
@@ -729,11 +738,10 @@ class RootfsInstallerTest {
         PickedBackups.claimTermux(9, picked)
         val env = localEnvironment(archive = picked)
         installer.install(env)
+        // isFile fires while copyTo is still streaming; unpack entry means the staged
+        // copy is complete and the install is parked mid-run.
+        assertTrue(unpackStarted.await(10, java.util.concurrent.TimeUnit.SECONDS))
         val archive = File(envDir(env.id), "download/rootfs")
-        val stagedDeadline = System.currentTimeMillis() + 10_000
-        while (!archive.isFile && System.currentTimeMillis() < stagedDeadline) {
-            Thread.sleep(10)
-        }
         assertTrue(archive.isFile)
         assertEquals(pickedSize, archive.length())
         assertTrue("the Termux claim still reads the picked path", picked.isFile)
@@ -789,6 +797,7 @@ class RootfsInstallerTest {
     fun cancelledLocalInstallKeepsStagedArchiveForResume() = runBlocking {
         var hangUnpack = true
         var unpacks = 0
+        val unpackStarted = java.util.concurrent.CountDownLatch(1)
         val installer = RootfsInstaller(
             filesDir = filesDir,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
@@ -796,6 +805,7 @@ class RootfsInstallerTest {
             fetch = { _, _, _ -> DownloadResult.IoError("local imports never fetch") },
             unpack = { _, staging, _, _, _, _ ->
                 unpacks++
+                unpackStarted.countDown()
                 if (hangUnpack) awaitCancellation()
                 staging.mkdirs()
                 File(staging, "bin").mkdirs()
@@ -808,12 +818,11 @@ class RootfsInstallerTest {
         val env = localEnvironment(archive = picked)
         installer.install(env)
         // Staging precedes unpacking: once the archive sits in the download slot the picked
-        // copy is already released, even though the install is still running.
+        // copy is already released, even though the install is still running. The cancel
+        // has to land while the unpack is parked — in the gap between staging and the
+        // unpack call it would never run, and the resume would only unpack once.
+        assertTrue(unpackStarted.await(10, java.util.concurrent.TimeUnit.SECONDS))
         val archive = File(envDir(env.id), "download/rootfs")
-        val stagedDeadline = System.currentTimeMillis() + 10_000
-        while (!archive.isFile && System.currentTimeMillis() < stagedDeadline) {
-            Thread.sleep(10)
-        }
         assertTrue(archive.isFile)
         assertFalse(picked.exists())
         installer.cancelAndWait(env.id)
