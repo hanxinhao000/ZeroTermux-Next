@@ -634,10 +634,19 @@ internal fun ZeroTermuxApp(
         } catch (e: CancellationException) {
             if (preview != null) {
                 scope.launch {
-                    pageTransition.animateTo(
-                        pageTransition.currentState,
-                        tween((pageTransition.fraction * PREDICTIVE_BACK_MS).toInt(), easing = LinearEasing),
-                    )
+                    // Seek back to the start by hand and then settle where the swipe began.
+                    // animateTo(currentState) reverses by swapping the two pages and running
+                    // the transition forward from zero, which for a frame drew the top page as
+                    // the one beneath, under the full scrim.
+                    val from = pageTransition.fraction
+                    val duration = from * PREDICTIVE_BACK_MS * 1_000_000f
+                    val start = withFrameNanos { it }
+                    var elapsed = 0f
+                    while (elapsed < duration) {
+                        elapsed = (withFrameNanos { it } - start).toFloat()
+                        pageTransition.seekTo(from * (1f - (elapsed / duration).coerceAtMost(1f)), preview)
+                    }
+                    pageTransition.snapTo(pageTransition.currentState)
                     swipingBack = false
                 }
             }
@@ -707,7 +716,16 @@ internal fun ZeroTermuxApp(
             }
         },
     ) { key ->
-        Box(Modifier.fillMaxSize().then(predictiveBackLayer(swipingBack, swipeFromRight, pageTransition.fraction))) {
+        // A page's part in a swipe is fixed by the page transition as a whole: the page the swipe
+        // started from is on top until the transition settles. Asking each page whether it was
+        // entering or leaving failed on cancel, when the top page flips back to entering a frame
+        // before the transition settles and was drawn as the page beneath, under the full scrim.
+        val swipeRole = if (swipingBack && pageTransition.currentState != pageTransition.targetState) {
+            key == pageTransition.currentState
+        } else {
+            null
+        }
+        Box(Modifier.fillMaxSize().then(predictiveBackLayer(swipeRole, swipeFromRight, pageTransition.fraction))) {
             // The leaving page keeps drawing what it showed, even after its state was cleared.
             val environment = latestNonNull(snapshot.environments.find { it.id == key.environmentId })
             val terminalSession = latestNonNull(

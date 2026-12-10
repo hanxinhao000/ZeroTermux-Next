@@ -2,8 +2,6 @@ package dev.zerotermux.app
 
 import dev.zerotermux.common.PAGE_TRANSITION_MS
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
@@ -265,14 +263,13 @@ internal fun predictiveBack(): ContentTransform =
  * it showed its square edges and the window around it. Cancelling only grows the top page
  * back. Inactive outside a swipe.
  * [progress] is the page transition's own fraction, so the layers follow the gesture however
- * long the animations inside the pages run.
+ * long the animations inside the pages run. [top] is null when no swipe is under way, otherwise
+ * whether this is the page the swipe started from.
  */
 @Composable
-internal fun AnimatedVisibilityScope.predictiveBackLayer(active: Boolean, fromRightEdge: Boolean, progress: Float): Modifier {
-    // Once the transition has settled the swipe is over: its fraction falls back to zero a frame
-    // before the swipe flag clears, and drawing the layers then flashed the scrim at its darkest.
-    if (!active || transition.currentState == transition.targetState) return Modifier
-    val leaving = transition.targetState == EnterExitState.PostExit
+internal fun predictiveBackLayer(top: Boolean?, fromRightEdge: Boolean, progress: Float): Modifier {
+    if (top == null) return Modifier
+    val leaving = top
     val direction = if (fromRightEdge) -1f else 1f
     return Modifier
         .graphicsLayer {
