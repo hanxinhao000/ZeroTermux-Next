@@ -54,6 +54,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.lazy.rememberLazyListState
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
@@ -187,11 +189,18 @@ internal fun PluginMarket(
         val matchesMine = !mineOnly || environments.any { entry.appliesTo(it) }
         matchesFilter && matchesMine && (query.isBlank() || names.getValue(entry.id).contains(query.trim(), ignoreCase = true))
     }
+    val listState = rememberLazyListState()
+    // The card is the first item and has no height until asked for, so the list holds the
+    // search field as its first visible item and a card opening above it stayed out of view.
+    LaunchedEffect(card) {
+        if (card != null) listState.animateScrollToItem(0)
+    }
     Box(modifier, contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+            state = listState,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-            ) {
+        ) {
             item {
                 // The top bar's two buttons open these cards; neither shows until asked for.
                 AnimatedContent(
