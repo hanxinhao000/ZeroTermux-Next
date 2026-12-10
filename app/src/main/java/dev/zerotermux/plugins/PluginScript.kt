@@ -97,6 +97,8 @@ internal data class PluginResponse(
     val message: String? = null,
     val values: Map<String, Any?>? = null,
     val items: List<Any?>? = null,
+    /** `panel.load`: choice-field options keyed by field key, replacing the schema's. */
+    val options: Map<String, Any?>? = null,
     /** `runtime.start`/`runtime.status`: the command new sessions in the environment run. */
     val command: String? = null,
     /** `runtime.status`: the runtime's own state word, such as "running" or "stopped". */

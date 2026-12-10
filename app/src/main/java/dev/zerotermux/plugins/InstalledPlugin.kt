@@ -46,6 +46,14 @@ internal data class TerminalPluginAction(
     val panel: PanelContribution?,
 )
 
+/** An environment-details plugin row backed by a plugin script or panel. */
+internal data class EnvironmentPluginAction(
+    val plugin: InstalledPlugin,
+    val action: EnvironmentActionContribution,
+    /** The panel this action opens, resolved from the same plugin's contributions; null for script-only actions. */
+    val panel: PanelContribution?,
+)
+
 /** One info row on the environment details page, backed by a plugin script. */
 internal data class InfoRowSpec(
     val plugin: InstalledPlugin,
@@ -71,19 +79,24 @@ internal val SCRIPT_HOST_RUNTIMES =
     setOf(RuntimeKind.Termux, RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Plugin)
 
 /**
- * The enabled plugins' terminal actions whose script contributions apply to [environment]:
- * enabled, the user's environment choice, a script-hosting runtime with files on disk, and
- * the manifest's `environments`/`requires` rules ([PluginManifest.scriptsApplyTo]).
+ * Whether this plugin's script contributions may appear in [environment]: enabled, the user's
+ * environment choice, a script-hosting runtime with files on disk, and the manifest's
+ * `environments`/`requires` rules ([PluginManifest.scriptsApplyTo]).
  */
+private fun InstalledPlugin.scriptsApplyTo(
+    environment: LinuxEnvironment,
+    profile: RuntimeProfile?,
+): Boolean =
+    enabled && appliesTo(environment) &&
+        manifest.scriptsApplyTo(environment, profile) &&
+        environment.runtime in SCRIPT_HOST_RUNTIMES
+
+/** The enabled plugins' terminal actions whose script contributions apply to [environment]. */
 internal fun List<InstalledPlugin>.terminalActionsFor(
     environment: LinuxEnvironment,
     profile: RuntimeProfile?,
 ): List<TerminalPluginAction> =
-    filter {
-        it.enabled && it.appliesTo(environment) &&
-            it.manifest.scriptsApplyTo(environment, profile) &&
-            environment.runtime in SCRIPT_HOST_RUNTIMES
-    }
+    filter { it.scriptsApplyTo(environment, profile) }
         .flatMap { plugin ->
             plugin.manifest.contributions.terminalActions.mapNotNull { action ->
                 if (action.script == null && action.panel == null) {
@@ -100,19 +113,67 @@ internal fun List<InstalledPlugin>.terminalActionsFor(
             }
         }
 
+/** The enabled plugins' environment actions whose script contributions apply to [environment]. */
+internal fun List<InstalledPlugin>.environmentActionsFor(
+    environment: LinuxEnvironment,
+    profile: RuntimeProfile?,
+): List<EnvironmentPluginAction> =
+    filter { it.scriptsApplyTo(environment, profile) }
+        .flatMap { plugin ->
+            plugin.manifest.contributions.environmentActions.mapNotNull { action ->
+                if (action.script == null && action.panel == null) {
+                    null
+                } else {
+                    EnvironmentPluginAction(
+                        plugin = plugin,
+                        action = action,
+                        panel = action.panel?.let { panelId ->
+                            plugin.manifest.contributions.panels.find { it.id == panelId }
+                        },
+                    )
+                }
+            }
+        }
+
 /** The enabled plugins' info rows whose script contributions apply to [environment]. */
 internal fun List<InstalledPlugin>.infoRowsFor(
     environment: LinuxEnvironment,
     profile: RuntimeProfile?,
 ): List<InfoRowSpec> =
-    filter {
-        it.enabled && it.appliesTo(environment) &&
-            it.manifest.scriptsApplyTo(environment, profile) &&
-            environment.runtime in SCRIPT_HOST_RUNTIMES
-    }
+    filter { it.scriptsApplyTo(environment, profile) }
         .flatMap { plugin ->
             plugin.manifest.contributions.infoRows.map { InfoRowSpec(plugin, it) }
         }
+
+/** What a plugin detail page's settings entry opens: the declared panel and the environment it runs in. */
+internal data class PluginSettings(
+    val panel: PanelContribution,
+    val environment: LinuxEnvironment,
+)
+
+/** The panel [PluginManifest.settings] names; null when the manifest declares none. */
+private val PluginManifest.settingsPanel: PanelContribution?
+    get() = settings?.let { id -> contributions.panels.find { it.id == id } }
+
+/**
+ * The plugin's settings target: its declared panel plus the environment its script runs in —
+ * the applicable environments that can host scripts, most recently used first. Null when the
+ * plugin has no settings panel, is disabled, or no environment qualifies; the entry stays hidden.
+ */
+internal fun InstalledPlugin.settings(
+    environments: List<LinuxEnvironment>,
+    profileFor: (LinuxEnvironment) -> RuntimeProfile?,
+    supportsScripts: (LinuxEnvironment) -> Boolean,
+): PluginSettings? {
+    val panel = manifest.settingsPanel ?: return null
+    val environment = environments
+        .filter {
+            scriptsApplyTo(it, profileFor(it)) && it.lastUsedAt != null && supportsScripts(it)
+        }
+        .maxByOrNull { it.lastUsedAt ?: 0L }
+        ?: return null
+    return PluginSettings(panel, environment)
+}
 
 /** A runtime a plugin provides, before its names are resolved for the current language. */
 internal data class PluginRuntimeContribution(

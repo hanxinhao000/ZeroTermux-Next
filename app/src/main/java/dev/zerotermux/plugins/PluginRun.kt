@@ -6,7 +6,16 @@ package dev.zerotermux.plugins
  * cancelled — while `session` opens a real terminal session in the environment running the
  * script with the request on a file instead of standard input. Background is the default.
  */
-internal enum class PluginRunMode { Background, Session }
+internal enum class PluginRunMode(val wireName: String) {
+    Background("background"),
+    Session("session"),
+    ;
+
+    companion object {
+        /** The mode a manifest's `run` value names, or null when it names something else. */
+        fun parse(value: String): PluginRunMode? = entries.firstOrNull { it.wireName == value }
+    }
+}
 
 /** The latest progress a background run reported; [Unknown] means none arrived yet. */
 internal sealed interface PluginRunProgress {

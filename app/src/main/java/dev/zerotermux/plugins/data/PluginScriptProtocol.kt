@@ -227,8 +227,9 @@ internal object PluginScriptProtocol {
                 error = json.reqText("error"),
                 text = json.reqText("text"),
                 message = json.reqText("message"),
-                values = json.reqValues("values"),
+                values = json.reqMap("values"),
                 items = json.reqItems("items"),
+                options = json.reqMap("options"),
                 command = json.reqText("command"),
                 state = json.reqText("state"),
                 open = json.reqText("open"),
@@ -328,7 +329,7 @@ internal object PluginScriptProtocol {
         return get(key) as? String ?: throw BadResponseField(key)
     }
 
-    private fun JSONObject.reqValues(key: String): Map<String, Any?>? {
+    private fun JSONObject.reqMap(key: String): Map<String, Any?>? {
         if (!has(key) || isNull(key)) return null
         val value = get(key)
         if (value !is JSONObject) throw BadResponseField(key)

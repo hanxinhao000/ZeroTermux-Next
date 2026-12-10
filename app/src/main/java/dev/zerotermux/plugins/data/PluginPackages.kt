@@ -472,6 +472,9 @@ internal object PluginPackages {
             contributions.terminalActions.forEach { action ->
                 action.script?.let { script -> add(script) }
             }
+            contributions.environmentActions.forEach { action ->
+                action.script?.let { script -> add(script) }
+            }
             contributions.panels.forEach {
                 add(it.schema)
                 add(it.script)

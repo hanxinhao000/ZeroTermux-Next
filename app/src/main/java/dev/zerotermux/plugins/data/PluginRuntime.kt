@@ -25,6 +25,7 @@ import dev.zerotermux.plugins.SCRIPT_HOST_RUNTIMES
 import dev.zerotermux.plugins.ScriptFailure
 import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.plugins.panelItems
+import dev.zerotermux.plugins.panelSchemaWithOptions
 import dev.zerotermux.plugins.scriptRunsAsRoot
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.data.runtimePaths
@@ -134,9 +135,13 @@ internal class PluginRuntime(context: Context) {
                 if (!response.ok) {
                     PluginPanelResult.Failed(response.error)
                 } else {
+                    // The response's `options` replace choice fields' static options; a
+                    // choice field left with none fails the load.
+                    val merged = panelSchemaWithOptions(schema, response.options)
+                        ?: return PluginPanelResult.Failed(null)
                     PluginPanelResult.Ready(
                         PluginPanelData(
-                            schema = schema,
+                            schema = merged,
                             values = response.values ?: emptyMap(),
                             items = panelItems(response.items),
                         ),

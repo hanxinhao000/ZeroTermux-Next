@@ -189,6 +189,111 @@ class PluginDataFilesTest {
     }
 
     @Test
+    fun panelSchemaParsesConfirmOnFormAndList() {
+        val form = PluginDataFiles.parsePanelSchema(
+            schema {
+                put("confirm", JSONObject().put("en", "Apply to {title}?").put("zh", "应用到 {title}？"))
+            },
+        )
+        assertNotNull(form)
+        assertEquals("Apply to {title}?", form!!.confirm?.en)
+        assertEquals("应用到 {title}？", form.confirm?.zh)
+        assertEquals(
+            LocalizedText("Apply to TUNA?", "应用到 TUNA？"),
+            form.confirmFor("TUNA"),
+        )
+        // A form has no tapped item, so the placeholder stays literal.
+        assertEquals(LocalizedText("Apply to {title}?", "应用到 {title}？"), form.confirmFor(null))
+
+        val list = PluginDataFiles.parsePanelSchema(
+            """{"kind":"list","confirm":{"en":"Switch to {title}?"}}""",
+        )
+        assertNotNull(list)
+        assertEquals(LocalizedText("Switch to Aliyun?", null), list!!.confirmFor("Aliyun"))
+
+        // confirm is a text object like submit: without English it reads as absent.
+        assertNull(
+            PluginDataFiles.parsePanelSchema(
+                """{"kind":"list","confirm":{"zh":"确定"}}""",
+            )!!.confirm,
+        )
+    }
+
+    @Test
+    fun panelSchemaWithOptionsMergesLoadResponse() {
+        val parsed = PluginDataFiles.parsePanelSchema(schema {
+            // Drop the static options so only the response can supply them.
+            getJSONArray("fields").getJSONObject(2).remove("options")
+        })!!
+        val merged = panelSchemaWithOptions(
+            parsed,
+            mapOf(
+                "region" to listOf(
+                    mapOf("value" to "us", "label" to "United States"),
+                    mapOf("value" to "eu", "label" to "Europe"),
+                ),
+                "mirror" to listOf(mapOf("value" to "ignored")),
+            ),
+        )
+        assertNotNull(merged)
+        val region = merged!!.fields[2]
+        assertEquals(listOf("us", "eu"), region.options.map { it.value })
+        assertEquals("United States", region.options[0].label.en)
+        assertNull(region.options[0].label.zh)
+        // A response entry for a non-choice field is ignored.
+        assertEquals(PanelFieldType.Text, merged.fields[0].type)
+        assertTrue(merged.fields[0].options.isEmpty())
+    }
+
+    @Test
+    fun panelSchemaWithOptionsReplacesStaticOptions() {
+        val parsed = PluginDataFiles.parsePanelSchema(schema())!!
+        val merged = panelSchemaWithOptions(
+            parsed,
+            mapOf("region" to listOf(mapOf("value" to "dynamic", "label" to "Dynamic"))),
+        )!!
+        assertEquals(listOf("dynamic"), merged.fields[2].options.map { it.value })
+    }
+
+    @Test
+    fun panelSchemaWithOptionsFailsWhenAChoiceHasNone() {
+        val parsed = PluginDataFiles.parsePanelSchema(schema {
+            getJSONArray("fields").getJSONObject(2).remove("options")
+        })!!
+        // Neither the schema nor the response names options for "region".
+        assertNull(panelSchemaWithOptions(parsed, null))
+        assertNull(panelSchemaWithOptions(parsed, emptyMap()))
+        // An entry that parses to zero usable options does not count.
+        assertNull(
+            panelSchemaWithOptions(
+                parsed,
+                mapOf("region" to listOf(mapOf("value" to "x"))),
+            ),
+        )
+    }
+
+    @Test
+    fun panelResponseOptionsSkipsMalformedEntries() {
+        val parsed = panelResponseOptions(
+            mapOf(
+                "a" to listOf(
+                    mapOf("value" to "ok", "label" to "Fine"),
+                    mapOf("value" to "", "label" to "blank value"),
+                    mapOf("value" to "nolabel"),
+                    "not a map",
+                    mapOf("value" to "textobject", "label" to mapOf("en" to "nested")),
+                ),
+                "b" to "not a list",
+                "c" to listOf(mapOf("value" to "v", "label" to "L")),
+            ),
+        )
+        assertEquals(setOf("a", "c"), parsed.keys)
+        assertEquals(listOf("ok"), parsed["a"]!!.map { it.value })
+        assertEquals(1, parsed["c"]!!.size)
+        assertTrue(panelResponseOptions(null).isEmpty())
+    }
+
+    @Test
     fun panelSchemaParsesListWithoutFields() {
         val parsed = PluginDataFiles.parsePanelSchema("""{"kind":"list"}""")
         assertNotNull(parsed)
@@ -204,12 +309,12 @@ class PluginDataFilesTest {
         assertNull(PluginDataFiles.parsePanelSchema("""{"kind":"grid"}"""))
         // A form needs at least one field.
         assertNull(PluginDataFiles.parsePanelSchema("""{"kind":"form","fields":[]}"""))
-        // A choice field needs options.
-        assertNull(
-            PluginDataFiles.parsePanelSchema(
-                """{"kind":"form","fields":[{"key":"r","label":{"en":"R"},"type":"choice"}]}""",
-            ),
+        // A choice field may omit options; panel.load then supplies them.
+        val dynamic = PluginDataFiles.parsePanelSchema(
+            """{"kind":"form","fields":[{"key":"r","label":{"en":"R"},"type":"choice"}]}""",
         )
+        assertNotNull(dynamic)
+        assertTrue(dynamic!!.fields[0].options.isEmpty())
         // Field keys are restricted.
         assertNull(
             PluginDataFiles.parsePanelSchema(
@@ -241,6 +346,20 @@ class PluginDataFilesTest {
         assertEquals(PanelItem("1", "Second", "two"), items[1])
         assertEquals(PanelItem("c", "c", null), items[2])
         assertTrue(panelItems(null).isEmpty())
+    }
+
+    @Test
+    fun panelItemsMarksAtMostOneSelected() {
+        val items = panelItems(
+            listOf(
+                mapOf("id" to "a", "title" to "First"),
+                mapOf("id" to "b", "title" to "Second", "selected" to true),
+                mapOf("id" to "c", "title" to "Third", "selected" to true),
+                mapOf("id" to "d", "title" to "Fourth", "selected" to "yes"),
+            ),
+        )
+        // Only the first flagged item is selected; later flags and non-boolean ones are not.
+        assertEquals(listOf(false, true, false, false), items.map { it.selected })
     }
 
     // endregion
