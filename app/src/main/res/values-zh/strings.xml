@@ -645,6 +645,7 @@
     <string name="version_name">版本 %1$s</string>
     <string name="ssh_key_details">密钥详情</string>
     <string name="about_summary">在 Android 上管理 Linux 环境：创建和运行发行版，连接 SSH 主机，用插件扩展功能。</string>
+    <string name="copied">已复制</string>
     <string name="community_groups">社区群聊</string>
     <string name="community_qq">QQ 群</string>
     <string name="community_qq_quiet">潜水群</string>

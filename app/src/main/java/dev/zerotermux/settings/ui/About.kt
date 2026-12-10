@@ -1,8 +1,13 @@
 package dev.zerotermux.settings.ui
 
+import dev.zerotermux.common.rememberCopyConfirmation
+import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
 import dev.zerotermux.common.HomeGroupHeading
-import android.content.ClipboardManager
-import android.content.ClipData
 import androidx.core.net.toUri
 import android.content.Context
 import android.content.Intent
@@ -114,6 +119,7 @@ private const val TELEGRAM_HANDLE = "zerotermux"
 @Composable
 internal fun CommunityPage(modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val clipboard = rememberCopyConfirmation(context)
     CenteredList(modifier) {
         item(key = "qq") {
             Column {
@@ -122,15 +128,16 @@ internal fun CommunityPage(modifier: Modifier = Modifier) {
                     Column {
                         QQ_GROUPS.forEach { group ->
                             val name = stringResource(group.name)
+                            val copied = clipboard.copied == group.number
                             LinkRow(
                                 name,
-                                facts(group.number, group.note?.let { stringResource(it) }),
-                                R.drawable.ic_copy,
+                                facts(
+                                    group.number,
+                                    if (copied) stringResource(R.string.copied) else group.note?.let { stringResource(it) },
+                                ),
+                                if (copied) R.drawable.ic_check else R.drawable.ic_copy,
                                 onClickLabel = stringResource(R.string.community_copy_number),
-                            ) {
-                                context.getSystemService(ClipboardManager::class.java)
-                                    .setPrimaryClip(ClipData.newPlainText(name, group.number))
-                            }
+                            ) { clipboard.copy(name, group.number) }
                         }
                     }
                 }
@@ -161,10 +168,20 @@ private fun LinkRow(title: String, detail: String?, trailing: Int, onClickLabel:
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (detail != null) {
-                Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AnimatedContent(
+                    targetState = detail,
+                    transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+                    label = "link row detail",
+                ) { shown ->
+                    Text(shown, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
-        AppIcon(trailing, modifier = Modifier.size(20.dp))
+        AnimatedContent(
+            targetState = trailing,
+            transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+            label = "link row icon",
+        ) { icon -> AppIcon(icon, modifier = Modifier.size(20.dp)) }
     }
 }
 

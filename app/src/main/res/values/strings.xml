@@ -686,6 +686,7 @@
     <string name="version_name">Version %1$s</string>
     <string name="ssh_key_details">Key details</string>
     <string name="about_summary">Manage Linux environments on Android: create and run distributions, connect to SSH hosts and extend it with plugins.</string>
+    <string name="copied">Copied</string>
     <string name="community_groups">Community groups</string>
     <string name="community_qq">QQ groups</string>
     <string name="community_qq_quiet">Quiet group</string>

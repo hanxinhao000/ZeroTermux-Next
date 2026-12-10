@@ -598,6 +598,7 @@
     <string name="version_name">バージョン %1$s</string>
     <string name="ssh_key_details">鍵の詳細</string>
     <string name="about_summary">Android 上で Linux 環境を管理：ディストリビューションの作成と実行、SSH ホストへの接続、プラグインによる拡張。</string>
+    <string name="copied">コピーしました</string>
     <string name="community_groups">コミュニティのグループ</string>
     <string name="community_qq">QQ グループ</string>
     <string name="community_qq_quiet">閲覧用グループ</string>

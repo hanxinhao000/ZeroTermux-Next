@@ -1,7 +1,12 @@
 package dev.zerotermux.ssh.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
+import dev.zerotermux.common.rememberCopyConfirmation
+import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
 import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -420,6 +425,7 @@ internal fun SshKeyDetailPage(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val clipboard = rememberCopyConfirmation(context)
     val usedBy = hosts.filter { it.authentication.keyId == key.id }
     var renaming by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
@@ -470,10 +476,15 @@ internal fun SshKeyDetailPage(
                         val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, key.publicKey)
                         context.startActivity(Intent.createChooser(share, null))
                     }) { Text(stringResource(R.string.share)) }
-                    ActionTextButton(onClick = {
-                        context.getSystemService(ClipboardManager::class.java)
-                            .setPrimaryClip(ClipData.newPlainText(key.name, key.publicKey))
-                    }) { Text(stringResource(R.string.ssh_copy_public_key)) }
+                    ActionTextButton(onClick = { clipboard.copy(key.name, key.publicKey) }) {
+                        AnimatedContent(
+                            targetState = clipboard.copied == key.publicKey,
+                            transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+                            label = "copy public key",
+                        ) { copied ->
+                            Text(stringResource(if (copied) R.string.copied else R.string.ssh_copy_public_key))
+                        }
+                    }
                 }
                 SectionHeading(stringResource(R.string.ssh_fingerprint), style = MaterialTheme.typography.titleSmall)
                 SelectionContainer {
