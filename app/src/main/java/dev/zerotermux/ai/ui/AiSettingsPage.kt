@@ -428,8 +428,9 @@ private fun ConnectionForm(
                     scope.launch { result = CheckState.Done(check(target, apiKey.takeIf { it.isNotEmpty() })) }
                 },
             ) { Text(stringResource(R.string.ai_test)) }
+            // The key is not part of the connection, so a newly typed key alone is a change to save.
             Button(
-                enabled = connection != null && connection != saved,
+                enabled = connection != null && (connection != saved || apiKey.isNotEmpty()),
                 onClick = {
                     if (connection != null) onSave(connection, apiKey.takeIf { it.isNotEmpty() })
                 },
