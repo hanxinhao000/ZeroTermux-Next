@@ -161,7 +161,7 @@ class PluginPackageTest {
         )
         val manifest = testManifest(contributions = contributions)
         val zip = validZip(
-            "colors/dark.json" to "{}".toByteArray(),
+            "colors/dark.json" to validScheme.toByteArray(),
             "scripts/switch.sh" to "#!/bin/sh\n".toByteArray(),
         )
 
@@ -299,6 +299,102 @@ class PluginPackageTest {
         val failure = result as PackageResult.MissingFile
         assertEquals("rt/create.sh", failure.path)
     }
+
+    // region contributed data files
+
+    private val ansiColors =
+        """["#000000","#111111","#222222","#333333","#444444","#555555","#666666","#777777","#888888","#999999","#AAAAAA","#BBBBBB","#CCCCCC","#DDDDDD","#EEEEEE","#FFFFFF"]"""
+    private val validScheme = """{"foreground":"#E4E4EA","background":"#1B1B22","ansi":$ansiColors}"""
+    private val validKeys = """{"rows":[["ESC","CTRL"],["/"]]}"""
+    private val validSchema = """{"kind":"form","fields":[{"key":"mirror","label":{"en":"Mirror"},"type":"text"}]}"""
+
+    private fun dataContributions() = PluginContributions(
+        colorSchemes = listOf(
+            ColorSchemeContribution("dark", LocalizedText("Dark", null), "colors/dark.json"),
+        ),
+        extraKeys = listOf(
+            ExtraKeysContribution("dev", LocalizedText("Dev", null), "keys/dev.json"),
+        ),
+        panels = listOf(
+            PanelContribution("pick", LocalizedText("Pick", null), "panels/pick.json", "scripts/pick.sh"),
+        ),
+    )
+
+    private fun dataZip(
+        scheme: String = validScheme,
+        keys: String = validKeys,
+        schema: String = validSchema,
+    ): File = validZip(
+        "colors/dark.json" to scheme.toByteArray(),
+        "keys/dev.json" to keys.toByteArray(),
+        "panels/pick.json" to schema.toByteArray(),
+        "scripts/pick.sh" to "#!/bin/sh\n".toByteArray(),
+    )
+
+    @Test
+    fun inspectAcceptsValidDataFiles() {
+        val result = PluginPackages.inspect(dataZip(), parseAs(testManifest(contributions = dataContributions())))
+
+        assertTrue(result is PackageResult.Success)
+    }
+
+    @Test
+    fun inspectRejectsMalformedColorScheme() {
+        val zip = dataZip(scheme = """{"foreground":"red","background":"#1B1B22","ansi":$ansiColors}""")
+
+        val result = PluginPackages.inspect(zip, parseAs(testManifest(contributions = dataContributions())))
+
+        val failure = result as PackageResult.InvalidDataFile
+        assertEquals("colors/dark.json", failure.path)
+        assertEquals(PluginDataFileKind.ColorScheme, failure.kind)
+    }
+
+    @Test
+    fun inspectRejectsMalformedKeyLayout() {
+        // Termux-style {key, popup} objects are not keys: the file is invalid as a whole.
+        val zip = dataZip(keys = """{"rows":[[{"key":"ESC","popup":["a"]}]]}""")
+
+        val result = PluginPackages.inspect(zip, parseAs(testManifest(contributions = dataContributions())))
+
+        val failure = result as PackageResult.InvalidDataFile
+        assertEquals("keys/dev.json", failure.path)
+        assertEquals(PluginDataFileKind.KeyLayout, failure.kind)
+    }
+
+    @Test
+    fun inspectRejectsMalformedPanelSchema() {
+        val zip = dataZip(schema = """{"kind":"grid","fields":[]}""")
+
+        val result = PluginPackages.inspect(zip, parseAs(testManifest(contributions = dataContributions())))
+
+        val failure = result as PackageResult.InvalidDataFile
+        assertEquals("panels/pick.json", failure.path)
+        assertEquals(PluginDataFileKind.PanelSchema, failure.kind)
+    }
+
+    @Test
+    fun inspectRejectsFirstBadDataFile() {
+        // Color schemes are checked before key layouts and panel schemas.
+        val zip = dataZip(scheme = "not json", keys = "not json", schema = "not json")
+
+        val result = PluginPackages.inspect(zip, parseAs(testManifest(contributions = dataContributions())))
+
+        val failure = result as PackageResult.InvalidDataFile
+        assertEquals("colors/dark.json", failure.path)
+    }
+
+    @Test
+    fun installRejectsBadDataFile() {
+        val pluginsRoot = newPluginsRoot()
+        val zip = dataZip(keys = """[["ok"],[1,2]]""")
+
+        val result = PluginPackages.install(zip, pluginsRoot, parseAs(testManifest(contributions = dataContributions())))
+
+        assertTrue(result is PackageResult.InvalidDataFile)
+        assertFalse(File(pluginsRoot, "dev.example.test").exists())
+    }
+
+    // endregion
 
     @Test
     fun installExtractsVersionAndSetsCurrent() {

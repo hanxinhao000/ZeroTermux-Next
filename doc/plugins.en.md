@@ -435,7 +435,30 @@ Inside the environment, the plugin's files and data directory appear as binds at
 
 `ZT_PLUGIN_DIR` is the mount point of the package files and is treated as read-only: under chroot-ng and chroot it is a real read-only mount; under PRoot there is no read-only bind, and the environment's default fake root passes permission checks as root, so the removed write bits do not stop writes — a script's changes are caught by the integrity check at the next start and the plugin is turned off. Put anything that must persist in `ZT_PLUGIN_DATA`, which is writable by the plugin and deleted together with it on uninstall. After a plugin update `ZT_PLUGIN_DIR` holds the new version while the data directory is unchanged.
 
+`ZT_PLUGIN_LIB` points at the app's bundled script helper library `zt.sh`: `/opt/zerotermux/lib/zt.sh` in rootfs environments (Debian, Ubuntu and others), `$PREFIX/opt/zerotermux/lib/zt.sh` in Termux environments. It is bound into every environment together with its sessions and plugin scripts; a script sources it once at the top with `. "$ZT_PLUGIN_LIB"` and can then use the helper functions below.
+
 A Termux environment changes no root directory, so `ZT_PLUGIN_DIR` is just an ordinary directory: the plugin's scripts share the app's user and can read and change all of the app's data, including other plugins, settings and the integrity records themselves; a file change that does not also rewrite the records is caught at the next start.
+
+### Script helpers
+
+`zt.sh` uses only POSIX sh and commands busybox also has; the app binds it into every environment and `ZT_PLUGIN_LIB` names it. Each script sources it once at the top:
+
+```sh
+. "$ZT_PLUGIN_LIB"
+```
+
+| Function | What it does |
+| --- | --- |
+| `zt_json_string <text>` | Prints `<text>` as a JSON string literal (quotes included), correctly escaping quotes, backslashes, control characters and non-ASCII text |
+| `zt_progress <number 0 to 1 or null>` | Prints a `{"progress":<value>}` progress event line; returns 1 with no output when the argument is not a number in 0 to 1 or `null` |
+| `zt_status <text>` | Prints a `{"status":"<text>"}` status event line, replacing the previous status |
+| `zt_ok [message]` | Prints the final `{"ok":true}` response, with `"message"` when given |
+| `zt_fail <error>` | Prints the final `{"ok":false,"error":"<error>"}` response |
+| `zt_text <text>` | Prints the info response `{"ok":true,"text":"<text>"}` |
+| `zt_open <uri>` | Prints an `{"open":"<uri>"}` open event line, asking the app to open the address |
+| `zt_pick <locale=text>…` | Prints the text of the first matching locale argument following `ZT_LOCALE`: the full tag, then its language part, then `en`; returns 1 when none matches |
+
+Progress, status and open lines are events and may appear anywhere before the final response; `zt_ok`, `zt_fail` and `zt_text` each print one complete response line. Each `zt_pick` argument looks like `zh-CN=简体中文`: the part before `=` is a BCP 47 language tag and the part after is the text, which may itself contain `=` and spaces.
 
 ### Shell example
 
@@ -513,7 +536,7 @@ Zip the plugin directory with any zip tool, with `plugin.json` at the archive ro
 
 ### Checking the manifest
 
-The `plugin.json` rules are in the section above; locally you can first confirm the syntax with any JSON tool, then check required fields, values, and paths against the field table. The app checks every problem in the manifest: the interface gives the rejection reason, and the full list is in logcat (tag `PluginStore`).
+The `plugin.json` rules are in the section above; locally you can first confirm the syntax with any JSON tool, then check required fields, values, and paths against the field table. The app checks every problem in the manifest: the interface gives the rejection reason, and the full list is in logcat (tag `PluginStore`). Besides the manifest, color scheme, extra-key and panel schema files are checked against their own formats at install (including updates) time: any failure rejects the whole package, the rejection reason names the file and the kind of data, and for an already installed plugin a broken data file only drops its contribution at runtime.
 
 ### Trying scripts
 

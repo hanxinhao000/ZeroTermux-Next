@@ -13,6 +13,7 @@ import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.ChrootNgLaunch
 import dev.zerotermux.runtime.data.FakeProcFiles
 import dev.zerotermux.runtime.data.ProotLaunch
+import dev.zerotermux.runtime.data.ZtLib
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -110,7 +111,9 @@ internal fun sessionLaunch(
         RuntimeKind.Termux -> ProotLaunch.termuxLaunch(
             paths,
             termuxEnvDir(File(paths.filesDir), environment.id).path,
-            shell, LOGIN_SHELL_ARGS, mapOf("SHELL" to shell),
+            shell, LOGIN_SHELL_ARGS,
+            mapOf("SHELL" to shell) + ZtLib.env(termux = true),
+            binds = listOf(ZtLib.bind(File(paths.filesDir), termux = true)),
         )
         RuntimeKind.Avf -> error("AVF environments have no session launch yet")
         RuntimeKind.Plugin -> error("plugin runtimes build their launch in environmentLaunchSpec")
@@ -147,6 +150,8 @@ internal fun environmentLaunchSpec(
     )
     RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> {
         val rootfs = environmentRootfsDir(filesDir, environment)
+        // Bind-mount engines need the library's mountpoint inside an existing rootfs.
+        if (rootfs.isDirectory) ZtLib.ensureGuestDir(rootfs)
         // The profile's DNS list must land in resolv.conf before the launch binds it.
         profile?.let { sessionDnsContent(it) }?.let { content ->
             writeIfChanged(
@@ -184,6 +189,8 @@ private fun pluginRuntimeLaunch(
     val rootfs = environmentRootfsDir(filesDir, environment).path
     // The PRoot launch binds the /proc stand-ins; they are rewritten per launch like PRoot's.
     writeFakeProcFiles(File(rootfs))
+    // The library bind needs its mountpoint inside an existing rootfs, like the rootfs branch.
+    File(rootfs).takeIf { it.isDirectory }?.let(ZtLib::ensureGuestDir)
     val shell = rootfsShell(File(rootfs))
     val command = PluginSessionCommands.get(environment.id)
     return ProotLaunch.rootfsLaunch(
@@ -191,9 +198,9 @@ private fun pluginRuntimeLaunch(
         rootfs = rootfs,
         program = if (command.isNullOrBlank()) shell else "/bin/sh",
         args = if (command.isNullOrBlank()) LOGIN_SHELL_ARGS else listOf("-c", command),
-        extraEnv = mapOf("HOME" to "/root", "SHELL" to shell),
+        extraEnv = mapOf("HOME" to "/root", "SHELL" to shell) + ZtLib.env(termux = false),
         fakeRoot = true,
-        binds = emptyList(),
+        binds = listOf(ZtLib.bind(filesDir, termux = false)),
         workDir = "/root",
     )
 }
@@ -276,7 +283,10 @@ private fun rootfsSession(
 ): LaunchSpec {
     val p = requireProfile(profile, environment)
     require(rootfsDir.startsWith("/")) { "rootfsDir must be an absolute host path: $rootfsDir" }
-    val guestEnv = mapOf("HOME" to homeDir, "SHELL" to shell)
+    // Every shell and plugin script gets the helper library bound and named, so
+    // `. "$ZT_PLUGIN_LIB"` works the same in sessions and in script calls.
+    val guestEnv = mapOf("HOME" to homeDir, "SHELL" to shell) + ZtLib.env(termux = false)
+    val ztBind = ZtLib.bind(File(paths.filesDir), termux = false)
     val (program, guestArgs) = guestCommand(environment, rootfsDir, shell)
     return when (environment.runtime) {
         RuntimeKind.PRoot -> ProotLaunch.rootfsLaunch(
@@ -286,7 +296,7 @@ private fun rootfsSession(
             args = guestArgs,
             extraEnv = guestEnv,
             fakeRoot = p.fakeRoot,
-            binds = sessionBinds(p, rootfsDir),
+            binds = sessionBinds(p, rootfsDir) + ztBind,
             workDir = homeDir,
         )
         RuntimeKind.ChrootNg -> ChrootNgLaunch.rootfsLaunch(
@@ -298,13 +308,13 @@ private fun rootfsSession(
             // chroot-ng's -u is its standard mode; the profile's fakeRoot
             // setting belongs to PRoot alone.
             fakeRoot = true,
-            binds = sessionBinds(p, rootfsDir),
+            binds = sessionBinds(p, rootfsDir) + ztBind,
             workDir = homeDir,
         )
         RuntimeKind.Chroot -> ChrootLaunch.launch(
             paths = paths,
             rootfs = rootfsDir,
-            options = chrootOptions(p),
+            options = chrootOptions(p).let { it.copy(extraBinds = it.extraBinds + ztBind) },
             program = program,
             args = guestArgs,
             extraEnv = guestEnv,

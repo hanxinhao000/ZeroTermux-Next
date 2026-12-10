@@ -435,7 +435,30 @@ mirror.ztplugin
 
 `ZT_PLUGIN_DIR` 是插件包文件的挂载点，按只读对待：chroot-ng 与 chroot 下它是真只读挂载；PRoot 没有只读绑定，环境默认的假根会让权限检查按 root 通过，安装时去掉的写权限位无法阻止写入，文件改动在下次启动被完整性核对发现，插件随即停用。需要持久化的数据写 `ZT_PLUGIN_DATA`，它对插件可写，卸载插件时随插件一起删除。插件包升级后 `ZT_PLUGIN_DIR` 的内容就是新版本，数据目录保持不变。
 
+`ZT_PLUGIN_LIB` 指向应用附带的脚本助手库 `zt.sh`：rootfs 环境（Debian、Ubuntu 等）里是 `/opt/zerotermux/lib/zt.sh`，Termux 环境里是 `$PREFIX/opt/zerotermux/lib/zt.sh`。它随每个环境的会话与插件脚本一起绑定，脚本开头 `. "$ZT_PLUGIN_LIB"` 引入后可用下面的助手函数。
+
 Termux 环境不更换根目录，`ZT_PLUGIN_DIR` 只是普通目录：插件脚本与应用同一用户，能读写应用的全部数据，包括其他插件、设置，以及完整性校验记录本身；不同步改掉记录的文件改动会在下次启动被发现并停用插件。
+
+### 脚本助手
+
+`zt.sh` 只用 POSIX sh 与 busybox 也有的命令，应用把它绑定进每个环境，路径在 `ZT_PLUGIN_LIB`。每个脚本开头引入一次：
+
+```sh
+. "$ZT_PLUGIN_LIB"
+```
+
+| 函数 | 作用 |
+| --- | --- |
+| `zt_json_string <文本>` | 打印 `<文本>` 的 JSON 字符串字面量（含引号），引号、反斜杠、控制字符与非 ASCII 都正确转义 |
+| `zt_progress <0 到 1 的数或 null>` | 打印一行 `{"progress":<值>}` 进度事件；参数不是 0 到 1 的数或 `null` 时返回 1 且不输出 |
+| `zt_status <文本>` | 打印一行 `{"status":"<文本>"}` 状态事件，替换上一句状态 |
+| `zt_ok [message]` | 打印最终回应 `{"ok":true}`，带 message 时附 `"message"` |
+| `zt_fail <error>` | 打印最终回应 `{"ok":false,"error":"<error>"}` |
+| `zt_text <text>` | 打印 info 回应 `{"ok":true,"text":"<text>"}` |
+| `zt_open <uri>` | 打印一行 `{"open":"<uri>"}` 打开事件，请求应用打开该地址 |
+| `zt_pick <locale=文本>…` | 按 `ZT_LOCALE` 打印第一条匹配的文本，依次尝试完整标签、语言部分、`en`；都不匹配返回 1 |
+
+进度、状态与打开是事件行，可以出现在最终回应之前的任意位置；`zt_ok`、`zt_fail`、`zt_text` 各输出一行完整回应。`zt_pick` 的每个参数形如 `zh-CN=简体中文`：`=` 左边是 BCP 47 语言标签，右边是文本，文本本身可含 `=` 与空格。
 
 ### shell 示例
 
@@ -511,7 +534,7 @@ else:
 
 ### 检查清单
 
-`plugin.json` 的规则如上一节；本地可以先用任意 JSON 工具确认语法，再对照字段表检查必填项、取值和路径。应用会把清单里的每一处问题都检查出来：界面给出拒绝原因，完整清单在 logcat（标签 `PluginStore`）里。
+`plugin.json` 的规则如上一节；本地可以先用任意 JSON 工具确认语法，再对照字段表检查必填项、取值和路径。应用会把清单里的每一处问题都检查出来：界面给出拒绝原因，完整清单在 logcat（标签 `PluginStore`）里。除了清单，配色、按键布局与面板结构文件也在安装（含更新）时按各自格式检查：任何一个不合格都拒绝安装，拒绝原因指出是哪个文件、哪一类数据；对已经安装的插件，损坏的数据文件只在运行时丢弃对应贡献。
 
 ### 试运行脚本
 

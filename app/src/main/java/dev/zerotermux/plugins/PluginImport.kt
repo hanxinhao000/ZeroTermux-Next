@@ -9,7 +9,10 @@ internal sealed interface PluginImportResult {
     data class Installed(val pluginId: String) : PluginImportResult
 
     /** The package failed a check; [reason] names which one for the error text. */
-    data class Rejected(val reason: PluginRejectReason) : PluginImportResult
+    data class Rejected(
+        val reason: PluginRejectReason,
+        val detail: PluginRejectDetail? = null,
+    ) : PluginImportResult
 
     /** The manifest requires a newer app than this build. */
     data class NeedsNewerApp(val minAppVersion: Int) : PluginImportResult
@@ -24,7 +27,10 @@ internal sealed interface PluginImportResult {
 internal sealed interface PluginInspection {
     data class Ready(val manifest: PluginManifest, val existing: InstalledPlugin?) : PluginInspection
 
-    data class Rejected(val reason: PluginRejectReason) : PluginInspection
+    data class Rejected(
+        val reason: PluginRejectReason,
+        val detail: PluginRejectDetail? = null,
+    ) : PluginInspection
 
     data class NeedsNewerApp(val minAppVersion: Int) : PluginInspection
 }
@@ -41,4 +47,16 @@ internal enum class PluginRejectReason {
     PackageTooLarge,
     MissingFile,
     IoError,
+}
+
+/** Which contributed data file a package check rejected, for the rejection detail. */
+internal enum class PluginDataFileKind { ColorScheme, KeyLayout, PanelSchema }
+
+/**
+ * Extra detail a rejection carries beyond its coarse [PluginRejectReason], so the
+ * interface can name the exact file and problem kind without parsing package internals.
+ */
+internal sealed interface PluginRejectDetail {
+    /** A contributed data file failed its install-time format check. */
+    data class InvalidDataFile(val path: String, val kind: PluginDataFileKind) : PluginRejectDetail
 }

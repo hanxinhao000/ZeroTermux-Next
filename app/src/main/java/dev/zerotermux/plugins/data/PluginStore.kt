@@ -16,6 +16,7 @@ import dev.zerotermux.plugins.PluginInspection
 import dev.zerotermux.plugins.PluginInstall
 import dev.zerotermux.plugins.PluginKeyLayoutEntry
 import dev.zerotermux.plugins.PluginManifest
+import dev.zerotermux.plugins.PluginRejectDetail
 import dev.zerotermux.plugins.PluginRejectReason
 import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.sync.SyncPluginEntry
@@ -323,7 +324,7 @@ internal class PluginStore(
             )
             is PluginPackages.PackageResult.NewerAppRequired ->
                 PluginInspection.NeedsNewerApp(inspected.minAppVersion)
-            else -> PluginInspection.Rejected(inspected.rejectReason)
+            else -> PluginInspection.Rejected(inspected.rejectReason, inspected.rejectDetail)
         }
     }
 
@@ -371,7 +372,7 @@ internal class PluginStore(
             }
             is PluginPackages.PackageResult.NewerAppRequired ->
                 PluginImportResult.NeedsNewerApp(result.minAppVersion)
-            else -> PluginImportResult.Rejected(result.rejectReason)
+            else -> PluginImportResult.Rejected(result.rejectReason, result.rejectDetail)
         }
     }
 
@@ -664,9 +665,16 @@ internal class PluginStore(
             is PluginPackages.PackageResult.FileTooLarge -> PluginRejectReason.FileTooLarge
             is PluginPackages.PackageResult.PackageTooLarge -> PluginRejectReason.PackageTooLarge
             is PluginPackages.PackageResult.MissingFile -> PluginRejectReason.MissingFile
+            is PluginPackages.PackageResult.InvalidDataFile -> PluginRejectReason.InvalidManifest
             is PluginPackages.PackageResult.IoError -> PluginRejectReason.IoError
             is PluginPackages.PackageResult.NewerAppRequired -> PluginRejectReason.InvalidManifest
             is PluginPackages.PackageResult.Success -> PluginRejectReason.IoError
+        }
+
+    /** The file-level detail a rejection carries, when the package check produced one. */
+    private val PluginPackages.PackageResult.rejectDetail: PluginRejectDetail?
+        get() = (this as? PluginPackages.PackageResult.InvalidDataFile)?.let {
+            PluginRejectDetail.InvalidDataFile(it.path, it.kind)
         }
 
     private companion object {

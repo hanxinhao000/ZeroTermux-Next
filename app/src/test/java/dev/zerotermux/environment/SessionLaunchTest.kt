@@ -4,6 +4,7 @@ import dev.zerotermux.environment.data.environmentLaunchSpec
 import dev.zerotermux.environment.data.sessionDnsContent
 import dev.zerotermux.environment.data.sessionLaunch
 import dev.zerotermux.runtime.RuntimePaths
+import dev.zerotermux.runtime.TERMUX_PREFIX
 import dev.zerotermux.runtime.data.ChrootLaunch
 import java.io.File
 import java.nio.file.Files
@@ -95,6 +96,9 @@ class SessionLaunchTest {
         val env = envMap(args)
         assertEquals("/data/data/com.termux/files/home", env["HOME"])
         assertEquals(termuxShell, env["SHELL"])
+        // The helper library binds inside the prefix and names itself for scripts.
+        assertTrue(binds.contains("$filesDir/zerotermux/lib:$TERMUX_PREFIX/opt/zerotermux/lib"))
+        assertEquals("$TERMUX_PREFIX/opt/zerotermux/lib/zt.sh", env["ZT_PLUGIN_LIB"])
     }
 
     // endregion
@@ -119,6 +123,8 @@ class SessionLaunchTest {
         assertEquals(home, env["HOME"])
         assertEquals("root", env["USER"])
         assertEquals(bash, env["SHELL"])
+        assertTrue(binds.contains("$filesDir/zerotermux/lib:/opt/zerotermux/lib"))
+        assertEquals("/opt/zerotermux/lib/zt.sh", env["ZT_PLUGIN_LIB"])
     }
 
     @Test
@@ -164,7 +170,10 @@ class SessionLaunchTest {
         val args = spec.arguments
         assertTrue(args.contains("-0"))
         assertFalse(args.any { it.startsWith("--") && it.contains("memory") })
-        assertEquals(setOf("HOME", "USER", "PATH", "TERM", "LANG", "SHELL"), envMap(args).keys)
+        assertEquals(
+            setOf("HOME", "USER", "PATH", "TERM", "LANG", "SHELL", "ZT_PLUGIN_LIB"),
+            envMap(args).keys,
+        )
     }
 
     // endregion
@@ -179,7 +188,10 @@ class SessionLaunchTest {
         assertEquals("-u", args[0])
         assertEquals("-l", args[1])
         assertEquals(
-            listOf("/sys:/sys", "/dev/urandom:/dev/random", "/sdcard:/sdcard"),
+            listOf(
+                "/sys:/sys", "/dev/urandom:/dev/random", "/sdcard:/sdcard",
+                "$filesDir/zerotermux/lib:/opt/zerotermux/lib:ro",
+            ),
             bindSpecs(args),
         )
         val wIndex = args.indexOf("-w")
@@ -193,6 +205,7 @@ class SessionLaunchTest {
         assertEquals(home, env["HOME"])
         assertEquals("root", env["USER"])
         assertEquals(bash, env["SHELL"])
+        assertEquals("/opt/zerotermux/lib/zt.sh", env["ZT_PLUGIN_LIB"])
         assertEquals(mapOf("TMPDIR" to "$filesDir/cng-tmp"), spec.environment)
     }
 
@@ -245,6 +258,14 @@ class SessionLaunchTest {
         assertFalse(command.contains("memory="))
         assertFalse(command.contains("cpupercent="))
         assertFalse(command.contains("resolv.conf"))
+    }
+
+    @Test
+    fun chrootBindsReadOnlyPluginLib() {
+        // The helper library mounts read-only where the engine supports it.
+        val command = launch(RuntimeKind.Chroot).arguments[1]
+        assertTrue(command.contains("-M BIND:$filesDir/zerotermux/lib /opt/zerotermux/lib"))
+        assertTrue(command.contains("-e ZT_PLUGIN_LIB /opt/zerotermux/lib/zt.sh"))
     }
 
     @Test
@@ -539,6 +560,22 @@ class SessionLaunchTest {
         assertFalse(spec.environment.containsKey("PROOT_L2S_DIR"))
         // The spec is still produced for a missing rootfs, but no directory is created for it.
         assertFalse(File(dir, "environments/7/rootfs").exists())
+    }
+
+    // endregion
+
+    // region plugin helper library
+
+    @Test
+    fun pluginRuntimeLaunchBindsTheHelperLibrary() {
+        val dir = specFilesDir()
+        val spec = environmentLaunchSpec(
+            dir, specPaths(dir),
+            environment(RuntimeKind.Plugin), null,
+        )!!
+        val args = spec.arguments
+        assertTrue(bindSpecs(args).contains("${dir.path}/zerotermux/lib:/opt/zerotermux/lib"))
+        assertEquals("/opt/zerotermux/lib/zt.sh", envMap(args)["ZT_PLUGIN_LIB"])
     }
 
     // endregion

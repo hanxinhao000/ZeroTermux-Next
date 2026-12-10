@@ -1,6 +1,7 @@
 package dev.zerotermux.plugins.data
 
 import dev.zerotermux.common.deleteTree
+import dev.zerotermux.plugins.PluginDataFileKind
 import dev.zerotermux.plugins.PluginManifest
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -90,6 +91,9 @@ internal object PluginPackages {
 
         /** The manifest references a file the package does not contain. */
         data class MissingFile(val path: String) : PackageResult
+
+        /** A contributed data file failed its format check; [path] names the package entry. */
+        data class InvalidDataFile(val path: String, val kind: PluginDataFileKind) : PackageResult
 
         /** Any other filesystem or archive I/O failure. */
         data class IoError(val message: String) : PackageResult
@@ -360,12 +364,40 @@ internal object PluginPackages {
             return PackageResult.InvalidManifest
         }
         val missing = referencedFiles(manifest).firstOrNull { it !in fileNames }
-        return if (missing == null) {
-            PackageResult.Success(manifest)
-        } else {
-            PackageResult.MissingFile(missing)
-        }
+        if (missing != null) return PackageResult.MissingFile(missing)
+        return validateDataFiles(archive, manifest) ?: PackageResult.Success(manifest)
     }
+
+    /**
+     * Content checks for the contributed data files, run with the same parsers the
+     * runtime uses so an installed package always yields working contributions: any
+     * failure rejects the whole package (doc/plugins.md, install checks).
+     */
+    private fun validateDataFiles(archive: ZipFile, manifest: PluginManifest): PackageResult? {
+        val contributions = manifest.contributions
+        contributions.colorSchemes.forEach { scheme ->
+            if (PluginDataFiles.parseColorScheme(entryText(archive, scheme.file) ?: "") == null) {
+                return PackageResult.InvalidDataFile(scheme.file, PluginDataFileKind.ColorScheme)
+            }
+        }
+        contributions.extraKeys.forEach { keys ->
+            if (PluginDataFiles.parseKeyLayout(entryText(archive, keys.file) ?: "") == null) {
+                return PackageResult.InvalidDataFile(keys.file, PluginDataFileKind.KeyLayout)
+            }
+        }
+        contributions.panels.forEach { panel ->
+            if (PluginDataFiles.parsePanelSchema(entryText(archive, panel.schema) ?: "") == null) {
+                return PackageResult.InvalidDataFile(panel.schema, PluginDataFileKind.PanelSchema)
+            }
+        }
+        return null
+    }
+
+    /** The text of a package entry already verified present by [referencedFiles]; null when unreadable as text. */
+    private fun entryText(archive: ZipFile, path: String): String? =
+        archive.getEntry(path)?.let { entry ->
+            archive.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
+        }
 
     /**
      * Entry names are relative to the package root: no absolute paths, no `..` or `.` segments,

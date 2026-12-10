@@ -13,7 +13,8 @@ import dev.zerotermux.plugins.PluginTerminalColors
 /**
  * Parsers for the pure-data files plugin contributions point at: terminal color schemes,
  * extra-keys layouts and panel schemas (doc/plugins.md). Each returns null on any problem —
- * a broken data file only removes that one contribution, never the plugin.
+ * install rejects the whole package on null, while a scan of an already installed plugin
+ * drops only that one contribution.
  */
 internal object PluginDataFiles {
 
