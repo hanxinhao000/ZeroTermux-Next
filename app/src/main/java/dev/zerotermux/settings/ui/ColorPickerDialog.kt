@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -37,6 +36,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -129,11 +131,19 @@ private fun SaturationValueSquare(
 ) {
     val pure = terminalColor(AndroidColor.HSVToColor(floatArrayOf(hue, 1f, 1f)))
     val mark = if (value > 0.5f && saturation < 0.5f) Color.Black else Color.White
+    val screenHeight = LocalConfiguration.current.screenHeightDp
     val report by rememberUpdatedState { at: Offset, width: Float, height: Float ->
         onChange((at.x / width).coerceIn(0f, 1f), 1f - (at.y / height).coerceIn(0f, 1f))
     }
     Canvas(
-        Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RoundedCornerShape(12.dp))
+        // As wide as the dialog; on a short screen (landscape, large text) it gets flatter instead
+        // of narrower, so the hue bar and the hex field below stay in view.
+        Modifier.fillMaxWidth().layout { measurable, constraints ->
+            val cap = (screenHeight * 0.15f).dp.roundToPx()
+            val height = minOf((constraints.maxWidth / 1.6f).toInt(), cap)
+            val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        }.clip(RoundedCornerShape(12.dp))
             .semantics {
                 contentDescription = label
                 stateDescription = "${Math.round(saturation * 100)}%, ${Math.round(value * 100)}%"
