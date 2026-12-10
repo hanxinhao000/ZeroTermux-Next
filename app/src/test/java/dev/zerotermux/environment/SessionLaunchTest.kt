@@ -591,13 +591,7 @@ class SessionLaunchTest {
 
     // region helper library mountpoint
 
-    private fun specPathsWithSu(dir: File) = RuntimePaths(
-        nativeLibraryDir = nld,
-        filesDir = dir.path,
-        prootTempDir = "${dir.path}/tmp",
-        chrootNgTempDir = "${dir.path}/cng-tmp",
-        suPath = "/system/bin/su",
-    )
+    private fun specPathsWithSu(dir: File) = specPaths(dir).copy(suPath = "/system/bin/su")
 
     private fun libDir(dir: File) = File(dir, "environments/7/rootfs/opt/zerotermux/lib")
 
@@ -631,7 +625,7 @@ class SessionLaunchTest {
             environment(RuntimeKind.Chroot), profile(RuntimeKind.Chroot),
         )!!
         // ruri builds the mountpoint itself as root when it mounts the bind.
-        assertTrue(spec.arguments[1].contains("-M BIND:${dir.path}/zerotermux/lib /opt/zerotermux/lib"))
+        assertTrue(suCommand(spec).contains("-M BIND:${dir.path}/zerotermux/lib /opt/zerotermux/lib"))
         assertFalse(libDir(dir).exists())
     }
 
@@ -647,7 +641,7 @@ class SessionLaunchTest {
                 dir, specPathsWithSu(dir),
                 environment(RuntimeKind.Chroot), profile(RuntimeKind.Chroot),
             )
-            assertTrue(spec!!.arguments[1].contains("libruri.so"))
+            assertTrue(suCommand(spec!!).contains("libruri.so"))
         } finally {
             rootfsDir.setWritable(true)
         }

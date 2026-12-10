@@ -61,13 +61,13 @@ internal object ChrootHardlinks {
                 // denies the app readlink on them. An entry that cannot be read cannot
                 // be link2symlink machinery — it was never written by proot as this
                 // uid — so it is skipped rather than failing the whole restore plan.
-                runCatching {
-                    if (!Files.isSymbolicLink(path)) return@runCatching
+                try {
+                    if (!Files.isSymbolicLink(path)) return FileVisitResult.CONTINUE
                     val target = Files.readSymbolicLink(path)
                     // Only absolute link texts can be link2symlink machinery; guest
                     // symlinks are stored relative and never match the ".l2s." names.
-                    if (!target.isAbsolute) return@runCatching
-                    val name = target.fileName?.toString() ?: return@runCatching
+                    if (!target.isAbsolute) return FileVisitResult.CONTINUE
+                    val name = target.fileName?.toString() ?: return FileVisitResult.CONTINUE
                     when {
                         isBackingName(name) -> {
                             // An indirection points at its backing file; the format
@@ -87,6 +87,8 @@ internal object ChrootHardlinks {
                             }.add(path)
                         }
                     }
+                } catch (_: IOException) {
+                    // Unreadable entries cannot be app-written link2symlink links; skip them.
                 }
                 return FileVisitResult.CONTINUE
             }
