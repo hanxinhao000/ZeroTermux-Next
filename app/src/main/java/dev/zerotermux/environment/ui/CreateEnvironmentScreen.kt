@@ -115,7 +115,8 @@ internal fun CreateEnvironmentScreen(
     /** Copies the picked backup into the app's storage and classifies it; null when unreadable. */
     probeBackup: suspend (Uri) -> ProbedBackup?,
     /** Restores a Termux backup into the Termux environment; progress shows on its card. */
-    onImportTermux: (ProbedBackup) -> Unit = {},
+    /** Restores a Termux backup into a new environment with the given name. */
+    onImportTermux: (ProbedBackup, String) -> Unit = { _, _ -> },
     checks: RuntimeChecks,
     /** Asks for root when the chroot option is picked while unasked or refused. */
     onRequestRoot: () -> Unit = {},
@@ -286,7 +287,7 @@ internal fun CreateEnvironmentScreen(
         progress = 0
         // A Termux backup goes straight to its restore; there is no environment to create.
         probedTermux?.let {
-            onImportTermux(it)
+            onImportTermux(it, name)
             onExit()
             return
         }
@@ -304,7 +305,10 @@ internal fun CreateEnvironmentScreen(
             )
             // The same archive still holds the Termux tree; its restore runs alongside the
             // distro install and reports on the Termux environment's own card.
-            if (alsoTermux) probedDistro?.let(onImportTermux)
+            // That Termux environment has no name field of its own, so it takes the default.
+            if (alsoTermux) probedDistro?.let {
+                onImportTermux(it, uniqueName(localizedContext.getString(Distribution.Termux.label)))
+            }
         }
         stage = CreationStage.Transfer
     }

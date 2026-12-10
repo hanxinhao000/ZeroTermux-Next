@@ -654,25 +654,15 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     }
 
     /**
-     * Restores the already-copied backup [probed] points at into a new Termux environment —
+     * Restores the already-copied backup [probed] points at into a new Termux environment named [name] —
      * a backup never overwrites an existing one. Its progress shows on the new
      * environment's card. The copy is claimed under the new environment's id before the
      * job queues: a distro install sharing the file may finish staging and release its own
      * claim while this job waits, and the last release is what deletes the file.
      */
-    fun importTermuxBackup(probed: ProbedBackup) {
+    fun importTermuxBackup(probed: ProbedBackup, name: String) {
         val context = getApplication<Application>()
         val file = probed.file
-        val inspection = probed.inspection
-        // The name follows the creation screen's duplicate rule: the backup's own
-        // suggestion when it has one, else the distribution label, numbered on clashes.
-        val base = (inspection as? BackupInspection.TermuxEnv)?.name?.ifBlank { null }
-            ?: context.getString(Distribution.Termux.label)
-        val taken = backend.snapshot.value.environments.map { env ->
-            env.customName ?: context.getString(env.distribution.label)
-        }.toSet()
-        val name = if (base !in taken) base
-            else generateSequence(2) { it + 1 }.map { "$base ($it)" }.first { it !in taken }
         val id = backend.createEnvironment(
             Distribution.Termux, name, RuntimeKind.Termux, null, null, null,
         )
