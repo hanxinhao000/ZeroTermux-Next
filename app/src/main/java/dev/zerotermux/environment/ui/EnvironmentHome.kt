@@ -645,8 +645,10 @@ internal fun EnvironmentAction(
         install is RootfsInstall.Failed -> R.string.retry
         install is RootfsInstall.Interrupted || install == RootfsInstall.Idle -> R.string.continue_install
         else -> when (status) {
+            // Without a session to return to, every environment offers the same word, whatever
+            // its runtime: a stopped rootfs and a ready Termux both start into a terminal.
             EnvironmentStatus.Running, EnvironmentStatus.Ready ->
-                if (hasSession) R.string.resume_session else R.string.open_terminal
+                if (hasSession) R.string.resume_session else R.string.start
             EnvironmentStatus.Stopped -> R.string.start
             EnvironmentStatus.Failed -> R.string.retry
             EnvironmentStatus.Starting -> return
@@ -659,8 +661,7 @@ internal fun EnvironmentAction(
             R.string.start -> R.string.start_environment
             R.string.resume_session -> R.string.resume_session_for
             R.string.retry -> if (installAction) R.string.retry_install_for else R.string.retry_start_for
-            R.string.continue_install -> R.string.continue_install_for
-            else -> R.string.open_terminal_for
+            else -> R.string.continue_install_for
         }
         val accessibleAction = stringResource(description, compactFor)
         val colors = MaterialTheme.colorScheme
@@ -670,6 +671,7 @@ internal fun EnvironmentAction(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             contentColor = if (label == R.string.retry) colors.error else colors.primary,
         ) {
+            ActionIcon(label)
             Text(action, Modifier.clearAndSetSemantics {})
         }
         return
@@ -682,15 +684,21 @@ internal fun EnvironmentAction(
         containerColor = colors.secondaryContainer,
         contentColor = colors.onSecondaryContainer,
     ) {
-        when {
-            label == R.string.continue_install -> AppIcon(R.drawable.ic_cloud_download, modifier = Modifier.padding(end = 8.dp))
-            installAction -> Unit
-            status == EnvironmentStatus.Running || status == EnvironmentStatus.Ready ->
-                AppIcon(R.drawable.ic_terminal, modifier = Modifier.padding(end = 8.dp))
-            status == EnvironmentStatus.Stopped -> AppIcon(R.drawable.ic_play, modifier = Modifier.padding(end = 8.dp))
-        }
+        ActionIcon(label)
         Text(action)
     }
+}
+
+/** The icon in front of a primary action: start, return to a session, or continue an install. Retrying has none. */
+@Composable
+private fun ActionIcon(label: Int) {
+    val icon = when (label) {
+        R.string.start -> R.drawable.ic_play
+        R.string.resume_session -> R.drawable.ic_terminal
+        R.string.continue_install -> R.drawable.ic_cloud_download
+        else -> return
+    }
+    AppIcon(icon, modifier = Modifier.padding(end = 8.dp).size(18.dp))
 }
 
 @Composable

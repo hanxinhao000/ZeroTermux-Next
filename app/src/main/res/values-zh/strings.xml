@@ -88,7 +88,6 @@
     <string name="failure_plugin_script">运行时无法启动。</string>
     <string name="failure_storage">设备无法保存环境状态。</string>
     <string name="start">启动</string>
-    <string name="open_terminal">打开终端</string>
     <string name="resume_session">继续</string>
     <string name="start_environment">启动 %1$s</string>
     <string name="retry_start_for">重试启动 %1$s</string>
@@ -96,7 +95,6 @@
     <string name="continue_install">继续安装</string>
     <string name="continue_install_for">继续安装 %1$s</string>
     <string name="retry_install_for">重试安装 %1$s</string>
-    <string name="open_terminal_for">打开 %1$s 的终端</string>
     <string name="resume_session_for">继续 %1$s 的会话</string>
     <string name="retry">重试</string>
     <string name="stop">停止</string>

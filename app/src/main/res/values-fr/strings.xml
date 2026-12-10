@@ -89,7 +89,6 @@
     <string name="failure_plugin_script">L\'environnement n\'a pas pu démarrer.</string>
     <string name="failure_storage">L\'appareil n\'a pas pu enregistrer l\'état de l\'environnement.</string>
     <string name="start">Démarrer</string>
-    <string name="open_terminal">Ouvrir le terminal</string>
     <string name="resume_session">Continuer</string>
     <string name="start_environment">Démarrer %1$s</string>
     <string name="retry_start_for">Réessayer de démarrer %1$s</string>
@@ -97,7 +96,6 @@
     <string name="continue_install">Reprendre l\'installation</string>
     <string name="continue_install_for">Reprendre l\'installation de %1$s</string>
     <string name="retry_install_for">Réessayer l\'installation de %1$s</string>
-    <string name="open_terminal_for">Ouvrir le terminal de %1$s</string>
     <string name="resume_session_for">Reprendre la session de %1$s</string>
     <string name="retry">Réessayer</string>
     <string name="stop">Arrêter</string>
