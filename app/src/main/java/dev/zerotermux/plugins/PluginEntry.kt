@@ -1,6 +1,5 @@
 package dev.zerotermux.plugins
 
-import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.PackageOrigin
 import dev.zerotermux.environment.RuntimeKind
@@ -29,8 +28,8 @@ internal data class PluginEntry(
     val feedbackUrl: String?,
     /** Drawable resource of the plugin icon; null shows the name's first letter. */
     val icon: Int?,
-    /** null means every environment. */
-    val worksIn: List<Distribution>?,
+    /** os-release words (or `termux`) the plugin declares; null means every environment. */
+    val environments: Set<String>?,
     /** Runtimes the plugin declares it supports; null means all of them. */
     val runtimes: Set<RuntimeKind>?,
     val uiChanges: List<Int>,
@@ -50,7 +49,7 @@ internal data class PluginEntry(
     val dataOnly: Boolean,
 ) {
     fun appliesTo(environment: LinuxEnvironment): Boolean {
-        val applies = (worksIn == null || environment.distribution in worksIn) &&
+        val applies = (environments == null || environmentsMatch(environments, environment)) &&
             runtimes.allows(environment.runtime)
         // Script-running plugins need an engine that can host them; data-only ones do not.
         return applies && (dataOnly || environment.runtime in SCRIPT_HOST_RUNTIMES)

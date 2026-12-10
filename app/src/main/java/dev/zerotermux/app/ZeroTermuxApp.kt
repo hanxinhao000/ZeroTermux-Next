@@ -702,7 +702,10 @@ internal fun ZeroTermuxApp(
                     model.pluginRuntime.supportsScripts(terminalEnvironment)
                 }
                 val pluginActions = if (scriptCapable) {
-                    realPlugins.terminalActionsFor(terminalEnvironment)
+                    realPlugins.terminalActionsFor(
+                        terminalEnvironment,
+                        profiles.profileFor(terminalEnvironment),
+                    )
                 } else {
                     emptyList()
                 }

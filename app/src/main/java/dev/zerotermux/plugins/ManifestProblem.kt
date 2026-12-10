@@ -21,7 +21,7 @@ internal data class ManifestProblem(val kind: Kind, val path: String) {
         /** A key's value has the wrong JSON type. */
         WrongType,
 
-        /** `schema` is present but not 1. */
+        /** `schema` is present but not the supported version (2). */
         UnsupportedSchema,
 
         /** The plugin id or a contribution id fails the id format rules. */
@@ -39,7 +39,7 @@ internal data class ManifestProblem(val kind: Kind, val path: String) {
         /** `source` is not an https URL. */
         InvalidSource,
 
-        /** `environments` or `capabilities` names a value the app does not know. */
+        /** `capabilities` or a `requires.commands[].packages` key names a value the app does not know. */
         UnknownValue,
 
         /** A contribution id repeats within its own list. */

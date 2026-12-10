@@ -114,7 +114,7 @@ class PluginStoreTest {
         minAppVersion: Int = 1,
         contributes: String = "",
     ): String = """
-        {"schema":1,"id":"dev.example.test","version":"$version","minAppVersion":$minAppVersion,
+        {"schema":2,"id":"dev.example.test","version":"$version","minAppVersion":$minAppVersion,
          "name":{"en":"Test $version"},"summary":{"en":"Test plugin"},
          "description":{"en":"A test plugin"},"developer":"Tester","license":"MIT",
          "source":"https://example.com/test"$contributes}
@@ -178,7 +178,7 @@ class PluginStoreTest {
 
         val scheme = store.colorSchemes.value.single()
         assertEquals("dev.example.test/dark", scheme.key)
-        assertEquals("Dark", scheme.name.en)
+        assertEquals("Dark", scheme.name.texts["en"])
         assertEquals(0xFFE4E4EA.toInt(), scheme.colors.foreground)
         val layout = store.keyLayouts.value.single()
         assertEquals("dev.example.test/dev", layout.key)
@@ -441,6 +441,30 @@ class PluginStoreTest {
         assertFalse(plugin.enabled)
         // The saved choice is untouched: fixing the files brings the plugin back as it was.
         assertEquals(true, states.states["dev.example.test"]?.enabled)
+    }
+
+    @Test
+    fun schemaOneInstallStaysListedNeedingAnUpdate() = runBlocking {
+        val store = newStore()
+        store.refresh()
+        store.importPackage(pluginZip("1.0.0"))
+        assertTrue(store.plugins.value.single().enabled)
+
+        // A plugin installed by an older app carries schema 1: it parses nowhere now,
+        // but the integrity record proves it was installed, so it stays listed —
+        // disabled, flagged outdatedSchema, and not reported tampered.
+        File(pluginsRoot, "dev.example.test/1.0.0/plugin.json").apply {
+            makeWritable()
+            writeText(
+                manifestJson("1.0.0").replace("\"schema\":2", "\"schema\":1"),
+            )
+        }
+        store.refresh()
+
+        val plugin = store.plugins.value.single()
+        assertTrue(plugin.outdatedSchema)
+        assertFalse(plugin.tampered)
+        assertFalse(plugin.enabled)
     }
 
     @Test

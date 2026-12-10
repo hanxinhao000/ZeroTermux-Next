@@ -13,9 +13,11 @@ import dev.zerotermux.plugins.ManifestProblem.Kind
 import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PluginCapability
 import dev.zerotermux.plugins.PluginContributions
-import dev.zerotermux.plugins.PluginEnvironment
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PLUGIN_ID
+import dev.zerotermux.plugins.PACKAGE_MANAGER_KEYS
+import dev.zerotermux.plugins.PluginRequires
+import dev.zerotermux.plugins.RequiredCommand
 import dev.zerotermux.plugins.RuntimeContribution
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.plugins.isSemanticVersion
@@ -43,10 +45,11 @@ internal sealed interface ManifestResult {
  * Every rule is checked even after earlier ones fail; the result is [ManifestResult.Failure]
  * with all problems, or [ManifestResult.Success] only when nothing was reported.
  *
- * Required fields: `schema` (must be 1), `id`, `version` (semantic versioning), `minAppVersion`,
- * `name`, `summary`, `description` (each with `en`), `developer`, `license`, `source` (https).
- * `environments` and `capabilities` take only known values; `contributes` holds the extension
- * points, each contribution needs a unique id and package-relative file paths.
+ * Required fields: `schema` (must be 2), `id`, `version` (semantic versioning), `minAppVersion`,
+ * `name`, `summary`, `description` (each a text object with `en`), `developer`, `license`,
+ * `source` (https). `environments` takes os-release words or `termux`; `capabilities` takes
+ * only known values; `requires` declares script prerequisites; `contributes` holds the
+ * extension points, each contribution needs a unique id and package-relative file paths.
  */
 internal fun parsePluginManifest(json: String, appVersionCode: Int): ManifestResult {
     val document = when (val parsed = parseJsonDocument(json)) {
@@ -116,6 +119,7 @@ private fun readManifest(document: JSONObject, problems: MutableList<ManifestPro
         feedbackUrl = feedback,
         environments = readEnvironments(document, problems),
         capabilities = readCapabilities(document, problems),
+        requires = readRequires(document, problems),
         contributions = readContributions(document, problems),
     )
 }
@@ -159,38 +163,131 @@ private fun readSchema(document: JSONObject, problems: MutableList<ManifestProbl
         return
     }
     when (val value = document.opt("schema")) {
-        is Int -> if (value != 1) problems += ManifestProblem(Kind.UnsupportedSchema, "schema")
-        is Long -> if (value != 1L) problems += ManifestProblem(Kind.UnsupportedSchema, "schema")
+        is Int -> if (value != SUPPORTED_SCHEMA) problems += ManifestProblem(Kind.UnsupportedSchema, "schema")
+        is Long -> if (value != SUPPORTED_SCHEMA.toLong()) problems += ManifestProblem(Kind.UnsupportedSchema, "schema")
         else -> problems += ManifestProblem(Kind.WrongType, "schema")
     }
 }
 
+/**
+ * Whether [json] is a plugin.json written for manifest schema 1 — the installed-plugin scan
+ * uses it to mark schema-1 installs as needing an update rather than reporting them tampered.
+ */
+internal fun isSchemaOneManifest(json: String): Boolean {
+    val document = (parseJsonDocument(json) as? JsonDocument.Parsed)?.value as? JSONObject
+        ?: return false
+    return when (val schema = document.opt("schema")) {
+        is Int -> schema == 1
+        is Long -> schema == 1L
+        else -> false
+    }
+}
+
+/**
+ * `environments` is an array of os-release words — an `ID` or `ID_LIKE` value, or the
+ * literal `termux` — lowercased for matching; any non-blank string is accepted because the
+ * set of distributions is open-ended.
+ */
 private fun readEnvironments(
     document: JSONObject,
     problems: MutableList<ManifestProblem>,
-): Set<PluginEnvironment>? {
+): Set<String>? {
     if (!isPresent(document, "environments")) return null
     val value = document.opt("environments")
     if (value !is JSONArray) {
         problems += ManifestProblem(Kind.WrongType, "environments")
         return null
     }
-    val environments = mutableSetOf<PluginEnvironment>()
+    val environments = mutableSetOf<String>()
     for (i in 0 until value.length()) {
         val path = "environments[$i]"
         when (val item = value.opt(i)) {
             is String -> {
-                val environment = ENVIRONMENTS[item]
-                if (environment == null) {
-                    problems += ManifestProblem(Kind.UnknownValue, path)
+                val word = item.trim().lowercase()
+                if (word.isEmpty()) {
+                    problems += ManifestProblem(Kind.EmptyValue, path)
                 } else {
-                    environments += environment
+                    environments += word
                 }
             }
             else -> problems += ManifestProblem(Kind.WrongType, path)
         }
     }
     return environments
+}
+
+/** The optional `requires` object: `root` plus the `commands` scripts need. */
+private fun readRequires(
+    document: JSONObject,
+    problems: MutableList<ManifestProblem>,
+): PluginRequires {
+    if (!isPresent(document, "requires")) return PluginRequires()
+    val value = document.opt("requires")
+    if (value !is JSONObject) {
+        problems += ManifestProblem(Kind.WrongType, "requires")
+        return PluginRequires()
+    }
+    val root = when {
+        !isPresent(value, "root") -> false
+        value.opt("root") is Boolean -> value.optBoolean("root")
+        else -> {
+            problems += ManifestProblem(Kind.WrongType, "requires.root")
+            false
+        }
+    }
+    return PluginRequires(root = root, commands = readRequiredCommands(value, problems))
+}
+
+private fun readRequiredCommands(
+    requires: JSONObject,
+    problems: MutableList<ManifestProblem>,
+): List<RequiredCommand> {
+    if (!isPresent(requires, "commands")) return emptyList()
+    val array = requires.opt("commands")
+    if (array !is JSONArray) {
+        problems += ManifestProblem(Kind.WrongType, "requires.commands")
+        return emptyList()
+    }
+    return (0 until array.length()).mapNotNull { i ->
+        val path = "requires.commands[$i]"
+        val item = array.opt(i)
+        if (item !is JSONObject) {
+            problems += ManifestProblem(Kind.WrongType, path)
+            return@mapNotNull null
+        }
+        val name = readString(item, "name", "$path.name", problems)
+        if (name != null && name.isBlank()) {
+            problems += ManifestProblem(Kind.EmptyValue, "$path.name")
+        }
+        if (!isPresent(item, "packages")) {
+            problems += ManifestProblem(Kind.MissingField, "$path.packages")
+            return@mapNotNull null
+        }
+        val packagesValue = item.opt("packages")
+        if (packagesValue !is JSONObject) {
+            problems += ManifestProblem(Kind.WrongType, "$path.packages")
+            return@mapNotNull null
+        }
+        val packages = linkedMapOf<String, String>()
+        val keys = packagesValue.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val packagePath = "$path.packages.$key"
+            if (key !in PACKAGE_MANAGER_KEYS) {
+                problems += ManifestProblem(Kind.UnknownValue, packagePath)
+                continue
+            }
+            when (val pkg = packagesValue.opt(key)) {
+                is String -> if (pkg.isBlank()) {
+                    problems += ManifestProblem(Kind.EmptyValue, packagePath)
+                } else {
+                    packages[key] = pkg
+                }
+                else -> problems += ManifestProblem(Kind.WrongType, packagePath)
+            }
+        }
+        RequiredCommand(name = name.orEmpty(), packages = packages)
+    }
 }
 
 private fun readCapabilities(
@@ -443,6 +540,10 @@ private fun readInt(
     return result
 }
 
+/**
+ * A text object maps BCP 47 language tags to strings; every value must be a string and a
+ * non-blank `en` (any letter case) is required — it is the fallback every other tag drops to.
+ */
 private fun readText(
     parent: JSONObject,
     key: String,
@@ -451,22 +552,33 @@ private fun readText(
 ): LocalizedText {
     if (!isPresent(parent, key)) {
         problems += ManifestProblem(Kind.MissingField, path)
-        return LocalizedText("", null)
+        return LocalizedText(emptyMap())
     }
     val value = parent.opt(key)
     if (value !is JSONObject) {
         problems += ManifestProblem(Kind.WrongType, path)
-        return LocalizedText("", null)
+        return LocalizedText(emptyMap())
     }
-    val en = value.opt("en")
-    if (en !is String || en.isBlank()) {
+    val texts = linkedMapOf<String, String>()
+    val keys = value.keys()
+    while (keys.hasNext()) {
+        val tag = keys.next()
+        if (tag.isBlank()) {
+            problems += ManifestProblem(Kind.WrongType, path)
+            continue
+        }
+        val text = value.opt(tag)
+        if (text !is String) {
+            problems += ManifestProblem(Kind.WrongType, "$path.$tag")
+        } else {
+            texts[tag] = text
+        }
+    }
+    val en = texts.entries.firstOrNull { it.key.equals("en", ignoreCase = true) }?.value
+    if (en.isNullOrBlank()) {
         problems += ManifestProblem(Kind.InvalidText, "$path.en")
     }
-    val zh = value.opt("zh")
-    if (isPresent(value, "zh") && zh !is String) {
-        problems += ManifestProblem(Kind.WrongType, "$path.zh")
-    }
-    return LocalizedText(en as? String ?: "", zh as? String)
+    return LocalizedText(texts)
 }
 
 private fun readPath(
@@ -537,15 +649,7 @@ private fun isHttpsUrl(value: String): Boolean = try {
 
 private val CONTRIBUTION_ID = Regex("[a-z0-9_-]{1,100}")
 private const val MIN_BACKGROUND_MINUTES = 15
-private const val SUPPORTED_SCHEMA = 1
-
-private val ENVIRONMENTS = mapOf(
-    "termux" to PluginEnvironment.Termux,
-    "debian" to PluginEnvironment.Debian,
-    "ubuntu" to PluginEnvironment.Ubuntu,
-    "alpine" to PluginEnvironment.Alpine,
-    "other" to PluginEnvironment.Other,
-)
+private const val SUPPORTED_SCHEMA = 2
 
 private val CAPABILITIES = mapOf(
     "network" to PluginCapability.Network,

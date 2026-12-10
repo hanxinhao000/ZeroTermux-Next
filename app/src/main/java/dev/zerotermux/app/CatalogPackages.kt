@@ -2,7 +2,7 @@ package dev.zerotermux.app
 
 import android.os.Build
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.text.intl.Locale
+import androidx.compose.ui.platform.LocalConfiguration
 import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.catalog.CatalogOrigin
 import dev.zerotermux.catalog.RootfsFormat
@@ -29,12 +29,10 @@ import dev.zerotermux.plugins.LocalizedText
  */
 private const val DEVICE_ARCH = "arm64"
 
-/** en/zh catalog text picks the app's locale; anything non-Chinese reads English. */
+/** Catalog text resolves against the app locale, falling back to English. */
 @Composable
-private fun LocalizedText.localized(): String {
-    val language = Locale.current.language
-    return if (language.startsWith("zh")) zh ?: en else en
-}
+private fun LocalizedText.localized(): String =
+    resolve(LocalConfiguration.current.locales[0]?.toLanguageTag() ?: "en")
 
 /** The icon bucket a catalog `distribution` id falls into; unknown ids share the generic one. */
 internal fun catalogBucket(distribution: String): Distribution =

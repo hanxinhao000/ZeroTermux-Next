@@ -13,7 +13,7 @@ class PluginRuntimeContributionsTest {
 
     private fun runtime(id: String, name: String = "Runtime $id") = RuntimeContribution(
         id = id,
-        name = LocalizedText(en = name, zh = "$name-zh"),
+        name = LocalizedText(mapOf("en" to name, "zh" to "$name-zh")),
         create = "scripts/$id/create.sh",
         start = "scripts/$id/start.sh",
         stop = "scripts/$id/stop.sh",
@@ -29,14 +29,15 @@ class PluginRuntimeContributionsTest {
             id = id,
             version = "1.0.0",
             minAppVersion = 1,
-            name = LocalizedText(en = "Plugin $id", zh = null),
-            summary = LocalizedText(en = "", zh = null),
-            description = LocalizedText(en = "", zh = null),
+            name = LocalizedText(mapOf("en" to "Plugin $id")),
+            summary = LocalizedText(mapOf("en" to "")),
+            description = LocalizedText(mapOf("en" to "")),
             developer = "dev",
             license = "MIT",
             sourceUrl = "https://example.com",
             environments = null,
             capabilities = emptySet(),
+            requires = PluginRequires(),
             contributions = PluginContributions(runtimes = runtimes),
         ),
         previousVersion = null,
@@ -70,8 +71,8 @@ class PluginRuntimeContributionsTest {
 
         assertEquals(2, contributions.size)
         assertEquals(PluginRuntimeRef("dev.example.multi", "one"), contributions[0].ref)
-        assertEquals(LocalizedText("Runtime one", "Runtime one-zh"), contributions[0].name)
-        assertEquals(LocalizedText("Plugin dev.example.multi", null), contributions[0].pluginName)
+        assertEquals(LocalizedText(mapOf("en" to "Runtime one", "zh" to "Runtime one-zh")), contributions[0].name)
+        assertEquals(LocalizedText(mapOf("en" to "Plugin dev.example.multi")), contributions[0].pluginName)
         assertEquals(PluginRuntimeRef("dev.example.multi", "two"), contributions[1].ref)
     }
 }

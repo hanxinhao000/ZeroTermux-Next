@@ -8,6 +8,7 @@ import dev.zerotermux.environment.EnvironmentRecordsFailure
 import dev.zerotermux.environment.FIRST_USER_ENVIRONMENT_ID
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.OsReleaseInfo
 import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
@@ -141,7 +142,19 @@ private fun decodeEnvironmentRecord(
         },
         lastUsedAt = if (record.isNull("lastUsedAt")) null else record.optLong("lastUsedAt"),
         rootfs = readRootfs(record),
+        osRelease = readOsRelease(record),
     )
+}
+
+/** The os-release identity a record carries; absent or malformed values read as not yet read. */
+private fun readOsRelease(record: JSONObject): OsReleaseInfo? {
+    val value = record.optJSONObject("osRelease") ?: return null
+    val id = value.optString("id")
+    val idLike = value.optJSONArray("idLike")?.let { list ->
+        (0 until list.length()).mapNotNull { list.optString(it).takeIf(String::isNotBlank) }
+    }.orEmpty()
+    val versionId = value.optString("versionId").ifBlank { null }
+    return OsReleaseInfo(id = id, idLike = idLike, versionId = versionId)
 }
 
 /** The plugin runtime reference a record carries; absent or malformed values read as none. */
@@ -186,6 +199,7 @@ internal fun encodeEnvironmentRecords(environments: List<LinuxEnvironment>): Str
                 .put("profileId", env.profileId ?: JSONObject.NULL)
                 .put("lastUsedAt", env.lastUsedAt ?: JSONObject.NULL)
                 .put("rootfs", env.rootfs?.let(::rootfsJson) ?: JSONObject.NULL)
+                .put("osRelease", env.osRelease?.let(::osReleaseJson) ?: JSONObject.NULL)
                 .put(
                     "pluginRuntime",
                     env.pluginRuntime?.let {
@@ -222,6 +236,11 @@ private fun readRootfs(record: JSONObject): RootfsSource? {
         entryPrefix = value.optString("entryPrefix").ifEmpty { null },
     )
 }
+
+private fun osReleaseJson(info: OsReleaseInfo): JSONObject = JSONObject()
+    .put("id", info.id)
+    .put("idLike", JSONArray(info.idLike))
+    .put("versionId", info.versionId ?: JSONObject.NULL)
 
 private fun rootfsJson(source: RootfsSource): JSONObject = JSONObject()
     .put("itemId", source.itemId)

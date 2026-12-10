@@ -71,6 +71,7 @@ import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.PackageOrigin
+import dev.zerotermux.environment.distributionOfId
 import dev.zerotermux.environment.formatBytes
 import dev.zerotermux.environment.label
 import dev.zerotermux.environment.ui.DistributionIcon
@@ -88,7 +89,6 @@ import dev.zerotermux.plugins.PluginTaskInfo
 import dev.zerotermux.plugins.capabilityChanges
 import dev.zerotermux.plugins.compareVersions
 import dev.zerotermux.plugins.declaredChanges
-import dev.zerotermux.plugins.distribution
 import dev.zerotermux.plugins.labelRes
 import java.text.DateFormat
 import java.util.Date
@@ -100,9 +100,14 @@ import androidx.compose.animation.AnimatedVisibility
 
 private enum class PluginFilter(val label: Int) { All(R.string.filter_all), Installed(R.string.filter_installed), Updates(R.string.filter_updates) }
 
+/** The os-release words an entry declares, shown as their distribution names when known. */
+@Composable
+private fun environmentWordsText(words: Set<String>?): List<String>? =
+    words?.sorted()?.map { word -> distributionOfId(word)?.let { stringResource(it.label) } ?: word }
+
 @Composable
 private fun worksInText(entry: PluginEntry): String = pluginScopeText(
-    environments = entry.worksIn?.map { stringResource(it.label) },
+    environments = environmentWordsText(entry.environments),
     runtimes = entry.runtimes?.map { stringResource(it.shortLabel) },
 )
 
@@ -331,7 +336,7 @@ internal fun PluginDetail(
     // A plugin that only contributes data files ignores environment scope, so offering
     // "installed in" would promise a choice that changes nothing.
     val scopeMatters = !entry.dataOnly
-    val needsChoice = scopeMatters && (entry.worksIn != null || entry.runtimes != null)
+    val needsChoice = scopeMatters && (entry.environments != null || entry.runtimes != null)
     val isReal = entry.installed != null
     val tampered = entry.installed?.tampered == true
     fun requestInstall() {
@@ -821,7 +826,7 @@ internal fun PluginImportConfirm(
                     DetailSection(stringResource(R.string.plugin_works_in)) {
                         Text(
                             pluginScopeText(
-                                environments = manifest.environments?.map { stringResource(it.distribution.label) },
+                                environments = environmentWordsText(manifest.environments),
                                 runtimes = null,
                             ),
                             style = MaterialTheme.typography.bodyMedium,

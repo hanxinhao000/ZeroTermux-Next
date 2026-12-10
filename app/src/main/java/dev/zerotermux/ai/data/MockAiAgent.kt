@@ -5,7 +5,7 @@ import dev.zerotermux.ai.AgentReply
 import dev.zerotermux.ai.AgentStep
 import dev.zerotermux.ai.AgentText
 import dev.zerotermux.ai.AgentTurn
-import dev.zerotermux.ai.PackageManager
+import dev.zerotermux.environment.PackageManager
 import dev.zerotermux.environment.Distribution
 import kotlinx.coroutines.delay
 

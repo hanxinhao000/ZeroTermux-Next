@@ -31,7 +31,7 @@ internal fun rememberPluginInfoRows(
 ): List<PluginInfoRow> {
     val supported = remember(environment.id) { runtime.supportsScripts(environment) }
     val specs = remember(environment.id, plugins, supported) {
-        if (supported) plugins.infoRowsFor(environment) else emptyList()
+        if (supported) plugins.infoRowsFor(environment, profiles.profileFor(environment)) else emptyList()
     }
     var results by remember { mutableStateOf<Map<String, PluginCallResult>>(emptyMap()) }
     LaunchedEffect(specs) {

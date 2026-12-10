@@ -15,6 +15,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import dev.zerotermux.environment.OsReleaseInfo
+import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.plugins.data.DecodedResponse
 import dev.zerotermux.plugins.data.PluginScriptLaunch
 import dev.zerotermux.plugins.data.PluginScriptProtocol
@@ -44,9 +46,21 @@ class PluginScriptTest {
         dataDir = "$filesDir/plugin-data/dev.example.mirror",
     )
 
-    private fun request(kind: PluginKind = PluginKind.Info) = PluginRequest(
+    private fun request(
+        kind: PluginKind = PluginKind.Info,
+        environment: PluginEnvironmentInfo = PluginEnvironmentInfo(
+            id = 7,
+            os = OsReleaseInfo("debian", listOf("debian"), "13"),
+            runtime = RuntimeKind.PRoot,
+            root = true,
+        ),
+        locale: String = "en-US",
+        values: Map<String, Any?> = emptyMap(),
+    ) = PluginRequest(
         kind = kind,
-        environment = PluginEnvironmentInfo(7, PluginEnvironment.Debian),
+        locale = locale,
+        environment = environment,
+        values = values,
     )
 
     /** The "spec" argument of every -b option, in order. */
@@ -64,7 +78,13 @@ class PluginScriptTest {
             PluginScriptProtocol.encodeRequest(
                 PluginRequest(
                     kind = PluginKind.PanelSubmit,
-                    environment = PluginEnvironmentInfo(7, PluginEnvironment.Ubuntu),
+                    locale = "fr-CA",
+                    environment = PluginEnvironmentInfo(
+                        id = 7,
+                        os = OsReleaseInfo("ubuntu", listOf("debian"), "24.04"),
+                        runtime = RuntimeKind.ChrootNg,
+                        root = false,
+                    ),
                     values = mapOf(
                         "mirror" to " tuna",
                         "retries" to 2,
@@ -77,9 +97,16 @@ class PluginScriptTest {
         )
         assertEquals(PluginScriptProtocol.PROTOCOL_VERSION, json.getInt("protocol"))
         assertEquals("panel.submit", json.getString("kind"))
+        assertEquals("fr-CA", json.getString("locale"))
         val environment = json.getJSONObject("environment")
         assertEquals(7L, environment.getLong("id"))
-        assertEquals("ubuntu", environment.getString("distribution"))
+        val os = environment.getJSONObject("os")
+        assertEquals("ubuntu", os.getString("id"))
+        assertEquals(listOf("debian"), (0 until os.getJSONArray("idLike").length())
+            .map { os.getJSONArray("idLike").getString(it) })
+        assertEquals("24.04", os.getString("versionId"))
+        assertEquals("chroot-ng", environment.getString("runtime"))
+        assertFalse(environment.getBoolean("root"))
 
         val values = json.getJSONObject("values")
         assertEquals(" tuna", values.getString("mirror"))
@@ -88,6 +115,89 @@ class PluginScriptTest {
         assertEquals(1, values.getJSONObject("nested").getJSONArray("a").getInt(0))
         assertEquals(2, values.getJSONObject("nested").getJSONArray("a").getInt(1))
         assertTrue(values.isNull("nothing"))
+    }
+
+    @Test
+    fun encodeRequestWritesNullOsVersionAndEveryRuntimeName() {
+        val json = JSONObject(
+            PluginScriptProtocol.encodeRequest(
+                request(
+                    environment = PluginEnvironmentInfo(
+                        id = 1,
+                        os = OsReleaseInfo("alpine"),
+                        runtime = RuntimeKind.Chroot,
+                        root = true,
+                    ),
+                ),
+            ),
+        )
+        val os = json.getJSONObject("environment").getJSONObject("os")
+        assertTrue(os.isNull("versionId"))
+        assertEquals(0, os.getJSONArray("idLike").length())
+
+        val names = mapOf(
+            RuntimeKind.PRoot to "proot",
+            RuntimeKind.Chroot to "chroot",
+            RuntimeKind.ChrootNg to "chroot-ng",
+            RuntimeKind.Termux to "termux",
+            RuntimeKind.Plugin to "plugin",
+        )
+        for ((runtime, wire) in names) {
+            val env = json.getJSONObject("environment").put("runtime", runtime.scriptWireName)
+            assertEquals(wire, env.getString("runtime"))
+        }
+    }
+
+    @Test
+    fun environmentVariablesMirrorTheRequest() {
+        val variables = PluginScriptProtocol.environmentVariables(
+            request(
+                kind = PluginKind.Action,
+                values = mapOf(
+                    "mirror" to "tuna",
+                    "retries" to 2,
+                    "force" to true,
+                    "nested" to mapOf("a" to 1),
+                    "bad key" to "x",
+                ),
+            ),
+        )
+        assertEquals(
+            mapOf(
+                "ZT_PROTOCOL" to "2",
+                "ZT_KIND" to "action",
+                "ZT_LOCALE" to "en-US",
+                "ZT_ENV_ID" to "7",
+                "ZT_OS_ID" to "debian",
+                "ZT_OS_ID_LIKE" to "debian",
+                "ZT_OS_VERSION_ID" to "13",
+                "ZT_RUNTIME" to "proot",
+                "ZT_ROOT" to "1",
+                "ZT_VALUE_mirror" to "tuna",
+                "ZT_VALUE_retries" to "2",
+                "ZT_VALUE_force" to "true",
+            ),
+            variables,
+        )
+    }
+
+    @Test
+    fun environmentVariablesMarkMissingOsFactsEmpty() {
+        val variables = PluginScriptProtocol.environmentVariables(
+            request(
+                environment = PluginEnvironmentInfo(
+                    id = 3,
+                    os = OsReleaseInfo.EMPTY,
+                    runtime = RuntimeKind.Termux,
+                    root = false,
+                ),
+            ),
+        )
+        assertEquals("", variables["ZT_OS_ID"])
+        assertEquals("", variables["ZT_OS_ID_LIKE"])
+        assertEquals("", variables["ZT_OS_VERSION_ID"])
+        assertEquals("termux", variables["ZT_RUNTIME"])
+        assertEquals("0", variables["ZT_ROOT"])
     }
 
     @Test

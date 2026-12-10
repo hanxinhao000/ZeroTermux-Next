@@ -33,14 +33,14 @@ internal object PluginTaskPlan {
     }
 
     /**
-     * The environments [task] runs in: the ones [plugin] applies to that can host scripts.
-     * The predicate keeps this pure — the caller passes `PluginRuntime::supportsScripts`,
-     * which also requires the environment's files to be on the device.
+     * The environments [task] runs in: the ones [plugin] applies to where its scripts may
+     * run — the predicate keeps this pure; the caller combines `PluginRuntime::supportsScripts`
+     * (runtime plus files on disk) with the manifest's `environments`/`requires` rules.
      */
     fun envsFor(
         plugin: InstalledPlugin,
         environments: List<LinuxEnvironment>,
-        supportsScripts: (LinuxEnvironment) -> Boolean,
+        scriptApplies: (LinuxEnvironment) -> Boolean,
     ): List<LinuxEnvironment> =
-        environments.filter { plugin.appliesTo(it) && supportsScripts(it) }
+        environments.filter { plugin.appliesTo(it) && scriptApplies(it) }
 }

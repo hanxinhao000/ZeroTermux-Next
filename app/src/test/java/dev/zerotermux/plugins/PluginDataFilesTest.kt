@@ -180,12 +180,12 @@ class PluginDataFilesTest {
         assertEquals(3, parsed.fields.size)
         assertEquals(PanelFieldType.Text, parsed.fields[0].type)
         assertEquals("mirror", parsed.fields[0].key)
-        assertEquals("镜像", parsed.fields[0].label.zh)
+        assertEquals("镜像", parsed.fields[0].label.texts["zh"])
         assertEquals(PanelFieldType.Toggle, parsed.fields[1].type)
         assertEquals(PanelFieldType.Choice, parsed.fields[2].type)
         assertEquals(listOf("cn", "global"), parsed.fields[2].options.map { it.value })
-        assertEquals("Apply", parsed.submitLabel?.en)
-        assertEquals("应用", parsed.submitLabel?.zh)
+        assertEquals("Apply", parsed.submitLabel?.texts?.get("en"))
+        assertEquals("应用", parsed.submitLabel?.texts?.get("zh"))
     }
 
     @Test
@@ -249,11 +249,11 @@ class PluginDataFilesTest {
 
     @Test
     fun panelFieldValueCoercesToFieldType() {
-        val text = PanelField("t", LocalizedText("T", null), PanelFieldType.Text, emptyList())
-        val toggle = PanelField("o", LocalizedText("O", null), PanelFieldType.Toggle, emptyList())
+        val text = PanelField("t", LocalizedText(mapOf("en" to "T")), PanelFieldType.Text, emptyList())
+        val toggle = PanelField("o", LocalizedText(mapOf("en" to "O")), PanelFieldType.Toggle, emptyList())
         val choice = PanelField(
-            "c", LocalizedText("C", null), PanelFieldType.Choice,
-            listOf(PanelOption("x", LocalizedText("X", null))),
+            "c", LocalizedText(mapOf("en" to "C")), PanelFieldType.Choice,
+            listOf(PanelOption("x", LocalizedText(mapOf("en" to "X")))),
         )
         val values = mapOf<String, Any?>("t" to 42, "o" to "true", "c" to "x")
         assertEquals("42", panelFieldValue(text, values))

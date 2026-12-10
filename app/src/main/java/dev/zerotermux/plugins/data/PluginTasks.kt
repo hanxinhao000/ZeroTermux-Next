@@ -11,6 +11,7 @@ import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginTaskInfo
+import dev.zerotermux.plugins.scriptsApplyTo
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -109,7 +110,11 @@ internal object PluginTasks {
         // A job dispatched before its cancel landed still must not run a stopped task.
         if (taskPrefs(app).getBoolean("stopped:${PluginTaskPlan.key(pluginId, taskId)}", false)) return
         val environments = EnvironmentListing.backend(app).snapshot.value.environments
-        val envs = PluginTaskPlan.envsFor(plugin, environments, pluginRuntime(app)::supportsScripts)
+        val envs = PluginTaskPlan.envsFor(plugin, environments) { env ->
+            // task.run launches with no profile, so root resolves the same way here.
+            pluginRuntime(app).supportsScripts(env) &&
+                plugin.manifest.scriptsApplyTo(env, null)
+        }
         var ok: Boolean? = null
         var message: String? = null
         var ran = 0

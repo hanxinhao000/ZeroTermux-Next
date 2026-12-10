@@ -25,7 +25,7 @@ class PluginPackageTest {
 
     private var zipCounter = 0
 
-    private val manifestJson = """{"schema":1,"id":"dev.example.test","version":"1.0.0"}"""
+    private val manifestJson = """{"schema":2,"id":"dev.example.test","version":"1.0.0"}"""
 
     private fun testManifest(
         id: String = "dev.example.test",
@@ -35,14 +35,15 @@ class PluginPackageTest {
         id = id,
         version = version,
         minAppVersion = 1,
-        name = LocalizedText("Test", null),
-        summary = LocalizedText("Test plugin", null),
-        description = LocalizedText("A test plugin", null),
+        name = LocalizedText(mapOf("en" to "Test")),
+        summary = LocalizedText(mapOf("en" to "Test plugin")),
+        description = LocalizedText(mapOf("en" to "A test plugin")),
         developer = "Tester",
         license = "MIT",
         sourceUrl = "https://example.com/test",
         environments = null,
         capabilities = emptySet(),
+        requires = PluginRequires(),
         contributions = contributions,
     )
 
@@ -147,12 +148,12 @@ class PluginPackageTest {
     fun inspectAcceptsValidPackage() {
         val contributions = PluginContributions(
             colorSchemes = listOf(
-                ColorSchemeContribution("dark", LocalizedText("Dark", null), "colors/dark.json"),
+                ColorSchemeContribution("dark", LocalizedText(mapOf("en" to "Dark")), "colors/dark.json"),
             ),
             terminalActions = listOf(
                 TerminalActionContribution(
                     id = "switch",
-                    title = LocalizedText("Switch", null),
+                    title = LocalizedText(mapOf("en" to "Switch")),
                     script = "scripts/switch.sh",
                     panel = null,
                 ),
@@ -277,12 +278,12 @@ class PluginPackageTest {
     fun inspectRejectsManifestMissingFile() {
         val contributions = PluginContributions(
             infoRows = listOf(
-                InfoRowContribution("last", LocalizedText("Last", null), "scripts/last.sh"),
+                InfoRowContribution("last", LocalizedText(mapOf("en" to "Last")), "scripts/last.sh"),
             ),
             runtimes = listOf(
                 RuntimeContribution(
                     id = "qemu",
-                    name = LocalizedText("QEMU", null),
+                    name = LocalizedText(mapOf("en" to "QEMU")),
                     create = "rt/create.sh",
                     start = "rt/start.sh",
                     stop = "rt/stop.sh",

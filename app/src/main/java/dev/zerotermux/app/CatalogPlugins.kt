@@ -9,7 +9,6 @@ import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.PluginPackageRequest
 import dev.zerotermux.plugins.dataOnly
 import dev.zerotermux.plugins.declaredChanges
-import dev.zerotermux.plugins.distribution
 import dev.zerotermux.plugins.labelRes
 import dev.zerotermux.plugins.ui.toEntry
 
@@ -33,7 +32,7 @@ internal fun PluginItem.toEntry(installed: InstalledPlugin?): PluginEntry {
         sourceUrl = manifest.sourceUrl,
         feedbackUrl = manifest.feedbackUrl,
         icon = null,
-        worksIn = manifest.environments?.map { it.distribution }?.toList(),
+        environments = manifest.environments,
         runtimes = runtimes,
         uiChanges = changes.ui.map { it.labelRes },
         execChanges = changes.exec.map { it.labelRes },

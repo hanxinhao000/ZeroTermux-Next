@@ -13,14 +13,13 @@ import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.plugins.pluginScopeFacts
 
 /**
- * Plugin text in the app's language: Chinese when the app runs in Chinese, English otherwise.
- * Catalog entries carry already-resolved strings in [LocalizedText.en] with a null [LocalizedText.zh].
+ * Plugin text in the app's language: the text object's own BCP 47 resolution against the
+ * interface locale — full tag, then language part, then `en`.
  */
 @Composable
-internal fun LocalizedText.resolve(): String {
-    val isZh = LocalConfiguration.current.locales[0]?.language?.startsWith("zh") == true
-    return if (isZh) zh ?: en else en
-}
+internal fun LocalizedText.resolve(): String = resolve(
+    LocalConfiguration.current.locales[0]?.toLanguageTag().orEmpty(),
+)
 
 /**
  * The "works in" scope as one line, shared by the market row, the plugin detail page and the

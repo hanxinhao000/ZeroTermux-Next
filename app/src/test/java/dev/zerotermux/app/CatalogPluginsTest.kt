@@ -1,7 +1,6 @@
 package dev.zerotermux.app
 
 import dev.zerotermux.catalog.CatalogOrigin
-import dev.zerotermux.environment.Distribution
 import dev.zerotermux.catalog.PluginItem
 import dev.zerotermux.environment.PackageOrigin
 import dev.zerotermux.environment.RuntimeKind
@@ -9,10 +8,10 @@ import dev.zerotermux.plugins.ColorSchemeContribution
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginContributions
-import dev.zerotermux.plugins.PluginEnvironment
 import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.PluginInstall
 import dev.zerotermux.plugins.PluginManifest
+import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.plugins.TerminalActionContribution
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,15 +35,16 @@ class CatalogPluginsTest {
         id = id,
         version = version,
         minAppVersion = 1,
-        name = LocalizedText("Plugin", "插件"),
-        summary = LocalizedText("Summary", null),
-        description = LocalizedText("About", null),
+        name = LocalizedText(mapOf("en" to "Plugin", "zh" to "插件")),
+        summary = LocalizedText(mapOf("en" to "Summary")),
+        description = LocalizedText(mapOf("en" to "About")),
         developer = "dev",
         license = "MIT",
         sourceUrl = "https://example.com/src",
         feedbackUrl = "https://example.com/issues",
-        environments = setOf(PluginEnvironment.Debian, PluginEnvironment.Ubuntu),
+        environments = setOf("debian", "ubuntu"),
         capabilities = emptySet(),
+        requires = PluginRequires(),
         contributions = contributions,
     )
 
@@ -88,7 +88,7 @@ class CatalogPluginsTest {
         assertTrue(entry.verified)
         assertEquals("9.6k", entry.installs)
         assertEquals(setOf(RuntimeKind.PRoot), entry.runtimes)
-        assertEquals(listOf(Distribution.Debian, Distribution.Ubuntu), entry.worksIn)
+        assertEquals(setOf("debian", "ubuntu"), entry.environments)
         assertTrue(entry.dataOnly)
         assertEquals("1.0.0", entry.version)
         assertNull(entry.installed)
@@ -106,14 +106,14 @@ class CatalogPluginsTest {
         val scripted = pluginManifest(
             contributions = PluginContributions(
                 terminalActions = listOf(
-                    TerminalActionContribution("a", LocalizedText("A", null), script = "a.sh", panel = null),
+                    TerminalActionContribution("a", LocalizedText(mapOf("en" to "A")), script = "a.sh", panel = null),
                 ),
             ),
         )
         assertFalse(item(manifest = scripted).toEntry(null).dataOnly)
         val schemes = pluginManifest(
             contributions = PluginContributions(
-                colorSchemes = listOf(ColorSchemeContribution("c", LocalizedText("C", null), "c.json")),
+                colorSchemes = listOf(ColorSchemeContribution("c", LocalizedText(mapOf("en" to "C")), "c.json")),
             ),
         )
         assertTrue(item(manifest = schemes).toEntry(null).dataOnly)
@@ -149,9 +149,9 @@ class CatalogPluginsTest {
 
     private fun entry(id: String, origin: PackageOrigin?) = PluginEntry(
         id = id,
-        name = LocalizedText(id, null),
-        summary = LocalizedText("s", null),
-        about = LocalizedText("a", null),
+        name = LocalizedText(mapOf("en" to id)),
+        summary = LocalizedText(mapOf("en" to "s")),
+        about = LocalizedText(mapOf("en" to "a")),
         developer = "d",
         verified = false,
         version = "1.0.0",
@@ -160,7 +160,7 @@ class CatalogPluginsTest {
         sourceUrl = "https://example.com",
         feedbackUrl = null,
         icon = null,
-        worksIn = null,
+        environments = null,
         runtimes = null,
         uiChanges = emptyList(),
         execChanges = emptyList(),
