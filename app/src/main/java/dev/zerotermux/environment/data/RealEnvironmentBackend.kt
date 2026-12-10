@@ -315,7 +315,7 @@ internal class RealEnvironmentBackend(
         return existing.id
     }
 
-    override fun newSession(id: Long): Long? {
+    override fun newSession(id: Long, title: String?): Long? {
         if (synchronized(lock) { id in deletingIds }) return null
         val env = currentEnvironment(id) ?: return null
         if (env.status !in setOf(EnvironmentStatus.Running, EnvironmentStatus.Ready)) return null
@@ -330,6 +330,7 @@ internal class RealEnvironmentBackend(
             directory = "~",
             lastCommand = null,
             lastActiveAt = now,
+            title = title,
         )
         terminals += session
         markUsed(id, now)
@@ -346,8 +347,12 @@ internal class RealEnvironmentBackend(
     override fun touchSession(sessionId: Long) {
         val session = terminals.find { it.id == sessionId } ?: return
         val now = System.currentTimeMillis()
+        // A session whose process already exited carries its status into the record
+        // once, so the tab can show it after the process is gone.
+        val ended = sessions.exitCode(sessionId)
+        val update = if (ended != null && session.exitCode == null) session.copy(exitCode = ended) else session
         terminals.removeIf { it.id == sessionId }
-        terminals += session.copy(lastActiveAt = now)
+        terminals += update.copy(lastActiveAt = now)
         markUsed(session.environmentId, now)
         refresh()
     }

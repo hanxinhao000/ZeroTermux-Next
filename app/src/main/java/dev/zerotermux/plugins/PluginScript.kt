@@ -1,16 +1,17 @@
 package dev.zerotermux.plugins
 
 /**
- * The call protocol between the app and plugin scripts (doc/runtime.md, Plugins). The app
- * writes a [PluginRequest] as one JSON object to the script's standard input and
- * reads a [PluginResponse] back from its standard output; standard error goes to
- * the log. Scripts run inside an environment as the user, launched through the
- * runtime engines by the data layer.
+ * The call protocol between the app and plugin scripts, version 2 (doc/plugins.md, Script
+ * protocol). The app writes one JSON request object to the script's standard input — or a
+ * request file for session runs — plus the `ZT_*` environment variables, and reads JSON
+ * Lines back from its standard output: event lines while it runs and a final line carrying
+ * `ok` as the response. Standard error goes to the log. Scripts run inside an environment
+ * as the user, launched through the runtime engines by the data layer.
  *
- * JSON values in [PluginRequest.values], [PluginResponse.values] and
- * [PluginResponse.items] are plain Kotlin data: strings, booleans, numbers,
- * null, maps and lists. Numbers keep the type org.json parsed them into
- * (Integer, Long or Double); callers should read them as [Number].
+ * JSON values in request `values`, [PluginResponse.values] and [PluginResponse.items]
+ * are plain Kotlin data: strings, booleans, numbers, null, maps and lists. Numbers keep
+ * the type org.json parsed them into (Integer, Long or Double); callers should read them
+ * as [Number].
  */
 
 /** What the script is asked to do; [wireName] is the request's "kind". */
@@ -32,20 +33,6 @@ internal enum class PluginKind(val wireName: String) {
     TaskRun("task.run"),
 }
 
-/** The environment a script runs in, sent as the request's "environment". */
-internal data class PluginEnvironmentInfo(
-    val id: Long,
-    val distribution: PluginEnvironment,
-)
-
-/** The JSON object written to the script's standard input. */
-internal data class PluginRequest(
-    val kind: PluginKind,
-    val environment: PluginEnvironmentInfo,
-    /** Form values, action parameters or task input; an empty object when unused. */
-    val values: Map<String, Any?> = emptyMap(),
-)
-
 /**
  * The JSON object read back from the script's standard output. Only the fields
  * the protocol defines are kept; unknown fields are ignored. Which fields are
@@ -64,7 +51,25 @@ internal data class PluginResponse(
     val command: String? = null,
     /** `runtime.status`: the runtime's own state word, such as "running" or "stopped". */
     val state: String? = null,
+    /** A URI the interface may offer to open once the person confirms it (doc/plugins.md). */
+    val open: String? = null,
 )
+
+/**
+ * A non-response line of a script's standard output (protocol 2): every line is one JSON
+ * object, the one carrying `ok` is the final response and the rest are events. Events may
+ * appear in any call kind; which ones a caller acts on is its own choice.
+ */
+internal sealed interface PluginScriptEvent {
+    /** 0 to 1 completion; [value] null means the script cannot say how far it is. */
+    data class Progress(val value: Double?) : PluginScriptEvent
+
+    /** One line of status text; each new one replaces the previous. */
+    data class Status(val text: String) : PluginScriptEvent
+
+    /** A URI the script wants opened; the latest one replaces the previous (services). */
+    data class Open(val uri: String) : PluginScriptEvent
+}
 
 /** Why a script call failed before or without a usable response. */
 internal enum class ScriptFailureKind {
@@ -76,7 +81,7 @@ internal enum class ScriptFailureKind {
     ExitCode,
     /** Standard output was not a valid protocol response. */
     InvalidJson,
-    /** The response was valid JSON but had no usable "ok" field. */
+    /** Standard output ended without a line carrying `ok`. */
     MissingOk,
     /** A persistent call's process exited before it could be handed to the caller. */
     EarlyExit,
@@ -110,4 +115,13 @@ internal sealed interface PluginScriptResult {
 
     /** The call failed; [failure] carries the kind and whatever output existed. */
     data class Failed(val failure: ScriptFailure) : PluginScriptResult
+}
+
+/** The outcome of a background run once its process ended. */
+internal sealed interface BackgroundScriptResult {
+    data class Responded(val response: PluginResponse) : BackgroundScriptResult
+    data class Failed(val failure: ScriptFailure) : BackgroundScriptResult
+
+    /** The person cancelled the run; kept apart from [Failed] so it is not reported as an error. */
+    data object Cancelled : BackgroundScriptResult
 }

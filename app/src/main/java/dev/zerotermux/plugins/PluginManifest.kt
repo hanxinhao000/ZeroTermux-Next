@@ -66,10 +66,19 @@ internal data class TerminalActionContribution(
     val script: String?,
     /** Id of a panel contributed by the same plugin. */
     val panel: String?,
+    /** How the script runs; background keeps it in the app's registry, session opens a terminal. */
+    val run: PluginRunMode = PluginRunMode.Background,
 )
 
 /** A form or list the app draws with its own components; [script] supplies and receives the data. */
-internal data class PanelContribution(val id: String, val title: LocalizedText, val schema: String, val script: String)
+internal data class PanelContribution(
+    val id: String,
+    val title: LocalizedText,
+    val schema: String,
+    val script: String,
+    /** How panel.submit runs; panel.load always answers inside its own timeout. */
+    val run: PluginRunMode = PluginRunMode.Background,
+)
 
 /** One line of text on the environment details page, produced by [script]. */
 internal data class InfoRowContribution(val id: String, val label: LocalizedText, val script: String)

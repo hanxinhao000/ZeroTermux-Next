@@ -69,18 +69,20 @@
 
 ### 终端操作 `terminalActions`
 
-终端“更多”菜单里的一项。`script` 在当前会话所在的环境里运行（调用种类 `action`）；`panel` 打开本插件 `panels` 里声明的面板。两者给且只给一个，`panel` 必须指向同一插件声明的面板 id。
+终端“更多”菜单里的一项。`script` 在当前会话所在的环境里运行（调用种类 `action`）；`panel` 打开本插件 `panels` 里声明的面板。两者给且只给一个，`panel` 必须指向同一插件声明的面板 id。`run` 决定脚本怎么跑（见“脚本协议”）：`"background"`（缺省）在应用后台运行，可取消，关掉页面不中断；`"session"` 在该环境新开一个终端会话运行脚本，标题取 `title`。
 
 ```json
 "terminalActions": [
   {"id": "switch", "title": {"en": "Switch mirror", "zh": "切换镜像"}, "script": "scripts/switch.sh"},
+  {"id": "flashed", "title": {"en": "Flash firmware", "zh": "刷写固件"},
+   "script": "scripts/flash.sh", "run": "session"},
   {"id": "choose", "title": {"en": "Choose mirror", "zh": "选择镜像"}, "panel": "mirrors"}
 ]
 ```
 
 ### 面板 `panels`
 
-应用用自己的组件画的表单或列表。`schema` 是包内的 JSON 文件，描述面板的结构；`script` 应答 `panel.load`（返回表单的当前值 `values`，列表面板另返回条目 `items`）和 `panel.submit`（收到用户提交的 `values`）。
+应用用自己的组件画的表单或列表。`schema` 是包内的 JSON 文件，描述面板的结构；`script` 应答 `panel.load`（返回表单的当前值 `values`，列表面板另返回条目 `items`）和 `panel.submit`（收到用户提交的 `values`）。`run` 只影响 `panel.submit`：`"background"`（缺省）在后台运行，`"session"` 在终端会话里运行（没有回应可回给面板）；`panel.load` 总在自己的超时内运行。
 
 面板结构文件的格式：
 
@@ -269,31 +271,57 @@ mirror.ztplugin
 
 ## 脚本协议
 
-每个脚本调用都是一次独立的进程：应用通过运行引擎在环境里以 `/bin/sh <脚本>` 启动它（Termux 环境用 `$PREFIX/bin/sh`），脚本路径相对插件根，与清单里写的路径一致。脚本从标准输入读一个 JSON 请求，把一个 JSON 回应写到标准输出；标准错误进日志，供排错。
+每个脚本调用都是一次进程：应用通过运行引擎在环境里以 `/bin/sh <脚本>` 启动它（Termux 环境用 `$PREFIX/bin/sh`），脚本路径相对插件根，与清单里写的路径一致。协议版本为 `2`。
+
+用户触发的脚本贡献（终端操作、面板提交）可声明 `"run"` 决定怎么跑：
+
+- `"background"`（缺省）：脚本在应用后台运行，关掉面板或离开页面不中断；界面可随时重新连上看进度与结果，也可以取消。应用向脚本进程组先发 SIGTERM，10 秒后仍未退出则 SIGKILL，结果记为“已取消”，与失败区分。应用进程被系统杀死时运行随之结束，下次启动不恢复，登记里记为“已中断”。
+- `"session"`：应用在该环境新开一个终端会话运行脚本，会话标题取贡献的 `title`；标准输入输出就是终端本身，请求 JSON 写入临时文件，路径放在环境变量 `ZT_REQUEST`，脚本结束后文件删除。用户可 Ctrl-C；脚本结束后会话保留并标明退出码。
+
+`panel.load`、`info`、`runtime.*`、`task.run` 不受 `run` 字段影响，仍按下面的超时表运行；它们的标准输出同样是 JSON Lines，事件行可以出现在任何 `kind` 的调用里（例如 `panel.load` 的 `{"status": "…"}` 显示“正在测量”这类中间状态）。
 
 ### 请求
 
-标准输入是一个 JSON 对象，应用写完后关闭：
+标准输入是一个 JSON 对象，应用写完后关闭；`session` 运行改为写入 `ZT_REQUEST` 指向的临时文件：
 
 ```json
 {
-  "protocol": 1,
-  "kind": "info",
-  "environment": {"id": 7, "distribution": "debian"},
-  "values": {}
+  "protocol": 2,
+  "kind": "panel.submit",
+  "locale": "zh-CN",
+  "environment": {"id": 7, "os": {"id": "ubuntu", "idLike": ["debian"], "versionId": "26.04"}, "runtime": "proot", "root": true},
+  "values": {"mirror": "tuna"}
 }
 ```
 
-- `protocol`：协议版本，当前为 `1`。
+- `protocol`：协议版本，当前为 `2`。
 - `kind`：调用种类，取值 `action`、`panel.load`、`panel.submit`、`info`、`runtime.create`、`runtime.start`、`runtime.stop`、`runtime.status`、`task.run`。
-- `environment`：脚本运行在哪个环境里。`id` 是应用记录的环境编号，`distribution` 是发行版名，取值 `termux`、`debian`、`ubuntu`、`alpine`、`other`。
+- `locale`：应用当前界面语言的 BCP 47 标签（如 `zh-CN`、`en`、`fr`）。脚本自己给出的文字（`error`、`message`、`text`、事件里的 `status`、动态选项的 `label`）是纯字符串，由脚本按 `locale` 选语言。
+- `environment`：脚本运行的环境；不针对环境的调用为 `null`。`os` 是环境的 os-release：`id` 是 `ID`，`idLike` 是 `ID_LIKE` 拆出的词，`versionId` 是 `VERSION_ID`（读不到时缺省）。`runtime` 取值 `proot`、`chroot`、`chroot-ng`、`termux`、`plugin`；`root` 表示脚本是否以 uid 0 运行（PRoot 的假 root、chroot 的真 root 为 true；chroot-ng、Termux 为 false）。
 - `values`：调用带的参数对象。面板提交时是用户填的表单值，终端操作可带参数，后台任务可带输入；不需要时是空对象。值可以是字符串、数字、布尔、null、对象和数组。
 
 脚本按 `kind` 分支处理；同一份脚本可能收到多种 `kind`（例如面板的 `script` 同时应答 `panel.load` 与 `panel.submit`）。
 
-### 回应
+为了让 POSIX sh 脚本不解析 JSON，应用同时设置环境变量：`ZT_PROTOCOL=2`、`ZT_KIND`、`ZT_LOCALE`、`ZT_ENV_ID`、`ZT_OS_ID`、`ZT_OS_ID_LIKE`（空格分隔）、`ZT_OS_VERSION_ID`、`ZT_RUNTIME`、`ZT_ROOT`（`1`/`0`）；`values` 里顶层的字符串、数字、布尔值各设 `ZT_VALUE_<键>`（键只允许字母、数字、`_`，含 `-` 的键不设变量）。
 
-标准输出必须是且只能是一个 JSON 对象：
+### 回应与事件
+
+标准输出是 JSON Lines：每行一个 JSON 对象。含 `ok` 字段的那一行是最终回应，必须是最后一行；其余行是事件：
+
+```json
+{"progress": 0.4}
+{"progress": null}
+{"status": "正在刷新软件包索引"}
+{"open": "https://example.com/report"}
+```
+
+- `{"progress": 0.4}`：0 到 1 的进度；`{"progress": null}` 表示不确定进度。
+- `{"status": "…"}`：一句状态，替换上一句。
+- `{"open": "…"}`：一个可打开的地址，最新一个生效；最终回应里也可带 `open`（见下）。
+
+事件行可以出现在任何 `kind` 的调用里；应答之后再输出任何行都算输出无效。例外是 `runtime.start`：它的应答是第一个含 `ok` 的 JSON 行，应答之后脚本继续运行作为监管进程，之后的行只按事件处理。
+
+最终回应是一个 JSON 对象：
 
 ```json
 {"ok": true, "text": "当前镜像：mirrors.tuna.tsinghua.edu.cn"}
@@ -307,16 +335,17 @@ mirror.ztplugin
 - `items`：数组，列表面板的条目。
 - `command`：字符串，`runtime.start` 与 `runtime.status` 回应可带；之后在该环境新打开的会话运行这条命令。
 - `state`：字符串，`runtime.status` 回应的运行时状态词；应用识别 `running`、`stopped`、`failed`。
+- `open`：字符串，最终回应可带；界面请用户确认后用系统方式打开（`https`、`vnc` 等任意 scheme；`intent:`、`file:`、`content:` 拒绝）。
 
-`ok` 之外的字段按需要选用；值为 `null` 等同于没有；字段类型不对整个回应无效。标准输出上不要打印任何其他内容：日志、调试信息一律写标准错误，否则回应解析失败。例外是 `runtime.start`：它的应答是第一个完整的 JSON 对象，应答之后脚本继续运行作为监管进程，之后打印的内容不再参与协议。
+`ok` 之外的字段按需要选用；值为 `null` 等同于没有；字段类型不对整个回应无效。除 JSON Lines 的行外不要在标准输出打印任何内容：日志、调试信息一律写标准错误，否则输出解析失败。
 
 ### 各调用的超时与输出上限
 
-| `kind` | 默认超时 |
+| `kind` | 超时 |
 | --- | --- |
 | `info` | 10 秒 |
-| `panel.load`、`panel.submit` | 30 秒 |
-| `action` | 10 分钟 |
+| `panel.load` | 30 秒 |
+| `action`、`panel.submit` 等用户触发的贡献 | 无上限：background 靠用户取消，session 由用户结束 |
 | `runtime.*`、`task.run` | 由调用方决定，没有默认值 |
 
 标准输出上限 256 KB，超出即终止；标准错误只保留最后 64 KB。超时或超限都会终止进程并按失败处理。
@@ -324,7 +353,7 @@ mirror.ztplugin
 ### 失败时界面显示什么
 
 - 回应里有非空的 `error`：显示它。
-- 否则界面按失败种类显示自己的文案（用户界面语言），脚本的标准错误不进界面。失败种类有：超时、输出超限、退出码非 0、标准输出不是合法 JSON、回应缺 `ok`；常驻调用（`runtime.start`）里进程应答后退出，算“提前退出”，不算 JSON 无效。
+- 否则界面按失败种类显示自己的文案（用户界面语言），脚本的标准错误不进界面。失败种类有：超时、输出超限、退出码非 0、标准输出不是合法 JSON、回应缺 `ok`；常驻调用（`runtime.start`）里进程应答后退出，算“提前退出”，不算 JSON 无效。background 运行另有“已取消”（用户取消）与“已中断”（应用进程被杀死）两种终态，都不是失败。
 - 标准错误只保留最后 64 KB 并写入应用日志（logcat，标签 `PluginRuntime`），连同失败种类、退出码一起，用于排错。
 - 退出码非 0 一律算调用失败，即使脚本输出了合法 JSON：回应仍会被读取，`error` 优先用于显示。正常结束请以退出码 0 加 `{"ok": ...}` 收尾。
 
@@ -337,6 +366,7 @@ mirror.ztplugin
 | `ZT_PLUGIN_DIR` | `/opt/zerotermux/plugins/<插件标识>` | `$PREFIX/opt/zerotermux/plugins/<插件标识>` |
 | `ZT_PLUGIN_DATA` | `/var/lib/zerotermux/plugins/<插件标识>` | `$PREFIX/var/lib/zerotermux/plugins/<插件标识>` |
 | `ZT_PLUGIN_ID` | 插件标识 | 插件标识 |
+| `ZT_REQUEST` | 仅 `run: "session"`：请求 JSON 所在的临时文件路径，会话结束后删除 | 同左 |
 
 `$PREFIX` 在 Termux 环境里是 `/data/data/com.termux/files/usr`。
 
@@ -425,8 +455,10 @@ else:
 脚本协议只是标准输入输出上的 JSON，在任何有 `sh` 的机器上都能手动试，不需要 Android：
 
 ```sh
-printf '%s' '{"protocol":1,"kind":"info","environment":{"id":0,"distribution":"debian"},"values":{}}' \
-  | ZT_PLUGIN_DIR=$PWD ZT_PLUGIN_DATA=/tmp/zt-plugin-data ZT_PLUGIN_ID=dev.example.mirror \
+printf '%s' '{"protocol":2,"kind":"info","locale":"en","environment":null,"values":{}}' \
+  | ZT_PROTOCOL=2 ZT_KIND=info ZT_LOCALE=en ZT_ENV_ID= ZT_OS_ID= ZT_OS_ID_LIKE= \
+    ZT_OS_VERSION_ID= ZT_RUNTIME= ZT_ROOT=0 \
+    ZT_PLUGIN_DIR=$PWD ZT_PLUGIN_DATA=/tmp/zt-plugin-data ZT_PLUGIN_ID=dev.example.mirror \
   /bin/sh scripts/mirror.sh
 ```
 

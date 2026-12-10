@@ -42,7 +42,9 @@ internal interface EnvironmentBackend {
     fun repair(id: Long)
     /** Returns the most recent session of the environment, creating one when none is open. */
     fun openSession(id: Long): Long?
-    fun newSession(id: Long): Long?
+
+    /** Opens a new session; [title] labels it (a plugin run's contribution title), null for plain sessions. */
+    fun newSession(id: Long, title: String? = null): Long?
     fun closeSession(sessionId: Long)
     fun touchSession(sessionId: Long)
     fun createEnvironment(
@@ -266,7 +268,7 @@ internal class MockEnvironmentBackend(
         return existing.id
     }
 
-    override fun newSession(id: Long): Long? {
+    override fun newSession(id: Long, title: String?): Long? {
         var created: TerminalSession? = null
         state.update { current ->
             // A retried CAS attempt must not leak the previous attempt's session.
@@ -280,7 +282,7 @@ internal class MockEnvironmentBackend(
             val now = System.currentTimeMillis()
             val number = (current.terminals.filter { it.environmentId == id }
                 .maxOfOrNull { it.number } ?: 0) + 1
-            val session = TerminalSession(nextSessionId.getAndIncrement(), id, number, "~", null, now)
+            val session = TerminalSession(nextSessionId.getAndIncrement(), id, number, "~", null, now, title = title)
             created = session
             current.copy(
                 terminals = current.terminals + session,

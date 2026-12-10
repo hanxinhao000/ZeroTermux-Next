@@ -69,18 +69,20 @@ Once the user picks the layout on the terminal page, the row above the input sho
 
 ### Terminal actions `terminalActions`
 
-An item in the terminal's "More" menu. `script` runs inside the environment of the current session (call kind `action`); `panel` opens a panel declared in the same plugin's `panels`. Give exactly one of the two; `panel` must name a panel id the same plugin declares.
+An item in the terminal's "More" menu. `script` runs inside the environment of the current session (call kind `action`); `panel` opens a panel declared in the same plugin's `panels`. Give exactly one of the two; `panel` must name a panel id the same plugin declares. `run` chooses how the script runs (see "Script protocol"): `"background"` (the default) runs it in the app's background registry, cancellable and unaffected by leaving the page; `"session"` opens a new terminal session in that environment running the script, titled with `title`.
 
 ```json
 "terminalActions": [
   {"id": "switch", "title": {"en": "Switch mirror", "zh": "切换镜像"}, "script": "scripts/switch.sh"},
+  {"id": "flashed", "title": {"en": "Flash firmware", "zh": "刷写固件"},
+   "script": "scripts/flash.sh", "run": "session"},
   {"id": "choose", "title": {"en": "Choose mirror", "zh": "选择镜像"}, "panel": "mirrors"}
 ]
 ```
 
 ### Panels `panels`
 
-A form or list the app draws with its own components. `schema` is a JSON file inside the package describing the panel's structure; `script` answers `panel.load` (returning the form's current `values`, plus `items` for a list panel) and `panel.submit` (receiving the `values` the user submitted).
+A form or list the app draws with its own components. `schema` is a JSON file inside the package describing the panel's structure; `script` answers `panel.load` (returning the form's current `values`, plus `items` for a list panel) and `panel.submit` (receiving the `values` the user submitted). `run` affects only `panel.submit`: `"background"` (the default) runs it in the background, `"session"` runs it in a terminal session (which has no reply channel back to the panel); `panel.load` always runs inside its own timeout.
 
 The schema file's format:
 
@@ -269,31 +271,57 @@ Unused `contributes` keys may be omitted; unrecognized fields are ignored, but a
 
 ## Script protocol
 
-Every script call is a separate process: the app starts it inside the environment as `/bin/sh <script>` (Termux environments use `$PREFIX/bin/sh`), with the script path relative to the plugin root as written in the manifest. The script reads one JSON request from standard input and writes one JSON response to standard output; standard error goes to the log for troubleshooting.
+Every script call is a process: the app starts it inside the environment as `/bin/sh <script>` (Termux environments use `$PREFIX/bin/sh`), with the script path relative to the plugin root as written in the manifest. The protocol version is `2`.
+
+User-triggered script contributions (terminal actions, panel submits) may declare `"run"` to choose how they run:
+
+- `"background"` (the default): the script runs in the app's background registry — closing the panel or leaving the page does not stop it, and the interface can reattach at any time to watch progress and the result, or cancel. The app sends SIGTERM to the script's process group first and SIGKILL after 10 seconds; the result is recorded as "cancelled", distinct from a failure. If the app process is killed by the system the run ends with it and is not resumed; the registry marks it "interrupted" on the next launch.
+- `"session"`: the app opens a new terminal session in that environment running the script, titled with the contribution's `title`; standard input and output are the terminal itself, and the request JSON goes to a temporary file whose path is in the `ZT_REQUEST` environment variable, deleted when the session ends. The user can Ctrl-C; when the script exits the session stays open marked with its exit code.
+
+`panel.load`, `info`, `runtime.*` and `task.run` ignore the `run` field and still run under the timeouts below; their standard output is JSON Lines too, and event lines may appear in calls of any `kind` (a `panel.load` `{"status": "…"}` shows an intermediate state like "measuring 12 mirrors").
 
 ### Requests
 
-Standard input is one JSON object, which the app closes after writing:
+Standard input is one JSON object, which the app closes after writing; a `session` run writes it to the file `ZT_REQUEST` points at instead:
 
 ```json
 {
-  "protocol": 1,
-  "kind": "info",
-  "environment": {"id": 7, "distribution": "debian"},
-  "values": {}
+  "protocol": 2,
+  "kind": "panel.submit",
+  "locale": "zh-CN",
+  "environment": {"id": 7, "os": {"id": "ubuntu", "idLike": ["debian"], "versionId": "26.04"}, "runtime": "proot", "root": true},
+  "values": {"mirror": "tuna"}
 }
 ```
 
-- `protocol`: protocol version, currently `1`.
+- `protocol`: protocol version, currently `2`.
 - `kind`: the call kind: `action`, `panel.load`, `panel.submit`, `info`, `runtime.create`, `runtime.start`, `runtime.stop`, `runtime.status`, or `task.run`.
-- `environment`: where the script runs. `id` is the app's record number for the environment; `distribution` is the distribution name, one of `termux`, `debian`, `ubuntu`, `alpine`, `other`.
+- `locale`: the app's current UI language as a BCP 47 tag (e.g. `zh-CN`, `en`, `fr`). Text the script produces itself (`error`, `message`, `text`, an event's `status`, a dynamic option's `label`) is a plain string; the script picks the language by `locale`.
+- `environment`: where the script runs; `null` for calls not tied to an environment. `os` is the environment's os-release: `id` is `ID`, `idLike` the words of `ID_LIKE`, `versionId` is `VERSION_ID` (absent when unreadable). `runtime` is one of `proot`, `chroot`, `chroot-ng`, `termux`, `plugin`; `root` says whether the script runs as uid 0 (true for PRoot's fake root and chroot's real root; false for chroot-ng and Termux).
 - `values`: the call's argument object: the form values on panel submit, parameters for terminal actions, input for background tasks; an empty object when unused. Values may be strings, numbers, booleans, null, objects, and arrays.
 
 Branch on `kind`; the same script may receive several kinds (a panel's `script` answers both `panel.load` and `panel.submit`).
 
-### Responses
+So POSIX sh scripts do not have to parse JSON, the app also sets environment variables: `ZT_PROTOCOL=2`, `ZT_KIND`, `ZT_LOCALE`, `ZT_ENV_ID`, `ZT_OS_ID`, `ZT_OS_ID_LIKE` (space-separated), `ZT_OS_VERSION_ID`, `ZT_RUNTIME`, `ZT_ROOT` (`1`/`0`); each top-level string, number or boolean in `values` also sets `ZT_VALUE_<key>` (keys allow letters, digits and `_` only; keys containing `-` get no variable).
 
-Standard output must be exactly one JSON object:
+### Responses and events
+
+Standard output is JSON Lines: one JSON object per line. The line carrying `ok` is the final response and must be the last line; every other line is an event:
+
+```json
+{"progress": 0.4}
+{"progress": null}
+{"status": "Refreshing package lists"}
+{"open": "https://example.com/report"}
+```
+
+- `{"progress": 0.4}`: progress from 0 to 1; `{"progress": null}` means indeterminate.
+- `{"status": "…"}`: one line of status, replacing the previous one.
+- `{"open": "…"}`: an openable address; the latest one wins, as does `open` on the final response (below).
+
+Event lines may appear in calls of any `kind`; any output after the response line invalidates the output. One exception is `runtime.start`: its answer is the first line carrying `ok`, after which the script keeps running as the supervisor and later lines are read as events only.
+
+The final response is one JSON object:
 
 ```json
 {"ok": true, "text": "current mirror: mirrors.tuna.tsinghua.edu.cn"}
@@ -307,16 +335,17 @@ Standard output must be exactly one JSON object:
 - `items`: array; entries of a list panel.
 - `command`: string; a `runtime.start` or `runtime.status` response may carry it — sessions opened in that environment afterwards run this command.
 - `state`: string; the runtime's state word in a `runtime.status` response; the app recognises `running`, `stopped` and `failed`.
+- `open`: string; the final response may carry it — the interface asks the user to confirm, then opens it with the system handler (any scheme such as `https` or `vnc`; `intent:`, `file:` and `content:` are refused).
 
-Use the fields the call needs; a `null` value counts as absent, and a wrongly typed field invalidates the whole response. Print nothing else to standard output: logs and debug output go to standard error, or the response fails to parse. One exception is `runtime.start`: its answer is the first complete JSON object, after which the script keeps running as the supervisor and anything it prints later stays out of the protocol.
+Use the fields the call needs; a `null` value counts as absent, and a wrongly typed field invalidates the whole response. Print nothing but JSON Lines to standard output: logs and debug output go to standard error, or the output fails to parse.
 
 ### Timeouts and output limits per call
 
-| `kind` | Default timeout |
+| `kind` | Timeout |
 | --- | --- |
 | `info` | 10 seconds |
-| `panel.load`, `panel.submit` | 30 seconds |
-| `action` | 10 minutes |
+| `panel.load` | 30 seconds |
+| `action`, `panel.submit` and other user-triggered contributions | none: background runs end by cancellation, session runs by the user |
 | `runtime.*`, `task.run` | set by the caller, no default |
 
 Standard output is capped at 256 KB and the process is killed past it; standard error keeps only the last 64 KB. Timeout or overflow terminates the process and counts as a failure.
@@ -324,7 +353,7 @@ Standard output is capped at 256 KB and the process is killed past it; standard 
 ### What the interface shows on failure
 
 - A non-blank `error` in the response is shown.
-- Otherwise the interface shows its own text for the failure kind, in the user's language; the script's standard error never reaches the interface. Failure kinds: timeout, output too large, non-zero exit code, standard output not valid JSON, or a response without `ok`; in a persistent call (`runtime.start`) a process that exits after answering counts as an early exit, not invalid JSON.
+- Otherwise the interface shows its own text for the failure kind, in the user's language; the script's standard error never reaches the interface. Failure kinds: timeout, output too large, non-zero exit code, standard output not valid JSON, or a response without `ok`; in a persistent call (`runtime.start`) a process that exits after answering counts as an early exit, not invalid JSON. A background run also has two non-failure terminal states — "cancelled" (the user cancelled) and "interrupted" (the app process was killed) — kept apart from failures.
 - Standard error keeps only the last 64 KB and goes to the app log (logcat, tag `PluginRuntime`) together with the failure kind and exit code, for troubleshooting.
 - A non-zero exit code always fails the call even when the script printed valid JSON: the response is still read and `error` is preferred for display. End normally with exit code 0 and a `{"ok": ...}` object.
 
@@ -337,6 +366,7 @@ Inside the environment, the plugin's files and data directory appear as binds at
 | `ZT_PLUGIN_DIR` | `/opt/zerotermux/plugins/<plugin id>` | `$PREFIX/opt/zerotermux/plugins/<plugin id>` |
 | `ZT_PLUGIN_DATA` | `/var/lib/zerotermux/plugins/<plugin id>` | `$PREFIX/var/lib/zerotermux/plugins/<plugin id>` |
 | `ZT_PLUGIN_ID` | the plugin id | the plugin id |
+| `ZT_REQUEST` | `run: "session"` only: path of the temporary file holding the request JSON, deleted when the session ends | same |
 
 `$PREFIX` in a Termux environment is `/data/data/com.termux/files/usr`.
 
@@ -427,8 +457,10 @@ The `plugin.json` rules are in the section above; locally you can first confirm 
 The script protocol is just JSON on standard input and output, so it can be tried by hand on any machine with `sh`, no Android needed:
 
 ```sh
-printf '%s' '{"protocol":1,"kind":"info","environment":{"id":0,"distribution":"debian"},"values":{}}' \
-  | ZT_PLUGIN_DIR=$PWD ZT_PLUGIN_DATA=/tmp/zt-plugin-data ZT_PLUGIN_ID=dev.example.mirror \
+printf '%s' '{"protocol":2,"kind":"info","locale":"en","environment":null,"values":{}}' \
+  | ZT_PROTOCOL=2 ZT_KIND=info ZT_LOCALE=en ZT_ENV_ID= ZT_OS_ID= ZT_OS_ID_LIKE= \
+    ZT_OS_VERSION_ID= ZT_RUNTIME= ZT_ROOT=0 \
+    ZT_PLUGIN_DIR=$PWD ZT_PLUGIN_DATA=/tmp/zt-plugin-data ZT_PLUGIN_ID=dev.example.mirror \
   /bin/sh scripts/mirror.sh
 ```
 

@@ -38,9 +38,15 @@ import dev.zerotermux.environment.data.PendingExportDocuments
 import dev.zerotermux.environment.data.deleteExportDocument
 import dev.zerotermux.environment.label
 import dev.zerotermux.plugins.InstalledPlugin
+import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.PluginKind
+import dev.zerotermux.plugins.PluginResponse
+import dev.zerotermux.plugins.PluginRunMode
+import dev.zerotermux.plugins.PluginRunResult
+import dev.zerotermux.plugins.PluginRunStart
+import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.settings.Destination
 import dev.zerotermux.settings.data.AppLanguages
 import dev.zerotermux.settings.data.PermissionReminders
@@ -74,6 +80,7 @@ import kotlinx.coroutines.flow.stateIn
 import dev.zerotermux.plugins.data.PluginCatalog
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginPackageDownloads
+import dev.zerotermux.plugins.data.PluginRequestV2
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.plugins.data.PluginTasks
 import dev.zerotermux.report.ProblemReportDraft
@@ -207,6 +214,13 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     )
     /** The process-lived session host the environment backend and the service share. */
     private val sessions = RealSessions.host(application)
+    /**
+     * User-triggered plugin runs (protocol 2 `run`): background processes and session
+     * launches registered app-wide so closing the panel or page does not stop them.
+     */
+    val pluginRuns = PluginRuns(
+        application, viewModelScope, pluginRuntime, backend, sessions,
+    ) { session, environment, profile -> terminalTransport(session, environment, profile) }
     /** Each terminal session's command line and AI, kept here so they survive the terminal page. */
     val workspace = TerminalWorkspace(viewModelScope, screenTextEnabled = { ai.settings.value.ready }).also { workspace ->
         // An SSH session only takes the AI's input while its link is up; a dropped link means
@@ -222,6 +236,11 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     init {
         problemReports.installCrashHandler()
         PluginTasks.start(application)
+        // The plugins package cannot see the settings package, so the app layer tells it
+        // which language tag plugin scripts should localize against.
+        PluginRequestV2.locale = {
+            AppLanguages.current(getApplication()).tag ?: java.util.Locale.getDefault().toLanguageTag()
+        }
         // The shared store always builds without examples; the market's example installs
         // follow the mock-data switch exactly as the old per-view-model store did.
         plugins.setExamples(backend.snapshot.value.showExamples)
@@ -454,10 +473,91 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     /** A terminal plugin action's outcome; the terminal page shows it once and clears it. */
     val pluginActionResult = MutableStateFlow<PluginCallResult?>(null)
 
-    fun runPluginAction(plugin: InstalledPlugin, environment: LinuxEnvironment, profile: RuntimeProfile?, script: String) {
+    /**
+     * Runs a terminal action's script contribution: `background` goes through the run
+     * registry and this suspends for its outcome; `session` opens a terminal session and
+     * returns at once — the session itself is the result the person watches.
+     */
+    fun runPluginAction(
+        plugin: InstalledPlugin,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        action: TerminalActionContribution,
+    ) {
+        val script = action.script ?: return
         viewModelScope.launch {
-            pluginActionResult.value = pluginRuntime.call(plugin, environment, profile, PluginKind.Action, script)
+            pluginActionResult.value = when (action.run) {
+                PluginRunMode.Session -> when (
+                    val started = pluginRuns.start(
+                        plugin, environment, profile, PluginKind.Action, script,
+                        mode = PluginRunMode.Session, title = action.title, contributionId = action.id,
+                    )
+                ) {
+                    // The session itself is the result the person watches; only a start
+                    // that never happened reports back through the dialog.
+                    is PluginRunStart.Started -> null
+                    is PluginRunStart.Failed -> PluginCallResult.Failed(started.kind, started.message)
+                    PluginRunStart.Unsupported -> PluginCallResult.Unsupported
+                }
+                PluginRunMode.Background -> when (
+                    val started = pluginRuns.start(
+                        plugin, environment, profile, PluginKind.Action, script,
+                        mode = PluginRunMode.Background, title = action.title, contributionId = action.id,
+                    )
+                ) {
+                    is PluginRunStart.Started ->
+                        pluginRuns.awaitResult(started.runId)?.toPluginCallResult()
+                    is PluginRunStart.Failed -> PluginCallResult.Failed(started.kind, started.message)
+                    PluginRunStart.Unsupported -> PluginCallResult.Unsupported
+                }
+            }
         }
+    }
+
+    /** A panel submit goes through the same run dispatch; a session submit has no reply channel. */
+    suspend fun submitPluginPanel(
+        plugin: InstalledPlugin,
+        panel: PanelContribution,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        values: Map<String, Any?>,
+    ): PluginCallResult {
+        val script = panel.script
+        return when (panel.run) {
+            PluginRunMode.Session -> when (
+                val started = pluginRuns.start(
+                    plugin, environment, profile, PluginKind.PanelSubmit, script, values,
+                    mode = PluginRunMode.Session, title = panel.title, contributionId = panel.id,
+                )
+            ) {
+                // A session submit has no reply channel; the terminal session is the report.
+                is PluginRunStart.Started -> PluginCallResult.Responded(PluginResponse(ok = true))
+                is PluginRunStart.Failed -> PluginCallResult.Failed(started.kind, started.message)
+                PluginRunStart.Unsupported -> PluginCallResult.Unsupported
+            }
+            PluginRunMode.Background -> when (
+                val started = pluginRuns.start(
+                    plugin, environment, profile, PluginKind.PanelSubmit, script, values,
+                    mode = PluginRunMode.Background, title = panel.title, contributionId = panel.id,
+                )
+            ) {
+                is PluginRunStart.Started ->
+                    pluginRuns.awaitResult(started.runId)?.toPluginCallResult()
+                        ?: PluginCallResult.Failed(kind = null, message = null)
+                is PluginRunStart.Failed -> PluginCallResult.Failed(started.kind, started.message)
+                PluginRunStart.Unsupported -> PluginCallResult.Unsupported
+            }
+        }
+    }
+
+    /** The registry's terminal state as the call result the existing dialogs understand. */
+    private fun PluginRunResult?.toPluginCallResult(): PluginCallResult? = when (this) {
+        is PluginRunResult.Succeeded ->
+            PluginCallResult.Responded(PluginResponse(ok = true, message = message, open = open))
+        is PluginRunResult.Failed -> PluginCallResult.Failed(kind, message, open)
+        PluginRunResult.Cancelled, PluginRunResult.Interrupted, null ->
+            PluginCallResult.Failed(kind = null, message = null)
+        is PluginRunResult.SessionEnded -> PluginCallResult.Responded(PluginResponse(ok = true))
     }
 
     /** The detail page's task switch; the scheduler reads the same process-wide store. */

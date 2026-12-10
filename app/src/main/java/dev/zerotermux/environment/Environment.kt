@@ -191,6 +191,10 @@ internal data class TerminalSession(
     val lastActiveAt: Long,
     /** A foreground program still running in the session, such as an editor or a server. */
     val runningProgram: String? = null,
+    /** A label the session was opened with — a plugin run's contribution title; null for plain sessions. */
+    val title: String? = null,
+    /** The exit status the session's process reported; null while it runs or for mock sessions. */
+    val exitCode: Int? = null,
 )
 
 internal data class EnvironmentSnapshot(

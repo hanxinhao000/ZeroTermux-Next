@@ -4,20 +4,20 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import dev.zerotermux.plugins.PluginKind
-import dev.zerotermux.plugins.PluginRequest
 import dev.zerotermux.plugins.PluginResponse
+import dev.zerotermux.plugins.PluginScriptEvent
 import dev.zerotermux.plugins.PluginScriptResult
 import dev.zerotermux.plugins.ScriptFailure
 import dev.zerotermux.plugins.ScriptFailureKind
 
 /**
- * Encoding, limits and failure reporting of the plugin script protocol. Pure
- * functions over the types in `plugins/PluginScript.kt`; the process mechanics
- * live in [PluginScriptRunner].
+ * Encoding, limits, event-stream decoding and failure reporting of the plugin script
+ * protocol. Pure functions and the line decoder over the types in
+ * `plugins/PluginScript.kt`; the process mechanics live in [PluginScriptRunner].
  */
 internal object PluginScriptProtocol {
 
-    const val PROTOCOL_VERSION = 1
+    const val PROTOCOL_VERSION = 2
 
     /** Standard output cap for every call; the runner kills the script past it. */
     const val DEFAULT_MAX_OUTPUT = 256 * 1024
@@ -28,34 +28,117 @@ internal object PluginScriptProtocol {
     /** Grace period between `destroy()` and `destroyForcibly()` when a call times out. */
     const val KILL_GRACE_MS = 2_000L
 
+    /** Grace period between SIGTERM and SIGKILL when a person cancels a background run. */
+    const val CANCEL_GRACE_MS = 10_000L
+
     /**
-     * The default timeout per call kind, in milliseconds. `runtime.*` and
-     * `task.run` have no default: their callers decide, because creating or
-     * stopping an environment and scheduled work have no meaningful bound.
+     * The default timeout per call kind, in milliseconds. Calls a person triggers run in the
+     * background registry or a session and have no default at all; `runtime.*` and `task.run`
+     * likewise have none because their callers decide.
      */
     fun defaultTimeoutMs(kind: PluginKind): Long? = when (kind) {
         PluginKind.Info -> 10_000L
-        PluginKind.PanelLoad, PluginKind.PanelSubmit -> 30_000L
-        PluginKind.Action -> 600_000L
+        PluginKind.PanelLoad -> 30_000L
+        PluginKind.Action, PluginKind.PanelSubmit,
         PluginKind.RuntimeCreate, PluginKind.RuntimeStart, PluginKind.RuntimeStop,
         PluginKind.RuntimeStatus, PluginKind.TaskRun -> null
     }
 
-    /** The request as the single JSON object written to the script's standard input. */
-    fun encodeRequest(request: PluginRequest): String {
-        val environment = JSONObject()
-            .put("id", request.environment.id)
-            .put("distribution", request.environment.distribution.name.lowercase())
-        val values = JSONObject()
-        for ((key, value) in request.values) {
-            values.put(key, JSONObject.wrap(value))
+    /**
+     * Folds the script's standard output — one JSON object per line — into the call's
+     * outcome. The first line carrying `ok` is the final response and must be the last
+     * line; every other line is an event handed to [onEvent]. With [eventsAfterResponse]
+     * (persistent calls) lines after the response keep arriving as events instead of
+     * failing the call. The first malformed line makes the whole output invalid.
+     */
+    internal class StreamDecoder(private val eventsAfterResponse: Boolean = false) {
+        /** The decoded final response; null until the `ok` line arrives and validates. */
+        var response: PluginResponse? = null
+            private set
+
+        /** Why the output was rejected, when a line could not be used. */
+        var invalid: String? = null
+            private set
+
+        /**
+         * The stream has its answer: an `ok` line arrived, or a malformed line already
+         * doomed it. Persistent callers stop waiting on this.
+         */
+        val responded: Boolean get() = sawOk || invalid != null
+
+        private var sawOk = false
+
+        fun feed(line: String, onEvent: (PluginScriptEvent) -> Unit = {}) {
+            if (invalid != null || line.isBlank()) return
+            if (sawOk) {
+                if (eventsAfterResponse) {
+                    // A persistent script keeps writing after its answer; only event-shaped
+                    // objects reach the caller, everything else is ignored like log noise.
+                    val document = parseJsonDocument(line)
+                    val json = (document as? JsonDocument.Parsed)?.value
+                    if (json is JSONObject && !json.has("ok")) {
+                        decodeEvent(json)?.let(onEvent)
+                    }
+                } else {
+                    invalid = "data after the final response"
+                }
+                return
+            }
+            when (val decoded = decodeLine(line)) {
+                is ScriptLine.Invalid -> invalid = decoded.detail
+                is ScriptLine.Response -> {
+                    sawOk = true
+                    when (val result = decodeResponse(decoded.text)) {
+                        is DecodedResponse.Response -> response = result.response
+                        is DecodedResponse.Invalid -> invalid = result.detail
+                        DecodedResponse.MissingOk -> invalid = "response has no boolean ok"
+                    }
+                }
+                is ScriptLine.Event -> onEvent(decoded.event)
+                ScriptLine.Ignored -> Unit
+            }
         }
-        return JSONObject()
-            .put("protocol", PROTOCOL_VERSION)
-            .put("kind", request.kind.wireName)
-            .put("environment", environment)
-            .put("values", values)
-            .toString()
+    }
+
+    /** What one output line turned out to be. */
+    private sealed interface ScriptLine {
+        /** A line carrying `ok`; [text] is the raw line for [decodeResponse]. */
+        data class Response(val text: String) : ScriptLine
+        data class Event(val event: PluginScriptEvent) : ScriptLine
+
+        /** Valid JSON that is neither a response nor a known event; future kinds may use it. */
+        data object Ignored : ScriptLine
+        data class Invalid(val detail: String) : ScriptLine
+    }
+
+    private fun decodeLine(line: String): ScriptLine {
+        val document = parseJsonDocument(line)
+        if (document is JsonDocument.Invalid) return ScriptLine.Invalid(document.detail)
+        val json = (document as JsonDocument.Parsed).value
+        if (json !is JSONObject) return ScriptLine.Invalid("not a JSON object")
+        return when {
+            json.has("ok") -> ScriptLine.Response(line)
+            else -> decodeEvent(json)?.let { ScriptLine.Event(it) } ?: ScriptLine.Ignored
+        }
+    }
+
+    /**
+     * The event a non-response line carries, or null when it is a JSON object the protocol
+     * does not define an event for. A malformed event value (a `progress` outside 0–1, a
+     * non-string `status`) is ignored like any unknown object rather than failing the call.
+     */
+    private fun decodeEvent(json: JSONObject): PluginScriptEvent? = when {
+        json.has("progress") -> when {
+            json.isNull("progress") -> PluginScriptEvent.Progress(null)
+            json.opt("progress") is Number ->
+                (json.opt("progress") as Number).toDouble()
+                    .takeIf { it in 0.0..1.0 }
+                    ?.let { PluginScriptEvent.Progress(it) }
+            else -> null
+        }
+        json.has("status") -> (json.opt("status") as? String)?.let { PluginScriptEvent.Status(it) }
+        json.has("open") -> (json.opt("open") as? String)?.let { PluginScriptEvent.Open(it) }
+        else -> null
     }
 
     /**
@@ -82,6 +165,7 @@ internal object PluginScriptProtocol {
                 items = json.reqItems("items"),
                 command = json.reqText("command"),
                 state = json.reqText("state"),
+                open = json.reqText("open"),
             )
             DecodedResponse.Response(response)
         } catch (e: JSONException) {
@@ -105,7 +189,7 @@ internal object PluginScriptProtocol {
         exitCode: Int,
         timedOut: Boolean,
         stdoutOverflowed: Boolean,
-        stdout: String,
+        decoder: StreamDecoder,
         stderrTail: String,
     ): PluginScriptResult {
         if (timedOut) {
@@ -118,30 +202,28 @@ internal object PluginScriptProtocol {
                 ScriptFailure(ScriptFailureKind.OutputTooLarge, stderrTail = stderrTail),
             )
         }
-        val decoded = decodeResponse(stdout)
-        val responded = (decoded as? DecodedResponse.Response)?.response
         if (exitCode != 0) {
             return PluginScriptResult.Failed(
                 ScriptFailure(
                     ScriptFailureKind.ExitCode,
                     exitCode = exitCode,
-                    response = responded,
+                    response = decoder.response,
                     stderrTail = stderrTail,
                 ),
             )
         }
-        return when (decoded) {
-            is DecodedResponse.Response -> PluginScriptResult.Responded(decoded.response)
-            is DecodedResponse.Invalid -> PluginScriptResult.Failed(
+        return when {
+            decoder.invalid != null -> PluginScriptResult.Failed(
                 ScriptFailure(
                     ScriptFailureKind.InvalidJson,
                     stderrTail = stderrTail,
-                    detail = decoded.detail,
+                    detail = decoder.invalid,
                 ),
             )
-            DecodedResponse.MissingOk -> PluginScriptResult.Failed(
+            decoder.response == null -> PluginScriptResult.Failed(
                 ScriptFailure(ScriptFailureKind.MissingOk, stderrTail = stderrTail),
             )
+            else -> PluginScriptResult.Responded(decoder.response!!)
         }
     }
 
@@ -155,14 +237,14 @@ internal object PluginScriptProtocol {
     fun exitedEarlyFailure(
         exitCode: Int,
         stdoutOverflowed: Boolean,
-        stdout: String,
+        decoder: StreamDecoder,
         stderrTail: String,
     ): ScriptFailure = when (
         val result = interpret(
             exitCode = exitCode,
             timedOut = false,
             stdoutOverflowed = stdoutOverflowed,
-            stdout = stdout,
+            decoder = decoder,
             stderrTail = stderrTail,
         )
     ) {
@@ -173,37 +255,6 @@ internal object PluginScriptProtocol {
             response = result.response,
             stderrTail = stderrTail,
         )
-    }
-
-    /**
-     * The span of the first complete top-level JSON object in [text], as `start until end`.
-     * Anything before the opening brace is ignored so a long-running script may log to
-     * standard output before its response; null while the object is still incomplete.
-     * Strings and escapes are honoured so braces inside them do not end the object early.
-     */
-    fun jsonObjectSpan(text: String): IntRange? {
-        val start = text.indexOf('{')
-        if (start < 0) return null
-        var depth = 0
-        var inString = false
-        var escaped = false
-        for (i in start until text.length) {
-            val c = text[i]
-            when {
-                inString -> when {
-                    escaped -> escaped = false
-                    c == '\\' -> escaped = true
-                    c == '"' -> inString = false
-                }
-                c == '"' -> inString = true
-                c == '{' -> depth++
-                c == '}' -> {
-                    depth--
-                    if (depth == 0) return start until i + 1
-                }
-            }
-        }
-        return null
     }
 
     private fun JSONObject.reqText(key: String): String? {

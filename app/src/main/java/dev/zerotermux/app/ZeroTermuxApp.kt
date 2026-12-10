@@ -85,6 +85,7 @@ import dev.zerotermux.plugins.PluginImportResult
 import dev.zerotermux.plugins.PluginInspection
 import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginRejectReason
+import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.TerminalPluginAction
 import dev.zerotermux.plugins.pluginsInstalledFor
 import dev.zerotermux.plugins.runtimeContributions
@@ -729,8 +730,11 @@ internal fun ZeroTermuxApp(
                             if (runningPluginAction != null) return
                             runningPluginAction = pluginActionKey(action)
                             model.runPluginAction(
-                                action.plugin, terminalEnvironment, profiles.profileFor(terminalEnvironment), script,
+                                action.plugin, terminalEnvironment,
+                                profiles.profileFor(terminalEnvironment), action.action,
                             )
+                            // A session run answers at once; its progress lives in the terminal tab.
+                            if (action.action.run == PluginRunMode.Session) runningPluginAction = null
                         }
                     }
                 }
@@ -798,7 +802,7 @@ internal fun ZeroTermuxApp(
                                 )
                             },
                             submit = { values ->
-                                model.pluginRuntime.submitPanel(
+                                model.submitPluginPanel(
                                     action.plugin, panel, terminalEnvironment,
                                     profiles.profileFor(terminalEnvironment), values,
                                 )
