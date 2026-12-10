@@ -60,7 +60,7 @@ import dev.zerotermux.plugins.PluginColorSchemeEntry
 import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.ui.resolve
 import dev.zerotermux.settings.AppearanceSettings
-import dev.zerotermux.settings.TERMINAL_FONT_SIZES
+import dev.zerotermux.plugins.TERMINAL_FONT_SIZES
 import dev.zerotermux.terminal.BuiltInSchemes
 import dev.zerotermux.terminal.terminalColor
 

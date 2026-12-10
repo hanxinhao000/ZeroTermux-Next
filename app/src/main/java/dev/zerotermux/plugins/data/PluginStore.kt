@@ -1,17 +1,15 @@
 package dev.zerotermux.plugins.data
 
-import dev.zerotermux.settings.DEFAULT_TERMINAL_FONT_SIZE
-import dev.zerotermux.settings.TERMINAL_FONT_SIZES
 import android.content.Context
 import android.util.Log
 import dev.zerotermux.BuildConfig
 import dev.zerotermux.R
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.plugins.DEFAULT_TERMINAL_FONT_SIZE
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.Plugin
-import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.PluginColorSchemeEntry
 import dev.zerotermux.plugins.PluginContributions
 import dev.zerotermux.plugins.PluginImportResult
@@ -22,6 +20,8 @@ import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginRejectDetail
 import dev.zerotermux.plugins.PluginRejectReason
 import dev.zerotermux.plugins.PluginRequires
+import dev.zerotermux.plugins.PluginTerminalColors
+import dev.zerotermux.plugins.TERMINAL_FONT_SIZES
 import dev.zerotermux.sync.SyncPluginEntry
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred

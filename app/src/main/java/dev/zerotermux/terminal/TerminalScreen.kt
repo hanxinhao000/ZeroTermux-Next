@@ -1,6 +1,6 @@
 package dev.zerotermux.terminal
 
-import dev.zerotermux.settings.DEFAULT_TERMINAL_FONT_SIZE
+import dev.zerotermux.plugins.DEFAULT_TERMINAL_FONT_SIZE
 import androidx.compose.ui.semantics.selected
 import dev.zerotermux.ai.AgentReply
 import dev.zerotermux.ai.AgentTurn

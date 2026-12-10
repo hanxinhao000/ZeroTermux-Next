@@ -1,7 +1,7 @@
 package dev.zerotermux.terminal
 
 import kotlin.math.roundToInt
-import dev.zerotermux.settings.TERMINAL_FONT_SIZES
+import dev.zerotermux.plugins.TERMINAL_FONT_SIZES
 import dev.zerotermux.R
 import androidx.core.content.res.ResourcesCompat
 import androidx.compose.ui.unit.sp

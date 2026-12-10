@@ -35,3 +35,10 @@ internal data class PluginKeyLayoutEntry(
 ) {
     val key: String get() = "$pluginId/$contributionId"
 }
+
+/**
+ * Terminal font sizes in sp the Appearance page and the pinch gesture can set. They sit with the
+ * other terminal look types here, where the store, the terminal and the settings pages all reach.
+ */
+internal val TERMINAL_FONT_SIZES = 8..28
+internal const val DEFAULT_TERMINAL_FONT_SIZE = 13
