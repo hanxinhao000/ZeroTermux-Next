@@ -1,0 +1,236 @@
+seccomp: trace ioctl(2) only for the requests PRoot handles
+
+The seccomp filter stopped the tracer for every ioctl(2), yet
+translate_syscall_enter() only rewrites or answers seven requests:
+SIOCGIFINDEX, the termios2 family TCGETS2/TCSETS2/TCSETSW2/
+TCSETSF2 and the TCSAFLUSH variant of TCSETS, and FICLONE.  Emit
+an argument check in the BPF program for ioctl(2) -- the request
+is the low word of args[1] of struct seccomp_data -- so every
+other request, isatty(3) and TIOCGWINSZ included, reaches the
+kernel without a ptrace stop.
+diff --git a/src/syscall/seccomp.c b/src/syscall/seccomp.c
+index ea71144..b6e050a 100644
+--- a/src/syscall/seccomp.c
++++ b/src/syscall/seccomp.c
+@@ -32,6 +32,9 @@
+ #include <linux/audit.h>   /* AUDIT_, */
+ #include <sys/queue.h>     /* LIST_FOREACH, */
+ #include <sys/types.h>     /* size_t, */
++#include <sys/ioctl.h>     /* _IOW(3), */
++#include <linux/sockios.h> /* SIOCGIFINDEX, */
++#include <termios.h>       /* TCGETS2, TCSETS2, TCSETSW2, TCSETSF2, */
+ #include <talloc.h>        /* talloc_*, */
+ #include <errno.h>         /* E*, */
+ #include <string.h>        /* memcpy(3), */
+@@ -121,13 +124,93 @@ static int add_trace_syscall(struct sock_fprog *program, word_t syscall, int fla
+ 	return 0;
+ }
+ 
++/* The ioctl(2) requests PRoot handles, see translate_syscall_enter():
++ * every other request is let through without a ptrace stop.  The
++ * requests TCGETS2 and friends only exist on Android, where
++ * translate_syscall_enter() rewrites them.  */
++static const uint32_t traced_ioctl_requests[] = {
++	SIOCGIFINDEX,
++#ifdef __ANDROID__
++	TCSETS + 2,		/* + TCSAFLUSH, as in translate_syscall_enter() */
++	TCGETS2,
++	TCSETS2,
++	TCSETSW2,
++	TCSETSF2,
++#endif
++	_IOW(0x94, 9, int),	/* FICLONE */
++};
++
++/* The number of BPF statements add_trace_ioctl() appends: the
++ * syscall-number compare and the request load, two statements per
++ * request, and the reload of the syscall number.  */
++#define LENGTH_TRACE_IOCTL \
++	(2 + 2 * (sizeof(traced_ioctl_requests) / sizeof(traced_ioctl_requests[0])) + 1)
++
++/**
++ * Append to @program->filter the statements that notify PRoot about
++ * the given @syscall made by a tracee only when its second argument
++ * -- the ioctl(2) request -- is one of traced_ioctl_requests[], with
++ * the given @flag.  The accumulator holds the syscall number when
++ * this is called, as after add_trace_syscall()'s compare; it is
++ * restored before returning so that the checks of the following
++ * syscalls still see it.  This function returns -errno if an error
++ * occurred, otherwise 0.
++ */
++static int add_trace_ioctl(struct sock_fprog *program, word_t syscall, int flag)
++{
++	const size_t arg_offset = offsetof(struct seccomp_data, args[1]);
++	const size_t nr_offset  = offsetof(struct seccomp_data, nr);
++	/* Skip the request load, the per-request compares and the
++	 * syscall-number reload when the syscall isn't ioctl(2).  */
++	const size_t arg_check_length =
++		1 + 2 * (sizeof(traced_ioctl_requests) / sizeof(traced_ioctl_requests[0])) + 1;
++	size_t i;
++	int status;
++
++	/* Sanity check.  */
++	if (syscall > UINT32_MAX)
++		return -ERANGE;
++
++	struct sock_filter head[2] = {
++		BPF_JUMP(BPF_JMP + BPF_JEQ + BPF_K, syscall, 0, arg_check_length),
++		BPF_STMT(BPF_LD + BPF_W + BPF_ABS, arg_offset),
++	};
++
++	DEBUG_FILTER("FILTER:     trace if syscall == %ld && ioctl request handled\n", syscall);
++
++	status = add_statements(program, 2, head);
++	if (status < 0)
++		return status;
++
++	for (i = 0; i < sizeof(traced_ioctl_requests) / sizeof(traced_ioctl_requests[0]); i++) {
++		struct sock_filter statements[2] = {
++			BPF_JUMP(BPF_JMP + BPF_JEQ + BPF_K, traced_ioctl_requests[i], 0, 1),
++			BPF_STMT(BPF_RET + BPF_K, SECCOMP_RET_TRACE + flag)
++		};
++
++		status = add_statements(program, 2, statements);
++		if (status < 0)
++			return status;
++	}
++
++	struct sock_filter reload[1] = {
++		BPF_STMT(BPF_LD + BPF_W + BPF_ABS, nr_offset)
++	};
++
++	status = add_statements(program, 1, reload);
++	if (status < 0)
++		return status;
++
++	return 0;
++}
++
+ /**
+  * Append to @program->filter the statements that allow anything (if
+- * unfiltered).  Note that @nb_traced_syscalls is used to make a
++ * unfiltered).  Note that @section_length is used to make a
+  * sanity check.  This function returns -errno if an error occurred,
+  * otherwise 0.
+  */
+-static int end_arch_section(struct sock_fprog *program, size_t nb_traced_syscalls)
++static int end_arch_section(struct sock_fprog *program, size_t section_length)
+ {
+ 	int status;
+ 
+@@ -144,7 +227,7 @@ static int end_arch_section(struct sock_fprog *program, size_t nb_traced_syscall
+ 
+ 	/* Sanity check, see start_arch_section().  */
+ 	if (   talloc_array_length(program->filter) - program->len
+-	    != LENGTH_END_SECTION + nb_traced_syscalls * LENGTH_TRACE_SYSCALL)
++	    != section_length - 1)
+ 		return -ERANGE;
+ 
+ 	return 0;
+@@ -152,22 +235,22 @@ static int end_arch_section(struct sock_fprog *program, size_t nb_traced_syscall
+ 
+ /**
+  * Append to @program->filter the statements that check the current
+- * @architecture.  Note that @nb_traced_syscalls is used to make a
+- * sanity check.  This function returns -errno if an error occurred,
++ * @architecture.  @section_length is the number of statements the
++ * section spans after the architecture check, ie. the load of the
++ * syscall number, the per-syscall statements and the trailing
++ * allow.  This function returns -errno if an error occurred,
+  * otherwise 0.
+  */
+-static int start_arch_section(struct sock_fprog *program, uint32_t arch, size_t nb_traced_syscalls)
++static int start_arch_section(struct sock_fprog *program, uint32_t arch, size_t section_length)
+ {
+ 	const size_t arch_offset    = offsetof(struct seccomp_data, arch);
+ 	const size_t syscall_offset = offsetof(struct seccomp_data, nr);
+-	const size_t section_length = LENGTH_END_SECTION +
+-					nb_traced_syscalls * LENGTH_TRACE_SYSCALL;
+ 	int status;
+ 
+ 	/* Sanity checks.  */
+ 	if (   arch_offset    > UINT32_MAX
+ 	    || syscall_offset > UINT32_MAX
+-	    || section_length > UINT32_MAX - 1)
++	    || section_length > UINT32_MAX)
+ 		return -ERANGE;
+ 
+ 	#define LENGTH_START_SECTION 4
+@@ -183,7 +266,7 @@ static int start_arch_section(struct sock_fprog *program, uint32_t arch, size_t
+ 
+ 		/* This is not the expected architecture, so jump
+ 		 * unconditionally to the end of this section.  */
+-		BPF_STMT(BPF_JMP + BPF_JA + BPF_K, section_length + 1),
++		BPF_STMT(BPF_JMP + BPF_JA + BPF_K, section_length),
+ 
+ 		/* This is the expected architecture, so load the
+ 		 * current syscall into the accumulator.  */
+@@ -191,7 +274,7 @@ static int start_arch_section(struct sock_fprog *program, uint32_t arch, size_t
+ 	};
+ 
+ 	DEBUG_FILTER("FILTER: if arch == %ld, up to %zdth statement\n",
+-		arch, nb_traced_syscalls);
++		arch, section_length);
+ 
+ 	status = add_statements(program, LENGTH_START_SECTION, statements);
+ 	if (status < 0)
+@@ -256,7 +339,7 @@ static int set_seccomp_filters(const FilteredSysnum *sysnums)
+ 	size_t nb_archs = sizeof(seccomp_archs) / sizeof(SeccompArch);
+ 
+ 	struct sock_fprog program = { .len = 0, .filter = NULL };
+-	size_t nb_traced_syscalls;
++	size_t section_length;
+ 	size_t i, j, k;
+ 	int status;
+ 
+@@ -268,19 +351,24 @@ static int set_seccomp_filters(const FilteredSysnum *sysnums)
+ 	for (i = 0; i < nb_archs; i++) {
+ 		word_t syscall;
+ 
+-		nb_traced_syscalls = 0;
+-
+-		/* Pre-compute the number of traced syscalls for this architecture.  */
++		/* Pre-compute the number of statements of this
++		 * architecture's section: the load of the syscall
++		 * number, the statements of each traced syscall --
++		 * ioctl(2) gets its own since it is only traced for
++		 * the requests PRoot handles -- and the allow.  */
++		section_length = 2;
+ 		for (j = 0; j < seccomp_archs[i].nb_abis; j++) {
+ 			for (k = 0; sysnums[k].value != PR_void; k++) {
+ 				syscall = detranslate_sysnum(seccomp_archs[i].abis[j], sysnums[k].value);
+-				if (syscall != SYSCALL_AVOIDER)
+-					nb_traced_syscalls++;
++				if (syscall == SYSCALL_AVOIDER)
++					continue;
++				section_length += (sysnums[k].value == PR_ioctl)
++					? LENGTH_TRACE_IOCTL : LENGTH_TRACE_SYSCALL;
+ 			}
+ 		}
+ 
+ 		/* Filter: if handled architecture */
+-		status = start_arch_section(&program, seccomp_archs[i].value, nb_traced_syscalls);
++		status = start_arch_section(&program, seccomp_archs[i].value, section_length);
+ 		if (status < 0)
+ 			goto end;
+ 
+@@ -292,14 +380,17 @@ static int set_seccomp_filters(const FilteredSysnum *sysnums)
+ 					continue;
+ 
+ 				/* Filter: trace if handled syscall */
+-				status = add_trace_syscall(&program, syscall, sysnums[k].flags);
++				if (sysnums[k].value == PR_ioctl)
++					status = add_trace_ioctl(&program, syscall, sysnums[k].flags);
++				else
++					status = add_trace_syscall(&program, syscall, sysnums[k].flags);
+ 				if (status < 0)
+ 					goto end;
+ 			}
+ 		}
+ 
+ 		/* Filter: allow untraced syscalls for this architecture */
+-		status = end_arch_section(&program, nb_traced_syscalls);
++		status = end_arch_section(&program, section_length);
+ 		if (status < 0)
+ 			goto end;
+ 	}
