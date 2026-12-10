@@ -782,9 +782,7 @@
     <string name="statement_nature_title">ソフトウェアの性質</string>
     <string name="statement_nature_body">本ソフトウェアはオープンソースであり、現状のまま提供されます。</string>
     <string name="statement_disclaimer">利用規約と免責事項</string>
-    <string name="statement_privacy">プライバシーポリシー</string>
     <string name="statement_view_disclaimer">利用規約と免責事項の全文を読む</string>
-    <string name="statement_view_privacy">プライバシーポリシーを読む</string>
     <string name="terminal_cursor_blink">カーソルの点滅</string>
     <string name="terminal_cursor_blink_body">オフにすると、プログラムが点滅を指定してもカーソルは点灯したままになります。</string>
     <plurals name="stop_confirmation_sessions">

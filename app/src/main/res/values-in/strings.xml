@@ -782,9 +782,7 @@
     <string name="statement_nature_title">Sifat perangkat lunak</string>
     <string name="statement_nature_body">Perangkat lunak ini bersumber terbuka dan disediakan apa adanya.</string>
     <string name="statement_disclaimer">Ketentuan penggunaan dan penafian</string>
-    <string name="statement_privacy">Kebijakan privasi</string>
     <string name="statement_view_disclaimer">Baca ketentuan penggunaan dan penafian lengkap</string>
-    <string name="statement_view_privacy">Baca kebijakan privasi</string>
     <string name="terminal_cursor_blink">Kursor berkedip</string>
     <string name="terminal_cursor_blink_body">Matikan agar kursor tetap menyala, bahkan saat program memintanya berkedip.</string>
     <plurals name="stop_confirmation_sessions">

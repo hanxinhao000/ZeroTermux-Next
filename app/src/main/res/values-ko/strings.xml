@@ -782,9 +782,7 @@
     <string name="statement_nature_title">소프트웨어 성격</string>
     <string name="statement_nature_body">이 소프트웨어는 오픈 소스이며 있는 그대로 제공됩니다.</string>
     <string name="statement_disclaimer">이용 약관 및 면책 조항</string>
-    <string name="statement_privacy">개인정보 처리방침</string>
     <string name="statement_view_disclaimer">이용 약관 및 면책 조항 전문 보기</string>
-    <string name="statement_view_privacy">개인정보 처리방침 보기</string>
     <string name="terminal_cursor_blink">커서 깜박임</string>
     <string name="terminal_cursor_blink_body">끄면 프로그램이 깜박임을 요청해도 커서가 계속 표시됩니다.</string>
     <plurals name="stop_confirmation_sessions">

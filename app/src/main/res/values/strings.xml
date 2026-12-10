@@ -891,9 +891,7 @@
     <string name="statement_nature_title">About this software</string>
     <string name="statement_nature_body">This is open-source software, provided as is.</string>
     <string name="statement_disclaimer">Terms of use and disclaimer</string>
-    <string name="statement_privacy">Privacy policy</string>
     <string name="statement_view_disclaimer">Read the full terms of use and disclaimer</string>
-    <string name="statement_view_privacy">Read the privacy policy</string>
     <string name="terminal_cursor_blink">Cursor blinks</string>
     <string name="terminal_cursor_blink_body">Turn off to keep the cursor steady, even when a program asks it to blink.</string>
 </resources>

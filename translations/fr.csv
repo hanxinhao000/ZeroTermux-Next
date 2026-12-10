@@ -843,8 +843,6 @@ statement_backup_body,,Back up important data regularly. Sync does not replace b
 statement_nature_title,,About this software,软件性质,Nature du logiciel,
 statement_nature_body,,"This is open-source software, provided as is.",本软件为开源工具，按现状提供。,Ce logiciel est open source et fourni en l'état.,
 statement_disclaimer,,Terms of use and disclaimer,使用声明与免责声明,Conditions d'utilisation et avertissement,
-statement_privacy,,Privacy policy,隐私政策,Politique de confidentialité,
 statement_view_disclaimer,,Read the full terms of use and disclaimer,查看完整使用声明与免责声明,Lire les conditions d'utilisation et l'avertissement complets,
-statement_view_privacy,,Read the privacy policy,查看隐私政策,Lire la politique de confidentialité,
 terminal_cursor_blink,,Cursor blinks,光标闪烁,Curseur clignotant,
 terminal_cursor_blink_body,,"Turn off to keep the cursor steady, even when a program asks it to blink.",关闭后光标保持常亮，程序要求闪烁时也不闪。,"Désactivez pour garder le curseur fixe, même quand un programme demande qu'il clignote.",

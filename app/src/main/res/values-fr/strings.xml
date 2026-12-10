@@ -782,9 +782,7 @@
     <string name="statement_nature_title">Nature du logiciel</string>
     <string name="statement_nature_body">Ce logiciel est open source et fourni en l\'état.</string>
     <string name="statement_disclaimer">Conditions d\'utilisation et avertissement</string>
-    <string name="statement_privacy">Politique de confidentialité</string>
     <string name="statement_view_disclaimer">Lire les conditions d\'utilisation et l\'avertissement complets</string>
-    <string name="statement_view_privacy">Lire la politique de confidentialité</string>
     <string name="terminal_cursor_blink">Curseur clignotant</string>
     <string name="terminal_cursor_blink_body">Désactivez pour garder le curseur fixe, même quand un programme demande qu\'il clignote.</string>
     <plurals name="stop_confirmation_sessions">

@@ -80,7 +80,7 @@ internal fun Onboarding(
     onFinish: () -> Unit,
 ) {
     var index by rememberSaveable { mutableIntStateOf(0) }
-    var reading by rememberSaveable { mutableStateOf<StatementDocument?>(null) }
+    var reading by rememberSaveable { mutableStateOf(false) }
     val step = OnboardingStep.entries[index]
     // The first run is always hosted by the main activity.
     val activity = checkNotNull(LocalActivity.current)
@@ -91,11 +91,11 @@ internal fun Onboarding(
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     AnimatedContent(
         targetState = reading,
-        transitionSpec = { if (targetState != null) pageForward() else pageBackward() },
-        label = "statement document",
-    ) { document ->
-    if (document != null) {
-        DocumentReader(document, onClose = { reading = null })
+        transitionSpec = { if (targetState) pageForward() else pageBackward() },
+        label = "disclaimer",
+    ) { open ->
+    if (open) {
+        DisclaimerReader(onClose = { reading = false })
         return@AnimatedContent
     }
     AnimatedContent(
@@ -108,7 +108,7 @@ internal fun Onboarding(
             Box(Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth()) {
                 when (shown) {
                     OnboardingStep.Welcome -> Welcome()
-                    OnboardingStep.Statement -> Statement(onRead = { reading = it })
+                    OnboardingStep.Statement -> Statement(onRead = { reading = true })
                     OnboardingStep.Personalize -> Personalize(appearance, dark, onAppearance)
                     OnboardingStep.Permissions -> Permissions()
                 }
@@ -189,14 +189,9 @@ private val STATEMENT_ITEMS = listOf(
     StatementItem(R.drawable.ic_info, R.string.statement_nature_title, R.string.statement_nature_body),
 )
 
-/** The full texts the statement links to; Chinese and English only, like the statement itself. */
-private enum class StatementDocument(val title: Int, val text: Int) {
-    Disclaimer(R.string.statement_disclaimer, R.raw.disclaimer),
-    Privacy(R.string.statement_privacy, R.raw.privacy),
-}
 
 @Composable
-private fun Statement(onRead: (StatementDocument) -> Unit) {
+private fun Statement(onRead: () -> Unit) {
     val titleStyle = MaterialTheme.typography.titleMedium
     // The icon sits in a box one title line tall, so it is centred on the title's line however
     // many lines the sentence below takes.
@@ -228,30 +223,23 @@ private fun Statement(onRead: (StatementDocument) -> Unit) {
             }
         }
         HorizontalDivider(Modifier.padding(vertical = 16.dp))
-        StatementDocument.entries.forEach { document ->
-            // No side padding, so the link's text lines up with the statement above it.
-            ActionTextButton(onClick = { onRead(document) }, contentPadding = PaddingValues(vertical = 12.dp)) {
-                Text(
-                    stringResource(
-                        if (document == StatementDocument.Disclaimer) {
-                            R.string.statement_view_disclaimer
-                        } else {
-                            R.string.statement_view_privacy
-                        },
-                    ),
-                )
-            }
+        // No side padding, so the link's text lines up with the statement above it.
+        ActionTextButton(onClick = onRead, contentPadding = PaddingValues(vertical = 12.dp)) {
+            Text(stringResource(R.string.statement_view_disclaimer))
         }
         Spacer(Modifier.heightIn(min = 16.dp))
     }
 }
 
-/** A full document opened from the statement; back returns to the statement. */
+/**
+ * The full terms of use and disclaimer, opened from the statement; back returns to the
+ * statement. It exists in Chinese and English only: other languages read the English text.
+ */
 @Composable
-private fun DocumentReader(document: StatementDocument, onClose: () -> Unit) {
+private fun DisclaimerReader(onClose: () -> Unit) {
     val context = LocalContext.current
-    val text = remember(context, document) {
-        context.resources.openRawResource(document.text).bufferedReader().use { it.readText() }.trim()
+    val text = remember(context) {
+        context.resources.openRawResource(R.raw.disclaimer).bufferedReader().use { it.readText() }.trim()
     }
     BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -263,7 +251,7 @@ private fun DocumentReader(document: StatementDocument, onClose: () -> Unit) {
                 AppIcon(R.drawable.ic_back, description = stringResource(R.string.back))
             }
             Text(
-                stringResource(document.title),
+                stringResource(R.string.statement_disclaimer),
                 modifier = Modifier.padding(start = 8.dp),
                 style = MaterialTheme.typography.titleLarge,
             )
