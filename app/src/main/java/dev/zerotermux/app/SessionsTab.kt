@@ -7,11 +7,17 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import dev.zerotermux.R
+import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.actionRow
@@ -27,18 +33,47 @@ import dev.zerotermux.environment.ui.displayName
 import dev.zerotermux.ssh.SshPreviewState
 import dev.zerotermux.ssh.ui.SshHostIcon
 import dev.zerotermux.ssh.ui.endpoint
+import dev.zerotermux.terminal.CloseSessionDialog
 import dev.zerotermux.terminal.TerminalTextStyle
 
-/** The sessions tab: local sessions by last use, then remote SSH sessions. */
+/** A session the person asked to close while something still runs in it. */
+private data class PendingClose(val number: Int, val running: String?, val aiActive: Boolean, val close: () -> Unit)
+
+/**
+ * The sessions tab: local sessions by last use, then remote SSH sessions. Each row closes its
+ * session in place, asking first, as the terminal page does, when a program still runs in it or
+ * the AI operates it.
+ */
 @Composable
 internal fun SessionList(
     snapshot: EnvironmentSnapshot,
     ssh: SshPreviewState,
     onOpen: (TerminalSession) -> Unit,
     onOpenSsh: (String) -> Unit,
+    onClose: (TerminalSession) -> Unit,
+    onCloseSsh: (String) -> Unit,
+    /** Whether the AI is operating the session with this terminal key. */
+    aiActive: (String) -> Boolean,
     onEnvironmentTab: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var pending by remember { mutableStateOf<PendingClose?>(null) }
+    fun requestClose(number: Int, key: String, running: String?, close: () -> Unit) {
+        val ai = aiActive(key)
+        if (ai || running != null) pending = PendingClose(number, running, ai, close) else close()
+    }
+    pending?.let { request ->
+        CloseSessionDialog(
+            number = request.number,
+            running = request.running,
+            aiActive = request.aiActive,
+            onDismiss = { pending = null },
+            onConfirm = {
+                pending = null
+                request.close()
+            },
+        )
+    }
     val sessions = snapshot.terminals.sortedByDescending { it.lastActiveAt }
     if (sessions.isEmpty() && ssh.sessions.isEmpty()) {
         EmptyContent(
@@ -72,6 +107,11 @@ internal fun SessionList(
                         Text(relativeTime(session.lastActiveAt, now), style = MaterialTheme.typography.bodySmall)
                     }
                 },
+                trailingContent = {
+                    CloseButton {
+                        requestClose(session.number, session.id.toString(), session.runningProgram) { onClose(session) }
+                    }
+                },
                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             )
         }
@@ -84,9 +124,19 @@ internal fun SessionList(
                     leadingContent = { SshHostIcon(host) },
                     headlineContent = { Text(facts(host.name, stringResource(R.string.session_number, session.number))) },
                     supportingContent = { Text(host.endpoint()) },
+                    trailingContent = {
+                        CloseButton { requestClose(session.number, session.id, null) { onCloseSsh(session.id) } }
+                    },
                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun CloseButton(onClick: () -> Unit) {
+    ActionIconButton(onClick = onClick) {
+        AppIcon(R.drawable.ic_close, description = stringResource(R.string.close_session))
     }
 }

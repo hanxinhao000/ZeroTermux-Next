@@ -508,7 +508,8 @@ internal fun TerminalScreen(
     confirmClose?.let { key ->
         tabs.find { it.key == key }?.let { tab ->
             CloseSessionDialog(
-                tab = tab,
+                number = tab.number,
+                running = tab.running,
                 aiActive = confirmCloseAi,
                 onDismiss = { confirmClose = null },
                 onConfirm = {
@@ -612,15 +613,16 @@ internal fun TerminalScreen(
     }
 }
 
+/** Asks before closing a session whose program is still running or that the AI is operating. */
 @Composable
-private fun CloseSessionDialog(tab: TerminalTab, aiActive: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun CloseSessionDialog(number: Int, running: String?, aiActive: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.close_session_confirm, tab.number)) },
+        title = { Text(stringResource(R.string.close_session_confirm, number)) },
         text = {
             Text(
                 if (aiActive) stringResource(R.string.ai_close_session_body)
-                else stringResource(R.string.close_session_running, tab.running.orEmpty()),
+                else stringResource(R.string.close_session_running, running.orEmpty()),
             )
         },
         dismissButton = { ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },

@@ -1272,6 +1272,12 @@ internal fun ZeroTermuxApp(
                             ssh = ssh,
                             onOpen = ::resume,
                             onOpenSsh = ::openSshSession,
+                            onClose = { session ->
+                                model.workspace.close(session.id.toString())
+                                model.backend.closeSession(session.id)
+                            },
+                            onCloseSsh = ::closeSshSession,
+                            aiActive = model.workspace::agentActive,
                             onEnvironmentTab = { nav.destination = Destination.Environments },
                             modifier = modifier,
                         )

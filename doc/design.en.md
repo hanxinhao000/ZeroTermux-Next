@@ -56,7 +56,7 @@ Three tabs: Environments, Sessions, and Plugin marketplace, arranged with equal 
 
 ## Sessions
 
-Sorted by most recent use, in two groups: "Local sessions" and "Remote SSH sessions". Each local session row: environment badge, "<environment name> · Session N", directory, last command, relative time; each remote session row: host icon, "<host name> · Session N", address. Tapping returns to that session. When there are no sessions, an empty state and "Back to environments" are shown.
+Sorted by most recent use, in two groups: "Local sessions" and "Remote SSH sessions". Each local session row: environment badge, "<environment name> · Session N", directory, last command, relative time; each remote session row: host icon, "<host name> · Session N", address. Tapping returns to that session; the close button at the end of a row closes that session at once, asking first, as the terminal page does, when a program still runs in it or the AI is operating it. When there are no sessions, an empty state and "Back to environments" are shown.
 
 ## Environment details
 
