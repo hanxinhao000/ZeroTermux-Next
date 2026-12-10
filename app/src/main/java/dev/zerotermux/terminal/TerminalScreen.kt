@@ -71,7 +71,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -191,7 +190,6 @@ internal fun TerminalScreen(
             else -> onClose(key)
         }
     }
-    val keyboard = LocalSoftwareKeyboardController.current
     // Each session's surface gets its own requester; the top-bar toggle focuses the current one.
     val focusRequests = remember { mutableMapOf<String, FocusRequester>() }
     val context = LocalContext.current
@@ -217,14 +215,17 @@ internal fun TerminalScreen(
     }
     val imeVisible = WindowInsets.isImeVisible
     val view = LocalView.current
+    // The keyboard is opened and closed through the window's input method manager: the Compose
+    // keyboard controller does not reach the terminal's input view on older Android (10 kept it
+    // as it was either way).
+    fun hideKeyboard() {
+        context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
+    }
     LaunchedEffect(keepScreenOn) { view.keepScreenOn = keepScreenOn }
     // The terminal opened the keyboard for its own input view; the pages after it have no text
     // field to own it, so it stays up over them unless the terminal closes it on the way out.
     DisposableEffect(view) {
-        onDispose {
-            context.getSystemService(InputMethodManager::class.java)
-                .hideSoftInputFromWindow(view.windowToken, 0)
-        }
+        onDispose { hideKeyboard() }
     }
     val configuration = LocalConfiguration.current
     // A connected physical keyboard replaces the extra keys row; the soft-keyboard toggle moves to the top bar.
@@ -241,13 +242,12 @@ internal fun TerminalScreen(
         if (agentActive || !sessionConnected) return
         val requester = focusRequests[current.key] ?: return
         if (imeVisible) {
-            // The keyboard belongs to the terminal's own input view, which the Compose keyboard
-            // controller does not reach on older Android (10 kept it up); the window's input
-            // method manager closes it on every version.
-            context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
+            hideKeyboard()
         } else {
             requester.requestFocus()
-            keyboard?.show()
+            // The terminal takes input through its own view inside the page; the keyboard is
+            // opened for that focused view, the one the input method actually serves.
+            context.getSystemService(InputMethodManager::class.java).showSoftInput(view.findFocus() ?: view, 0)
         }
     }
 
@@ -523,7 +523,7 @@ internal fun TerminalScreen(
             ),
             onStart = { task ->
                 showAi = false
-                keyboard?.hide()
+                hideKeyboard()
                 workspace.start(current.key, task, next, aiApproval)
             },
             onDismiss = { showAi = false },
