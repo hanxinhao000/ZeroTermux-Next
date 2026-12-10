@@ -804,3 +804,5 @@ statement_disclaimer,,Terms of use and disclaimer,使用声明与免责声明,�
 statement_privacy,,Privacy policy,隐私政策,개인정보 처리방침,
 statement_view_disclaimer,,Read the full terms of use and disclaimer,查看完整使用声明与免责声明,이용 약관 및 면책 조항 전문 보기,
 statement_view_privacy,,Read the privacy policy,查看隐私政策,개인정보 처리방침 보기,
+terminal_cursor_blink,,Cursor blinks,光标闪烁,커서 깜박임,
+terminal_cursor_blink_body,,"Turn off to keep the cursor steady, even when a program asks it to blink.",关闭后光标保持常亮，程序要求闪烁时也不闪。,끄면 프로그램이 깜박임을 요청해도 커서가 계속 표시됩니다.,

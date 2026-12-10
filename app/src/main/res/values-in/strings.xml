@@ -785,6 +785,8 @@
     <string name="statement_privacy">Kebijakan privasi</string>
     <string name="statement_view_disclaimer">Baca ketentuan penggunaan dan penafian lengkap</string>
     <string name="statement_view_privacy">Baca kebijakan privasi</string>
+    <string name="terminal_cursor_blink">Kursor berkedip</string>
+    <string name="terminal_cursor_blink_body">Matikan agar kursor tetap menyala, bahkan saat program memintanya berkedip.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>

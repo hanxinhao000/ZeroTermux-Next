@@ -785,6 +785,8 @@
     <string name="statement_privacy">개인정보 처리방침</string>
     <string name="statement_view_disclaimer">이용 약관 및 면책 조항 전문 보기</string>
     <string name="statement_view_privacy">개인정보 처리방침 보기</string>
+    <string name="terminal_cursor_blink">커서 깜박임</string>
+    <string name="terminal_cursor_blink_body">끄면 프로그램이 깜박임을 요청해도 커서가 계속 표시됩니다.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">이 환경에는 열려 있는 터미널 세션이 %1$d개 있습니다. 중지하면 모두 종료됩니다.</item>
     </plurals>

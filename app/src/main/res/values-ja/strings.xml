@@ -785,6 +785,8 @@
     <string name="statement_privacy">プライバシーポリシー</string>
     <string name="statement_view_disclaimer">利用規約と免責事項の全文を読む</string>
     <string name="statement_view_privacy">プライバシーポリシーを読む</string>
+    <string name="terminal_cursor_blink">カーソルの点滅</string>
+    <string name="terminal_cursor_blink_body">オフにすると、プログラムが点滅を指定してもカーソルは点灯したままになります。</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>

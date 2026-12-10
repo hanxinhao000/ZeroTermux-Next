@@ -804,3 +804,5 @@ statement_disclaimer,,Terms of use and disclaimer,使用声明与免责声明,�
 statement_privacy,,Privacy policy,隐私政策,プライバシーポリシー,
 statement_view_disclaimer,,Read the full terms of use and disclaimer,查看完整使用声明与免责声明,利用規約と免責事項の全文を読む,
 statement_view_privacy,,Read the privacy policy,查看隐私政策,プライバシーポリシーを読む,
+terminal_cursor_blink,,Cursor blinks,光标闪烁,カーソルの点滅,
+terminal_cursor_blink_body,,"Turn off to keep the cursor steady, even when a program asks it to blink.",关闭后光标保持常亮，程序要求闪烁时也不闪。,オフにすると、プログラムが点滅を指定してもカーソルは点灯したままになります。,

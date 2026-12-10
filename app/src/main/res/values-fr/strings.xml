@@ -785,6 +785,8 @@
     <string name="statement_privacy">Politique de confidentialité</string>
     <string name="statement_view_disclaimer">Lire les conditions d\'utilisation et l\'avertissement complets</string>
     <string name="statement_view_privacy">Lire la politique de confidentialité</string>
+    <string name="terminal_cursor_blink">Curseur clignotant</string>
+    <string name="terminal_cursor_blink_body">Désactivez pour garder le curseur fixe, même quand un programme demande qu\'il clignote.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>

@@ -1,5 +1,6 @@
 package dev.zerotermux.settings.ui
 
+import dev.zerotermux.common.SwitchRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,9 +43,19 @@ internal fun TerminalSettingsPage(
     keySelection: String?,
     onColorScheme: (String?) -> Unit,
     onKeyLayout: (String?) -> Unit,
+    cursorBlink: Boolean,
+    onCursorBlink: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     CenteredList(modifier) {
+        item {
+            SwitchRow(
+                stringResource(R.string.terminal_cursor_blink),
+                checked = cursorBlink,
+                supporting = stringResource(R.string.terminal_cursor_blink_body),
+                onChecked = onCursorBlink,
+            )
+        }
         item {
             SectionHeading(
                 stringResource(R.string.terminal_color_scheme),
