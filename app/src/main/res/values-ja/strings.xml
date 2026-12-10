@@ -842,6 +842,9 @@
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>
+    <plurals name="sync_passphrase_min_length">
+        <item quantity="other">%d 文字以上</item>
+    </plurals>
     <plurals name="sync_keys_upload">
         <item quantity="other">%1$d 個の秘密鍵をアップロードします</item>
     </plurals>

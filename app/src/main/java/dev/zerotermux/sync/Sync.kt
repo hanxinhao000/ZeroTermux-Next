@@ -28,3 +28,14 @@ internal data class SyncConfiguration(
 /** Deploy to Cloudflare link for the bundled sync Worker in tools/sync-worker on main. */
 internal const val WORKERS_DEPLOY_URL =
     "https://deploy.workers.cloudflare.com/?url=https://github.com/hanxinhao000/ZeroTermux-Next/tree/main/tools/sync-worker"
+
+/**
+ * The shortest passphrase a new key-sync passphrase may be, in characters. The synced
+ * private keys leave the device sealed by it, so a guessable one would expose them; only
+ * new passphrases are held to it, so one set before the rule still opens the keys.
+ */
+internal const val SYNC_PASSPHRASE_MIN_LENGTH = 8
+
+/** Counts characters as a person sees them typed: an emoji is one, not two UTF-16 units. */
+internal fun syncPassphraseLongEnough(passphrase: String): Boolean =
+    passphrase.codePointCount(0, passphrase.length) >= SYNC_PASSPHRASE_MIN_LENGTH

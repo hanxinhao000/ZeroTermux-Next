@@ -223,6 +223,10 @@
     <string name="sync_passphrase_label">Sync passphrase</string>
     <string name="sync_passphrase_confirm_label">Confirm passphrase</string>
     <string name="sync_passphrase_mismatch">The passphrases do not match</string>
+    <plurals name="sync_passphrase_min_length">
+        <item quantity="one">At least %d character</item>
+        <item quantity="other">At least %d characters</item>
+    </plurals>
     <string name="sync_passphrase_hint">Every device uses the same passphrase. It is not saved and only encrypts the synced keys.</string>
     <string name="sync_passphrase_encrypt_body">Enter the sync passphrase to encrypt and upload private keys</string>
     <string name="sync_passphrase_decrypt_body">Enter the sync passphrase to decrypt and import private keys</string>

@@ -842,6 +842,9 @@
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">이 환경에는 열려 있는 터미널 세션이 %1$d개 있습니다. 중지하면 모두 종료됩니다.</item>
     </plurals>
+    <plurals name="sync_passphrase_min_length">
+        <item quantity="other">%d자 이상</item>
+    </plurals>
     <plurals name="sync_keys_upload">
         <item quantity="other">개인 키 %1$d개를 업로드합니다</item>
     </plurals>

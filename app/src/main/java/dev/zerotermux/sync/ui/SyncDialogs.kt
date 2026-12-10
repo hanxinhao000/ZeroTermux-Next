@@ -41,6 +41,8 @@ import dev.zerotermux.sync.SyncPassphrasePurpose
 import dev.zerotermux.sync.SyncPassphraseRequest
 import dev.zerotermux.sync.SyncPlan
 import dev.zerotermux.sync.SyncSection
+import dev.zerotermux.sync.syncPassphraseLongEnough
+import dev.zerotermux.sync.SYNC_PASSPHRASE_MIN_LENGTH
 
 /**
  * The merge confirmation: lists what this device receives and what the remote receives,
@@ -268,7 +270,8 @@ internal fun SyncPassphraseSetupDialog(
     var failure by remember { mutableStateOf<SyncFailure?>(null) }
     val scope = rememberCoroutineScope()
     val mismatch = confirm.isNotEmpty() && passphrase != confirm
-    val ready = passphrase.isNotEmpty() && passphrase == confirm && (!changing || current.isNotEmpty())
+    val longEnough = syncPassphraseLongEnough(passphrase)
+    val ready = longEnough && passphrase == confirm && (!changing || current.isNotEmpty())
     AlertDialog(
         onDismissRequest = { if (!working) onDismiss() },
         title = {
@@ -287,6 +290,12 @@ internal fun SyncPassphraseSetupDialog(
                     passphrase,
                     if (changing) R.string.sync_passphrase_new_label else R.string.sync_passphrase_label,
                     enabled = !working,
+                    // Shown from the start so the rule is known before typing; it turns into
+                    // an error only once something too short has been typed.
+                    supporting = pluralStringResource(
+                        R.plurals.sync_passphrase_min_length, SYNC_PASSPHRASE_MIN_LENGTH, SYNC_PASSPHRASE_MIN_LENGTH,
+                    ),
+                    tooShort = passphrase.isNotEmpty() && !longEnough,
                 ) {
                     passphrase = it
                     failure = null
@@ -340,6 +349,9 @@ private fun PassphraseField(
     label: Int,
     enabled: Boolean,
     error: String? = null,
+    /** A standing requirement under the field; [tooShort] marks it as unmet. */
+    supporting: String? = null,
+    tooShort: Boolean = false,
     onChange: (String) -> Unit,
 ) {
     OutlinedTextField(
@@ -348,8 +360,8 @@ private fun PassphraseField(
         modifier = Modifier.fillMaxWidth(),
         label = { Text(stringResource(label)) },
         enabled = enabled,
-        isError = error != null,
-        supportingText = error?.let { { Text(it) } },
+        isError = error != null || tooShort,
+        supportingText = (error ?: supporting)?.let { { Text(it) } },
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),

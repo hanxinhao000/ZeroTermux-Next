@@ -844,6 +844,11 @@
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>
         <item quantity="other">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>
     </plurals>
+    <plurals name="sync_passphrase_min_length">
+        <item quantity="one">Au moins %d caractère</item>
+        <item quantity="many">Au moins %d de caractères</item>
+        <item quantity="other">Au moins %d caractères</item>
+    </plurals>
     <plurals name="sync_keys_upload">
         <item quantity="one">Enverra %1$d clé privée</item>
         <item quantity="many">Enverra %1$d clés privées</item>

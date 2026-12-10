@@ -842,6 +842,9 @@
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>
+    <plurals name="sync_passphrase_min_length">
+        <item quantity="other">Minimal %d karakter</item>
+    </plurals>
     <plurals name="sync_keys_upload">
         <item quantity="other">Akan mengunggah %1$d kunci privat</item>
     </plurals>
