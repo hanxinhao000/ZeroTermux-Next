@@ -241,7 +241,10 @@ internal fun TerminalScreen(
         if (agentActive || !sessionConnected) return
         val requester = focusRequests[current.key] ?: return
         if (imeVisible) {
-            keyboard?.hide()
+            // The keyboard belongs to the terminal's own input view, which the Compose keyboard
+            // controller does not reach on older Android (10 kept it up); the window's input
+            // method manager closes it on every version.
+            context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
         } else {
             requester.requestFocus()
             keyboard?.show()
