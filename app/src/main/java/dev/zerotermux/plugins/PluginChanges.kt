@@ -144,13 +144,14 @@ private fun contributionKinds(contributions: PluginContributions): Set<Contribut
  */
 internal val PluginManifest.dataOnly: Boolean
     get() = contributions.let {
-        it.terminalActions.isEmpty() && it.panels.isEmpty() && it.infoRows.isEmpty() &&
-            it.runtimes.isEmpty() && it.backgroundTasks.isEmpty()
+        it.terminalActions.isEmpty() && it.environmentActions.isEmpty() && it.panels.isEmpty() &&
+            it.infoRows.isEmpty() && it.runtimes.isEmpty() && it.backgroundTasks.isEmpty()
     }
 
 /** Color schemes and key layouts are data the app reads; every other contribution runs scripts. */
 private fun runsScripts(contributions: PluginContributions): Boolean =
     contributions.terminalActions.isNotEmpty() ||
+        contributions.environmentActions.isNotEmpty() ||
         contributions.panels.isNotEmpty() ||
         contributions.infoRows.isNotEmpty() ||
         contributions.runtimes.isNotEmpty() ||

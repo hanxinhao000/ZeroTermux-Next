@@ -150,6 +150,7 @@ Not adopted: one catalog each for plugins and rootfs (two nearly identical forma
 | Terminal colors | Color data | A color option in Settings; the user picks one |
 | Extra keys | Key layout data | An extra keys layout option; the user picks one |
 | Terminal action | Name and script, optionally a panel | An item in the "More" menu |
+| Environment action | Name and script, optionally a panel | A row in the environment details page's plugin group |
 | Panel | Form or list structure (JSON), data from a script | A bottom panel or page |
 | Environment info row | A script returning one line of text | A row on the environment details page |
 | Runtime | Create, start, stop, and status scripts | A new environment type |

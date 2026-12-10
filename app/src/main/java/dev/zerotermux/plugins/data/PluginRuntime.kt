@@ -16,8 +16,10 @@ import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginPanelData
 import dev.zerotermux.plugins.PluginPanelResult
 import dev.zerotermux.plugins.PluginResponse
+import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.plugins.panelItems
+import dev.zerotermux.plugins.panelSchemaWithOptions
 import dev.zerotermux.plugins.PluginRequest
 import dev.zerotermux.plugins.PluginScriptResult
 import dev.zerotermux.plugins.SCRIPT_HOST_RUNTIMES
@@ -118,9 +120,13 @@ internal class PluginRuntime(context: Context) {
                 if (!response.ok) {
                     PluginPanelResult.Failed(response.error)
                 } else {
+                    // The response's `options` replace choice fields' static options; a
+                    // choice field left with none fails the load.
+                    val merged = panelSchemaWithOptions(schema, response.options)
+                        ?: return PluginPanelResult.Failed(null)
                     PluginPanelResult.Ready(
                         PluginPanelData(
-                            schema = schema,
+                            schema = merged,
                             values = response.values ?: emptyMap(),
                             items = panelItems(response.items),
                         ),
@@ -130,6 +136,23 @@ internal class PluginRuntime(context: Context) {
         }
     }
 
+    /**
+     * TEMP(plugin-v2-run): one user-triggered script run — a terminal or environment action,
+     * or a panel submit — dispatched per its `run` declaration. The agreed seam for the run
+     * ticket's operation registry: `background` streams JSON Lines events into the registry,
+     * `session` opens a terminal session running the script. Until that lands this performs
+     * the equivalent one-shot call so submissions keep working.
+     */
+    suspend fun dispatchUserRun(
+        plugin: InstalledPlugin,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        kind: PluginKind,
+        script: String,
+        values: Map<String, Any?> = emptyMap(),
+        run: PluginRunMode? = null,
+    ): PluginCallResult = call(plugin, environment, profile, kind, script, values)
+
     /** Submits a panel's values (or the tapped list item's id under "item") to its script. */
     suspend fun submitPanel(
         plugin: InstalledPlugin,
@@ -137,7 +160,11 @@ internal class PluginRuntime(context: Context) {
         environment: LinuxEnvironment,
         profile: RuntimeProfile?,
         values: Map<String, Any?>,
-    ): PluginCallResult = call(plugin, environment, profile, PluginKind.PanelSubmit, panel.script, values)
+    ): PluginCallResult = dispatchUserRun(
+        plugin, environment, profile, PluginKind.PanelSubmit, panel.script, values,
+        // TEMP(plugin-v2-run): panels gain `run`; until then submits are the default run.
+        run = null,
+    )
 
     /** Writes the failure's diagnostics — kind, exit status, stderr tail — to logcat. */
     private fun logScriptFailure(plugin: InstalledPlugin, kind: PluginKind, failure: ScriptFailure) {

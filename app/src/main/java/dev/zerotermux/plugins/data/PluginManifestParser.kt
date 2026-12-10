@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import dev.zerotermux.plugins.BackgroundTaskContribution
 import dev.zerotermux.plugins.ColorSchemeContribution
+import dev.zerotermux.plugins.EnvironmentActionContribution
 import dev.zerotermux.plugins.ExtraKeysContribution
 import dev.zerotermux.plugins.InfoRowContribution
 import dev.zerotermux.plugins.LocalizedText
@@ -15,6 +16,7 @@ import dev.zerotermux.plugins.PluginCapability
 import dev.zerotermux.plugins.PluginContributions
 import dev.zerotermux.plugins.PluginEnvironment
 import dev.zerotermux.plugins.PluginManifest
+import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.PLUGIN_ID
 import dev.zerotermux.plugins.RuntimeContribution
 import dev.zerotermux.plugins.TerminalActionContribution
@@ -103,6 +105,12 @@ private fun readManifest(document: JSONObject, problems: MutableList<ManifestPro
         problems += ManifestProblem(Kind.InvalidSource, "feedback")
     }
 
+    val contributions = readContributions(document, problems)
+    val settings = readOptionalString(document, "settings", "settings", problems)
+    if (settings != null && settings !in contributions.panels.map { it.id }) {
+        problems += ManifestProblem(Kind.UnknownPanel, "settings")
+    }
+
     return PluginManifest(
         id = id.orEmpty(),
         version = version.orEmpty(),
@@ -116,7 +124,8 @@ private fun readManifest(document: JSONObject, problems: MutableList<ManifestPro
         feedbackUrl = feedback,
         environments = readEnvironments(document, problems),
         capabilities = readCapabilities(document, problems),
-        contributions = readContributions(document, problems),
+        contributions = contributions,
+        settings = settings,
     )
 }
 
@@ -234,6 +243,7 @@ private fun readContributions(document: JSONObject, problems: MutableList<Manife
         colorSchemes = readColorSchemes(value, problems),
         extraKeys = readExtraKeys(value, problems),
         terminalActions = readTerminalActions(value, panelIds, problems),
+        environmentActions = readEnvironmentActions(value, panelIds, problems),
         panels = panels,
         infoRows = readInfoRows(value, problems),
         runtimes = readRuntimes(value, problems),
@@ -334,6 +344,44 @@ private fun readTerminalActions(
             title = readText(item, "title", "$path.title", problems),
             script = script,
             panel = panel,
+        )
+    }
+}
+
+private fun readEnvironmentActions(
+    contributes: JSONObject,
+    panelIds: Set<String>,
+    problems: MutableList<ManifestProblem>,
+): List<EnvironmentActionContribution> {
+    val array = readContributionArray(contributes, "environmentActions", problems) ?: return emptyList()
+    val seen = mutableSetOf<String>()
+    return (0 until array.length()).mapNotNull { i ->
+        val path = "contributes.environmentActions[$i]"
+        val item = itemAt(array, i, path, problems) ?: return@mapNotNull null
+        val script = readOptionalPath(item, "script", "$path.script", problems)
+        val panel = readOptionalString(item, "panel", "$path.panel", problems)
+        if (script == null && panel == null) {
+            problems += ManifestProblem(Kind.NoAction, path)
+        }
+        if (script != null && panel != null) {
+            problems += ManifestProblem(Kind.ConflictingAction, path)
+        }
+        if (panel != null && panel !in panelIds) {
+            problems += ManifestProblem(Kind.UnknownPanel, "$path.panel")
+        }
+        val runValue = readOptionalString(item, "run", "$path.run", problems)
+        val run = runValue?.let {
+            PluginRunMode.parse(it) ?: run {
+                problems += ManifestProblem(Kind.UnknownValue, "$path.run")
+                null
+            }
+        }
+        EnvironmentActionContribution(
+            id = readContributionId(item, path, seen, problems),
+            title = readText(item, "title", "$path.title", problems),
+            script = script,
+            panel = panel,
+            run = run,
         )
     }
 }

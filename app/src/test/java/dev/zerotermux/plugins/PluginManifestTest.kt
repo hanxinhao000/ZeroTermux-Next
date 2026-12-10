@@ -349,6 +349,105 @@ class PluginManifestTest {
     }
 
     @Test
+    fun environmentActionsFollowTheTerminalActionRules() {
+        val document = validManifest()
+        document.getJSONObject("contributes").put(
+            "environmentActions",
+            JSONArray()
+                .put(JSONObject("""{"id":"clean","title":{"en":"Clean"},"script":"scripts/clean.sh","run":"session"}"""))
+                .put(JSONObject("""{"id":"pick","title":{"en":"Pick"},"panel":"mirrors"}""")),
+        )
+        val result = parse(document)
+        check(result is ManifestResult.Success) { "expected a valid manifest, got $result" }
+        val actions = result.manifest.contributions.environmentActions
+        assertEquals(2, actions.size)
+        assertEquals("scripts/clean.sh", actions[0].script)
+        assertEquals(PluginRunMode.Session, actions[0].run)
+        assertEquals("mirrors", actions[1].panel)
+        assertNull(actions[1].run)
+
+        val noTarget = validManifest()
+        noTarget.getJSONObject("contributes").put(
+            "environmentActions",
+            JSONArray().put(JSONObject("""{"id":"x","title":{"en":"X"}}""")),
+        )
+        assertProblems(
+            parse(noTarget),
+            ProblemKind.NoAction to "contributes.environmentActions[0]",
+        )
+
+        val both = validManifest()
+        both.getJSONObject("contributes").put(
+            "environmentActions",
+            JSONArray().put(
+                JSONObject("""{"id":"x","title":{"en":"X"},"script":"s.sh","panel":"mirrors"}"""),
+            ),
+        )
+        assertProblems(
+            parse(both),
+            ProblemKind.ConflictingAction to "contributes.environmentActions[0]",
+        )
+
+        val unknownPanel = validManifest()
+        unknownPanel.getJSONObject("contributes").put(
+            "environmentActions",
+            JSONArray().put(JSONObject("""{"id":"x","title":{"en":"X"},"panel":"missing"}""")),
+        )
+        assertProblems(
+            parse(unknownPanel),
+            ProblemKind.UnknownPanel to "contributes.environmentActions[0].panel",
+        )
+
+        val badRun = validManifest()
+        badRun.getJSONObject("contributes").put(
+            "environmentActions",
+            JSONArray().put(
+                JSONObject("""{"id":"x","title":{"en":"X"},"script":"s.sh","run":"foreground"}"""),
+            ),
+        )
+        assertProblems(
+            parse(badRun),
+            ProblemKind.UnknownValue to "contributes.environmentActions[0].run",
+        )
+        val wrongRunType = validManifest()
+        wrongRunType.getJSONObject("contributes").put(
+            "environmentActions",
+            JSONArray().put(
+                JSONObject("""{"id":"x","title":{"en":"X"},"script":"s.sh","run":1}"""),
+            ),
+        )
+        assertProblems(
+            parse(wrongRunType),
+            ProblemKind.WrongType to "contributes.environmentActions[0].run",
+        )
+    }
+
+    @Test
+    fun settingsMustNameADeclaredPanel() {
+        val m = manifest { put("settings", "mirrors") }
+        assertEquals("mirrors", m.settings)
+
+        val missing = validManifest().apply { put("settings", "missing") }
+        assertProblems(parse(missing), ProblemKind.UnknownPanel to "settings")
+
+        // settings without any panels declared points nowhere.
+        val noPanels = validManifest()
+        noPanels.getJSONObject("contributes").remove("panels")
+        noPanels.put("settings", "mirrors")
+        assertProblems(
+            parse(noPanels),
+            ProblemKind.UnknownPanel to "settings",
+            ProblemKind.UnknownPanel to "contributes.terminalActions[1].panel",
+        )
+
+        val wrongType = validManifest().apply { put("settings", 3) }
+        assertProblems(parse(wrongType), ProblemKind.WrongType to "settings")
+
+        val absent = manifest { remove("settings") }
+        assertNull(absent.settings)
+    }
+
+    @Test
     fun backgroundTaskIntervalHasAMinimum() {
         val missing = validManifest()
         firstOf(missing, "backgroundTasks").remove("everyMinutes")

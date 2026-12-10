@@ -78,8 +78,10 @@ internal object PluginDataFiles {
     }
 
     /**
-     * A panel schema file: `{"kind":"form"|"list","submit"?,"fields":[...]}`. A form needs at
-     * least one field; a list ignores fields and shows the items panel.load returns.
+     * A panel schema file: `{"kind":"form"|"list","submit"?,"confirm"?,"fields":[...]}`.
+     * A form needs at least one field; a list ignores fields and shows the items
+     * panel.load returns. A choice field's `options` may be omitted — panel.load then
+     * supplies them in its response.
      */
     fun parsePanelSchema(json: String): PanelSchema? {
         val obj = (parseJsonDocument(json) as? JsonDocument.Parsed)?.value as? JSONObject
@@ -95,7 +97,7 @@ internal object PluginDataFiles {
                 parseField(fieldsJson.optJSONObject(it)) ?: return null
             }
             if (kind == PanelKind.Form && fields.isEmpty()) return null
-            PanelSchema(kind, fields, parseLocalized(obj.opt("submit")))
+            PanelSchema(kind, fields, parseLocalized(obj.opt("submit")), parseLocalized(obj.opt("confirm")))
         }.getOrNull()
     }
 
@@ -112,13 +114,18 @@ internal object PluginDataFiles {
         }
         val optionsJson = obj.optJSONArray("options")
         val options = if (type == PanelFieldType.Choice) {
-            if (optionsJson == null || optionsJson.length() == 0) return null
-            (0 until optionsJson.length()).map {
-                val option = optionsJson.optJSONObject(it) ?: return null
-                val value = option.optString("value")
-                val optionLabel = parseLocalized(option.opt("label")) ?: return null
-                if (value.isBlank()) return null
-                PanelOption(value, optionLabel)
+            // Options are optional in the schema; a missing or empty list means panel.load
+            // must supply them, and the load fails when it does not.
+            if (optionsJson == null || optionsJson.length() == 0) {
+                emptyList()
+            } else {
+                (0 until optionsJson.length()).map {
+                    val option = optionsJson.optJSONObject(it) ?: return null
+                    val value = option.optString("value")
+                    val optionLabel = parseLocalized(option.opt("label")) ?: return null
+                    if (value.isBlank()) return null
+                    PanelOption(value, optionLabel)
+                }
             }
         } else {
             emptyList()

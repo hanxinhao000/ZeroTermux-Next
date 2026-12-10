@@ -8,13 +8,14 @@
 
 插件是一个 `.ztplugin` 文件（zip），不含 Android 代码，应用也不加载插件代码。插件的一切行为都是在环境里以你的用户身份运行的脚本，经运行引擎启动，权限与你在终端里执行命令相同：能用环境里已装的软件包，能联网，能改环境里的文件，代价是没有额外权限，也没有沙箱。
 
-界面上插件只能接入七个固定的扩展点，由应用自己的组件显示，样式与原生界面一致：
+界面上插件只能接入八个固定的扩展点，由应用自己的组件显示，样式与原生界面一致：
 
 | 扩展点 | `contributes` 键 | 插件提供 | 应用怎么显示 |
 | --- | --- | --- | --- |
 | 终端配色 | `colorSchemes` | 配色数据文件 | 设置里的配色选项，用户选一套 |
 | 扩展按键 | `extraKeys` | 按键布局数据文件 | 终端页的按键布局选项，用户选一套 |
 | 终端操作 | `terminalActions` | 名称和脚本，或一个面板 | 终端“更多”菜单里的一项 |
+| 环境操作 | `environmentActions` | 名称和脚本，或一个面板 | 环境详情页“插件”分组里的一行 |
 | 面板 | `panels` | 表单或列表的结构（JSON）和数据脚本 | 底部面板或页面 |
 | 环境信息行 | `infoRows` | 返回一行文字的脚本 | 环境详情页的一行 |
 | 运行方式 | `runtimes` | 创建、启动、停止、查状态四个脚本 | 创建页里的新运行方式，环境由插件脚本驱动 |
@@ -78,9 +79,22 @@
 ]
 ```
 
+### 环境操作 `environmentActions`
+
+环境详情页“插件”分组里的一行，只在插件适用、且该环境能运行脚本时出现。字段与 `terminalActions` 相同：`script` 在该环境里运行（调用种类 `action`），`panel` 打开本插件 `panels` 里声明的面板，两者给且只给一个。`run` 可选，取 `"background"`（缺省）或 `"session"`，决定脚本怎样交付结果：后台运行把进度与结果记进应用的操作登记，面板关掉也不中断；会话运行在该环境开一个终端会话执行脚本。
+
+```json
+"environmentActions": [
+  {"id": "repair", "title": {"en": "Repair sources", "zh": "修复软件源"}, "script": "scripts/repair.sh"},
+  {"id": "mirror", "title": {"en": "Mirror", "zh": "镜像源"}, "panel": "mirrors", "run": "session"}
+]
+```
+
+注意 `run` 写在条目上只对 `script` 生效；`panel` 条目打开面板，面板提交的运行方式由协议约定。
+
 ### 面板 `panels`
 
-应用用自己的组件画的表单或列表。`schema` 是包内的 JSON 文件，描述面板的结构；`script` 应答 `panel.load`（返回表单的当前值 `values`，列表面板另返回条目 `items`）和 `panel.submit`（收到用户提交的 `values`）。
+应用用自己的组件画的表单或列表。`schema` 是包内的 JSON 文件，描述面板的结构；`script` 应答 `panel.load`（返回表单的当前值 `values`，列表面板另返回条目 `items`，选择字段可返回 `options`）和 `panel.submit`（收到用户提交的 `values`）。
 
 面板结构文件的格式：
 
@@ -88,6 +102,7 @@
 {
   "kind": "form",
   "submit": {"en": "Apply", "zh": "应用"},
+  "confirm": {"en": "Apply these settings?", "zh": "应用这些设置？"},
   "fields": [
     {"key": "mirror", "label": {"en": "Mirror", "zh": "镜像源"},
      "type": "choice",
@@ -102,10 +117,12 @@
 
 - `kind`：`"form"` 或 `"list"`，必填。`form` 至少要有一个字段；`list` 忽略 `fields`，显示 `panel.load` 返回的 `items`。
 - `submit`：可选，提交按钮的文字（文本对象）；缺省用应用的默认文案。
+- `confirm`：可选，提交前请用户确认的一句话（文本对象）。表单提交前弹出；列表面板点条目后先确认再提交，文字里可以写 `{title}`，替换为所点条目的标题。
 - `fields`：表单字段数组。每项的 `key` 是提交时 `values` 里的键名，只允许字母、数字、`-`、`_`，1–64 个字符；`label` 是字段名（文本对象，必填）；`type` 取 `"text"`（缺省）、`"toggle"`、`"choice"`。
-- `choice` 字段必须给 `options`：`{"value", "label"}` 对象的数组，`value` 是提交的值（非空字符串），`label` 是选项显示文字（文本对象）。
+- `choice` 字段的 `options` 可省略：`{"value", "label"}` 对象的数组，`value` 是提交的值（非空字符串），`label` 是选项显示文字（文本对象）。省略时由 `panel.load` 回应的 `options` 提供；两处都没有时该面板加载失败。
+- `panel.load` 回应可带 `options`：`{"<字段 key>": [{"value", "label"}]}`，`label` 是纯字符串（不是文本对象）。有回应条目的 `choice` 字段用回应的选项替换结构文件里的；没有的字段保持结构文件的。
 - 用户未修改的字段也会提交默认值：文本框提交空字符串，开关提交 `false`，选择提交第一个选项的值。
-- 列表条目是 `items` 里的对象：标题取 `title`、`name`、`label`、`id` 中第一个非空字符串（都缺则跳过该条）；副标题取 `subtitle`、`summary`、`description`；`id` 取条目的 `id` 字段，缺省用条目在数组里的下标。点一条列表条目时提交 `values.item` 为该条 `id`；表单提交时 `values` 是各字段 `key` 的值。
+- 列表条目是 `items` 里的对象：标题取 `title`、`name`、`label`、`id` 中第一个非空字符串（都缺则跳过该条）；副标题取 `subtitle`、`summary`、`description`；`id` 取条目的 `id` 字段，缺省用条目在数组里的下标。条目可带 `"selected": true` 表示当前值，最多一条生效。点一条列表条目时提交 `values.item` 为该条 `id`；表单提交时 `values` 是各字段 `key` 的值。
 
 ```json
 "panels": [
@@ -167,6 +184,7 @@ mirror.ztplugin
 ├── plugin.json          清单，必须在根目录
 ├── scripts/             各扩展点调用的脚本
 │   ├── switch.sh
+│   ├── repair.sh
 │   ├── mirrors.sh
 │   ├── mirror.sh
 │   └── check.sh
@@ -204,15 +222,16 @@ mirror.ztplugin
 | `license` | 字符串 | 许可证，非空，写 SPDX 标识，如 `Apache-2.0`、`MIT`、`GPL-3.0-only` |
 | `source` | 字符串 | 源码或主页地址，必须是完整的 https 链接 |
 | `feedback` | 字符串 | 可选。问题反馈或工单页面地址，必须是完整的 https 链接；详情页只在提供时显示反馈入口 |
+| `settings` | 字符串 | 可选。指向本插件 `panels` 里声明的一个面板 id；插件详情页出现“设置”入口，用该插件适用且最近使用过的环境打开这个面板，没有适用环境时入口不出现 |
 | `environments` | 字符串数组 | 可选。适用的环境，取值 `termux`、`debian`、`ubuntu`、`alpine`、`other`（覆盖没有单独归类的发行版）；省略表示所有环境 |
 | `capabilities` | 字符串数组 | 可选。脚本需要的执行能力，取值 `network`（访问网络）、`modify-files`（修改环境中的文件）、`background`（应用关闭后继续运行）；省略表示不声明 |
-| `contributes` | 对象 | 可选。扩展点贡献，键为上面七节的名字，值是条目数组 |
+| `contributes` | 对象 | 可选。扩展点贡献，键为上面八节的名字，值是条目数组 |
 
 文本对象是同时含 `en` 与 `zh` 的对象：`en` 必填且非空，`zh` 可选；应用按用户语言取用，没有中文时用英文。`name`、`summary`、`description` 和每个贡献条目的 `name`、`title`、`label` 都是文本对象。
 
 `capabilities` 的声明会在安装前和更新时展示给用户。插件的脚本不做沙箱，声明是如实说明实际会做什么；清单之外的行为无法被声明约束，所以只声明真实需要的能力。另外，除了配色和按键（纯数据文件）之外，每一种贡献都会让插件详情的“会改变什么”里出现“运行脚本”。
 
-贡献条目的共通规则：`id` 为 1 到 100 个字符的小写字母、数字、`-`、`_`，在同一类列表内唯一；`file`、`script`、`schema`、`create` 等路径字段相对包根，规则与 zip 条目相同。`terminalActions` 的条目用 `title`，`panels` 用 `title`，`infoRows` 用 `label`，`colorSchemes`、`extraKeys`、`runtimes` 用 `name`。
+贡献条目的共通规则：`id` 为 1 到 100 个字符的小写字母、数字、`-`、`_`，在同一类列表内唯一；`file`、`script`、`schema`、`create` 等路径字段相对包根，规则与 zip 条目相同。`terminalActions` 与 `environmentActions` 的条目用 `title`，`panels` 用 `title`，`infoRows` 用 `label`，`colorSchemes`、`extraKeys`、`runtimes` 用 `name`。
 
 `backgroundTasks` 的 `everyMinutes` 是整数，最小 15。`runtimes` 的四个脚本缺一不可。
 
@@ -235,6 +254,7 @@ mirror.ztplugin
   "source": "https://github.com/example/mirror",
   "environments": ["debian", "ubuntu"],
   "capabilities": ["network", "modify-files"],
+  "settings": "mirrors",
   "contributes": {
     "colorSchemes": [
       {"id": "slate", "name": {"en": "Slate", "zh": "石板"}, "file": "colors/slate.json"}
@@ -245,6 +265,9 @@ mirror.ztplugin
     "terminalActions": [
       {"id": "switch", "title": {"en": "Switch mirror", "zh": "切换镜像"}, "script": "scripts/switch.sh"},
       {"id": "choose", "title": {"en": "Choose mirror", "zh": "选择镜像"}, "panel": "mirrors"}
+    ],
+    "environmentActions": [
+      {"id": "repair", "title": {"en": "Repair sources", "zh": "修复软件源"}, "script": "scripts/repair.sh"}
     ],
     "panels": [
       {"id": "mirrors", "title": {"en": "Mirrors", "zh": "镜像源"},
@@ -304,7 +327,8 @@ mirror.ztplugin
 - `text`：字符串，`info` 调用的内容。
 - `message`：字符串，附加说明；终端操作可用它报告完成情况。
 - `values`：对象，`panel.load` 返回的表单当前值。
-- `items`：数组，列表面板的条目。
+- `items`：数组，列表面板的条目；条目可带 `"selected": true` 表示当前值。
+- `options`：对象，`panel.load` 返回的选择字段选项，键是字段 `key`，值是 `[{"value", "label"}]`（`label` 为纯字符串），替换结构文件里该字段的 `options`。
 - `command`：字符串，`runtime.start` 与 `runtime.status` 回应可带；之后在该环境新打开的会话运行这条命令。
 - `state`：字符串，`runtime.status` 回应的运行时状态词；应用识别 `running`、`stopped`、`failed`。
 
@@ -443,10 +467,11 @@ printf '%s' '{"protocol":1,"kind":"info","environment":{"id":0,"distribution":"d
 - 详情页可以启用或停用插件、选择它作用的环境、卸载，以及在有旧版本时回退版本。
 - `colorSchemes` 和 `extraKeys` 贡献出现在“设置 → 终端”的配色方案和扩展按键选项里，选中后对所有终端立即生效。
 - `terminalActions` 出现在终端页“更多”菜单里；带面板的条目以底部面板打开，脚本结果以对话框显示。
+- `environmentActions` 出现在环境详情页的“插件”分组里；`settings` 指向的面板出现在插件详情页的“设置”入口，用该插件适用且最近使用过的环境打开。
 - `infoRows` 出现在环境详情页，打开页面时运行脚本取结果。
 - `runtimes` 贡献的运行方式出现在创建环境页；插件停用或卸载后其环境显示运行时不可用。
 - `backgroundTasks` 出现在插件详情页：每个任务的计划、上次运行时间与结果，以及逐个停止的开关。
-- 面板由 `terminalActions` 打开，表单和列表都用应用自带组件绘制。
+- 面板由 `terminalActions`、`environmentActions` 或 `settings` 打开，表单和列表都用应用自带组件绘制。
 
 脚本只在真实文件已就位、且运行方式支持脚本宿主（Termux、PRoot、chroot-ng，以及插件提供的运行方式：它们的会话和脚本经同一 PRoot 启动）的环境里运行；示例环境和 SSH 会话不执行插件脚本。排查脚本问题时，先按上一节手动执行一遍协议测试，再看界面里显示的失败原因（超时、输出过多、退出码、应答无法解析各有对应提示）。
 

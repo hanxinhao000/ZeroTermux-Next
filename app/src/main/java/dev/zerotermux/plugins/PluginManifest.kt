@@ -25,6 +25,8 @@ internal data class PluginManifest(
     val environments: Set<PluginEnvironment>?,
     val capabilities: Set<PluginCapability>,
     val contributions: PluginContributions,
+    /** Id of a panel in [contributions] the plugin detail page opens as its settings; null hides the entry. */
+    val settings: String? = null,
 )
 
 /** Text in the languages the app offers; English is required and used when Chinese is missing. */
@@ -45,6 +47,7 @@ internal data class PluginContributions(
     val colorSchemes: List<ColorSchemeContribution> = emptyList(),
     val extraKeys: List<ExtraKeysContribution> = emptyList(),
     val terminalActions: List<TerminalActionContribution> = emptyList(),
+    val environmentActions: List<EnvironmentActionContribution> = emptyList(),
     val panels: List<PanelContribution> = emptyList(),
     val infoRows: List<InfoRowContribution> = emptyList(),
     val runtimes: List<RuntimeContribution> = emptyList(),
@@ -66,6 +69,17 @@ internal data class TerminalActionContribution(
     val script: String?,
     /** Id of a panel contributed by the same plugin. */
     val panel: String?,
+)
+
+/** A row in an environment's plugin group: runs [script] in that environment, or opens [panel]. */
+internal data class EnvironmentActionContribution(
+    val id: String,
+    val title: LocalizedText,
+    val script: String?,
+    /** Id of a panel contributed by the same plugin. */
+    val panel: String?,
+    /** How the script run is delivered; null is the protocol default (background). */
+    val run: PluginRunMode? = null,
 )
 
 /** A form or list the app draws with its own components; [script] supplies and receives the data. */

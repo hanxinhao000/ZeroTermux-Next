@@ -8,13 +8,14 @@ For people writing their first ZeroTermux‑Next plugin. What plugins can do and
 
 A plugin is a `.ztplugin` file (a zip) with no Android code, and the app loads no plugin code. Everything a plugin does is a script running inside an environment as your user, started through the runtime engine: it has the same permissions as commands you run in the terminal. It can use packages installed in the environment, reach the network, and change files in the environment; in return it gets no extra permissions and no sandbox.
 
-On screen a plugin can only fill seven fixed extension points, drawn with the app's own components so they look native:
+On screen a plugin can only fill eight fixed extension points, drawn with the app's own components so they look native:
 
 | Extension point | `contributes` key | Plugin provides | How the app shows it |
 | --- | --- | --- | --- |
 | Terminal colors | `colorSchemes` | Color scheme data file | A color option in Settings; the user picks one |
 | Extra keys | `extraKeys` | Key layout data file | An extra keys layout option on the terminal page; the user picks one |
 | Terminal action | `terminalActions` | A name and a script, or a panel | An item in the terminal's "More" menu |
+| Environment action | `environmentActions` | A name and a script, or a panel | A row in the environment details page's plugin group |
 | Panel | `panels` | Form or list structure (JSON) and a data script | A bottom panel or page |
 | Environment info row | `infoRows` | A script returning one line of text | A row on the environment details page |
 | Runtime | `runtimes` | Create, start, stop, and status scripts | A new runtime on the creation page, driven by plugin scripts |
@@ -78,9 +79,22 @@ An item in the terminal's "More" menu. `script` runs inside the environment of t
 ]
 ```
 
+### Environment actions `environmentActions`
+
+A row in the environment details page's plugin group, shown only where the plugin applies and the environment can run scripts. The fields are the same as `terminalActions`: `script` runs inside that environment (call kind `action`), `panel` opens a panel declared in the same plugin's `panels`; give exactly one of the two. `run` is optional — `"background"` (the default) or `"session"` — and decides how the script delivers its result: a background run streams progress and the outcome into the app's operation registry and survives the panel closing, while a session run opens a terminal session in that environment to execute the script.
+
+```json
+"environmentActions": [
+  {"id": "repair", "title": {"en": "Repair sources", "zh": "修复软件源"}, "script": "scripts/repair.sh"},
+  {"id": "mirror", "title": {"en": "Mirror", "zh": "镜像源"}, "panel": "mirrors", "run": "session"}
+]
+```
+
+Note that `run` on an entry only affects `script` entries; a `panel` entry opens a panel, and how panel submissions run is defined by the protocol.
+
 ### Panels `panels`
 
-A form or list the app draws with its own components. `schema` is a JSON file inside the package describing the panel's structure; `script` answers `panel.load` (returning the form's current `values`, plus `items` for a list panel) and `panel.submit` (receiving the `values` the user submitted).
+A form or list the app draws with its own components. `schema` is a JSON file inside the package describing the panel's structure; `script` answers `panel.load` (returning the form's current `values`, the `items` of a list panel, and `options` for choice fields) and `panel.submit` (receiving the `values` the user submitted).
 
 The schema file's format:
 
@@ -88,6 +102,7 @@ The schema file's format:
 {
   "kind": "form",
   "submit": {"en": "Apply", "zh": "应用"},
+  "confirm": {"en": "Apply these settings?", "zh": "应用这些设置？"},
   "fields": [
     {"key": "mirror", "label": {"en": "Mirror", "zh": "镜像源"},
      "type": "choice",
@@ -102,10 +117,12 @@ The schema file's format:
 
 - `kind`: `"form"` or `"list"`, required. A `form` needs at least one field; a `list` ignores `fields` and shows the `items` `panel.load` returns.
 - `submit`: optional; the submit button's label (a text object). The app's default label is used when absent.
+- `confirm`: optional; a sentence asking the user to confirm before submitting (a text object). A form asks before submitting; a list asks after a tapped entry and before submitting it, and the text may contain `{title}`, replaced by the tapped entry's title.
 - `fields`: the form's field array. Each entry's `key` is the name under `values` on submit — letters, digits, `-`, `_` only, 1–64 characters; `label` is the field's name (a text object, required); `type` is `"text"` (default), `"toggle"`, or `"choice"`.
-- A `choice` field must declare `options`: an array of `{"value", "label"}` objects where `value` is the submitted value (a non-empty string) and `label` is the option's display text (a text object).
+- A `choice` field's `options` may be omitted: an array of `{"value", "label"}` objects where `value` is the submitted value (a non-empty string) and `label` is the option's display text (a text object). When omitted, `panel.load`'s response supplies them; a panel fails to load when neither place has options.
+- A `panel.load` response may carry `options`: `{"<field key>": [{"value", "label"}]}` where `label` is a plain string (not a text object). A `choice` field with a response entry uses the response's options instead of the schema's; fields without one keep the schema's.
 - Fields the user never touched still submit their defaults: a text field submits an empty string, a toggle `false`, a choice the first option's value.
-- List entries are objects in `items`: the title is the first non-empty string among `title`, `name`, `label`, `id` (an entry with none is skipped); the subtitle comes from `subtitle`, `summary`, or `description`; the id is the entry's `id` field, defaulting to its index in the array. Tapping a list entry submits `values.item` set to that entry's id; submitting a form sends `values` keyed by each field's `key`.
+- List entries are objects in `items`: the title is the first non-empty string among `title`, `name`, `label`, `id` (an entry with none is skipped); the subtitle comes from `subtitle`, `summary`, or `description`; the id is the entry's `id` field, defaulting to its index in the array. An entry may carry `"selected": true` to mark the current value; at most one counts. Tapping a list entry submits `values.item` set to that entry's id; submitting a form sends `values` keyed by each field's `key`.
 
 ```json
 "panels": [
@@ -167,6 +184,7 @@ mirror.ztplugin
 ├── plugin.json          the manifest, must be at the root
 ├── scripts/             scripts called by the extension points
 │   ├── switch.sh
+│   ├── repair.sh
 │   ├── mirrors.sh
 │   ├── mirror.sh
 │   └── check.sh
@@ -204,15 +222,16 @@ The manifest is a JSON object holding exactly one value: nothing may follow it, 
 | `license` | string | License, non-empty; an SPDX identifier such as `Apache-2.0`, `MIT`, `GPL-3.0-only` |
 | `source` | string | Source code or homepage URL, must be a full https link |
 | `feedback` | string | Optional. Issue tracker or feedback page URL, must be a full https link; the details page shows a feedback row only when present |
+| `settings` | string | Optional. Id of a panel declared in the plugin's `panels`; the plugin page shows a settings entry that opens this panel in the environment the plugin applies to and was used most recently in — the entry stays hidden when no environment qualifies |
 | `environments` | string array | Optional. Environments the plugin applies to: `termux`, `debian`, `ubuntu`, `alpine`, `other` (covers distributions without their own bucket); omitted means all environments |
 | `capabilities` | string array | Optional. Execution capabilities the scripts need: `network` (reach the network), `modify-files` (change files in the environment), `background` (keep running after the app closes); omitted means none declared |
-| `contributes` | object | Optional. Extension point contributions, keyed by the seven names above, each an array of entries |
+| `contributes` | object | Optional. Extension point contributions, keyed by the eight names above, each an array of entries |
 
 A text object holds both `en` and `zh`: `en` is required and non-empty, `zh` optional; the app picks by the user's language and falls back to English. `name`, `summary`, `description` and every contribution's `name`, `title`, or `label` are text objects.
 
 `capabilities` are shown to users before install and on updates. Plugin scripts are not sandboxed, so the declaration is an honest statement of what they will do; behavior outside the manifest cannot be constrained by it. Declare only what you really need. Also, every contribution except color schemes and key layouts (pure data files) adds "runs scripts" to the plugin page's "What it changes".
 
-Common rules for contribution entries: `id` is 1 to 100 characters of lowercase letters, digits, `-`, `_`, unique within its own list; path fields such as `file`, `script`, `schema`, `create` are relative to the package root under the same rules as zip entries. `terminalActions` entries use `title`, `panels` use `title`, `infoRows` use `label`, and `colorSchemes`, `extraKeys`, `runtimes` use `name`.
+Common rules for contribution entries: `id` is 1 to 100 characters of lowercase letters, digits, `-`, `_`, unique within its own list; path fields such as `file`, `script`, `schema`, `create` are relative to the package root under the same rules as zip entries. `terminalActions` and `environmentActions` entries use `title`, `panels` use `title`, `infoRows` use `label`, and `colorSchemes`, `extraKeys`, `runtimes` use `name`.
 
 `backgroundTasks`' `everyMinutes` is an integer, minimum 15. All four scripts of a `runtimes` entry are required.
 
@@ -235,6 +254,7 @@ A complete example:
   "source": "https://github.com/example/mirror",
   "environments": ["debian", "ubuntu"],
   "capabilities": ["network", "modify-files"],
+  "settings": "mirrors",
   "contributes": {
     "colorSchemes": [
       {"id": "slate", "name": {"en": "Slate", "zh": "石板"}, "file": "colors/slate.json"}
@@ -245,6 +265,9 @@ A complete example:
     "terminalActions": [
       {"id": "switch", "title": {"en": "Switch mirror", "zh": "切换镜像"}, "script": "scripts/switch.sh"},
       {"id": "choose", "title": {"en": "Choose mirror", "zh": "选择镜像"}, "panel": "mirrors"}
+    ],
+    "environmentActions": [
+      {"id": "repair", "title": {"en": "Repair sources", "zh": "修复软件源"}, "script": "scripts/repair.sh"}
     ],
     "panels": [
       {"id": "mirrors", "title": {"en": "Mirrors", "zh": "镜像源"},
@@ -304,7 +327,8 @@ Standard output must be exactly one JSON object:
 - `text`: string; the content of an `info` call.
 - `message`: string; an extra note; terminal actions may use it to report completion.
 - `values`: object; the form's current values returned by `panel.load`.
-- `items`: array; entries of a list panel.
+- `items`: array; entries of a list panel; an entry may carry `"selected": true` to mark the current value.
+- `options`: object; choice-field options returned by `panel.load`, keyed by field `key` with values of `[{"value", "label"}]` (`label` a plain string), replacing the schema's `options` for that field.
 - `command`: string; a `runtime.start` or `runtime.status` response may carry it — sessions opened in that environment afterwards run this command.
 - `state`: string; the runtime's state word in a `runtime.status` response; the app recognises `running`, `stopped` and `failed`.
 
@@ -445,10 +469,11 @@ Once installed:
 - The detail page enables or disables the plugin, picks the environments it applies to, uninstalls it, and rolls back to the previous version when one is kept.
 - `colorSchemes` and `extraKeys` contributions appear under Settings → Terminal as color scheme and extra-keys choices, taking effect in every terminal at once.
 - `terminalActions` appear in the terminal's More menu; entries with a panel open it as a bottom sheet, and script results show in a dialog.
+- `environmentActions` appear in the environment details page's plugin group; the panel named by `settings` appears as a settings entry on the plugin page, opened in the environment the plugin applies to and was used most recently in.
 - `infoRows` appear on the environment details page and run when the page loads.
 - Runtimes contributed through `runtimes` appear on the environment creation page; once the plugin is disabled or uninstalled their environments show the runtime as unavailable.
 - `backgroundTasks` appear on the plugin page: each task's schedule, last run time and result, with a switch to stop them one by one.
-- Panels open from `terminalActions` and are drawn with the app's own form and list components.
+- Panels open from `terminalActions`, `environmentActions`, or `settings`, and are drawn with the app's own form and list components.
 
 Scripts only run in environments whose files are really on the device and whose runtime can host them (Termux, PRoot, chroot-ng, and plugin-provided runtimes — their sessions and scripts launch through the same PRoot); example environments and SSH sessions never run plugin scripts. To debug a script, run the protocol by hand as above first, then read the failure reason shown in the interface (timeout, too much output, exit code, and unreadable response each have their own message).
 
