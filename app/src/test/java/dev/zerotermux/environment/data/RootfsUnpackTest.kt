@@ -214,10 +214,35 @@ class RootfsUnpackTest {
         )
         val (result, staging) = unpack(archive)
         assertEquals(
-            RootfsUnpack.Result.Failure(UnpackFailure.Unsafe, entry = "bin/../escape"),
+            RootfsUnpack.Result.Failure(
+                UnpackFailure.Unsafe,
+                entry = "bin/../escape",
+                message = "member path has a dot or empty segment: bin/../escape",
+            ),
             result,
         )
         assertTrue(!File(staging, "escape").exists())
+    }
+
+    @Test
+    fun blankSymlinkTargetIsUnsafeWithItsReason() {
+        // The verdict names the member and the rule: a link with no target text cannot be
+        // written inside the root, and the log must say which check refused it.
+        val archive = tar(
+            listOf(
+                Entry("bin/", dir = true),
+                Entry("bin/sh", link = ""),
+            ),
+        )
+        val (result, _) = unpack(archive)
+        assertEquals(
+            RootfsUnpack.Result.Failure(
+                UnpackFailure.Unsafe,
+                entry = "bin/sh",
+                message = "symlink has an empty target",
+            ),
+            result,
+        )
     }
 
     @Test
@@ -355,7 +380,11 @@ class RootfsUnpackTest {
         )
         val (result, _) = unpack(archive)
         assertEquals(
-            RootfsUnpack.Result.Failure(UnpackFailure.Unsafe, entry = "d/l"),
+            RootfsUnpack.Result.Failure(
+                UnpackFailure.Unsafe,
+                entry = "d/l",
+                message = "member path crosses a symlinked directory: d/l",
+            ),
             result,
         )
         assertTrue(!File(work, "x").exists())
@@ -566,7 +595,11 @@ class RootfsUnpackTest {
         )
         val (result, _) = unpack(archive)
         assertEquals(
-            RootfsUnpack.Result.Failure(UnpackFailure.Unsafe, entry = "bin/dangling"),
+            RootfsUnpack.Result.Failure(
+                UnpackFailure.Unsafe,
+                entry = "bin/dangling",
+                message = "hard link target is not a regular file: bin/gone",
+            ),
             result,
         )
     }
@@ -636,7 +669,11 @@ class RootfsUnpackTest {
             source("rootfs-tar"), owners,
         )
         assertEquals(
-            RootfsUnpack.Result.Failure(UnpackFailure.Unsafe, entry = "bin/../escape"),
+            RootfsUnpack.Result.Failure(
+                UnpackFailure.Unsafe,
+                entry = "bin/../escape",
+                message = "member path has a dot or empty segment: bin/../escape",
+            ),
             result,
         )
         assertTrue(!owners.exists())

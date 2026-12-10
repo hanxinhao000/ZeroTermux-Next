@@ -152,13 +152,11 @@ internal class BackupImports(
             if (result !is RootfsUnpack.Result.Success) {
                 deleteTree(staging.toPath())
                 val failure = result as RootfsUnpack.Result.Failure
-                runCatching {
-                    Log.w(
-                        TAG,
-                        "backup import unpack failed: kind=${failure.kind} entry=${failure.entry} " +
-                            "message=${failure.message}",
-                    )
-                }
+                Log.w(
+                    TAG,
+                    "backup import unpack failed: kind=${failure.kind} entry=${failure.entry} " +
+                        "message=${failure.message}",
+                )
                 setState(
                     id,
                     RootfsInstall.Failed(
@@ -176,6 +174,7 @@ internal class BackupImports(
             val home = File(staging, "home")
             if (!usr.isDirectory || !home.isDirectory) {
                 deleteTree(staging.toPath())
+                Log.w(TAG, "backup import unpack produced no usr/ or home/ for environment $id")
                 setState(id, RootfsInstall.Failed(EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack))
                 return false
             }
@@ -209,7 +208,7 @@ internal class BackupImports(
             setState(id, RootfsInstall.Idle)
             throw e
         } catch (e: Exception) {
-            runCatching { Log.w(TAG, "termux backup import failed", e) }
+            Log.w(TAG, "termux backup import failed", e)
             deleteTree(staging.toPath())
             setState(id, RootfsInstall.Failed(EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack))
             return false

@@ -22,6 +22,7 @@ import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.UnpackFailure
 import dev.zerotermux.runtime.data.RootfsSetup
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
@@ -248,7 +249,7 @@ internal class RootfsInstaller(
             throw e
         } catch (e: Exception) {
             // Logging must never keep the cleanup below from running.
-            runCatching { Log.w(TAG, "rootfs install failed for environment $id", e) }
+            logWarn("rootfs install failed for environment $id", e)
             val phase = (_states.value[id] as? RootfsInstall.Installing)?.phase
                 ?: RootfsInstall.Phase.Download
             // Whatever the run left in staging is not resumable state; the next try starts
@@ -357,15 +358,13 @@ internal class RootfsInstaller(
                 when (unpacked) {
                     is RootfsUnpack.Result.Success -> Unit
                     is RootfsUnpack.Result.Failure -> {
-                        // Every unpack verdict is logged with its kind and the member that
-                        // caused it; this is the only place the archive path is still known.
-                        runCatching {
-                            Log.w(
-                                TAG,
-                                "rootfs unpack failed for environment $id: kind=${unpacked.kind} " +
-                                    "entry=${unpacked.entry} message=${unpacked.message}",
-                            )
-                        }
+                        // Every unpack verdict is logged with its kind, the member that
+                        // caused it and the rule that refused it; this is the only place
+                        // the archive path is still known.
+                        logWarn(
+                            "rootfs unpack failed for environment $id: kind=${unpacked.kind} " +
+                                "entry=${unpacked.entry} message=${unpacked.message}",
+                        )
                         return fail(
                             id,
                             if (unpacked.kind == UnpackFailure.NoSpace) {
@@ -383,6 +382,7 @@ internal class RootfsInstaller(
                 try {
                     Files.move(staging.toPath(), rootfs.toPath())
                 } catch (e: Exception) {
+                    logWarn("could not move the unpacked rootfs into place for environment $id", e)
                     deleteTree(staging.toPath())
                     return fail(
                         id, EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack,
@@ -410,6 +410,7 @@ internal class RootfsInstaller(
             try {
                 setup(rootfs, environment)
             } catch (e: Exception) {
+                logWarn("rootfs setup failed for environment $id", e)
                 return fail(
                     id, EnvironmentFailure.Install.Files, RootfsInstall.Phase.Setup,
                 )
@@ -455,15 +456,34 @@ internal class RootfsInstaller(
      */
     private fun stageLocalArchive(id: Long, source: RootfsSource, archive: File): Boolean {
         val local = File(source.url.removePrefix(LOCAL_FILE_PREFIX))
-        if (!local.isFile || local.length() != source.size) return false
+        if (!local.isFile) {
+            logWarn("local archive for environment $id is missing")
+            return false
+        }
+        if (local.length() != source.size) {
+            logWarn(
+                "local archive for environment $id has unexpected size: " +
+                    "${local.length()} != ${source.size}",
+            )
+            return false
+        }
         archive.parentFile?.mkdirs()
         if (PickedBackups.distroIsSoleClaimant(id, local)) {
-            return local.renameTo(archive)
+            if (local.renameTo(archive)) return true
+            logWarn("could not move the picked archive into the download slot for environment $id")
+            return false
         }
-        return runCatching {
+        return try {
             local.copyTo(archive, overwrite = true)
-            archive.length() == source.size
-        }.getOrDefault(false)
+            val copied = archive.length() == source.size
+            if (!copied) {
+                logWarn("copied archive for environment $id failed its size check")
+            }
+            copied
+        } catch (e: IOException) {
+            logWarn("could not copy the picked archive for environment $id", e)
+            false
+        }
     }
 }
 
@@ -522,6 +542,10 @@ internal suspend fun fetchRootfsArchive(
 
 private const val TAG = "RootfsInstaller"
 
+private fun logWarn(message: String, error: Throwable? = null) {
+    if (error == null) Log.w(TAG, message) else Log.w(TAG, message, error)
+}
+
 /**
  * The process-wide [RootfsInstaller]: the environment backend drives installs, the creation
  * screen watches [RootfsInstaller.states] and [RootfsInstallService] only keeps the process
@@ -546,7 +570,7 @@ internal object RootfsInstalls {
                     source, target, DownloadSite.ALL, monitor.state, onProgress,
                 ).also { result ->
                     if (result !is DownloadResult.Success) {
-                        runCatching { Log.w(TAG, "rootfs fetch failed: $result") }
+                        logWarn("rootfs fetch failed: $result")
                     }
                 }
             },
@@ -556,7 +580,10 @@ internal object RootfsInstalls {
                 val resolved = if (source.format == "zerotermux-backup" && source.entryPrefix == null) {
                     val prefix = BackupProbe.embeddedRootfsPrefix(archive, source.compression)
                     if (prefix == null) {
-                        RootfsUnpack.Result.Failure(UnpackFailure.Unsupported)
+                        RootfsUnpack.Result.Failure(
+                            UnpackFailure.Unsupported,
+                            message = "backup archive has no embedded rootfs",
+                        )
                     } else {
                         RootfsUnpack.unpack(
                             archive, staging, finalRoot, source.copy(entryPrefix = prefix),
@@ -588,7 +615,7 @@ internal object RootfsInstalls {
                 } catch (e: IllegalStateException) {
                     // A background start is refused on Android 12+; the install still runs
                     // and the service comes up on the next foreground trigger.
-                    Log.w(TAG, "install service start refused", e)
+                    logWarn("install service start refused", e)
                 }
             },
         )

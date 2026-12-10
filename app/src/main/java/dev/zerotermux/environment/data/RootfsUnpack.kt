@@ -45,11 +45,14 @@ internal object RootfsUnpack {
         ) : Result
     }
 
-    /** The archive's structure says a member cannot be written inside the root. */
-    private class UnsafeArchive : Exception()
+    /**
+     * The archive's structure says a member cannot be written inside the root; the
+     * exception message names the rule that refused it so the failure log says why.
+     */
+    private class UnsafeArchive(reason: String) : Exception(reason)
 
     /** A member declares more data than the archive holds; the package is damaged. */
-    private class TruncatedArchive : Exception()
+    private class TruncatedArchive : Exception("member data ended before its declared size")
 
     /**
      * A hard link member deferred until every regular file exists. [member] is the raw
@@ -221,13 +224,19 @@ internal object RootfsUnpack {
                 for (pending in hardlinks) {
                     currentEntry = pending.member
                     var dataRel = mapArchiveName(pending.archiveTarget, fixedPrefix)
-                        ?: throw UnsafeArchive()
+                        ?: throw UnsafeArchive(
+                            "hard link target is outside the rootfs subtree: ${pending.archiveTarget}",
+                        )
                     val seen = mutableSetOf<String>()
                     while (true) {
                         val hop = pendingByRel[dataRel] ?: break
                         val next = mapArchiveName(hop.archiveTarget, fixedPrefix)
-                            ?: throw UnsafeArchive()
-                        if (!seen.add(next)) throw UnsafeArchive()
+                            ?: throw UnsafeArchive(
+                                "hard link target is outside the rootfs subtree: ${hop.archiveTarget}",
+                            )
+                        if (!seen.add(next)) {
+                            throw UnsafeArchive("hard link chain loops at $dataRel")
+                        }
                         dataRel = next
                     }
                     groups.getOrPut(dataRel) { mutableListOf() } += pending
@@ -265,7 +274,7 @@ internal object RootfsUnpack {
                             indPath !in memberPaths && backingPath !in memberPaths &&
                                 !Files.exists(indPath, LinkOption.NOFOLLOW_LINKS) &&
                                 !Files.exists(backingPath, LinkOption.NOFOLLOW_LINKS)
-                        } ?: throw UnsafeArchive()
+                        } ?: throw UnsafeArchive("no free .l2s slot for hard link group: $dataRel")
                         val indRel = (if (dirRel.isEmpty()) "" else "$dirRel/") +
                             ".l2s.$base${slot.toString().padStart(4, '0')}"
                         val backingRel = "$indRel.${count.toString().padStart(4, '0')}"
@@ -293,7 +302,7 @@ internal object RootfsUnpack {
                         // are links whose own metadata only lstat can see.
                         recordOwnership(ownership, backingRel, members.first().entry)
                     } else {
-                        throw UnsafeArchive()
+                        throw UnsafeArchive("hard link target is not a regular file: $dataRel")
                     }
                 }
                 currentEntry = null
@@ -310,9 +319,9 @@ internal object RootfsUnpack {
             // archive verdict and must not be recorded as a deterministic failure.
             throw e
         } catch (e: UnsafeArchive) {
-            Result.Failure(UnpackFailure.Unsafe, currentEntry)
+            Result.Failure(UnpackFailure.Unsafe, currentEntry, e.message)
         } catch (e: TruncatedArchive) {
-            Result.Failure(UnpackFailure.Malformed, currentEntry)
+            Result.Failure(UnpackFailure.Malformed, currentEntry, e.message)
         } catch (e: IOException) {
             if (e.isNoSpace()) {
                 Result.Failure(UnpackFailure.NoSpace, currentEntry)
@@ -378,7 +387,7 @@ internal object RootfsUnpack {
         // "./" and "." name the archive root itself; callers skip the empty result like any
         // member outside the declared subtree.
         if (name.isEmpty() || name == ".") return ""
-        if (name.startsWith("/")) throw UnsafeArchive()
+        if (name.startsWith("/")) throw UnsafeArchive("absolute member path: $name")
         return name.trimEnd('/')
     }
 
@@ -395,12 +404,18 @@ internal object RootfsUnpack {
      */
     private fun safeChild(root: Path, rel: String): Path {
         val segments = rel.split('/')
-        if (segments.any { it.isEmpty() || it == "." || it == ".." }) throw UnsafeArchive()
+        if (segments.any { it.isEmpty() || it == "." || it == ".." }) {
+            throw UnsafeArchive("member path has a dot or empty segment: $rel")
+        }
         val resolved = root.resolve(rel).normalize()
-        if (!resolved.startsWith(root)) throw UnsafeArchive()
+        if (!resolved.startsWith(root)) {
+            throw UnsafeArchive("member path resolves outside the root: $rel")
+        }
         var parent = resolved.parent
         while (parent != root) {
-            if (Files.isSymbolicLink(parent)) throw UnsafeArchive()
+            if (Files.isSymbolicLink(parent)) {
+                throw UnsafeArchive("member path crosses a symlinked directory: $rel")
+            }
             parent = parent.parent
         }
         return resolved
@@ -414,7 +429,8 @@ internal object RootfsUnpack {
      * resolution would escape — inside the guest the link behaves exactly as written.
      */
     private fun writeLink(root: Path, link: Path, rawTarget: String?) {
-        val target = rawTarget?.takeIf { it.isNotBlank() } ?: throw UnsafeArchive()
+        val target = rawTarget?.takeIf { it.isNotBlank() }
+            ?: throw UnsafeArchive("symlink has an empty target")
         // The link's directory inside the guest: root-relative, so "bin/sh -> busybox"
         // resolves against bin/ and not against the root itself.
         val guestDir = root.relativize(link.parent).toString().replace('\\', '/')
@@ -424,7 +440,9 @@ internal object RootfsUnpack {
             else -> "$guestDir/$target"
         }
         val resolved = root.resolve(normalizeGuestPath(guestPath)).normalize()
-        if (!resolved.startsWith(root)) throw UnsafeArchive()
+        if (!resolved.startsWith(root)) {
+            throw UnsafeArchive("symlink target resolves outside the root")
+        }
         val stored = link.parent.relativize(resolved).toString().replace('\\', '/')
             .ifEmpty { "." }
         Files.deleteIfExists(link)
