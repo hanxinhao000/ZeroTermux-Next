@@ -1,0 +1,355 @@
+dispatch: ask the l2s check of the resolution already run
+
+Under -l every *at call that can meet a link2symlink name resolved the
+guest path twice: once with deref_final=0 for cng_l2s_resolve — the
+membership question is always asked of the unfollowed name — and once
+more with the call's own deref for the reissue. Each walk is a
+readlinkat per component behind the monitor, so stat, utimensat,
+unlinkat, fchownat, fchmodat2, faccessat2 and readlinkat paid for two
+of them on every trapped call.
+
+cng_resolve_lim can produce both answers from one traversal: the
+followed host path it already computes, and — recorded at the moment
+the final component's own symlink is about to be followed — the host
+path of the link itself, which is exactly what deref_final=0 yields.
+A trailing slash follows in both modes, so there the twin is the
+followed answer; a name with no final symlink to leave alone gets the
+same answer twice. The new nf_out/nf_sz fields of cng_res_limit carry
+it out, xlate_nf collects it, and l2s_hnf / l2s_nofollow_data_nf hand
+it to the checks that used to pay cng_resolve_at for it. Names the
+fast path answers without a walk — a plain name against a real dirfd —
+still resolve once for the check, as before.
+
+diff --git a/include/cng/monitor.h b/include/cng/monitor.h
+index 64a0665..7f2334c 100644
+--- a/include/cng/monitor.h
++++ b/include/cng/monitor.h
+@@ -391,6 +391,12 @@ struct cng_res_limit {
+     long dotdot_err;            /* that verdict, kept apart from `err` because
+                                  * it is the only one a caller acts on rather
+                                  * than letting the kernel re-derive it */
++    char *nf_out;               /* optional: the host path the same walk
++                                 * produces with the final component's own
++                                 * symlink left alone — the deref_final=0
++                                 * answer, for callers whose l2s check needs
++                                 * it alongside the followed one */
++    size_t nf_sz;
+ };
+ 
+ /* Resolve a guest path to a host path, following symlinks within the guest
+diff --git a/src/monitor/dispatch.c b/src/monitor/dispatch.c
+index baa7bf6..28a6588 100644
+--- a/src/monitor/dispatch.c
++++ b/src/monitor/dispatch.c
+@@ -1357,6 +1357,7 @@ int cng_resolve_lim(const char *path, int deref_final, char *out, size_t outsz,
+                                                              : canon);
+ 
+     int nlinks = 0;
++    int nf_done = 0; /* lim->nf_out already holds its answer */
+     char *p = rest;
+     while (*p) {
+         while (*p == '/')
+@@ -1571,6 +1572,19 @@ int cng_resolve_lim(const char *path, int deref_final, char *out, size_t outsz,
+         }
+         if (++nlinks > 40)
+             return -ELOOP;
++        /* The deref_final=0 twin of this resolution, when asked for: the host
++         * path of the link itself, which is what the walk produces when the
++         * final component is left alone. Recorded only where following was
++         * this walk's own choice — a trailing slash follows in both modes, so
++         * there the twin IS the followed answer — and only once: a second
++         * follow is inside the target's own resolution. */
++        if (lim && lim->nf_out && lim->nf_sz && last && !want_dir &&
++            !nf_done) {
++            nf_done = 1;
++            if (cng_fs_translate(cng_g_fs, canon, lim->nf_out,
++                                 lim->nf_sz) != 0)
++                lim->nf_out[0] = '\0';
++        }
+         canon_pop(canon); /* the link itself is replaced by its target */
+         if (link[0] == '/') {
+             /* An absolute target is re-rooted — except one naming an l2s data
+@@ -1610,8 +1624,14 @@ int cng_resolve_lim(const char *path, int deref_final, char *out, size_t outsz,
+             canon[cl + 1] = '\0';
+         }
+     }
+-    return cng_fs_translate(cng_g_fs, canon, out, outsz) == 0 ? 0
+-                                                              : -ENAMETOOLONG;
++    int wr = cng_fs_translate(cng_g_fs, canon, out, outsz);
++    /* No final-component follow was recorded, so the twin is the answer
++     * itself: the name had no last symlink to leave alone, or a trailing
++     * slash made both modes follow it. */
++    if (wr == 0 && lim && lim->nf_out && lim->nf_sz && !nf_done &&
++        cng_strlcpy(lim->nf_out, out, lim->nf_sz) >= lim->nf_sz)
++        lim->nf_out[0] = '\0';
++    return wr == 0 ? 0 : -ENAMETOOLONG;
+ }
+ 
+ /* "/proc/self/fd/<fd>" into out[40]. fd args are 32-bit: glibc passes ints in
+@@ -2259,6 +2279,15 @@ static long link_dst_verdict(const char *dsth) {
+     return e;
+ }
+ 
++/* The unfollowed host path of (dirfd, gp): the twin xlate_nf just walked,
++ * or a fresh cng_resolve_at for the names that never walked. */
++static int l2s_hnf(long dirfd, const char *gp, const char *nf, char *hnf,
++                   size_t hsz) {
++    if (nf && nf[0])
++        return cng_strlcpy(hnf, nf, hsz) < hsz ? 0 : -1;
++    return cng_resolve_at(dirfd, gp, 0, hnf, hsz);
++}
++
+ /* --- no-follow calls on an l2s name -----------------------------------------
+  *
+  * To the guest an l2s name IS a regular file, so a call that declines to follow
+@@ -2289,6 +2318,22 @@ static int l2s_nofollow_data(long dirfd, const char *gp, char *hnf_out,
+     return 1;
+ }
+ 
++/* The same question asked of a resolution xlate_nf already ran: `nf` is its
++ * unfollowed twin, so the name is not walked a second time. */
++static int l2s_nofollow_data_nf(long dirfd, const char *gp, const char *nf,
++                                char *hnf_out, size_t hsz, char *data,
++                                size_t dsz) {
++    if (!cng_g_l2s || !gp || !gp[0])
++        return 0;
++    char hnf[CNG_PATH_MAX];
++    if (l2s_hnf(dirfd, gp, nf, hnf, sizeof hnf) != 0 ||
++        cng_l2s_resolve(hnf, data, dsz, 0) != 1)
++        return 0;
++    if (hnf_out)
++        cng_strlcpy(hnf_out, hnf, hsz);
++    return 1;
++}
++
+ /* --- :ro binds, by descriptor -----------------------------------------------
+  *
+  * A read-only mount refuses the calls that reach a file by its descriptor as
+@@ -2504,6 +2549,22 @@ static const char *xlate(long dirfd, const char *gp, char *buf, size_t bufsz,
+     return xlate_lim(dirfd, gp, buf, bufsz, deref_final, 0);
+ }
+ 
++/* xlate plus the walk's deref_final=0 twin in `nf` (see cng_res_limit): the
++ * l2s membership question is always asked of the unfollowed name, and paying
++ * a second resolution for it is what -l used to cost on every *at call. A
++ * name the fast path answers without a walk leaves nf empty, and the caller
++ * falls back to cng_resolve_at for it. */
++static const char *xlate_nf(long dirfd, const char *gp, char *buf,
++                            size_t bufsz, int deref_final, char *nf,
++                            size_t nfsz) {
++    struct cng_res_limit lim = {0};
++    lim.nf_out = nf;
++    lim.nf_sz = nfsz;
++    if (nfsz)
++        nf[0] = '\0'; /* the fast paths return before the walk can fill it */
++    return xlate_lim(dirfd, gp, buf, bufsz, deref_final, &lim);
++}
++
+ /* /proc/<pid>/{exe,cwd,root} -> guest-visible link target. Our own process
+  * answers from the live view; another guest process from the registry entry it
+  * published (a host process never gets here — the path layer hides it). Returns
+@@ -4720,7 +4781,9 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+         int deref = 1;
+         if (nr == __NR_faccessat2 && ((int)a3 & CNG_AT_SYMLINK_NOFOLLOW))
+             deref = 0;
+-        const char *p = xlate(a0, (const char *)a1, b1, sizeof b1, deref);
++        char nf[CNG_PATH_MAX];
++        const char *p = xlate_nf(a0, (const char *)a1, b1, sizeof b1, deref,
++                                 nf, sizeof nf);
+         if (xlate_bad(p))
+             return xlate_errno(p);
+         /* faccessat(2) takes three arguments and has no flags word at all —
+@@ -4738,8 +4801,7 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+         if (nr == __NR_faccessat2 && cng_g_l2s &&
+             ((int)a3 & CNG_AT_SYMLINK_NOFOLLOW)) {
+             char hnf[CNG_PATH_MAX];
+-            if (cng_resolve_at(a0, (const char *)a1, 0, hnf, sizeof hnf) ==
+-                    0 &&
++            if (l2s_hnf(a0, (const char *)a1, nf, hnf, sizeof hnf) == 0 &&
+                 cng_l2s_resolve(hnf, fdata, sizeof fdata, 0) == 1) {
+                 p = fdata;
+                 dfd = CNG_AT_FDCWD;
+@@ -4817,20 +4879,23 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+      * flags word, so unlike its predecessor it can chmod a symlink itself. */
+     case __NR_fchmodat2: {
+         int deref = !((int)a3 & CNG_AT_SYMLINK_NOFOLLOW);
++        char nf[CNG_PATH_MAX];
++        const char *p = xlate_nf(a0, (const char *)a1, b1, sizeof b1, deref,
++                                 nf, sizeof nf);
++        if (xlate_bad(p))
++            return xlate_errno(p);
+         /* An l2s name, not followed: the mode belongs to the backing file
+          * (handed the link, the kernel answers EOPNOTSUPP — a symlink has no
+          * mode to change). The name's own mount governs the :ro question. */
+         char hnf[CNG_PATH_MAX], data[CNG_PATH_MAX];
+-        if (!deref && l2s_nofollow_data(a0, (const char *)a1, hnf, sizeof hnf,
+-                                        data, sizeof data)) {
++        if (!deref &&
++            l2s_nofollow_data_nf(a0, (const char *)a1, nf, hnf, sizeof hnf,
++                                 data, sizeof data)) {
+             if (l2s_ro(hnf, data))
+                 return -EROFS;
+             return fchmodat2_result(reissue(CNG_AT_FDCWD, (long)data, a2, a3,
+                                             a4, a5, nr));
+         }
+-        const char *p = xlate(a0, (const char *)a1, b1, sizeof b1, deref);
+-        if (xlate_bad(p))
+-            return xlate_errno(p);
+         long ro = ro_refusal_name(a0, (const char *)a1, p,
+                                   deref ? 0 : CNG_AT_SYMLINK_NOFOLLOW);
+         if (ro)
+@@ -4844,15 +4909,17 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+         char data[CNG_PATH_MAX];
+         unsigned long cnt;
+         int dec = 0;
++        char nf[CNG_PATH_MAX];
++        const char *p = xlate_nf(a0, (const char *)a1, b1, sizeof b1, 0, nf,
++                                 sizeof nf);
++        if (xlate_bad(p))
++            return xlate_errno(p);
+         if (cng_g_l2s && !((int)a2 & CNG_AT_REMOVEDIR)) {
+             char hnf[CNG_PATH_MAX];
+-            if (cng_resolve_at(a0, (const char *)a1, 0, hnf, sizeof hnf) == 0 &&
++            if (l2s_hnf(a0, (const char *)a1, nf, hnf, sizeof hnf) == 0 &&
+                 cng_l2s_resolve(hnf, data, sizeof data, &cnt) == 1)
+                 dec = 1;
+         }
+-        const char *p = xlate(a0, (const char *)a1, b1, sizeof b1, 0);
+-        if (xlate_bad(p))
+-            return xlate_errno(p);
+         if (ro_denied(p))
+             return -EROFS;
+         long r = reissue(a0, (long)p, a2, a3, a4, a5, __NR_unlinkat);
+@@ -4878,9 +4945,15 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+             return -EROFS;
+         char data[CNG_PATH_MAX];
+         unsigned long cnt;
++        int deref = !((int)a3 & CNG_AT_SYMLINK_NOFOLLOW);
++        char nf[CNG_PATH_MAX];
++        const char *p = xlate_nf(a0, (const char *)a1, b1, sizeof b1, deref,
++                                 nf, sizeof nf);
++        if (xlate_bad(p))
++            return xlate_errno(p);
+         if (cng_g_l2s) {
+             char hnf[CNG_PATH_MAX];
+-            if (cng_resolve_at(a0, (const char *)a1, 0, hnf, sizeof hnf) == 0 &&
++            if (l2s_hnf(a0, (const char *)a1, nf, hnf, sizeof hnf) == 0 &&
+                 cng_l2s_resolve(hnf, data, sizeof data, &cnt) == 1) {
+                 /* The backing file is in the store, which no bind covers: the
+                  * mount that governs this call is the one the NAME sits under,
+@@ -4896,10 +4969,6 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+                 return r;
+             }
+         }
+-        int deref = !((int)a3 & CNG_AT_SYMLINK_NOFOLLOW);
+-        const char *p = xlate(a0, (const char *)a1, b1, sizeof b1, deref);
+-        if (xlate_bad(p))
+-            return xlate_errno(p);
+         long ro = ro_refusal_name(a0, (const char *)a1, p,
+                                   deref ? 0 : CNG_AT_SYMLINK_NOFOLLOW);
+         if (ro)
+@@ -4930,9 +4999,15 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+         int bounce = a2 && (cng_g_l2s || cng_g_fake_id || !cng_g_no_proc);
+         char sb[STAT_BUF_SIZE];
+         long ob = bounce ? (long)sb : a2;
++        int deref = !((int)a3 & CNG_AT_SYMLINK_NOFOLLOW);
++        char nf[CNG_PATH_MAX];
++        const char *p = xlate_nf(a0, (const char *)a1, b1, sizeof b1, deref,
++                                 nf, sizeof nf);
++        if (xlate_bad(p))
++            return xlate_errno(p);
+         if (cng_g_l2s && a2) {
+             char hnf[CNG_PATH_MAX];
+-            if (cng_resolve_at(a0, (const char *)a1, 0, hnf, sizeof hnf) == 0 &&
++            if (l2s_hnf(a0, (const char *)a1, nf, hnf, sizeof hnf) == 0 &&
+                 cng_l2s_stat(hnf, sb) == 1) {
+                 if (cng_g_fake_id)
+                     stat_remap(sb);
+@@ -4940,10 +5015,6 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+                                                                        : 0;
+             }
+         }
+-        int deref = !((int)a3 & CNG_AT_SYMLINK_NOFOLLOW);
+-        const char *p = xlate(a0, (const char *)a1, b1, sizeof b1, deref);
+-        if (xlate_bad(p))
+-            return xlate_errno(p);
+         long r = reissue(a0, (long)p, ob, a3, a4, a5, __NR_newfstatat);
+         /* The host's refusal of a synthesized name (Android's SELinux denies
+          * the getattr of the global files it hides) is not the file's answer:
+@@ -4981,9 +5052,15 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+         int bounce = a4 && (cng_g_l2s || cng_g_fake_id || !cng_g_no_proc);
+         char sx[STATX_BUF_SIZE];
+         long ob = bounce ? (long)sx : a4;
++        int deref = !((int)a2 & CNG_AT_SYMLINK_NOFOLLOW);
++        char nf[CNG_PATH_MAX];
++        const char *p = xlate_nf(a0, (const char *)a1, b1, sizeof b1, deref,
++                                 nf, sizeof nf);
++        if (xlate_bad(p))
++            return xlate_errno(p);
+         if (cng_g_l2s && a4) {
+             char hnf[CNG_PATH_MAX];
+-            if (cng_resolve_at(a0, (const char *)a1, 0, hnf, sizeof hnf) == 0 &&
++            if (l2s_hnf(a0, (const char *)a1, nf, hnf, sizeof hnf) == 0 &&
+                 cng_l2s_statx(hnf, sx, (unsigned)a3, (unsigned)a2) == 1) {
+                 if (cng_g_fake_id)
+                     statx_remap(sx);
+@@ -4991,10 +5068,6 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+                                                                        : 0;
+             }
+         }
+-        int deref = !((int)a2 & CNG_AT_SYMLINK_NOFOLLOW);
+-        const char *p = xlate(a0, (const char *)a1, b1, sizeof b1, deref);
+-        if (xlate_bad(p))
+-            return xlate_errno(p);
+         long r = reissue(a0, (long)p, a2, a3, ob, a5, __NR_statx);
+         /* Refused by the host: see newfstatat above. */
+         if (!cng_g_no_proc && a4 && cng_procfs_refused(r)) {
+@@ -5029,10 +5102,15 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+      * redirects to its backing file even under AT_SYMLINK_NOFOLLOW — the
+      * guest thinks the name IS the file, so lchown must land on the data. */
+     case __NR_fchownat: {
++        int deref = !((int)a4 & CNG_AT_SYMLINK_NOFOLLOW);
++        char nf[CNG_PATH_MAX];
++        const char *p = xlate_nf(a0, (const char *)a1, b1, sizeof b1, deref,
++                                 nf, sizeof nf);
++        if (xlate_bad(p))
++            return xlate_errno(p);
+         if (cng_g_l2s) {
+             char hnf[CNG_PATH_MAX], data[CNG_PATH_MAX];
+-            if (cng_resolve_at(a0, (const char *)a1, 0, hnf, sizeof hnf) ==
+-                    0 &&
++            if (l2s_hnf(a0, (const char *)a1, nf, hnf, sizeof hnf) == 0 &&
+                 cng_l2s_resolve(hnf, data, sizeof data, 0) == 1) {
+                 if (l2s_ro(hnf, data)) /* the name's mount, not the store's */
+                     return -EROFS;
+@@ -5040,10 +5118,6 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+                                              0, a5, __NR_fchownat));
+             }
+         }
+-        int deref = !((int)a4 & CNG_AT_SYMLINK_NOFOLLOW);
+-        const char *p = xlate(a0, (const char *)a1, b1, sizeof b1, deref);
+-        if (xlate_bad(p))
+-            return xlate_errno(p);
+         long ro = ro_refusal_name(a0, (const char *)a1, p,
+                                   deref ? 0 : CNG_AT_SYMLINK_NOFOLLOW);
+         if (ro)
+@@ -5088,7 +5162,9 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+                 }
+             }
+         }
+-        const char *p = xlate(a0, gp, b1, sizeof b1, /*deref_final=*/0);
++        char nf[CNG_PATH_MAX];
++        const char *p = xlate_nf(a0, gp, b1, sizeof b1, /*deref_final=*/0, nf,
++                                 sizeof nf);
+         if (xlate_bad(p))
+             return xlate_errno(p);
+         /* A link2symlink entry presents as a regular file: readlink must fail
+@@ -5100,7 +5176,7 @@ static long dispatch_1(long nr, long a0, long a1, long a2, long a3, long a4,
+          * for that file, as proot tells it. */
+         if (cng_g_l2s) {
+             char hnf[CNG_PATH_MAX], data[CNG_PATH_MAX], gv[CNG_PATH_MAX];
+-            if (cng_resolve_at(a0, gp, 0, hnf, sizeof hnf) == 0) {
++            if (l2s_hnf(a0, gp, nf, hnf, sizeof hnf) == 0) {
+                 if (cng_l2s_resolve(hnf, data, sizeof data, 0) == 1)
+                     return -EINVAL;
+                 long n = cng_pin_readlink(hnf, data, sizeof data - 1);
