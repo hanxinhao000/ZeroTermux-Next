@@ -1,6 +1,7 @@
 package dev.zerotermux.report
 
 import dev.zerotermux.environment.EnvironmentFailure
+import dev.zerotermux.environment.ExportJob
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RuntimeKind
@@ -80,6 +81,26 @@ internal fun environmentReportDraft(environment: LinuxEnvironment): ProblemRepor
                 )
                 else -> null
             }
+        },
+    )
+}
+
+/** An environment export that failed (packing tar error or destination write error). */
+internal fun exportReportDraft(environment: LinuxEnvironment, failed: ExportJob.Failed): ProblemReportDraft {
+    val code = if (failed.reason == ExportJob.Reason.Pack) "export.pack" else "export.io"
+    return ProblemReportDraft(
+        kind = ProblemKind.Export,
+        code = code,
+        runtime = runtimeReportId(environment.runtime),
+        distribution = environment.rootfs?.distribution ?: environment.distribution.name.lowercase(),
+        detail = failed.detail?.let { output ->
+            ReportDetail(
+                step = "pack",
+                kind = "tar",
+                su = null,
+                exit = failed.exitCode,
+                output = output,
+            )
         },
     )
 }

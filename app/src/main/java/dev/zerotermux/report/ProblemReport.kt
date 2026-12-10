@@ -14,7 +14,7 @@ internal const val PROBLEM_REPORT_FORMAT = "zerotermux-problem-report"
 internal const val PROBLEM_REPORT_SCHEMA = 1
 
 /** Where a report came from; serialized lowercase. */
-internal enum class ProblemKind { Crash, Start, Install, Ssh, Delete }
+internal enum class ProblemKind { Crash, Start, Install, Ssh, Delete, Export }
 
 /** Where one report stands between preview and upload. */
 internal enum class SendState { Idle, Sending, Sent, Failed }

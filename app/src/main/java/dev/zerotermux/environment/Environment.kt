@@ -323,5 +323,5 @@ internal fun formatBytes(bytes: Long): String {
 /** The result of exporting one environment; the id tells which environment it was for. */
 internal data class ManifestExport(val environmentId: Long, val outcome: Outcome) {
     /** Cancelled is the person's own doing: the export ends without a result to report. */
-    enum class Outcome { Exported, Failed, Cancelled }
+    enum class Outcome { Exported, PackFailed, WriteFailed, Cancelled }
 }

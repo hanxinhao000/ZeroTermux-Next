@@ -682,7 +682,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     fun exportEnvironment(environmentId: Long, uri: Uri, name: String) {
         val environment = backend.snapshot.value.environments.find { it.id == environmentId }
             ?: run {
-                manifestExport.publish(environmentId, ManifestExport.Outcome.Failed)
+                manifestExport.publish(environmentId, ManifestExport.Outcome.WriteFailed)
                 return
             }
         viewModelScope.launch {
@@ -702,11 +702,12 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                     PendingExportDocuments.settle(app, uri)
                 }
             }
+            val failed = exporter.states.value[environmentId] as? ExportJob.Failed
             val outcome = when {
                 succeeded -> ManifestExport.Outcome.Exported
-                exporter.states.value[environmentId] == ExportJob.Failed(ExportJob.Reason.Cancelled) ->
-                    ManifestExport.Outcome.Cancelled
-                else -> ManifestExport.Outcome.Failed
+                failed?.reason == ExportJob.Reason.Cancelled -> ManifestExport.Outcome.Cancelled
+                failed?.reason == ExportJob.Reason.Pack -> ManifestExport.Outcome.PackFailed
+                else -> ManifestExport.Outcome.WriteFailed
             }
             manifestExport.publish(environmentId, outcome)
         }

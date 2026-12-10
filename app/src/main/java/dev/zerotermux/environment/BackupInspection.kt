@@ -97,7 +97,11 @@ internal fun BackupInspection.Distro.toSource(file: File): RootfsSource = Rootfs
 internal sealed interface ExportJob {
     data class Running(val packedBytes: Long) : ExportJob
     data object Done : ExportJob
-    data class Failed(val reason: Reason) : ExportJob
+    data class Failed(
+        val reason: Reason,
+        val exitCode: Int? = null,
+        val detail: String? = null,
+    ) : ExportJob
 
-    enum class Reason { Unsupported, Io, Cancelled }
+    enum class Reason { Unsupported, Pack, Io, Cancelled }
 }

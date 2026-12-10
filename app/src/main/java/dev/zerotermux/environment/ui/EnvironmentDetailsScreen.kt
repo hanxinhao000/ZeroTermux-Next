@@ -134,6 +134,8 @@ internal fun EnvironmentDetails(
     onExportResultHandled: () -> Unit,
     /** Null when the build has no report endpoint: the failure then shows no report entry. */
     onSendReport: (() -> Unit)? = null,
+    /** Opens a problem report for a failed export when the build has a report endpoint. */
+    onSendExportReport: ((ExportJob.Failed) -> Unit)? = null,
     /** The plugin runtime's resolved name; null for environments on built-in runtimes. */
     pluginRuntimeName: String? = null,
     modifier: Modifier = Modifier,
@@ -143,7 +145,8 @@ internal fun EnvironmentDetails(
     // Not saveable: a process death mid-export would restore "running" with no result coming,
     // and a saved outcome would replay its dialog on every re-entry.
     var exporting by remember(environment.id) { mutableStateOf(false) }
-    var exportSucceeded by remember(environment.id) { mutableStateOf<Boolean?>(null) }
+    var exportOutcome by remember(environment.id) { mutableStateOf<ManifestExport.Outcome?>(null) }
+    var lastFailedExport by remember(environment.id) { mutableStateOf<ExportJob.Failed?>(null) }
     // Exporting a running environment would pack a live filesystem; the dialog asks to stop it
     // first and the picker opens once the environment reports stopped.
     var confirmStopExport by remember(environment.id) { mutableStateOf(false) }
@@ -156,10 +159,19 @@ internal fun EnvironmentDetails(
         val result = exportResult
         if (result != null && result.environmentId == environment.id) {
             exporting = false
-            exportSucceeded = when (result.outcome) {
-                ManifestExport.Outcome.Exported -> true
-                ManifestExport.Outcome.Failed -> false
-                ManifestExport.Outcome.Cancelled -> null
+            when (result.outcome) {
+                ManifestExport.Outcome.Exported -> {
+                    exportOutcome = ManifestExport.Outcome.Exported
+                    lastFailedExport = null
+                }
+                ManifestExport.Outcome.PackFailed, ManifestExport.Outcome.WriteFailed -> {
+                    exportOutcome = result.outcome
+                    lastFailedExport = job as? ExportJob.Failed
+                }
+                ManifestExport.Outcome.Cancelled -> {
+                    exportOutcome = null
+                    lastFailedExport = null
+                }
             }
             onExportResultHandled()
         }
@@ -452,17 +464,57 @@ internal fun EnvironmentDetails(
             },
         )
     }
-    if (exportSucceeded != null) {
+    exportOutcome?.let { outcome ->
+        val packReport = if (outcome == ManifestExport.Outcome.PackFailed) {
+            onSendExportReport?.let { send -> lastFailedExport?.let { failed -> { send(failed) } } }
+        } else {
+            null
+        }
         AlertDialog(
-            onDismissRequest = { exportSucceeded = null },
+            onDismissRequest = { exportOutcome = null },
             title = {
-                Text(stringResource(if (exportSucceeded == true) R.string.export_config_saved else R.string.export_failed))
+                Text(
+                    stringResource(
+                        if (outcome == ManifestExport.Outcome.Exported) {
+                            R.string.export_config_saved
+                        } else {
+                            R.string.export_failed
+                        },
+                    ),
+                )
             },
             text = {
-                Text(stringResource(if (exportSucceeded == true) R.string.export_config_only else R.string.export_failed_body))
+                Text(
+                    stringResource(
+                        when (outcome) {
+                            ManifestExport.Outcome.Exported -> R.string.export_config_only
+                            ManifestExport.Outcome.PackFailed -> R.string.export_pack_failed_body
+                            ManifestExport.Outcome.WriteFailed, ManifestExport.Outcome.Cancelled ->
+                                R.string.export_failed_body
+                        },
+                    ),
+                )
             },
             confirmButton = {
-                ActionTextButton(onClick = { exportSucceeded = null }) { Text(stringResource(R.string.close)) }
+                if (packReport != null) {
+                    ActionTextButton(onClick = {
+                        exportOutcome = null
+                        packReport()
+                    }) { Text(stringResource(R.string.problem_report_entry)) }
+                } else {
+                    ActionTextButton(onClick = { exportOutcome = null }) {
+                        Text(stringResource(R.string.close))
+                    }
+                }
+            },
+            dismissButton = if (packReport != null) {
+                {
+                    ActionTextButton(onClick = { exportOutcome = null }) {
+                        Text(stringResource(R.string.close))
+                    }
+                }
+            } else {
+                null
             },
         )
     }

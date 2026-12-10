@@ -19,8 +19,10 @@ import dev.zerotermux.runtime.TERMUX_PREFIX
 import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.ChrootNgLaunch
 import dev.zerotermux.runtime.data.ProotLaunch
+import dev.zerotermux.runtime.data.ZtLib
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.feedStdinScript
+import dev.zerotermux.report.sanitizeReportText
 import java.io.File
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -196,7 +198,8 @@ internal class EnvironmentExporter(
                     }
                 }
             }
-            val ok = try {
+            var writeOk = false
+            val exitCode = try {
                 XZOutputStream(out.buffered(), EXPORT_LZMA2).use { xz ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
@@ -208,22 +211,39 @@ internal class EnvironmentExporter(
                         setState(id, ExportJob.Running(packed))
                     }
                 }
+                writeOk = true
                 process.waitFor()
-                process.exitValue() == 0
             } catch (e: CancellationException) {
                 process.destroy()
                 throw e
             } catch (e: Exception) {
-                runCatching { Log.w(TAG, "export pipe failed for environment $id", e) }
-                false
+                runCatching { Log.w(TAG, "export write failed for environment $id", e) }
+                runCatching { process.destroy() }
+                -1
             } finally {
                 runCatching { input.close() }
                 runCatching { errorJob?.join() }
             }
-            if (!ok) {
+            if (handle.cancelled) {
+                setState(id, ExportJob.Failed(ExportJob.Reason.Cancelled))
+                return false
+            }
+            if (!writeOk) {
+                setState(id, ExportJob.Failed(ExportJob.Reason.Io))
+                return false
+            }
+            if (exitCode != 0) {
+                val detail = readStderrHead(stderr)
+                runCatching {
+                    Log.w(
+                        TAG,
+                        "export pack failed for environment $id (exit=$exitCode)" +
+                            (detail?.let { ": $it" } ?: ""),
+                    )
+                }
                 setState(
                     id,
-                    ExportJob.Failed(if (handle.cancelled) ExportJob.Reason.Cancelled else ExportJob.Reason.Io),
+                    ExportJob.Failed(ExportJob.Reason.Pack, exitCode = exitCode, detail = detail),
                 )
                 return false
             }
@@ -235,9 +255,10 @@ internal class EnvironmentExporter(
         } catch (e: Exception) {
             // A launch that cannot start (missing engine, refused exec) is an export failure,
             // not a crash; kill the packer if one did start and drop the partial destination.
+            val detail = e.message?.takeIf { it.isNotBlank() }?.let { sanitizeReportText(it, emptyList()) }
             runCatching { Log.w(TAG, "export failed for environment $id", e) }
             runCatching { handle.process?.destroy() }
-            setState(id, ExportJob.Failed(ExportJob.Reason.Io))
+            setState(id, ExportJob.Failed(ExportJob.Reason.Pack, detail = detail))
             return false
         } finally {
             jobs.remove(id)
@@ -298,6 +319,8 @@ internal class EnvironmentExporter(
         )
         val tops = rootfsTopEntries(rootfs)
         val members = listOf(MANIFEST_NAME) + tops.map { "rootfs/$it" }
+        // Never pack the app's own bound helper library (or PRoot's 000 placeholder for it).
+        val guestLibExclude = "rootfs/${ZtLib.guestDir(termux = false).removePrefix("/")}"
         val scratch = mutableListOf<File>(manifest)
         return when (environment.runtime) {
             RuntimeKind.Chroot -> {
@@ -306,7 +329,7 @@ internal class EnvironmentExporter(
                 // so the stream's exit status is tar's, and su reads them off stdin.
                 val script = buildString {
                     append("cd ").append(ChrootLaunch.shellQuote(envDir.path)).append('\n')
-                    append("exec tar -cf -")
+                    append("exec tar --exclude=").append(ChrootLaunch.shellQuote(guestLibExclude)).append(" -cf -")
                     members.forEach { append(' ').append(ChrootLaunch.shellQuote(it)) }
                     append('\n')
                 }
@@ -320,7 +343,7 @@ internal class EnvironmentExporter(
                 val metaDir = File(rootfs, EXPORT_META_DIR)
                 metaDir.mkdirs()
                 scratch += metaDir
-                val args = mutableListOf("-cf", "-", "-C", GUEST_META)
+                val args = mutableListOf("--exclude=$guestLibExclude", "-cf", "-", "-C", GUEST_META)
                 args += members
                 val binds = listOf(ChrootBind(envDir.path, GUEST_META))
                 val spec = when (environment.runtime) {
@@ -388,11 +411,13 @@ internal class EnvironmentExporter(
             termuxManifestJson(displayName, System.currentTimeMillis(), appVersion),
         )
         val prefix = TERMUX_FILES.removePrefix("/")
+        val guestLibExclude = ZtLib.guestDir(termux = true).removePrefix("$TERMUX_FILES/")
         val spec = ProotLaunch.termuxLaunch(
             paths = paths,
             termuxDir = envDir.path,
             program = "$TERMUX_PREFIX/bin/tar",
             args = listOf(
+                "--exclude=$guestLibExclude",
                 "--transform", "s,^usr,$prefix/usr,",
                 "--transform", "s,^home,$prefix/home,",
                 "-cf", "-",
@@ -404,8 +429,17 @@ internal class EnvironmentExporter(
         return ExportPlan(spec, listOf(manifest))
     }
 
+    private fun readStderrHead(stderr: File): String? = runCatching {
+        if (!stderr.isFile) return@runCatching null
+        val lines = stderr.useLines(Charsets.UTF_8) { seq ->
+            seq.map { it.trimEnd() }.filter { it.isNotEmpty() }.take(STDERR_HEAD_LINES).toList()
+        }
+        if (lines.isEmpty()) null else sanitizeReportText(lines.joinToString("\n"), emptyList())
+    }.getOrNull()
+
     companion object {
         const val TAG = "EnvExport"
+        private const val STDERR_HEAD_LINES = 8
         const val MANIFEST_NAME = "zerotermux-next.json"
         const val GUEST_META = "/ztpkg"
         const val EXPORT_META_DIR = "ztpkg"

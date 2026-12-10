@@ -342,6 +342,7 @@
     <string name="export_packed_bytes">已打包 %1$s</string>
     <string name="export_failed">导出失败</string>
     <string name="export_failed_body">无法写入文件。请选择其他位置后重试。</string>
+    <string name="export_pack_failed_body">无法打包环境文件。</string>
     <string name="export_stop_running">此环境正在运行。导出前请先停止，确保备份内容一致。</string>
     <string name="select_item_for">选择 %1$s</string>
     <string name="exit_selection">退出选择</string>
@@ -858,6 +859,7 @@
     <string name="problem_report_kind_install">环境安装失败</string>
     <string name="problem_report_kind_ssh">SSH 连接失败</string>
     <string name="problem_report_kind_delete">环境删除失败</string>
+    <string name="problem_report_kind_export">环境导出失败</string>
     <string name="problem_report_confirm">发送</string>
     <string name="problem_report_sending">正在发送…</string>
     <string name="problem_report_sent">问题报告已发送。</string>

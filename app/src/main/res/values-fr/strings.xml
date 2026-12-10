@@ -331,6 +331,7 @@
     <string name="export_packed_bytes">%1$s empaquetés</string>
     <string name="export_failed">Échec de l\'exportation</string>
     <string name="export_failed_body">Impossible d\'écrire le fichier. Choisissez un autre emplacement et réessayez.</string>
+    <string name="export_pack_failed_body">Impossible d’empaqueter les fichiers de l’environnement.</string>
     <string name="export_stop_running">Cet environnement est en cours d\'exécution. Arrêtez-le avant l\'exportation pour que la sauvegarde soit cohérente.</string>
     <string name="select_item_for">Sélectionner %1$s</string>
     <string name="exit_selection">Quitter la sélection</string>
@@ -790,6 +791,7 @@
     <string name="problem_report_kind_install">Un environnement n\'a pas pu être installé</string>
     <string name="problem_report_kind_ssh">Une connexion SSH a échoué</string>
     <string name="problem_report_kind_delete">Impossible de supprimer un environnement</string>
+    <string name="problem_report_kind_export">Un environnement n’a pas pu être exporté</string>
     <string name="problem_report_confirm">Envoyer</string>
     <string name="problem_report_sending">Envoi…</string>
     <string name="problem_report_sent">Le rapport a été envoyé.</string>

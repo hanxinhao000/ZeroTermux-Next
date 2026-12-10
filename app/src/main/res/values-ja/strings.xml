@@ -331,6 +331,7 @@
     <string name="export_packed_bytes">%1$s パック済み</string>
     <string name="export_failed">エクスポートできませんでした</string>
     <string name="export_failed_body">ファイルを書き込めませんでした。別の場所を選んで再試行してください。</string>
+    <string name="export_pack_failed_body">環境ファイルをパッケージ化できませんでした。</string>
     <string name="export_stop_running">この環境は実行中です。バックアップの内容を一貫させるため、エクスポート前に停止してください。</string>
     <string name="select_item_for">%1$s を選択</string>
     <string name="exit_selection">選択を終了</string>
@@ -790,6 +791,7 @@
     <string name="problem_report_kind_install">環境をインストールできませんでした</string>
     <string name="problem_report_kind_ssh">SSH 接続に失敗しました</string>
     <string name="problem_report_kind_delete">環境を削除できませんでした</string>
+    <string name="problem_report_kind_export">環境をエクスポートできませんでした</string>
     <string name="problem_report_confirm">送信</string>
     <string name="problem_report_sending">送信中…</string>
     <string name="problem_report_sent">レポートを送信しました。</string>

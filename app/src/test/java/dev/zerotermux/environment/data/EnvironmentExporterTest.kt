@@ -112,9 +112,15 @@ class EnvironmentExporterTest {
     }
 
     /** A process whose stdout is [payload]; [eof] decides whether it then ends or stalls. */
-    private class FakeProcess(payload: ByteArray, eof: Boolean) : Process() {
+    private class FakeProcess(
+        payload: ByteArray,
+        eof: Boolean,
+        private val exitCode: Int = 0,
+        stderrText: String = "",
+    ) : Process() {
         private val input = FakeInput(payload, block = !eof)
         private val stdin = ByteArrayOutputStream()
+        private val stderr = ByteArrayInputStream(stderrText.toByteArray(Charsets.UTF_8))
         private val done = CountDownLatch(1)
         @Volatile var destroyed = false
 
@@ -124,19 +130,19 @@ class EnvironmentExporterTest {
 
         override fun getInputStream() = input
         override fun getOutputStream() = stdin
-        override fun getErrorStream() = ByteArrayInputStream(ByteArray(0))
+        override fun getErrorStream() = stderr
 
         /** Whatever the export fed the packer's stdin — a su spec's script, for chroot. */
         fun stdinText(): String = String(stdin.toByteArray(), Charsets.UTF_8)
         override fun waitFor(): Int {
             done.await(30, TimeUnit.SECONDS)
-            return if (destroyed) 143 else 0
+            return if (destroyed) 143 else exitCode
         }
         override fun waitFor(timeout: Long, unit: TimeUnit): Boolean {
             done.await(timeout, unit)
             return true
         }
-        override fun exitValue(): Int = if (destroyed) 143 else 0
+        override fun exitValue(): Int = if (destroyed) 143 else exitCode
         override fun destroy() {
             destroyed = true
             input.close()
@@ -347,7 +353,7 @@ class EnvironmentExporterTest {
         val lines = script.lines()
         assertTrue(lines[0].startsWith("cd "))
         assertTrue(lines[0].contains(envDir.path))
-        assertEquals("exec tar -cf - zerotermux-next.json", lines[1])
+        assertEquals("exec tar --exclude=rootfs/opt/zerotermux/lib -cf - zerotermux-next.json", lines[1])
         // The same script was actually fed to the process's stdin.
         assertEquals(script, process!!.stdinText())
     }
@@ -380,6 +386,8 @@ class EnvironmentExporterTest {
         // --transform restores the original backup layout's member prefix.
         assertTrue(tarArgs.contains("s,^usr,data/data/com.termux/files/usr,"))
         assertTrue(tarArgs.contains("s,^home,data/data/com.termux/files/home,"))
+        // The bound helper library mountpoint is excluded from the archive.
+        assertTrue(tarArgs.contains("--exclude=usr/opt/zerotermux/lib"))
         // envDir is bound at the com.termux files dir so the -C target resolves.
         val binds = argv.windowed(2).filter { it[0] == "-b" }.map { it[1] }
         assertTrue(
@@ -387,5 +395,93 @@ class EnvironmentExporterTest {
                 "${File(filesDir, "environments/98").path}:/data/data/com.termux/files",
             ),
         )
+    }
+
+    @Test
+    fun distroExportExcludesZtLibMountpoint() = runBlocking {
+        rootfsEnv()
+        for (runtime in listOf(RuntimeKind.PRoot, RuntimeKind.ChrootNg)) {
+            var spec: LaunchSpec? = null
+            val recording = exporter(
+                launch = { s -> spec = s; FakeProcess(byteArrayOf(1, 2, 3), eof = true) },
+            )
+            val ok = recording.export(
+                environment().copy(runtime = runtime), "Alpine",
+                { FileOutputStream(File(filesDir, "distro-${runtime.name}.tar.xz")) },
+                { true },
+            )
+            assertTrue("export state for $runtime: ${recording.states.value}", ok)
+            val argv = spec!!.arguments
+            assertTrue(
+                "missing --exclude=rootfs/opt/zerotermux/lib in $argv",
+                argv.contains("--exclude=rootfs/opt/zerotermux/lib"),
+            )
+        }
+    }
+
+    @Test
+    fun termuxExportExcludesZtLibMountpoint() = runBlocking {
+        termuxEnv()
+        // A 000 placeholder directory left by PRoot must not block or appear in the export command.
+        val placeholder = File(filesDir, "environments/98/usr/opt/zerotermux/lib")
+        placeholder.mkdirs()
+        var spec: LaunchSpec? = null
+        val recording = exporter(
+            launch = { s -> spec = s; FakeProcess(byteArrayOf(1, 2, 3), eof = true) },
+        )
+        val ok = recording.export(
+            termuxEnvironment(), "Termux",
+            { FileOutputStream(File(filesDir, "termux-exclude.tar.xz")) },
+            { true },
+        )
+        assertTrue("export state: ${recording.states.value}", ok)
+        assertTrue(spec!!.arguments.contains("--exclude=usr/opt/zerotermux/lib"))
+    }
+
+    @Test
+    fun tarNonZeroExitReportsPackFailureWithSanitizedStderr() = runBlocking {
+        rootfsEnv()
+        val stderr = "tar: /data/user/0/dev.zerotermux/files/environments/99/rootfs/foo: Cannot open: Permission denied\n" +
+            "tar: Exiting with failure status due to previous errors\n"
+        val exporter = exporter { FakeProcess(byteArrayOf(1, 2, 3), eof = true, exitCode = 2, stderrText = stderr) }
+        var deletes = 0
+        val ok = exporter.export(
+            environment(), "Alpine",
+            { FileOutputStream(File(filesDir, "pack-fail.tar.xz")) },
+            { deletes++; true },
+        )
+        assertFalse(ok)
+        assertEquals(1, deletes)
+        val state = exporter.states.value[99L] as ExportJob.Failed
+        assertEquals(ExportJob.Reason.Pack, state.reason)
+        assertEquals(2, state.exitCode)
+        val detail = state.detail!!
+        assertFalse(detail.contains("/data/user/0"))
+        assertTrue(detail.contains("<path>"))
+        assertTrue(detail.contains("Cannot open: Permission denied"))
+    }
+
+    @Test
+    fun destinationWriteFailureReportsIoFailure() = runBlocking {
+        rootfsEnv()
+        val exporter = exporter { FakeProcess(ByteArray(1024) { 1 }, eof = true) }
+        val failingOut = object : java.io.OutputStream() {
+            override fun write(b: Int) {
+                throw java.io.IOException("ENOSPC")
+            }
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                throw java.io.IOException("ENOSPC")
+            }
+        }
+        var deletes = 0
+        val ok = exporter.export(
+            environment(), "Alpine",
+            { failingOut },
+            { deletes++; true },
+        )
+        assertFalse(ok)
+        assertEquals(1, deletes)
+        val state = exporter.states.value[99L] as ExportJob.Failed
+        assertEquals(ExportJob.Reason.Io, state.reason)
     }
 }

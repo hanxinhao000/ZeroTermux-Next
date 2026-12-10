@@ -331,6 +331,7 @@
     <string name="export_packed_bytes">Dikemas %1$s</string>
     <string name="export_failed">Gagal mengekspor</string>
     <string name="export_failed_body">Tidak dapat menulis file. Pilih lokasi lain lalu coba lagi.</string>
+    <string name="export_pack_failed_body">Tidak dapat mengemas berkas lingkungan.</string>
     <string name="export_stop_running">Lingkungan ini sedang berjalan. Hentikan sebelum mengekspor agar cadangan konsisten.</string>
     <string name="select_item_for">Pilih %1$s</string>
     <string name="exit_selection">Keluar dari mode pilih</string>
@@ -790,6 +791,7 @@
     <string name="problem_report_kind_install">Lingkungan tidak dapat dipasang</string>
     <string name="problem_report_kind_ssh">Koneksi SSH gagal</string>
     <string name="problem_report_kind_delete">Lingkungan tidak dapat dihapus</string>
+    <string name="problem_report_kind_export">Lingkungan tidak dapat diekspor</string>
     <string name="problem_report_confirm">Kirim</string>
     <string name="problem_report_sending">Mengirim…</string>
     <string name="problem_report_sent">Laporan telah dikirim.</string>

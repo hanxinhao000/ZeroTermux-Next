@@ -116,6 +116,7 @@ import dev.zerotermux.plugins.ui.toEntry
 import dev.zerotermux.repair.RepairPage
 import dev.zerotermux.report.ProblemReportDraft
 import dev.zerotermux.report.environmentReportDraft
+import dev.zerotermux.report.exportReportDraft
 import dev.zerotermux.report.sshReportDraft
 import dev.zerotermux.report.ui.ProblemReportScreen
 import dev.zerotermux.settings.AppPermission
@@ -1223,6 +1224,11 @@ internal fun ZeroTermuxApp(
                             onExportResultHandled = model.manifestExport::consume,
                             onSendReport = if (reportConfigured) {
                                 { openReport(environmentReportDraft(environment)) }
+                            } else {
+                                null
+                            },
+                            onSendExportReport = if (reportConfigured) {
+                                { failed -> openReport(exportReportDraft(environment, failed)) }
                             } else {
                                 null
                             },

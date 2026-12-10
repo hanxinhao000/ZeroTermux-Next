@@ -209,6 +209,7 @@ private fun kindLabel(kind: ProblemKind): String = stringResource(
         ProblemKind.Install -> R.string.problem_report_kind_install
         ProblemKind.Ssh -> R.string.problem_report_kind_ssh
         ProblemKind.Delete -> R.string.problem_report_kind_delete
+        ProblemKind.Export -> R.string.problem_report_kind_export
     },
 )
 

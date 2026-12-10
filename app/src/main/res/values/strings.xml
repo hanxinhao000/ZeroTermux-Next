@@ -365,6 +365,7 @@
     <string name="export_packed_bytes">Packed %1$s</string>
     <string name="export_failed">Could not export</string>
     <string name="export_failed_body">Could not write the file. Choose another location and retry.</string>
+    <string name="export_pack_failed_body">Could not pack the environment files.</string>
     <string name="export_stop_running">This environment is running. Stop it before exporting so the backup is consistent.</string>
     <string name="select_item_for">Select %1$s</string>
     <string name="exit_selection">Exit selection</string>
@@ -907,6 +908,7 @@
     <string name="problem_report_kind_install">An environment could not be installed</string>
     <string name="problem_report_kind_ssh">An SSH connection failed</string>
     <string name="problem_report_kind_delete">An environment could not be deleted</string>
+    <string name="problem_report_kind_export">An environment could not be exported</string>
     <string name="problem_report_confirm">Send</string>
     <string name="problem_report_sending">Sending…</string>
     <string name="problem_report_sent">The report was sent.</string>
