@@ -620,8 +620,15 @@ internal fun ZeroTermuxApp(
         }
         swipingBack = false
     }
+    val predictiveBack by model.predictiveBack.collectAsStateWithLifecycle()
     PredictiveBackHandler(enabled = nav.page != null || nav.destination != Destination.Environments || selectionVisible) { events ->
-        val preview = if (nav.page != null) keyFor(nav.backPage(environmentExists = environment != null)) else null
+        // With the preview off (the default) the swipe only goes back on release, with the
+        // ordinary page transition.
+        val preview = if (predictiveBack && nav.page != null) {
+            keyFor(nav.backPage(environmentExists = environment != null))
+        } else {
+            null
+        }
         // A quick flick delivers a burst of progress events within a few milliseconds and then
         // releases; seeking straight to them, or releasing from a page that never moved, made the
         // page jump in a single frame. One follower moves the page a step toward the latest

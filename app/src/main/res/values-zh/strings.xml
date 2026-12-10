@@ -119,6 +119,8 @@
     <string name="light_theme">浅色</string>
     <string name="dark_theme">深色</string>
     <string name="theme_color">主题颜色</string>
+    <string name="predictive_back">预测性返回动画</string>
+    <string name="predictive_back_body">侧滑返回时先露出要回到的页面，松手后才返回。</string>
     <string name="system_colors">系统配色</string>
     <string name="blue_theme">雾蓝</string>
     <string name="green_theme">松绿</string>

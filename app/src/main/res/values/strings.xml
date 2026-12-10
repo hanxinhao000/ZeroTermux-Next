@@ -126,6 +126,8 @@
     <string name="light_theme">Light</string>
     <string name="dark_theme">Dark</string>
     <string name="theme_color">Theme color</string>
+    <string name="predictive_back">Predictive back animation</string>
+    <string name="predictive_back_body">While you swipe back, the page you return to shows through; release to go back.</string>
     <string name="system_colors">System colors</string>
     <string name="blue_theme">Mist blue</string>
     <string name="green_theme">Pine green</string>

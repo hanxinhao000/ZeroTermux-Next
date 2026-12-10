@@ -274,6 +274,18 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         ),
     )
     val appearance = appearanceState.asStateFlow()
+
+    /**
+     * Whether a back swipe previews the page it returns to. Off by default; it is a matter of
+     * taste and of the device, so it stays on this device and is not synced.
+     */
+    private val predictiveBackState = MutableStateFlow(preferences.getBoolean(KEY_PREDICTIVE_BACK, false))
+    val predictiveBack = predictiveBackState.asStateFlow()
+
+    fun setPredictiveBack(enabled: Boolean) {
+        predictiveBackState.value = enabled
+        preferences.edit { putBoolean(KEY_PREDICTIVE_BACK, enabled) }
+    }
     private val navigationState = MutableStateFlow(
         NavigationSettings(
             startPage = Destination.entries.firstOrNull {
@@ -906,3 +918,5 @@ internal sealed interface SshConnectResult {
     data class SignIn(val hostId: String) : SshConnectResult
     data class EditHost(val hostId: String) : SshConnectResult
 }
+
+private const val KEY_PREDICTIVE_BACK = "predictive_back"

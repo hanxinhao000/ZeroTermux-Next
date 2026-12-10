@@ -54,6 +54,7 @@ import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
+import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.plugins.PluginColorSchemeEntry
@@ -88,6 +89,9 @@ internal fun AppearancePage(
     onBarDark: (Boolean) -> Unit,
     fontSize: Int,
     onFontSize: (Int) -> Unit,
+    /** Whether a back swipe previews the page it returns to; off by default. */
+    predictiveBack: Boolean,
+    onPredictiveBack: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // A plugin scheme whose plugin is gone shows as what the terminal actually uses: dark.
@@ -116,6 +120,13 @@ internal fun AppearancePage(
                 style = MaterialTheme.typography.titleSmall,
             )
             AppearanceColors(appearance.color, dark) { onAppearance(appearance.copy(color = it)) }
+            SwitchRow(
+                label = stringResource(R.string.predictive_back),
+                checked = predictiveBack,
+                supporting = stringResource(R.string.predictive_back_body),
+                onChecked = onPredictiveBack,
+                modifier = Modifier.padding(top = 8.dp),
+            )
         }
         item {
             SectionHeading(

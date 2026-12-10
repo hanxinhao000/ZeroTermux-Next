@@ -117,6 +117,8 @@
     <string name="light_theme">Terang</string>
     <string name="dark_theme">Gelap</string>
     <string name="theme_color">Warna tema</string>
+    <string name="predictive_back">Animasi kembali prediktif</string>
+    <string name="predictive_back_body">Saat Anda mengusap untuk kembali, halaman tujuan sudah terlihat; lepaskan untuk kembali.</string>
     <string name="system_colors">Warna sistem</string>
     <string name="blue_theme">Biru kabut</string>
     <string name="green_theme">Hijau pinus</string>

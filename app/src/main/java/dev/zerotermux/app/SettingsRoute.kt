@@ -103,6 +103,7 @@ internal fun SettingsRoute(
     val cursorBlink by model.plugins.cursorBlink.collectAsStateWithLifecycle()
     val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
     val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
+    val predictiveBack by model.predictiveBack.collectAsStateWithLifecycle()
     val customColors by model.plugins.customColors.collectAsStateWithLifecycle()
     // Custom colors start from what the terminal shows now, so the first edit changes one color only.
     fun startCustomColors() {
@@ -169,6 +170,8 @@ internal fun SettingsRoute(
             onBarDark = model.plugins::setBarDark,
             fontSize = fontSize,
             onFontSize = model.plugins::setFontSize,
+            predictiveBack = predictiveBack,
+            onPredictiveBack = model::setPredictiveBack,
             modifier = modifier,
         )
         Page.TerminalColors -> TerminalColorsPage(
