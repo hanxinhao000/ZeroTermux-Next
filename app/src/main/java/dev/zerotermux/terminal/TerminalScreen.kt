@@ -189,6 +189,8 @@ internal fun TerminalScreen(
      * without one, such as SSH.
      */
     hasTermuxConfig: (suspend () -> Boolean)? = null,
+    /** Shows the screen reader's review and input controls under the terminal. */
+    accessibilityControls: Boolean = false,
     /** Applies the environment's Termux terminal config and reports what it did. */
     loadTermuxConfig: suspend () -> TermuxConfigReport = { TermuxConfigReport(null, null, emptyList(), emptyList()) },
 ) {
@@ -205,6 +207,10 @@ internal fun TerminalScreen(
     var keepScreenOn by rememberSaveable { mutableStateOf(false) }
     var confirmClose by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmCloseAi by rememberSaveable { mutableStateOf(false) }
+    // Any layer over the terminal takes the screen reader's attention; output read meanwhile
+    // would talk over it.
+    val overlayOpen = showAi || showSessions || showMenu || showLoginShell ||
+        termuxConfigReport != null || confirmClose != null
     // Closing a session that still runs a program or has the AI operating ends that work, so ask first.
     fun requestClose(key: String) {
         when {
@@ -536,6 +542,8 @@ internal fun TerminalScreen(
                     terminalColors = terminalColors,
                     fontSize = fontSize,
                     onFontSize = onFontSize,
+                    announce = !overlayOpen,
+                    accessibilityControls = accessibilityControls,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

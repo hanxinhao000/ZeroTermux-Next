@@ -851,6 +851,8 @@
     <string name="use_color">この色を使う</string>
     <string name="terminal_cursor_blink">カーソルの点滅</string>
     <string name="terminal_cursor_blink_body">オフにすると、プログラムが点滅を指定してもカーソルは点灯したままになります。</string>
+    <string name="terminal_a11y_controls">読み上げ用コントロール</string>
+    <string name="terminal_a11y_controls_body">端末の下に、出力の見直し、出力の検索、テキスト欄でのコマンド作成、入力に戻る、のボタンを表示します。ボタンがなくても読み上げ機能からこれらの操作を使えます。</string>
     <string name="terminal_scrollback">さかのぼれる行数</string>
     <string name="terminal_scrollback_body">ターミナルがさかのぼって見られるように残す出力の行数です。新しいセッションから反映されます。</string>
     <plurals name="stop_confirmation_sessions">

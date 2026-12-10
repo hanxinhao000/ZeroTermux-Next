@@ -851,6 +851,8 @@
     <string name="use_color">Utiliser cette couleur</string>
     <string name="terminal_cursor_blink">Curseur clignotant</string>
     <string name="terminal_cursor_blink_body">Désactivez pour garder le curseur fixe, même quand un programme demande qu\'il clignote.</string>
+    <string name="terminal_a11y_controls">Commandes pour lecteur d\'écran</string>
+    <string name="terminal_a11y_controls_body">Affiche sous le terminal des boutons pour relire la sortie, y chercher, rédiger une commande dans un champ de texte et revenir à la saisie. Les lecteurs d\'écran peuvent utiliser ces actions sans les boutons.</string>
     <string name="terminal_scrollback">Lignes d\'historique</string>
     <string name="terminal_scrollback_body">Nombre de lignes de sortie que le terminal garde pour remonter. Les nouvelles sessions utilisent la nouvelle valeur.</string>
     <plurals name="stop_confirmation_sessions">

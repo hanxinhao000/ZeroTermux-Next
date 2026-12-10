@@ -100,6 +100,7 @@ internal fun SettingsRoute(
     val keyLayouts by model.plugins.keyLayouts.collectAsStateWithLifecycle()
     val colorSelection by model.plugins.colorSelection.collectAsStateWithLifecycle()
     val cursorBlink by model.plugins.cursorBlink.collectAsStateWithLifecycle()
+    val accessibilityControls by model.plugins.accessibilityControls.collectAsStateWithLifecycle()
     val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
     val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
     val predictiveBack by model.predictiveBack.collectAsStateWithLifecycle()
@@ -194,6 +195,8 @@ internal fun SettingsRoute(
             onCursorBlink = model.plugins::setCursorBlink,
             scrollbackLines = scrollbackLines,
             onScrollbackLines = model.plugins::setScrollbackLines,
+            accessibilityControls = accessibilityControls,
+            onAccessibilityControls = model.plugins::setAccessibilityControls,
             modifier = modifier,
         )
         Page.SshKeys -> SshKeysPage(

@@ -46,6 +46,8 @@ internal fun TerminalSettingsPage(
     /** Scrollback lines new sessions keep, one of [SCROLLBACK_CHOICES]. */
     scrollbackLines: Int,
     onScrollbackLines: (Int) -> Unit,
+    accessibilityControls: Boolean,
+    onAccessibilityControls: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     CenteredList(modifier) {
@@ -55,6 +57,14 @@ internal fun TerminalSettingsPage(
                 checked = cursorBlink,
                 supporting = stringResource(R.string.terminal_cursor_blink_body),
                 onChecked = onCursorBlink,
+            )
+        }
+        item {
+            SwitchRow(
+                stringResource(R.string.terminal_a11y_controls),
+                checked = accessibilityControls,
+                supporting = stringResource(R.string.terminal_a11y_controls_body),
+                onChecked = onAccessibilityControls,
             )
         }
         item {

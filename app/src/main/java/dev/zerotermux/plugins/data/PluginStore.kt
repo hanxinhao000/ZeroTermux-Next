@@ -428,6 +428,15 @@ internal class PluginStore(
         state.writeSelection(KEY_KEY_LAYOUT, key)
     }
 
+    /** termlib's review and input controls under the terminal; off by default, as in ConnectBot. */
+    private val _accessibilityControls = MutableStateFlow(state.readToggle(KEY_A11Y_CONTROLS) ?: false)
+    val accessibilityControls = _accessibilityControls.asStateFlow()
+
+    fun setAccessibilityControls(enabled: Boolean) {
+        _accessibilityControls.value = enabled
+        state.writeToggle(KEY_A11Y_CONTROLS, enabled)
+    }
+
     fun setCursorBlink(enabled: Boolean) {
         _cursorBlink.value = enabled
         state.writeToggle(KEY_CURSOR_BLINK, enabled)
@@ -777,6 +786,7 @@ internal class PluginStore(
         const val KEY_COLOR_SCHEME = "terminal_color_scheme"
         const val KEY_KEY_LAYOUT = "extra_keys_layout"
         const val KEY_CURSOR_BLINK = "cursor_blink"
+        const val KEY_A11Y_CONTROLS = "terminal_accessibility_controls"
         const val KEY_BAR_DARK = "terminal_bar_dark"
         const val KEY_CUSTOM_COLORS = "terminal_custom_colors"
         const val KEY_FILE_KEY_LAYOUT = "terminal_config_key_layout"

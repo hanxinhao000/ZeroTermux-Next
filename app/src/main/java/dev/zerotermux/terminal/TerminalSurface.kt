@@ -33,6 +33,7 @@ import dev.zerotermux.plugins.PluginTerminalColors
 import org.connectbot.terminal.ImeShortcutInputMode
 import org.connectbot.terminal.Terminal
 import org.connectbot.terminal.VTermKey
+import org.connectbot.terminal.TerminalAccessibilityOptions
 
 /**
  * The termlib terminal for one session: draws [TerminalRuntime.emulator] with the app's dark
@@ -51,6 +52,13 @@ internal fun TerminalSurface(
     /** The font size in sp; a pinch previews a new size and [onFontSize] receives it on release. */
     fontSize: Int,
     onFontSize: (Int) -> Unit,
+    /**
+     * False while something else on the page owns attention (a menu, sheet or dialog): the
+     * screen reader stops reading new output, and what arrives meanwhile is not read later.
+     */
+    announce: Boolean = true,
+    /** Shows termlib's review and input controls under the terminal, from the terminal settings. */
+    accessibilityControls: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val background = terminalColor(terminalColors.background)
@@ -109,6 +117,15 @@ internal fun TerminalSurface(
                 onTerminalTap = onTerminalTap,
                 focusRequester = focusRequester,
                 modifierManager = runtime.modifierManager,
+                accessibilityState = runtime.accessibility,
+                // The terminal takes the reader's focus once when it appears, unless another
+                // layer is up; termlib only acts on these while a screen reader is on.
+                accessibilityOptions = TerminalAccessibilityOptions(
+                    announceOutput = announce,
+                    announceCursor = announce,
+                    requestInitialFocus = announce,
+                    showControls = accessibilityControls,
+                ),
                 onPasteRequest = onPasteRequest,
                 onComposeControllerAvailable = { runtime.composeController = it },
             )

@@ -851,6 +851,8 @@
     <string name="use_color">Gunakan warna ini</string>
     <string name="terminal_cursor_blink">Kursor berkedip</string>
     <string name="terminal_cursor_blink_body">Matikan agar kursor tetap menyala, bahkan saat program memintanya berkedip.</string>
+    <string name="terminal_a11y_controls">Kontrol pembaca layar</string>
+    <string name="terminal_a11y_controls_body">Menampilkan tombol di bawah terminal untuk meninjau keluaran, mencarinya, menyusun perintah di kolom teks, dan kembali mengetik. Pembaca layar tetap dapat memakai tindakan ini tanpa tombol.</string>
     <string name="terminal_scrollback">Baris riwayat</string>
     <string name="terminal_scrollback_body">Jumlah baris keluaran yang disimpan terminal untuk digulir kembali. Sesi baru memakai nilai yang baru.</string>
     <plurals name="stop_confirmation_sessions">

@@ -15,6 +15,7 @@ import org.connectbot.terminal.ComposeController
 import org.connectbot.terminal.ModifierManager
 import org.connectbot.terminal.TerminalEmulator
 import org.connectbot.terminal.TerminalEmulatorFactory
+import org.connectbot.terminal.TerminalAccessibilityState
 
 /**
  * One open terminal session end to end: the [TerminalTransport] byte stream feeding a termlib
@@ -63,6 +64,12 @@ internal class TerminalRuntime(
 
     /** Sticky CTRL/ALT state for the extra keys row; termlib reads it for typed input too. */
     val modifierManager = SessionModifierManager()
+
+    /**
+     * The screen reader's review of this session: frozen text, reading position and selection
+     * survive switching sessions or leaving the page, as long as the session lives.
+     */
+    val accessibility = TerminalAccessibilityState()
 
     /**
      * termlib's handle for IME composition, set by [TerminalSurface]. While compose mode is on,

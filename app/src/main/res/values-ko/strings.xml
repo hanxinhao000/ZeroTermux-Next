@@ -851,6 +851,8 @@
     <string name="use_color">이 색 사용</string>
     <string name="terminal_cursor_blink">커서 깜박임</string>
     <string name="terminal_cursor_blink_body">끄면 프로그램이 깜박임을 요청해도 커서가 계속 표시됩니다.</string>
+    <string name="terminal_a11y_controls">화면 낭독기 컨트롤</string>
+    <string name="terminal_a11y_controls_body">터미널 아래에 출력 다시 보기, 출력 검색, 텍스트 칸에서 명령 작성, 입력으로 돌아가기 버튼을 표시합니다. 버튼이 없어도 화면 낭독기로 이 작업을 사용할 수 있습니다.</string>
     <string name="terminal_scrollback">되돌아보기 줄 수</string>
     <string name="terminal_scrollback_body">터미널이 위로 스크롤해 볼 수 있도록 남겨 두는 출력 줄 수입니다. 새 세션부터 적용됩니다.</string>
     <plurals name="stop_confirmation_sessions">

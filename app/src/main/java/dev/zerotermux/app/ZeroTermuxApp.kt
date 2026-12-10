@@ -261,6 +261,7 @@ internal fun ZeroTermuxApp(
     val customColors by model.plugins.customColors.collectAsStateWithLifecycle()
     val terminalColors = BuiltInSchemes.resolve(colorSelection, colorSchemes, customColors)
     val terminalFontSize by model.plugins.fontSize.collectAsStateWithLifecycle()
+    val terminalA11yControls by model.plugins.accessibilityControls.collectAsStateWithLifecycle()
     val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
     val extraKeyRows = keyLayouts.firstOrNull { it.key == keySelection }?.rows ?: ExtraKeyRows
     var pluginImportError by remember { mutableStateOf<PluginImportResult?>(null) }
@@ -877,6 +878,7 @@ internal fun ZeroTermuxApp(
                         extraKeyRows = extraKeyRows,
                         terminalColors = terminalColors,
                         fontSize = terminalFontSize,
+                        accessibilityControls = terminalA11yControls,
                         onFontSize = model.plugins::setFontSize,
                         pluginActions = pluginActions,
                         onPluginAction = ::runPluginAction,
@@ -974,6 +976,7 @@ internal fun ZeroTermuxApp(
                     TerminalScreen(
                         terminalColors = terminalColors,
                         fontSize = terminalFontSize,
+                        accessibilityControls = terminalA11yControls,
                         onFontSize = model.plugins::setFontSize,
                         aiModel = ai.connection?.model?.takeIf { ai.ready },
                         aiSendsContext = ai.sendContext,

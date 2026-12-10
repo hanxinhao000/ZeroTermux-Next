@@ -968,6 +968,8 @@
     <string name="use_color">Use this color</string>
     <string name="terminal_cursor_blink">Cursor blinks</string>
     <string name="terminal_cursor_blink_body">Turn off to keep the cursor steady, even when a program asks it to blink.</string>
+    <string name="terminal_a11y_controls">Screen reader controls</string>
+    <string name="terminal_a11y_controls_body">Shows buttons under the terminal to review output, search it, compose a command in a text field, and return to typing. Screen readers can use these actions without the buttons.</string>
     <string name="terminal_scrollback">Scrollback lines</string>
     <plurals name="terminal_scrollback_value">
         <item quantity="one">%d line</item>
