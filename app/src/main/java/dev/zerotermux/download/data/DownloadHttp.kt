@@ -17,8 +17,36 @@ internal class RangeNotHonored : Exception()
 /** A response that must not reach the file: bad range, wrong length or an HTML page. */
 internal class ValidationFailed(message: String) : IOException(message)
 
-/** Retryable HTTP status (429 or 5xx) that is not an IOException by itself. */
+/** Retryable HTTP status (408, 425, 429, or 5xx) that is not an IOException by itself. */
 internal class TransientHttp(message: String) : IOException(message)
+
+/** How a non-success HTTP response is handled; segmented downloads, the single-stream fallback and catalog fetches share it. */
+internal enum class HttpErrorKind {
+    /** Temporary: retry with backoff. */
+    Transient,
+    /** The site refuses this request: leave the site out. */
+    SiteRefused,
+    /** Anything else, such as an unexpected redirect status. */
+    Other,
+}
+
+/**
+ * Classifies a non-success status by RFC 9110 and common CDN behaviour: 408 Request Timeout
+ * (RFC 9110 15.5.9, the same request may be repeated), 425 Too Early (RFC 8470 5.2, retry on a
+ * new connection), 429 Too Many Requests (RFC 6585 4) and every 5xx are temporary; other 4xx
+ * mean the site will not serve the file.
+ */
+internal fun classifyHttpError(code: Int): HttpErrorKind = when (code) {
+    408, 425, 429, in 500..599 -> HttpErrorKind.Transient
+    in 400..499 -> HttpErrorKind.SiteRefused
+    else -> HttpErrorKind.Other
+}
+
+private fun throwHttpFailure(code: Int): Nothing = when (classifyHttpError(code)) {
+    HttpErrorKind.Transient -> throw TransientHttp("HTTP $code")
+    HttpErrorKind.SiteRefused -> throw SiteRefused(code)
+    HttpErrorKind.Other -> throw PermanentFailure(DownloadResult.IoError("HTTP $code"))
+}
 
 /** A failure that ends the download; [result] is the terminal outcome. */
 internal class PermanentFailure(val result: DownloadResult) : Exception()
@@ -48,10 +76,7 @@ internal suspend fun fetchRange(
                 copyRange(control, ctx, conn, segment, from)
             }
             200 -> throw RangeNotHonored()
-            429 -> throw TransientHttp("HTTP 429")
-            in 400..499 -> throw SiteRefused(conn.responseCode)
-            in 500..599 -> throw TransientHttp("HTTP ${conn.responseCode}")
-            else -> throw PermanentFailure(DownloadResult.IoError("HTTP ${conn.responseCode}"))
+            else -> throwHttpFailure(conn.responseCode)
         }
     } finally {
         segment.activeConn = null
@@ -162,12 +187,7 @@ internal suspend fun streamAttempt(control: DownloadControl, ctx: DownloadContex
                 validateStreamResponse(conn, ctx.request.size)
                 copyStream(control, ctx, conn)
             }
-            429 -> throw TransientHttp("HTTP 429")
-            in 400..499 -> throw SiteRefused(conn.responseCode)
-            in 500..599 -> throw TransientHttp("HTTP ${conn.responseCode}")
-            else -> throw PermanentFailure(
-                DownloadResult.IoError("HTTP ${conn.responseCode}"),
-            )
+            else -> throwHttpFailure(conn.responseCode)
         }
     } finally {
         control.untrack(conn)

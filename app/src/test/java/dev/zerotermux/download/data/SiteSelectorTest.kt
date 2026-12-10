@@ -1,6 +1,7 @@
 package dev.zerotermux.download.data
 
 import dev.zerotermux.download.TestHttpServer
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -36,11 +37,15 @@ class SiteSelectorTest {
         allowInsecureHttp: Boolean = true,
         maxContentBytes: Int = 1024,
         readTimeoutMs: Int = 5_000,
+        maxTransientRetries: Int = 2,
+        retryBaseDelayMs: Long = 10L,
     ) = SiteSelector(
         allowInsecureHttp = allowInsecureHttp,
         connectTimeoutMs = 5_000,
         readTimeoutMs = readTimeoutMs,
         maxContentBytes = maxContentBytes,
+        maxTransientRetries = maxTransientRetries,
+        retryBaseDelayMs = retryBaseDelayMs,
         dispatcher = Dispatchers.Unconfined,
     )
 
@@ -104,5 +109,50 @@ class SiteSelectorTest {
         val result = selector().get(server.site, "catalog.json")
         assertTrue(result is SiteSelector.Fetch.Failed)
         assertTrue((result as SiteSelector.Fetch.Failed).reason.isNotBlank())
+    }
+
+    @Test
+    fun transientStatusesAreRetriedUntilSuccess() = runBlocking {
+        for (status in listOf(408, 425, 429)) {
+            val attempts = AtomicInteger(0)
+            val server = server("ok-$status".toByteArray()) {
+                statusResponder = {
+                    if (attempts.incrementAndGet() == 1) status else null
+                }
+            }
+            val result = selector().get(server.site, "catalog.json")
+            assertTrue("expected Bytes for transient $status, got $result", result is SiteSelector.Fetch.Bytes)
+            assertArrayEquals("ok-$status".toByteArray(), (result as SiteSelector.Fetch.Bytes).data)
+            assertEquals(2, attempts.get())
+        }
+    }
+
+    @Test
+    fun transientRetriesExhaustedReportsStatus() = runBlocking {
+        val attempts = AtomicInteger(0)
+        val server = server {
+            statusResponder = {
+                attempts.incrementAndGet()
+                408
+            }
+        }
+        val result = selector(maxTransientRetries = 2, retryBaseDelayMs = 10L)
+            .get(server.site, "catalog.json")
+        assertEquals(SiteSelector.Fetch.Failed("http 408"), result)
+        assertEquals(3, attempts.get())
+    }
+
+    @Test
+    fun clientError404IsNotRetried() = runBlocking {
+        val attempts = AtomicInteger(0)
+        val server = server {
+            statusResponder = {
+                attempts.incrementAndGet()
+                404
+            }
+        }
+        val result = selector().get(server.site, "catalog.json")
+        assertEquals(SiteSelector.Fetch.Failed("http 404"), result)
+        assertEquals(1, attempts.get())
     }
 }

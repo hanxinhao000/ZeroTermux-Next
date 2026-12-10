@@ -82,6 +82,14 @@ internal class TestHttpServer(
     @Volatile var redirectResponder: ((RequestInfo) -> Pair<Int, String>?)? = null
 
     /**
+     * When set and it returns a status, the response is that status with no body
+     * instead of content; null lets the request serve normally. Unlike [forcedStatus]
+     * it can answer differently per request, e.g. a transient status once and a
+     * normal response afterwards.
+     */
+    @Volatile var statusResponder: ((RequestInfo) -> Int?)? = null
+
+    /**
      * When set, plain 200 responses are gzip-encoded unless the request explicitly
      * accepts only the identity encoding — the shape a compressing mirror takes
      * when the client lets it choose.
@@ -277,6 +285,10 @@ internal class TestHttpServer(
             writeHead(out, forcedStatus)
             return false
         }
+        statusResponder?.invoke(info)?.let { status ->
+            writeHead(out, status)
+            return false
+        }
         redirectResponder?.invoke(info)?.let { (status, location) ->
             writeHead(out, status, listOf("Location" to location))
             return false
@@ -459,6 +471,8 @@ internal class TestHttpServer(
         200 -> "OK"
         206 -> "Partial Content"
         416 -> "Range Not Satisfiable"
+        408 -> "Request Timeout"
+        425 -> "Too Early"
         429 -> "Too Many Requests"
         500 -> "Internal Server Error"
         else -> "Status"

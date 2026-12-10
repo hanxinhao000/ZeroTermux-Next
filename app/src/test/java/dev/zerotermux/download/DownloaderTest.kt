@@ -284,6 +284,94 @@ class DownloaderTest {
     }
 
     @Test
+    fun requestTimeoutsFromEverySiteAreRetriedUntilOneServes() = runBlocking {
+        val data = content(2 * 1024 * 1024, seed = 139)
+        // Each site's first answer is a transient 408; the retried request gets a 206.
+        // Before the fix both sites were refused permanently and the download failed.
+        val siteA = fakeSite(data)
+        val siteB = fakeSite(data)
+        siteA.server.statusResponder = { info -> if (info.index == 1) 408 else null }
+        siteB.server.statusResponder = { info -> if (info.index == 1) 408 else null }
+        val downloader = downloaderOf(
+            listOf(siteA, siteB),
+            retryBaseDelayMs = 50,
+            retryMaxDelayMs = 200,
+        )
+        val target = targetFile()
+
+        val result = withTimeout(30_000) {
+            downloader.download(requestFor(data), target).await()
+        }
+
+        assertTrue(result is DownloadResult.Success)
+        assertArrayEquals(data, target.readBytes())
+        assertTrue(
+            "both sites must have been tried",
+            siteA.requests.get() >= 1 && siteB.requests.get() >= 1,
+        )
+        assertTrue(
+            "the 408 answers must have been retried",
+            siteA.requests.get() + siteB.requests.get() >= 3,
+        )
+    }
+
+    @Test
+    fun clientErrorStillRefusesItsSiteWhileTransientOnesRetry() = runBlocking {
+        val data = content(2 * 1024 * 1024, seed = 149)
+        // The 404 site is definitively refused after one answer; the other site's
+        // first 425 is transient and must be retried until it serves the file.
+        val refusing = fakeSite(data) { status = 404 }
+        val flaky = fakeSite(data)
+        flaky.server.statusResponder = { info -> if (info.index == 1) 425 else null }
+        val downloader = downloaderOf(
+            listOf(refusing, flaky),
+            retryBaseDelayMs = 50,
+            retryMaxDelayMs = 200,
+        )
+        val target = targetFile()
+
+        val result = withTimeout(30_000) {
+            downloader.download(requestFor(data), target).await()
+        }
+
+        assertTrue(result is DownloadResult.Success)
+        assertArrayEquals(data, target.readBytes())
+        assertEquals("a refused site is not retried", 1, refusing.requests.get())
+        assertTrue("the transient status must be retried", flaky.requests.get() >= 2)
+    }
+
+    @Test
+    fun transientStatusesAreRetriedInTheStreamFallback() = runBlocking {
+        val data = content(2 * 1024 * 1024, seed = 151)
+        // No Range support forces the single-stream phase; each site's first plain
+        // GET answers a transient status and the retried GET must still complete.
+        val siteA = fakeSite(data) { ignoreRange = true }
+        val siteB = fakeSite(data) { ignoreRange = true }
+        val plainA = AtomicInteger(0)
+        val plainB = AtomicInteger(0)
+        siteA.server.statusResponder = { info ->
+            if (!info.hasRange && plainA.incrementAndGet() == 1) 408 else null
+        }
+        siteB.server.statusResponder = { info ->
+            if (!info.hasRange && plainB.incrementAndGet() == 1) 425 else null
+        }
+        val downloader = downloaderOf(
+            listOf(siteA, siteB),
+            retryBaseDelayMs = 50,
+            retryMaxDelayMs = 200,
+        )
+        val target = targetFile()
+
+        val result = withTimeout(30_000) {
+            downloader.download(requestFor(data), target).await()
+        }
+
+        assertTrue(result is DownloadResult.Success)
+        assertTrue((result as DownloadResult.Success).singleConnectionFallback)
+        assertArrayEquals(data, target.readBytes())
+    }
+
+    @Test
     fun cancelledDownloadResumesFromSavedProgress() = runBlocking {
         val data = content(8 * 1024 * 1024, seed = 19)
         val siteA = fakeSite(data) { bytesPerSecond = 500L * 1024 }

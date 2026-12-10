@@ -7,6 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
@@ -19,6 +20,8 @@ internal class SiteSelector(
     private val connectTimeoutMs: Int = 10_000,
     private val readTimeoutMs: Int = 30_000,
     private val maxContentBytes: Int = 256 * 1024,
+    private val maxTransientRetries: Int = 2,
+    private val retryBaseDelayMs: Long = 200L,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
@@ -44,18 +47,40 @@ internal class SiteSelector(
         return withContext(dispatcher) { fetch(site, path) }
     }
 
+    private sealed interface Attempt {
+        data class Done(val result: Fetch) : Attempt
+        data class RetryableHttp(val code: Int) : Attempt
+    }
+
     private suspend fun fetch(site: DownloadSite, path: String): Fetch {
         val url = site.rootUrl.removeSuffix("/") + "/" + path.removePrefix("/")
+        // A temporary status is retried a few times with doubling waits before the site counts as failed.
+        var delayMs = retryBaseDelayMs
+        var retries = 0
+        while (true) {
+            when (val outcome = fetchOnce(url)) {
+                is Attempt.Done -> return outcome.result
+                is Attempt.RetryableHttp -> {
+                    if (retries == maxTransientRetries) return Fetch.Failed("http ${outcome.code}")
+                    retries++
+                    delay(delayMs)
+                    delayMs *= 2
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchOnce(url: String): Attempt {
         val conn = try {
             (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = connectTimeoutMs
                 readTimeout = readTimeoutMs
             }
         } catch (e: IOException) {
-            return Fetch.Failed(e.javaClass.simpleName)
+            return Attempt.Done(Fetch.Failed(e.javaClass.simpleName))
         } catch (e: ClassCastException) {
             // openConnection() only yields HttpURLConnection for http(s) URLs.
-            return Fetch.Failed("not an http url")
+            return Attempt.Done(Fetch.Failed("not an http url"))
         }
         return try {
             suspendCancellableCoroutine { continuation ->
@@ -72,16 +97,22 @@ internal class SiteSelector(
         }
     }
 
-    /** The blocking half of [fetch]: status check, scheme check, capped body read. */
-    private fun readResponse(conn: HttpURLConnection): Fetch = try {
+    /** The blocking half of [fetchOnce]: status check, scheme check, capped body read. */
+    private fun readResponse(conn: HttpURLConnection): Attempt = try {
         val code = conn.responseCode
-        if (code != 200) return Fetch.Failed("http $code")
-        if (!allowInsecureHttp && !conn.url.protocol.equals("https", ignoreCase = true)) {
-            return Fetch.Failed("response is not https")
+        if (code != 200) {
+            return when (classifyHttpError(code)) {
+                HttpErrorKind.Transient -> Attempt.RetryableHttp(code)
+                HttpErrorKind.SiteRefused, HttpErrorKind.Other ->
+                    Attempt.Done(Fetch.Failed("http $code"))
+            }
         }
-        readCapped(conn)
+        if (!allowInsecureHttp && !conn.url.protocol.equals("https", ignoreCase = true)) {
+            return Attempt.Done(Fetch.Failed("response is not https"))
+        }
+        Attempt.Done(readCapped(conn))
     } catch (e: IOException) {
-        Fetch.Failed(e.javaClass.simpleName)
+        Attempt.Done(Fetch.Failed(e.javaClass.simpleName))
     }
 
     /** Reads the body but gives up past [maxContentBytes]; the signature file is tiny. */
