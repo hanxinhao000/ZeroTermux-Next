@@ -9,6 +9,7 @@ import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.label
+import dev.zerotermux.plugins.PluginServices
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.runtime.data.runtimePaths
@@ -95,6 +96,9 @@ internal class SwitchingEnvironmentBackend(
         val (active, dormant) = if (enabled) mockSnapshot to realSnapshot else realSnapshot to mockSnapshot
         return OpenSessions(active.terminals, active.environments, dormant.terminals)
     }
+
+    // Services only exist for real environments; the mock side has none to show.
+    override val pluginServices: PluginServices? get() = real.pluginServices.takeUnless { mockData.enabled.value }
 
     private fun initialSnapshot(): EnvironmentSnapshot =
         (if (mockData.enabled.value) mock.snapshot.value else real.snapshot.value)

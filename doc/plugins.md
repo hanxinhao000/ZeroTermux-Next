@@ -20,6 +20,7 @@
 | 环境信息行 | `infoRows` | 返回一行文字的脚本 | 环境详情页的一行 |
 | 运行方式 | `runtimes` | 创建、启动、停止、查状态四个脚本 | 创建页里的新运行方式，环境由插件脚本驱动 |
 | 后台任务 | `backgroundTasks` | 脚本和运行间隔 | 插件详情页里的状态，可逐个停止 |
+| 服务 | `services` | 环境运行期间常驻的脚本 | 环境详情页里的状态，可单独停止或重启 |
 
 下面逐个说明，`contributes` 里的每一项都以这个插件为例：`dev.example.mirror`，一个换源助手。
 
@@ -171,6 +172,27 @@
 ]
 ```
 
+### 服务 `services`
+
+环境运行期间常驻的进程，例如网站服务、文件同步。环境进入运行状态后，应用对每个适用的服务调用一次 `service.start`；脚本应答后继续运行作为监管进程，直到环境停止、插件被停用或移除、或脚本与运行配置发生变化。环境停止前应用先调用 `service.stop` 给脚本收尾的机会，随后终止进程树；脚本自行退出也算停止，退出码非 0 算失败。每个服务可单独停止和重启；启动失败或进程自行退出后不自动重试，要等手动重启或环境重新启动。修复模式下不启动也不运行服务。
+
+```json
+"services": [
+  {"id": "web", "name": {"en": "Web server", "zh": "网站服务"},
+   "script": "svc/web.sh"}
+]
+```
+
+`service.start` 的协议与一次性调用不同：标准输出是 JSON 行，每行一个完整 JSON 对象。第一个带 `ok` 的行是应答，与其它调用的回应规则相同；应答之后脚本继续运行，此后打印的每个完整 JSON 行都是事件，应用持续读取直到进程退出。应答之前打印的事件行同样生效。事件只有三种：
+
+- `{"status": "..."}`：一行状态文字，非空字符串，替换之前的状态。
+- `{"open": "<地址>"}`：一个可打开的地址，替换之前的地址；界面会请用户确认后才打开。
+- `{"progress": 0.4}`：进度，0 到 1；值为 `null` 表示不确定。
+
+`open`（应答或事件里都可以带）先经过滤：必须是带合法 URI scheme 的地址，且不能是 `intent:`、`file:`、`content:`；其余 scheme（`https:`、`vnc:`、插件自定义 scheme）都放行。被拒绝的值被忽略，不会出现在状态里也不会到达界面。
+
+`service.stop` 是一次普通的单发调用：应用写完请求后等待应答（30 秒上限），随后无论结果如何终止进程树。`service.start` 的应答期限是 2 分钟。服务状态有四种：未运行、启动中、运行中（附最新的 `status` 与 `open`）、失败（附错误说明或退出码）。
+
 ### 做不到的事
 
 - 不能包含 Android 代码，不能改应用界面本身；终端顶栏不开放给插件。
@@ -234,7 +256,7 @@ mirror.ztplugin
 
 `capabilities` 的声明会在安装前和更新时展示给用户。插件的脚本不做沙箱，声明是如实说明实际会做什么；清单之外的行为无法被声明约束，所以只声明真实需要的能力。另外，除了配色和按键（纯数据文件）之外，每一种贡献都会让插件详情的“会改变什么”里出现“运行脚本”。
 
-贡献条目的共通规则：`id` 为 1 到 100 个字符的小写字母、数字、`-`、`_`，在同一类列表内唯一；`file`、`script`、`schema`、`create` 等路径字段相对包根，规则与 zip 条目相同。`terminalActions` 与 `environmentActions` 的条目用 `title`，`panels` 用 `title`，`infoRows` 用 `label`，`colorSchemes`、`extraKeys`、`runtimes` 用 `name`。
+贡献条目的共通规则：`id` 为 1 到 100 个字符的小写字母、数字、`-`、`_`，在同一类列表内唯一；`file`、`script`、`schema`、`create` 等路径字段相对包根，规则与 zip 条目相同。`terminalActions` 与 `environmentActions` 的条目用 `title`，`panels` 用 `title`，`infoRows` 用 `label`，`colorSchemes`、`extraKeys`、`runtimes`、`services` 用 `name`。
 
 `backgroundTasks` 的 `everyMinutes` 是整数，最小 15。`runtimes` 的四个脚本缺一不可。
 
@@ -322,7 +344,7 @@ mirror.ztplugin
 ```
 
 - `protocol`：协议版本，当前为 `2`。
-- `kind`：调用种类，取值 `action`、`panel.load`、`panel.submit`、`info`、`runtime.create`、`runtime.start`、`runtime.stop`、`runtime.status`、`task.run`。
+- `kind`：调用种类，取值 `action`、`panel.load`、`panel.submit`、`info`、`runtime.create`、`runtime.start`、`runtime.stop`、`runtime.status`、`task.run`、`service.start`、`service.stop`。
 - `locale`：应用当前界面语言的 BCP 47 标签（如 `zh-CN`、`en`、`fr`）。脚本自己给出的文字（`error`、`message`、`text`、事件里的 `status`、动态选项的 `label`）是纯字符串，由脚本按 `locale` 选语言。
 - `environment`：脚本运行在哪个环境里。`id` 是应用记录的环境编号；`os` 是环境 `/etc/os-release` 的身份——`id` 为 `ID`（小写，读不到时为空串），`idLike` 为 `ID_LIKE` 词列表，`versionId` 为 `VERSION_ID`（没有时为 null）；Termux 环境的 `os.id` 固定为 `termux`。`runtime` 是脚本经由的运行时，取值 `proot`、`chroot`、`chroot-ng`、`termux`、`plugin`；`root` 表示脚本以 root 身份运行（PRoot 假 root、chroot、插件运行时为 true，chroot-ng 与 Termux 为 false）。
 - `values`：调用带的参数对象。面板提交时是用户填的表单值，终端操作可带参数，后台任务可带输入；不需要时是空对象。值可以是字符串、数字、布尔、null、对象和数组。
@@ -365,7 +387,7 @@ mirror.ztplugin
 - `state`：字符串，`runtime.status` 回应的运行时状态词；应用识别 `running`、`stopped`、`failed`。
 - `open`：字符串，最终回应可带；界面请用户确认后用系统方式打开（`https`、`vnc` 等任意 scheme；`intent:`、`file:`、`content:` 拒绝）。
 
-`ok` 之外的字段按需要选用；值为 `null` 等同于没有；字段类型不对整个回应无效。除 JSON Lines 的行外不要在标准输出打印任何内容：日志、调试信息一律写标准错误，否则输出解析失败。
+`ok` 之外的字段按需要选用；值为 `null` 等同于没有；字段类型不对整个回应无效。除 JSON Lines 的行外不要在标准输出打印任何内容：日志、调试信息一律写标准错误，否则输出解析失败。`service.start` 与 `runtime.start` 一样是常驻调用：应答是第一个含 `ok` 的 JSON 行，应答之后脚本继续运行，之后的行只按事件处理（`status`、`open`、`progress`），见“服务”一节。
 
 ### 各调用的超时与输出上限
 
@@ -375,13 +397,15 @@ mirror.ztplugin
 | `panel.load` | 30 秒 |
 | `action`、`panel.submit` 等用户触发的贡献 | 无上限：background 靠用户取消，session 由用户结束 |
 | `runtime.*`、`task.run` | 由调用方决定，没有默认值 |
+| `service.start` | 应答期限 2 分钟，进程随后常驻 |
+| `service.stop` | 30 秒 |
 
-标准输出上限 256 KB，超出即终止；标准错误只保留最后 64 KB。超时或超限都会终止进程并按失败处理。
+标准输出上限 256 KB，超出即终止；`service.start` 常驻期间的事件行不计入此上限（单行仍受约束）。标准错误只保留最后 64 KB。超时或超限都会终止进程并按失败处理。
 
 ### 失败时界面显示什么
 
 - 回应里有非空的 `error`：显示它。
-- 否则界面按失败种类显示自己的文案（用户界面语言），脚本的标准错误不进界面。失败种类有：超时、输出超限、退出码非 0、标准输出不是合法 JSON、回应缺 `ok`；常驻调用（`runtime.start`）里进程应答后退出，算“提前退出”，不算 JSON 无效。background 运行另有“已取消”（用户取消）与“已中断”（应用进程被杀死）两种终态，都不是失败。
+- 否则界面按失败种类显示自己的文案（用户界面语言），脚本的标准错误不进界面。失败种类有：超时、输出超限、退出码非 0、标准输出不是合法 JSON、回应缺 `ok`；常驻调用（`runtime.start`、`service.start`）里进程应答后退出，算“提前退出”，不算 JSON 无效。background 运行另有“已取消”（用户取消）与“已中断”（应用进程被杀死）两种终态，都不是失败。
 - 标准错误只保留最后 64 KB 并写入应用日志（logcat，标签 `PluginRuntime`），连同失败种类、退出码一起，用于排错。
 - 退出码非 0 一律算调用失败，即使脚本输出了合法 JSON：回应仍会被读取，`error` 优先用于显示。正常结束请以退出码 0 加 `{"ok": ...}` 收尾。
 
@@ -409,7 +433,7 @@ mirror.ztplugin
 
 `ZT_PLUGIN_DIR` 在 rootfs 环境（Debian、Ubuntu 等）里是 `/opt/zerotermux/plugins/<插件标识>`，在 Termux 环境里是 `$PREFIX/opt/zerotermux/plugins/<插件标识>`；`ZT_PLUGIN_DATA` 对应 `/var/lib/zerotermux/plugins/<插件标识>` 与 `$PREFIX/var/lib/zerotermux/plugins/<插件标识>`。`$PREFIX` 在 Termux 环境里是 `/data/data/com.termux/files/usr`。
 
-`ZT_PLUGIN_DIR` 是插件包文件的挂载点，按只读对待：chroot-ng 下它是真只读挂载；PRoot 没有只读绑定，环境默认的假根会让权限检查按 root 通过，安装时去掉的写权限位无法阻止写入，文件改动在下次启动被完整性核对发现，插件随即停用。需要持久化的数据写 `ZT_PLUGIN_DATA`，它对插件可写，卸载插件时随插件一起删除。插件包升级后 `ZT_PLUGIN_DIR` 的内容就是新版本，数据目录保持不变。
+`ZT_PLUGIN_DIR` 是插件包文件的挂载点，按只读对待：chroot-ng 与 chroot 下它是真只读挂载；PRoot 没有只读绑定，环境默认的假根会让权限检查按 root 通过，安装时去掉的写权限位无法阻止写入，文件改动在下次启动被完整性核对发现，插件随即停用。需要持久化的数据写 `ZT_PLUGIN_DATA`，它对插件可写，卸载插件时随插件一起删除。插件包升级后 `ZT_PLUGIN_DIR` 的内容就是新版本，数据目录保持不变。
 
 Termux 环境不更换根目录，`ZT_PLUGIN_DIR` 只是普通目录：插件脚本与应用同一用户，能读写应用的全部数据，包括其他插件、设置，以及完整性校验记录本身；不同步改掉记录的文件改动会在下次启动被发现并停用插件。
 
@@ -520,7 +544,7 @@ printf '%s' '{"protocol":2,"kind":"info","locale":"en","environment":{"id":0,"os
 - `backgroundTasks` 出现在插件详情页：每个任务的计划、上次运行时间与结果，以及逐个停止的开关。
 - 面板由 `terminalActions`、`environmentActions` 或 `settings` 打开，表单和列表都用应用自带组件绘制。
 
-脚本只在真实文件已就位、且运行方式支持脚本宿主（Termux、PRoot、chroot-ng，以及插件提供的运行方式：它们的会话和脚本经同一 PRoot 启动）的环境里运行；示例环境和 SSH 会话不执行插件脚本。排查脚本问题时，先按上一节手动执行一遍协议测试，再看界面里显示的失败原因（超时、输出过多、退出码、应答无法解析各有对应提示）。
+脚本只在真实文件已就位、且运行方式支持脚本宿主（Termux、PRoot、chroot-ng、chroot，以及插件提供的运行方式：它们的会话和脚本经同一 PRoot 启动）的环境里运行；示例环境和 SSH 会话不执行插件脚本。排查脚本问题时，先按上一节手动执行一遍协议测试，再看界面里显示的失败原因（超时、输出过多、退出码、应答无法解析各有对应提示）。
 
 ## 发布
 

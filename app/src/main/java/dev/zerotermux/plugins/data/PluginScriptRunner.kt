@@ -148,6 +148,7 @@ internal object PluginScriptRunner {
         requestJson: String,
         responseTimeoutMs: Long,
         maxOutput: Int = PluginScriptProtocol.DEFAULT_MAX_OUTPUT,
+        onEvent: (PluginScriptEvent) -> Unit = {},
     ): PersistentScriptResult {
         require(responseTimeoutMs > 0) { "responseTimeoutMs must be positive" }
         require(maxOutput > 0) { "maxOutput must be positive" }
@@ -159,7 +160,10 @@ internal object PluginScriptRunner {
             val stdout = LineReader(spawned.process.inputStream, maxOutput, onOverflow = {
                 killTree(spawned, force = true)
             }) { line ->
-                decoder.feed(line) { events.tryEmit(it) }
+                decoder.feed(line) { event ->
+                    events.tryEmit(event)
+                    onEvent(event)
+                }
             }
             val stderr = PipeReader(spawned.process.errorStream, keepTail = true)
             var ready = false
@@ -312,10 +316,11 @@ internal object PluginScriptRunner {
     ) {
         val alive: Boolean get() = spawned.process.isAlive
 
-        /** Suspends until the process exits; cancellation interrupts the blocking wait. */
-        suspend fun awaitExit() {
-            runInterruptible { spawned.process.waitFor() }
-        }
+        /**
+         * Suspends until the process exits and returns its exit code; cancellation
+         * interrupts the blocking wait.
+         */
+        suspend fun awaitExit(): Int = runInterruptible { spawned.process.waitFor() }
 
         suspend fun close() {
             killTree(spawned, force = false)
@@ -699,4 +704,5 @@ internal object PluginScriptRunner {
 
         fun overflowed(): Boolean = synchronized(pending) { overflowed }
     }
+
 }

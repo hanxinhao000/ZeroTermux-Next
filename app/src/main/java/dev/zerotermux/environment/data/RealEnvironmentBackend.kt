@@ -26,10 +26,12 @@ import dev.zerotermux.environment.profileFor
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginKind
+import dev.zerotermux.plugins.PluginServices
 import dev.zerotermux.plugins.RuntimeContribution
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.plugins.data.PluginRuntimeCall
 import dev.zerotermux.plugins.data.PluginScriptRunner
+import dev.zerotermux.plugins.data.PluginServiceManager
 import dev.zerotermux.runtime.ChrootTeardownStep
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
@@ -126,6 +128,20 @@ internal class RealEnvironmentBackend(
 
     private val _snapshot = MutableStateFlow(computeSnapshot())
     override val snapshot: StateFlow<EnvironmentSnapshot> = _snapshot
+
+    /**
+     * Services contributed by plugins run while their environment reads Running; every
+     * stop path below calls [PluginServiceManager.stopEnvironment] before the process
+     * trees it must precede are killed.
+     */
+    private val serviceManager = PluginServiceManager(
+        backend = pluginRuntime,
+        plugins = plugins,
+        environments = snapshot,
+        profiles = profiles.profiles,
+        scope = scope,
+    )
+    override val pluginServices: PluginServices get() = serviceManager
 
     init {
         scope.launch { termux.states.collect { fillMissingOsRelease(); refresh() } }
@@ -248,6 +264,7 @@ internal class RealEnvironmentBackend(
         val envSessionIds = terminals.filter { it.environmentId == id }.map { it.id }
         if (env.runtime == RuntimeKind.Plugin) {
             scope.launch(Dispatchers.IO) {
+                serviceManager.stopEnvironment(env)
                 stopPluginRuntime(env)
                 envSessionIds.forEach(sessions::close)
                 finishStop(id)
@@ -257,13 +274,17 @@ internal class RealEnvironmentBackend(
         if (env.runtime == RuntimeKind.Chroot) {
             // ruri -U kills the container's processes and unmounts before the su wrappers go.
             scope.launch(Dispatchers.IO) {
+                serviceManager.stopEnvironment(env)
                 runChrootTeardown(env, verify = false)
                 envSessionIds.forEach(sessions::close)
                 finishStop(id)
             }
         } else {
-            envSessionIds.forEach(sessions::close)
-            finishStop(id)
+            scope.launch(Dispatchers.IO) {
+                serviceManager.stopEnvironment(env)
+                envSessionIds.forEach(sessions::close)
+                finishStop(id)
+            }
         }
     }
 
@@ -454,6 +475,9 @@ internal class RealEnvironmentBackend(
         // carrying ruri state needs ruri -U plus an empty mounts table before rm may run —
         // the check keys on what ruri left, so it applies whatever runtime is recorded now.
         for (env in eligible) {
+            // Services get service.stop while the environment can still host scripts,
+            // before ruri -U, the session kills and the file removal that follows.
+            serviceManager.stopEnvironment(env)
             if (env.runtime == RuntimeKind.Plugin) stopPluginRuntimeForDelete(env)
             if (!runChrootTeardown(env, verify = true)) return false
             val sessionIds = terminals.filter { it.environmentId == env.id }.map { it.id }

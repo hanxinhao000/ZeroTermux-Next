@@ -43,7 +43,8 @@ internal object PluginScriptProtocol {
         PluginKind.PanelLoad -> 30_000L
         PluginKind.Action, PluginKind.PanelSubmit,
         PluginKind.RuntimeCreate, PluginKind.RuntimeStart, PluginKind.RuntimeStop,
-        PluginKind.RuntimeStatus, PluginKind.TaskRun -> null
+        PluginKind.RuntimeStatus, PluginKind.TaskRun,
+        PluginKind.ServiceStart, PluginKind.ServiceStop -> null
     }
 
     /**

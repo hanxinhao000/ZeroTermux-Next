@@ -32,11 +32,17 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.cardStatus
+import dev.zerotermux.plugins.PluginServices
 import java.io.File
 
 
 internal interface EnvironmentBackend {
     val snapshot: StateFlow<EnvironmentSnapshot>
+    /**
+     * Plugin-contributed services of running environments (doc/plugins.md, Services): live
+     * states plus per-service controls. Null where plugins cannot run — the mock backend.
+     */
+    val pluginServices: PluginServices?
     suspend fun start(id: Long)
     fun stop(id: Long)
     /** Repair mode: clears a failed start so the environment can be started again. */
@@ -156,6 +162,7 @@ internal class MockEnvironmentBackend(
         ),
     )
     override val snapshot: StateFlow<EnvironmentSnapshot> = state
+    override val pluginServices: PluginServices? get() = null
     private val nextId = java.util.concurrent.atomic.AtomicLong(
         maxOf(
             preferences.getLong("next_environment_id", FIRST_USER_ENVIRONMENT_ID),

@@ -3,6 +3,7 @@ package dev.zerotermux.plugins
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.OsReleaseInfo
 import dev.zerotermux.environment.RuntimeKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -28,12 +29,13 @@ class PluginEnvironmentScopeTest {
         storage = "test",
         status = EnvironmentStatus.Stopped,
         lastUsedAt = lastUsedAt,
+        osRelease = OsReleaseInfo(distribution.name.lowercase()),
     )
 
     private fun plugin(
         id: String = "dev.example.tools",
         enabled: Boolean = true,
-        environments: Set<PluginEnvironment>? = null,
+        environments: Set<String>? = null,
         scope: Set<Long>? = null,
         contributions: PluginContributions = PluginContributions(),
         settings: String? = null,
@@ -102,7 +104,7 @@ class PluginEnvironmentScopeTest {
         val scoped = plugin(id = "dev.example.scoped", scope = setOf(2L), contributions = contributions)
         val debianOnly = plugin(
             id = "dev.example.debian",
-            environments = setOf(PluginEnvironment.Debian),
+            environments = setOf("debian"),
             contributions = contributions,
         )
         val plugins = listOf(disabled, scoped, debianOnly)

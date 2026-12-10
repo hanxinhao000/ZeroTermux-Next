@@ -43,6 +43,7 @@ private class StubBackend(val tag: String) : EnvironmentBackend {
         EnvironmentSnapshot(listOf(stubEnvironment(if (tag == "mock") 1 else 4)), emptyList(), false),
     )
     override val snapshot = snapshotFlow
+    override val pluginServices = null
     val calls = mutableListOf<String>()
     override suspend fun start(id: Long) { calls += "start:$id" }
     override fun stop(id: Long) { calls += "stop:$id" }

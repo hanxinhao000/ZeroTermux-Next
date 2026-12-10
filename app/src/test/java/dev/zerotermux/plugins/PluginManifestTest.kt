@@ -894,4 +894,58 @@ class PluginManifestTest {
         val result = parse(document)
         assertTrue(result is ManifestResult.Success || result is ManifestResult.Failure)
     }
+
+    private fun manifestWithServices(vararg items: String): JSONObject {
+        val document = validManifest()
+        val array = JSONArray()
+        items.forEach { array.put(JSONObject(it)) }
+        document.getJSONObject("contributes").put("services", array)
+        return document
+    }
+
+    @Test
+    fun servicesParseIdNameAndScript() {
+        val m = manifest {
+            getJSONObject("contributes").put(
+                "services",
+                JSONArray().put(
+                    JSONObject("""{"id":"web","name":{"en":"Web","zh":"网页"},"script":"svc/web.sh"}"""),
+                ),
+            )
+        }
+        val s = m.contributions.services.single()
+        assertEquals("web", s.id)
+        assertEquals("Web", s.name.en)
+        assertEquals("网页", s.name.zh)
+        assertEquals("svc/web.sh", s.script)
+    }
+
+    @Test
+    fun servicesValidateLikeOtherContributions() {
+        assertProblems(
+            parse(manifestWithServices("""{"id":"web","name":{"en":"Web"}}""")),
+            ProblemKind.MissingField to "contributes.services[0].script",
+        )
+        assertProblems(
+            parse(manifestWithServices("""{"id":"web","name":{"en":"Web"},"script":"../escape.sh"}""")),
+            ProblemKind.InvalidPath to "contributes.services[0].script",
+        )
+        assertProblems(
+            parse(manifestWithServices("""{"id":"web","name":{"zh":"网页"},"script":"svc/web.sh"}""")),
+            ProblemKind.InvalidText to "contributes.services[0].name.en",
+        )
+        assertProblems(
+            parse(
+                manifestWithServices(
+                    """{"id":"web","name":{"en":"A"},"script":"a.sh"}""",
+                    """{"id":"web","name":{"en":"B"},"script":"b.sh"}""",
+                ),
+            ),
+            ProblemKind.DuplicateId to "contributes.services[1].id",
+        )
+        val notArray = validManifest().apply {
+            getJSONObject("contributes").put("services", JSONObject())
+        }
+        assertProblems(parse(notArray), ProblemKind.WrongType to "contributes.services")
+    }
 }

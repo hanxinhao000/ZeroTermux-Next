@@ -72,11 +72,11 @@ internal data class PluginInfoRow(
 )
 
 /**
- * Runtimes whose engines can host plugin scripts; AVF and chroot have no script launch path.
+ * Runtimes whose engines can host plugin scripts; AVF has no script launch path.
  * Plugin runtimes host scripts through the same PRoot launch their sessions use.
  */
 internal val SCRIPT_HOST_RUNTIMES =
-    setOf(RuntimeKind.Termux, RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Plugin)
+    setOf(RuntimeKind.Termux, RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot, RuntimeKind.Plugin)
 
 /**
  * Whether this plugin's script contributions may appear in [environment]: enabled, the user's
