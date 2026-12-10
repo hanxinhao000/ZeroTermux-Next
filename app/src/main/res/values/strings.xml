@@ -138,8 +138,8 @@
     <string name="debug_reject_secrets">Passphrase and PIN checks fail</string>
     <string name="debug_environment_no_chroot_ng">Environment does not support chroot-ng</string>
     <string name="debug_device_no_chroot_ng">Device does not support chroot-ng</string>
-    <string name="distro_debian" translatable="false">Debian 13</string>
-    <string name="distro_ubuntu" translatable="false">Ubuntu 26.04</string>
+    <string name="distro_debian" translatable="false">Debian</string>
+    <string name="distro_ubuntu" translatable="false">Ubuntu</string>
     <string name="distro_alpine" translatable="false">Alpine Linux</string>
     <string name="distro_kali" translatable="false">Kali Linux</string>
     <string name="distro_arch" translatable="false">Arch Linux</string>
