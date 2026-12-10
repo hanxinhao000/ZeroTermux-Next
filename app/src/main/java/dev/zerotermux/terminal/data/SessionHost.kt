@@ -118,7 +118,7 @@ internal class SessionHost(context: Context) {
         } ?: return false
         val process = try {
             PtyProcess.start(spec, INITIAL_COLUMNS, INITIAL_ROWS)
-        } catch (e: Exception) {
+        } catch (e: IOException) {
             onLaunchFailure(spec.executable, e)
             return false
         }

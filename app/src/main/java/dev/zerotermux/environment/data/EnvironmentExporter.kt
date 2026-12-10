@@ -24,6 +24,7 @@ import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.feedStdinScript
 import dev.zerotermux.report.sanitizeReportText
 import java.io.File
+import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -216,9 +217,13 @@ internal class EnvironmentExporter(
             } catch (e: CancellationException) {
                 process.destroy()
                 throw e
-            } catch (e: Exception) {
-                runCatching { Log.w(TAG, "export write failed for environment $id", e) }
-                runCatching { process.destroy() }
+            } catch (e: IOException) {
+                Log.w(TAG, "export write failed for environment $id", e)
+                process.destroy()
+                -1
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                process.destroy()
                 -1
             } finally {
                 runCatching { input.close() }
@@ -234,13 +239,11 @@ internal class EnvironmentExporter(
             }
             if (exitCode != 0) {
                 val detail = readStderrHead(stderr)
-                runCatching {
-                    Log.w(
-                        TAG,
-                        "export pack failed for environment $id (exit=$exitCode)" +
-                            (detail?.let { ": $it" } ?: ""),
-                    )
-                }
+                Log.w(
+                    TAG,
+                    "export pack failed for environment $id (exit=$exitCode)" +
+                        (detail?.let { ": $it" } ?: ""),
+                )
                 setState(
                     id,
                     ExportJob.Failed(ExportJob.Reason.Pack, exitCode = exitCode, detail = detail),
@@ -252,12 +255,12 @@ internal class EnvironmentExporter(
         } catch (e: CancellationException) {
             setState(id, ExportJob.Failed(ExportJob.Reason.Cancelled))
             return false
-        } catch (e: Exception) {
+        } catch (e: IOException) {
             // A launch that cannot start (missing engine, refused exec) is an export failure,
             // not a crash; kill the packer if one did start and drop the partial destination.
             val detail = e.message?.takeIf { it.isNotBlank() }?.let { sanitizeReportText(it, emptyList()) }
-            runCatching { Log.w(TAG, "export failed for environment $id", e) }
-            runCatching { handle.process?.destroy() }
+            Log.w(TAG, "export failed for environment $id", e)
+            handle.process?.destroy()
             setState(id, ExportJob.Failed(ExportJob.Reason.Pack, detail = detail))
             return false
         } finally {
@@ -429,13 +432,15 @@ internal class EnvironmentExporter(
         return ExportPlan(spec, listOf(manifest))
     }
 
-    private fun readStderrHead(stderr: File): String? = runCatching {
-        if (!stderr.isFile) return@runCatching null
+    private fun readStderrHead(stderr: File): String? = try {
+        if (!stderr.isFile) return null
         val lines = stderr.useLines(Charsets.UTF_8) { seq ->
             seq.map { it.trimEnd() }.filter { it.isNotEmpty() }.take(STDERR_HEAD_LINES).toList()
         }
         if (lines.isEmpty()) null else sanitizeReportText(lines.joinToString("\n"), emptyList())
-    }.getOrNull()
+    } catch (_: IOException) {
+        null
+    }
 
     companion object {
         const val TAG = "EnvExport"
