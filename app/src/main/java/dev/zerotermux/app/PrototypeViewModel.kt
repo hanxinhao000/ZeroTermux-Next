@@ -208,7 +208,11 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     /** The process-lived session host the environment backend and the service share. */
     private val sessions = RealSessions.host(application)
     /** Each terminal session's command line and AI, kept here so they survive the terminal page. */
-    val workspace = TerminalWorkspace(viewModelScope, screenTextEnabled = { ai.settings.value.ready }).also { workspace ->
+    val workspace = TerminalWorkspace(
+        viewModelScope,
+        screenTextEnabled = { ai.settings.value.ready },
+        cursorBlinkEnabled = { plugins.cursorBlink.value },
+    ).also { workspace ->
         // An SSH session only takes the AI's input while its link is up; a dropped link means
         // the remote shell and whatever it ran are gone. Local sessions report through exitStatus.
         workspace.linkAlive = { key ->
@@ -237,6 +241,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
             }.distinctUntilChanged()
                 .collect { workspace.retain(it) }
         }
+        // The cursor-blink toggle reaches every live emulator at once; sessions opened
+        // later pick the preference up when their runtime starts.
+        viewModelScope.launch { plugins.cursorBlink.collect { workspace.applyCursorBlink() } }
     }
 
     private val reportSessionState = MutableStateFlow<ProblemReportSession?>(null)

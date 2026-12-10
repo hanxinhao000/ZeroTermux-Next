@@ -153,6 +153,10 @@ internal class PluginStore(
     private val _keySelection = MutableStateFlow(state.readSelection(KEY_KEY_LAYOUT))
     val keySelection = _keySelection.asStateFlow()
 
+    /** Whether the terminal cursor blinks; on unless the user turned it off. */
+    private val _cursorBlink = MutableStateFlow(state.readToggle(KEY_CURSOR_BLINK) ?: true)
+    val cursorBlink = _cursorBlink.asStateFlow()
+
     /** Completed once the first disk scan finished; mutations wait for it so they never race it. */
     private val ready = CompletableDeferred<Unit>()
 
@@ -380,6 +384,11 @@ internal class PluginStore(
     fun selectKeyLayout(key: String?) {
         _keySelection.value = key
         state.writeSelection(KEY_KEY_LAYOUT, key)
+    }
+
+    fun setCursorBlink(enabled: Boolean) {
+        _cursorBlink.value = enabled
+        state.writeToggle(KEY_CURSOR_BLINK, enabled)
     }
 
     /** Re-reads the plugins root; tests call it directly after arranging files on disk. */
@@ -662,6 +671,7 @@ internal class PluginStore(
         const val PREVIOUS_FILE = "previous"
         const val KEY_COLOR_SCHEME = "terminal_color_scheme"
         const val KEY_KEY_LAYOUT = "extra_keys_layout"
+        const val KEY_CURSOR_BLINK = "cursor_blink"
         val SAFE_ID = Regex("[A-Za-z0-9._+-]+")
     }
 }

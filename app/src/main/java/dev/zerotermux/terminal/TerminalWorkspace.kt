@@ -21,6 +21,8 @@ internal class TerminalWorkspace(
     private val scope: CoroutineScope,
     /** Forwarded to each runtime: the screen text model is only parsed while the assistant is on. */
     private val screenTextEnabled: () -> Boolean,
+    /** Forwarded to each runtime: the cursor-blink preference the output filter and resets follow. */
+    private val cursorBlinkEnabled: () -> Boolean,
 ) {
     private val transports = mutableStateMapOf<String, OrderedTransport>()
     private val runtimes = mutableMapOf<String, TerminalRuntime>()
@@ -57,8 +59,16 @@ internal class TerminalWorkspace(
     fun runtime(key: String): TerminalRuntime? {
         val transport = transports[key] ?: return null
         return runtimes.getOrPut(key) {
-            TerminalRuntime(transport, scope, screenTextEnabled).also { it.start() }
+            TerminalRuntime(transport, scope, screenTextEnabled, cursorBlinkEnabled).also { it.start() }
         }
+    }
+
+    /**
+     * Re-points every live emulator's cursor-blink mode at the preference — the settings
+     * toggle's one-shot write, since running sessions keep their emulator across it.
+     */
+    fun applyCursorBlink() {
+        runtimes.values.forEach { it.applyCursorBlink() }
     }
 
     /** The session's agent, or null before its first task; reading it creates nothing. */

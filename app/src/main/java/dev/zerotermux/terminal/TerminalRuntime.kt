@@ -31,6 +31,11 @@ internal class TerminalRuntime(
      * it, so while the answer is false the output bytes are not parsed a second time.
      */
     private val screenTextEnabled: () -> Boolean,
+    /**
+     * Whether the cursor may blink. Read per output sequence and whenever the mode is
+     * re-applied, so a settings toggle takes effect without restarting the session.
+     */
+    private val cursorBlinkEnabled: () -> Boolean,
 ) : AutoCloseable {
 
     /** The emulator [TerminalSurface] draws. Created on the main thread, like the transports that own it. */
@@ -68,6 +73,7 @@ internal class TerminalRuntime(
     var composeController by mutableStateOf<ComposeController?>(null)
 
     private val screenText = TerminalScreenText()
+    private val blinkFilter = CursorBlinkFilter(cursorBlinkEnabled)
     private var collectJob: Job? = null
 
     /** Set by the surface: the AI operating the session pauses what the person types. */
@@ -77,6 +83,7 @@ internal class TerminalRuntime(
     var connected = true
 
     fun start() {
+        applyCursorBlink()
         collectJob = scope.launch {
             val pending = OutputCoalescer(OUTPUT_PENDING_CAPACITY)
             // The emulator only ever sees writes from this ticker: one drain per frame keeps a
@@ -105,8 +112,9 @@ internal class TerminalRuntime(
 
     /** termlib parsing runs on the main thread, once per merged chunk; the text model only while the assistant is on. */
     private fun feedOutput(bytes: ByteArray) {
-        emulator.writeInput(bytes)
-        if (screenTextLive()) screenText.feed(bytes)
+        val filtered = blinkFilter.filter(bytes)
+        emulator.writeInput(filtered)
+        if (screenTextLive()) screenText.feed(filtered)
     }
 
     private var screenTextFed = false
@@ -158,7 +166,17 @@ internal class TerminalRuntime(
      */
     fun reset() {
         emulator.writeInput(FULL_RESET)
+        applyCursorBlink()
         if (screenTextLive()) screenText.feed(FULL_RESET)
+    }
+
+    /**
+     * Points libvterm's mode 12 at the preference. Emulator only — the shell never sees
+     * it. RIS, DECSTR and cursor restores all reset the mode to blink, so this runs after
+     * each of them and whenever the setting changes.
+     */
+    fun applyCursorBlink() {
+        emulator.writeInput(if (cursorBlinkEnabled()) CursorBlinkOnSequence else CursorBlinkOffSequence)
     }
 
     override fun close() {

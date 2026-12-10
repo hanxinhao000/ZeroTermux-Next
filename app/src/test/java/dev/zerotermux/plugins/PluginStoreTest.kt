@@ -94,6 +94,7 @@ class PluginStoreTest {
         var states = mutableMapOf<String, SavedPluginState>()
         var integrity = mutableMapOf<String, Map<String, String>>()
         val selections = mutableMapOf<String, String>()
+        val toggles = mutableMapOf<String, Boolean>()
 
         override fun readStates(): Map<String, SavedPluginState> = states.toMap()
         override fun writeStates(states: Map<String, SavedPluginState>) {
@@ -106,6 +107,10 @@ class PluginStoreTest {
         override fun readSelection(key: String): String? = selections[key]
         override fun writeSelection(key: String, value: String?) {
             if (value == null) selections.remove(key) else selections[key] = value
+        }
+        override fun readToggle(key: String): Boolean? = toggles[key]
+        override fun writeToggle(key: String, value: Boolean?) {
+            if (value == null) toggles.remove(key) else toggles[key] = value
         }
     }
 
