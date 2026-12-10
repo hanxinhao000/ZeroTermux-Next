@@ -86,6 +86,7 @@ import dev.zerotermux.environment.ui.PluginRuntimeOption
 import dev.zerotermux.environment.ui.EnvironmentDetails
 import dev.zerotermux.environment.ui.EnvironmentHome
 import dev.zerotermux.environment.ui.EditEnvironmentDialog
+import dev.zerotermux.environment.ui.RuntimeDialog
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginCatalogState
 import dev.zerotermux.plugins.PluginDownloadState
@@ -178,6 +179,7 @@ internal fun ZeroTermuxApp(
     val remindPermissions = missingPermissions.filter { it.remind && it.name !in dismissedReminders }
     var stopTarget by rememberSaveable { mutableStateOf<Long?>(null) }
     var editTarget by rememberSaveable { mutableStateOf<Long?>(null) }
+    var runtimeTarget by rememberSaveable { mutableStateOf<Long?>(null) }
     var deleteTarget by rememberSaveable { mutableStateOf<Long?>(null) }
     var showAddSsh by rememberSaveable { mutableStateOf(false) }
     var editSshId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -205,6 +207,7 @@ internal fun ZeroTermuxApp(
     val environment = snapshot.environments.find { it.id == nav.environmentId }
     val stopEnvironment = snapshot.environments.find { it.id == stopTarget }
     val editEnvironment = snapshot.environments.find { it.id == editTarget }
+    val runtimeEnvironment = snapshot.environments.find { it.id == runtimeTarget }
     val deleteEnvironment = snapshot.environments.find { it.id == deleteTarget }
     val sshSession = ssh.sessions.find { it.id == nav.sshSessionId }
     val sshHost = ssh.hosts.find { it.id == sshSession?.hostId }
@@ -1074,6 +1077,7 @@ internal fun ZeroTermuxApp(
                             },
                             onStop = { stopTarget = environment.id },
                             onEdit = { editTarget = environment.id },
+                            onChangeRuntime = { runtimeTarget = environment.id },
                             onDelete = { deleteTarget = environment.id },
                             deleting = environment.id in deletingIds,
                             // Example profiles pair only with the example environments that use them.
@@ -1315,16 +1319,23 @@ internal fun ZeroTermuxApp(
     if (editEnvironment != null) {
         EditEnvironmentDialog(
             environment = editEnvironment,
+            onDismiss = { editTarget = null },
+            onSave = { name ->
+                model.backend.rename(editEnvironment.id, name)
+                editTarget = null
+            },
+        )
+    }
+    if (runtimeEnvironment != null) {
+        RuntimeDialog(
+            environment = runtimeEnvironment,
             checks = runtimeChecks,
             onRequestRoot = model::requestRoot,
-            onDismiss = { editTarget = null },
-            onSave = { name, runtime ->
-                name?.let { model.backend.rename(editEnvironment.id, it) }
+            onDismiss = { runtimeTarget = null },
+            onSave = { runtime ->
                 // The backend stops a running environment before switching runtimes — the
                 // dialog's button already said it would. A refused switch keeps it open.
-                if (runtime == null || model.backend.setRuntime(editEnvironment.id, runtime)) {
-                    editTarget = null
-                }
+                if (model.backend.setRuntime(runtimeEnvironment.id, runtime)) runtimeTarget = null
             },
         )
     }

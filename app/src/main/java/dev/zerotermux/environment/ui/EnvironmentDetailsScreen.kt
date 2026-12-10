@@ -73,7 +73,6 @@ import dev.zerotermux.common.facts
 import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.rememberNow
 import dev.zerotermux.common.stringResource
-import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeProfile
@@ -108,6 +107,7 @@ internal fun EnvironmentDetails(
     onOpenPlugin: (String) -> Unit,
     onStop: () -> Unit,
     onEdit: () -> Unit,
+    onChangeRuntime: () -> Unit,
     onDelete: () -> Unit,
     /** True while this environment's delete is in flight; the row reports it and ignores taps. */
     deleting: Boolean,
@@ -360,61 +360,34 @@ internal fun EnvironmentDetails(
                 }
             }
         }
-        if (environment.distribution != Distribution.Termux) {
-            item(key = "manage") {
-                Column(Modifier.animateItem()) {
-                    HomeGroupHeading(stringResource(R.string.details_manage))
-                    // The runtime's settings belong to the environment being managed, so they live here.
-                    if (environment.runtime.rootfs) {
-                        RuntimeProfileField(
-                            runtime = environment.runtime,
-                            selectedId = environment.profileId,
-                            profiles = profiles,
-                            usage = profileUsage,
-                            actions = profileActions,
-                            onSelect = onProfile,
-                            icon = R.drawable.ic_settings,
-                        )
-                    }
-                    // Export packs the real files on disk; example environments have none.
-                    if (!showExamples && environment.runtime.exportable) {
-                        AppActionRow(
-                            stringResource(
-                                if (jobRunning || exporting) {
-                                    R.string.export_in_progress
-                                } else {
-                                    R.string.export_environment
-                                },
-                            ),
-                            onClick = ::requestExport,
-                            icon = R.drawable.ic_export,
-                            supporting = (job as? ExportJob.Running)
-                                ?.let { stringResource(R.string.export_packed_bytes, formatBytes(it.packedBytes)) },
-                        )
-                        if (jobRunning) {
-                            AppActionRow(
-                                stringResource(R.string.export_cancel),
-                                onClick = { onCancelExport(environment.id) },
-                                icon = R.drawable.ic_close,
-                            )
-                        }
-                    }
-                    if (environment.canDelete) {
-                        AppActionRow(
-                            stringResource(if (deleting) R.string.deleting_environment else R.string.delete_environment),
-                            onClick = { if (!deleting) onDelete() },
-                            icon = R.drawable.ic_delete,
-                            destructive = true,
-                        )
-                    }
+        item(key = "manage") {
+            Column(Modifier.animateItem()) {
+                HomeGroupHeading(stringResource(R.string.details_manage))
+                // First in the group so it is not missed: which runtime starts the environment.
+                // It cannot change while a start is in progress, and only rootfs environments
+                // have a choice.
+                if (environment.runtime.rootfs && environment.status != EnvironmentStatus.Starting) {
+                    AppActionRow(
+                        stringResource(R.string.runtime_method),
+                        onClick = onChangeRuntime,
+                        icon = R.drawable.ic_layers,
+                        value = stringResource(environment.runtime.label),
+                    )
                 }
-            }
-        } else if (!showExamples && environment.runtime.exportable) {
-            // The Termux environment has no runtime settings or delete row, but it exports
-            // like any other: its backup is the original ZeroTermux layout.
-            item(key = "manage") {
-                Column(Modifier.animateItem()) {
-                    HomeGroupHeading(stringResource(R.string.details_manage))
+                // The runtime's settings belong to the environment being managed, so they live here.
+                if (environment.runtime.rootfs) {
+                    RuntimeProfileField(
+                        runtime = environment.runtime,
+                        selectedId = environment.profileId,
+                        profiles = profiles,
+                        usage = profileUsage,
+                        actions = profileActions,
+                        onSelect = onProfile,
+                        icon = R.drawable.ic_settings,
+                    )
+                }
+                // Export packs the real files on disk; example environments have none.
+                if (!showExamples && environment.runtime.exportable) {
                     AppActionRow(
                         stringResource(
                             if (jobRunning || exporting) {
@@ -435,6 +408,14 @@ internal fun EnvironmentDetails(
                             icon = R.drawable.ic_close,
                         )
                     }
+                }
+                if (environment.canDelete) {
+                    AppActionRow(
+                        stringResource(if (deleting) R.string.deleting_environment else R.string.delete_environment),
+                        onClick = { if (!deleting) onDelete() },
+                        icon = R.drawable.ic_delete,
+                        destructive = true,
+                    )
                 }
             }
         }
