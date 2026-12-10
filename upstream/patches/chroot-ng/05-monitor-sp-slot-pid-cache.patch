@@ -1,0 +1,1260 @@
+monitor: derive the scratch slot from SP, cache the pid per process
+
+Every trapped syscall paid for its bookkeeping in kernel calls of
+its own. The scratch table named its slot by tid, so each
+cng_scratch_slot caller ran gettid even when it only wanted to know
+which alternate stack it was standing on — several of them per trap
+on the paths that borrow scratch space. The guest-memory copy path
+went further: uaccess.c fills process_vm_readv/process_vm_writev's
+arguments with a getpid each, so a stat-family trap paying the
+broker for a synth answer spent two of them per call.
+
+The scratch stacks are one mmap per slot, so a pointer into one
+already names the slot. g_scr_spans records each mapping's [lo,hi)
+under a seqlock and scratch_slot_by_sp binary-searches it;
+scratch_slot_self tries the stack pointer first and only falls
+back to gettid off the scratch stacks. cng_gframe_cur and scr_cur_uc
+— the lookups that must not hand out a slot — take the same fast
+path, and cng_scr_fork_child clears the per-thread bookkeeping in
+the child after a converted clone, where the copied table would
+otherwise still claim the parent's stacks.
+
+getpid is constant for the life of a process, so cng_g_pid records
+it once at monitor install and every former sys_getpid() in the
+monitor reads cng_pid_self(); the child branch of cng_clone_convert
+and broker_spawn's grandchild refresh it after their forks. Until
+the install runs (test drivers dispatch without one) the accessor
+asks the kernel, so it stays correct everywhere.
+
+diff --git a/include/cng/monitor.h b/include/cng/monitor.h
+index 7f2334c..5917da3 100644
+--- a/include/cng/monitor.h
++++ b/include/cng/monitor.h
+@@ -38,6 +38,15 @@ extern struct cng_fs *cng_g_fs;
+  * started via emulated execve. */
+ extern unsigned long *cng_host_auxv;
+ 
++/* This task group's TGID, recorded at monitor install and refreshed in the
++ * child branch of every fork the monitor makes or converts. getpid is
++ * constant for the life of a process, yet asking cost a syscall each time —
++ * and the guest-memory copy path paid it twice per trapped call. Until the
++ * install records it (test drivers run the dispatcher without one) the
++ * accessor asks the kernel, so it is always right. */
++extern long cng_g_pid;
++long cng_pid_self(void);
++
+ /* Fidelity config (M7): fake user identity (--fake-id).
+  *
+  * When cng_g_fake_id is set the guest is presented a synthetic credential set
+@@ -579,6 +588,13 @@ int cng_sig_take_deferred(void);
+  * own work, where a request carried by SIGSYS is left for later. Never across
+  * a guest's handler, which may siglongjmp out and leave the mark behind. */
+ void cng_sig_in_handler(int d);
++/* The child side of a converted clone: the scratch table is a copy of the
++ * parent's, where every slot still names a thread this process does not
++ * have. The bookkeeping fields are reset here — the tids are left for the
++ * dead-thread reclaim that finds this process's own slots later, and the
++ * stack-pointer lookup, which would otherwise name the slot whose stack the
++ * clone left the child standing on, reads only clean state until then. */
++void cng_scr_fork_child(void);
+ /* Set once the SIGSYS handler has taken a trap out of guest code: the filter
+  * is live (it is not under qemu-user, which installs it and ignores it). */
+ extern int cng_g_traps_live;
+diff --git a/src/debug.c b/src/debug.c
+index e51a41f..4da00c9 100644
+--- a/src/debug.c
++++ b/src/debug.c
+@@ -2688,6 +2688,8 @@ int cng_cmd_faulttest(int argc, char **argv, char **envp, unsigned long *auxv) {
+         char csrc[256], cdst[256];
+         long kid = sys_fork();
+         if (kid == 0) {
++            cng_g_pid = sys_getpid();
++            cng_scr_fork_child();
+             unsigned long cino = cng_uaccess_scratch_ino();
+             if (!pino || !cino || cino == pino)
+                 sys_exit_group(1);
+@@ -5282,6 +5284,8 @@ static long sst_sigaction(int sig, const struct dbg_ksigaction *a,
+ static int sst_child(void (*fn)(void)) {
+     long kid = sys_fork();
+     if (kid == 0) {
++        cng_g_pid = sys_getpid();
++        cng_scr_fork_child();
+         fn();
+         sys_exit_group(99);
+     }
+@@ -5516,6 +5520,8 @@ int cng_cmd_nesttest(int argc, char **argv, char **envp, unsigned long *auxv) {
+ 
+     long kid = sys_fork();
+     if (kid == 0) {
++        cng_g_pid = sys_getpid();
++        cng_scr_fork_child();
+         cng_g_sigsys_nest = 1;
+         /* A seccomp-looking SIGSYS, not a tgkill'd one: a guest-directed SIGSYS
+          * is now delivered to the guest's disposition before the handler
+@@ -5640,8 +5646,11 @@ static int stackguard_child(unsigned long addr) {
+ 
+ static int stackguard_probe(unsigned long addr) {
+     long p = sys_fork();
+-    if (p == 0)
++    if (p == 0) {
++        cng_g_pid = sys_getpid();
++        cng_scr_fork_child();
+         sys_exit_group(stackguard_child(addr));
++    }
+     if (p < 0)
+         return -1;
+     int st = 0;
+@@ -5694,6 +5703,8 @@ int cng_cmd_stackguardtest(int argc, char **argv, char **envp,
+ static int execmap_probe(unsigned long addr) {
+     long p = sys_fork();
+     if (p == 0) {
++        cng_g_pid = sys_getpid();
++        cng_scr_fork_child();
+         volatile unsigned char *b = (volatile unsigned char *)addr;
+         sys_exit_group(b[0] == 0x5a ? 1 : 2);
+     }
+@@ -6587,8 +6598,11 @@ int cng_cmd_sharedtest(int argc, char **argv, char **envp, unsigned long *auxv)
+     int declined = 0, intact = 0;
+     if (wrote && sl == 0) {
+         long p = sys_fork();
+-        if (p == 0)
++        if (p == 0) {
++            cng_g_pid = sys_getpid();
++            cng_scr_fork_child();
+             sys_exit_group(shared_child(scratch));
++        }
+         int st = 0;
+         sys_wait4((int)p, &st, 0, 0);
+         declined = ((st & 0x7f) == 0 && ((st >> 8) & 0xff) == 0);
+@@ -6613,8 +6627,11 @@ int cng_cmd_sharedtest(int argc, char **argv, char **envp, unsigned long *auxv)
+         CNG_SYS(__NR_fchmod, ffd, 0666, 0, 0, 0, 0); /* past any umask */
+         sys_close((int)ffd);
+         long p = sys_fork();
+-        if (p == 0)
++        if (p == 0) {
++            cng_g_pid = sys_getpid();
++            cng_scr_fork_child();
+             sys_exit_group(shared_child(scratch));
++        }
+         int st = 0;
+         sys_wait4((int)p, &st, 0, 0);
+         declined2 = ((st & 0x7f) == 0 && ((st >> 8) & 0xff) == 0);
+@@ -6651,8 +6668,11 @@ int cng_cmd_sharedtest(int argc, char **argv, char **envp, unsigned long *auxv)
+     int declined3 = 0, intact3 = 0;
+     if (planted) {
+         long p = sys_fork();
+-        if (p == 0)
++        if (p == 0) {
++            cng_g_pid = sys_getpid();
++            cng_scr_fork_child();
+             sys_exit_group(shared_child(scratch));
++        }
+         int st = 0;
+         sys_wait4((int)p, &st, 0, 0);
+         declined3 = ((st & 0x7f) == 0 && ((st >> 8) & 0xff) == 0);
+@@ -6680,15 +6700,21 @@ int cng_cmd_sharedtest(int argc, char **argv, char **envp, unsigned long *auxv)
+     int adopted = 0;
+     {
+         long p = sys_fork();
+-        if (p == 0)
++        if (p == 0) {
++            cng_g_pid = sys_getpid();
++            cng_scr_fork_child();
+             sys_exit_group(shared_child(scratch));
++        }
+         int st = 0;
+         sys_wait4((int)p, &st, 0, 0);
+         adopted = ((st & 0x7f) == 0 && ((st >> 8) & 0xff) == 1);
+         if (adopted) {
+             p = sys_fork();
+-            if (p == 0)
++            if (p == 0) {
++                cng_g_pid = sys_getpid();
++                cng_scr_fork_child();
+                 sys_exit_group(shared_child(scratch));
++            }
+             st = 0;
+             sys_wait4((int)p, &st, 0, 0);
+             adopted = ((st & 0x7f) == 0 && ((st >> 8) & 0xff) == 1) ? 2 : 0;
+@@ -7398,6 +7424,8 @@ int cng_cmd_proctest(int argc, char **argv, char **envp, unsigned long *auxv) {
+     {
+         long kid = sys_fork();
+         if (kid == 0) { /* outlive the parent's checks, then go away */
++            cng_g_pid = sys_getpid();
++            cng_scr_fork_child();
+             struct cng_timespec nap = {5, 0};
+             CNG_SYS(__NR_nanosleep, &nap, 0, 0, 0, 0, 0);
+             sys_exit_group(0);
+@@ -7441,6 +7469,8 @@ int cng_cmd_proctest(int argc, char **argv, char **envp, unsigned long *auxv) {
+         int ok = CNG_SYS(__NR_pipe2, pfd, 0, 0, 0, 0, 0) == 0;
+         long kid = ok ? sys_fork() : -1;
+         if (kid == 0) { /* the "exec": publish an identity of our own */
++            cng_g_pid = sys_getpid();
++            cng_scr_fork_child();
+             static char *kargv[] = {"/bin/kid-prog", 0};
+             static char *kenvp[] = {"K=1", 0};
+             cng_procreg_publish(kargv, kenvp, 0, 0, 0, "/bin/kid-prog", "/");
+@@ -7979,6 +8009,8 @@ int cng_cmd_proctest(int argc, char **argv, char **envp, unsigned long *auxv) {
+         /* a held entry outlives its process */
+         long kid = sys_fork();
+         if (kid == 0) {
++            cng_g_pid = sys_getpid();
++            cng_scr_fork_child();
+             struct cng_timespec nap = {5, 0};
+             CNG_SYS(__NR_nanosleep, &nap, 0, 0, 0, 0, 0);
+             sys_exit_group(0);
+@@ -8338,6 +8370,8 @@ int cng_cmd_proctest(int argc, char **argv, char **envp, unsigned long *auxv) {
+         tid_e = dbg_capget((int)sys_gettid(), &tid_r);
+         long kid = sys_fork();
+         if (kid == 0) {
++            cng_g_pid = sys_getpid();
++            cng_scr_fork_child();
+             struct cng_timespec nap = {5, 0};
+             CNG_SYS(__NR_nanosleep, &nap, 0, 0, 0, 0, 0);
+             sys_exit_group(0);
+@@ -8384,6 +8418,8 @@ int cng_cmd_proctest(int argc, char **argv, char **envp, unsigned long *auxv) {
+         int forker = (int)sys_getpid();
+         kid = ok ? sys_fork() : -1;
+         if (kid == 0) {
++            cng_g_pid = sys_getpid();
++            cng_scr_fork_child();
+             cng_procreg_fork_child(forker);
+             struct cng_cred_write w;
+             struct cng_cred *c = cng_cred_write_begin(&w);
+@@ -10190,6 +10226,8 @@ int cng_cmd_shmtest(int argc, char **argv, char **envp, unsigned long *auxv) {
+                            CNG_SO_SNDBUF, &one, sizeof one, 0) == 0;
+         long kid = ok ? sys_fork() : -1;
+         if (kid == 0) {
++            cng_g_pid = sys_getpid();
++            cng_scr_fork_child();
+             sys_close(sv[1]);
+             struct cng_pollfd pf = {sv[0], CNG_POLLIN, 0};
+             struct cng_timespec lim = {5, 0};
+@@ -10593,6 +10631,8 @@ int cng_cmd_shmtest(int argc, char **argv, char **envp, unsigned long *auxv) {
+                  CNG_SYS(__NR_listen, ls, 8, 0, 0, 0, 0) == 0;
+         long kid = ok ? sys_fork() : -1;
+         if (kid == 0) {
++            cng_g_pid = sys_getpid();
++            cng_scr_fork_child();
+             /* Bounded: if the RPC never arrives, do not wedge the suite. */
+             struct cng_pollfd pf = {(int)ls, CNG_POLLIN, 0};
+             struct cng_timespec lim = {10, 0};
+diff --git a/src/monitor/blocklist.c b/src/monitor/blocklist.c
+index 5fe7b73..37dc187 100644
+--- a/src/monitor/blocklist.c
++++ b/src/monitor/blocklist.c
+@@ -127,6 +127,7 @@ void cng_probe_blocked(void) {
+ 
+     long child = sys_fork();
+     if (child == 0) {
++        cng_g_pid = sys_getpid();
+         cng_sig_install(CNG_SIGSYS, probe_sigsys);
+         for (int i = 0; i < NPROBE; i++)
+             /* arg0 = -1: a seccomp filter matches on the syscall number before
+diff --git a/src/monitor/broker.c b/src/monitor/broker.c
+index 974eba6..80b0d4f 100644
+--- a/src/monitor/broker.c
++++ b/src/monitor/broker.c
+@@ -52,7 +52,7 @@ static u64 now_ms(void) {
+ void cng_broker_seed_session(void) {
+     struct cng_timespec ts = {0, 0};
+     sys_clock_gettime(CNG_CLOCK_REALTIME, &ts);
+-    g_session = ((u64)sys_getpid() << 32) ^
++    g_session = ((u64)cng_pid_self() << 32) ^
+                 ((u64)ts.tv_sec * 1000000000ull + (u64)ts.tv_nsec);
+     if (!g_session)
+         g_session = 1; /* 0 means "per-rootfs" in broker_ns */
+@@ -629,7 +629,7 @@ static void ashv_bind(void) {
+                       CNG_SOCK_STREAM | CNG_SOCK_CLOEXEC, 0, 0, 0, 0);
+     if (ls < 0)
+         return;
+-    u32 first = (u32)sys_getpid() % ASHV_SOCK_MAX;
++    u32 first = (u32)cng_pid_self() % ASHV_SOCK_MAX;
+     for (u32 i = 0; i < ASHV_SOCK_MAX; i++) {
+         u32 sock = (first + i) % ASHV_SOCK_MAX + 1;
+         struct cng_sockaddr_un a;
+@@ -748,7 +748,7 @@ static int shm_make_backing(u64 size, char *path_out, size_t path_sz) {
+                  * and O_EXCL catches it when it is not. */
+                 struct cng_timespec ts = {0, 0};
+                 sys_clock_gettime(CNG_CLOCK_MONOTONIC, &ts);
+-                tag = ((u64)sys_getpid() << 40) ^ ((u64)ts.tv_sec << 20) ^
++                tag = ((u64)cng_pid_self() << 40) ^ ((u64)ts.tv_sec << 20) ^
+                       (u64)ts.tv_nsec ^ ((u64)tries << 56);
+             }
+             size_t n = cng_snprintf(path_out, path_sz,
+@@ -1360,6 +1360,7 @@ static void broker_spawn(const struct broker_ns *ns) {
+     p = sys_fork();
+     if (p != 0)
+         sys_exit_group(0); /* middle exits (or fork failed): grandchild stays */
++    cng_g_pid = sys_getpid(); /* the daemon is its own process now */
+     long nul = sys_openat(CNG_AT_FDCWD, "/dev/null", CNG_O_RDWR, 0);
+     if (nul >= 0) {
+         CNG_SYS(__NR_dup3, nul, 0, 0, 0, 0, 0);
+@@ -1424,7 +1425,7 @@ static int broker_connect(const struct broker_ns *ns) {
+ int cng_broker_open(struct cng_breq *q) {
+     /* The daemon has no other way to know who is asking, and the permission
+      * checks are against the guest's (possibly faked) identity, not the host's. */
+-    q->pid = (s32)sys_getpid();
++    q->pid = (s32)cng_pid_self();
+     if (cng_g_fake_id) {
+         const struct cng_cred *c;
+         do {
+@@ -1500,7 +1501,7 @@ int cng_broker_test_hello(const char *rootfs, const char *key) {
+     memset(&q, 0, sizeof q);
+     q.op = CNG_REQ_SHMCTL;
+     q.arg = CNG_IPC_INFO;
+-    q.pid = (s32)sys_getpid();
++    q.pid = (s32)cng_pid_self();
+     struct cng_bresp r;
+     int rc = cng_broker_send(s, &q, sizeof q, -1) == 0 &&
+                      cng_broker_recv(s, &r, sizeof r, 0) == 0
+@@ -1526,7 +1527,7 @@ int cng_broker_table_fd(const char *rootfs_key) {
+     struct cng_breq q;
+     memset(&q, 0, sizeof q);
+     q.op = CNG_REQ_TAB;
+-    q.pid = (s32)sys_getpid();
++    q.pid = (s32)cng_pid_self();
+     struct cng_bresp r;
+     int memfd = -1;
+     if (cng_broker_send(s, &q, sizeof q, -1) != 0 ||
+diff --git a/src/monitor/cred.c b/src/monitor/cred.c
+index 5aba991..6cb2d18 100644
+--- a/src/monitor/cred.c
++++ b/src/monitor/cred.c
+@@ -130,7 +130,7 @@ struct cng_cred *cng_cred_write_begin(struct cng_cred_write *w) {
+                                         __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+             break;
+         if (spin > 100 && none &&
+-            CNG_SYS(__NR_tgkill, sys_getpid(), none, 0, 0, 0, 0) == -ESRCH)
++            CNG_SYS(__NR_tgkill, cng_pid_self(), none, 0, 0, 0, 0) == -ESRCH)
+             __atomic_compare_exchange_n(&g_cred_owner, &none, 0, 0,
+                                         __ATOMIC_ACQ_REL, __ATOMIC_RELAXED);
+         CNG_SYS(__NR_sched_yield, 0, 0, 0, 0, 0, 0);
+@@ -495,7 +495,7 @@ static long do_capget(struct cap_header *hdr, struct cap_data *data) {
+      * own pointers exactly as it would have. */
+     unsigned all;
+     if (h.pid == 0 ||
+-        CNG_SYS(__NR_tgkill, sys_getpid(), h.pid, 0, 0, 0, 0) == 0)
++        CNG_SYS(__NR_tgkill, cng_pid_self(), h.pid, 0, 0, 0, 0) == 0)
+         all = cng_fake_root() ? 0xffffffffu : 0u;
+     else if (cng_procreg_has_task(h.pid)) {
+         struct cng_procids p;
+diff --git a/src/monitor/dispatch.c b/src/monitor/dispatch.c
+index 28a6588..17d9029 100644
+--- a/src/monitor/dispatch.c
++++ b/src/monitor/dispatch.c
+@@ -1032,7 +1032,7 @@ int cng_proc_self_fd(const char *host) {
+     if (!proc_pid_prefix(host, 1)) { /* numeric form: must be our own pid */
+         const char *q = host + 6;
+         long pid = parse_int_run(&q);
+-        if (pid < 0 || pid != sys_getpid())
++        if (pid < 0 || pid != cng_pid_self())
+             return -1;
+     }
+     const char *d = host + pl + 3;
+@@ -2588,7 +2588,7 @@ static long proc_self_fixup(const char *canon, char *buf, unsigned long bufsz) {
+         long pid = parse_int_run(&q);
+         if (pid < 0)
+             return -1; /* no process is numbered that high */
+-        if (pid == sys_getpid()) {
++        if (pid == cng_pid_self()) {
+             val = rest[0] == 'e' ? cng_g_exe_guest : rest[0] == 'c' ? cwd : "/";
+         } else if (rest[0] == 'r') {
+             val = "/"; /* every guest process shares this session's root */
+@@ -3635,7 +3635,7 @@ static long kill_one(int pid, int sig) {
+  * again until a pass finds no one new (each process once, by its slot); one
+  * whose parent has not yet published it when the last pass ends is missed. */
+ static long kill_some(int pid, int sig) {
+-    int me = (int)sys_getpid();
++    int me = (int)cng_pid_self();
+     long pgrp = 0;
+     if (pid == 0)
+         pgrp = CNG_SYS(__NR_getpgid, 0, 0, 0, 0, 0, 0);
+@@ -4359,12 +4359,14 @@ void cng_clone_convert(struct cng_uregs *ur) {
+     /* And for whose registry entry the child copies: by then its getppid
+      * names a parent only while that parent lives, and under CLONE_PARENT
+      * never this process at all. */
+-    int forker = (int)sys_getpid();
++    int forker = (int)cng_pid_self();
+     long flags = (long)(orig_flags &
+                         ~(unsigned long)(CNG_CLONE_VM | CNG_CLONE_VFORK));
+     long ret = cng_syscall6(flags, 0, (long)ur->x[2], (long)ur->x[3],
+                             (long)ur->x[4], (long)ur->x[5], __NR_clone);
+     if (ret == 0) {
++        cng_g_pid = sys_getpid(); /* the cache is per-process: re-take it */
++        cng_scr_fork_child();     /* the table is the parent's copy: see it */
+         cng_sig_in_handler(1);
+         if (cng_g_fork_child_probe)
+             cng_g_fork_child_probe();
+diff --git a/src/monitor/execve.c b/src/monitor/execve.c
+index f79456b..2e91cae 100644
+--- a/src/monitor/execve.c
++++ b/src/monitor/execve.c
+@@ -492,10 +492,10 @@ static long dethread_send(long tid, int what) {
+     memset(&si, 0, sizeof si);
+     si.signo = CNG_SIGSYS;
+     si.code = CNG_SI_DETHREAD;
+-    si.pid = (int)sys_getpid();
++    si.pid = (int)cng_pid_self();
+     si.uid = (unsigned)sys_getuid();
+     si.sival_int = CNG_DT_MAGIC + what;
+-    return CNG_SYS(__NR_rt_tgsigqueueinfo, sys_getpid(), tid, CNG_SIGSYS, &si, 0,
++    return CNG_SYS(__NR_rt_tgsigqueueinfo, cng_pid_self(), tid, CNG_SIGSYS, &si, 0,
+                    0);
+ }
+ 
+@@ -505,7 +505,7 @@ static long dethread_send(long tid, int what) {
+ int cng_dethread_doomed(void) {
+     long k = __atomic_load_n(&g_dt_killer, __ATOMIC_SEQ_CST);
+     return k && k != sys_gettid() &&
+-           __atomic_load_n(&g_dt_pid, __ATOMIC_RELAXED) == sys_getpid();
++           __atomic_load_n(&g_dt_pid, __ATOMIC_RELAXED) == cng_pid_self();
+ }
+ 
+ /* Exit as the kernel's de_thread kills: a SIGKILL, which a tracer of this
+@@ -517,7 +517,7 @@ void cng_dethread_die(void) {
+ }
+ 
+ int cng_dethread_request(const cng_siginfo_t *si) {
+-    if (si->si_code != CNG_SI_DETHREAD || (int)si->_u._pad[0] != sys_getpid())
++    if (si->si_code != CNG_SI_DETHREAD || (int)si->_u._pad[0] != cng_pid_self())
+         return 0;
+     int v = (int)si->_u._pad[1] - CNG_DT_MAGIC;
+     return v == CNG_DT_DIE || v == CNG_DT_EXEC ? v : 0;
+@@ -917,7 +917,7 @@ static long dt_round(long pid, long me, int mark, int first, int grace,
+ #define DT_PATIENCE_SPINS 10000
+ 
+ static void cng_dethread(void) {
+-    long pid = sys_getpid(), me = sys_gettid(), told = 0;
++    long pid = cng_pid_self(), me = sys_gettid(), told = 0;
+     g_dt_nleft = 0;
+     __atomic_store_n(&g_dt_pid, pid, __ATOMIC_RELAXED);
+     __atomic_store_n(&g_dt_killer, me, __ATOMIC_SEQ_CST);
+@@ -957,7 +957,7 @@ static void cng_dethread(void) {
+ /* Is the group leader a thread that could carry an exec: alive, not a zombie
+  * (main() returned into pthread_exit), able to take a SIGSYS right now? */
+ static int leader_reachable(void) {
+-    return task_state(sys_getpid()) == TASK_LIVE;
++    return task_state(cng_pid_self()) == TASK_LIVE;
+ }
+ 
+ /* Emulation body: resolve the target (shebang-aware), plan the program and its
+@@ -1114,7 +1114,7 @@ static int rseq_slot(long tid) {
+ /* Claim a slot for `tid`: a free one, else one whose thread has exited (the
+  * tid probe is tgkill(0), ESRCH for a tid this thread group no longer has). */
+ static int rseq_claim(long tid) {
+-    long pid = sys_getpid();
++    long pid = cng_pid_self();
+     for (int pass = 0; pass < 2; pass++)
+         for (int i = 0; i < CNG_RSEQ_MAX; i++) {
+             long cur = __atomic_load_n(&g_rseq[i].tid, __ATOMIC_ACQUIRE);
+@@ -1533,7 +1533,7 @@ static _Noreturn void exec_fatal(const char *path, const char *what, long err) {
+     unsigned long unblock = 1UL << (CNG_SIGSEGV - 1);
+     CNG_SYS(__NR_rt_sigprocmask, 1 /*SIG_UNBLOCK*/, &unblock, 0,
+             sizeof(cng_sigset_t), 0, 0);
+-    CNG_SYS(__NR_tgkill, sys_getpid(), sys_gettid(), CNG_SIGSEGV, 0, 0, 0);
++    CNG_SYS(__NR_tgkill, cng_pid_self(), sys_gettid(), CNG_SIGSEGV, 0, 0, 0);
+     /* A blocked-or-ignored corner: leave no doubt about the outcome. */
+     CNG_SYS(__NR_exit_group, 0x80 | CNG_SIGSEGV, 0, 0, 0, 0, 0);
+     for (;;)
+@@ -2234,7 +2234,7 @@ static long execve_core(int dirfd, const char *path, char **argv, char **envp,
+     }
+ 
+     /* One exec at a time (see the exec-in-flight note above). */
+-    long me = sys_gettid(), pid = sys_getpid();
++    long me = sys_gettid(), pid = cng_pid_self();
+     for (;;) {
+         long none = 0;
+         if (__atomic_compare_exchange_n(&g_exec_claim, &none, me, 0,
+diff --git a/src/monitor/netlink.c b/src/monitor/netlink.c
+index 79ee457..e282d80 100644
+--- a/src/monitor/netlink.c
++++ b/src/monitor/netlink.c
+@@ -1278,7 +1278,7 @@ long cng_nl_socket(long domain, long type, long protocol) {
+     __atomic_store_n(&s->id.dev, gid.dev, __ATOMIC_RELAXED);
+     __atomic_store_n(&s->id.ino, gid.ino, __ATOMIC_RELAXED);
+     __atomic_store_n(&s->sock, sock, __ATOMIC_RELAXED);
+-    __atomic_store_n(&s->port, (unsigned)sys_getpid(), __ATOMIC_RELAXED);
++    __atomic_store_n(&s->port, (unsigned)cng_pid_self(), __ATOMIC_RELAXED);
+     __atomic_store_n(&s->fd, sv[0], __ATOMIC_RELAXED);
+     slot_settle(s, mine, NL_LIVE);
+     if (cng_g_debug)
+@@ -1455,7 +1455,7 @@ long cng_nl_getname(int fd, void *addr, unsigned *alen, int peer) {
+     struct nl_snap sn;
+     unsigned port = 0;
+     if (!peer)
+-        port = slot_find(fd, &sn) ? sn.port : (unsigned)sys_getpid();
++        port = slot_find(fd, &sn) ? sn.port : (unsigned)cng_pid_self();
+     return put_nladdr(port, addr, alen);
+ }
+ 
+diff --git a/src/monitor/procfs.c b/src/monitor/procfs.c
+index 7d8b021..ec12915 100644
+--- a/src/monitor/procfs.c
++++ b/src/monitor/procfs.c
+@@ -241,7 +241,7 @@ static void put_mounts(int fd, int fmt) {
+         /* A holder that is gone (killed by an exec's de_thread mid-snapshot,
+          * or the thread a fork child inherited it from) is taken over. */
+         if (spin > 100 && none &&
+-            CNG_SYS(__NR_tgkill, sys_getpid(), none, 0, 0, 0, 0) == -ESRCH)
++            CNG_SYS(__NR_tgkill, cng_pid_self(), none, 0, 0, 0, 0) == -ESRCH)
+             __atomic_compare_exchange_n(&snap_owner, &none, 0, 0,
+                                         __ATOMIC_ACQ_REL, __ATOMIC_RELAXED);
+         CNG_SYS(__NR_sched_yield, 0, 0, 0, 0, 0, 0);
+@@ -427,7 +427,7 @@ static void put_loadavg(int fd) {
+                 l[0] >> CNG_SI_LOAD_SHIFT, (l[0] & 0xFFFF) * 100 / 65536,
+                 l[1] >> CNG_SI_LOAD_SHIFT, (l[1] & 0xFFFF) * 100 / 65536,
+                 l[2] >> CNG_SI_LOAD_SHIFT, (l[2] & 0xFFFF) * 100 / 65536, nproc,
+-                (int)sys_getpid());
++                (int)cng_pid_self());
+ }
+ 
+ /* CPU-time estimate for the synthesized /proc/stat, in USER_HZ = 100 jiffies:
+@@ -551,7 +551,7 @@ static void put_stat(int fd) {
+                 "intr 0\nctxt 0\nbtime %ld\nprocesses %d\n"
+                 "procs_running 1\nprocs_blocked 0\n"
+                 "softirq 0 0 0 0 0 0 0 0 0 0 0\n",
+-                now.tv_sec - up.tv_sec, (int)sys_getpid());
++                now.tv_sec - up.tv_sec, (int)cng_pid_self());
+ }
+ 
+ /* ---- status (fake-id remap) --------------------------------------------- */
+@@ -584,7 +584,7 @@ static int put_status(int fd, const char *host, int pid) {
+     struct cng_procids p;
+     u32 groups[CNG_PROCREG_GROUPS], ng = 0;
+     int known;
+-    if (pid == (int)sys_getpid()) {
++    if (pid == (int)cng_pid_self()) {
+         struct cng_cred_ids id;
+         ng = (u32)cng_cred_groups(groups, &id);
+         p.ruid = id.ruid, p.euid = id.euid, p.suid = id.suid;
+@@ -1136,7 +1136,7 @@ static long store_view(int fd, const char *name, long gflags) {
+     char leaf[STORE_LEAF_MAX + 64], path[CNG_PATH_MAX];
+     unsigned seq = __atomic_fetch_add(&g_store_seq, 1, __ATOMIC_RELAXED);
+     size_t ll = cng_snprintf(leaf, sizeof leaf, STORE_HEAD "%ld.%u:%s",
+-                             sys_getpid(), seq, enc);
++                             cng_pid_self(), seq, enc);
+     if (ll > STORE_LEAF_MAX ||
+         cng_snprintf(path, sizeof path, "%s/%s", g_store, leaf) >= sizeof path)
+         return -1;
+@@ -1277,11 +1277,11 @@ static const char *pid_tail(const char *canon, int *pid) {
+         return 0;
+     const char *q = canon + 6;
+     if (!strncmp(q, "self/", 5)) {
+-        *pid = (int)sys_getpid();
++        *pid = (int)cng_pid_self();
+         return q + 5;
+     }
+     if (!strncmp(q, "thread-self/", 12)) {
+-        *pid = (int)sys_getpid();
++        *pid = (int)cng_pid_self();
+         return q + 12;
+     }
+     /* A pid as procfs names it: name_to_int() refuses a leading zero, so
+@@ -1457,7 +1457,7 @@ static int self_snapshot(struct cng_procsnap *out) {
+  * kernel does for one that made itself undumpable. A process that has exited
+  * holds no memory, which the kernel answers with an empty file: 0, not -1. */
+ static long live_read(int pid, unsigned long addr, char *dst, unsigned long n) {
+-    if (pid == (int)sys_getpid()) {
++    if (pid == (int)cng_pid_self()) {
+         unsigned long got = 0;
+         while (got < n) {
+             unsigned long k = LIVE_CHUNK - ((addr + got) & (LIVE_CHUNK - 1));
+@@ -1563,7 +1563,7 @@ static int put_live(int fd, int pid, int kind, const struct cng_procargs *a) {
+  * point_kernel_record)? Then the host's cmdline and environ are the guest's,
+  * and nothing about them is ours to answer. */
+ static int kernel_record(int pid) {
+-    if (pid == (int)sys_getpid())
++    if (pid == (int)cng_pid_self())
+         return g_self_args.kernel != 0;
+     struct cng_procargs a;
+     return cng_procreg_args(pid, &a) && a.kernel;
+@@ -1621,7 +1621,7 @@ static int synth_kind(const char *canon, char *host, size_t hsz, int *pid,
+          * cmdline is bound to the task and read at read time, so after an
+          * exec the kernel's is the new program's, as the host file is. */
+         if ((kind == PF_CMDLINE ||
+-             (kind == PF_ENVIRON && *pid != (int)sys_getpid())) &&
++             (kind == PF_ENVIRON && *pid != (int)cng_pid_self())) &&
+             kernel_record(*pid))
+             return 0;
+     } else if (!strcmp(canon, "/proc/mounts")) {
+@@ -1659,7 +1659,7 @@ static void synth_link(const char *canon, int kind, const char *leaf, int pid,
+         else
+             cng_snprintf(link, sz, "/proc/%d/%s", pid, leaf);
+     } else if (kind == PF_MOUNTS) {
+-        cng_snprintf(link, sz, "/proc/%d/mounts", (int)sys_getpid());
++        cng_snprintf(link, sz, "/proc/%d/mounts", (int)cng_pid_self());
+     } else {
+         cng_strlcpy(link, canon, sz);
+     }
+@@ -1682,7 +1682,7 @@ int cng_procfs_open(const char *canon, long gflags, long *ret) {
+          * argv and exec-time environment — is the one answer that is certainly
+          * wrong. Only another process's identity truly needs the table. */
+         if (!cng_procreg_get(pid, &snap) &&
+-            !(pid == (int)sys_getpid() && self_snapshot(&snap)))
++            !(pid == (int)cng_pid_self() && self_snapshot(&snap)))
+             return 0;
+     }
+ 
+@@ -1743,7 +1743,7 @@ int cng_procfs_open(const char *canon, long gflags, long *ret) {
+                 cng_write_all((int)fd, snap.cmd, snap.cmd_len);
+             else
+                 cng_write_all((int)fd, snap.env, snap.env_len);
+-        } else if (pid != (int)sys_getpid() && !cng_procreg_has(pid)) {
++        } else if (pid != (int)cng_pid_self() && !cng_procreg_has(pid)) {
+             /* The pid was reaped and handed to a host process between the
+              * registry's check and the read: what came across may be that
+              * process's. A gone process's file is empty. */
+@@ -2097,7 +2097,7 @@ static int owner_pid(long dirfd, const char *path) {
+     n += 6;
+     if ((!strncmp(n, "self", 4) && (n[4] == '/' || !n[4])) ||
+         (!strncmp(n, "thread-self", 11) && (n[11] == '/' || !n[11])))
+-        return (int)sys_getpid();
++        return (int)cng_pid_self();
+     long pid = 0;
+     for (; *n >= '0' && *n <= '9'; n++)
+         if ((pid = pid * 10 + (*n - '0')) > 0x7fffffff)
+@@ -2118,7 +2118,7 @@ static int fix_owner(long dirfd, const char *path, unsigned long dev,
+     /* A thread's own directory, /proc/<tid>, is its process's. */
+     int tg = cng_procreg_has(pid) ? pid : cng_proc_tgid(pid);
+     unsigned eu, eg;
+-    if (tg == (int)sys_getpid()) {
++    if (tg == (int)cng_pid_self()) {
+         struct cng_cred_ids id;
+         cng_cred_ids(&id);
+         eu = id.euid, eg = id.egid;
+diff --git a/src/monitor/procreg.c b/src/monitor/procreg.c
+index d1225e6..918797b 100644
+--- a/src/monitor/procreg.c
++++ b/src/monitor/procreg.c
+@@ -63,6 +63,15 @@ typedef u64 __attribute__((__may_alias__)) pid_pair;
+ static int g_hint_slot = -1;
+ static int g_hint_pid;
+ 
++/* The cached TGID behind cng_pid_self (see monitor.h). Lives here rather than
++ * beside the other globals because the registry is what every self-reference
++ * in the monitor already consults. */
++long cng_g_pid;
++
++long cng_pid_self(void) {
++    return cng_g_pid ? cng_g_pid : sys_getpid();
++}
++
+ /* The scan itself: the first slot holding `pid`, past the remembered one. */
+ static int scan_for(int pid) {
+     const s32 *tab = g_tab->pid;
+@@ -238,7 +247,7 @@ int cng_procreg_has_task(int tid) {
+         return 1;
+     /* A thread of our own costs one probe rather than a status read: raise(3)
+      * and pthread_kill(3) under musl name one with every tkill. */
+-    if (tid > 0 && CNG_SYS(__NR_tgkill, sys_getpid(), tid, 0, 0, 0, 0) == 0)
++    if (tid > 0 && CNG_SYS(__NR_tgkill, cng_pid_self(), tid, 0, 0, 0, 0) == 0)
+         return 1;
+     int tgid = cng_proc_tgid(tid);
+     return tgid > 0 && tgid != tid && cng_procreg_has(tgid);
+@@ -366,7 +375,7 @@ static long file_create(const char *dir, const char *path, unsigned long size,
+                         unsigned long full, const char *key, unsigned klen) {
+     char tmp[CNG_PATH_MAX + 64];
+     if (cng_snprintf(tmp, sizeof tmp, "%s/.chroot-ng-procreg.%u.%ld", dir,
+-                     (unsigned)sys_getuid(), (long)sys_getpid()) >= sizeof tmp)
++                     (unsigned)sys_getuid(), (long)cng_pid_self()) >= sizeof tmp)
+         return -1;
+     long fd = sys_openat(CNG_AT_FDCWD, tmp,
+                          CNG_O_RDWR | CNG_O_CREAT | CNG_O_EXCL | CNG_O_NOFOLLOW |
+@@ -617,8 +626,8 @@ void cng_procreg_publish(char **argv, char **envp, const void *auxv,
+                          const char *exe_guest, const char *cwd_guest) {
+     /* Sampled before the write window so the critical section is syscall-free
+      * (a smaller kill-safe window, and nothing slow under the odd count). */
+-    u64 start = cng_proc_starttime((int)sys_getpid(), 0);
+-    struct proc_ent *e = slot_for((int)sys_getpid());
++    u64 start = cng_proc_starttime((int)cng_pid_self(), 0);
++    struct proc_ent *e = slot_for((int)cng_pid_self());
+     if (!e)
+         return;
+     if (auxv_len > CNG_PROCREG_AUXV)
+@@ -709,7 +718,7 @@ static void fork_copy(int forker, int child) {
+ }
+ 
+ void cng_procreg_fork(int child) {
+-    fork_copy((int)sys_getpid(), child);
++    fork_copy((int)cng_pid_self(), child);
+ }
+ 
+ /* Is `pid`'s slot stamped with `start`, and not in the middle of a write? */
+@@ -741,7 +750,7 @@ static int fork_published(int pid, u64 start) {
+ static void fork_wait(int forker) {
+     if (!g_tab || forker <= 0)
+         return;
+-    int me = (int)sys_getpid();
++    int me = (int)cng_pid_self();
+     u64 start = cng_proc_starttime(me, 0);
+     if (!start)
+         return; /* no stamp to recognize the parent's copy by, nor to write */
+@@ -781,7 +790,7 @@ void cng_procreg_fork_child(int forker) {
+ void cng_procreg_set_cwd(const char *cwd_guest) {
+     if (!g_tab)
+         return;
+-    int slot = slot_of((int)sys_getpid());
++    int slot = slot_of((int)cng_pid_self());
+     if (slot < 0)
+         return;
+     struct proc_ent *e = &g_tab->ent[slot];
+@@ -800,7 +809,7 @@ void cng_procreg_set_cwd(const char *cwd_guest) {
+ static struct proc_ent *own_write(u32 *s) {
+     if (!g_tab)
+         return 0;
+-    int slot = slot_of((int)sys_getpid());
++    int slot = slot_of((int)cng_pid_self());
+     if (slot < 0)
+         return 0;
+     struct proc_ent *e = &g_tab->ent[slot];
+@@ -821,7 +830,7 @@ void cng_procreg_set_ids(void) {
+ void cng_procreg_claim(unsigned uid, unsigned gid) {
+     if (!g_tab)
+         return;
+-    int slot = slot_of((int)sys_getpid());
++    int slot = slot_of((int)cng_pid_self());
+     if (slot < 0)
+         return;
+     struct proc_ent *e = &g_tab->ent[slot];
+@@ -843,7 +852,7 @@ void cng_procreg_claim(unsigned uid, unsigned gid) {
+ int cng_procreg_has(int pid) {
+     if (pid <= 0)
+         return 0;
+-    if (pid == (int)sys_getpid())
++    if (pid == (int)cng_pid_self())
+         return 1; /* always ourselves, registry or not */
+     int i = slot_of(pid);
+     if (i < 0)
+@@ -930,7 +939,7 @@ int cng_procreg_get(int pid, struct cng_procsnap *out) {
+          * (cng_procreg_has treats it as invisible; agree with that). Our own
+          * entry is exempt: we know we are alive, and publish() may have
+          * recorded 0 where /proc was unreadable. */
+-        if (pid != (int)sys_getpid() &&
++        if (pid != (int)cng_pid_self() &&
+             (!start || start != cng_proc_starttime(pid, 0)))
+             return 0;
+         out->cmd_len = cl;
+@@ -969,7 +978,7 @@ int cng_procreg_ids(int pid, struct cng_procids *out) {
+ 
+ int cng_procreg_cred(int pid, struct cng_procids *out, u32 *groups,
+                      u32 *ngroups) {
+-    int self = pid == (int)sys_getpid();
++    int self = pid == (int)cng_pid_self();
+     int slot = slot_of(pid);
+     if (slot >= 0) {
+         struct proc_ent *e = &g_tab->ent[slot];
+diff --git a/src/monitor/ptrace.c b/src/monitor/ptrace.c
+index ea8cbeb..f30ee9b 100644
+--- a/src/monitor/ptrace.c
++++ b/src/monitor/ptrace.c
+@@ -364,7 +364,7 @@ void cng_pt_kick(s32 tgid, s32 tid, int magic) {
+     memset(&si, 0, sizeof si);
+     si.signo = cng_g_kicksig;
+     si.code = -1; /* SI_QUEUE: the kernel refuses si_code >= 0 from a stranger */
+-    si.pid = (int)sys_getpid();
++    si.pid = (int)cng_pid_self();
+     si.uid = 0;
+     si.sival_int = magic;
+     if (tid <= 0 ||
+@@ -446,7 +446,7 @@ static void pt_sigsys_kick(s32 tgid, s32 tid) {
+     memset(&si, 0, sizeof si);
+     si.signo = CNG_SIGSYS;
+     si.code = -1; /* SI_QUEUE */
+-    si.pid = (int)sys_getpid();
++    si.pid = (int)cng_pid_self();
+     si.sival_int = CNG_PT_KICK_ATTACH;
+     CNG_SYS(__NR_rt_tgsigqueueinfo, tgid, tid, CNG_SIGSYS, &si, 0, 0);
+ }
+@@ -495,7 +495,7 @@ static struct pt_self *pt_self_get(int create) {
+     struct pt_self *s = pt_self_find(tid);
+     if (s || !create)
+         return s;
+-    long pid = sys_getpid();
++    long pid = cng_pid_self();
+     for (;;) {
+         unsigned long n = 0; /* slots the table has */
+         for (int pass = 0; pass < 2; pass++) {
+@@ -548,7 +548,7 @@ struct cng_pt_step *cng_pt_step_self(int create) {
+ }
+ 
+ int cng_pt_step_shared(u64 addr, u32 *orig) {
+-    long tid = sys_gettid(), pid = sys_getpid();
++    long tid = sys_gettid(), pid = cng_pid_self();
+     struct cng_tab_iter it;
+     for (struct pt_self *s = cng_tab_first(&g_self, &it); s;
+          s = cng_tab_next(&g_self, &it)) {
+@@ -1146,7 +1146,7 @@ static void pt_poke_lock(void) {
+             return;
+         }
+         if (spin > 100 && cur &&
+-            CNG_SYS(__NR_tgkill, sys_getpid(), cur, 0, 0, 0, 0) == -ESRCH)
++            CNG_SYS(__NR_tgkill, cng_pid_self(), cur, 0, 0, 0, 0) == -ESRCH)
+             __atomic_compare_exchange_n(&g_poke_owner, &cur, 0, 0,
+                                         __ATOMIC_ACQ_REL, __ATOMIC_RELAXED);
+         CNG_SYS(__NR_sched_yield, 0, 0, 0, 0, 0, 0);
+@@ -1662,7 +1662,7 @@ void cng_pt_fork_child(struct cng_uregs *r, int event) {
+         g_pt_local = 0;
+         return;
+     }
+-    s32 me = (s32)sys_getpid();
++    s32 me = (s32)cng_pid_self();
+     struct pt_link *e = pt_claim(me, me);
+     if (!e) {
+         g_pt_local = 0;
+@@ -1732,7 +1732,7 @@ void cng_pt_exit_report(int wstatus) {
+      * auto-attached child) never sees the host notification. A direct child's
+      * tracer IS its parent and reaps it for real, so just drop the link. */
+     s32 tr = __atomic_load_n(&e->tracer, __ATOMIC_ACQUIRE);
+-    s32 me = (s32)sys_getpid();
++    s32 me = (s32)cng_pid_self();
+     s32 tid = (s32)sys_gettid();
+     long ppid = CNG_SYS(__NR_getppid, 0, 0, 0, 0, 0, 0);
+     if (tr > 0 && (tid != me || tr != (s32)ppid)) {
+@@ -2105,7 +2105,7 @@ static long pt_traceme(void) {
+         return -ENOMEM;
+     if (s->link)
+         return -EPERM; /* already traced */
+-    s32 me = (s32)sys_getpid();
++    s32 me = (s32)cng_pid_self();
+     struct pt_link *e = pt_claim((s32)sys_gettid(), me);
+     if (!e)
+         return -ENOMEM;
+@@ -2157,7 +2157,7 @@ static int host_suspend_seccomp(void) {
+         return k;
+     long r = -ENOSYS;
+     if (!cng_blocked[__NR_ptrace])
+-        r = CNG_SYS(__NR_ptrace, CNG_PTRACE_SEIZE, sys_getpid(), 0,
++        r = CNG_SYS(__NR_ptrace, CNG_PTRACE_SEIZE, cng_pid_self(), 0,
+                     CNG_PTRACE_O_SUSPEND_SECCOMP, 0, 0);
+     k = r == -EINVAL ? PT_SUSP_NOCFG
+         : r == -EIO  ? PT_SUSP_NOBIT
+@@ -2205,7 +2205,7 @@ long cng_pt_syscall(long req, long pid, u64 addr, u64 data) {
+         return -EPERM;
+     cng_pt_arm_tracer();
+ 
+-    s32 me = (s32)sys_getpid();
++    s32 me = (s32)cng_pid_self();
+     if (req == CNG_PTRACE_ATTACH || req == CNG_PTRACE_SEIZE) {
+         /* In the kernel's order (measured): the task is looked up first, so a
+          * pid nothing owns is ESRCH whatever else is wrong with the call — a
+@@ -2452,7 +2452,7 @@ long cng_pt_syscall(long req, long pid, u64 addr, u64 data) {
+ static int pt_have_tracee(s32 wpid) {
+     if (!g_tab)
+         return 0;
+-    s32 me = (s32)sys_getpid();
++    s32 me = (s32)cng_pid_self();
+     for (int i = 0; i < PT_MAX; i++) {
+         struct pt_link *e = &g_tab->links[i];
+         if (__atomic_load_n(&e->tracee, __ATOMIC_ACQUIRE) <= 0)
+@@ -2482,7 +2482,7 @@ static int pt_have_tracee(s32 wpid) {
+ static s32 pt_collect(s32 wpid, int *status, int want, int peek) {
+     if (!g_tab)
+         return 0;
+-    s32 me = (s32)sys_getpid();
++    s32 me = (s32)cng_pid_self();
+     for (int i = 0; i < PT_MAX; i++) {
+         struct pt_link *e = &g_tab->links[i];
+         if (__atomic_load_n(&e->tracee, __ATOMIC_ACQUIRE) <= 0)
+@@ -2539,7 +2539,7 @@ static s32 pt_collect(s32 wpid, int *status, int want, int peek) {
+ static s32 pt_reap_dead(s32 wpid, int *status) {
+     if (!g_tab)
+         return 0;
+-    s32 me = (s32)sys_getpid();
++    s32 me = (s32)cng_pid_self();
+     for (int i = 0; i < PT_MAX; i++) {
+         struct pt_link *e = &g_tab->links[i];
+         s32 t = __atomic_load_n(&e->tracee, __ATOMIC_ACQUIRE);
+@@ -2589,7 +2589,7 @@ static s32 pt_reap_dead(s32 wpid, int *status) {
+ 
+ void cng_pt_note_reaped(long pid) {
+     struct pt_link *e = pt_find((s32)pid);
+-    if (e && __atomic_load_n(&e->tracer, __ATOMIC_ACQUIRE) == (s32)sys_getpid())
++    if (e && __atomic_load_n(&e->tracer, __ATOMIC_ACQUIRE) == (s32)cng_pid_self())
+         pt_free(e);
+ }
+ 
+@@ -2616,7 +2616,7 @@ static int pt_signal_pending(const struct cng_ucontext *uc) {
+ static void pt_rekick_blocked(void) {
+     if (!g_tab || !pt_sigsys_kickable())
+         return;
+-    s32 me = (s32)sys_getpid();
++    s32 me = (s32)cng_pid_self();
+     for (int i = 0; i < PT_MAX; i++) {
+         struct pt_link *e = &g_tab->links[i];
+         s32 t = __atomic_load_n(&e->tracee, __ATOMIC_ACQUIRE);
+@@ -2849,7 +2849,7 @@ int cng_pt_vm_rw(long nr, long pid, u64 lvec, u64 lcnt, u64 rvec, u64 rcnt,
+     if (!g_tab || !g_pt_local)
+         return 0;
+     struct pt_link *e = pt_find((s32)pid);
+-    if (!e || __atomic_load_n(&e->tracer, __ATOMIC_ACQUIRE) != (s32)sys_getpid())
++    if (!e || __atomic_load_n(&e->tracer, __ATOMIC_ACQUIRE) != (s32)cng_pid_self())
+         return 0; /* not our tracee: let the host answer */
+     /* The flags word is reserved and must be 0: process_vm_rw() refuses
+      * anything else with EINVAL before it so much as looks the pid up
+@@ -3047,7 +3047,7 @@ static void pt_kick_siblings(void) {
+                          CNG_O_RDONLY | CNG_O_DIRECTORY | CNG_O_CLOEXEC, 0);
+     if (fd < 0)
+         return;
+-    s32 me = (s32)sys_getpid(), self = (s32)sys_gettid();
++    s32 me = (s32)cng_pid_self(), self = (s32)sys_gettid();
+     char buf[1024];
+     long n;
+     while ((n = CNG_SYS(__NR_getdents64, (int)fd, buf, sizeof buf, 0, 0, 0)) > 0) {
+diff --git a/src/monitor/ptsig.c b/src/monitor/ptsig.c
+index 0538c27..3372641 100644
+--- a/src/monitor/ptsig.c
++++ b/src/monitor/ptsig.c
+@@ -92,7 +92,7 @@ static void pt_die_by_signal(int sig) {
+     unsigned long unblock = 1UL << (sig - 1);
+     CNG_SYS(__NR_rt_sigprocmask, 1 /*SIG_UNBLOCK*/, &unblock, 0,
+             sizeof(cng_sigset_t), 0, 0);
+-    CNG_SYS(__NR_tgkill, sys_getpid(), sys_gettid(), sig, 0, 0, 0);
++    CNG_SYS(__NR_tgkill, cng_pid_self(), sys_gettid(), sig, 0, 0, 0);
+     /* A blocked-or-ignored corner: leave no doubt about the outcome. */
+     CNG_SYS(__NR_exit_group, sig & 0x7f, 0, 0, 0, 0, 0);
+ }
+@@ -164,7 +164,7 @@ void cng_pt_deliver_sigsys(cng_siginfo_t *si, void *ucv) {
+     if (deliver == 0)
+         return;
+     if (deliver != CNG_SIGSYS) {
+-        CNG_SYS(__NR_tgkill, sys_getpid(), sys_gettid(), deliver, 0, 0, 0);
++        CNG_SYS(__NR_tgkill, cng_pid_self(), sys_gettid(), deliver, 0, 0, 0);
+         return;
+     }
+     pt_deliver_to_guest(CNG_SIGSYS, si, uc);
+@@ -215,7 +215,7 @@ static int pt_trace_report(int sig, cng_siginfo_t *si, struct cng_ucontext *uc)
+     if (deliver != sig) {
+         /* Substituted: raise the replacement instead. It goes through the same
+          * mediation (our handler is installed for it too). */
+-        CNG_SYS(__NR_tgkill, sys_getpid(), sys_gettid(), deliver, 0, 0, 0);
++        CNG_SYS(__NR_tgkill, cng_pid_self(), sys_gettid(), deliver, 0, 0, 0);
+         return 0;
+     }
+     return 1;
+@@ -385,7 +385,7 @@ void cng_pt_pick_kicksig(void) {
+         cng_g_kicksig = s;
+         cng_pt_sig_install_kick();
+         int before = g_kick_seen;
+-        cng_pt_kick((s32)sys_getpid(), (s32)sys_gettid(), CNG_PT_KICK_WAKE);
++        cng_pt_kick((s32)cng_pid_self(), (s32)sys_gettid(), CNG_PT_KICK_WAKE);
+         if (g_kick_seen != before) {
+             cng_g_kick_live = 1;
+             return;
+diff --git a/src/monitor/sigsys.c b/src/monitor/sigsys.c
+index 6adfdc5..632e951 100644
+--- a/src/monitor/sigsys.c
++++ b/src/monitor/sigsys.c
+@@ -728,6 +728,38 @@ static void scr_unmap(unsigned long base) {
+     sys_munmap((void *)(base - cng_page_size), CNG_SCR_SZ + 2 * cng_page_size);
+ }
+ 
++/* The published [lo,hi) stack ranges, kept sorted by lo so a stack pointer
++ * can be bisected to its slot — the tid-free half of the slot lookup, for
++ * callers already standing on a scratch stack. A stack is never unmapped
++ * once mapped (a dead thread's slot keeps its mapping for a takeover), so a
++ * span stays true for the process's life. Inserts are once per slot ever,
++ * so a spinlock plus a seqlock covers the sorted array: writers are rare
++ * enough that readers simply retry the rare torn window. */
++static struct {
++    unsigned long lo, hi;
++    int slot;
++} g_scr_spans[CNG_SCR_N];
++static int g_scr_nspans;
++static int g_scr_span_lock;
++static unsigned g_scr_span_seq;
++
++static void scr_span_add(unsigned long lo, unsigned long hi, int slot) {
++    while (__atomic_test_and_set(&g_scr_span_lock, __ATOMIC_ACQUIRE))
++        ;
++    __atomic_add_fetch(&g_scr_span_seq, 1, __ATOMIC_ACQ_REL);
++    int n = g_scr_nspans, i = n;
++    while (i > 0 && g_scr_spans[i - 1].lo > lo) {
++        g_scr_spans[i] = g_scr_spans[i - 1];
++        i--;
++    }
++    g_scr_spans[i].lo = lo;
++    g_scr_spans[i].hi = hi;
++    g_scr_spans[i].slot = slot;
++    __atomic_store_n(&g_scr_nspans, n + 1, __ATOMIC_RELEASE);
++    __atomic_add_fetch(&g_scr_span_seq, 1, __ATOMIC_RELEASE);
++    __atomic_clear(&g_scr_span_lock, __ATOMIC_RELEASE);
++}
++
+ /* Map a stack into a slot this thread has just claimed. 0, or -1 with the slot
+  * given back. `hi` is what publishes it: see the re-entry note below. */
+ static int scr_map(unsigned i) {
+@@ -736,9 +768,10 @@ static int scr_map(unsigned i) {
+         cng_scr[i].tid = 0;
+         return -1;
+     }
++    unsigned long hi = ((unsigned long)base + CNG_SCR_SZ) & ~15UL;
+     cng_scr[i].lo = (unsigned long)base;
+-    __atomic_store_n(&cng_scr[i].hi, ((unsigned long)base + CNG_SCR_SZ) & ~15UL,
+-                     __ATOMIC_RELEASE);
++    __atomic_store_n(&cng_scr[i].hi, hi, __ATOMIC_RELEASE);
++    scr_span_add((unsigned long)base, hi, i);
+     return 0;
+ }
+ 
+@@ -777,7 +810,7 @@ int cng_scr_hit(unsigned long lo, unsigned long hi) {
+  * existence check and delivers nothing — one syscall, where a /proc read would
+  * be several, and this runs inside the handler. */
+ static int scr_tid_live(long tid) {
+-    return CNG_SYS(__NR_tgkill, sys_getpid(), tid, 0, 0, 0, 0) == 0;
++    return CNG_SYS(__NR_tgkill, cng_pid_self(), tid, 0, 0, 0, 0) == 0;
+ }
+ 
+ /* CNG_SCRATCH_NONE=1: answer as a process whose table has no slot to give —
+@@ -833,6 +866,45 @@ static int cng_scratch_slot(long tid) {
+     return -1;
+ }
+ 
++/* The slot whose stack `sp` stands in, or -1: bisected over the published
++ * spans, so naming the stack costs no syscall. Ranges never overlap, so the
++ * span with the greatest lo not above sp is the only candidate. The seqlock
++ * brackets the search: an insert mid-read would answer from a shifted array,
++ * and a wrong slot is worse than the syscall this saves. */
++static int scratch_slot_by_sp(unsigned long sp) {
++    for (;;) {
++        unsigned s0 = __atomic_load_n(&g_scr_span_seq, __ATOMIC_ACQUIRE);
++        if (s0 & 1)
++            continue;
++        int n = __atomic_load_n(&g_scr_nspans, __ATOMIC_ACQUIRE);
++        int lo_i = 0, hi_i = n;
++        while (lo_i < hi_i) {
++            int m = (lo_i + hi_i) >> 1;
++            if (g_scr_spans[m].lo <= sp)
++                lo_i = m + 1;
++            else
++                hi_i = m;
++        }
++        int r = -1;
++        if (lo_i) {
++            int s = lo_i - 1;
++            if (sp < g_scr_spans[s].hi)
++                r = g_scr_spans[s].slot;
++        }
++        if (__atomic_load_n(&g_scr_span_seq, __ATOMIC_ACQUIRE) == s0)
++            return r;
++    }
++}
++
++/* This thread's scratch slot without first asking the kernel for its tid:
++ * standing on a scratch stack, the stack itself is the name (the dispatch's
++ * own helpers all run there); anywhere else — guest context, an alternate
++ * signal stack — the tid-keyed lookup stands, allocating as it always did. */
++static int scratch_slot_self(void) {
++    int i = scratch_slot_by_sp((unsigned long)&i);
++    return i >= 0 ? i : cng_scratch_slot(sys_gettid());
++}
++
+ /* A thread of a program that calls pthread_exit on a detached thread — bionic
+  * and musl both — blocks every signal, unmaps its own stack and exits, the
+  * three of them without a syscall the filter traps. The first is there so that
+@@ -854,7 +926,7 @@ static int cng_scratch_slot(long tid) {
+  * passes it as a SETMASK. */
+ void cng_sig_note_mask(int how, unsigned long set) {
+     int full = (set | (1UL << (CNG_SIGSYS - 1))) == ~0UL;
+-    int i = cng_scratch_slot(sys_gettid());
++    int i = scratch_slot_self();
+     if (i < 0) {
+         if (full && how != 1 && cng_dethread_doomed())
+             cng_dethread_die();
+@@ -962,8 +1034,8 @@ void cng_sigsys_fabricate(void) {
+     si._u._sigsys.call_addr = (void *)__cng_gate_start;
+     si._u._sigsys.syscall = -1; /* no real number: nothing is marked blocked */
+     si._u._sigsys.arch = 0xC00000B7u; /* AUDIT_ARCH_AARCH64 */
+-    CNG_SYS(__NR_rt_tgsigqueueinfo, sys_getpid(), sys_gettid(), CNG_SIGSYS, &si,
+-            0, 0);
++    CNG_SYS(__NR_rt_tgsigqueueinfo, cng_pid_self(), sys_gettid(), CNG_SIGSYS,
++            &si, 0, 0);
+ }
+ 
+ /* A stack for a call that cannot have this thread's slot: the table is full of
+@@ -1052,17 +1124,29 @@ static void scr_note_back(int i, const struct cng_ucontext *uc) {
+ }
+ 
+ void cng_sig_note_return(const struct cng_ucontext *uc) {
+-    scr_note_back(cng_scratch_slot(sys_gettid()), uc);
++    scr_note_back(scratch_slot_self(), uc);
+ }
+ 
+ void cng_sig_in_handler(int d) {
+-    int i = cng_scratch_slot(sys_gettid());
++    int i = scratch_slot_self();
+     if (i >= 0)
+         cng_scr[i].inh += d;
+ }
+ 
++void cng_scr_fork_child(void) {
++    for (int i = 0; i < CNG_SCR_N; i++) {
++        cng_scr[i].busy = 0;
++        cng_scr[i].uc = 0;
++        cng_scr[i].sigfull = 0;
++        cng_scr[i].gf = 0;
++        cng_scr[i].attach = 0;
++        cng_scr[i].inh = 0;
++        memset(&cng_scr[i].back, 0, sizeof cng_scr[i].back);
++    }
++}
++
+ int cng_sig_take_deferred(void) {
+-    int i = cng_scratch_slot(sys_gettid());
++    int i = scratch_slot_self();
+     if (i < 0 || !cng_scr[i].attach)
+         return 0;
+     cng_scr[i].attach = 0;
+@@ -1070,7 +1154,7 @@ int cng_sig_take_deferred(void) {
+ }
+ 
+ int cng_sig_returned_to(const struct cng_ucontext *uc) {
+-    int i = cng_scratch_slot(sys_gettid());
++    int i = scratch_slot_self();
+     if (i < 0)
+         return 0;
+     const unsigned long long *r = uc->uc_mcontext.regs;
+@@ -1132,7 +1216,7 @@ static void kick_on_scratch(void *ucv, void *direct) {
+ }
+ 
+ static void sigsys_kick(struct cng_ucontext *uc) {
+-    int i = cng_scratch_slot(sys_gettid());
++    int i = scratch_slot_self();
+     unsigned long pc = (unsigned long)uc->uc_mcontext.pc;
+     /* Left for later: inside a dispatch this handler is making, inside the
+      * work of another handler of ours (one taking a stop, above all — a stop
+@@ -1284,7 +1368,7 @@ int cng_run_scratch(void (*fn)(void *), void *arg) {
+ /* The record is published with a plain store: the only reader is a kick
+  * handler on this same thread, which a signal delivery orders after it. */
+ int cng_run_scratch_in(void (*fn)(void *), void *arg, struct cng_gframe *f) {
+-    int i = cng_scratch_slot(sys_gettid());
++    int i = scratch_slot_self();
+     unsigned long sp = (unsigned long)&i;
+     if (f && i >= 0) {
+         f->prev = cng_scr[i].gf;
+@@ -1297,6 +1381,12 @@ int cng_run_scratch_in(void (*fn)(void *), void *arg, struct cng_gframe *f) {
+ }
+ 
+ struct cng_gframe *cng_gframe_cur(void) {
++    /* On a scratch stack the stack names the slot; the tid-keyed scan below
++     * stays for callers in guest context, and stays non-allocating — this is
++     * a question, not a claim. */
++    int by_sp = scratch_slot_by_sp((unsigned long)&by_sp);
++    if (by_sp >= 0)
++        return cng_scr[by_sp].gf;
+     long tid = sys_gettid();
+     unsigned h = (unsigned)((unsigned long)tid * 2654435761u) % CNG_SCR_N;
+     for (unsigned k = 0; k < CNG_SCR_N; k++) {
+@@ -1342,7 +1432,7 @@ static int cng_run_scratch_on(int i, unsigned long sp, void (*fn)(void *),
+  * flag would send every later SIGSYS on this thread back onto the guest's own
+  * stack — the thing this all exists to avoid. */
+ void cng_scratch_leave(void) {
+-    int i = cng_scratch_slot(sys_gettid());
++    int i = scratch_slot_self();
+     if (i >= 0)
+         cng_scr[i].busy = 0;
+ }
+@@ -1413,7 +1503,7 @@ int cng_sig_kick_pending(const struct cng_ucontext *uc) {
+     if (!uc)
+         return 0;
+     /* ...or one carried by SIGSYS, left for this handler (sigsys_kick). */
+-    int i = cng_scratch_slot(sys_gettid());
++    int i = scratch_slot_self();
+     if (i >= 0 && cng_scr[i].attach)
+         return 1;
+     if (uc->uc_sigmask.sig[0] & bit)
+@@ -1425,6 +1515,9 @@ int cng_sig_kick_pending(const struct cng_ucontext *uc) {
+ /* The frame the dispatch on this thread's scratch stack is running for, or 0
+  * when it is not in the handler. */
+ static struct cng_ucontext *scr_cur_uc(void) {
++    int by_sp = scratch_slot_by_sp((unsigned long)&by_sp);
++    if (by_sp >= 0)
++        return cng_scr[by_sp].uc;
+     long tid = sys_gettid();
+     unsigned h = (unsigned)((unsigned long)tid * 2654435761u) % CNG_SCR_N;
+     for (unsigned k = 0; k < CNG_SCR_N; k++) {
+@@ -1450,6 +1543,7 @@ int cng_sigsys_install_only(void) {
+ 
+ int cng_install_monitor(struct cng_fs *fs) {
+     cng_g_fs = fs;
++    cng_g_pid = sys_getpid();
+     int sr = cng_sig_install(CNG_SIGSYS, sigsys_handler);
+     if (sr < 0)
+         return sr; /* -errno: cng_run reports it, so it has to be the real one */
+diff --git a/src/monitor/uaccess.c b/src/monitor/uaccess.c
+index 2367ee2..fa00329 100644
+--- a/src/monitor/uaccess.c
++++ b/src/monitor/uaccess.c
+@@ -132,7 +132,7 @@ static int scratch_fd(void) {
+     int fd = __atomic_load_n(&g_fd, __ATOMIC_ACQUIRE);
+     if (fd == -3 || fd == -2)
+         return -1; /* unavailable, or another thread is mid-creation */
+-    long pid = sys_getpid();
++    long pid = cng_pid_self();
+     int ours = fd >= 0 && cng_fd_is(fd, &g_id);
+     if (ours && g_pid == pid)
+         return fd;
+@@ -194,7 +194,7 @@ static long pvm(const void *user, unsigned long n, int write) {
+     struct cng_iovec local = {write ? (void *)g_zero : (void *)g_land, n};
+     struct cng_iovec remote = {(void *)user, n};
+     return CNG_SYS(write ? __NR_process_vm_writev : __NR_process_vm_readv,
+-                   sys_getpid(), &local, 1, &remote, 1, 0);
++                   cng_pid_self(), &local, 1, &remote, 1, 0);
+ }
+ 
+ /* -1 undecided, 1 the pair works here, 0 it does not. */
+@@ -335,7 +335,7 @@ long cng_user_copyin(void *dst, const void *src, unsigned long n) {
+     if (cng_uaccess_probe_setup()) {
+         struct cng_iovec local = {dst, n};
+         struct cng_iovec remote = {(void *)src, n};
+-        long r = CNG_SYS(__NR_process_vm_readv, sys_getpid(), &local, 1, &remote,
++        long r = CNG_SYS(__NR_process_vm_readv, cng_pid_self(), &local, 1, &remote,
+                          1, 0);
+         return r == (long)n ? 0 : -EFAULT;
+     }
+@@ -365,7 +365,7 @@ long cng_user_copyout(void *dst, const void *src, unsigned long n) {
+     if (cng_uaccess_probe_setup()) {
+         struct cng_iovec local = {(void *)src, n};
+         struct cng_iovec remote = {dst, n};
+-        long r = CNG_SYS(__NR_process_vm_writev, sys_getpid(), &local, 1,
++        long r = CNG_SYS(__NR_process_vm_writev, cng_pid_self(), &local, 1,
+                          &remote, 1, 0);
+         return r == (long)n ? 0 : -EFAULT;
+     }
+diff --git a/src/monitor/unixsock.c b/src/monitor/unixsock.c
+index f6d0544..6a9df7c 100644
+--- a/src/monitor/unixsock.c
++++ b/src/monitor/unixsock.c
+@@ -485,7 +485,7 @@ int cng_sun_in(struct cng_sun_xlate *x, int fd, const void *addr, long alen,
+          * descriptor goes to the record if the bind succeeds (cng_sun_done),
+          * and is held there for the binding. */
+         size_t n = cng_snprintf(out + SUN_HDR, SUN_PATH_MAX, "/proc/%d/fd/%d/%s",
+-                                (int)sys_getpid(), pin.dfd, pin.name);
++                                (int)cng_pid_self(), pin.dfd, pin.name);
+         if (n >= SUN_PATH_MAX) {
+             cng_unpin(&pin);
+             return -ENAMETOOLONG;
+diff --git a/src/probe.c b/src/probe.c
+index 2c7acdc..99c3656 100644
+--- a/src/probe.c
++++ b/src/probe.c
+@@ -9,6 +9,7 @@
+  *   - execmem: anonymous mmap(RW) -> mprotect(RX) allowed (ART-JIT flow)
+  * and it must know which mounts are noexec.
+  */
++#include "cng/monitor.h"
+ #include "cng/rt.h"
+ #include "cng/seccomp.h"
+ #include "cng/syscall.h"
+@@ -185,8 +186,10 @@ int cng_cmd_probe(int argc, char **argv, char **envp, unsigned long *auxv) {
+                     (int)mode);
+ 
+     long child = sys_fork();
+-    if (child == 0)
++    if (child == 0) {
++        cng_g_pid = sys_getpid();
+         sys_exit_group(seccomp_child());
++    }
+     if (child < 0) {
+         cng_dprintf(1, "  filter test         could not fork (errno %d)\n",
+                     (int)-child);
