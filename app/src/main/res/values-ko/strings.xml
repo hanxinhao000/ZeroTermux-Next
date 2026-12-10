@@ -353,6 +353,10 @@
     <string name="hide_keyboard">키보드 숨기기</string>
     <string name="reset_terminal">터미널 초기화</string>
     <string name="keep_screen_on">화면 켜짐 유지</string>
+    <string name="default_shell">기본 셸</string>
+    <string name="default_shell_hint">새 세션은 선택한 셸로 시작합니다. 열려 있는 세션은 그대로입니다.</string>
+    <string name="default_shell_none">이 환경에서 사용할 수 있는 셸을 찾지 못했습니다.</string>
+    <string name="default_shell_failed">저장하지 못했습니다. 환경 설정은 바뀌지 않았습니다.</string>
     <string name="ime_composition">입력기 조합 입력</string>
     <string name="first_run_title">첫 Linux 환경 설치</string>
     <string name="first_run_body">%1$s는 대부분의 개발 작업에 적합합니다. 다운로드 크기는 약 %2$s입니다.</string>

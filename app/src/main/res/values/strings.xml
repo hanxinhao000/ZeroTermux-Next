@@ -411,6 +411,10 @@
     <string name="hide_keyboard">Hide keyboard</string>
     <string name="reset_terminal">Reset terminal</string>
     <string name="keep_screen_on">Keep screen on</string>
+    <string name="default_shell">Default shell</string>
+    <string name="default_shell_hint">New sessions start with the selected shell. Open sessions keep theirs.</string>
+    <string name="default_shell_none">No shell was found in this environment.</string>
+    <string name="default_shell_failed">Could not save. The environment\'s setting was not changed.</string>
     <string name="ime_composition">IME composition</string>
     <string name="first_run_title">Install your first Linux environment</string>
     <string name="first_run_body">%1$s suits most development work. Download size about %2$s.</string>

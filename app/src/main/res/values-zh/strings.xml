@@ -382,6 +382,10 @@
     <string name="hide_keyboard">收起键盘</string>
     <string name="reset_terminal">重置终端</string>
     <string name="keep_screen_on">保持屏幕常亮</string>
+    <string name="default_shell">默认 shell</string>
+    <string name="default_shell_hint">新开的会话使用所选的 shell，已开的会话不变。</string>
+    <string name="default_shell_none">这个环境里没有找到可用的 shell。</string>
+    <string name="default_shell_failed">未能保存，环境里的设置没有改动。</string>
     <string name="ime_composition">输入法组字</string>
     <string name="first_run_title">安装第一个 Linux 环境</string>
     <string name="first_run_body">%1$s 适合大多数开发工作，下载量约 %2$s。</string>

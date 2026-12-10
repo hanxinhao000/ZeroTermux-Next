@@ -23,6 +23,12 @@ internal enum class RuntimeKind {
      * VM, and a plugin runtime decides ownership and layout in its own scripts.
      */
     val exportable: Boolean get() = this != Avf && this != Plugin
+
+    /**
+     * Whether sessions start a shell the person can choose: the guest's login shell for
+     * rootfs runtimes, `~/.termux/shell` for Termux. AVF and plugin runtimes start their own.
+     */
+    val choosesLoginShell: Boolean get() = rootfs || this == Termux
 }
 
 /** Which runtime of which plugin an environment with [RuntimeKind.Plugin] refers to. */

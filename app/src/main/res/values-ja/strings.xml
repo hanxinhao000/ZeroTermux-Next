@@ -353,6 +353,10 @@
     <string name="hide_keyboard">キーボードを閉じる</string>
     <string name="reset_terminal">ターミナルをリセット</string>
     <string name="keep_screen_on">画面を常時オンにする</string>
+    <string name="default_shell">既定のシェル</string>
+    <string name="default_shell_hint">新しいセッションは選んだシェルで始まります。開いているセッションはそのままです。</string>
+    <string name="default_shell_none">この環境に使えるシェルが見つかりません。</string>
+    <string name="default_shell_failed">保存できませんでした。環境の設定は変わっていません。</string>
     <string name="ime_composition">IME の変換入力</string>
     <string name="first_run_title">最初の Linux 環境をインストール</string>
     <string name="first_run_body">%1$s はほとんどの開発作業に適しています。ダウンロードサイズは約 %2$s です。</string>

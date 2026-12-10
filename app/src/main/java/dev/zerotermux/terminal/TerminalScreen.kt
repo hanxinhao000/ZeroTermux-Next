@@ -175,6 +175,12 @@ internal fun TerminalScreen(
     onPluginAction: (TerminalPluginAction) -> Unit = {},
     /** Whether a plugin action's script is still running; running entries show progress and refuse re-entry. */
     pluginActionRunning: (TerminalPluginAction) -> Boolean = { false },
+    /**
+     * Reads the shells new sessions can start with, for the "Default shell" entry; null hides
+     * the entry, for runtimes that start their own shell.
+     */
+    loadLoginShells: (suspend () -> LoginShellOptions)? = null,
+    onSetLoginShell: suspend (String) -> Boolean = { false },
 ) {
     val current = tabs.find { it.key == currentKey } ?: return
     // An ended session keeps its last screen but is as good as disconnected for input.
@@ -182,6 +188,7 @@ internal fun TerminalScreen(
     var showAi by rememberSaveable { mutableStateOf(false) }
     var showSessions by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var showLoginShell by remember { mutableStateOf(false) }
     var keepScreenOn by rememberSaveable { mutableStateOf(false) }
     var confirmClose by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmCloseAi by rememberSaveable { mutableStateOf(false) }
@@ -404,6 +411,15 @@ internal fun TerminalScreen(
                                 }
                             },
                         )
+                        if (loadLoginShells != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.default_shell)) },
+                                onClick = {
+                                    showMenu = false
+                                    showLoginShell = true
+                                },
+                            )
+                        }
                         pluginActions.forEach { pluginAction ->
                             val running = pluginActionRunning(pluginAction)
                             DropdownMenuItem(
@@ -435,6 +451,14 @@ internal fun TerminalScreen(
                     }
                 }
             }
+        }
+
+        if (showLoginShell && loadLoginShells != null) {
+            LoginShellDialog(
+                load = loadLoginShells,
+                onSave = onSetLoginShell,
+                onDismiss = { showLoginShell = false },
+            )
         }
 
         AnimatedVisibility(visible = wide) {

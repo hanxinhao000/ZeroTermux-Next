@@ -129,6 +129,7 @@ import dev.zerotermux.ssh.ui.SshHostDialog
 import dev.zerotermux.ssh.ui.SshHostIcon
 import dev.zerotermux.ssh.ui.SshKeyAddButton
 import dev.zerotermux.sync.SyncConfiguration
+import dev.zerotermux.terminal.LoginShellOptions
 import dev.zerotermux.terminal.TerminalScreen
 import dev.zerotermux.terminal.TerminalTab
 import dev.zerotermux.terminal.ExtraKeyRows
@@ -874,6 +875,17 @@ internal fun ZeroTermuxApp(
                         pluginActions = pluginActions,
                         onPluginAction = ::runPluginAction,
                         pluginActionRunning = { pluginActionKey(it) == runningPluginAction },
+                        loadLoginShells = if (terminalEnvironment.runtime.choosesLoginShell) {
+                            {
+                                LoginShellOptions(
+                                    model.backend.availableShells(terminalEnvironment.id).orEmpty(),
+                                    model.backend.loginShell(terminalEnvironment.id),
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        onSetLoginShell = { shell -> model.backend.setLoginShell(terminalEnvironment.id, shell) },
                         onBack = ::closePage,
                         onSelect = { key ->
                             model.backend.touchSession(key.toLong())

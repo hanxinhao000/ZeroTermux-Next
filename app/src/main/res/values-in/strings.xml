@@ -353,6 +353,10 @@
     <string name="hide_keyboard">Sembunyikan keyboard</string>
     <string name="reset_terminal">Atur ulang terminal</string>
     <string name="keep_screen_on">Biarkan layar menyala</string>
+    <string name="default_shell">Shell bawaan</string>
+    <string name="default_shell_hint">Sesi baru dimulai dengan shell yang dipilih. Sesi yang sudah terbuka tetap memakai shell-nya.</string>
+    <string name="default_shell_none">Tidak ada shell yang ditemukan di lingkungan ini.</string>
+    <string name="default_shell_failed">Tidak dapat menyimpan. Pengaturan lingkungan tidak berubah.</string>
     <string name="ime_composition">Komposisi metode input</string>
     <string name="first_run_title">Instal lingkungan Linux pertama Anda</string>
     <string name="first_run_body">%1$s cocok untuk sebagian besar kebutuhan pengembangan. Ukuran unduhan sekitar %2$s.</string>
