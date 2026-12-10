@@ -1,5 +1,6 @@
 package dev.zerotermux.ssh.data
 
+import dev.zerotermux.ssh.AuthStep
 import dev.zerotermux.ssh.HostKey
 import dev.zerotermux.ssh.SshAuthMethod
 import dev.zerotermux.ssh.SshAuthentication
@@ -107,11 +108,22 @@ class RealSshBackendTest {
         val made = CopyOnWriteArrayList<FakeSession>()
         var connectImpl: suspend (SshHost, SshConnectCallbacks) -> SshClientSession =
             { _, _ -> FakeSession().also(made::add) }
+        var connectInteractiveImpl: suspend (SshHost, SshConnectCallbacks) -> SshClientSession =
+            { _, callbacks ->
+                callbacks.password()
+                FakeSession().also(made::add)
+            }
         val sessions = SshSessionHost(
             startService = {},
             connect = { host, callbacks -> connectImpl(host, callbacks) },
         )
-        val backend = RealSshBackend(hostStore, keyStore, sessions, scope)
+        val backend = RealSshBackend(
+            hostStore,
+            keyStore,
+            sessions,
+            scope,
+            connectInteractive = { host, callbacks -> connectInteractiveImpl(host, callbacks) },
+        )
     }
 
     private fun draft(name: String, address: String, keyId: String? = null) = SshHostDraft(
@@ -232,5 +244,77 @@ class RealSshBackendTest {
         assertNull(opening.await())
         assertTrue(f.sessions.records.value.isEmpty())
         awaitTrue { f.made.single().disconnects.get() == 1 }
+    }
+
+    private suspend fun signInWithPassword(f: Fixture, hostId: String, password: String) {
+        val host = f.hostStore.hosts.value.single { it.id == hostId }
+        val flow = f.backend.beginAuth(host)
+        awaitTrue { flow.state.value.step == AuthStep.Password }
+        flow.submitSecret(password)
+        awaitTrue { flow.state.value.succeeded }
+        f.backend.open(hostId)!!
+    }
+
+    @Test(timeout = 30_000)
+    fun `changing host address drops the remembered password on next silent connect`() = runBlocking {
+        val f = Fixture()
+        f.backend.save(null, draft("nas", "old.local"))
+        val hostId = f.hostStore.hosts.value.single().id
+        signInWithPassword(f, hostId, "old-secret")
+
+        val seenPasswords = CopyOnWriteArrayList<String?>()
+        f.connectImpl = { _, callbacks ->
+            seenPasswords += callbacks.password()
+            FakeSession().also(f.made::add)
+        }
+
+        // Changing the address must clear the remembered password so it never reaches the new server.
+        f.backend.save(hostId, draft("nas", "new.local"))
+        f.backend.open(hostId)
+        assertEquals(listOf<String?>(null), seenPasswords)
+    }
+
+    @Test(timeout = 30_000)
+    fun `changing host port or username drops the remembered password too`() = runBlocking {
+        val f = Fixture()
+        f.backend.save(null, draft("nas", "nas.local"))
+        val hostId = f.hostStore.hosts.value.single().id
+        signInWithPassword(f, hostId, "old-secret")
+
+        val seenPasswords = CopyOnWriteArrayList<String?>()
+        f.connectImpl = { _, callbacks ->
+            seenPasswords += callbacks.password()
+            FakeSession().also(f.made::add)
+        }
+
+        // Port change invalidates the cached password.
+        f.backend.save(hostId, draft("nas", "nas.local").copy(port = 2222))
+        f.backend.open(hostId)
+        assertEquals(listOf<String?>(null), seenPasswords)
+
+        // Re-learn password, then change username.
+        signInWithPassword(f, hostId, "port-secret")
+        seenPasswords.clear()
+        f.backend.save(hostId, draft("nas", "nas.local").copy(port = 2222, username = "other"))
+        f.backend.open(hostId)
+        assertEquals(listOf<String?>(null), seenPasswords)
+    }
+
+    @Test(timeout = 30_000)
+    fun `renaming a host without changing its endpoint keeps the remembered password`() = runBlocking {
+        val f = Fixture()
+        f.backend.save(null, draft("nas", "nas.local"))
+        val hostId = f.hostStore.hosts.value.single().id
+        signInWithPassword(f, hostId, "kept-secret")
+
+        val seenPasswords = CopyOnWriteArrayList<String?>()
+        f.connectImpl = { _, callbacks ->
+            seenPasswords += callbacks.password()
+            FakeSession().also(f.made::add)
+        }
+
+        f.backend.save(hostId, draft("renamed-nas", "nas.local"))
+        f.backend.open(hostId)
+        assertEquals(listOf<String?>("kept-secret"), seenPasswords)
     }
 }

@@ -70,11 +70,17 @@ internal fun List<SshHost>.hasSameEndpoint(
     username: String,
     port: Int,
 ): Boolean = any {
-    it.id != editedId &&
-        it.address.equals(address, ignoreCase = true) &&
-        it.username == username &&
-        it.port == port
+    it.id != editedId && it.hasSameEndpointAs(address, username, port)
 }
+
+/** Whether this host shares the same server account endpoint (case-insensitive host, username, port). */
+internal fun SshHost.hasSameEndpointAs(address: String, username: String, port: Int): Boolean =
+    this.address.equals(address, ignoreCase = true) &&
+        this.username == username &&
+        this.port == port
+
+internal fun SshHost.hasSameEndpointAs(other: SshHost): Boolean =
+    hasSameEndpointAs(other.address, other.username, other.port)
 
 internal data class SshPreviewSession(
     val id: String,

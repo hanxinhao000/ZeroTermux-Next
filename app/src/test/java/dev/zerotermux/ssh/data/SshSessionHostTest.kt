@@ -179,4 +179,24 @@ class SshSessionHostTest {
             f.host.close(id)
         }
     }
+
+    @Test(timeout = 30_000)
+    fun `reconnect clears the cached password when the host endpoint changed`() = runBlocking {
+        val f = Fixture()
+        val id = f.host.open(sshHost, "old-secret", keyStore)!!
+        awaitTrue { connectionOf(f.host, id) == SshConnection.Connected }
+        val first = f.made.single()
+
+        val seenPasswords = CopyOnWriteArrayList<String?>()
+        f.connectImpl = { _, callbacks ->
+            seenPasswords += callbacks.password()
+            FakeSession().also(f.made::add)
+        }
+        val movedHost = sshHost.copy(address = "new-host.example.com")
+        f.host.resolveHost = { hostId -> movedHost.takeIf { it.id == hostId } }
+
+        first.drop()
+        awaitTrue { seenPasswords.isNotEmpty() }
+        assertEquals(listOf<String?>(null), seenPasswords)
+    }
 }

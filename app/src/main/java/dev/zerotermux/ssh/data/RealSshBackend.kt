@@ -4,10 +4,13 @@ import android.content.Context
 import dev.zerotermux.ssh.HostKey
 import dev.zerotermux.ssh.RemoteSystem
 import dev.zerotermux.ssh.SshAuthFlow
+import dev.zerotermux.ssh.SshAuthMethod
+import dev.zerotermux.ssh.SshConnectCallbacks
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshHostDraft
 import dev.zerotermux.ssh.SshPreviewState
 import dev.zerotermux.ssh.hasSameEndpoint
+import dev.zerotermux.ssh.hasSameEndpointAs
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,6 +33,8 @@ internal class RealSshBackend(
     private val keyStore: SshKeyStore,
     private val sessions: SshSessionHost,
     private val scope: CoroutineScope,
+    private val connectInteractive: suspend (SshHost, SshConnectCallbacks) -> SshClientSession =
+        { host, callbacks -> SshConnector().connect(host, callbacks) },
 ) {
     constructor(context: Context, keyStore: SshKeyStore, scope: CoroutineScope) : this(
         SshHostStore(
@@ -106,6 +111,7 @@ internal class RealSshBackend(
                 }
             },
             currentHost = { hosts.value.find { it.id == host.id } ?: host },
+            connect = connectInteractive,
         )
     }
 
@@ -158,15 +164,7 @@ internal class RealSshBackend(
      */
     fun delete(hostId: String) {
         sessions.records.value.filter { it.hostId == hostId }.forEach { sessions.close(it.id) }
-        pendingConnections.remove(hostId)?.session?.let { stale ->
-            scope.launch {
-                try {
-                    stale.disconnect()
-                } catch (_: Exception) {
-                }
-            }
-        }
-        passwords.remove(hostId)
+        clearCachedAuth(hostId)
         hostStore.update { list -> list.filterNot { it.id == hostId } }
     }
 
@@ -205,6 +203,7 @@ internal class RealSshBackend(
     }
 
     fun save(editedHost: String?, draft: SshHostDraft) {
+        var invalidateCredentials = false
         hostStore.update { current ->
             // A host is identified by its endpoint triple; a duplicate is refused inside the
             // same atomic update so two saves cannot both pass the check.
@@ -213,7 +212,14 @@ internal class RealSshBackend(
             } else {
                 val previous = current.find { it.id == editedHost }
                 val sameTarget =
-                    previous != null && previous.address == draft.address && previous.port == draft.port
+                    previous != null && previous.address.equals(draft.address, ignoreCase = true) && previous.port == draft.port
+                val sameEndpoint =
+                    previous != null && previous.hasSameEndpointAs(draft.address, draft.username, draft.port)
+                if (editedHost != null && previous != null &&
+                    (!sameEndpoint || draft.authentication.method != SshAuthMethod.Password)
+                ) {
+                    invalidateCredentials = true
+                }
                 val host = SshHost(
                     id = editedHost ?: UUID.randomUUID().toString(),
                     name = draft.name.ifBlank { draft.address },
@@ -229,6 +235,9 @@ internal class RealSshBackend(
                 else current.map { if (it.id == editedHost) host else it }
             }
         }
+        if (invalidateCredentials && editedHost != null) {
+            clearCachedAuth(editedHost)
+        }
     }
 
     /** The persisted hosts as the sync file's `sshHosts` array; example hosts never leave. */
@@ -240,7 +249,31 @@ internal class RealSshBackend(
      */
     fun importHosts(json: String) {
         val imported = SshHostJson.decode(json).filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
-        hostStore.update { imported }
+        val importedById = imported.associateBy { it.id }
+        var previousHosts: List<SshHost> = emptyList()
+        hostStore.update { current ->
+            previousHosts = current
+            imported
+        }
+        for (old in previousHosts) {
+            val next = importedById[old.id]
+            if (next == null || !old.hasSameEndpointAs(next)) {
+                clearCachedAuth(old.id)
+            }
+        }
+    }
+
+    /** Drops any remembered password and unclaimed connection for [hostId] when its endpoint changes. */
+    private fun clearCachedAuth(hostId: String) {
+        passwords.remove(hostId)
+        pendingConnections.remove(hostId)?.session?.let { stale ->
+            scope.launch {
+                try {
+                    stale.disconnect()
+                } catch (_: Exception) {
+                }
+            }
+        }
     }
 
     /** The host's /etc/os-release, read on connect; the first answer wins for the icon. */

@@ -15,6 +15,7 @@ import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshIdentity
 import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.SshPreviewSession
+import dev.zerotermux.ssh.hasSameEndpointAs
 import dev.zerotermux.terminal.TerminalTransport
 import dev.zerotermux.terminal.data.TerminalSessionService
 import java.util.UUID
@@ -176,6 +177,9 @@ internal class SshSessionHost(
                     it.connection != SshConnection.Connected &&
                         it.connection != SshConnection.Ended && !it.finished
                 }?.also {
+                    if (!it.host.hasSameEndpointAs(host)) {
+                        it.password = null
+                    }
                     it.host = host
                     it.keyStore = keyStore
                 }
@@ -278,7 +282,13 @@ internal class SshSessionHost(
             delay(RECONNECT_PAUSE_MS * attempt)
             if (!live(entry)) return
             val host = resolveHost(entry.hostId) ?: entry.host
-            val password = entry.password
+            val password = synchronized(this) {
+                if (!entry.host.hasSameEndpointAs(host)) {
+                    entry.password = null
+                    entry.host = host
+                }
+                entry.password
+            }
             val keyStore = entry.keyStore
             val client = try {
                 connect(host, silentCallbacks(host, password, keyStore))
