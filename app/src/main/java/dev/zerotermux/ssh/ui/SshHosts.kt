@@ -44,7 +44,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
-import dev.zerotermux.common.inactiveWhile
+import dev.zerotermux.common.SelectionMark
+import dev.zerotermux.common.actionCheckbox
+import dev.zerotermux.common.hiddenWhile
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
@@ -68,11 +70,12 @@ internal fun LazyListScope.sshHostItems(
     connectingId: String?,
     onOpenSsh: (String) -> Unit,
     onEditSsh: (String) -> Unit,
-    /** True while the environment list is in multi-select, which SSH hosts take no part in. */
-    inactive: Boolean,
+    /** Hosts in the home list's selection, or null when it is not selecting. */
+    selectedIds: Set<String>?,
+    onSelect: (String) -> Unit,
 ) {
     item(key = "ssh-hosts-title") {
-        Box(Modifier.animateItem().inactiveWhile(inactive)) { HomeGroupHeading(stringResource(R.string.ssh_hosts)) }
+        Box(Modifier.animateItem()) { HomeGroupHeading(stringResource(R.string.ssh_hosts)) }
     }
     itemsIndexed(hosts, key = { _, host -> host.id }) { index, host ->
         SshHostRow(
@@ -83,7 +86,9 @@ internal fun LazyListScope.sshHostItems(
             last = index == hosts.lastIndex,
             onConnect = { onOpenSsh(host.id) },
             onEdit = { onEditSsh(host.id) },
-            modifier = Modifier.animateItem().inactiveWhile(inactive),
+            selected = selectedIds?.contains(host.id),
+            onSelect = { onSelect(host.id) },
+            modifier = Modifier.animateItem(),
         )
     }
 }
@@ -233,6 +238,9 @@ private fun SshHostRow(
     last: Boolean,
     onConnect: () -> Unit,
     onEdit: () -> Unit,
+    /** Null outside selection; otherwise whether this host is selected. */
+    selected: Boolean?,
+    onSelect: () -> Unit,
     modifier: Modifier,
 ) {
     val shape = RoundedCornerShape(
@@ -243,7 +251,18 @@ private fun SshHostRow(
         Column {
             Row(
                 Modifier.fillMaxWidth()
-                    .actionRow(onClickLabel = stringResource(R.string.edit_ssh_host_for, host.name), onClick = onEdit)
+                    .then(
+                        if (selected == null) {
+                            Modifier.actionRow(
+                                onClickLabel = stringResource(R.string.edit_ssh_host_for, host.name),
+                                onLongClickLabel = stringResource(R.string.select_item_for, host.name),
+                                onLongClick = onSelect,
+                                onClick = onEdit,
+                            )
+                        } else {
+                            Modifier.actionCheckbox(checked = selected, onToggle = onSelect)
+                        },
+                    )
                     .padding(start = 16.dp, end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -268,17 +287,23 @@ private fun SshHostRow(
                     modifier = Modifier.weight(1f),
                 )
                 val connectLabel = stringResource(R.string.connect_to, host.name)
-                ActionTextButton(
-                    onClick = onConnect,
-                    enabled = !connecting,
-                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = connectLabel },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    if (connecting) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    } else {
-                        Text(stringResource(R.string.connect), Modifier.clearAndSetSemantics {})
+                // Same as environment rows: the button keeps its width in selection so the
+                // row does not rewrap, and the circle appears over it.
+                Box(contentAlignment = Alignment.CenterEnd) {
+                    ActionTextButton(
+                        onClick = onConnect,
+                        enabled = !connecting,
+                        modifier = Modifier.hiddenWhile(selected != null).heightIn(min = 48.dp)
+                            .semantics { contentDescription = connectLabel },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        if (connecting) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Text(stringResource(R.string.connect), Modifier.clearAndSetSemantics {})
+                        }
                     }
+                    SelectionMark(visible = selected != null, checked = selected == true)
                 }
             }
             if (!last) {

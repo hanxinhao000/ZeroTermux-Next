@@ -196,6 +196,8 @@ internal fun ZeroTermuxApp(
     val reauthRequest by model.ssh.reauthRequest.collectAsStateWithLifecycle()
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selectedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
+    // Environments and SSH hosts share one selection: delete covers both, export only environments.
+    var selectedHostIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var showBatchDelete by rememberSaveable { mutableStateOf(false) }
     var exportRequestedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     val batchExport by model.batchExport.collectAsStateWithLifecycle()
@@ -215,9 +217,12 @@ internal fun ZeroTermuxApp(
     val sshHost = ssh.hosts.find { it.id == sshSession?.hostId }
     val authHost = ssh.hosts.find { it.id == authHostId }
     val selected = snapshot.environments.filter { it.id in selectedIds }
+    val selectedHosts = ssh.hosts.filter { it.id in selectedHostIds }
+    val selectedCount = selected.size + selectedHosts.size
     val selectionVisible = selecting && nav.page == null && nav.destination == Destination.Environments
-    val canBatchDelete = selected.isNotEmpty() && deletingIds.isEmpty()
-    val canBatchExport = selected.isNotEmpty()
+    val canBatchDelete = selectedCount > 0 && deletingIds.isEmpty()
+    // SSH hosts have nothing to pack, so any host in the selection turns export off.
+    val canBatchExport = selected.isNotEmpty() && selectedHosts.isEmpty()
     val scope = rememberCoroutineScope()
     // The market lists catalog plugins first, then installed plugins the catalog does not
     // list, then the mock examples while the master switch is on.
@@ -361,12 +366,18 @@ internal fun ZeroTermuxApp(
 
     fun stopSelecting() {
         selectedIds = emptyList()
+        selectedHostIds = emptyList()
         selecting = false
     }
 
     fun toggleSelection(id: Long) {
         selecting = true
         selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+    }
+
+    fun toggleHostSelection(id: String) {
+        selecting = true
+        selectedHostIds = if (id in selectedHostIds) selectedHostIds - id else selectedHostIds + id
     }
 
     fun showTerminal(environment: Long, session: Long) = nav.showTerminal(environment, session)
@@ -983,7 +994,7 @@ internal fun ZeroTermuxApp(
                 topBar = {
                     AppTopBar(
                         title = if (selectionVisible) {
-                            pluralStringResource(R.plurals.selection_count, selected.size, selected.size)
+                            pluralStringResource(R.plurals.selection_count, selectedCount, selectedCount)
                         } else title,
                         brandMark = !selectionVisible && key.page == null && nav.destination == Destination.Environments,
                         navigationIcon = {
@@ -999,10 +1010,17 @@ internal fun ZeroTermuxApp(
                         },
                         actions = {
                             if (selectionVisible) {
-                                val selectable = snapshot.environments.filter { it.canDelete && it.id !in deletingIds }
-                                val allSelected = selected.size == selectable.size
+                                // Select all covers what the list shows, so a hidden section stays unselected.
+                                val selectable = if (navigation.home.showLocal) {
+                                    snapshot.environments.filter { it.canDelete && it.id !in deletingIds }
+                                } else {
+                                    emptyList()
+                                }
+                                val hosts = if (navigation.home.showSsh) ssh.hosts else emptyList()
+                                val allSelected = selected.size == selectable.size && selectedHosts.size == hosts.size
                                 ActionTextButton(onClick = {
                                     selectedIds = if (allSelected) emptyList() else selectable.map { it.id }
+                                    selectedHostIds = if (allSelected) emptyList() else hosts.map { it.id }
                                 }) {
                                     Text(stringResource(if (allSelected) R.string.clear_selection else R.string.select_all))
                                 }
@@ -1224,6 +1242,8 @@ internal fun ZeroTermuxApp(
                             onEditSsh = { editSshId = it },
                             selectedIds = if (selectionVisible) selectedIds.toSet() else null,
                             onSelect = ::toggleSelection,
+                            selectedHostIds = if (selectionVisible) selectedHostIds.toSet() else null,
+                            onSelectHost = ::toggleHostSelection,
                             onSendReport = if (reportConfigured) { env ->
                                 openReport(environmentReportDraft(env))
                             } else {
@@ -1398,17 +1418,24 @@ internal fun ZeroTermuxApp(
     if (showBatchDelete) {
         BatchDeleteDialog(
             selected = selected,
+            hostNames = selectedHosts.map { it.name },
             affectedSessions = snapshot.sessions.count { it in selectedIds },
             enabled = canBatchDelete,
             onDismiss = { showBatchDelete = false },
             onConfirm = {
-                val ids = selected.map { it.id }.toSet()
-                deletingIds = deletingIds + ids
                 showBatchDelete = false
-                scope.launch {
-                    val deleted = model.backend.deleteAll(ids)
-                    deletingIds = deletingIds - ids
-                    if (deleted) stopSelecting()
+                selectedHosts.forEach { model.deleteSshHost(it.id) }
+                selectedHostIds = emptyList()
+                val ids = selected.map { it.id }.toSet()
+                if (ids.isEmpty()) {
+                    stopSelecting()
+                } else {
+                    deletingIds = deletingIds + ids
+                    scope.launch {
+                        val deleted = model.backend.deleteAll(ids)
+                        deletingIds = deletingIds - ids
+                        if (deleted) stopSelecting()
+                    }
                 }
             },
         )

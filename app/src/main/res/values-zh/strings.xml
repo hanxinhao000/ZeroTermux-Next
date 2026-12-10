@@ -314,7 +314,7 @@
     <string name="export_failed">导出失败</string>
     <string name="export_failed_body">无法写入文件。请选择其他位置后重试。</string>
     <string name="export_stop_running">此环境正在运行。导出前请先停止，确保备份内容一致。</string>
-    <string name="select_environment_for">选择 %1$s</string>
+    <string name="select_item_for">选择 %1$s</string>
     <string name="exit_selection">退出选择</string>
     <string name="select_all">全选</string>
     <string name="clear_selection">清除全选</string>
@@ -328,6 +328,10 @@
     <plurals name="batch_delete_confirmation">
         <item quantity="other">删除 %d 个环境？</item>
     </plurals>
+    <plurals name="batch_delete_items_confirmation">
+        <item quantity="other">删除 %d 项？</item>
+    </plurals>
+    <string name="batch_delete_ssh_hosts">所选 SSH 主机的会话会结束，已信任的主机指纹会删除。登录用的密钥保留在“SSH 密钥”中。</string>
     <plurals name="batch_delete_sessions">
         <item quantity="other">这也会结束 %d 个本地终端会话。</item>
     </plurals>

@@ -53,6 +53,8 @@ import androidx.compose.runtime.remember
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.animation.core.animateFloatAsState
@@ -232,6 +234,18 @@ internal fun SelectionCircle(selected: Boolean) {
     }
 }
 
+
+/** The selection circle, fading and growing in where a row's action was. */
+@Composable
+internal fun SelectionMark(visible: Boolean, checked: Boolean) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + scaleIn(tween(SHORT_UI_TRANSITION_MS), 0.8f),
+        exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)),
+    ) {
+        SelectionCircle(checked)
+    }
+}
 
 /** Current time, refreshed every 30 seconds so relative times stay accurate on screen. */
 @Composable
@@ -519,6 +533,12 @@ internal fun InlineTag(text: String, modifier: Modifier = Modifier) {
         )
     }
 }
+
+/**
+ * Height of the bars at the bottom of the home page. The tab bar and the selection bar replace
+ * each other in place; at one height, a list scrolled to its end does not move when they swap.
+ */
+internal val BOTTOM_BAR_HEIGHT = 72.dp
 
 /** Material's opacity for content that can't be used, so dimmed rows read the same everywhere. */
 private const val DISABLED_CONTENT_ALPHA = 0.38f

@@ -306,7 +306,7 @@
     <string name="export_failed">Échec de l\'exportation</string>
     <string name="export_failed_body">Impossible d\'écrire le fichier. Choisissez un autre emplacement et réessayez.</string>
     <string name="export_stop_running">Cet environnement est en cours d\'exécution. Arrêtez-le avant l\'exportation pour que la sauvegarde soit cohérente.</string>
-    <string name="select_environment_for">Sélectionner %1$s</string>
+    <string name="select_item_for">Sélectionner %1$s</string>
     <string name="exit_selection">Quitter la sélection</string>
     <string name="select_all">Tout sélectionner</string>
     <string name="clear_selection">Tout désélectionner</string>
@@ -314,6 +314,7 @@
     <string name="action_delete">Supprimer</string>
     <string name="batch_export_result">Environnements exportés : %1$d sur %2$d.</string>
     <string name="batch_delete_configs_only">Les fichiers des environnements sélectionnés sont supprimés avec eux et ne peuvent pas être récupérés.</string>
+    <string name="batch_delete_ssh_hosts">Les sessions des hôtes SSH sélectionnés se terminent et leurs clés d\'hôte approuvées sont supprimées. Les clés qu\'ils utilisent pour se connecter restent dans Clés SSH.</string>
     <string name="add_environment">Ajouter un environnement</string>
     <string name="session_number">Session %1$d</string>
     <string name="running_for">Actif depuis %1$s</string>
@@ -809,6 +810,11 @@
         <item quantity="one">Supprimer %d environnement ?</item>
         <item quantity="many">Supprimer %d d\'environnements ?</item>
         <item quantity="other">Supprimer %d environnements ?</item>
+    </plurals>
+    <plurals name="batch_delete_items_confirmation">
+        <item quantity="one">Supprimer %d élément ?</item>
+        <item quantity="many">Supprimer %d d\'éléments ?</item>
+        <item quantity="other">Supprimer %d éléments ?</item>
     </plurals>
     <plurals name="batch_delete_sessions">
         <item quantity="one">Cela termine aussi %d session de terminal locale.</item>

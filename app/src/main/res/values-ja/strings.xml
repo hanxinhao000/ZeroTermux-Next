@@ -306,7 +306,7 @@
     <string name="export_failed">エクスポートできませんでした</string>
     <string name="export_failed_body">ファイルを書き込めませんでした。別の場所を選んで再試行してください。</string>
     <string name="export_stop_running">この環境は実行中です。バックアップの内容を一貫させるため、エクスポート前に停止してください。</string>
-    <string name="select_environment_for">%1$s を選択</string>
+    <string name="select_item_for">%1$s を選択</string>
     <string name="exit_selection">選択を終了</string>
     <string name="select_all">すべて選択</string>
     <string name="clear_selection">選択をすべて解除</string>
@@ -314,6 +314,7 @@
     <string name="action_delete">削除</string>
     <string name="batch_export_result">%2$d 個の環境のうち %1$d 個をエクスポートしました。</string>
     <string name="batch_delete_configs_only">選択した環境内のファイルは一緒に削除され、復元できません。</string>
+    <string name="batch_delete_ssh_hosts">選択した SSH ホストのセッションは終了し、信頼済みのホスト鍵は削除されます。ログインに使う鍵は「SSH 鍵」に残ります。</string>
     <string name="add_environment">環境を追加</string>
     <string name="session_number">セッション %1$d</string>
     <string name="running_for">稼働：%1$s</string>
@@ -799,6 +800,9 @@
     </plurals>
     <plurals name="batch_delete_confirmation">
         <item quantity="other">%d 個の環境を削除しますか？</item>
+    </plurals>
+    <plurals name="batch_delete_items_confirmation">
+        <item quantity="other">%d 個の項目を削除しますか？</item>
     </plurals>
     <plurals name="batch_delete_sessions">
         <item quantity="other">ローカルターミナルセッション %d 個も終了します。</item>

@@ -73,25 +73,39 @@ internal fun DeleteEnvironmentDialog(
 @Composable
 internal fun BatchDeleteDialog(
     selected: List<LinuxEnvironment>,
+    /** Names of the SSH hosts in the same selection. */
+    hostNames: List<String>,
     affectedSessions: Int,
     enabled: Boolean,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
+    val count = selected.size + hostNames.size
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            // With one environment selected the dialog names it, like the single delete does.
+            // With one item selected the dialog names it, like the single delete does.
             Text(
-                selected.singleOrNull()?.let { stringResource(R.string.delete_environment_confirmation, it.displayName()) }
-                    ?: pluralStringResource(R.plurals.batch_delete_confirmation, selected.size, selected.size),
+                when {
+                    count == 1 -> stringResource(
+                        R.string.delete_environment_confirmation,
+                        selected.singleOrNull()?.displayName() ?: hostNames.single(),
+                    )
+                    hostNames.isEmpty() -> pluralStringResource(R.plurals.batch_delete_confirmation, count, count)
+                    else -> pluralStringResource(R.plurals.batch_delete_items_confirmation, count, count)
+                },
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.batch_delete_configs_only))
+                if (selected.isNotEmpty()) {
+                    Text(stringResource(R.string.batch_delete_configs_only))
+                }
                 if (affectedSessions > 0) {
                     Text(pluralStringResource(R.plurals.batch_delete_sessions, affectedSessions, affectedSessions))
+                }
+                if (hostNames.isNotEmpty()) {
+                    Text(stringResource(R.string.batch_delete_ssh_hosts))
                 }
             }
         },

@@ -306,7 +306,7 @@
     <string name="export_failed">Gagal mengekspor</string>
     <string name="export_failed_body">Tidak dapat menulis file. Pilih lokasi lain lalu coba lagi.</string>
     <string name="export_stop_running">Lingkungan ini sedang berjalan. Hentikan sebelum mengekspor agar cadangan konsisten.</string>
-    <string name="select_environment_for">Pilih %1$s</string>
+    <string name="select_item_for">Pilih %1$s</string>
     <string name="exit_selection">Keluar dari mode pilih</string>
     <string name="select_all">Pilih semua</string>
     <string name="clear_selection">Kosongkan pilihan</string>
@@ -314,6 +314,7 @@
     <string name="action_delete">Hapus</string>
     <string name="batch_export_result">%1$d dari %2$d lingkungan diekspor.</string>
     <string name="batch_delete_configs_only">File di lingkungan yang dipilih akan ikut terhapus dan tidak dapat dipulihkan.</string>
+    <string name="batch_delete_ssh_hosts">Sesi host SSH yang dipilih berakhir dan kunci host tepercayanya dihapus. Kunci yang dipakai untuk masuk tetap ada di Kunci SSH.</string>
     <string name="add_environment">Tambah lingkungan</string>
     <string name="session_number">Sesi %1$d</string>
     <string name="running_for">Aktif %1$s</string>
@@ -799,6 +800,9 @@
     </plurals>
     <plurals name="batch_delete_confirmation">
         <item quantity="other">Hapus %d lingkungan?</item>
+    </plurals>
+    <plurals name="batch_delete_items_confirmation">
+        <item quantity="other">Hapus %d item?</item>
     </plurals>
     <plurals name="batch_delete_sessions">
         <item quantity="other">Tindakan ini juga mengakhiri %d sesi terminal lokal.</item>

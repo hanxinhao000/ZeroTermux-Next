@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.BOTTOM_BAR_HEIGHT
 import dev.zerotermux.common.stringResource
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -31,7 +32,8 @@ internal fun EnvironmentBatchBar(
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(
             Modifier.fillMaxWidth().windowInsetsPadding(NavigationBarDefaults.windowInsets)
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .heightIn(min = BOTTOM_BAR_HEIGHT).padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionTextButton(onClick = onExport, enabled = canExport, modifier = Modifier.heightIn(min = 48.dp)) {

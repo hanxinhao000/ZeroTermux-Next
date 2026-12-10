@@ -336,7 +336,7 @@
     <string name="export_failed">Could not export</string>
     <string name="export_failed_body">Could not write the file. Choose another location and retry.</string>
     <string name="export_stop_running">This environment is running. Stop it before exporting so the backup is consistent.</string>
-    <string name="select_environment_for">Select %1$s</string>
+    <string name="select_item_for">Select %1$s</string>
     <string name="exit_selection">Exit selection</string>
     <string name="select_all">Select all</string>
     <string name="clear_selection">Clear selection</string>
@@ -352,6 +352,11 @@
         <item quantity="one">Delete %d environment?</item>
         <item quantity="other">Delete %d environments?</item>
     </plurals>
+    <plurals name="batch_delete_items_confirmation">
+        <item quantity="one">Delete %d item?</item>
+        <item quantity="other">Delete %d items?</item>
+    </plurals>
+    <string name="batch_delete_ssh_hosts">Sessions on the selected SSH hosts end and their trusted host keys are removed. The keys they sign in with stay in SSH keys.</string>
     <plurals name="batch_delete_sessions">
         <item quantity="one">This also ends %d local terminal session.</item>
         <item quantity="other">This also ends %d local terminal sessions.</item>

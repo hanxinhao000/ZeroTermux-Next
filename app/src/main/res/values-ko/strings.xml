@@ -306,7 +306,7 @@
     <string name="export_failed">내보내지 못했습니다.</string>
     <string name="export_failed_body">파일을 쓸 수 없습니다. 다른 위치를 선택한 후 다시 시도하세요.</string>
     <string name="export_stop_running">이 환경이 실행 중입니다. 백업이 일관되도록 내보내기 전에 중지하세요.</string>
-    <string name="select_environment_for">%1$s 선택</string>
+    <string name="select_item_for">%1$s 선택</string>
     <string name="exit_selection">선택 종료</string>
     <string name="select_all">모두 선택</string>
     <string name="clear_selection">선택 해제</string>
@@ -314,6 +314,7 @@
     <string name="action_delete">삭제</string>
     <string name="batch_export_result">%2$d개 환경 중 %1$d개를 내보냈습니다.</string>
     <string name="batch_delete_configs_only">선택한 환경의 파일도 함께 삭제되며 복구할 수 없습니다.</string>
+    <string name="batch_delete_ssh_hosts">선택한 SSH 호스트의 세션이 종료되고 신뢰한 호스트 키가 삭제됩니다. 로그인에 쓰는 키는 SSH 키에 남습니다.</string>
     <string name="add_environment">환경 추가</string>
     <string name="session_number">세션 %1$d</string>
     <string name="running_for">%1$s째 실행 중</string>
@@ -799,6 +800,9 @@
     </plurals>
     <plurals name="batch_delete_confirmation">
         <item quantity="other">환경 %d개를 삭제할까요?</item>
+    </plurals>
+    <plurals name="batch_delete_items_confirmation">
+        <item quantity="other">항목 %d개를 삭제할까요?</item>
     </plurals>
     <plurals name="batch_delete_sessions">
         <item quantity="other">로컬 터미널 세션 %d개도 종료됩니다.</item>

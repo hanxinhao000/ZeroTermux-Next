@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
+import dev.zerotermux.common.BOTTOM_BAR_HEIGHT
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.actionSelection
 import dev.zerotermux.common.stringResource
@@ -117,7 +118,7 @@ internal fun EnvironmentNavigation(selected: Destination, onSelect: (Destination
                     // Press feedback takes the same rounded shape as the selected tab, not a square tile.
                     Box(
                         modifier = Modifier.weight(1f)
-                            .heightIn(min = 72.dp)
+                            .heightIn(min = BOTTOM_BAR_HEIGHT)
                             .padding(bottom = TabBottomGap)
                             .clip(RoundedCornerShape(bottomStart = TabCorner, bottomEnd = TabCorner))
                             .actionSelection(selected = isSelected, role = Role.Tab, onClick = { onSelect(item) })

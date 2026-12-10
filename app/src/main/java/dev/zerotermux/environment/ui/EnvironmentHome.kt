@@ -7,7 +7,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import android.animation.ValueAnimator
 import androidx.compose.animation.animateContentSize
@@ -90,7 +89,7 @@ import dev.zerotermux.settings.HomeDisplaySettings
 import dev.zerotermux.settings.ui.PermissionReminder
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.common.inactiveWhile
-import androidx.compose.animation.AnimatedVisibility
+import dev.zerotermux.common.SelectionMark
 import dev.zerotermux.common.hiddenWhile
 import dev.zerotermux.ssh.ui.sshHostItems
 
@@ -120,6 +119,9 @@ internal fun EnvironmentHome(
     onEditSsh: (String) -> Unit,
     selectedIds: Set<Long>?,
     onSelect: (Long) -> Unit,
+    /** SSH hosts in the selection; null exactly when [selectedIds] is, since both share one selection. */
+    selectedHostIds: Set<String>?,
+    onSelectHost: (String) -> Unit,
     /** Null when the build has no report endpoint: failed rows then show no report entry. */
     onSendReport: ((LinuxEnvironment) -> Unit)? = null,
     /** Environments whose delete is in flight; their rows show progress and take no actions. */
@@ -181,14 +183,14 @@ internal fun EnvironmentHome(
                     ) }
                 }
             }
-            if (showSsh && display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh, inactive = selecting)
+            if (showSsh && display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh, selectedHostIds, onSelectHost)
             if (showLocal) {
                 localEnvironmentItems(
                     snapshot, now, stackedRows, onDetails, onPrimary, selectedIds, onSelect, onSendReport,
                     deletingIds, pluginRuntimeNames,
                 )
             }
-            if (showSsh && !display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh, inactive = selecting)
+            if (showSsh && !display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh, selectedHostIds, onSelectHost)
             // Hidden or empty lists used to leave a blank page; say why and offer an entry.
             if (!selecting && !firstRun && !showLocal && !showSsh) {
                 item(key = "empty") {
@@ -445,7 +447,7 @@ private fun EnvironmentRow(
                     deleting -> Modifier
                     selected == null -> Modifier.actionRow(
                         onClickLabel = stringResource(R.string.environment_details),
-                        onLongClickLabel = stringResource(R.string.select_environment_for, name)
+                        onLongClickLabel = stringResource(R.string.select_item_for, name)
                             .takeIf { selectable },
                         onLongClick = onSelect.takeIf { selectable },
                         onClick = onDetails,
@@ -545,18 +547,6 @@ private fun EnvironmentRow(
                 }
             }
         }
-    }
-}
-
-/** The selection circle, fading and growing in where the row action was. */
-@Composable
-private fun SelectionMark(visible: Boolean, checked: Boolean) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + scaleIn(tween(SHORT_UI_TRANSITION_MS), 0.8f),
-        exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)),
-    ) {
-        SelectionCircle(checked)
     }
 }
 
