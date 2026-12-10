@@ -225,7 +225,12 @@ internal fun TerminalScreen(
     fun hideKeyboard() {
         context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
     }
-    LaunchedEffect(keepScreenOn) { view.keepScreenOn = keepScreenOn }
+    // The flag sits on the activity's shared view, so it is cleared on the way out; otherwise
+    // the screen stayed on over every page after the terminal.
+    DisposableEffect(view, keepScreenOn) {
+        view.keepScreenOn = keepScreenOn
+        onDispose { view.keepScreenOn = false }
+    }
     // The terminal opened the keyboard for its own input view; the pages after it have no text
     // field to own it, so it stays up over them unless the terminal closes it on the way out.
     DisposableEffect(view) {
