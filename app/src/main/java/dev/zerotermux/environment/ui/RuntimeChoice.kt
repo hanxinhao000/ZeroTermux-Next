@@ -14,6 +14,7 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RuntimeChecks
 import dev.zerotermux.environment.RuntimeSupport
+import dev.zerotermux.environment.SuStep
 import dev.zerotermux.environment.ROOTFS_RUNTIMES
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.allows
@@ -146,12 +147,25 @@ internal val EnvironmentFailure.Install.failureLabel: Int
     }
 
 /**
+ * Whether a runtime check failed while restoring file ownership rather than while asking for
+ * or launching through su; su ran for those, so they are not a refused root request and get
+ * their own wording. Non-composable so unit tests can check the decision.
+ */
+internal fun EnvironmentFailure.RuntimeCheck.isOwnershipRestore(): Boolean =
+    su?.step == SuStep.Ownership
+
+/**
  * The failure line a failed environment shows, from the check or download that stopped it: a
  * plugin script's own error when it gave one, the category copy otherwise.
  */
 @Composable
 internal fun LinuxEnvironment.failureMessage(): String = when (val failure = failure) {
-    is EnvironmentFailure.RuntimeCheck -> runtimeSupportText(runtime, failure.support)
+    is EnvironmentFailure.RuntimeCheck ->
+        if (failure.isOwnershipRestore()) {
+            stringResource(R.string.failure_ownership_restore)
+        } else {
+            runtimeSupportText(runtime, failure.support)
+        }
     is EnvironmentFailure.PluginScript ->
         failure.message?.takeIf { it.isNotBlank() } ?: stringResource(R.string.failure_plugin_script)
     is EnvironmentFailure.Install -> stringResource(failure.failureLabel)

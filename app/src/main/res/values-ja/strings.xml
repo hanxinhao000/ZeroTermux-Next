@@ -89,6 +89,7 @@
     <string name="failure_install_files">ファイルの展開または設定を完了できませんでした。</string>
     <string name="failure_plugin_unavailable">この環境を提供するプラグインは無効またはアンインストールされています。</string>
     <string name="failure_plugin_script">環境を開始できませんでした。</string>
+    <string name="failure_ownership_restore">ファイルの所有権を復元できませんでした。</string>
     <string name="failure_storage">デバイスが環境の状態を保存できませんでした。</string>
     <string name="failure_delete_sessions">環境には終了できないセッションがまだあります。</string>
     <string name="failure_delete_mounts">環境には解除できないマウントがまだあります。</string>

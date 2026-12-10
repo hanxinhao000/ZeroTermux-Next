@@ -83,8 +83,18 @@ internal object ChrootOwnership {
      * immutable, so chowning it fails with EPERM even as root, and a backup restore
      * can carry that file into a rootfs whose ownership was never restored. It is
      * already root:root by construction, so skipping it loses nothing. `-xdev` keeps
-     * the pass off bind mounts a killed chroot session may have left behind —
-     * chowning through one would rewrite host files outside the rootfs.
+     * the pass off mounts on other filesystems — a /sdcard fuse bind a killed chroot
+     * session left behind. Same-device binds (the zt.sh library dir sits on the same
+     * ext4) are not stopped by `-xdev`; the unmountedSpec check that precedes this
+     * script is what keeps the pass off live bind mounts entirely.
+     *
+     * Names reach chown through `xargs -0`, not `find -exec {} +`: toybox's `-exec +`
+     * budgets only the `{}` names against ARG_MAX and flushes after the tipping name
+     * lands, so every full batch can exceed the execve limit — `Argument list too
+     * long`, exit 126, on any rootfs big enough to fill one (Ubuntu 24.04 does).
+     * xargs budgets ARG_MAX minus the environment minus a 4 KiB margin and counts
+     * the command's own arguments, flushing before the limit instead of after.
+     * `pipefail` keeps a find that dies mid-scan from passing as a complete chown.
      */
     fun planRestore(rootfsDir: File, entries: List<Entry>): RestorePlan {
         val root = runCatching { rootfsDir.canonicalFile }.getOrNull() ?: rootfsDir.absoluteFile
@@ -129,10 +139,11 @@ internal object ChrootOwnership {
 
     private fun script(rootfs: String, kept: List<CheckedEntry>): String = buildString {
         append("set -e\n")
+        append("set -o pipefail\n")
         append(
             "find ${ChrootLaunch.shellQuote(rootfs)} -xdev " +
                 "-name ${ChrootLaunch.shellQuote(ChrootLaunch.RURI_ENV_FILE)} -prune " +
-                "-o -exec chown -h 0:0 {} +\n",
+                "-o -print0 | xargs -0 -r chown -h 0:0\n",
         )
         kept.filter { it.entry.uid != 0 || it.entry.gid != 0 }.forEach { checked ->
             val entry = checked.entry

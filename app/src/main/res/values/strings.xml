@@ -94,6 +94,7 @@
     <string name="failure_install_files">The files could not be extracted or set up.</string>
     <string name="failure_plugin_unavailable">The plugin that provides this runtime is disabled or uninstalled.</string>
     <string name="failure_plugin_script">The runtime could not start.</string>
+    <string name="failure_ownership_restore">File ownership could not be restored.</string>
     <string name="failure_storage">The device could not save the environment state.</string>
     <string name="failure_delete_sessions">The environment still has sessions that could not be closed.</string>
     <string name="failure_delete_mounts">The environment still has mounts that could not be removed.</string>

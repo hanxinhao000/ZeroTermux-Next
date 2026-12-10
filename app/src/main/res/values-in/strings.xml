@@ -89,6 +89,7 @@
     <string name="failure_install_files">Berkas tidak dapat diekstrak atau disiapkan.</string>
     <string name="failure_plugin_unavailable">Plugin yang menyediakan lingkungan ini dinonaktifkan atau dihapus.</string>
     <string name="failure_plugin_script">Lingkungan tidak dapat dimulai.</string>
+    <string name="failure_ownership_restore">Kepemilikan berkas tidak dapat dipulihkan.</string>
     <string name="failure_storage">Perangkat tidak dapat menyimpan status lingkungan.</string>
     <string name="failure_delete_sessions">Lingkungan masih memiliki sesi yang tidak dapat ditutup.</string>
     <string name="failure_delete_mounts">Lingkungan masih memiliki mount yang tidak dapat dilepas.</string>

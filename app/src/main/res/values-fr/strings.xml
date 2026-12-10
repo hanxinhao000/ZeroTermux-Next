@@ -89,6 +89,7 @@
     <string name="failure_install_files">Les fichiers n\'ont pas pu être extraits ou configurés.</string>
     <string name="failure_plugin_unavailable">Le plugin qui fournit cet environnement est désactivé ou désinstallé.</string>
     <string name="failure_plugin_script">L\'environnement n\'a pas pu démarrer.</string>
+    <string name="failure_ownership_restore">La propriété des fichiers n\'a pas pu être restaurée.</string>
     <string name="failure_storage">L\'appareil n\'a pas pu enregistrer l\'état de l\'environnement.</string>
     <string name="failure_delete_sessions">L\'environnement a encore des sessions qui n\'ont pas pu être fermées.</string>
     <string name="failure_delete_mounts">L\'environnement a encore des montages qui n\'ont pas pu être démontés.</string>

@@ -87,6 +87,7 @@ failure_install_space,,Not enough storage space.,存储空间不足。,ストレ
 failure_install_files,,The files could not be extracted or set up.,文件解压或配置没有完成。,ファイルの展開または設定を完了できませんでした。,
 failure_plugin_unavailable,,The plugin that provides this runtime is disabled or uninstalled.,提供此运行时的插件已停用或卸载。,この環境を提供するプラグインは無効またはアンインストールされています。,
 failure_plugin_script,,The runtime could not start.,运行时无法启动。,環境を開始できませんでした。,
+failure_ownership_restore,,File ownership could not be restored.,文件属主还原没有完成。,ファイルの所有権を復元できませんでした。,
 failure_storage,,The device could not save the environment state.,设备无法保存环境状态。,デバイスが環境の状態を保存できませんでした。,
 failure_delete_sessions,,The environment still has sessions that could not be closed.,环境中还有无法结束的会话。,環境には終了できないセッションがまだあります。,
 failure_delete_mounts,,The environment still has mounts that could not be removed.,环境中还有无法卸载的挂载。,環境には解除できないマウントがまだあります。,

@@ -67,12 +67,17 @@ class ChrootOwnershipTest {
         assertTrue(plan.dropped.isEmpty())
         val lines = plan.script.lines().filter { it.isNotBlank() }
         assertEquals("set -e", lines.first())
-        // The bulk pass is a find: -xdev stays off bind mounts, and .rurienv — ruri's
-        // immutable tracking file — is pruned because chowning it fails even as root.
-        val bulk = lines[1]
+        // pipefail keeps a find that dies mid-scan from passing as a complete chown.
+        assertTrue(lines.contains("set -o pipefail"))
+        // The bulk pass is a find piped to xargs: -xdev stays off bind mounts, and
+        // .rurienv — ruri's immutable tracking file — is pruned because chowning it
+        // fails even as root. Names go through -print0/-0 so no path is mangled, and
+        // xargs — not find's -exec {} +, whose ARG_MAX budget overflows on big
+        // rootfs — batches chown under the execve limit.
+        val bulk = lines.first { it.startsWith("find ") }
         assertTrue(bulk.startsWith("find ${rootfs.path} -xdev "))
         assertTrue(bulk.contains("-name .rurienv -prune"))
-        assertTrue(bulk.endsWith("-o -exec chown -h 0:0 {} +"))
+        assertTrue(bulk.endsWith("-o -print0 | xargs -0 -r chown -h 0:0"))
         // Every chown precedes every chmod: chown would strip the bits chmod restores.
         val lastChown = lines.indexOfLast { it.startsWith("chown ") }
         val firstChmod = lines.indexOfFirst { it.startsWith("chmod ") }
