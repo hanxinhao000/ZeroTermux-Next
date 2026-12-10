@@ -45,6 +45,7 @@ import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.feedStdinScript
 import dev.zerotermux.terminal.data.SessionHost
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -1359,12 +1360,16 @@ internal class RealEnvironmentBackend(
             process.feedStdinScript(spec)
             val output = StringBuilder()
             val reader = Thread {
-                runCatching {
+                // A timed-out su is destroyed while this thread reads; its closed stream
+                // ends the read with an IOException, and what was read so far is kept.
+                try {
                     process.inputStream.bufferedReader().useLines { lines ->
                         lines.forEach {
                             if (output.length < LAUNCH_OUTPUT_LIMIT) output.appendLine(it)
                         }
                     }
+                } catch (e: IOException) {
+                    Log.d(TAG, "su output ended: ${e.message}")
                 }
             }
             reader.isDaemon = true
