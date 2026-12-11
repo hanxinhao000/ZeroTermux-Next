@@ -1,5 +1,8 @@
 package dev.zerotermux.environment.ui
 
+import dev.zerotermux.common.pageBackward
+import dev.zerotermux.common.pageForward
+import androidx.compose.foundation.background
 import android.net.Uri
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Box
@@ -9,9 +12,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -390,14 +390,14 @@ internal fun CreateEnvironmentScreen(
             targetState = stage,
             // Transfer and its failure are one screen; only the phase states change there.
             contentKey = { if (it == CreationStage.Failed || it == CreationStage.Complete) CreationStage.Transfer else it },
-            transitionSpec = {
-                val forward = targetState.ordinal >= initialState.ordinal
-                (slideInHorizontally(tween(STEP_MS)) { if (forward) it / 4 else -it / 4 } + fadeIn(tween(STEP_MS))) togetherWith
-                    (slideOutHorizontally(tween(STEP_MS)) { if (forward) -it / 8 else it / 8 } + fadeOut(tween(STEP_MS / 2)))
-            },
+            // Steps move like pages: each one is a level deeper than the last.
+            transitionSpec = { if (targetState.ordinal >= initialState.ordinal) pageForward() else pageBackward() },
             label = "creation step",
         ) { shownStage ->
-        CenteredList(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+        CenteredList(
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+                .padding(padding).consumeWindowInsets(padding),
+        ) {
             when (shownStage) {
                 CreationStage.Sources -> item {
                     if (catalogConfigured) {
@@ -666,7 +666,6 @@ internal fun CreateEnvironmentScreen(
     }
 }
 
-private const val STEP_MS = 260
 
 /**
  * The catalog list below the search box and filters. Search matches the name, the description and

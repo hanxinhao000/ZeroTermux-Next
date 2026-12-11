@@ -43,8 +43,11 @@ internal object MotionScale {
 /** Buttons, states, switches and other local changes. */
 internal val SHORT_UI_TRANSITION_MS: Int get() = MotionScale.ms(150)
 
-/** Whole pages entering and leaving: about twice a local change. */
-internal val PAGE_TRANSITION_MS: Int get() = MotionScale.ms(300)
+/**
+ * Whole pages entering and leaving. At 300 ms the pages crossed over in about 150 ms and
+ * read as a cut; 400 ms leaves the move long enough to follow.
+ */
+internal val PAGE_TRANSITION_MS: Int get() = MotionScale.ms(400)
 
 internal val supportsSystemColors: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S

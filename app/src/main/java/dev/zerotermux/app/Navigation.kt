@@ -1,7 +1,6 @@
 package dev.zerotermux.app
 
 import dev.zerotermux.common.MotionScale
-import dev.zerotermux.common.PAGE_TRANSITION_MS
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,13 +9,10 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import dev.zerotermux.common.HoldUntilEnd
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -201,25 +197,6 @@ internal fun rememberAppNavigation(startPage: Destination): AppNavigation =
     rememberSaveable(saver = AppNavigation.Saver) { AppNavigation(startPage) }
 
 
-/** Going deeper: the new page comes in from the right while the old one drifts left and fades. */
-internal fun pageForward(): ContentTransform =
-    (slideInHorizontally(tween(PAGE_TRANSITION_MS, easing = FastOutSlowInEasing)) { it / 3 } +
-        fadeIn(tween(PAGE_TRANSITION_MS / 2, delayMillis = PAGE_TRANSITION_MS / 6))) togetherWith
-        (slideOutHorizontally(tween(PAGE_TRANSITION_MS, easing = FastOutSlowInEasing)) { -it / 6 } +
-            fadeOut(tween(PAGE_TRANSITION_MS / 2)))
-
-internal fun pageBackward(): ContentTransform =
-    (slideInHorizontally(tween(PAGE_TRANSITION_MS, easing = FastOutSlowInEasing)) { -it / 6 } +
-        fadeIn(tween(PAGE_TRANSITION_MS / 2, delayMillis = PAGE_TRANSITION_MS / 6))) togetherWith
-        (slideOutHorizontally(tween(PAGE_TRANSITION_MS, easing = FastOutSlowInEasing)) { it / 3 } +
-            fadeOut(tween(PAGE_TRANSITION_MS / 2)))
-
-/** Material fade-through for switching between top-level destinations. */
-internal fun fadeThrough(): ContentTransform =
-    (fadeIn(tween(MotionScale.ms(210), delayMillis = MotionScale.ms(90))) +
-        scaleIn(tween(MotionScale.ms(210), delayMillis = MotionScale.ms(90)), initialScale = 0.94f)) togetherWith
-        fadeOut(tween(MotionScale.ms(90)))
-
 /** The leaving page keeps drawing what it showed, even after its state was cleared. */
 @Composable
 internal fun <T : Any> latestNonNull(value: T?): T? {
@@ -254,7 +231,7 @@ internal const val PREDICTIVE_BACK_CAUGHT_UP = 0.005f
  */
 internal fun predictiveBack(): ContentTransform =
     // The exit only has to keep the page composed for the whole run; its alpha never moves.
-    (EnterTransition.None togetherWith fadeOut(tween(PREDICTIVE_BACK_MS, easing = { if (it < 1f) 0f else 1f }))).apply {
+    (EnterTransition.None togetherWith fadeOut(tween(PREDICTIVE_BACK_MS, easing = HoldUntilEnd))).apply {
         targetContentZIndex = -1f
     }
 

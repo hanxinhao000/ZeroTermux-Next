@@ -1,5 +1,6 @@
 package dev.zerotermux
 
+import dev.zerotermux.common.HoldUntilEnd
 import dev.zerotermux.common.LocalSystemBarsDark
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -94,7 +95,12 @@ class MainActivity : ComponentActivity() {
                     LanguageTransition {
                         AnimatedContent(
                             targetState = onboarded,
-                            transitionSpec = { fadeIn(tween(PAGE_TRANSITION_MS)) togetherWith fadeOut(tween(PAGE_TRANSITION_MS)) },
+                            // The app fades in over the last onboarding step, which stays opaque beneath:
+                            // fading both at once left the screen half empty in the middle.
+                            transitionSpec = {
+                                fadeIn(tween(PAGE_TRANSITION_MS)) togetherWith
+                                    fadeOut(tween(PAGE_TRANSITION_MS, easing = HoldUntilEnd))
+                            },
                             label = "first run",
                         ) { done ->
                             if (done) {

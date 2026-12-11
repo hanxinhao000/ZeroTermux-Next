@@ -1,5 +1,7 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.common.pageForward
+import dev.zerotermux.common.pageBackward
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.PaddingValues
 import dev.zerotermux.common.AppIcon
@@ -110,7 +112,10 @@ internal fun Onboarding(
         transitionSpec = { if (targetState > initialState) pageForward() else pageBackward() },
         label = "onboarding",
     ) { shown ->
-        Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Box(Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth()) {
                 when (shown) {
                     OnboardingStep.Welcome -> Welcome()
@@ -249,7 +254,7 @@ private fun DisclaimerReader(onClose: () -> Unit) {
         context.assets.open(disclaimerAsset(language)).bufferedReader().use { parseDisclaimer(it.readText()) }
     }
     BackHandler(onBack = onClose)
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

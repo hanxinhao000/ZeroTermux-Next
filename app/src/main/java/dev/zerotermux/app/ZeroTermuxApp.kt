@@ -1,5 +1,8 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.common.pageForward
+import dev.zerotermux.common.pageBackward
+import dev.zerotermux.common.fadeThrough
 import android.util.Log
 import android.net.Uri
 import android.os.Build
@@ -751,8 +754,10 @@ internal fun ZeroTermuxApp(
     LaunchedEffect(ai.ready) {
         if (!ai.ready) model.workspace.stopAll()
     }
-    // The pages cross-fade, so for a moment both are partly transparent. Painting the theme's
-    // background underneath keeps the window's own (light) background from showing through.
+    // Each page paints the theme background, so the page beneath shows only through the fade
+    // of the one on top (pageShift). The container paints it too: while the two pages are offset
+    // a strip at the side is covered only by the fading top page, and without it the window's own
+    // light background showed through there as a white band.
     rememberTransition(pageTransition, label = "page").AnimatedContent(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         transitionSpec = {
@@ -772,7 +777,11 @@ internal fun ZeroTermuxApp(
         } else {
             null
         }
-        Box(Modifier.fillMaxSize().then(predictiveBackLayer(swipeRole, swipeFromRight, pageTransition.fraction))) {
+        Box(
+            Modifier.fillMaxSize()
+                .then(predictiveBackLayer(swipeRole, swipeFromRight, pageTransition.fraction))
+                .background(MaterialTheme.colorScheme.background),
+        ) {
             // The leaving page keeps drawing what it showed, even after its state was cleared.
             val environment = latestNonNull(snapshot.environments.find { it.id == key.environmentId })
             val terminalSession = latestNonNull(
@@ -1318,7 +1327,7 @@ internal fun ZeroTermuxApp(
                         targetState = nav.destination,
                         transitionSpec = { fadeThrough() },
                         label = "destination",
-                    ) { shown -> when (shown) {
+                    ) { shown -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { when (shown) {
                         Destination.Environments -> EnvironmentHome(
                             snapshot = if (snapshot.showExamples && recordsExample) {
                                 snapshot.copy(recordsFailure = EnvironmentRecordsFailure.Unreadable)
@@ -1399,7 +1408,7 @@ internal fun ZeroTermuxApp(
                             card = marketCard,
                             modifier = modifier,
                         )
-                    } }
+                    } } }
                 }
             }
         }
