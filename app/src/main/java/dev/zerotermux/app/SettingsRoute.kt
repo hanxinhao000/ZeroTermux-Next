@@ -350,7 +350,7 @@ internal fun SettingsRoute(
         }
         Page.Debug -> DebugPage(
             // The master switch first; every fault switch sits under it and only shows while on.
-            toggles = listOf(DebugToggle(R.string.mock_data, showExamples, model::setExamples)) +
+            toggles = listOf(DebugToggle(R.string.mock_data, showExamples, onChange = model::setExamples)) +
                 if (showExamples) {
                     model.debugSwitches.map { (label, flow) ->
                         val checked by flow.collectAsStateWithLifecycle()

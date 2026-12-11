@@ -85,10 +85,15 @@
     <string name="runtime_no_root_environment_unsupported">No root needed, but the selected environment is not supported</string>
     <string name="runtime_no_root_device_unsupported">No root needed, but your Android device is not supported</string>
     <string name="runtime_no_root">No root needed</string>
-    <string name="runtime_to_chroot_title">Switch to chroot</string>
+    <string name="runtime_switch_title">Switch to %1$s</string>
     <string name="runtime_to_chroot_body">After switching, the environment cannot go back to PRoot or chroot-ng. Files created by users other than root will belong to root, and those users may no longer be able to read or write them.</string>
-    <string name="runtime_to_chroot_confirm">Switch</string>
-    <string name="runtime_to_chroot_stop_confirm">Stop and switch</string>
+    <string name="runtime_switch_confirm">Switch</string>
+    <string name="runtime_switch_stop_confirm">Stop and switch</string>
+    <string name="runtime_from_chroot_body">After switching, some programs may not run. This comes from how the runtimes differ; there is no need to report it, and a report could not fix it.</string>
+    <string name="import_from_chroot_body">This package was exported under chroot. Under chroot-ng or PRoot, some programs may not run. This comes from how the runtimes differ; there is no need to report it, and a report could not fix it.</string>
+    <string name="chroot_can_leave">Allow chroot environments to move to PRoot or chroot-ng</string>
+    <string name="chroot_can_leave_body">When on, chroot environments can move to PRoot or chroot-ng, but some programs may not run. This comes from how the runtimes differ; there is no need to report it, and a report could not fix it.</string>
+    <string name="turn_on">Turn on</string>
     <string name="stop_and_save">Stop and save</string>
     <string name="runtime_chroot_ng_short" translatable="false">chroot-ng</string>
     <string name="runtime_chroot_short" translatable="false">chroot</string>

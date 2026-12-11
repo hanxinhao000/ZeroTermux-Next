@@ -63,8 +63,9 @@ internal fun EditEnvironmentDialog(
 
 /**
  * Which runtime starts a rootfs environment. A running environment is stopped first, and the
- * save button says so. Moving to chroot cannot be undone and hands files made by other users to
- * root, so saving it asks first.
+ * save button says so. Moving into chroot hands files made by other users to root, and moving out
+ * of it (only offered while debug tools allow it) may leave some programs unable to run, so saving
+ * either asks first and says which.
  */
 @Composable
 internal fun RuntimeDialog(
@@ -81,8 +82,14 @@ internal fun RuntimeDialog(
     if (confirming) {
         AlertDialog(
             onDismissRequest = { confirming = false },
-            title = { Text(stringResource(R.string.runtime_to_chroot_title)) },
-            text = { Text(stringResource(R.string.runtime_to_chroot_body)) },
+            title = { Text(stringResource(R.string.runtime_switch_title, stringResource(runtime.shortLabel))) },
+            text = {
+                Text(
+                    stringResource(
+                        if (runtime == RuntimeKind.Chroot) R.string.runtime_to_chroot_body else R.string.runtime_from_chroot_body,
+                    ),
+                )
+            },
             dismissButton = {
                 ActionTextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) }
             },
@@ -90,7 +97,7 @@ internal fun RuntimeDialog(
                 ActionTextButton(onClick = { onSave(runtime) }) {
                     Text(
                         stringResource(
-                            if (stopsFirst) R.string.runtime_to_chroot_stop_confirm else R.string.runtime_to_chroot_confirm,
+                            if (stopsFirst) R.string.runtime_switch_stop_confirm else R.string.runtime_switch_confirm,
                         ),
                     )
                 }
@@ -118,7 +125,13 @@ internal fun RuntimeDialog(
         },
         confirmButton = {
             ActionTextButton(
-                onClick = { if (runtime == RuntimeKind.Chroot) confirming = true else onSave(runtime) },
+                onClick = {
+                    if (runtime == RuntimeKind.Chroot || environment.runtime == RuntimeKind.Chroot) {
+                        confirming = true
+                    } else {
+                        onSave(runtime)
+                    }
+                },
                 enabled = changed,
             ) {
                 AnimatedContent(
