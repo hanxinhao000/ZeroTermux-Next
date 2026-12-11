@@ -70,6 +70,8 @@ internal fun EditEnvironmentDialog(
 @Composable
 internal fun RuntimeDialog(
     environment: LinuxEnvironment,
+    /** Whether debug tools let chroot environments move back; the texts then leave out that they cannot. */
+    chrootCanLeave: Boolean,
     checks: RuntimeChecks,
     onRequestRoot: () -> Unit,
     onDismiss: () -> Unit,
@@ -86,7 +88,11 @@ internal fun RuntimeDialog(
             text = {
                 Text(
                     stringResource(
-                        if (runtime == RuntimeKind.Chroot) R.string.runtime_to_chroot_body else R.string.runtime_from_chroot_body,
+                        when {
+                            runtime != RuntimeKind.Chroot -> R.string.runtime_from_chroot_body
+                            chrootCanLeave -> R.string.runtime_to_chroot_body_switchable
+                            else -> R.string.runtime_to_chroot_body
+                        },
                     ),
                 )
             },
@@ -114,6 +120,7 @@ internal fun RuntimeDialog(
                 RuntimeChoice(
                     selected = runtime,
                     onSelect = { runtime = it },
+                    chrootCanLeave = chrootCanLeave,
                     checks = checks,
                     declared = environment.declaredRuntimes,
                     onRequestRoot = onRequestRoot,

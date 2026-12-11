@@ -31,6 +31,8 @@ import dev.zerotermux.common.keepTogether
 internal fun RuntimeChoice(
     selected: RuntimeKind,
     onSelect: (RuntimeKind) -> Unit,
+    /** Whether debug tools let chroot environments move back; chroot's text then leaves out that it cannot. */
+    chrootCanLeave: Boolean,
     checks: RuntimeChecks,
     /** Runtimes the environment's package declared; null allows all of them. */
     declared: Set<RuntimeKind>?,
@@ -65,7 +67,7 @@ internal fun RuntimeChoice(
                         onRequestRoot()
                     }
                 },
-                supporting = root + "\n" + stringResource(runtime.description),
+                supporting = root + "\n" + stringResource(runtime.description(chrootCanLeave)),
                 tag = if (runtime == RuntimeKind.ChrootNg) stringResource(R.string.runtime_experimental) else null,
                 enabled = available,
             )
@@ -88,13 +90,12 @@ internal data class PluginRuntimeOption(
     val pluginName: String,
 )
 
-private val RuntimeKind.description: Int
-    get() = when (this) {
-        RuntimeKind.PRoot -> R.string.runtime_proot_body
-        RuntimeKind.ChrootNg -> R.string.runtime_chroot_ng_body
-        RuntimeKind.Chroot -> R.string.runtime_chroot_body
-        RuntimeKind.Avf, RuntimeKind.Termux, RuntimeKind.Plugin -> error("$this is not a rootfs runtime")
-    }
+private fun RuntimeKind.description(chrootCanLeave: Boolean): Int = when (this) {
+    RuntimeKind.PRoot -> R.string.runtime_proot_body
+    RuntimeKind.ChrootNg -> R.string.runtime_chroot_ng_body
+    RuntimeKind.Chroot -> if (chrootCanLeave) R.string.runtime_chroot_body_switchable else R.string.runtime_chroot_body
+    RuntimeKind.Avf, RuntimeKind.Termux, RuntimeKind.Plugin -> error("$this is not a rootfs runtime")
+}
 
 /**
  * List rows carry their own 16 dp inset. Reaching 16 dp past the column on each side puts their

@@ -21,6 +21,7 @@
     <string name="runtime_chroot">Lingkungan chroot (SU)</string>
     <string name="runtime_chroot_choice">Lingkungan chroot</string>
     <string name="runtime_chroot_body">Berjalan dengan kecepatan native; mount disiapkan melalui su; perubahan sebagai root dapat memengaruhi Android. Setelah dipilih, lingkungan tidak dapat beralih ke PRoot atau chroot-ng.</string>
+    <string name="runtime_chroot_body_switchable">Berjalan dengan kecepatan native; mount disiapkan melalui su; perubahan sebagai root dapat memengaruhi Android.</string>
     <string name="runtime_plugin">Lingkungan plugin</string>
     <string name="runtime_plugin_provided">Disediakan oleh %1$s</string>
     <string name="runtime_root">Perlu root</string>
@@ -85,6 +86,7 @@
     <string name="runtime_no_root">Tidak perlu root</string>
     <string name="runtime_switch_title">Beralih ke %1$s</string>
     <string name="runtime_to_chroot_body">Setelah beralih, lingkungan tidak dapat kembali ke PRoot atau chroot-ng. File yang dibuat oleh pengguna selain root akan menjadi milik root, dan pengguna tersebut mungkin tidak dapat lagi membaca atau menulisnya.</string>
+    <string name="runtime_to_chroot_body_switchable">File yang dibuat oleh pengguna selain root akan menjadi milik root, dan pengguna tersebut mungkin tidak dapat lagi membaca atau menulisnya.</string>
     <string name="runtime_switch_confirm">Beralih</string>
     <string name="runtime_switch_stop_confirm">Hentikan dan beralih</string>
     <string name="runtime_from_chroot_body">Setelah beralih, beberapa program mungkin tidak dapat berjalan. Ini disebabkan oleh perbedaan cara menjalankan; tidak perlu dilaporkan, laporan pun tidak dapat memperbaikinya.</string>

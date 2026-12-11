@@ -102,6 +102,8 @@ private enum class CatalogFilter(val label: Int) {
 @Composable
 internal fun CreateEnvironmentScreen(
     onExit: () -> Unit,
+    /** Whether debug tools let chroot environments move back; passed to the runtime choice. */
+    chrootCanLeave: Boolean,
     /** Distribution, name, runtime, the runtimes the package declared (null for all), the profile,
      *  the catalog entry to download — null for local imports and example packages — and the
      *  plugin runtime when [RuntimeKind.Plugin] was picked. */
@@ -558,6 +560,7 @@ internal fun CreateEnvironmentScreen(
                                         // A profile belongs to one runtime; a new runtime starts from its default.
                                         profileId = null
                                     },
+                                    chrootCanLeave = chrootCanLeave,
                                     checks = checks,
                                     declared = declaredRuntimes,
                                     onRequestRoot = onRequestRoot,

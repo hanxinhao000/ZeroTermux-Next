@@ -172,6 +172,7 @@ internal fun ZeroTermuxApp(
     val sshKeys by model.sshKeys.keys.collectAsStateWithLifecycle()
     val ai by model.ai.settings.collectAsStateWithLifecycle()
     val profiles by model.profiles.profiles.collectAsStateWithLifecycle()
+    val chrootCanLeave by model.chrootCanLeave.collectAsStateWithLifecycle()
     val catalogState by model.catalogRepository.state.collectAsStateWithLifecycle()
     val rootfsInstallStates by model.rootfsInstalls.states.collectAsStateWithLifecycle()
     val runtimeChecks by model.runtimeChecks.collectAsStateWithLifecycle()
@@ -1070,6 +1071,7 @@ internal fun ZeroTermuxApp(
                 }
             } else if (key.page == Page.Creation) {
                 CreateEnvironmentScreen(
+                    chrootCanLeave = chrootCanLeave,
                     initialDistribution = nav.createFor,
                     existingNames = snapshot.environments.map { it.displayName() },
                     onExit = ::closePage,
@@ -1233,8 +1235,7 @@ internal fun ZeroTermuxApp(
                     Page.Details -> if (environment != null) {
                         EnvironmentDetails(
                             environment = environment,
-                            // Wired to the debug tools switch once the backend keeps it (h5-switch).
-                            chrootCanLeave = false,
+                            chrootCanLeave = chrootCanLeave,
                             sessions = snapshot.terminalsOf(environment.id),
                             plugins = pluginsInstalledFor(pluginEntries, installedPlugins, environment),
                             infoRows = rememberPluginInfoRows(environment, realPlugins, model.pluginRuntime, profiles),
@@ -1521,6 +1522,7 @@ internal fun ZeroTermuxApp(
     if (runtimeEnvironment != null) {
         RuntimeDialog(
             environment = runtimeEnvironment,
+            chrootCanLeave = chrootCanLeave,
             checks = runtimeChecks,
             onRequestRoot = model::requestRoot,
             onDismiss = { runtimeTarget = null },

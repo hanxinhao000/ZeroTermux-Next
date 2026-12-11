@@ -348,19 +348,32 @@ internal fun SettingsRoute(
                 modifier = modifier,
             )
         }
-        Page.Debug -> DebugPage(
-            // The master switch first; every fault switch sits under it and only shows while on.
-            toggles = listOf(DebugToggle(R.string.mock_data, showExamples, onChange = model::setExamples)) +
-                if (showExamples) {
-                    model.debugSwitches.map { (label, flow) ->
-                        val checked by flow.collectAsStateWithLifecycle()
-                        DebugToggle(label, checked) { flow.value = it }
-                    }
-                } else {
-                    emptyList()
-                },
-            modifier = modifier,
-        )
+        Page.Debug -> {
+            val chrootCanLeave by model.chrootCanLeave.collectAsStateWithLifecycle()
+            DebugPage(
+                // The master switch first; every fault switch sits under it and only shows while on.
+                // Letting chroot environments move back is about real environments, so it stays last
+                // and shows whether or not mock data is on.
+                toggles = listOf(DebugToggle(R.string.mock_data, showExamples, onChange = model::setExamples)) +
+                    (
+                        if (showExamples) {
+                            model.debugSwitches.map { (label, flow) ->
+                                val checked by flow.collectAsStateWithLifecycle()
+                                DebugToggle(label, checked) { flow.value = it }
+                            }
+                        } else {
+                            emptyList()
+                        }
+                        ) +
+                    DebugToggle(
+                        R.string.chroot_can_leave,
+                        chrootCanLeave,
+                        warning = R.string.chroot_can_leave_body,
+                        onChange = model::setChrootCanLeave,
+                    ),
+                modifier = modifier,
+            )
+        }
         Page.Ai -> AiSettingsPage(
             settings = ai,
             onEnabled = model.ai::setEnabled,

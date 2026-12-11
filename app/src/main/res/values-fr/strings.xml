@@ -21,6 +21,7 @@
     <string name="runtime_chroot">Environnement chroot (SU)</string>
     <string name="runtime_chroot_choice">Environnement chroot</string>
     <string name="runtime_chroot_body">Fonctionne à vitesse native avec des montages configurés via su ; les modifications effectuées en root peuvent affecter Android. Une fois choisi, l\'environnement ne peut plus passer à PRoot ni à chroot-ng.</string>
+    <string name="runtime_chroot_body_switchable">Fonctionne à vitesse native avec des montages configurés via su ; les modifications effectuées en root peuvent affecter Android.</string>
     <string name="runtime_plugin">Environnement de plugin</string>
     <string name="runtime_plugin_provided">Fourni par %1$s</string>
     <string name="runtime_root">Root requis</string>
@@ -85,6 +86,7 @@
     <string name="runtime_no_root">Root non requis</string>
     <string name="runtime_switch_title">Passer à %1$s</string>
     <string name="runtime_to_chroot_body">Après le changement, l\'environnement ne pourra plus revenir à PRoot ni à chroot-ng. Les fichiers créés par des utilisateurs autres que root appartiendront à root, et ces utilisateurs risquent de ne plus pouvoir les lire ni les modifier.</string>
+    <string name="runtime_to_chroot_body_switchable">Les fichiers créés par des utilisateurs autres que root appartiendront à root, et ces utilisateurs risquent de ne plus pouvoir les lire ni les modifier.</string>
     <string name="runtime_switch_confirm">Changer</string>
     <string name="runtime_switch_stop_confirm">Arrêter et changer</string>
     <string name="runtime_from_chroot_body">Après le changement, certains programmes peuvent ne pas fonctionner. Cela vient de la différence entre les modes d\'exécution ; inutile de le signaler, un signalement ne permettrait pas de le corriger.</string>
