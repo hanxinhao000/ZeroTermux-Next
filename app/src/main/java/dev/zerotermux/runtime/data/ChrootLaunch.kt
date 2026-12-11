@@ -111,6 +111,9 @@ internal object ChrootLaunch {
             require(hostname.isNotBlank()) { "hostname must not be blank" }
             argv += listOf("-t", hostname)
         }
+        for (flag in cgroupOffFlags(options)) {
+            argv += listOf("--set-flag", flag)
+        }
         options.memoryLimitMb?.let {
             require(it > 0) { "memoryLimitMb must be positive: $it" }
             argv += listOf("-l", "memory=${it}M")
@@ -231,6 +234,29 @@ internal object ChrootLaunch {
             $command
         """.trimIndent() + "\n"
         return suScriptSpec(paths, script, mountMaster = true)
+    }
+
+    /**
+     * The `no_*_cgroup` feature flags for the controllers [options] leaves
+     * unlimited. ruri joins every cgroup controller it detects even when no
+     * limit is configured, and on Android the v1 mounts under /dev make
+     * detection succeed while the attach itself fails — one warning per
+     * launch. The app exposes only memory and cpupercent limits, so the
+     * other controllers are always off and those two follow their options.
+     * The blanket `no_cgroup` flag is not an option: with unshare ruri
+     * replaces the per-controller setup with setup_cgroup2, which exits the
+     * process when /sys/fs/cgroup is not a writable cgroup2.
+     */
+    private fun cgroupOffFlags(options: ChrootOptions): List<String> {
+        val flags = mutableListOf(
+            "no_cpuset_cgroup",
+            "no_pids_cgroup",
+            "no_io_cgroup",
+            "no_freezer_cgroup",
+        )
+        if (options.memoryLimitMb == null) flags += "no_memory_cgroup"
+        if (options.cpuPercent == null) flags += "no_cpupercent_cgroup"
+        return flags
     }
 
     private fun ruriPath(paths: RuntimePaths) = "${paths.nativeLibraryDir}/libruri.so"

@@ -65,6 +65,21 @@ class RuriLaunchTest {
         return env
     }
 
+    /** The feature-flag names passed through `--set-flag`. */
+    private fun setFlags(args: List<String>): List<String> {
+        val flags = mutableListOf<String>()
+        var i = 0
+        while (i + 1 < args.size) {
+            if (args[i] == "--set-flag") {
+                flags += args[i + 1]
+                i += 2
+            } else {
+                i++
+            }
+        }
+        return flags
+    }
+
     private fun expectIllegalArgument(block: () -> Unit) {
         try {
             block()
@@ -87,7 +102,11 @@ class RuriLaunchTest {
         // outlive the app process and a later ruri -U can still see them.
         assertEquals(listOf("--mount-master"), spec.arguments)
         assertEquals(
-            "exec '$nld/libruri.so' -u -m BIND:/sdcard /sdcard " +
+            "exec '$nld/libruri.so' -u " +
+                "--set-flag no_cpuset_cgroup --set-flag no_pids_cgroup " +
+                "--set-flag no_io_cgroup --set-flag no_freezer_cgroup " +
+                "--set-flag no_memory_cgroup --set-flag no_cpupercent_cgroup " +
+                "-m BIND:/sdcard /sdcard " +
                 "-e HOME /root -e USER root " +
                 "-e PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin " +
                 "-e TERM xterm-256color -e LANG C.UTF-8 " +
@@ -101,6 +120,12 @@ class RuriLaunchTest {
         assertEquals(
             listOf(
                 "-u",
+                "--set-flag", "no_cpuset_cgroup",
+                "--set-flag", "no_pids_cgroup",
+                "--set-flag", "no_io_cgroup",
+                "--set-flag", "no_freezer_cgroup",
+                "--set-flag", "no_memory_cgroup",
+                "--set-flag", "no_cpupercent_cgroup",
                 "-m", "BIND:/sdcard", "/sdcard",
                 "-e", "HOME", "/root",
                 "-e", "USER", "root",
@@ -161,6 +186,42 @@ class RuriLaunchTest {
         assertEquals("-l", args[memory - 1])
         val cpu = args.indexOf("cpupercent=50")
         assertEquals("-l", args[cpu - 1])
+    }
+
+    @Test
+    fun `cgroup flags disable only the controllers without a limit`() {
+        // ruri joins every detected controller even without a configured
+        // limit; the app can only set memory and cpupercent, so the rest
+        // must be switched off or each launch prints an attach warning.
+        assertEquals(
+            listOf(
+                "no_cpuset_cgroup",
+                "no_pids_cgroup",
+                "no_io_cgroup",
+                "no_freezer_cgroup",
+                "no_memory_cgroup",
+                "no_cpupercent_cgroup",
+            ),
+            setFlags(argv()),
+        )
+        assertEquals(
+            listOf("no_cpuset_cgroup", "no_pids_cgroup", "no_io_cgroup", "no_freezer_cgroup"),
+            setFlags(argv(ChrootOptions(memoryLimitMb = 512, cpuPercent = 50))),
+        )
+        assertEquals(
+            listOf(
+                "no_cpuset_cgroup",
+                "no_pids_cgroup",
+                "no_io_cgroup",
+                "no_freezer_cgroup",
+                "no_cpupercent_cgroup",
+            ),
+            setFlags(argv(ChrootOptions(memoryLimitMb = 512))),
+        )
+        // The blanket no_cgroup flag is never emitted: on unshare containers
+        // it reroutes the setup into setup_cgroup2, which exits when
+        // /sys/fs/cgroup is not a writable cgroup2.
+        assertFalse(setFlags(argv()).contains("no_cgroup"))
     }
 
     @Test
@@ -290,6 +351,9 @@ class RuriLaunchTest {
         )
         assertEquals(
             "exec '$nld/libruri.so' " +
+                "--set-flag no_cpuset_cgroup --set-flag no_pids_cgroup " +
+                "--set-flag no_io_cgroup --set-flag no_freezer_cgroup " +
+                "--set-flag no_memory_cgroup --set-flag no_cpupercent_cgroup " +
                 "-e HOME /root -e USER root " +
                 "-e PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin " +
                 "-e TERM xterm-256color -e LANG C.UTF-8 " +
