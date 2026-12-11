@@ -236,22 +236,51 @@ internal class EnvironmentExporter(
                 exportCompressor(counting.buffered()).use { zst ->
                     val buffer = ByteArray(EXPORT_BUFFER_BYTES)
                     var lastProgressAt = 0L
+                    var lastProgressPacked = 0L
+                    var flushWindowBytes = EXPORT_FLUSH_INPUT_BYTES
+                    var pendingFlushBytes = 0L
+                    var packedAtLastCheck = 0L
                     while (true) {
                         checkActive()
                         val read = input.read(buffer)
                         if (read < 0) break
                         zst.write(buffer, 0, read)
+                        pendingFlushBytes += read
+                        if (pendingFlushBytes >= flushWindowBytes) {
+                            pendingFlushBytes = 0
+                            // Multi-worker zstd parks compressed output inside its job
+                            // pipeline until a job boundary (~34 MiB of input at level 9),
+                            // so a smaller feed writes nothing to the document until
+                            // close. While packed stays put the loop flushes to force a
+                            // boundary — and doubles the check window each time, so the
+                            // flushes stop once jobs complete on their own. A fixed
+                            // cadence instead keeps chopping jobs and measured ~4x
+                            // slower on compressible input.
+                            if (packed == packedAtLastCheck) {
+                                zst.flush()
+                                flushWindowBytes *= 2
+                            }
+                            packedAtLastCheck = packed
+                        }
                         // Progress is a UI signal, not a byte counter: publishing every
                         // read chunk recompose-storms the details page and starves the
-                        // nice-20 packer on multi-core devices, so it updates at a fixed
-                        // cadence instead.
+                        // nice-20 packer on multi-core devices, so it updates on a time
+                        // cadence — and on compressed-byte growth, so an export that
+                        // finishes inside one cadence window still reports real numbers.
                         val now = System.nanoTime()
-                        if (now - lastProgressAt >= EXPORT_PROGRESS_INTERVAL_NS) {
+                        val advanced = packed - lastProgressPacked >=
+                            maxOf(lastProgressPacked / 2, EXPORT_PROGRESS_MIN_ADVANCE_BYTES)
+                        if (now - lastProgressAt >= EXPORT_PROGRESS_INTERVAL_NS || advanced) {
                             setState(id, ExportJob.Running(packed))
                             lastProgressAt = now
+                            lastProgressPacked = packed
                         }
                     }
                 }
+                // The encoder's tail flushes on close, after the loop's last chance to
+                // publish — report the finished count so progress lands on the file's
+                // real size instead of stopping short of it.
+                setState(id, ExportJob.Running(packed))
                 writeOk = true
                 process.waitFor()
             } catch (e: CancellationException) {
@@ -547,6 +576,12 @@ internal class EnvironmentExporter(
 
         /** Progress publishes at ~5 Hz; faster only churns the UI and starves the packer. */
         private const val EXPORT_PROGRESS_INTERVAL_NS = 200_000_000L
+
+        /** Compressed bytes that force a publish between timer ticks; the step scales with progress. */
+        private const val EXPORT_PROGRESS_MIN_ADVANCE_BYTES = 256L * 1024
+
+        /** First uncompressed-input window between parked-output checks; it doubles per flush. */
+        private const val EXPORT_FLUSH_INPUT_BYTES = 4L * 1024 * 1024
     }
 }
 
