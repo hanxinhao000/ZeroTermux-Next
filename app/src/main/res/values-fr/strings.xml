@@ -482,6 +482,7 @@
     <string name="plugin_script_exit">Le script du plugin s\'est terminé avec une erreur.</string>
     <string name="plugin_script_invalid">Le plugin a renvoyé une réponse illisible.</string>
     <string name="plugin_script_early_exit">Le script du plugin s\'est terminé avant d\'être prêt.</string>
+    <string name="plugin_script_kill">Les processus du plugin n\'ont pas pu être arrêtés.</string>
     <string name="plugin_script_unsupported">Ce plugin ne peut pas s\'exécuter ici.</string>
     <string name="plugin_tasks">Tâches en arrière-plan</string>
     <string name="plugin_task_schedule">Toutes les %1$d minutes</string>

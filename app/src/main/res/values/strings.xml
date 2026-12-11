@@ -564,6 +564,7 @@
     <string name="plugin_script_exit">The plugin script ended with an error.</string>
     <string name="plugin_script_invalid">The plugin returned an unreadable response.</string>
     <string name="plugin_script_early_exit">The plugin script ended before it was ready.</string>
+    <string name="plugin_script_kill">The plugin\'s processes could not be stopped.</string>
     <string name="plugin_script_unsupported">This plugin cannot run here.</string>
     <string name="plugin_tasks">Background tasks</string>
     <string name="plugin_task_schedule">Every %1$d minutes</string>

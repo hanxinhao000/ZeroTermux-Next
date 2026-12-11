@@ -482,6 +482,7 @@
     <string name="plugin_script_exit">プラグインのスクリプトがエラーで終了しました。</string>
     <string name="plugin_script_invalid">プラグインが読み取れない応答を返しました。</string>
     <string name="plugin_script_early_exit">プラグインスクリプトが準備完了前に終了しました。</string>
+    <string name="plugin_script_kill">プラグインのプロセスを停止できませんでした。</string>
     <string name="plugin_script_unsupported">このプラグインはここでは実行できません。</string>
     <string name="plugin_tasks">バックグラウンドタスク</string>
     <string name="plugin_task_schedule">%1$d 分ごと</string>

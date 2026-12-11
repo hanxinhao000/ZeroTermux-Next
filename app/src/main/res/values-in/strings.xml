@@ -482,6 +482,7 @@
     <string name="plugin_script_exit">Skrip plugin berakhir dengan kesalahan.</string>
     <string name="plugin_script_invalid">Plugin mengembalikan respons yang tidak dapat dibaca.</string>
     <string name="plugin_script_early_exit">Skrip plugin berakhir sebelum siap.</string>
+    <string name="plugin_script_kill">Proses plugin tidak dapat dihentikan.</string>
     <string name="plugin_script_unsupported">Plugin ini tidak dapat berjalan di sini.</string>
     <string name="plugin_tasks">Tugas latar belakang</string>
     <string name="plugin_task_schedule">Setiap %1$d menit</string>

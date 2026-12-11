@@ -482,6 +482,7 @@
     <string name="plugin_script_exit">플러그인 스크립트가 오류로 종료되었습니다.</string>
     <string name="plugin_script_invalid">플러그인이 읽을 수 없는 응답을 반환했습니다.</string>
     <string name="plugin_script_early_exit">플러그인 스크립트가 준비되기 전에 종료되었습니다.</string>
+    <string name="plugin_script_kill">플러그인 프로세스를 중지할 수 없습니다.</string>
     <string name="plugin_script_unsupported">이 플러그인은 여기서 실행할 수 없습니다.</string>
     <string name="plugin_tasks">백그라운드 작업</string>
     <string name="plugin_task_schedule">%1$d분마다</string>

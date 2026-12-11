@@ -163,6 +163,8 @@ internal enum class ScriptFailureKind {
     MissingOk,
     /** A persistent call's process exited before it could be handed to the caller. */
     EarlyExit,
+    /** The run was cancelled but its processes could not be ended. */
+    KillFailed,
 }
 
 /**

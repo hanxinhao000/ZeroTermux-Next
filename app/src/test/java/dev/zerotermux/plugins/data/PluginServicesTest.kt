@@ -663,7 +663,7 @@ class PluginServicesTest {
             ),
             events.toList(),
         )
-        ready.call.close()
+        assertNull(ready.call.close())
     }
 
     @Test

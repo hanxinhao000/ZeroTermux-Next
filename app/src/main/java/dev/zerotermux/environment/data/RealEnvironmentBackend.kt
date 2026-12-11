@@ -393,7 +393,11 @@ internal class RealEnvironmentBackend(
                 pluginAdopted.remove(id)
                 pluginRunning.remove(id)
             }
-            stale?.let { call -> scope.launch { call.close() } }
+            stale?.let { call ->
+                scope.launch {
+                    call.close()?.let { Log.w(TAG, "plugin runtime cleanup failed", it) }
+                }
+            }
             PluginSessionCommands.clear(id)
             if (env.rootfs != null && rootfsInstaller.stateOf(id) is RootfsInstall.Failed) {
                 rootfsInstaller.reset(id)
@@ -1028,7 +1032,9 @@ internal class RealEnvironmentBackend(
                     is PluginRuntimeCall.Ready -> {
                         val response = started.response
                         if (!response.ok) {
-                            started.call.close()
+                            started.call.close()?.let {
+                                Log.w(TAG, "plugin runtime cleanup failed", it)
+                            }
                             failStart(
                                 env.id,
                                 EnvironmentFailure.PluginScript(response.error ?: response.message),
@@ -1069,7 +1075,7 @@ internal class RealEnvironmentBackend(
             )
         }
         val call = synchronized(lock) { pluginRunning.remove(env.id) }
-        call?.close()
+        call?.close()?.let { Log.w(TAG, "plugin runtime cleanup failed", it) }
         synchronized(lock) {
             pluginRunningSince.remove(env.id)
             pluginAdopted.remove(env.id)
@@ -1087,7 +1093,7 @@ internal class RealEnvironmentBackend(
             )
         }
         val call = synchronized(lock) { pluginRunning.remove(env.id) }
-        call?.close()
+        call?.close()?.let { Log.w(TAG, "plugin runtime cleanup failed", it) }
         synchronized(lock) {
             pluginRunningSince.remove(env.id)
             pluginAdopted.remove(env.id)
@@ -1132,7 +1138,11 @@ internal class RealEnvironmentBackend(
                 pluginRunningSince.remove(env.id)
                 pluginRunning.remove(env.id)
             }
-            stale?.let { call -> scope.launch { call.close() } }
+            stale?.let { call ->
+                scope.launch {
+                    call.close()?.let { Log.w(TAG, "plugin runtime cleanup failed", it) }
+                }
+            }
             PluginSessionCommands.clear(env.id)
         }
         refresh()
@@ -1210,7 +1220,11 @@ internal class RealEnvironmentBackend(
                         pluginRunningSince.remove(id)
                         pluginRunning.remove(id)
                     }
-                    call?.let { scope.launch { it.close() } }
+                    call?.let {
+                        scope.launch {
+                            it.close()?.let { error -> Log.w(TAG, "plugin runtime cleanup failed", error) }
+                        }
+                    }
                     PluginSessionCommands.clear(id)
                     failStart(id, EnvironmentFailure.PluginScript(response.message ?: response.error))
                     refresh()
@@ -1236,7 +1250,11 @@ internal class RealEnvironmentBackend(
             pluginRunningSince.remove(id)
             pluginRunning.remove(id)
         }
-        call?.let { scope.launch { it.close() } }
+        call?.let {
+            scope.launch {
+                it.close()?.let { error -> Log.w(TAG, "plugin runtime cleanup failed", error) }
+            }
+        }
         PluginSessionCommands.clear(id)
         terminals.filter { it.environmentId == id }.map { it.id }.forEach(sessions::close)
         refresh()
@@ -1403,7 +1421,11 @@ internal class RealEnvironmentBackend(
     private suspend fun runChrootTeardown(env: LinuxEnvironment): Boolean {
         val rootfs = environmentRootfsDir(filesDir, env).path
         val mounts = withContext(Dispatchers.IO) { procMounts() }
-        if (!ChrootLaunch.teardownNeeded(rootfs, mounts)) return true
+        if (!ChrootLaunch.teardownNeeded(rootfs, mounts)) {
+            // A stray `.ruri_umounted` needs no handling here: ruri removes it
+            // on the next launch and exports exclude it.
+            return true
+        }
         // Ruri state exists but su cannot run it: the files cannot be cleaned, so the
         // caller must fail honestly rather than delete around the immutable .rurienv.
         val freshPaths = suPaths()

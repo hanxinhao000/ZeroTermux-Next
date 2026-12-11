@@ -863,6 +863,61 @@ class PluginScriptTest {
         ProcessBuilder("kill", "-0", pid).start().waitFor() == 0
     }.getOrDefault(false)
 
+    /** Whether the spawn wrapper can put the engine in its own session on this host. */
+    private fun setsidAvailable(): Boolean = runCatching {
+        ProcessBuilder("sh", "-c", "command -v setsid >/dev/null 2>&1")
+            .start().waitFor() == 0
+    }.getOrDefault(false)
+
+    /** The orphan's parent pid from /proc, or -1 where /proc is absent or the pid is gone. */
+    private fun parentPid(pid: String): Long = runCatching {
+        val stat = File("/proc/$pid/stat").readText()
+        val close = stat.lastIndexOf(')')
+        stat.substring(close + 1).trim().split(Regex("\\s+"))[1].toLong()
+    }.getOrDefault(-1)
+
+    @Test
+    fun persistentCloseAfterEngineExitKillsSessionOrphans() = runBlocking {
+        // The engine answers, lingers, then exits; the background sleep is
+        // reparented to init before close() runs, so the ancestry snapshot finds
+        // nothing. The session the spawn wrapper gave the engine still reaches it —
+        // where setsid exists.
+        assumeTrue("setsid is required", setsidAvailable())
+        val pidFile = File.createTempFile("zt-orphan-pid-", null)
+        pidFile.delete()
+        // The engine must still be alive when the response lands — runPersistent
+        // reports a supervisor that exits right after answering as a failure —
+        // so it lingers a moment, then exits and leaves the orphan behind.
+        val result = PluginScriptRunner.runPersistent(
+            shSpec(
+                "sleep 300 & echo \$! >'${pidFile.path}'; " +
+                    "printf '%s\\n' '{\"ok\":true}'; sleep 2; exit 0",
+            ),
+            requestJson(PluginKind.RuntimeStart),
+            responseTimeoutMs = 10_000,
+        )
+        val ready = result as PluginScriptRunner.PersistentScriptResult.Ready
+        try {
+            // Wait until the engine is gone and the orphan reparented — exactly the
+            // state in which descendantsOf() can no longer reach it.
+            val aliveDeadline = System.currentTimeMillis() + 5_000
+            while (ready.call.alive && System.currentTimeMillis() < aliveDeadline) delay(20)
+            assertFalse("engine still alive", ready.call.alive)
+            assertTrue("orphan pid missing", pidFile.isFile)
+            val orphan = pidFile.readText().trim()
+            val reparentDeadline = System.currentTimeMillis() + 5_000
+            while (parentPid(orphan) != 1L && System.currentTimeMillis() < reparentDeadline) delay(20)
+            assertEquals("orphan was not reparented", 1L, parentPid(orphan))
+            ready.call.close()
+            val deadDeadline = System.currentTimeMillis() + 8_000
+            while (processAlive(orphan) && System.currentTimeMillis() < deadDeadline) delay(50)
+            assertFalse("orphan $orphan survived close()", processAlive(orphan))
+        } finally {
+            ready.call.close()
+            pidFile.delete()
+        }
+    }
+
     @Test
     fun runnerReturnsWhenAGrandchildHoldsThePipes() = runBlocking {
         // The engine exits 0 at once; the background sleep inherits both pipes and would
@@ -978,6 +1033,195 @@ class PluginScriptTest {
         }
     }
 
+    /**
+     * A su spec whose engine sleeps forever with an orphaned background sleep:
+     * the timeout sweep must reach both through a fresh su — the app's own uid
+     * cannot signal root-owned processes. [suBody] is the fake su's stdin
+     * filter; it sees the launch script and every kill script alike.
+     */
+    private fun suKillFixture(
+        dir: File,
+        suBody: String,
+        orphanFile: File,
+        engineFile: File,
+    ): LaunchSpec {
+        val su = File(dir, "su")
+        su.writeText("#!/bin/sh\n$suBody\n")
+        assertTrue(su.setExecutable(true))
+        engineFile.writeText(
+            "#!/bin/sh\n" +
+                "sleep 300 & echo \$! >'${orphanFile.path}'\n" +
+                "echo \$\$ >'${File(dir, "engine.pid").path}'\n" +
+                "exec sleep 300\n",
+        )
+        assertTrue(engineFile.setExecutable(true))
+        return LaunchSpec(
+            executable = su.absolutePath,
+            arguments = listOf("--mount-master"),
+            environment = mapOf("PATH" to "/usr/bin:/bin"),
+            workingDirectory = dir.absolutePath,
+            stdinScript = "exec '${engineFile.absolutePath}'\n",
+        )
+    }
+
+    private fun dirFile(dir: File, name: String): File = File(dir, name)
+
+    private fun killPids(vararg pids: String) {
+        pids.filter { it.isNotBlank() }.forEach {
+            ProcessBuilder("kill", "-9", it).start().waitFor()
+        }
+    }
+
+    @Test
+    fun suSpecTimeoutKillsTheSessionThroughSu() = runBlocking {
+        // Before the fix the timeout sweep signalled as the app uid: on a real
+        // chroot the engine and its orphan are root-owned, so both survived.
+        // The fake su tees every stdin script to a log — a `kill` line there
+        // proves the sweep went through the root channel.
+        assumeTrue("/bin/sh is required", File("/bin/sh").canExecute())
+        val dir = File(System.getProperty("java.io.tmpdir"), "zt-su-kill-${System.nanoTime()}")
+        assertTrue(dir.mkdirs())
+        val orphanFile = dirFile(dir, "orphan.pid")
+        try {
+            val suLog = dirFile(dir, "su.log")
+            val spec = suKillFixture(
+                dir,
+                "tee -a '${suLog.path}' | /bin/sh",
+                orphanFile,
+                dirFile(dir, "engine.sh"),
+            )
+            val result = PluginScriptRunner.run(spec, requestJson(), timeoutMs = 1_500)
+            val failed = result as PluginScriptResult.Failed
+            assertEquals(ScriptFailureKind.Timeout, failed.failure.kind)
+            val orphan = orphanFile.readText().trim()
+            val deadDeadline = System.currentTimeMillis() + 5_000
+            while (processAlive(orphan) && System.currentTimeMillis() < deadDeadline) delay(50)
+            assertFalse("orphan $orphan survived the timeout kill", processAlive(orphan))
+            val logged = suLog.readText()
+            assertTrue(
+                "no kill script reached su:\n$logged",
+                logged.contains("kill -15") || logged.contains("kill -9"),
+            )
+        } finally {
+            killPids(
+                runCatching { orphanFile.readText().trim() }.getOrDefault(""),
+                runCatching { dirFile(dir, "engine.pid").readText().trim() }.getOrDefault(""),
+            )
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun suSpecKillFailureIsReportedWhenProcessesSurvive() = runBlocking {
+        // The fake su swallows every `kill` line, so SIGKILL changes nothing:
+        // the post-kill /proc verification must find the survivors and the
+        // timeout result's stderr tail must carry the cleanup failure. The
+        // verification reads /proc, so hosts without it cannot exercise it.
+        assumeTrue("/bin/sh is required", File("/bin/sh").canExecute())
+        assumeTrue("/proc is required", File("/proc").isDirectory)
+        val dir = File(System.getProperty("java.io.tmpdir"), "zt-su-kill-${System.nanoTime()}")
+        assertTrue(dir.mkdirs())
+        val orphanFile = dirFile(dir, "orphan.pid")
+        try {
+            val spec = suKillFixture(
+                dir,
+                "grep -v '^kill ' | /bin/sh",
+                orphanFile,
+                dirFile(dir, "engine.sh"),
+            )
+            val result = PluginScriptRunner.run(spec, requestJson(), timeoutMs = 1_200)
+            val failed = result as PluginScriptResult.Failed
+            assertEquals(ScriptFailureKind.Timeout, failed.failure.kind)
+            assertTrue(
+                "cleanup failure missing from stderr tail: ${failed.failure.stderrTail}",
+                failed.failure.stderrTail.contains("cleanup failed"),
+            )
+            val orphan = orphanFile.readText().trim()
+            assertTrue("orphan $orphan should still be alive", processAlive(orphan))
+        } finally {
+            killPids(
+                runCatching { orphanFile.readText().trim() }.getOrDefault(""),
+                runCatching { dirFile(dir, "engine.pid").readText().trim() }.getOrDefault(""),
+            )
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun suSpecKillFailureIsReportedWhenSuRefuses() = runBlocking {
+        // The fake su passes the launch script through but refuses anything
+        // starting with `kill` — a revoked or broken su must surface the same
+        // way, and the refusal must land on the result's stderr tail.
+        assumeTrue("/bin/sh is required", File("/bin/sh").canExecute())
+        val dir = File(System.getProperty("java.io.tmpdir"), "zt-su-kill-${System.nanoTime()}")
+        assertTrue(dir.mkdirs())
+        val orphanFile = dirFile(dir, "orphan.pid")
+        try {
+            val spec = suKillFixture(
+                dir,
+                "IFS= read -r first || exit 1\n" +
+                    "case \"\$first\" in\n" +
+                    "  kill*) echo refused >&2; exit 1 ;;\n" +
+                    "esac\n" +
+                    "{ printf '%s\\n' \"\$first\"; cat; } | /bin/sh",
+                orphanFile,
+                dirFile(dir, "engine.sh"),
+            )
+            val result = PluginScriptRunner.run(spec, requestJson(), timeoutMs = 1_200)
+            val failed = result as PluginScriptResult.Failed
+            assertEquals(ScriptFailureKind.Timeout, failed.failure.kind)
+            assertTrue(
+                "cleanup failure missing from stderr tail: ${failed.failure.stderrTail}",
+                failed.failure.stderrTail.contains("cleanup failed"),
+            )
+            val orphan = orphanFile.readText().trim()
+            assertTrue("orphan $orphan should still be alive", processAlive(orphan))
+        } finally {
+            killPids(
+                runCatching { orphanFile.readText().trim() }.getOrDefault(""),
+                runCatching { dirFile(dir, "engine.pid").readText().trim() }.getOrDefault(""),
+            )
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun suSpecSpawnReportsTheEnginePidForTheRootKill() = runBlocking {
+        // The su shell's preamble records `<engine pid> <start time>` before its
+        // `exec`; Spawned latches them so the root kill sweep can name the engine
+        // even where the app's own /proc cannot see su-rooted processes. The
+        // recorded pid must be the engine's own — engine.sh writes the same
+        // number to engine.pid once it runs.
+        assumeTrue("/bin/sh is required", File("/bin/sh").canExecute())
+        assumeTrue("/proc is required", File("/proc").isDirectory)
+        val dir = File(System.getProperty("java.io.tmpdir"), "zt-su-epid-${System.nanoTime()}")
+        assertTrue(dir.mkdirs())
+        val orphanFile = dirFile(dir, "orphan.pid")
+        try {
+            val spec = suKillFixture(dir, "/bin/sh", orphanFile, dirFile(dir, "engine.sh"))
+            val spawned = PluginScriptRunner.spawn(spec)
+            try {
+                assertNotNull(spawned.enginePid)
+                assertNotNull(spawned.engineStartTime)
+                val enginePidFile = dirFile(dir, "engine.pid")
+                val deadline = System.currentTimeMillis() + 5_000
+                while (!enginePidFile.isFile && System.currentTimeMillis() < deadline) delay(20)
+                assertEquals(
+                    enginePidFile.readText().trim().toLong(),
+                    spawned.enginePid,
+                )
+                assertTrue(processAlive(spawned.enginePid.toString()))
+            } finally {
+                killPids(
+                    runCatching { orphanFile.readText().trim() }.getOrDefault(""),
+                    runCatching { dirFile(dir, "engine.pid").readText().trim() }.getOrDefault(""),
+                )
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     // endregion
 
     // region response fields and persistent calls
@@ -1003,7 +1247,7 @@ class PluginScriptTest {
         assertTrue(ready.response.ok)
         assertEquals("serve", ready.response.command)
         assertTrue(ready.call.alive)
-        ready.call.close()
+        assertNull(ready.call.close())
     }
 
     @Test
@@ -1018,7 +1262,7 @@ class PluginScriptTest {
         )
         val ready = result as PluginScriptRunner.PersistentScriptResult.Ready
         assertTrue(ready.call.alive)
-        ready.call.close()
+        assertNull(ready.call.close())
     }
 
     @Test

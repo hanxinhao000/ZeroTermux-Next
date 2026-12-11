@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins.data
 
+import android.util.Log
 import dev.zerotermux.common.RepairMode
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
@@ -15,6 +16,7 @@ import dev.zerotermux.plugins.PluginServices
 import dev.zerotermux.plugins.ServiceContribution
 import dev.zerotermux.plugins.openablePluginUri
 import dev.zerotermux.plugins.serviceSpecsFor
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -254,7 +256,7 @@ internal class PluginServiceManager(
         ) { event -> onServiceEvent(instance, event) }
         if (!instance.live) {
             // Stopped while the start was in flight: nothing may stay alive.
-            (result as? PluginRuntimeCall.Ready)?.call?.close()
+            (result as? PluginRuntimeCall.Ready)?.call?.close()?.let { logKillFailure(it) }
             return
         }
         when (result) {
@@ -273,11 +275,11 @@ internal class PluginServiceManager(
                     }
                 }
                 if (!committed) {
-                    result.call.close()
+                    result.call.close()?.let { logKillFailure(it) }
                     return
                 }
                 if (!response.ok) {
-                    result.call.close()
+                    result.call.close()?.let { logKillFailure(it) }
                     failStart(instance, response.error ?: response.message)
                     return
                 }
@@ -311,8 +313,16 @@ internal class PluginServiceManager(
         ) {
             backend.stopService(plugin, env, profiles.value.profileFor(env), instance.service)
         }
-        instance.call?.close()
+        instance.call?.close()?.let { logKillFailure(it) }
         _states.update { it + (instance.key to PluginServiceState.NotRunning) }
+    }
+
+    private fun logKillFailure(error: IOException) {
+        Log.w(TAG, "plugin service process cleanup failed", error)
+    }
+
+    private companion object {
+        const val TAG = "PluginServices"
     }
 
     /** A start that failed or was refused stays down until restart or the next environment start. */

@@ -77,5 +77,6 @@ internal fun scriptFailureText(kind: ScriptFailureKind?): String = when (kind) {
     ScriptFailureKind.InvalidJson, ScriptFailureKind.MissingOk ->
         stringResource(R.string.plugin_script_invalid)
     ScriptFailureKind.EarlyExit -> stringResource(R.string.plugin_script_early_exit)
+    ScriptFailureKind.KillFailed -> stringResource(R.string.plugin_script_kill)
     null -> stringResource(R.string.plugin_script_failed)
 }

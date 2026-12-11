@@ -529,6 +529,7 @@
     <string name="plugin_script_exit">插件脚本运行出错。</string>
     <string name="plugin_script_invalid">插件返回的内容无法读取。</string>
     <string name="plugin_script_early_exit">插件脚本在准备就绪前结束了。</string>
+    <string name="plugin_script_kill">无法结束插件的进程。</string>
     <string name="plugin_script_unsupported">此插件无法在当前环境运行。</string>
     <string name="plugin_tasks">后台任务</string>
     <string name="plugin_task_schedule">每 %1$d 分钟</string>

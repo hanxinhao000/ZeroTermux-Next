@@ -496,6 +496,7 @@ plugin_script_output,,The plugin produced too much output.,插件输出的内容
 plugin_script_exit,,The plugin script ended with an error.,插件脚本运行出错。,プラグインのスクリプトがエラーで終了しました。,
 plugin_script_invalid,,The plugin returned an unreadable response.,插件返回的内容无法读取。,プラグインが読み取れない応答を返しました。,
 plugin_script_early_exit,,The plugin script ended before it was ready.,插件脚本在准备就绪前结束了。,プラグインスクリプトが準備完了前に終了しました。,
+plugin_script_kill,,The plugin's processes could not be stopped.,无法结束插件的进程。,プラグインのプロセスを停止できませんでした。,
 plugin_script_unsupported,,This plugin cannot run here.,此插件无法在当前环境运行。,このプラグインはここでは実行できません。,
 plugin_tasks,,Background tasks,后台任务,バックグラウンドタスク,
 plugin_task_schedule,,Every %1$d minutes,每 %1$d 分钟,%1$d 分ごと,
