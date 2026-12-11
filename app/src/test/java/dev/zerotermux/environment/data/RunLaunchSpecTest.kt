@@ -30,8 +30,9 @@ class RunLaunchSpecTest {
             workingDirectory = System.getProperty("java.io.tmpdir"),
         )
         // repeat: whether the grandchild ends up holding our end of the pipe is
-        // itself racy, so one pass may not exercise the held-pipe path at all.
-        repeat(6) {
+        // itself racy — roughly half the spawns deliver an early EOF anyway — so
+        // one pass may not exercise the held-pipe path at all.
+        repeat(16) {
             val outcome = runLaunchSpec(spec, timeoutMs = 10_000)
             assertTrue(outcome.ok)
             assertTrue(outcome.output.orEmpty().contains("last-line-without-newline"))

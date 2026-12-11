@@ -882,11 +882,12 @@ class PluginScriptTest {
         // The answer has no trailing newline, so the reader only hands it over when the
         // pipe ends — and the grandchild keeps it open past the grace period. Judging
         // the output before that last line arrived reported MissingOk for a script
-        // that had answered. Losing the race is scheduling-dependent, so the scenario
-        // repeats: unfixed code fails roughly a third of the time per run. The
+        // that had answered. Whether the grandchild ends up holding our end of the
+        // pipe is itself racy — roughly half the spawns deliver an early EOF anyway —
+        // so the scenario repeats until a held pipe is certain to have occurred. The
         // grandchild spawns first: forked right before `exit` it can lose the race
         // to inherit the pipes and the scenario would not exercise the bug at all.
-        repeat(8) {
+        repeat(24) {
             val result = PluginScriptRunner.run(
                 shSpec("""(sleep 30) & printf '%s' '{"ok":true,"text":"done"}'; exit 0"""),
                 requestJson(),

@@ -167,13 +167,14 @@ class SuProbeTest {
         // probe must drain what is buffered and collect it anyway, or a rooted su
         // reads as a refusal. The grandchild spawns first: forked right before
         // `exit` it can lose the race to inherit the pipes. repeat: whether it ends
-        // up holding our end of the pipe is itself racy, so one pass may not
-        // exercise the held-pipe path at all.
+        // up holding our end of the pipe is itself racy — roughly half the spawns
+        // deliver an early EOF anyway — so one pass may not exercise the held-pipe
+        // path at all.
         val su = fakeSu(
             temporaryFolder.newFolder("su-held-pipe"),
             """(sleep 30) & printf 'uid=0(root) gid=0(root)'; exit 0""",
         )
-        repeat(6) {
+        repeat(16) {
             val result = probeSu(su, timeoutMs = 10_000, environment = emptyMap())
             assertTrue(result.spawned)
             assertTrue(result.rooted)
