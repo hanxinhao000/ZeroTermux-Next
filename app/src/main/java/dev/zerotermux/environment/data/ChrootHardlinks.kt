@@ -93,6 +93,16 @@ internal object ChrootHardlinks {
                             val key = canonicalKey(root, canonicalRoot, path)
                             if (Files.isRegularFile(backing, LinkOption.NOFOLLOW_LINKS)) {
                                 indirections.add(Indirection(path, backing, key))
+                            } else if (Files.isSymbolicLink(target)) {
+                                // The target's name only looks like a backing name: a
+                                // re-encoded group's indirection ends ".<digits>.<digits>"
+                                // and matches the backing pattern, so its members land
+                                // here too. A link whose target is itself a symlink is a
+                                // member, not an orphan indirection — registering it keeps
+                                // the group alive instead of deleting every name.
+                                memberTargets.getOrPut(target.normalize().toString()) {
+                                    mutableListOf()
+                                }.add(path)
                             } else {
                                 dangling.add(path to key)
                             }

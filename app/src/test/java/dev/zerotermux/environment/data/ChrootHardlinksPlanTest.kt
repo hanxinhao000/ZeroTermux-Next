@@ -38,4 +38,46 @@ class ChrootHardlinksPlanTest {
         assertTrue(script.contains("member-b"))
         assertTrue(script.contains(".l2s.data0001.0002"))
     }
+
+    @Test
+    fun `plan restores re-encoded groups whose indirection name ends in digits`() {
+        // A backup round-trip re-encodes an .l2s group whose data file already lived
+        // under .l2s/: the new indirection's name then ends ".<digits>.<digits>" and
+        // matches the backing pattern, so members were misread as orphan indirections
+        // and the whole group deleted instead of restored (emulator-5560, env 13).
+        val rootfs = folder.newFolder("rootfs-reenc")
+        val l2s = File(rootfs, ".l2s").apply { mkdirs() }
+        val rootDir = File(rootfs, "root").apply { mkdirs() }
+        val backingName = ".l2s..l2s..l2s.hl-a0001.00020001.00030001.0004"
+        val indirectionName = ".l2s..l2s..l2s.hl-a0001.00020001.00030001"
+        File(l2s, backingName).writeText("zt-hl-test\n")
+        val canonicalL2s = l2s.canonicalFile.toPath()
+        val indirection = File(l2s, indirectionName)
+        Files.createSymbolicLink(indirection.toPath(), canonicalL2s.resolve(backingName))
+        listOf(
+            File(l2s, ".l2s..l2s.hl-a0001.00020001.0003"),
+            File(l2s, ".l2s.hl-a0001.0002"),
+            File(rootDir, "hl-a"),
+            File(rootDir, "hl-b"),
+        ).forEach { member ->
+            Files.createSymbolicLink(member.toPath(), canonicalL2s.resolve(indirectionName))
+        }
+        // The literal symlinks the package carried stay relative and are not machinery.
+        Files.createSymbolicLink(
+            File(l2s, ".l2s.hl-a0001").toPath(),
+            java.nio.file.Paths.get(".l2s.hl-a0001.0002"),
+        )
+        Files.createSymbolicLink(
+            File(l2s, ".l2s..l2s.hl-a0001.00020001").toPath(),
+            java.nio.file.Paths.get(".l2s..l2s.hl-a0001.00020001.0003"),
+        )
+
+        val script = ChrootHardlinks.plan(rootfs)
+        println(script)
+        assertTrue(script.contains("ln -f"))
+        assertTrue(script.contains("hl-a"))
+        assertTrue(script.contains("hl-b"))
+        assertTrue(script.contains(".l2s.hl-a0001.0002"))
+        assertTrue(script.contains(".l2s..l2s.hl-a0001.00020001.0003"))
+    }
 }
