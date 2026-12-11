@@ -77,16 +77,17 @@ internal object ChrootOwnership {
      * own ownership changed without its target ever being touched. chmod has no
      * no-dereference form, so it only ever names a real file or directory — a link
      * entry keeps its chown but loses its chmod. chown clears the setuid/setgid
-     * bits, so every chmod line comes after every chown line.
+     * bits, so every per-entry chmod line comes after every chown line.
      *
      * The bulk pass prunes [ChrootLaunch.RURI_ENV_FILE]: ruri marks `.rurienv`
      * immutable, so chowning it fails with EPERM even as root, and a backup restore
      * can carry that file into a rootfs whose ownership was never restored. It is
      * already root:root by construction, so skipping it loses nothing. `-xdev` keeps
      * the pass off mounts on other filesystems — a /sdcard fuse bind a killed chroot
-     * session left behind. Same-device binds (the zt.sh library dir sits on the same
-     * ext4) are not stopped by `-xdev`; the unmountedSpec check that precedes this
-     * script is what keeps the pass off live bind mounts entirely.
+     * session left behind — but it cannot stop the mountpoint entry itself or
+     * same-device binds (the zt.sh library dir sits on the same ext4), so the
+     * script's own /proc/mounts guard is what keeps the pass off live mounts
+     * entirely; unmountedSpec is the earlier, coarser refusal.
      *
      * Names reach chown through `xargs -0`, not `find -exec {} +`: toybox's `-exec +`
      * budgets only the `{}` names against ARG_MAX and flushes after the tipping name
@@ -95,6 +96,17 @@ internal object ChrootOwnership {
      * xargs budgets ARG_MAX minus the environment minus a 4 KiB margin and counts
      * the command's own arguments, flushing before the limit instead of after.
      * `pipefail` keeps a find that dies mid-scan from passing as a complete chown.
+     *
+     * The script opens by refusing to run while anything is mounted under the
+     * rootfs. /proc/mounts records the same tree under every alias of the app
+     * directory (/data/data, /data/user/0, /data_mirror), so the check matches
+     * the shared path tail rather than the canonical prefix the unmountedSpec
+     * guard uses. Without it the bulk chown writes into mounted filesystems:
+     * a leftover /sdcard fuse bind whose daemon died fails the pass outright,
+     * and same-device binds — plugin directories, the ztlib dir — would have
+     * the host's own files rewritten to root. chmod 755 on the top directory
+     * runs before the chown pass so a failure anywhere later cannot strand
+     * the app outside its own rootfs.
      */
     fun planRestore(rootfsDir: File, entries: List<Entry>): RestorePlan {
         val root = runCatching { rootfsDir.canonicalFile }.getOrNull() ?: rootfsDir.absoluteFile
@@ -104,7 +116,14 @@ internal object ChrootOwnership {
             val checked = checkEntry(rootfsDir, root, entry)
             if (checked != null) kept += checked else dropped += entry
         }
-        return RestorePlan(script(rootfsDir.path, kept), dropped)
+        return RestorePlan(
+            script(
+                rootfsDir.path,
+                kept,
+                ChrootLaunch.mountAnchor(root.path)?.let(ChrootLaunch::procMountsEscape),
+            ),
+            dropped,
+        )
     }
 
     /**
@@ -137,9 +156,26 @@ internal object ChrootOwnership {
         return CheckedEntry(entry, chmodable)
     }
 
-    private fun script(rootfs: String, kept: List<CheckedEntry>): String = buildString {
+    private fun script(rootfs: String, kept: List<CheckedEntry>, mountAnchor: String?): String = buildString {
         append("set -e\n")
         append("set -o pipefail\n")
+        if (mountAnchor != null) {
+            append(
+                "while read -r _mnt_dev mount _mnt_rest; do\n" +
+                    "    case \"\$mount\" in\n" +
+                    "        *\"/$mountAnchor\"|*\"/$mountAnchor/\"*)\n" +
+                    "            printf '%s\\n' 'Mounts remain under the environment directory' >&2\n" +
+                    "            exit 1 ;;\n" +
+                    "    esac\n" +
+                    "done < /proc/mounts || exit 1\n",
+            )
+        }
+        // The unpacker creates the rootfs directory itself with app-private permissions, so
+        // the bulk chown leaves a mode-700 top owned by root: the app could no longer read
+        // its own environment and no guest user could traverse "/". Canonical 755 fixes both.
+        // It runs before the chown pass: a failure later in the script must not strand the
+        // app outside its own rootfs.
+        append("chmod 755 ${ChrootLaunch.shellQuote(rootfs)}\n")
         append(
             "find ${ChrootLaunch.shellQuote(rootfs)} -xdev " +
                 "-name ${ChrootLaunch.shellQuote(ChrootLaunch.RURI_ENV_FILE)} -prune " +
@@ -149,10 +185,6 @@ internal object ChrootOwnership {
             val entry = checked.entry
             append("chown -h ${entry.uid}:${entry.gid} ${ChrootLaunch.shellQuote("$rootfs/${entry.path}")}\n")
         }
-        // The unpacker creates the rootfs directory itself with app-private permissions, so
-        // the bulk chown leaves a mode-700 top owned by root: the app could no longer read
-        // its own environment and no guest user could traverse "/". Canonical 755 fixes both.
-        append("chmod 755 ${ChrootLaunch.shellQuote(rootfs)}\n")
         kept.filter { it.chmodable && it.entry.mode and 0b111_000_000_000 != 0 }
             .forEach { checked ->
                 val entry = checked.entry

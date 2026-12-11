@@ -172,17 +172,38 @@ internal object ChrootLaunch {
      * its whole internal storage to exactly that (doc/runtime.md). [rootfs]
      * must be the canonical absolute path, since /proc/mounts shows resolved
      * paths.
+     *
+     * The same mount also propagates under every alias of the app directory —
+     * /data/data, /data/user/0 and /data_mirror spellings all appear — so a
+     * canonical-prefix compare alone misses most of the table. A field also
+     * counts when it ends with or contains the path's [mountAnchor] tail,
+     * which every spelling shares.
      */
     fun mountsUnder(rootfs: String, mountsText: String): List<String> {
         val root = normalizeRootfs(rootfs)
         val prefix = "$root/"
+        val anchor = mountAnchor(root)?.let { "/$it" }
         return mountsText.lineSequence()
             .mapNotNull { line ->
                 val fields = line.trim().split(WHITESPACE)
                 if (fields.size < 2) null else unescapeMountPoint(fields[1])
             }
-            .filter { it == root || it.startsWith(prefix) }
+            .filter {
+                it == root || it.startsWith(prefix) ||
+                    (anchor != null && (it.endsWith(anchor) || it.contains("$anchor/")))
+            }
             .toList()
+    }
+
+    /**
+     * The trailing components that identify a path under every spelling
+     * /proc/mounts may record it with: mount propagation duplicates entries
+     * through the aliases above the package directory, and only the tail below
+     * them is common to all spellings. Null when the path has no usable tail.
+     */
+    fun mountAnchor(path: String): String? {
+        val parts = path.split('/').filter { it.isNotEmpty() }
+        return if (parts.size < 2) null else parts.takeLast(MOUNT_ANCHOR_PARTS).joinToString("/")
     }
 
     /**
@@ -229,15 +250,22 @@ internal object ChrootLaunch {
     fun suSpec(paths: RuntimePaths, command: String, mountMaster: Boolean = false): LaunchSpec =
         suScriptSpec(paths, "exec $command\n", mountMaster)
 
-    /** Check the same mount namespace used by ruri before touching a root-owned tree. */
+    /**
+     * Check the same mount namespace used by ruri before touching a root-owned tree.
+     * Besides the canonical spelling, mount fields recorded through the
+     * /data/user/0 or /data_mirror aliases of the app directory are refused via
+     * the shared [mountAnchor] tail — they are the same mounts.
+     */
     fun unmountedSpec(paths: RuntimePaths, directory: String, command: String): LaunchSpec {
-        val mountPoint = normalizeRootfs(directory)
-            .replace("\\", "\\134").replace(" ", "\\040").replace("\t", "\\011").replace("\n", "\\012")
+        val mountPoint = procMountsEscape(normalizeRootfs(directory))
         val quoted = shellQuote(mountPoint)
+        val anchorArms = mountAnchor(mountPoint)
+            ?.let { "|*\"/$it\"|*\"/$it/\"*" }
+            .orEmpty()
         val script = """
             while read -r device mount rest; do
                 case "${'$'}mount" in
-                    $quoted|$quoted/*)
+                    $quoted|$quoted/*$anchorArms)
                         printf '%s\n' 'Mounts remain under the environment directory' >&2
                         exit 1 ;;
                 esac
@@ -303,8 +331,14 @@ internal object ChrootLaunch {
 
     private val WHITESPACE = Regex("\\s+")
     private val OCTAL_ESCAPE = Regex("\\\\([0-7]{3})")
+    private const val MOUNT_ANCHOR_PARTS = 4
 
     /** /proc/mounts escapes space, tab, newline and backslash as \NNN octal. */
+    fun procMountsEscape(path: String): String =
+        path.replace("\\", "\\134").replace(" ", "\\040")
+            .replace("\t", "\\011").replace("\n", "\\012")
+
+    /** Resolves the \NNN octal escapes [procMountsEscape] describes. */
     private fun unescapeMountPoint(field: String): String =
         OCTAL_ESCAPE.replace(field) { match ->
             match.groupValues[1].toInt(8).toChar().toString()

@@ -509,6 +509,42 @@ class RuriLaunchTest {
         expectIllegalArgument { mountsUnder("relative/rootfs", text) }
     }
 
+    @Test
+    fun mountsUnderSeesAliasedSpellingsOfTheSameTree() {
+        // Mount propagation leaves copies of the same mount spelled through
+        // every alias of the app directory — /data/data, /data/user/0 and
+        // /data_mirror — so comparing only the canonical prefix misses two
+        // thirds of the table. The environments/<id>/rootfs tail is common to
+        // all spellings and decides instead.
+        val envRoot = "/data/data/dev.zerotermux/files/environments/4/rootfs"
+        val text = """
+            tmpfs $envRoot/dev tmpfs rw,relatime 0 0
+            fuse /data/user/0/dev.zerotermux/files/environments/4/rootfs/sdcard fuse rw 0 0
+            tmpfs /data_mirror/data_ce/dev.zerotermux/files/environments/4/rootfs/proc tmpfs rw 0 0
+            tmpfs /data/data/dev.zerotermux/files/environments/40/rootfs/proc tmpfs rw 0 0
+            tmpfs /data/data/dev.zerotermux/files/environments/4/rootfs-old/x tmpfs rw 0 0
+        """.trimIndent()
+        val found = mountsUnder(envRoot, text)
+        assertEquals(3, found.size)
+        assertTrue(found.any { it == "$envRoot/dev" })
+        assertTrue(found.any { it.endsWith("/environments/4/rootfs/sdcard") })
+        assertTrue(found.any { it.contains("data_mirror") && it.endsWith("/proc") })
+    }
+
+    @Test
+    fun unmountedSpecMatchesMountsUnderEverySpelling() {
+        // The su-side check must refuse mounts recorded through any alias of
+        // the environment directory, not only the canonical spelling.
+        val spec = ChrootLaunch.unmountedSpec(
+            paths(),
+            "/data/user/0/dev.zerotermux/files/environments/4/rootfs",
+            "exit 0",
+        )
+        val script = spec.stdinScript.orEmpty()
+        assertTrue(script.contains("\"/files/environments/4/rootfs\""))
+        assertTrue(script.contains("\"/files/environments/4/rootfs/\""))
+    }
+
     // endregion
 
     // region teardownNeeded

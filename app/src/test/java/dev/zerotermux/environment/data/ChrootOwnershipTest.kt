@@ -78,15 +78,43 @@ class ChrootOwnershipTest {
         assertTrue(bulk.startsWith("find ${rootfs.path} -xdev "))
         assertTrue(bulk.contains("-name .rurienv -prune"))
         assertTrue(bulk.endsWith("-o -print0 | xargs -0 -r chown -h 0:0"))
-        // Every chown precedes every chmod: chown would strip the bits chmod restores.
+        // chmod 755 on the top runs before the chown pass so a mid-script failure
+        // cannot strand the app outside its own rootfs.
+        val topChmod = lines.indexOfFirst { it == "chmod 755 ${rootfs.path}" }
+        assertTrue(topChmod in 1 until lines.indexOf(bulk))
+        // Every per-entry chown precedes every per-entry chmod: chown would strip
+        // the setuid/setgid bits chmod restores.
         val lastChown = lines.indexOfLast { it.startsWith("chown ") }
-        val firstChmod = lines.indexOfFirst { it.startsWith("chmod ") }
+        val firstChmod = lines.indexOfFirst {
+            it.startsWith("chmod ") && it != "chmod 755 ${rootfs.path}"
+        }
         assertTrue(lastChown in 1 until firstChmod)
         assertTrue(lines.any { it == "chown -h 1:2 ${rootfs.path}/var/log" })
-        // The app-private top directory must end world-traversable once root-owned.
-        assertTrue(lines.any { it == "chmod 755 ${rootfs.path}" })
         assertTrue(lines.any { it.startsWith("chmod 4755 ") })
         assertTrue(lines.any { it.startsWith("chmod 2750 ") })
+    }
+
+    @Test
+    fun restorePlanRefusesMountsAndChmodsTheTopBeforeChowning() {
+        // The bulk chown must never see a mount under the rootfs: chowning a
+        // mountpoint writes into the mounted filesystem — a dead fuse bind
+        // fails the whole pass — and -xdev only stops find descending, not the
+        // mountpoint entry itself or same-device binds. The script therefore
+        // scans /proc/mounts first and refuses, matching the path tail every
+        // spelling (/data/data, /data/user/0, /data_mirror) shares. chmod 755
+        // on the top directory runs before the chown pass so a later failure
+        // cannot leave the app locked out of its own rootfs.
+        val rootfs = File(temporaryFolder.root, "files/environments/6/rootfs")
+        rootfs.mkdirs()
+        val plan = ChrootOwnership.planRestore(rootfs, emptyList())
+        val lines = plan.script.lines()
+        val guard = lines.indexOfFirst { it.contains("done < /proc/mounts") }
+        val topChmod = lines.indexOfFirst { it.startsWith("chmod 755 ") }
+        val bulk = lines.indexOfFirst { it.startsWith("find ") }
+        assertTrue("the script must scan /proc/mounts before touching the tree", guard >= 0)
+        assertTrue("chmod 755 must precede the bulk chown", topChmod in guard + 1 until bulk)
+        assertTrue(plan.script.contains("\"/files/environments/6/rootfs\""))
+        assertTrue(plan.script.contains("\"/files/environments/6/rootfs/\""))
     }
 
     @Test
