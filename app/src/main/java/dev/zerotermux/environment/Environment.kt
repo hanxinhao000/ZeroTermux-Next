@@ -40,16 +40,16 @@ internal val ROOTFS_RUNTIMES = listOf(RuntimeKind.PRoot, RuntimeKind.ChrootNg, R
 /**
  * The runtimes a rootfs environment on this runtime can switch to, itself included. chroot runs the
  * guest as real root and its first start gives the files their real owners, which PRoot and
- * chroot-ng, running as the app, can then neither read nor write; so a chroot environment never
- * switches back, and moving out means exporting and importing. PRoot and chroot-ng may move to
- * chroot, one way, after a confirmation (RuntimeDialog).
+ * chroot-ng, running as the app, can then neither read nor write; so a chroot environment moves
+ * back only when [chrootCanLeave] is on (a debug tools switch), the files then handed back to the
+ * app through su, and some programs may still not run. PRoot and chroot-ng may always move to
+ * chroot, after a confirmation (RuntimeDialog).
  */
-internal val RuntimeKind.switchableRuntimes: List<RuntimeKind>
-    get() = when {
-        !rootfs -> emptyList()
-        this == RuntimeKind.Chroot -> listOf(RuntimeKind.Chroot)
-        else -> ROOTFS_RUNTIMES
-    }
+internal fun RuntimeKind.switchableRuntimes(chrootCanLeave: Boolean): List<RuntimeKind> = when {
+    !rootfs -> emptyList()
+    this == RuntimeKind.Chroot && !chrootCanLeave -> listOf(RuntimeKind.Chroot)
+    else -> ROOTFS_RUNTIMES
+}
 
 /** Whether [runtime] is allowed by a declaration; a missing declaration allows every runtime. */
 internal fun Set<RuntimeKind>?.allows(runtime: RuntimeKind): Boolean = this == null || runtime in this

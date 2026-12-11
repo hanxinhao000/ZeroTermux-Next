@@ -100,6 +100,8 @@ import dev.zerotermux.terminal.rememberSessionCloser
 @Composable
 internal fun EnvironmentDetails(
     environment: LinuxEnvironment,
+    /** Whether a chroot environment may move back to PRoot or chroot-ng (debug tools). */
+    chrootCanLeave: Boolean,
     sessions: List<TerminalSession>,
     plugins: List<Pair<PluginEntry, PluginInstall>>,
     infoRows: List<PluginInfoRow> = emptyList(),
@@ -391,8 +393,10 @@ internal fun EnvironmentDetails(
                 HomeGroupHeading(stringResource(R.string.details_manage))
                 // First in the group so it is not missed: which runtime starts the environment.
                 // It cannot change while a start is in progress, and only rootfs environments
-                // have a choice; a chroot environment has none, since it cannot switch to the others.
-                if (environment.runtime.switchableRuntimes.size > 1 && environment.status != EnvironmentStatus.Starting) {
+                // have a choice; a chroot environment has none unless debug tools let it move back.
+                if (environment.runtime.switchableRuntimes(chrootCanLeave).size > 1 &&
+                    environment.status != EnvironmentStatus.Starting
+                ) {
                     AppActionRow(
                         stringResource(R.string.runtime_method),
                         onClick = onChangeRuntime,

@@ -1233,6 +1233,8 @@ internal fun ZeroTermuxApp(
                     Page.Details -> if (environment != null) {
                         EnvironmentDetails(
                             environment = environment,
+                            // Wired to the debug tools switch once the backend keeps it (h5-switch).
+                            chrootCanLeave = false,
                             sessions = snapshot.terminalsOf(environment.id),
                             plugins = pluginsInstalledFor(pluginEntries, installedPlugins, environment),
                             infoRows = rememberPluginInfoRows(environment, realPlugins, model.pluginRuntime, profiles),
