@@ -369,6 +369,51 @@ class RootfsUnpackTest {
     }
 
     @Test
+    fun leakedSourceRootfsLinkIsReanchored() {
+        assumePosix()
+        // A .l2s link an export could not map ships with the source environment's
+        // host-absolute backing path; inside that environment it named a file in
+        // its own rootfs, so the stored link must name the same guest path here —
+        // never a path that resolves into the other environment's files.
+        val archive = tar(
+            listOf(
+                Entry("var/lib/dpkg/", dir = true),
+                Entry(
+                    "var/lib/dpkg/.l2s.status0001.0001",
+                    "status".toByteArray(),
+                ),
+                Entry(
+                    "var/lib/dpkg/.l2s.status0001",
+                    link = "/data/user/0/dev.zerotermux/files/environments/5/rootfs" +
+                        "/var/lib/dpkg/.l2s.status0001.0001",
+                    mode = 0b111_111_111,
+                ),
+                Entry(
+                    "var/lib/dpkg/status-old",
+                    link = "/data/data/dev.zerotermux/files/environments/5/rootfs" +
+                        "/var/lib/dpkg/.l2s.status0001",
+                    mode = 0b111_111_111,
+                ),
+            ),
+        )
+        val (result, staging) = unpack(archive)
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+        assertEquals(
+            ".l2s.status0001.0001",
+            Files.readSymbolicLink(File(staging, "var/lib/dpkg/.l2s.status0001").toPath()).toString(),
+        )
+        assertEquals(
+            ".l2s.status0001",
+            Files.readSymbolicLink(File(staging, "var/lib/dpkg/status-old").toPath()).toString(),
+        )
+        // Both names resolve to this rootfs's own backing file.
+        assertEquals(
+            "status",
+            File(staging, "var/lib/dpkg/status-old").readText(),
+        )
+    }
+
+    @Test
     fun escapingSymlinkIsClampedToTheGuestRoot() {
         assumePosix()
         // In the guest, /a/../../etc/passwd resolves to /etc/passwd — ".." cannot climb above

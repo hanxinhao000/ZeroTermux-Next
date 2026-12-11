@@ -433,13 +433,22 @@ internal object RootfsUnpack {
     private fun writeLink(root: Path, link: Path, rawTarget: String?) {
         val target = rawTarget?.takeIf { it.isNotBlank() }
             ?: throw UnsafeArchive("symlink has an empty target")
+        // Only archives exported while an engine could leak the spelling —
+        // ep.1 and earlier — can carry a .l2s link target spelled as the
+        // source environment's host-absolute backing path
+        // (".../environments/<id>/rootfs/<guest path>"): inside that environment
+        // it named a file in its own rootfs, so here it names the same guest
+        // path under this rootfs — re-anchored, never left pointing into the
+        // other environment's files.
+        val guestTarget = SOURCE_ROOTFS_TARGET.find(target)
+            ?.let { "/${it.groupValues[1]}" } ?: target
         // The link's directory inside the guest: root-relative, so "bin/sh -> busybox"
         // resolves against bin/ and not against the root itself.
         val guestDir = root.relativize(link.parent).toString().replace('\\', '/')
         val guestPath = when {
-            target.startsWith("/") -> target.removePrefix("/")
-            guestDir.isEmpty() -> target
-            else -> "$guestDir/$target"
+            guestTarget.startsWith("/") -> guestTarget.removePrefix("/")
+            guestDir.isEmpty() -> guestTarget
+            else -> "$guestDir/$guestTarget"
         }
         val resolved = root.resolve(normalizeGuestPath(guestPath)).normalize()
         if (!resolved.startsWith(root)) {
@@ -539,4 +548,12 @@ internal object RootfsUnpack {
 
     /** The pseudo-filesystem and scratch mounts a rootfs must have directories for. */
     private val MOUNT_POINT_DIRS = listOf("proc", "sys", "dev", "run", "tmp")
+
+    /**
+     * A host path into some environment's rootfs, as a leaked .l2s link target spells
+     * it; group 1 is the guest path inside that rootfs. Current exports name link
+     * targets in guest paths, so this shape only shows up in packages written
+     * while an engine could leak the spelling, which still import correctly.
+     */
+    private val SOURCE_ROOTFS_TARGET = Regex("""^.*/environments/\d+/rootfs/(.+)$""")
 }
