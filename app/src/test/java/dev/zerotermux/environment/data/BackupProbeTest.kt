@@ -14,6 +14,7 @@ import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.apache.commons.compress.archivers.tar.TarConstants
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -81,10 +82,10 @@ class BackupProbeTest {
     }
 
     /** The manifest the exporter writes, round-tripped through the probe that reads it back. */
-    private fun manifestJson(format: String) = when (format) {
+    private fun manifestJson(format: String, runtime: RuntimeKind = RuntimeKind.PRoot) = when (format) {
         "zerotermux-rootfs" -> distroManifestJson(
             name = "TestEnv", distributionId = "alpine", release = "3.19",
-            arch = "arm64", runtime = RuntimeKind.PRoot,
+            arch = "arm64", runtime = runtime,
             createdAt = 1700000000000L, appVersion = "1.0",
         ).toByteArray()
         else -> termuxManifestJson("TestEnv", 1700000000000L, "1.0").toByteArray()
@@ -119,6 +120,47 @@ class BackupProbeTest {
         assertEquals(dev.zerotermux.environment.RuntimeKind.PRoot, distro.runtime)
         assertEquals(1700000000000L, distro.createdAt)
         assertTrue(distro.installedSize > 0)
+    }
+
+    @Test
+    fun ownDistroExportRecordsEveryRuntimeKind() {
+        // The package records the runtime its environment ran on; the probe must hand
+        // each of the three rootfs runtimes back to the review page unchanged.
+        for (runtime in listOf(RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot)) {
+            val archive = tar(
+                listOf(
+                    Entry("zerotermux-next.json", manifestJson("zerotermux-rootfs", runtime)),
+                    Entry("rootfs/", dir = true),
+                    Entry("rootfs/etc/", dir = true),
+                    Entry("rootfs/etc/os-release", osRelease("alpine", "3.19.0", "Alpine Linux v3.19")),
+                    Entry("rootfs/bin/", dir = true),
+                    Entry("rootfs/bin/sh", arm64),
+                ),
+            )
+            val distro = probe(archive) as BackupInspection.Distro
+            assertEquals("runtime $runtime", runtime, distro.runtime)
+        }
+    }
+
+    @Test
+    fun manifestWithoutRuntimeReadsNull() {
+        // Packages written before the runtime field existed carry no "runtime" key;
+        // the inspection reports null so the caller falls back to the device default.
+        val legacy = ("""{"format":"zerotermux-rootfs","schema":1,"name":"OldEnv",""" +
+            """"distribution":"debian","release":"12","arch":"arm64",""" +
+            """"createdAt":1700000000000,"appVersion":"1.0"}""").toByteArray()
+        val archive = tar(
+            listOf(
+                Entry("zerotermux-next.json", legacy),
+                Entry("rootfs/", dir = true),
+                Entry("rootfs/etc/", dir = true),
+                Entry("rootfs/etc/os-release", osRelease("debian", "12", "Debian GNU/Linux 12")),
+                Entry("rootfs/bin/", dir = true),
+                Entry("rootfs/bin/sh", arm64),
+            ),
+        )
+        val distro = probe(archive) as BackupInspection.Distro
+        assertNull(distro.runtime)
     }
 
     @Test
