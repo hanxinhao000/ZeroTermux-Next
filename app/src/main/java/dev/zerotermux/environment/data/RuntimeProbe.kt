@@ -301,7 +301,7 @@ internal class RuntimeProbe(context: Context) {
             reader.join(1_000)
             return null
         }
-        reader.join(1_000)
+        joinProcessReader(reader, process)
         return ProcessResult(process.exitValue(), output.toString())
     }
 
@@ -358,6 +358,19 @@ internal data class SuProbeResult(
 private const val PROBE_OUTPUT_LIMIT = 64 * 1024
 
 /**
+ * Joins the output [reader] after its process ended. A descendant can outlive the
+ * process and keep the pipe open, so a plain join may give up with output still
+ * buffered; closing the stream then ends the read and the captured text is whole.
+ */
+internal fun joinProcessReader(reader: Thread, process: Process) {
+    reader.join(1_000)
+    if (reader.isAlive) {
+        runCatching { process.inputStream.close() }
+        reader.join(1_000)
+    }
+}
+
+/**
  * The libsu-style root probe (topjohnwu/libsu `ShellImpl.shellCheck`): spawn [suPath]
  * with the caller's environment intact — KernelSU's su rebuilds PATH from what it
  * inherits, so a cleared environment leaves it only its own bin directory — then write
@@ -411,7 +424,7 @@ internal fun probeSu(
         process.destroyForcibly()
         process.waitFor(5, TimeUnit.SECONDS)
     }
-    reader.join(1_000)
+    joinProcessReader(reader, process)
     return SuProbeResult(
         suPath = suPath,
         spawned = true,

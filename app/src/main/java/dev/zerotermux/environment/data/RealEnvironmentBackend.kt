@@ -1473,7 +1473,7 @@ internal suspend fun runLaunchSpec(spec: LaunchSpec, timeoutMs: Long): LaunchOut
             process.destroyForcibly()
             process.waitFor(10, TimeUnit.SECONDS)
         }
-        reader.join(1_000)
+        joinProcessReader(reader, process)
         LaunchOutcome(
             suPath = spec.executable,
             spawned = true,
