@@ -52,10 +52,12 @@
     <string name="profile_bind_add">Tambah folder</string>
     <string name="profile_bind_host">Folder di ponsel</string>
     <string name="profile_bind_guest">Jalur di lingkungan</string>
+    <string name="profile_bind_guest_invalid">Masukkan jalur absolut di dalam lingkungan, bukan direktori root.</string>
     <string name="profile_bind_read_only">Hanya baca</string>
     <string name="profile_bind_remove">Hapus %1$s</string>
     <string name="profile_dns">Server DNS</string>
     <string name="profile_dns_hint">Pisahkan dengan koma; kosongkan untuk mengikuti jaringan</string>
+    <string name="profile_dns_invalid">Masukkan hanya alamat IP, dipisahkan dengan koma atau spasi.</string>
     <string name="profile_fake_root">Bertindak sebagai root</string>
     <string name="profile_fake_root_body">Program menganggap dirinya root, seperti yang diharapkan manajer paket.</string>
     <string name="profile_isolate">Namespace terpisah</string>

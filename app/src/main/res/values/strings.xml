@@ -54,10 +54,12 @@
     <string name="profile_bind_add">Add folder</string>
     <string name="profile_bind_host">Folder on the phone</string>
     <string name="profile_bind_guest">Path in the environment</string>
+    <string name="profile_bind_guest_invalid">Enter an absolute path inside the environment, not the root directory itself.</string>
     <string name="profile_bind_read_only">Read only</string>
     <string name="profile_bind_remove">Remove %1$s</string>
     <string name="profile_dns">DNS servers</string>
     <string name="profile_dns_hint">Separate with commas; leave empty to follow the network</string>
+    <string name="profile_dns_invalid">Enter IP addresses only, separated by commas or spaces.</string>
     <string name="profile_fake_root">Act as root</string>
     <string name="profile_fake_root_body">Programs see themselves as root, which package managers expect.</string>
     <string name="profile_isolate">Separate namespaces</string>

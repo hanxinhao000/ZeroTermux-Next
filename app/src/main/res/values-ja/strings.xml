@@ -52,10 +52,12 @@
     <string name="profile_bind_add">フォルダを追加</string>
     <string name="profile_bind_host">スマートフォン上のフォルダ</string>
     <string name="profile_bind_guest">環境内のパス</string>
+    <string name="profile_bind_guest_invalid">環境内の絶対パスを入力してください。ルートディレクトリは指定できません。</string>
     <string name="profile_bind_read_only">読み取り専用</string>
     <string name="profile_bind_remove">%1$s を削除</string>
     <string name="profile_dns">DNS サーバー</string>
     <string name="profile_dns_hint">カンマで区切ります。空欄の場合はネットワークに従います</string>
+    <string name="profile_dns_invalid">IP アドレスのみを入力してください。カンマまたはスペースで区切ります。</string>
     <string name="profile_fake_root">root として動作</string>
     <string name="profile_fake_root_body">プログラムは自身を root として認識します。パッケージマネージャーの動作に必要です。</string>
     <string name="profile_isolate">独立した名前空間</string>

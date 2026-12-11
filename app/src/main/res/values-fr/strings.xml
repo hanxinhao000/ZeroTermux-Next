@@ -52,10 +52,12 @@
     <string name="profile_bind_add">Ajouter un dossier</string>
     <string name="profile_bind_host">Dossier sur le téléphone</string>
     <string name="profile_bind_guest">Chemin dans l\'environnement</string>
+    <string name="profile_bind_guest_invalid">Saisissez un chemin absolu dans l\'environnement, pas le répertoire racine.</string>
     <string name="profile_bind_read_only">Lecture seule</string>
     <string name="profile_bind_remove">Retirer %1$s</string>
     <string name="profile_dns">Serveurs DNS</string>
     <string name="profile_dns_hint">Séparez par des virgules ; laissez vide pour suivre le réseau</string>
+    <string name="profile_dns_invalid">Saisissez uniquement des adresses IP, séparées par des virgules ou des espaces.</string>
     <string name="profile_fake_root">Agir comme root</string>
     <string name="profile_fake_root_body">Les programmes se voient comme root, comme l\'attendent les gestionnaires de paquets.</string>
     <string name="profile_isolate">Namespaces séparés</string>

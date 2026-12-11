@@ -58,6 +58,8 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.RuntimeProfileActions
 import dev.zerotermux.environment.defaultProfileId
+import dev.zerotermux.environment.isValidBindGuest
+import dev.zerotermux.environment.parseDnsServers
 
 @Composable
 internal fun profileName(profile: RuntimeProfile): String =
@@ -233,10 +235,13 @@ private fun RuntimeProfileEditor(
     val cpu = cpuText.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
     val numbersValid = (memoryText.isBlank() || (memory != null && memory > 0)) &&
         (cpuText.isBlank() || (cpu != null && cpu in 1..100))
-    val canSave = (initial.builtIn || !draft.name.isNullOrBlank()) && numbersValid
+    // Null while the text holds an entry that is not an IP address; saving is
+    // refused rather than writing a resolv.conf the resolver cannot use.
+    val dnsServers = parseDnsServers(dnsText)
+    val canSave = (initial.builtIn || !draft.name.isNullOrBlank()) && numbersValid && dnsServers != null
     fun result() = draft.copy(
         name = if (initial.builtIn) null else draft.name?.trim(),
-        dns = dnsText.split(',', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() },
+        dns = dnsServers.orEmpty(),
         memoryLimitMb = memory,
         cpuLimitPercent = cpu,
         // The engine sets a host name only inside its own namespace, so it is dropped without one.
@@ -359,6 +364,12 @@ private fun RuntimeProfileEditor(
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text(stringResource(R.string.profile_dns)) },
                             placeholder = { Text(stringResource(R.string.profile_dns_hint)) },
+                            isError = dnsText.isNotBlank() && dnsServers == null,
+                            supportingText = {
+                                if (dnsText.isNotBlank() && dnsServers == null) {
+                                    Text(stringResource(R.string.profile_dns_invalid))
+                                }
+                            },
                             singleLine = true,
                         )
                         AnimatedVisibility(
@@ -453,8 +464,11 @@ private fun BindDialog(onDismiss: () -> Unit, onAdd: (DirectoryBind) -> Unit) {
     var host by rememberSaveable { mutableStateOf("") }
     var guest by rememberSaveable { mutableStateOf("") }
     var readOnly by rememberSaveable { mutableStateOf(false) }
-    // Both are absolute paths; anything else would resolve against an unknown directory.
-    val valid = host.trim().startsWith("/") && guest.trim().startsWith("/")
+    // Both are absolute paths; the guest one additionally cannot be the
+    // container's root — ruri rejects "/" at launch and mounting over it would
+    // hide the whole rootfs anyway.
+    val guestValid = isValidBindGuest(guest.trim())
+    val valid = host.trim().startsWith("/") && guestValid
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.profile_bind_add)) },
@@ -474,6 +488,12 @@ private fun BindDialog(onDismiss: () -> Unit, onAdd: (DirectoryBind) -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.profile_bind_guest)) },
                     placeholder = { Text("/root/projects") },
+                    isError = guest.isNotBlank() && !guestValid,
+                    supportingText = {
+                        if (guest.isNotBlank() && !guestValid) {
+                            Text(stringResource(R.string.profile_bind_guest_invalid))
+                        }
+                    },
                     singleLine = true,
                 )
                 Row(

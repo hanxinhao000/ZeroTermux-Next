@@ -52,10 +52,12 @@
     <string name="profile_bind_add">폴더 추가</string>
     <string name="profile_bind_host">기기의 폴더</string>
     <string name="profile_bind_guest">환경 안의 경로</string>
+    <string name="profile_bind_guest_invalid">환경 안의 절대 경로를 입력하세요. 루트 디렉터리는 지정할 수 없습니다.</string>
     <string name="profile_bind_read_only">읽기 전용</string>
     <string name="profile_bind_remove">%1$s 제거</string>
     <string name="profile_dns">DNS 서버</string>
     <string name="profile_dns_hint">쉼표로 구분합니다. 비워 두면 네트워크 설정을 따릅니다.</string>
+    <string name="profile_dns_invalid">IP 주소만 입력하세요. 쉼표 또는 공백으로 구분합니다.</string>
     <string name="profile_fake_root">root로 동작</string>
     <string name="profile_fake_root_body">프로그램이 자신을 root로 인식하게 합니다. 패키지 관리자가 필요로 하는 동작입니다.</string>
     <string name="profile_isolate">네임스페이스 분리</string>
