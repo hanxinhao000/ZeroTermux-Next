@@ -25,6 +25,9 @@ internal object ChrootLaunch {
     /** ruri's tracking file inside the container directory; immutable once a container ran. */
     const val RURI_ENV_FILE = ".rurienv"
 
+    /** The marker `ruri -U` drops at the rootfs top level once the container is unmounted. */
+    const val RURI_UMOUNTED_FILE = ".ruri_umounted"
+
     /**
      * su running `exec <libruri.so> <options> <rootfs> <program> <args>` — the command
      * arrives on stdin, where every mainstream su's argument-free shell reads it.
@@ -48,10 +51,22 @@ internal object ChrootLaunch {
         return suSpec(paths, command, mountMaster = true)
     }
 
-    /** su running `exec <libruri.so> -U <rootfs>` on stdin: kills the container's processes and unmounts its mounts. */
+    /**
+     * su running `libruri.so -U <rootfs>` on stdin — kills the container's
+     * processes and unmounts its mounts — then removing the `.ruri_umounted`
+     * marker ruri drops at the rootfs top level. The marker is root-owned and
+     * the ownership-restored rootfs top level is not app-writable, so only
+     * this root shell can unlink it; ruri's exit status stays the script's.
+     */
     fun stop(paths: RuntimePaths, rootfs: String): LaunchSpec {
-        val command = shellJoin(listOf(ruriPath(paths), "-U", normalizeRootfs(rootfs)))
-        return suSpec(paths, command, mountMaster = true)
+        val normalized = normalizeRootfs(rootfs)
+        val command = shellJoin(listOf(ruriPath(paths), "-U", normalized))
+        val marker = shellQuote("$normalized/$RURI_UMOUNTED_FILE")
+        val script = "$command\n" +
+            "s=\$?\n" +
+            "rm -f $marker\n" +
+            "exit \$s\n"
+        return suScriptSpec(paths, script, mountMaster = true)
     }
 
     /**
@@ -134,7 +149,7 @@ internal object ChrootLaunch {
                 sweep=$((sweep + 1))
             done
             chattr -i $fsPath/${RURI_ENV_FILE} 2>/dev/null
-            rm -f $fsPath/${RURI_ENV_FILE} $fsPath/.ruri_umounted 2>/dev/null || true
+            rm -f $fsPath/${RURI_ENV_FILE} $fsPath/${RURI_UMOUNTED_FILE} 2>/dev/null || true
         """.trimIndent() + "\n"
         return suScriptSpec(paths, script, mountMaster = true)
     }

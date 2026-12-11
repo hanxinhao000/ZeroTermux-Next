@@ -483,7 +483,9 @@ internal class EnvironmentExporter(
         const val TERMUX_FILES = "/data/data/com.termux/files"
         // ruri's umount marker is runtime state, not part of the rootfs: it would
         // otherwise be packed into every export taken after `ruri -U`.
-        val EXPORT_EXCLUDED_TOP = setOf("proc", "sys", "dev", "tmp", "run", EXPORT_META_DIR, ".ruri_umounted")
+        val EXPORT_EXCLUDED_TOP = setOf(
+            "proc", "sys", "dev", "tmp", "run", EXPORT_META_DIR, ChrootLaunch.RURI_UMOUNTED_FILE,
+        )
 
         /**
          * The xz settings every export package is written with. Encoder memory is bounded

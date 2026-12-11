@@ -417,16 +417,26 @@ class RuriLaunchTest {
         val spec = ChrootLaunch.stop(paths(), rootfs)
         assertEquals("/system/bin/su", spec.executable)
         assertEquals(filesDir, spec.workingDirectory)
-        // ruri -U unmounts in the same global namespace the launch used.
+        // ruri -U unmounts in the same global namespace the launch used; the
+        // root shell then removes the root-owned umounted marker ruri drops.
         assertEquals(listOf("--mount-master"), spec.arguments)
-        assertEquals("exec '$nld/libruri.so' -U $rootfs\n", spec.stdinScript)
+        assertEquals(
+            "'$nld/libruri.so' -U $rootfs\n" +
+                "s=\$?\n" +
+                "rm -f $rootfs/.ruri_umounted\n" +
+                "exit \$s\n",
+            spec.stdinScript,
+        )
     }
 
     @Test
     fun stopQuotesTheRootfs() {
         val spec = ChrootLaunch.stop(paths(), "/data/my envs/debian/rootfs")
         assertEquals(
-            "exec '$nld/libruri.so' -U '/data/my envs/debian/rootfs'\n",
+            "'$nld/libruri.so' -U '/data/my envs/debian/rootfs'\n" +
+                "s=\$?\n" +
+                "rm -f '/data/my envs/debian/rootfs/.ruri_umounted'\n" +
+                "exit \$s\n",
             spec.stdinScript,
         )
         expectIllegalArgument { ChrootLaunch.stop(paths(), "relative/rootfs") }
