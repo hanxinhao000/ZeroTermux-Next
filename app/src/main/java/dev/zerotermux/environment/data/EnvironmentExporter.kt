@@ -481,7 +481,9 @@ internal class EnvironmentExporter(
         const val GUEST_META = "/ztpkg"
         const val EXPORT_META_DIR = "ztpkg"
         const val TERMUX_FILES = "/data/data/com.termux/files"
-        val EXPORT_EXCLUDED_TOP = setOf("proc", "sys", "dev", "tmp", "run", EXPORT_META_DIR)
+        // ruri's umount marker is runtime state, not part of the rootfs: it would
+        // otherwise be packed into every export taken after `ruri -U`.
+        val EXPORT_EXCLUDED_TOP = setOf("proc", "sys", "dev", "tmp", "run", EXPORT_META_DIR, ".ruri_umounted")
 
         /**
          * The xz settings every export package is written with. Encoder memory is bounded

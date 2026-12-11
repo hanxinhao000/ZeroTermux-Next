@@ -543,6 +543,29 @@ class EnvironmentExporterTest {
     }
 
     @Test
+    fun chrootExportExcludesRuriUmountedMarker() = runBlocking {
+        // `ruri -U` drops .ruri_umounted at the rootfs top level; it marks runtime
+        // state, not rootfs content, and must not be packed into the backup.
+        val rootfs = File(filesDir, "environments/98/rootfs")
+        File(rootfs, "etc").mkdirs()
+        File(rootfs, ".ruri_umounted").writeText("")
+        var spec: LaunchSpec? = null
+        val exporter = exporter(
+            launch = { s -> spec = s; FakeProcess(byteArrayOf(1, 2, 3), eof = true) },
+            paths = paths(suPath = "/system/bin/su"),
+        )
+        val ok = exporter.export(
+            environment(98L).copy(runtime = RuntimeKind.Chroot), "Alpine",
+            { FileOutputStream(File(filesDir, "chroot-umounted.tar.xz")) },
+            { true },
+        )
+        assertTrue("export state: ${exporter.states.value}", ok)
+        val script = spec!!.stdinScript!!
+        assertFalse(script.contains(".ruri_umounted"))
+        assertTrue(script.contains("rootfs/etc"))
+    }
+
+    @Test
     fun termuxExportExcludesZtLibMountpoint() = runBlocking {
         termuxEnv()
         // A 000 placeholder directory left by PRoot must not block or appear in the export command.
