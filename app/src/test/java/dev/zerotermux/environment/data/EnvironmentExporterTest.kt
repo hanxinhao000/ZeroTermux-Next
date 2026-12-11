@@ -172,6 +172,7 @@ class EnvironmentExporterTest {
 
     private fun exporter(
         paths: RuntimePaths = paths(),
+        chrootNgPackable: suspend () -> Boolean = { false },
         launch: (dev.zerotermux.runtime.LaunchSpec) -> Process,
     ) = EnvironmentExporter(
         filesDir = filesDir,
@@ -179,6 +180,7 @@ class EnvironmentExporterTest {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         appVersion = "test",
         deviceArch = ElfArchitecture.Arm64,
+        chrootNgPackable = chrootNgPackable,
         startService = {},
         readMounts = { "" },
         launch = launch,
@@ -575,6 +577,30 @@ class EnvironmentExporterTest {
         val script = spec!!.stdinScript!!
         assertFalse(script.contains(".ruri_umounted"))
         assertTrue(script.contains("rootfs/etc"))
+    }
+
+    @Test
+    fun prootDistroExportPacksThroughChrootNgWhenSupported() = runBlocking {
+        // A PRoot environment's .l2s on-disk format is what chroot-ng -l reads, so the
+        // packer can run the faster engine; without device support it stays on PRoot.
+        rootfsEnv()
+        for ((supported, engine) in listOf(true to "libchrootng.so", false to "libproot.so")) {
+            var spec: LaunchSpec? = null
+            val recording = exporter(
+                launch = { s -> spec = s; FakeProcess(byteArrayOf(1, 2, 3), eof = true) },
+                chrootNgPackable = { supported },
+            )
+            val ok = recording.export(
+                environment(), "Alpine",
+                { FileOutputStream(File(filesDir, "pack-$supported.tar.zst")) },
+                { true },
+            )
+            assertTrue("export state for supported=$supported: ${recording.states.value}", ok)
+            assertTrue(
+                "supported=$supported spec=${spec!!.executable}",
+                spec!!.executable.endsWith(engine),
+            )
+        }
     }
 
     @Test

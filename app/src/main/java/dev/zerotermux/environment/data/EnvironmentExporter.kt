@@ -13,6 +13,7 @@ import dev.zerotermux.common.listDirEntries
 import dev.zerotermux.environment.ExportJob
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.runtime.ChrootBind
 import dev.zerotermux.runtime.ElfArchitecture
 import dev.zerotermux.runtime.LaunchSpec
@@ -66,6 +67,12 @@ internal class EnvironmentExporter(
     private val deviceArch: ElfArchitecture,
     private val startService: () -> Unit,
     private val readMounts: () -> String? = { procMounts() },
+    /**
+     * Whether this device can run the chroot-ng engine; PRoot environments pack through it
+     * when it can because its in-process seccomp beats PRoot's ptrace loop several times
+     * over. Defaults to false so tests and unusual constructions keep the PRoot packer.
+     */
+    private val chrootNgPackable: suspend () -> Boolean = { false },
     private val launch: (LaunchSpec) -> Process = { spec ->
         ProcessBuilder(listOf(spec.executable) + spec.arguments).apply {
             environment().clear()
@@ -227,13 +234,22 @@ internal class EnvironmentExporter(
                     }
                 }
                 exportCompressor(counting.buffered()).use { zst ->
-                    val buffer = ByteArray(64 * 1024)
+                    val buffer = ByteArray(EXPORT_BUFFER_BYTES)
+                    var lastProgressAt = 0L
                     while (true) {
                         checkActive()
                         val read = input.read(buffer)
                         if (read < 0) break
                         zst.write(buffer, 0, read)
-                        setState(id, ExportJob.Running(packed))
+                        // Progress is a UI signal, not a byte counter: publishing every
+                        // read chunk recompose-storms the details page and starves the
+                        // nice-20 packer on multi-core devices, so it updates at a fixed
+                        // cadence instead.
+                        val now = System.nanoTime()
+                        if (now - lastProgressAt >= EXPORT_PROGRESS_INTERVAL_NS) {
+                            setState(id, ExportJob.Running(packed))
+                            lastProgressAt = now
+                        }
                     }
                 }
                 writeOk = true
@@ -309,7 +325,7 @@ internal class EnvironmentExporter(
      * The launch that produces this environment's tar stream, or null when the runtime cannot
      * pack (AVF, a plugin runtime, a missing tar binary, chroot without su).
      */
-    private fun exportPlan(environment: LinuxEnvironment, displayName: String): ExportPlan? =
+    private suspend fun exportPlan(environment: LinuxEnvironment, displayName: String): ExportPlan? =
         when (environment.runtime) {
             RuntimeKind.Termux -> termuxPlan(environment, displayName)
             RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> distroPlan(environment, displayName)
@@ -324,7 +340,7 @@ internal class EnvironmentExporter(
      * names exactly those two. Top-level entries that are mounts or pseudo-filesystems stay
      * out; a leftover mount under rootfs refuses the export instead of packing it.
      */
-    private fun distroPlan(environment: LinuxEnvironment, displayName: String): ExportPlan? {
+    private suspend fun distroPlan(environment: LinuxEnvironment, displayName: String): ExportPlan? {
         val id = environment.id
         val envDir = File(filesDir, "environments/$id")
         val rootfs = File(envDir, "rootfs")
@@ -388,8 +404,14 @@ internal class EnvironmentExporter(
                 val args = mutableListOf("--exclude=$guestLibExclude", "-cf", "-", "-C", GUEST_META)
                 args += members
                 val binds = listOf(ChrootBind(envDir.path, GUEST_META))
-                val spec = when (environment.runtime) {
-                    RuntimeKind.PRoot -> ProotLaunch.rootfsLaunch(
+                // chroot-ng's -l reads the same .l2s on-disk format PRoot writes, so a
+                // PRoot environment's rootfs packs through it identically — hard-link
+                // groups included — at a fraction of PRoot's ptrace cost. The archive
+                // also carries the .l2s storage files as literal members, which the
+                // unpacker already handles; devices without a working chroot-ng keep
+                // the PRoot packer.
+                val spec = if (environment.runtime == RuntimeKind.ChrootNg || chrootNgPackable()) {
+                    ChrootNgLaunch.rootfsLaunch(
                         paths = paths,
                         rootfs = rootfs.path,
                         program = tar,
@@ -398,7 +420,8 @@ internal class EnvironmentExporter(
                         binds = binds,
                         workDir = "/",
                     )
-                    else -> ChrootNgLaunch.rootfsLaunch(
+                } else {
+                    ProotLaunch.rootfsLaunch(
                         paths = paths,
                         rootfs = rootfs.path,
                         program = tar,
@@ -515,6 +538,12 @@ internal class EnvironmentExporter(
 
         internal const val EXPORT_ZSTD_LEVEL = 3
         internal const val EXPORT_ZSTD_MAX_WORKERS = 4
+
+        /** Read size for the packer pipe; larger than the pipe itself costs nothing. */
+        private const val EXPORT_BUFFER_BYTES = 256 * 1024
+
+        /** Progress publishes at ~5 Hz; faster only churns the UI and starves the packer. */
+        private const val EXPORT_PROGRESS_INTERVAL_NS = 200_000_000L
     }
 }
 
@@ -682,6 +711,7 @@ internal object EnvironmentExports {
 
     private fun create(app: Context): EnvironmentExporter {
         val paths = runtimePaths(app)
+        val probe = RuntimeProbes.probe(app)
         return EnvironmentExporter(
             filesDir = app.filesDir,
             paths = paths,
@@ -690,6 +720,9 @@ internal object EnvironmentExports {
                 app.packageManager.getPackageInfo(app.packageName, 0).versionName
             }.getOrNull().orEmpty(),
             deviceArch = deviceArch(),
+            chrootNgPackable = {
+                probe.checksNow().chrootNg == RuntimeSupport.Supported
+            },
             startService = {
                 try {
                     ContextCompat.startForegroundService(
