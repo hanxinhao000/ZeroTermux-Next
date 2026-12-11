@@ -1,0 +1,61 @@
+Decode octal escapes before matching mountpoints on umount
+
+getmntent(3) keeps the kernel's \NNN octal escapes in mnt_dir, so a
+mountpoint containing a space, tab, newline or backslash never matched
+the container-dir prefix check in umount_subdir() — the double-check
+sweep silently skipped it, and even a match would have passed the
+still-escaped path to umount2(2), which cannot resolve it.
+
+Decode the escapes into a local buffer and use it for both the prefix
+comparison and the umount2() call.
+
+
+diff --git a/src/umount.c b/src/umount.c
+index e555ceb..9da85d9 100644
+--- a/src/umount.c
++++ b/src/umount.c
+@@ -43,6 +43,21 @@ static bool ruri_created_mountpoint(const struct RURI_CONTAINER *_Nonnull contai
+ 	}
+ 	return false;
+ }
++// Decode the \NNN octal escapes getmntent(3) keeps in mnt_dir, so paths
++// containing spaces, tabs or backslashes compare and unmount correctly.
++static void decode_octal_escapes(const char *_Nonnull in, char *_Nonnull out, size_t out_size)
++{
++	size_t o = 0;
++	for (size_t i = 0; in[i] != '\0' && o + 1 < out_size; i++) {
++		if (in[i] == '\\' && in[i + 1] >= '0' && in[i + 1] <= '7' && in[i + 2] >= '0' && in[i + 2] <= '7' && in[i + 3] >= '0' && in[i + 3] <= '7') {
++			out[o++] = (char)((in[i + 1] - '0') * 64 + (in[i + 2] - '0') * 8 + (in[i + 3] - '0'));
++			i += 3;
++		} else {
++			out[o++] = in[i];
++		}
++	}
++	out[o] = '\0';
++}
+ static void umount_subdir(const char *_Nonnull dir)
+ {
+ 	/*
+@@ -63,15 +78,17 @@ static void umount_subdir(const char *_Nonnull dir)
+ 	// A simple way to check if container is umounted.
+ 	struct mntent *entry = NULL;
+ 	while ((entry = getmntent(fp)) != NULL) {
+-		if (strncmp(entry->mnt_dir, dir, strlen(dir)) == 0) {
++		char mnt_dir[PATH_MAX];
++		decode_octal_escapes(entry->mnt_dir, mnt_dir, sizeof(mnt_dir));
++		if (strncmp(mnt_dir, dir, strlen(dir)) == 0) {
+ 			// Check if end for `/` or `\0`.
+-			if (entry->mnt_dir[strlen(dir)] == '/' || entry->mnt_dir[strlen(dir)] == '\0') {
+-				ruri_log("{base}Found subdirectory %s\n", entry->mnt_dir);
++			if (mnt_dir[strlen(dir)] == '/' || mnt_dir[strlen(dir)] == '\0') {
++				ruri_log("{base}Found subdirectory %s\n", mnt_dir);
+ 				// Check for fuse(.*), we will not MNT_FORCE for it.
+ 				if (strncmp(entry->mnt_type, "fuse", 4) == 0) {
+-					umount2(entry->mnt_dir, MNT_DETACH);
++					umount2(mnt_dir, MNT_DETACH);
+ 				} else {
+-					umount2(entry->mnt_dir, MNT_DETACH | MNT_FORCE);
++					umount2(mnt_dir, MNT_DETACH | MNT_FORCE);
+ 				}
+ 			}
+ 		}
