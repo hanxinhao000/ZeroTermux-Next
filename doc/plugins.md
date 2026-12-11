@@ -249,7 +249,7 @@ mirror.ztplugin
 | `settings` | 字符串 | 可选。指向本插件 `panels` 里声明的一个面板 id；插件详情页出现“设置”入口，用该插件适用且最近使用过的环境打开这个面板，没有适用环境时入口不出现 |
 | `environments` | 字符串数组 | 可选。插件适用的系统：每个词与环境 `/etc/os-release` 的 `ID` 或 `ID_LIKE` 逐词匹配（如 `debian`、`ubuntu`、`fedora`、`arch`、`alpine`、`kali`、`rocky`、`opensuse`、`void`、`openeuler`），字面量 `termux` 匹配原生 Termux 环境；词不限于上列取值，匹配不分大小写；省略表示所有环境 |
 | `capabilities` | 字符串数组 | 可选。脚本需要的执行能力，取值 `network`（访问网络）、`modify-files`（修改环境中的文件）、`background`（应用关闭后继续运行）；省略表示不声明 |
-| `requires` | 对象 | 可选。脚本运行的前提：`root`（布尔，脚本需要 root 身份；PRoot 的假 root、chroot 与插件运行时算满足，chroot-ng 与 Termux 不算）与 `commands`（数组，每项含 `name` 命令名和 `packages` 对象——键为包管理器 `apt`、`apk`、`pkg`、`pacman`、`dnf`、`zypper`、`xbps`，值为提供该命令的包名）。环境不满足时该插件的脚本贡献不在其中出现 |
+| `requires` | 对象 | 可选。脚本运行的前提：`root`（布尔，脚本需要 root 身份；PRoot 的模拟 root、chroot 与插件运行时算满足，chroot-ng 与 Termux 不算）与 `commands`（数组，每项含 `name` 命令名和 `packages` 对象——键为包管理器 `apt`、`apk`、`pkg`、`pacman`、`dnf`、`zypper`、`xbps`，值为提供该命令的包名）。环境不满足时该插件的脚本贡献不在其中出现 |
 | `contributes` | 对象 | 可选。扩展点贡献，键为上面八节的名字，值是条目数组 |
 
 文本对象是键为 BCP 47 语言标签（如 `en`、`zh`、`zh-Hant`、`fr-CA`）的对象：`en` 必填且非空，其余标签可选；应用按用户语言取用，先找完整标签，再找语言部分，最后回退英文。`name`、`summary`、`description` 和每个贡献条目的 `name`、`title`、`label` 都是文本对象。
@@ -346,7 +346,7 @@ mirror.ztplugin
 - `protocol`：协议版本，当前为 `2`。
 - `kind`：调用种类，取值 `action`、`panel.load`、`panel.submit`、`info`、`runtime.create`、`runtime.start`、`runtime.stop`、`runtime.status`、`task.run`、`service.start`、`service.stop`。
 - `locale`：应用当前界面语言的 BCP 47 标签（如 `zh-CN`、`en`、`fr`）。脚本自己给出的文字（`error`、`message`、`text`、事件里的 `status`、动态选项的 `label`）是纯字符串，由脚本按 `locale` 选语言。
-- `environment`：脚本运行在哪个环境里。`id` 是应用记录的环境编号；`os` 是环境 `/etc/os-release` 的身份——`id` 为 `ID`（小写，读不到时为空串），`idLike` 为 `ID_LIKE` 词列表，`versionId` 为 `VERSION_ID`（没有时为 null）；Termux 环境的 `os.id` 固定为 `termux`。`runtime` 是脚本经由的运行时，取值 `proot`、`chroot`、`chroot-ng`、`termux`、`plugin`；`root` 表示脚本以 root 身份运行（PRoot 假 root、chroot、插件运行时为 true，chroot-ng 与 Termux 为 false）。
+- `environment`：脚本运行在哪个环境里。`id` 是应用记录的环境编号；`os` 是环境 `/etc/os-release` 的身份——`id` 为 `ID`（小写，读不到时为空串），`idLike` 为 `ID_LIKE` 词列表，`versionId` 为 `VERSION_ID`（没有时为 null）；Termux 环境的 `os.id` 固定为 `termux`。`runtime` 是脚本经由的运行时，取值 `proot`、`chroot`、`chroot-ng`、`termux`、`plugin`；`root` 表示脚本以 root 身份运行（PRoot 模拟 root、chroot、插件运行时为 true，chroot-ng 与 Termux 为 false）。
 - `values`：调用带的参数对象。面板提交时是用户填的表单值，终端操作可带参数，后台任务可带输入；不需要时是空对象。值可以是字符串、数字、布尔、null、对象和数组。
 
 脚本按 `kind` 分支处理；同一份脚本可能收到多种 `kind`（例如面板的 `script` 同时应答 `panel.load` 与 `panel.submit`）。

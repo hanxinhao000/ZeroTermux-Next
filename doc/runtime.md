@@ -13,7 +13,7 @@
 - Termux 环境原样使用官方初始文件包和官方软件源，保留 `/data/data/com.termux/files/usr` 前缀：PRoot 把应用目录绑定到环境目录下的 `usr`、`home` 和 `tcache`（`environments/<id>/`），进入前清空宿主的环境变量，安装后运行初始文件包自带的第二阶段脚本。不必维护改写流程，原版 ZeroTermux 的备份也能直接运行。
 - 初始文件包随 APK 分发：`tools/upstream.py prepare` 按 `upstream/termux-bootstrap.json` 登记的 release 资产下载并校验 sha256，产物打进 `assets/upstream/termux-bootstrap/`（不压缩），安装时从 assets 解出，不再联网下载。运行时没有下载、续传和网络失败路径。
 - Termux 环境与发行版一样是普通环境记录：可以有多个，各自有独立的环境记录与 `environments/<id>/` 目录（前缀、home、tcache、安装状态分开）；每次“添加 Termux 环境”新建一个，名称按现有重名规则编号；可以重命名、删除，删除清掉该环境的全部目录后可重新创建。备份导入恒建为新环境。旧版的单例布局（`files/` 根下的 `usr`、`home`、`tcache`、`termux`）在首次启动时迁入第一个 Termux 环境的目录。
-- 发行版以 rootfs 为根启动，参数参照 proot-distro（假 root、`--link2symlink`、`--sysvipc`、`--kill-on-exit`，绑定 `/dev`、`/proc`、`/sys`、`/dev/shm` 等）；Android 不让应用读取的 `/proc` 文件用假文件代替。
+- 发行版以 rootfs 为根启动，参数参照 proot-distro（模拟 root、`--link2symlink`、`--sysvipc`、`--kill-on-exit`，绑定 `/dev`、`/proc`、`/sys`、`/dev/shm` 等）；Android 不让应用读取的 `/proc` 文件用假文件代替。
 - 实测（Android 15 模拟器，arm64）：Termux 环境 33 个常用包连同依赖共 126 个包安装后都能运行，C、Go、Rust、Java 能编译，npm、pip 能联网安装；Debian 13 中 apt、gcc、HTTPS、切换用户都正常。代价是启动进程慢：Debian 中启动 1000 个进程 5.7 秒，configure 脚本和大型构建明显变慢，纯计算基本不受影响。
 
 不采用：
@@ -35,7 +35,7 @@
 - rootfs 里还留有 ruri 状态（容器跟踪文件 `.rurienv`——首次启动后被 ruri 置为不可变，连 root 的 rm 也删不掉；或其下仍有挂载点）时，停止或删除前必须先让 ruri 卸载干净（`ruri -U`），再确认 /proc/mounts 里 rootfs 下没有残留挂载点。判断依据是 ruri 自己留下的状态而不是环境当前记录的运行方式：从 chroot 切到别的运行时后跟踪文件和挂载仍在，删除同样要先卸载；rootfs 不存在或从未运行过 ruri 时不调用（`ruri -U` 对不存在的目录返回非零）。别的项目出现过卸载不干净时递归删除连带删光内部存储的事故，所以有挂载点就拒绝删除。挂载点按解析符号链接后的真实路径比对：/proc/mounts 记的是解析后的路径，而应用保存的 rootfs 路径可能经过 `/data/user/0` 这类别名。
 - rootfs 解包不能保留属主和特殊权限位（应用没有权限设置），但 tar 里非默认的属主与 setuid/setgid/sticky 位会记进环境目录的 `rootfs.owners.json`；chroot 环境首次启动（含切换运行方式后的第一次启动）时经 su 运行 `.restore-owners.sh` 还原：先 `chown -R -h 0:0` 全树，再按清单补属主，最后补特殊权限位（chown 会清掉 setuid 位，所以每条 chmod 都在所有 chown 之后）；rootfs 顶层目录由解包器以应用私有权限创建，批量 chown 后补一条 `chmod 755`，否则 root 所有的 0700 顶层会把应用挡在自己的环境之外、也让容器内用户无法访问 "/"。脚本以 root 在宿主上执行，rootfs 里的绝对符号链接会指向手机本身的文件，所以所有 chown 都带 `-h`（toybox 的 `-R` 不进入符号链接目录，已在设备上实测），chmod 没有不跟随链接的形式、只作用于真实文件和目录；生成脚本前逐条核对：路径的每级父目录不能是符号链接、规范化后必须在 rootfs 规范路径之内、文件必须还在，不满足的记录丢弃并记日志，清单里是链接的条目只还原属主不补权限位。同一脚本末尾还把 rootfs 里所有 link2symlink 组还原成真硬链接：扫到的每个成员名 `ln -f` 成 `.l2s.` 数据文件 inode 的硬链接（计数后缀只是 PRoot 的记账，还原不看它），再先删数据文件名、后删间接链接；中断后重扫最多只剩一种遗留——指向已删数据文件且无成员引用的悬空间接链接，清理只针对它，没有间接链接的数据文件形态这套脚本产生不了、也不动。重试时按当前磁盘状态重新生成。`.owners-restored` 标记保证只运行一次，失败不留标记、下次启动重试。标记写入前环境一律显示为已停止且不接受新会话记录：在“就绪”状态直接打开终端会绕过 start() 由 SessionHost 启动 ruri，不经过还原，属主和权限位会是错的。
 - 删除环境先结束它的终端会话并等进程退出，再删文件；文件删除用全仓唯一不跟随符号链接的实现。chroot 环境（或运行过属主还原的环境）里可能有 root 建的文件应用无法删除，这类目录经 su 以 root 身份运行 `rm -rf` 删除，删之前先核对 /proc/mounts 里整个环境目录下没有挂载（不只 rootfs/，rm -rf 会删到目录里的一切）；未能完全删除时环境记录保留、可重试，不会留下查不到的孤儿目录。
-- 会话的登录 shell 由环境自己记录的选择决定，不写死 bash：rootfs 环境（PRoot、chroot-ng、chroot）读会话用户在 `etc/passwd` 的第七字段——PRoot 关闭假 root 时会话以应用进程的 uid 运行、查的就是这个 uid 的行，其余运行方式一律是 root；字段指向的路径按 guest 语义逐层解析符号链接后是可执行文件才用（绝对目标留在 rootfs 内，不会落到手机本身的文件上），没有该行、字段为空、不是绝对路径或文件不可执行时按 bash 再 sh 的顺序探测并把原因记进日志，这是明确规则不是兜底。会话的 `SHELL` 环境变量与实际启动的 shell 一致；`-l` 只传给认这个参数的 shell（busybox、es、xonsh 这类不传，清单按各 shell 的手册核对过）。Termux 环境照 termux-tools 的 `login.in`/`chsh.in` 约定：`~/.termux/shell` 是指向可执行文件的链接、或本身是可执行文件时用它，目标按解析后的文件判定不能是 `$PREFIX/bin/login`（任何名字的链接解析到它都拒绝，会递归），目标是 busybox 时按 `$PREFIX/bin/ash` 启动；没有可用选择时 bash 再 sh。可选 shell 由后端接口给出：rootfs 取 `etc/shells` 中实际可执行的条目，解析到同一文件的不同写法去重并保留 passwd 在用的写法；Termux 取 `$PREFIX/bin` 下存在的常见 shell。设置默认 shell 即改写 passwd 第七字段或 `~/.termux/shell` 链接，只接受列表内的值，写临时文件再原子改名并保留属主与权限位；chroot 环境属主还原后 rootfs 归 root，应用经 su 落同样的内容（`.owners-restored` 标记区分还原前后），运行中的环境也可设置、只影响之后新开的会话。AVF 与插件运行时没有可选的会话 shell，接口以空结果表达“不支持”。
+- 会话的登录 shell 由环境自己记录的选择决定，不写死 bash：rootfs 环境（PRoot、chroot-ng、chroot）读会话用户在 `etc/passwd` 的第七字段——PRoot 关闭模拟 root 时会话以应用进程的 uid 运行、查的就是这个 uid 的行，其余运行方式一律是 root；字段指向的路径按 guest 语义逐层解析符号链接后是可执行文件才用（绝对目标留在 rootfs 内，不会落到手机本身的文件上），没有该行、字段为空、不是绝对路径或文件不可执行时按 bash 再 sh 的顺序探测并把原因记进日志，这是明确规则不是兜底。会话的 `SHELL` 环境变量与实际启动的 shell 一致；`-l` 只传给认这个参数的 shell（busybox、es、xonsh 这类不传，清单按各 shell 的手册核对过）。Termux 环境照 termux-tools 的 `login.in`/`chsh.in` 约定：`~/.termux/shell` 是指向可执行文件的链接、或本身是可执行文件时用它，目标按解析后的文件判定不能是 `$PREFIX/bin/login`（任何名字的链接解析到它都拒绝，会递归），目标是 busybox 时按 `$PREFIX/bin/ash` 启动；没有可用选择时 bash 再 sh。可选 shell 由后端接口给出：rootfs 取 `etc/shells` 中实际可执行的条目，解析到同一文件的不同写法去重并保留 passwd 在用的写法；Termux 取 `$PREFIX/bin` 下存在的常见 shell。设置默认 shell 即改写 passwd 第七字段或 `~/.termux/shell` 链接，只接受列表内的值，写临时文件再原子改名并保留属主与权限位；chroot 环境属主还原后 rootfs 归 root，应用经 su 落同样的内容（`.owners-restored` 标记区分还原前后），运行中的环境也可设置、只影响之后新开的会话。AVF 与插件运行时没有可选的会话 shell，接口以空结果表达“不支持”。
 
 不采用：
 
@@ -48,7 +48,7 @@
 
 ### chroot-ng 与 PRoot 的性能对比
 
-测试条件：小米 15（骁龙 8 Elite），提交 3014a1eb（含两者的提速补丁），同一份 Debian 13 rootfs 先后用 chroot-ng 和 PRoot 运行，两者都开假 root（程序问身份时答 root、文件属主显示为 root，apt、dpkg 因此能照常工作，实际仍是应用的普通用户，拿不到任何真正的 root 权限）；每项跑 3 次取中位数，chroot-ng 在 PRoot 前后各测一轮、取较慢的一轮。“快多少”按 PRoot 耗时 ÷ chroot-ng 耗时 − 1 计算，★ 标出较快的一方。
+测试条件：小米 15（骁龙 8 Elite），提交 3014a1eb（含两者的提速补丁），同一份 Debian 13 rootfs 先后用 chroot-ng 和 PRoot 运行，两者都开模拟 root（程序问身份时答 root、文件属主显示为 root，apt、dpkg 因此能照常工作，实际仍是应用的普通用户，拿不到任何真正的 root 权限）；每项跑 3 次取中位数，chroot-ng 在 PRoot 前后各测一轮、取较慢的一轮。“快多少”按 PRoot 耗时 ÷ chroot-ng 耗时 − 1 计算，★ 标出较快的一方。
 
 | 测试项（骁龙 8 Elite） | chroot-ng | PRoot | chroot-ng 比 PRoot 快 |
 | --- | --- | --- | --- |
@@ -75,7 +75,7 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 - 包里程序的架构与本机不同时不导入，写明两者的架构。
 - 导出 Termux 环境时写出原版的结构，原版 ZeroTermux 也能恢复，用户可以在新旧应用之间来回迁移；新版需要的信息放在根目录的 `zerotermux-next.json`，原版恢复时忽略它。
 - 导出发行版环境时只含 rootfs：`.tar.xz`（导入还接受 `.tar.gz`、`.tar.bz2` 与未压缩的 tar），根目录只有 `zerotermux-next.json`（`format` 为 `zerotermux-rootfs`，`schema`、名称、发行版、版本、架构、运行方式、创建时间、应用版本）和 `rootfs/`。体积更小，也不依赖某个版本的 Termux 或 PRoot。
-- 打包在环境内部完成：通过运行引擎以假 root 运行环境里的 `tar`，属主、权限和硬链接都是发行版内部看到的样子，不含 PRoot 留在本机的辅助文件；`/proc`、`/sys`、`/dev`、`/tmp`、`/run` 不打包。导入解包时缺哪个就在 rootfs 顶层建哪个空目录，已有的不动；`/tmp` 在属主清单里记为 1777，粘滞位由 chroot 首启的属主还原补上，PRoot 下为 0777。换引擎或换设备导入结果都一样。
+- 打包在环境内部完成：通过运行引擎以模拟 root 运行环境里的 `tar`，属主、权限和硬链接都是发行版内部看到的样子，不含 PRoot 留在本机的辅助文件；`/proc`、`/sys`、`/dev`、`/tmp`、`/run` 不打包。导入解包时缺哪个就在 rootfs 顶层建哪个空目录，已有的不动；`/tmp` 在属主清单里记为 1777，粘滞位由 chroot 首启的属主还原补上，PRoot 下为 0777。换引擎或换设备导入结果都一样。
 - 导出的 `.tar.xz` 用固定的 LZMA2 参数写出（2 MiB 字典、HC4 匹配查找器、normal 模式）：编码约需 16 MB 内存，最小堆只有 48 MB 的设备放不下默认预设的约 93 MB 编码表；解码按流头中的字典大小分配，旧包（8 MiB 字典）与新包都能在最小堆上解压。代价是体积略大：实测 245 MB 的 Ubuntu rootfs，新配置约 46 MB、默认预设约 42 MB，用时相当。
 - 进程在导出中途被杀会留下半截包：应用为每个导出目标文档记下一条记录并持久化访问授权，导出结束即销记；下次启动时删除仍记录在案的文档，文档已不在的条目直接销掉，删除失败的留下次再试。
 
