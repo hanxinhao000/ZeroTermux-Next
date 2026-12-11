@@ -20,7 +20,7 @@
     <string name="runtime_chroot_ng_body">프로그램 실행과 파일 접근이 훨씬 빠르지만 일부 프로그램은 실행되지 않을 수 있습니다.</string>
     <string name="runtime_chroot">chroot 환경(SU)</string>
     <string name="runtime_chroot_choice">chroot 환경</string>
-    <string name="runtime_chroot_body">마운트를 su로 설정해 거의 네이티브 속도로 실행됩니다. root로 수행한 변경은 Android에 영향을 줄 수 있습니다.</string>
+    <string name="runtime_chroot_body">마운트를 su로 설정해 거의 네이티브 속도로 실행됩니다. root로 수행한 변경은 Android에 영향을 줄 수 있습니다. 선택한 후에는 PRoot나 chroot-ng로 전환할 수 없습니다.</string>
     <string name="runtime_plugin">플러그인 환경</string>
     <string name="runtime_plugin_provided">%1$s 제공</string>
     <string name="runtime_root">root 필요</string>
@@ -83,6 +83,10 @@
     <string name="runtime_no_root_environment_unsupported">root가 필요 없지만 선택한 환경은 지원되지 않습니다</string>
     <string name="runtime_no_root_device_unsupported">root가 필요 없지만 이 Android 기기는 지원되지 않습니다</string>
     <string name="runtime_no_root">root 불필요</string>
+    <string name="runtime_to_chroot_title">chroot로 전환</string>
+    <string name="runtime_to_chroot_body">전환한 후에는 PRoot나 chroot-ng로 되돌릴 수 없습니다. root가 아닌 사용자가 만든 파일은 root 소유가 되며, 해당 사용자는 자신의 파일을 더 이상 읽거나 쓰지 못할 수 있습니다.</string>
+    <string name="runtime_to_chroot_confirm">전환</string>
+    <string name="runtime_to_chroot_stop_confirm">중지 후 전환</string>
     <string name="stop_and_save">중지 후 저장</string>
     <string name="running">실행 중</string>
     <string name="starting">시작 중</string>

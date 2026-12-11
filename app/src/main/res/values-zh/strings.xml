@@ -19,7 +19,7 @@
     <string name="runtime_chroot_choice">chroot 环境</string>
     <string name="runtime_proot_body">兼容性最好，启动程序和读写文件较慢。</string>
     <string name="runtime_chroot_ng_body">启动程序和读写文件明显更快，但部分程序可能无法运行。</string>
-    <string name="runtime_chroot_body">接近原生速度，挂载由 su 完成；以 root 身份进行的修改可能影响 Android 系统。</string>
+    <string name="runtime_chroot_body">接近原生速度，挂载由 su 完成；以 root 身份进行的修改可能影响 Android 系统。选用后不能再改用 PRoot 或 chroot-ng。</string>
     <string name="runtime_plugin">插件运行时</string>
     <string name="runtime_plugin_provided">由 %1$s 提供</string>
     <string name="runtime_root">需要 root</string>
@@ -82,6 +82,10 @@
     <string name="runtime_no_root_environment_unsupported">无需 root，但你选择的环境不受支持</string>
     <string name="runtime_no_root_device_unsupported">无需 root，但你的 Android 不受支持</string>
     <string name="runtime_no_root">无需 root</string>
+    <string name="runtime_to_chroot_title">改用 chroot</string>
+    <string name="runtime_to_chroot_body">改用后不能再换回 PRoot 或 chroot-ng。环境里 root 以外的用户所建的文件会归 root 所有，这些用户可能无法再读写自己的文件。</string>
+    <string name="runtime_to_chroot_confirm">改用</string>
+    <string name="runtime_to_chroot_stop_confirm">停止并改用</string>
     <string name="stop_and_save">停止并保存</string>
     <string name="running">运行中</string>
     <string name="starting">启动中</string>

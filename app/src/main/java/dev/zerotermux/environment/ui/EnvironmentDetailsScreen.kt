@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.zerotermux.environment.switchableRuntimes
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.environment.ManifestExport
 import dev.zerotermux.environment.BACKUP_MIME
@@ -390,8 +391,8 @@ internal fun EnvironmentDetails(
                 HomeGroupHeading(stringResource(R.string.details_manage))
                 // First in the group so it is not missed: which runtime starts the environment.
                 // It cannot change while a start is in progress, and only rootfs environments
-                // have a choice.
-                if (environment.runtime.rootfs && environment.status != EnvironmentStatus.Starting) {
+                // have a choice; a chroot environment has none, since it cannot switch to the others.
+                if (environment.runtime.switchableRuntimes.size > 1 && environment.status != EnvironmentStatus.Starting) {
                     AppActionRow(
                         stringResource(R.string.runtime_method),
                         onClick = onChangeRuntime,

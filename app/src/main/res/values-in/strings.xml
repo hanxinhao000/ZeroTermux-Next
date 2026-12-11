@@ -20,7 +20,7 @@
     <string name="runtime_chroot_ng_body">Menjalankan program dan mengakses file jauh lebih cepat; sebagian program mungkin tidak dapat berjalan.</string>
     <string name="runtime_chroot">Lingkungan chroot (SU)</string>
     <string name="runtime_chroot_choice">Lingkungan chroot</string>
-    <string name="runtime_chroot_body">Berjalan dengan kecepatan native; mount disiapkan melalui su; perubahan sebagai root dapat memengaruhi Android.</string>
+    <string name="runtime_chroot_body">Berjalan dengan kecepatan native; mount disiapkan melalui su; perubahan sebagai root dapat memengaruhi Android. Setelah dipilih, lingkungan tidak dapat beralih ke PRoot atau chroot-ng.</string>
     <string name="runtime_plugin">Lingkungan plugin</string>
     <string name="runtime_plugin_provided">Disediakan oleh %1$s</string>
     <string name="runtime_root">Perlu root</string>
@@ -83,6 +83,10 @@
     <string name="runtime_no_root_environment_unsupported">Tidak perlu root, tetapi lingkungan yang dipilih tidak didukung</string>
     <string name="runtime_no_root_device_unsupported">Tidak perlu root, tetapi perangkat Android Anda tidak didukung</string>
     <string name="runtime_no_root">Tidak perlu root</string>
+    <string name="runtime_to_chroot_title">Beralih ke chroot</string>
+    <string name="runtime_to_chroot_body">Setelah beralih, lingkungan tidak dapat kembali ke PRoot atau chroot-ng. File yang dibuat oleh pengguna selain root akan menjadi milik root, dan pengguna tersebut mungkin tidak dapat lagi membaca atau menulisnya.</string>
+    <string name="runtime_to_chroot_confirm">Beralih</string>
+    <string name="runtime_to_chroot_stop_confirm">Hentikan dan beralih</string>
     <string name="stop_and_save">Hentikan dan simpan</string>
     <string name="running">Berjalan</string>
     <string name="starting">Memulai</string>

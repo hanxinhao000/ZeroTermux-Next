@@ -22,7 +22,7 @@
     <string name="runtime_chroot_ng_body">Starts programs and accesses files much faster; some programs may not run.</string>
     <string name="runtime_chroot">chroot (SU)</string>
     <string name="runtime_chroot_choice">chroot</string>
-    <string name="runtime_chroot_body">Runs at native speed with mounts set up through su; changes made as root can affect Android.</string>
+    <string name="runtime_chroot_body">Runs at native speed with mounts set up through su; changes made as root can affect Android. Once chosen, the environment cannot move to PRoot or chroot-ng.</string>
     <string name="runtime_plugin">Plugin runtime</string>
     <string name="runtime_plugin_provided">Provided by %1$s</string>
     <string name="runtime_root">Root required</string>
@@ -85,6 +85,10 @@
     <string name="runtime_no_root_environment_unsupported">No root needed, but the selected environment is not supported</string>
     <string name="runtime_no_root_device_unsupported">No root needed, but your Android device is not supported</string>
     <string name="runtime_no_root">No root needed</string>
+    <string name="runtime_to_chroot_title">Switch to chroot</string>
+    <string name="runtime_to_chroot_body">After switching, the environment cannot go back to PRoot or chroot-ng. Files created by users other than root will belong to root, and those users may no longer be able to read or write them.</string>
+    <string name="runtime_to_chroot_confirm">Switch</string>
+    <string name="runtime_to_chroot_stop_confirm">Stop and switch</string>
     <string name="stop_and_save">Stop and save</string>
     <string name="runtime_chroot_ng_short" translatable="false">chroot-ng</string>
     <string name="runtime_chroot_short" translatable="false">chroot</string>

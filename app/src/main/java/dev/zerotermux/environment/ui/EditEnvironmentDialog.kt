@@ -63,7 +63,8 @@ internal fun EditEnvironmentDialog(
 
 /**
  * Which runtime starts a rootfs environment. A running environment is stopped first, and the
- * save button says so.
+ * save button says so. Moving to chroot cannot be undone and hands files made by other users to
+ * root, so saving it asks first.
  */
 @Composable
 internal fun RuntimeDialog(
@@ -74,8 +75,29 @@ internal fun RuntimeDialog(
     onSave: (RuntimeKind) -> Unit,
 ) {
     var runtime by rememberSaveable(environment.id) { mutableStateOf(environment.runtime) }
+    var confirming by rememberSaveable(environment.id) { mutableStateOf(false) }
     val changed = runtime != environment.runtime
     val stopsFirst = changed && environment.status == EnvironmentStatus.Running
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text(stringResource(R.string.runtime_to_chroot_title)) },
+            text = { Text(stringResource(R.string.runtime_to_chroot_body)) },
+            dismissButton = {
+                ActionTextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) }
+            },
+            confirmButton = {
+                ActionTextButton(onClick = { onSave(runtime) }) {
+                    Text(
+                        stringResource(
+                            if (stopsFirst) R.string.runtime_to_chroot_stop_confirm else R.string.runtime_to_chroot_confirm,
+                        ),
+                    )
+                }
+            },
+        )
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.runtime_method)) },
@@ -95,7 +117,10 @@ internal fun RuntimeDialog(
             ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
         confirmButton = {
-            ActionTextButton(onClick = { onSave(runtime) }, enabled = changed) {
+            ActionTextButton(
+                onClick = { if (runtime == RuntimeKind.Chroot) confirming = true else onSave(runtime) },
+                enabled = changed,
+            ) {
                 AnimatedContent(
                     targetState = stopsFirst,
                     transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
