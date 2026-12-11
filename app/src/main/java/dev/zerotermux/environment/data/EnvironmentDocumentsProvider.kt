@@ -3,6 +3,7 @@ package dev.zerotermux.environment.data
 import android.content.Context
 import android.database.Cursor
 import android.database.MatrixCursor
+import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
@@ -362,6 +363,29 @@ internal fun isChildDocumentId(parentDocumentId: String, documentId: String): Bo
     val parentPath = parent.second
     return parentPath.isEmpty() || child.second.startsWith("$parentPath/")
 }
+
+/**
+ * Whether [uri] resolves inside [environmentId]'s own documents-provider tree. That root
+ * maps onto the environment's home inside its rootfs — the only SAF location that lands
+ * in the tree tar packs, where an export destination would feed back into the stream it
+ * is being written to. [tree] selects how the document id is read: a tree URI names the
+ * picked folder, a document URI the picked file. URIs from any other provider cannot
+ * reach app-private storage, so they never match.
+ */
+internal fun safUriInsideEnvironment(
+    context: Context,
+    uri: Uri,
+    environmentId: Long,
+    tree: Boolean,
+): Boolean = runCatching {
+    if (uri.authority != context.packageName + AUTHORITY_SUFFIX) return@runCatching false
+    val documentId = if (tree) {
+        DocumentsContract.getTreeDocumentId(uri)
+    } else {
+        DocumentsContract.getDocumentId(uri)
+    }
+    parseDocumentId(documentId)?.first == environmentId
+}.getOrDefault(false)
 
 private fun childPath(parentPath: String, name: String): String =
     if (parentPath.isEmpty()) name else "$parentPath/$name"

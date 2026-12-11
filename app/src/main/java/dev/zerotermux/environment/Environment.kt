@@ -322,6 +322,10 @@ internal fun formatBytes(bytes: Long): String {
 
 /** The result of exporting one environment; the id tells which environment it was for. */
 internal data class ManifestExport(val environmentId: Long, val outcome: Outcome) {
-    /** Cancelled is the person's own doing: the export ends without a result to report. */
-    enum class Outcome { Exported, PackFailed, WriteFailed, Cancelled }
+    /**
+     * Cancelled is the person's own doing: the export ends without a result to report.
+     * InvalidTarget means the picked destination sits inside the environment's own
+     * storage, where the backup would feed back into the pack it is written to.
+     */
+    enum class Outcome { Exported, PackFailed, WriteFailed, Cancelled, InvalidTarget }
 }

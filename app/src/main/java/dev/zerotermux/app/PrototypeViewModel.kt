@@ -36,6 +36,7 @@ import dev.zerotermux.environment.data.ManifestExportResults
 import dev.zerotermux.environment.data.PickedBackups
 import dev.zerotermux.environment.data.PendingExportDocuments
 import dev.zerotermux.environment.data.deleteExportDocument
+import dev.zerotermux.environment.data.safUriInsideEnvironment
 import dev.zerotermux.environment.label
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.PanelContribution
@@ -692,6 +693,20 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                 manifestExport.publish(environmentId, ManifestExport.Outcome.WriteFailed)
                 return
             }
+        // A destination inside the environment's own SAF root lands in the rootfs tar is
+        // packing: the growing backup would be packed into itself. Refuse before the
+        // document is touched; the page reports it like any other failed export. The
+        // picker already created the empty document, so it is removed like any other
+        // export that never wrote a byte — and like those, a document that cannot be
+        // removed is reported as a write failure so the leftover is not silently kept.
+        if (safUriInsideEnvironment(getApplication(), uri, environmentId, tree = false)) {
+            val removed = deleteExportDocument(getApplication<Application>().contentResolver, uri)
+            manifestExport.publish(
+                environmentId,
+                if (removed) ManifestExport.Outcome.InvalidTarget else ManifestExport.Outcome.WriteFailed,
+            )
+            return
+        }
         viewModelScope.launch {
             val exporter = EnvironmentExports.exporter(getApplication())
             val succeeded = withContext(Dispatchers.IO) {
@@ -738,7 +753,11 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                     // has no in-guest tar to pack with, so it is skipped the same way.
                     if (environment.status == EnvironmentStatus.Running ||
                         environment.status == EnvironmentStatus.Starting ||
-                        environment.runtime == RuntimeKind.Avf
+                        environment.runtime == RuntimeKind.Avf ||
+                        // The picked folder can be one environment's own SAF root; packing
+                        // that environment into it would feed the backup into itself. The
+                        // rest still export into the folder fine — only this one is skipped.
+                        safUriInsideEnvironment(app, treeUri, environment.id, tree = true)
                     ) {
                         continue
                     }
