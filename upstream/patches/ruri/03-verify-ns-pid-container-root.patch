@@ -1,0 +1,108 @@
+Verify ns_pid still belongs to this container before trusting it
+
+is_ruri_pid() only compared /proc/<pid>/ns/mnt against our own, so any
+process in a different mount namespace passed — including an unrelated
+process that recycled the pid recorded in .rurienv. ruri -U would
+SIGKILL it, join_ns() would setns() into its namespaces, and
+ruri_get_ns_pid() would auto-enable unshare on a stale record.
+
+Also require realpath(/proc/<pid>/root) to equal realpath(container_dir):
+the container init's root is the container directory, while a recycled
+pid almost surely roots somewhere else. This mirrors the check
+is_container_process() already applies in ps.c. A stale or foreign
+ns_pid now reads as "no container" everywhere it is consulted: -U skips
+the kill, read_info drops .rurienv and reinitializes, and the auto
+unshare stays off.
+
+join_ns() forced a network-namespace join without checking either the
+open() or the setns() result, silently leaving the process in the host
+network on failure. Check both like every other namespace join.
+
+
+diff --git a/src/rurienv.c b/src/rurienv.c
+index 0e1ff43..7db7258 100644
+--- a/src/rurienv.c
++++ b/src/rurienv.c
+@@ -36,7 +36,7 @@
+  * this file is immutable and bind-mount as readonly to itself.
+  */
+ // Check if the running pid is ruri.
+-static bool is_ruri_pid(pid_t pid)
++static bool is_ruri_pid(pid_t pid, const char *_Nonnull container_dir)
+ {
+ 	/*
+ 	 * We check if /proc/pid/ns/mnt is same of /proc/self/ns/mnt.
+@@ -77,7 +77,26 @@ static bool is_ruri_pid(pid_t pid)
+ 	}
+ 	free(self_ns_mnt_realpath);
+ 	free(pid_ns_mnt_realpath);
+-	return true;
++	// The mount namespace check alone cannot tell our container init from any
++	// other namespaced process that recycled the pid: also require the process
++	// root to be this container's directory.
++	char proc_root[PATH_MAX] = { '\0' };
++	if (snprintf(proc_root, sizeof(proc_root), "/proc/%d/root", pid) >= (int)sizeof(proc_root)) {
++		return false;
++	}
++	char *proc_root_real = realpath(proc_root, NULL);
++	if (proc_root_real == NULL) {
++		return false;
++	}
++	char *dir_real = realpath(container_dir, NULL);
++	if (dir_real == NULL) {
++		free(proc_root_real);
++		return false;
++	}
++	bool same = strcmp(proc_root_real, dir_real) == 0;
++	free(dir_real);
++	free(proc_root_real);
++	return same;
+ }
+ // Get ns_pid.
+ pid_t ruri_get_ns_pid(const char *_Nonnull container_dir)
+@@ -130,7 +149,7 @@ pid_t ruri_get_ns_pid(const char *_Nonnull container_dir)
+ 	if (ret <= 0) {
+ 		return RURI_INIT_VALUE;
+ 	}
+-	if (is_ruri_pid(ret)) {
++	if (is_ruri_pid(ret, container_dir)) {
+ 		return ret;
+ 	}
+ 	return RURI_INIT_VALUE;
+@@ -416,7 +435,7 @@ struct RURI_CONTAINER *ruri_read_info(struct RURI_CONTAINER *_Nullable container
+ 		container->created_mountpoints[mlen] = NULL;
+ 		container->created_mountpoints[mlen + 1] = NULL;
+ 		// For ruri_container_ps() and ruri_umount_container().
+-		if (is_ruri_pid(k2v3_get(int, "ns_pid", cache))) {
++		if (is_ruri_pid(k2v3_get(int, "ns_pid", cache), container_dir)) {
+ 			container->ns_pid = k2v3_get(int, "ns_pid", cache);
+ 			container->container_id = k2v3_get(int, "container_id", cache);
+ 		} else {
+@@ -431,7 +450,7 @@ struct RURI_CONTAINER *ruri_read_info(struct RURI_CONTAINER *_Nullable container
+ 	}
+ 	// Check if ns_pid is a ruri process.
+ 	// If not, that means the container is not running.
+-	if ((container->enable_unshare || container->rootless) && !is_ruri_pid(k2v3_get(int, "ns_pid", cache))) {
++	if ((container->enable_unshare || container->rootless) && !is_ruri_pid(k2v3_get(int, "ns_pid", cache), container_dir)) {
+ 		ruri_log("{base}pid %d is not a ruri process.\n", k2v3_get(int, "ns_pid", cache));
+ 		free(buf);
+ 		// Unset immutable flag of .rurienv.
+diff --git a/src/unshare.c b/src/unshare.c
+index 6d67988..0d478ac 100644
+--- a/src/unshare.c
++++ b/src/unshare.c
+@@ -280,7 +280,13 @@ static pid_t join_ns(struct RURI_CONTAINER *_Nonnull container)
+ 		char net_ns_file[PATH_MAX] = { '\0' };
+ 		sprintf(net_ns_file, "%s%d%s", "/proc/", container->ns_pid, "/ns/net");
+ 		ns_fd = open(net_ns_file, O_RDONLY | O_CLOEXEC);
+-		setns(ns_fd, CLONE_NEWNET);
++		if (ns_fd < 0) {
++			ruri_error("{red}Failed to open network namespace QwQ\n");
++		}
++		if (setns(ns_fd, CLONE_NEWNET) == -1) {
++			ruri_error("{red}Failed to setns network namespace QwQ\n");
++		}
++		close(ns_fd);
+ 	}
+ 	int mount_ns_fd = open(mount_ns_file, O_RDONLY | O_CLOEXEC);
+ 	if (mount_ns_fd < 0) {
