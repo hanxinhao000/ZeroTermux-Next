@@ -165,10 +165,11 @@ class SuProbeTest {
         // The uid=0 line has no newline, so the reader only emits it at end of file —
         // and the grandchild keeps the pipe open well past the one-second join. The
         // probe must close the stream and collect it anyway, or a rooted su reads as
-        // a refusal.
+        // a refusal. The grandchild spawns first: forked right before `exit` it can
+        // lose the race to inherit the pipes.
         val su = fakeSu(
             temporaryFolder.newFolder("su-held-pipe"),
-            """printf 'uid=0(root) gid=0(root)'; (sleep 30) & exit 0""",
+            """(sleep 30) & printf 'uid=0(root) gid=0(root)'; exit 0""",
         )
         val result = probeSu(su, timeoutMs = 10_000, environment = emptyMap())
         assertTrue(result.spawned)

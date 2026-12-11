@@ -21,7 +21,9 @@ class RunLaunchSpecTest {
             executable = "/bin/sh",
             arguments = listOf(
                 "-c",
-                """printf 'last-line-without-newline'; (sleep 30) & exit 0""",
+                // The grandchild spawns first: forked right before `exit` it can lose
+                // the race to inherit the pipes and the test would not exercise the bug.
+                """(sleep 30) & printf 'last-line-without-newline'; exit 0""",
             ),
             environment = emptyMap(),
             workingDirectory = System.getProperty("java.io.tmpdir"),
