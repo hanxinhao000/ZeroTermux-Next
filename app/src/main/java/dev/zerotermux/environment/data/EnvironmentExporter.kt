@@ -328,15 +328,23 @@ internal class EnvironmentExporter(
         return when (environment.runtime) {
             RuntimeKind.Chroot -> {
                 if (paths.suPath == null) return null
-                // Two lines, not one compound command: `exec` must reach tar itself
-                // so the stream's exit status is tar's, and su reads them off stdin.
-                val script = buildString {
-                    append("cd ").append(ChrootLaunch.shellQuote(envDir.path)).append('\n')
-                    append("exec tar --exclude=").append(ChrootLaunch.shellQuote(guestLibExclude)).append(" -cf -")
-                    members.forEach { append(' ').append(ChrootLaunch.shellQuote(it)) }
-                    append('\n')
-                }
-                ExportPlan(ChrootLaunch.suScriptSpec(paths, script), scratch)
+                // Host tar cannot store unix sockets — toybox dies on type '140000' and
+                // the whole export fails (the census hit this on Arch's gpg-agent
+                // sockets). find lists them so tar can exclude exactly those paths; the
+                // raw list still reaches the export log so skipped sockets stay on record.
+                val socketsRaw = File(filesDir, "export-$id-sockets.txt")
+                val socketsXcl = File(filesDir, "export-$id-sockets.xcl")
+                scratch += socketsRaw
+                scratch += socketsXcl
+                ExportPlan(
+                    ChrootLaunch.suScriptSpec(
+                        paths,
+                        chrootExportScript(
+                            envDir, tops, members, guestLibExclude, socketsRaw, socketsXcl,
+                        ),
+                    ),
+                    scratch,
+                )
             }
             RuntimeKind.PRoot, RuntimeKind.ChrootNg -> {
                 val tar = guestTar(rootfs) ?: return null
@@ -473,6 +481,58 @@ internal class EnvironmentExporter(
         )
     }
 }
+
+/**
+ * The su script a chroot export feeds to the root shell. Host tar cannot store unix
+ * sockets — toybox dies on type '140000' and the whole export fails — so [find] first
+ * lists every socket under the packed tops into [socketsRaw], awk rewrites those paths
+ * into literal tar `-X` patterns in [socketsXcl] (fnmatch metacharacters escaped, so a
+ * socket named like a glob cannot exclude unrelated files), and tar packs the same
+ * member argv as before with the sockets left out. The raw list is printed to stderr
+ * after tar so skipped sockets land in the export log behind tar's own diagnostics;
+ * a find or awk failure aborts before tar runs rather than packing a socket blind.
+ */
+internal fun chrootExportScript(
+    envDir: File,
+    tops: List<String>,
+    members: List<String>,
+    guestLibExclude: String,
+    socketsRaw: File,
+    socketsXcl: File,
+): String = buildString {
+    append("cd ").append(ChrootLaunch.shellQuote(envDir.path)).append('\n')
+    if (tops.isEmpty()) {
+        // find with no roots would scan "." — envDir itself — and print paths that
+        // match nothing tar packs; an empty raw list keeps the -X file valid.
+        append(": > ").append(ChrootLaunch.shellQuote(socketsRaw.path)).append('\n')
+    } else {
+        append("find")
+        tops.forEach { append(' ').append(ChrootLaunch.shellQuote("rootfs/$it")) }
+        append(" -type s -print > ").append(ChrootLaunch.shellQuote(socketsRaw.path))
+            .append(" || exit $?").append('\n')
+    }
+    append("awk '").append(SOCKET_XCL_AWK).append("' ")
+        .append(ChrootLaunch.shellQuote(socketsRaw.path))
+        .append(" > ").append(ChrootLaunch.shellQuote(socketsXcl.path))
+        .append(" || exit $?").append('\n')
+    append("tar --exclude=").append(ChrootLaunch.shellQuote(guestLibExclude))
+        .append(" -X ").append(ChrootLaunch.shellQuote(socketsXcl.path))
+        .append(" -cf -")
+    members.forEach { append(' ').append(ChrootLaunch.shellQuote(it)) }
+    append('\n')
+    append("rc=${'$'}?\n")
+    append("cat ").append(ChrootLaunch.shellQuote(socketsRaw.path)).append(" >&2\n")
+    append("exit ${'$'}rc\n")
+}
+
+/**
+ * awk program turning socket paths into literal tar `-X` patterns: every fnmatch
+ * metacharacter (* ? [ ] \) gets a backslash so the pattern matches only the socket
+ * itself. Character comparisons only — toybox awk cannot compile a backslash regex,
+ * and toybox sed cannot express the replacement portably.
+ */
+private val SOCKET_XCL_AWK =
+    """{ out=""; for(i=1;i<=length(${ '$' }0);i++){c=substr(${ '$' }0,i,1);if(c=="*"||c=="?"||c=="["||c=="]"||c=="\\")out=out "\\" c;else out=out c}print out }"""
 
 /**
  * Removes the SAF document a failed or cancelled export leaves behind; false when the
