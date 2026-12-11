@@ -157,6 +157,36 @@ class RuriLaunchTest {
     }
 
     @Test
+    fun envPairsRuriCannotRepresentAreDropped() {
+        // ruri writes env into .rurienv as quoted k2v3 array elements with no
+        // escaping, and its parser rejects empty elements outright — one bad
+        // value makes every later `ruri -U` fail, so unsafe pairs never reach -e.
+        val env = envPairs(
+            argv(
+                extraEnv = mapOf(
+                    "ZT_OS_ID_LIKE" to "",
+                    "ZT_OS_VERSION_ID" to "",
+                    "ZT_VALUE_QUOTE" to "a\"b",
+                    "ZT_VALUE_BRACKET" to "a]b",
+                    "ZT_VALUE_BACKSLASH" to "a\\b",
+                    "ZT_VALUE_TRAILING_BACKSLASH" to "a\\",
+                    "ZT_SAFE" to "a b,c;d=e",
+                    "ZT_NEWLINE" to "a\nb",
+                ),
+            ),
+        )
+        listOf(
+            "ZT_OS_ID_LIKE", "ZT_OS_VERSION_ID", "ZT_VALUE_QUOTE",
+            "ZT_VALUE_BRACKET", "ZT_VALUE_BACKSLASH", "ZT_VALUE_TRAILING_BACKSLASH",
+        ).forEach { assertFalse("$it must not reach ruri", env.containsKey(it)) }
+        assertEquals("a b,c;d=e", env["ZT_SAFE"])
+        assertEquals("a\nb", env["ZT_NEWLINE"])
+        // The fixed guest environment is untouched.
+        assertEquals("/root", env["HOME"])
+        assertEquals("root", env["USER"])
+    }
+
+    @Test
     fun namespaceAndRootfsFlags() {
         val args = argv(
             ChrootOptions(unshare = false, readOnlyRootfs = true),

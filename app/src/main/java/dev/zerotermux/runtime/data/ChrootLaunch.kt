@@ -144,6 +144,12 @@ internal object ChrootLaunch {
             argv += listOf("-m", "BIND:${resolvConfPath(normalized)}", "/etc/resolv.conf")
         }
         for ((key, value) in rootfsGuestEnv(true, extraEnv)) {
+            // .rurienv records env as flat k2v3 array elements with no
+            // escaping: an empty element, or one holding '"', ']' or '\',
+            // makes ruri reject the whole file and exit before mounting —
+            // leaving mounts and an immutable .rurienv behind. A pair ruri
+            // cannot represent stays unset rather than bricking the env.
+            if (!ruriEnvRepresentable(key) || !ruriEnvRepresentable(value)) continue
             argv += listOf("-e", key, value)
         }
         if (workDir != null) {
@@ -265,6 +271,9 @@ internal object ChrootLaunch {
     }
 
     private fun ruriPath(paths: RuntimePaths) = "${paths.nativeLibraryDir}/libruri.so"
+
+    private fun ruriEnvRepresentable(text: String): Boolean =
+        text.isNotEmpty() && text.none { it == '"' || it == '\\' || it == ']' }
 
     private fun normalizeRootfs(rootfs: String): String {
         require(rootfs.startsWith("/")) { "rootfs must be an absolute path: $rootfs" }
