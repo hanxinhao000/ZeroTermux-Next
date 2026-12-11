@@ -574,18 +574,15 @@ internal class RealEnvironmentBackend(
             // before ruri -U, the session kills and the file removal that follows.
             serviceManager.stopEnvironment(env)
             if (env.runtime == RuntimeKind.Plugin) stopPluginRuntimeForDelete(env)
-            if (!runChrootTeardown(env)) {
-                failures[env.id] = EnvironmentFailure.Delete.Mounts
+            val sessionIds = terminals.filter { it.environmentId == env.id }.map { it.id }
+            prepareEnvironmentDelete(
+                sessionIds = sessionIds,
+                closeSession = { sessions.closeAndWait(it) },
+                teardown = { runChrootTeardown(env) },
+            )?.let {
+                failures[env.id] = it
                 continue
             }
-            val sessionIds = terminals.filter { it.environmentId == env.id }.map { it.id }
-            for (sessionId in sessionIds) {
-                if (!sessions.closeAndWait(sessionId)) {
-                    failures[env.id] = EnvironmentFailure.Delete.Sessions
-                    break
-                }
-            }
-            if (env.id in failures) continue
         }
         // The session records go before the files so nothing can re-attach a process mid-delete.
         terminals.removeAll { it.environmentId in ids - failures.keys }
@@ -1679,6 +1676,24 @@ private val MOUNT_ESCAPE = Regex("\\\\([0-7]{3})")
 
 private fun unescapeMountPath(path: String): String =
     MOUNT_ESCAPE.replace(path) { it.groupValues[1].toInt(8).toChar().toString() }
+
+/**
+ * Delete preparation for one environment, in the only safe order: every session process
+ * is reaped before ruri -U runs. A container still inside mount_mountpoints has not
+ * chrooted yet, so ruri's own /proc scan cannot find it — unmounting first would verify
+ * an empty mount table that a dying ruri then populates after rm -rf has started. The
+ * first session that will not die stops the sequence: its process may still be mounting.
+ */
+internal suspend fun prepareEnvironmentDelete(
+    sessionIds: List<Long>,
+    closeSession: suspend (Long) -> Boolean,
+    teardown: suspend () -> Boolean,
+): EnvironmentFailure.Delete? {
+    for (sessionId in sessionIds) {
+        if (!closeSession(sessionId)) return EnvironmentFailure.Delete.Sessions
+    }
+    return if (teardown()) null else EnvironmentFailure.Delete.Mounts
+}
 
 private fun File.isSymbolicLink(): Boolean =
     runCatching { java.nio.file.Files.isSymbolicLink(toPath()) }.getOrDefault(false)

@@ -1,10 +1,12 @@
 package dev.zerotermux.environment.data
 
 import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeKind
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -102,6 +104,47 @@ class ChrootTeardownTest {
             listOf(1L),
             chrootTeardownCandidates(envs, setOf(2L)).map { it.id },
         )
+    }
+
+    // endregion
+
+    // region prepareEnvironmentDelete
+
+    @Test
+    fun `delete preparation kills session processes before unmounting`() = runBlocking {
+        // A container still inside mount_mountpoints is not yet chrooted, so ruri's
+        // own process scan cannot find it: teardown must run only after every session
+        // process is dead, or a mount can land after the probe verified empty.
+        val order = mutableListOf<String>()
+        val failure = prepareEnvironmentDelete(
+            sessionIds = listOf(7L, 8L),
+            closeSession = { id -> order += "close$id"; true },
+            teardown = { order += "teardown"; true },
+        )
+        assertNull(failure)
+        assertEquals(listOf("close7", "close8", "teardown"), order)
+    }
+
+    @Test
+    fun `delete preparation stops at the first session that will not die`() = runBlocking {
+        val calls = mutableListOf<String>()
+        val failure = prepareEnvironmentDelete(
+            sessionIds = listOf(7L, 8L),
+            closeSession = { id -> calls += "close$id"; id != 7L },
+            teardown = { calls += "teardown"; true },
+        )
+        assertEquals(EnvironmentFailure.Delete.Sessions, failure)
+        assertEquals(listOf("close7"), calls)
+    }
+
+    @Test
+    fun `delete preparation reports mounts when teardown fails`() = runBlocking {
+        val failure = prepareEnvironmentDelete(
+            sessionIds = listOf(7L),
+            closeSession = { true },
+            teardown = { false },
+        )
+        assertEquals(EnvironmentFailure.Delete.Mounts, failure)
     }
 
     // endregion
