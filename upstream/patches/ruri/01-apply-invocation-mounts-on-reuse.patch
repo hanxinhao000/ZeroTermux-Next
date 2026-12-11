@@ -1,0 +1,174 @@
+Apply this invocation's mounts and env when reusing a container
+
+Once a container is initialized, ruri_run_chroot_container() takes the
+"already mounted" branch and never calls mount_mountpoints() again, and
+ruri_run_unshare_container() joins the stored namespaces without
+mounting anything. Every later invocation therefore ran with whatever
+mounts and environment the first call stored in .rurienv: -m/-M binds
+and -e variables passed on the command line were silently dropped.
+
+Mount the invocation's extra_mountpoint/extra_ro_mountpoint pairs on
+reuse. For a plain chroot container the container dir is still reachable
+on the host, so the mounts are applied under it directly. For an unshare
+container the join happens through setns(2), after which its mount
+table is out of reach, so the mounts are applied through
+/proc/<ns_pid>/root before join_ns() — path resolution through that
+magic link enters the container's own mount namespace.
+
+Environment variables follow first-init semantics instead of being
+overwritten by the stored set: an invocation that passes -e uses its
+own set, and the stored set only applies when the call passes none.
+
+Mounts are additive on reuse: pairs given by earlier calls stay mounted
+(ruri -U remains the way to tear everything down), and pairs not given
+by this call are left alone rather than removed, since other sessions
+may still rely on them.
+
+
+diff --git a/src/chroot.c b/src/chroot.c
+index 394f687..6745c63 100644
+--- a/src/chroot.c
++++ b/src/chroot.c
+@@ -866,17 +866,14 @@ static void mount_rootfs(struct RURI_CONTAINER *_Nonnull container)
+ 		ruri_store_info(container);
+ 	}
+ }
+-static void mount_mountpoints(const struct RURI_CONTAINER *_Nonnull container)
++static void mount_extra_mountpoints(const struct RURI_CONTAINER *_Nonnull container, const char *_Nonnull dir_prefix)
+ {
+ 	/*
+-	 * Mount extra_mountpoint and extra_ro_mountpoint.
+-	 * It will be called before chroot(2)/pivot_root(2),
+-	 * so / is on the host now, not the container.
++	 * Mount extra_mountpoint and extra_ro_mountpoint under dir_prefix.
++	 * On first init dir_prefix is the container dir on the host; when joining
++	 * an already running container it is /proc/<ns_pid>/root so the mounts
++	 * land inside the container's own mount namespace.
+ 	 */
+-	if (!container->rootless && (container->rootfs_source == NULL)) {
+-		// '/' should be a mountpoint in container.
+-		mount(container->container_dir, container->container_dir, NULL, MS_BIND | MS_REC, NULL);
+-	}
+ 	char *mountpoint_dir = NULL;
+ 	// Mount extra_mountpoint.
+ 	for (int i = 0; true; i += 2) {
+@@ -884,8 +881,8 @@ static void mount_mountpoints(const struct RURI_CONTAINER *_Nonnull container)
+ 			break;
+ 		}
+ 		// Set the mountpoint to mount.
+-		mountpoint_dir = (char *)ruri_malloc(strlen(container->extra_mountpoint[i + 1]) + strlen(container->container_dir) + 2);
+-		strcpy(mountpoint_dir, container->container_dir);
++		mountpoint_dir = (char *)ruri_malloc(strlen(container->extra_mountpoint[i + 1]) + strlen(dir_prefix) + 2);
++		strcpy(mountpoint_dir, dir_prefix);
+ 		strcat(mountpoint_dir, container->extra_mountpoint[i + 1]);
+ 		if (ruri_trymount(container->extra_mountpoint[i], mountpoint_dir, 0) != 0) {
+ 			ruri_warn_on_error(1, 0, !ruri_flag(disable_warnings), "{yellow}Warning: Failed to mount %s to %s, will continue.\n", container->extra_mountpoint[i], mountpoint_dir);
+@@ -898,19 +895,46 @@ static void mount_mountpoints(const struct RURI_CONTAINER *_Nonnull container)
+ 			break;
+ 		}
+ 		// Set the mountpoint to mount.
+-		mountpoint_dir = (char *)ruri_malloc(strlen(container->extra_ro_mountpoint[i + 1]) + strlen(container->container_dir) + 2);
+-		strcpy(mountpoint_dir, container->container_dir);
++		mountpoint_dir = (char *)ruri_malloc(strlen(container->extra_ro_mountpoint[i + 1]) + strlen(dir_prefix) + 2);
++		strcpy(mountpoint_dir, dir_prefix);
+ 		strcat(mountpoint_dir, container->extra_ro_mountpoint[i + 1]);
+ 		if (ruri_trymount(container->extra_ro_mountpoint[i], mountpoint_dir, MS_RDONLY) != 0) {
+ 			ruri_warn_on_error(1, 0, !ruri_flag(disable_warnings), "{yellow}Warning: Failed to mount %s to %s, will continue.\n", container->extra_ro_mountpoint[i], mountpoint_dir);
+ 		}
+ 		free(mountpoint_dir);
+ 	}
++}
++static void mount_mountpoints(const struct RURI_CONTAINER *_Nonnull container)
++{
++	/*
++	 * Mount extra_mountpoint and extra_ro_mountpoint.
++	 * It will be called before chroot(2)/pivot_root(2),
++	 * so / is on the host now, not the container.
++	 */
++	if (!container->rootless && (container->rootfs_source == NULL)) {
++		// '/' should be a mountpoint in container.
++		mount(container->container_dir, container->container_dir, NULL, MS_BIND | MS_REC, NULL);
++	}
++	mount_extra_mountpoints(container, container->container_dir);
+ 	// If rootfs_source is not empty, we bind mount it now.
+ 	if (container->rootfs_source != NULL) {
+ 		mount(container->container_dir, container->container_dir, NULL, MS_BIND | MS_REC, NULL);
+ 	}
+ }
++// Mount this invocation's extra mountpoints into a running container.
++// Used when joining an existing unshare container: its mount namespace is
++// still reachable through /proc/<ns_pid>/root before we setns(2) into it.
++void ruri_mount_foreign_mountpoints(struct RURI_CONTAINER *_Nonnull container)
++{
++	if (container->ns_pid <= 0) {
++		return;
++	}
++	char prefix[PATH_MAX] = { '\0' };
++	if (snprintf(prefix, sizeof(prefix), "/proc/%d/root", container->ns_pid) >= (int)sizeof(prefix)) {
++		ruri_error("{red}Error: ns pid path is too long QwQ\n");
++	}
++	mount_extra_mountpoints(container, prefix);
++}
+ // Copy qemu static binary.
+ static void copy_qemu_binary(struct RURI_CONTAINER *container)
+ {
+@@ -1222,6 +1246,11 @@ void ruri_run_chroot_container(struct RURI_CONTAINER *_Nonnull container)
+ 			if (!ruri_flag(no_rurienv) && !container->enable_unshare) {
+ 				ruri_read_info(container, container->container_dir);
+ 			}
++			// Mounts given on this invocation used to be dropped on reuse;
++			// apply them now while the container dir is still reachable.
++			if (!container->enable_unshare) {
++				mount_extra_mountpoints(container, container->container_dir);
++			}
+ 		}
+ 	}
+ 	// Set default command for exec().
+diff --git a/src/include/ruri.h b/src/include/ruri.h
+index 8653824..0cfaa79 100644
+--- a/src/include/ruri.h
++++ b/src/include/ruri.h
+@@ -325,6 +325,7 @@ void ruri_run_chroot_container(struct RURI_CONTAINER *_Nonnull container);
+ void ruri_run_rootless_container(struct RURI_CONTAINER *_Nonnull container);
+ void ruri_run_rootless_chroot_container(struct RURI_CONTAINER *_Nonnull container);
+ int ruri_trymount(const char *_Nonnull source, const char *_Nonnull target, unsigned int mountflags);
++void ruri_mount_foreign_mountpoints(struct RURI_CONTAINER *_Nonnull container);
+ void ruri_umount_container(const char *_Nonnull container_dir);
+ void ruri_read_config(struct RURI_CONTAINER *_Nonnull container, const char *_Nonnull path);
+ void ruri_set_limit(const struct RURI_CONTAINER *_Nonnull container);
+diff --git a/src/rurienv.c b/src/rurienv.c
+index cd6774b..4396fb5 100644
+--- a/src/rurienv.c
++++ b/src/rurienv.c
+@@ -552,10 +552,13 @@ struct RURI_CONTAINER *ruri_read_info(struct RURI_CONTAINER *_Nullable container
+ 	}
+ 	// Get oom_score_adj.
+ 	container->oom_score_adj = k2v3_get(int, "oom_score_adj", cache);
+-	// Get env.
+-	int envlen = k2v3_get(char_array, "env", cache, container->env, RURI_MAX_ENVS);
+-	container->env[envlen] = NULL;
+-	container->env[envlen + 1] = NULL;
++	// Get env. An invocation that passes -e uses its own set, exactly like on
++	// first init; the stored set only applies when this call passes none.
++	if (container->env[0] == NULL) {
++		int envlen = k2v3_get(char_array, "env", cache, container->env, RURI_MAX_ENVS);
++		container->env[envlen] = NULL;
++		container->env[envlen + 1] = NULL;
++	}
+ 	// Get systemd_mode.
+ 	if (k2v3_get(bool, "systemd_mode", cache)) {
+ 		ruri_set_flag("systemd_init");
+diff --git a/src/unshare.c b/src/unshare.c
+index c520db2..6d67988 100644
+--- a/src/unshare.c
++++ b/src/unshare.c
+@@ -431,6 +431,9 @@ void ruri_run_unshare_container(struct RURI_CONTAINER *_Nonnull container)
+ 		} else {
+ 			join_cgroup2(container->container_id);
+ 		}
++		// Apply this invocation's mounts inside the running container before
++		// joining its namespaces; afterwards its mount table is out of reach.
++		ruri_mount_foreign_mountpoints(container);
+ 		unshare_pid = join_ns(container);
+ 	}
+ 	ruri_log("{base}ns pid: %d\n", container->ns_pid);
