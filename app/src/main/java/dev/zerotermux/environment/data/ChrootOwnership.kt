@@ -97,6 +97,16 @@ internal object ChrootOwnership {
      * the command's own arguments, flushing before the limit instead of after.
      * `pipefail` keeps a find that dies mid-scan from passing as a complete chown.
      *
+     * A guest running as root can set the immutable bit on any file — seen on a
+     * Debian rootfs where /etc/hostname carried it — and chown and chmod both fail
+     * with EPERM on it even as root, which would strand the environment at
+     * "ownership could not be restored" forever. The script therefore strips
+     * immutable bits recursively before the first chmod, the same pass
+     * [deleteCommand] runs before rm -rf; it is safe here because the mount guard
+     * above has already proven nothing under the rootfs is mounted, and it is
+     * guarded by `command -v chattr` so devices whose toybox lacks it fall back to
+     * the honest chown failure instead of never running.
+     *
      * The script opens by refusing to run while anything is mounted under the
      * rootfs. /proc/mounts records the same tree under every alias of the app
      * directory (/data/data, /data/user/0, /data_mirror), so the check matches
@@ -170,6 +180,16 @@ internal object ChrootOwnership {
                     "done < /proc/mounts || exit 1\n",
             )
         }
+        // Immutable bits must go before the first chmod or chown: both fail with
+        // EPERM on a flagged file even as root, and one flagged file would abort
+        // the whole pass under `set -e`. Same contract as deleteCommand — a
+        // missing chattr skips the pass and lets the real failure surface.
+        append(
+            "if command -v chattr >/dev/null 2>&1; then " +
+                "chattr -i -R ${ChrootLaunch.shellQuote(rootfs)} " +
+                "|| { echo 'cannot clear immutable flags; ownership restore aborted' >&2; exit 1; }; " +
+                "fi\n",
+        )
         // The unpacker creates the rootfs directory itself with app-private permissions, so
         // the bulk chown leaves a mode-700 top owned by root: the app could no longer read
         // its own environment and no guest user could traverse "/". Canonical 755 fixes both.

@@ -119,6 +119,32 @@ class ChrootOwnershipTest {
     }
 
     @Test
+    fun restorePlanStripsImmutableBitsBeforeAnyChmodOrChown() {
+        // A guest running as root can flag any file immutable; chown and chmod
+        // then fail with EPERM even as root and `set -e` aborts the pass, leaving
+        // the environment at "ownership could not be restored" forever. The
+        // script clears flags recursively first — after the mount guard proved
+        // nothing under the rootfs is mounted — and a failed chattr aborts with
+        // its diagnostics, the same contract deleteCommand keeps.
+        val rootfs = File(temporaryFolder.root, "files/environments/7/rootfs")
+        rootfs.mkdirs()
+        val plan = ChrootOwnership.planRestore(rootfs, emptyList())
+        val lines = plan.script.lines()
+        val guard = lines.indexOfFirst { it.contains("done < /proc/mounts") }
+        val strip = lines.indexOfFirst { it.startsWith("if command -v chattr") }
+        val topChmod = lines.indexOfFirst { it.startsWith("chmod 755 ") }
+        val bulk = lines.indexOfFirst { it.startsWith("find ") }
+        assertTrue("the script must strip immutable bits", strip > guard)
+        assertTrue("stripping must precede the first chmod", strip < topChmod)
+        assertTrue("stripping must precede the bulk chown", strip < bulk)
+        val line = lines[strip]
+        assertTrue(line.contains("chattr -i -R ${rootfs.path}"))
+        assertTrue(line.contains("command -v chattr"))
+        assertTrue(line.contains("||"))
+        assertTrue(line.contains("exit 1"))
+    }
+
+    @Test
     fun everyChownInTheScriptIsLinkSafe() {
         val rootfs = temporaryFolder.newFolder("rootfs")
         File(rootfs, "bin/sudo").apply { parentFile.mkdirs() }.writeText("x")
