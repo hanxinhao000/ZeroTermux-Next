@@ -63,6 +63,7 @@ import dev.zerotermux.common.supportsSystemColors
 import dev.zerotermux.common.MotionScale
 import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.TerminalSession
+import dev.zerotermux.environment.data.ChrootLeave
 import dev.zerotermux.environment.data.EnvironmentBackend
 import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.environment.data.MockData
@@ -351,6 +352,12 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
             putBoolean("home_ssh_first", settings.home.sshFirst)
         }
     }
+
+    /** The debug-tools switch letting chroot environments move back to PRoot or chroot-ng. */
+    private val chrootLeave = ChrootLeave.settings(application)
+    val chrootCanLeave: StateFlow<Boolean> = chrootLeave.enabled
+
+    fun setChrootCanLeave(leave: Boolean) = chrootLeave.setEnabled(leave)
 
     /** One switch for all example data: environments, sessions, SSH hosts and plugins. */
     fun setExamples(show: Boolean) {

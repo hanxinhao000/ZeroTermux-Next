@@ -153,6 +153,7 @@ internal class SwitchingEnvironmentBackend(
             val app = context.applicationContext
             val preferences = app.getSharedPreferences("mock_environments", Context.MODE_PRIVATE)
             val mockData = MockData.settings(app)
+            val chrootLeave = ChrootLeave.settings(app)
             val termux = TermuxInstalls.installer(app)
             val rootfs = RootfsInstalls.installer(app)
             val sessions = RealSessions.host(app)
@@ -166,7 +167,7 @@ internal class SwitchingEnvironmentBackend(
             val profiles = RuntimeProfiles.store(app, showExamples = mockData.enabled.value)
             val mock = MockEnvironmentBackend(
                 preferences, termux, rootfs, app.filesDir, imports, termuxBaseName,
-                paths = paths, profiles = profiles,
+                paths = paths, profiles = profiles, chrootCanLeave = chrootLeave.enabled,
             )
             val real = RealEnvironmentBackend(
                 preferences = preferences,
@@ -181,6 +182,7 @@ internal class SwitchingEnvironmentBackend(
                 plugins = PluginHosts.store(app).plugins,
                 totalMemoryBytes = deviceTotalMemory(app),
                 termuxBaseName = termuxBaseName,
+                chrootCanLeave = chrootLeave.enabled,
             )
             return SwitchingEnvironmentBackend(
                 mockData, mock, real,
