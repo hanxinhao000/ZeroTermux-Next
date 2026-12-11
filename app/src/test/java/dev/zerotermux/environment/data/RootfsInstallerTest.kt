@@ -61,12 +61,14 @@ class RootfsInstallerTest {
     private fun installer(
         scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         offlinePauseLimitMs: Long = OFFLINE_INSTALL_LIMIT_MS,
+        stalledDownloadLimitMs: Long = STALLED_DOWNLOAD_LIMIT_MS,
     ) =
         RootfsInstaller(
             filesDir = filesDir,
             scope = scope,
             networkState = network,
             offlinePauseLimitMs = offlinePauseLimitMs,
+            stalledDownloadLimitMs = stalledDownloadLimitMs,
             fetch = { _, target, onProgress ->
                 fetchCalls++
                 fetchResult?.invoke(target, onProgress) ?: run {
@@ -691,14 +693,68 @@ class RootfsInstallerTest {
             Thread.sleep(10)
         }
         network.value = NetworkState(available = false, networkId = "none")
+        // stateOf reads Idle as soon as cancel() lands; the job's own finally still
+        // needs a moment to drop the active count, so both are awaited together.
         val idleDeadline = System.currentTimeMillis() + 10_000
-        while (installer.stateOf(env.id) !is RootfsInstall.Idle &&
+        while ((installer.stateOf(env.id) !is RootfsInstall.Idle ||
+                installer.activeJobs.value != 0) &&
             System.currentTimeMillis() < idleDeadline
         ) {
             Thread.sleep(10)
         }
         assertEquals(RootfsInstall.Idle, installer.stateOf(env.id))
         assertEquals(0, installer.activeJobs.value)
+    }
+
+    @Test
+    fun stalledDownloadIsCancelledWhileNetworkStaysUp() = runBlocking {
+        val installer = installer(stalledDownloadLimitMs = 200)
+        val env = environment()
+        // The network reports available the whole time; the download simply never
+        // delivers another byte — the half-connected Wi-Fi the offline watcher
+        // cannot see. Past the stall limit the install must stop on its own.
+        fetchResult = { _, onProgress ->
+            onProgress(100, 1000)
+            awaitCancellation()
+        }
+        installer.install(env)
+        // stateOf reads Idle as soon as cancel() lands; the job's own finally still
+        // needs a moment to drop the active count, so both are awaited together.
+        val idleDeadline = System.currentTimeMillis() + 10_000
+        while ((installer.stateOf(env.id) !is RootfsInstall.Idle ||
+                installer.activeJobs.value != 0) &&
+            System.currentTimeMillis() < idleDeadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(RootfsInstall.Idle, installer.stateOf(env.id))
+        assertEquals(0, installer.activeJobs.value)
+    }
+
+    @Test
+    fun progressingDownloadIsNotCancelled() = runBlocking {
+        val installer = installer(stalledDownloadLimitMs = 200)
+        val env = environment()
+        // Bytes keep arriving inside every stall window, so the guard stays disarmed
+        // even though the whole download outlasts the limit.
+        fetchResult = { target, onProgress ->
+            repeat(10) {
+                onProgress((it + 1) * 100L, 1000)
+                Thread.sleep(50)
+            }
+            target.parentFile?.mkdirs()
+            target.writeText("archive-bytes")
+            DownloadResult.Success(target, singleConnectionFallback = false)
+        }
+        installer.install(env)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (installer.stateOf(env.id) !is RootfsInstall.Installed &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(RootfsInstall.Installed, installer.stateOf(env.id))
+        assertEquals(1, unpackCalls)
     }
 
     @Test

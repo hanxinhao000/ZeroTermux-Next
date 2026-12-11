@@ -64,6 +64,7 @@ internal class RootfsInstaller(
     private val startService: () -> Unit,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val offlinePauseLimitMs: Long = OFFLINE_INSTALL_LIMIT_MS,
+    private val stalledDownloadLimitMs: Long = STALLED_DOWNLOAD_LIMIT_MS,
 ) {
 
     /** Install position per environment id; environments without an entry are not installing. */
@@ -87,6 +88,16 @@ internal class RootfsInstaller(
             activeIds()
                 .filter { (_states.value[it] as? RootfsInstall.Installing)?.phase == RootfsInstall.Phase.Download }
                 .forEach(::cancel)
+        }
+        // A half-connected network still reports available while every packet dies, so
+        // the offline watcher never fires; a download whose byte count does not move for
+        // the stall limit is stopped the same way — resumable, partial file kept. The
+        // phase is re-read at fire time: a timer armed on Download must not cancel an
+        // install that has since moved on to Unpack.
+        watchStalledDownloads(_states, scope, stalledDownloadLimitMs) { id ->
+            if ((_states.value[id] as? RootfsInstall.Installing)?.phase == RootfsInstall.Phase.Download) {
+                cancel(id)
+            }
         }
     }
 
