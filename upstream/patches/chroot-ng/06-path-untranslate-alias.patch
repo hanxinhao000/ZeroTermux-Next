@@ -1,0 +1,352 @@
+path: match untranslate's missed spellings by mount identity
+
+untranslate names a host path back into the guest view by string
+prefix: the rootfs and each bind contribute the spelling they were
+set up with, and a host path that starts with none of them is
+treated as outside the view. That answer is wrong when one
+directory answers to two names. Android keeps an app's data at
+/data/user/0/<pkg> and /data/data/<pkg> as two mounts of one inode,
+and a symlink does the same anywhere else, so a name written into a
+link's text by whatever tool filled the tree — under whichever
+spelling that tool used — can point into the view while no recorded
+prefix spells it that way. The kernel's own readback keeps the
+spelling the lookup used, so /data/data/... reached untranslate
+while the view only knew /data/user/0/...: an l2s indirection's text
+came back to the guest as a host path, and proot's resolution of
+the group it belonged to missed with it.
+
+fs now records each mount's dev+inode — st_dev and st_ino, which
+answer the same however the path was spelled — and when the string
+contest finds nothing, untranslate_alias walks the path's own
+prefixes from the leaf upward, asking the kernel for each one's
+identity and stopping at the first that is a mount the view knows.
+The guest name is that mount's guest spelling plus the remainder,
+the answer the string contest would have given had the path been
+spelled the recorded way. The ids ride fs_copy so the published
+view keeps them, and a guest chroot's rebase records the new root's.
+
+The fallback runs only where the strings already failed, so a path
+the view covers by spelling costs nothing new; one truly outside
+pays a stat per component, bounded by the path's depth.
+
+tests/m29_l2s_alias.sh builds the shape on a bind-mounted alias —
+two mounts of one inode, the same arrangement the device case has —
+and checks exec, readlink, stat and a guest-side link(2) join
+through a group whose texts carry the alias spelling. A symlinked
+directory is a different question the pin walk refuses on purpose,
+so the test needs the mount; it runs as root or inside a user and
+mount namespace and skips where neither is possible.
+
+diff --git a/include/cng/path.h b/include/cng/path.h
+index a672657..a9c6d08 100644
+--- a/include/cng/path.h
++++ b/include/cng/path.h
+@@ -25,11 +25,20 @@ struct cng_bind {
+     unsigned hlen;    /* strlen(host) */
+     unsigned base;    /* guest + base is its last component ("" for "/") */
+     unsigned ro;      /* ":ro" mount: mutating syscalls under it get -EROFS */
++    /* dev+ino of the host directory, 0,0 when it could not be stat'ed at
++     * setup: the mount's identity under ANY spelling of its path. A host
++     * path can reach the same directory through another name — Android's
++     * /data/data and /data/user/0 are two mounts of one inode, and a symlink
++     * does the same anywhere else — and the kernel's own name for it keeps
++     * whichever spelling the lookup used, so the string prefixes above miss
++     * it. untranslate falls back to this when they do. */
++    unsigned long long host_id[2];
+ };
+ 
+ struct cng_fs {
+     char rootfs[512]; /* host root, normalized: no trailing slash; "" == "/" */
+     unsigned rlen;    /* strlen(rootfs): 0 for the identity root */
++    unsigned long long rootfs_id[2]; /* dev+ino of rootfs, like host_id */
+     struct cng_bind binds[CNG_MAX_BINDS];
+     int nbinds;
+     int has_ro;       /* any bind with ro set */
+diff --git a/src/path/path.c b/src/path/path.c
+index a20ae60..71f20e0 100644
+--- a/src/path/path.c
++++ b/src/path/path.c
+@@ -384,6 +384,19 @@ static int fd_names(int fd, const char *path) {
+     return memcmp(a, b, 16) == 0;
+ }
+ 
++/* The kernel's identity for `path` — st_dev and st_ino, the first sixteen
++ * bytes of struct stat on AArch64, symlinks followed — as two words; 0,0
++ * when it cannot be stat'ed. This is the only spelling-independent name a
++ * path has: a symlink or a second mount of the same tree answers with the
++ * same pair however the lookup spelled it. */
++static void path_id(const char *path, unsigned long long id[2]) {
++    char st[128];
++    id[0] = id[1] = 0;
++    if (CNG_SYS(__NR_newfstatat, CNG_AT_FDCWD, (long)path, (long)st, 0, 0, 0) != 0)
++        return;
++    memcpy(id, st, 16);
++}
++
+ /* Store a host prefix (the rootfs, a bind source) the way the kernel spells it:
+  * symlink-free. These prefixes are not only prepended to guest paths, they are
+  * matched against host paths the kernel *produced* — getcwd() after the guest
+@@ -479,6 +492,8 @@ static int fs_live(const struct cng_fs *fs) {
+ static void fs_copy(struct cng_fs *dst, const struct cng_fs *src) {
+     cng_strlcpy(dst->rootfs, src->rootfs, sizeof dst->rootfs);
+     dst->rlen = src->rlen;
++    dst->rootfs_id[0] = src->rootfs_id[0];
++    dst->rootfs_id[1] = src->rootfs_id[1];
+     for (int i = 0; i < src->nbinds; i++)
+         dst->binds[i] = src->binds[i];
+     dst->nbinds = src->nbinds;
+@@ -563,6 +578,7 @@ int cng_fs_init(struct cng_fs *fs, const char *rootfs) {
+     memset(fs, 0, sizeof *fs);
+     int r = canon_host_root(fs->rootfs, sizeof fs->rootfs, rootfs ? rootfs : "/");
+     fs->rlen = (unsigned)strlen(fs->rootfs);
++    path_id(fs->rootfs, fs->rootfs_id);
+     fs->cwd[0] = '/';
+     fs->cwd[1] = '\0';
+     return r;
+@@ -600,6 +616,7 @@ int cng_fs_add_bind(struct cng_fs *fs, const char *guest, const char *host,
+         return -1;
+     if (canon_host_root(b->host, sizeof b->host, host) != 0)
+         return -1;
++    path_id(b->host, b->host_id);
+     bind_measure(b);
+     b->ro = ro ? 1u : 0u;
+     fs->nbinds++;
+@@ -689,6 +706,7 @@ static void chroot_1(struct cng_fs *fs, const char *guest_root,
+ 
+     normalize_root(fs->rootfs, sizeof fs->rootfs, host_root);
+     fs->rlen = (unsigned)strlen(fs->rootfs);
++    path_id(fs->rootfs, fs->rootfs_id);
+ }
+ 
+ void cng_fs_chroot(struct cng_fs *fs, const char *guest_root,
+@@ -945,6 +963,74 @@ static int host_under(const char *host, const char *pfx, size_t len) {
+                         (host[len] == '/' || host[len] == '\0'));
+ }
+ 
++/* `host` matched none of the view's spellings — but a host path can reach a
++ * directory the view covers through another name for it. Android keeps app
++ * data at /data/user/0/<pkg> and /data/data/<pkg> as two mounts of one
++ * inode, so a rootfs handed in under one spelling still has its files named
++ * under the other by whatever wrote the name — a link's text, a dirfd
++ * readback, a /proc entry. Spellings are strings and miss; the directory is
++ * the inode and does not.
++ *
++ * So the prefixes of `host` — itself first, then each parent, the way the
++ * string contest prefers the longest — are asked of the kernel one by one,
++ * and the first that is a mount the view knows (the rootfs or a bind, by
++ * device and inode) is the mount point however it was spelled; what follows
++ * it is the guest path. A prefix that cannot be stat'ed is skipped: the
++ * walk meets ENOENT for a name that is gone and ELOOP for a link that
++ * loops, and the parents above it still answer. */
++static int untranslate_alias(const struct cng_fs *fs, const char *host,
++                             char *out, size_t outsz) {
++    if (host[0] != '/')
++        return -1;
++    int have = (fs->rootfs_id[0] | fs->rootfs_id[1]) != 0;
++    for (int i = 0; !have && i < fs->nbinds; i++)
++        have = (fs->binds[i].host_id[0] | fs->binds[i].host_id[1]) != 0;
++    if (!have)
++        return -1;
++    char p[CNG_PATH_MAX];
++    size_t n = cng_strlcpy(p, host, sizeof p);
++    if (n >= sizeof p)
++        return -1;
++    while (n > 1 && p[n - 1] == '/')
++        p[--n] = '\0';
++    for (;;) {
++        unsigned long long id[2];
++        path_id(p, id);
++        if (id[0] | id[1]) {
++            const char *gp = 0;
++            if ((fs->rootfs_id[0] | fs->rootfs_id[1]) &&
++                id[0] == fs->rootfs_id[0] && id[1] == fs->rootfs_id[1])
++                gp = "";
++            else
++                for (int i = 0; i < fs->nbinds; i++) {
++                    const struct cng_bind *b = &fs->binds[i];
++                    if ((b->host_id[0] | b->host_id[1]) &&
++                        id[0] == b->host_id[0] && id[1] == b->host_id[1]) {
++                        gp = b->guest;
++                        break;
++                    }
++                }
++            if (gp) {
++                const char *suffix = host + n;
++                size_t m = cng_strlcpy(out, gp, outsz);
++                if (m >= outsz ||
++                    cng_strlcpy(out + m, suffix, outsz - m) >= outsz - m)
++                    return -1;
++                if (out[0] == '\0')
++                    cng_strlcpy(out, "/", outsz);
++                return 0;
++            }
++        }
++        if (n <= 1)
++            return -1;
++        while (n > 1 && p[n - 1] != '/')
++            n--;
++        if (n > 1)
++            n--;
++        p[n] = '\0';
++    }
++}
++
+ static int untranslate_1(const struct cng_fs *fs, const char *host, char *out,
+                          size_t outsz) {
+     /* Longest host-prefix match, with the rootfs standing in the same contest as
+@@ -980,7 +1066,7 @@ static int untranslate_1(const struct cng_fs *fs, const char *host, char *out,
+         }
+     }
+     if (best == -2)
+-        return -1; /* outside the guest view */
++        return untranslate_alias(fs, host, out, outsz);
+ 
+     /* Truncation is a failure here too, and a bind can make the guest spelling
+      * the LONGER of the two — `-b /x:/a/very/long/mount/point` grows every path
+diff --git a/tests/m29_l2s_alias.sh b/tests/m29_l2s_alias.sh
+new file mode 100644
+index 0000000..baadb47
+--- /dev/null
++++ b/tests/m29_l2s_alias.sh
+@@ -0,0 +1,129 @@
++# M29: .l2s groups whose link texts spell the rootfs under another name.
++#
++# A host path can reach one directory through several names — two mounts of
++# the same inode, as Android's /data/user/0/<pkg> and /data/data/<pkg> are.
++# Whatever wrote a link's text may spell it either way while the fs view was
++# set up under the other, and untranslate's string prefixes then missed:
++# readlink reported the raw host path and the group was not ours at all.
++# The view now keeps each mount's dev+ino and matches the alias by
++# identity, so the texts below — spelled through $SAN/alias while the
++# rootfs argument is $SAN/real — must read back as guest paths.
++#
++# The alias here is a bind mount, the same shape as the device case: a
++# symlinked directory is a different question — the pin walk refuses one on
++# purpose — so the mount is what reproduces it. Making one needs
++# CAP_SYS_ADMIN: root directly, else a user+mount namespace. Scenarios are
++# self-contained under $CNG_TMP.
++
++echo "== M29: l2s under an aliased rootfs spelling =="
++
++m29_ready=0
++if [ -n "$CNG_ALPINE" ] && [ -x "$CNG_ALPINE/bin/busybox" ]; then
++    m29_ready=1
++else
++    skip "aliased-rootfs l2s legs: no alpine rootfs"
++fi
++
++if [ "$m29_ready" -eq 1 ]; then
++    if [ "$(id -u)" = 0 ]; then
++        m29_bind=root
++    elif unshare -rm true 2>/dev/null; then
++        m29_bind=userns
++    else
++        m29_bind=
++    fi
++    if [ -z "$m29_bind" ]; then
++        skip "aliased-rootfs l2s legs: no way to bind-mount the alias"
++    else
++        SAN=$(mktemp -d)
++        mkdir -p "$SAN/real/rootfs" "$SAN/alias"
++        cp -a "$CNG_ALPINE/." "$SAN/real/rootfs/" 2>/dev/null || {
++            rm -rf "$SAN"; skip "aliased-rootfs l2s legs: rootfs copy failed"; }
++
++        # m29_run ARGS... — run chroot-ng with the alias mounted. Under a
++        # user namespace the mount lives only inside it, so each leg gets a
++        # fresh one; as root a single mount serves them all.
++        m29_run() {
++            if [ "$m29_bind" = userns ]; then
++                unshare -rm sh -c 'mount --bind "$1" "$2" && shift 2 && exec "$@"' \
++                    _ "$SAN/real" "$SAN/alias" ${QEMU:+"$QEMU"} "$BIN" "$@"
++            elif [ -n "$QEMU" ]; then
++                "$QEMU" "$BIN" "$@"
++            else
++                "$BIN" "$@"
++            fi
++        }
++
++        if [ "$m29_bind" = root ]; then
++            mount --bind "$SAN/real" "$SAN/alias" || {
++                rm -rf "$SAN"; skip "aliased-rootfs l2s legs: mount --bind failed"; }
++        fi
++
++        # The group's data file is a real program: a script would test the
++        # loader's script path instead of the group's resolution, and under
++        # -R only ELF loads.
++        if guest_cc_report "$CNG_TMP/m29hello" tests/guests/hello.c; then
++            A="$SAN/alias/rootfs/bin"
++            cp "$CNG_TMP/m29hello" "$A/.l2s.mypg0001.0002"
++            chmod 755 "$A/.l2s.mypg0001.0002"
++            ln -s "$A/.l2s.mypg0001.0002" "$A/.l2s.mypg0001"
++            ln -s "$A/.l2s.mypg0001" "$A/mypg"
++            ln -s "$A/.l2s.mypg0001" "$A/mypg2"
++
++            # A member resolves to the data file and runs it.
++            out=$(m29_run $GUEST_BINDS -R -l "$SAN/real/rootfs" /bin/mypg 2>/dev/null); rc=$?
++            if [ "$rc" = 42 ] && [ "${out#*guest:}" != "$out" ]; then
++                pass=$((pass + 1)); echo "  ok   m29 exec through aliased .l2s group"
++            else
++                fail=$((fail + 1)); echo "  FAIL m29 exec through aliased .l2s group (rc=$rc out='$out')"
++            fi
++
++            # The indirection's own text reads back as a guest path, not the
++            # host spelling the link carries.
++            out=$(m29_run $GUEST_BINDS -R -l "$SAN/real/rootfs" /bin/sh -c \
++                'readlink /bin/.l2s.mypg0001' 2>/dev/null)
++            if [ "$out" = "/bin/.l2s.mypg0001.0002" ]; then
++                pass=$((pass + 1)); echo "  ok   m29 readlink of aliased indirection"
++            else
++                fail=$((fail + 1)); echo "  FAIL m29 readlink of aliased indirection (out='$out')"
++            fi
++
++            # A member is a hardlink, not a symlink: readlink must refuse it
++            # the way the kernel refuses a real hardlink, never answer with
++            # the indirection's host path.
++            out=$(m29_run $GUEST_BINDS -R -l "$SAN/real/rootfs" /bin/sh -c \
++                'readlink /bin/mypg 2>/dev/null && echo LEAKED || echo refused' \
++                2>/dev/null)
++            if [ "$out" = "refused" ]; then
++                pass=$((pass + 1)); echo "  ok   m29 member readlink refused like a hardlink"
++            else
++                fail=$((fail + 1)); echo "  FAIL m29 member readlink refused like a hardlink (out='$out')"
++            fi
++
++            # The group still presents as the one file a hardlink is: a
++            # regular file whose link count is the group's size.
++            out=$(m29_run $GUEST_BINDS -R -l "$SAN/real/rootfs" /bin/sh -c \
++                'stat -c "%F %h" /bin/mypg' 2>/dev/null)
++            if [ "$out" = "regular file 2" ]; then
++                pass=$((pass + 1)); echo "  ok   m29 aliased group stats as one file"
++            else
++                fail=$((fail + 1)); echo "  FAIL m29 aliased group stats as one file (out='$out')"
++            fi
++
++            # A third name joins the group through the guest: the count goes
++            # up, the data file is renamed, and the new name runs.
++            out=$(m29_run $GUEST_BINDS -R -l "$SAN/real/rootfs" /bin/sh -c \
++                'cd /bin && ln mypg mypg3 && ./mypg3' 2>/dev/null); rc=$?
++            if [ "$rc" = 42 ] && [ "${out#*guest:}" != "$out" ]; then
++                pass=$((pass + 1)); echo "  ok   m29 guest ln joins aliased group"
++            else
++                fail=$((fail + 1)); echo "  FAIL m29 guest ln joins aliased group (rc=$rc out='$out')"
++            fi
++        fi
++
++        if [ "$m29_bind" = root ]; then
++            umount "$SAN/alias" 2>/dev/null
++        fi
++        rm -rf "$SAN"
++    fi
++fi
+diff --git a/tests/run.sh b/tests/run.sh
+index 7d0401c..7f85eb7 100755
+--- a/tests/run.sh
++++ b/tests/run.sh
+@@ -122,6 +122,7 @@ if [ -f tests/m25_fdview.sh ]; then . tests/m25_fdview.sh; fi
+ if [ -f tests/m26_pinned.sh ]; then . tests/m26_pinned.sh; fi
+ if [ -f tests/m27_tty.sh ]; then . tests/m27_tty.sh; fi
+ if [ -f tests/m28_dacroot.sh ]; then . tests/m28_dacroot.sh; fi
++if [ -f tests/m29_l2s_alias.sh ]; then . tests/m29_l2s_alias.sh; fi
+ 
+ echo
+ echo "== summary: $pass passed, $fail failed, $skipped skipped =="
