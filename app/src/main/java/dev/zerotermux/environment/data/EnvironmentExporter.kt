@@ -24,6 +24,7 @@ import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.feedStdinScript
 import dev.zerotermux.report.sanitizeReportText
 import java.io.File
+import java.io.FilterOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -50,7 +51,8 @@ import org.tukaani.xz.XZOutputStream
  * chroot-ng through the engine with fake root, chroot through su on the host so root-owned
  * files and special bits survive — while the Termux environment packs its usr/home prefix
  * through its usual PRoot launch. The tar stream is xz-compressed into the destination the
- * person picked; progress counts the uncompressed bytes and [cancel] kills the packer.
+ * person picked; progress counts the compressed bytes actually written and [cancel]
+ * kills the packer.
  *
  * The package layout matches what [BackupProbe] reads back on import: zerotermux-next.json
  * at the root plus rootfs/ for a distro, or the original data/data/com.termux/files tree
@@ -201,14 +203,29 @@ internal class EnvironmentExporter(
             }
             var writeOk = false
             val exitCode = try {
-                XZOutputStream(out.buffered(), EXPORT_LZMA2).use { xz ->
+                // packedBytes is what the destination document actually holds — the
+                // compressed stream — so "Packed N MB" matches the file the person sees,
+                // not the several-times-larger uncompressed tar feed behind it. Writes
+                // go straight to the wrapped stream: FilterOutputStream's bulk write
+                // fans out to write(int) per byte, which would count everything twice.
+                val counting = object : FilterOutputStream(out) {
+                    override fun write(b: Int) {
+                        out.write(b)
+                        packed++
+                    }
+
+                    override fun write(b: ByteArray, off: Int, len: Int) {
+                        out.write(b, off, len)
+                        packed += len
+                    }
+                }
+                XZOutputStream(counting.buffered(), EXPORT_LZMA2).use { xz ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
                         checkActive()
                         val read = input.read(buffer)
                         if (read < 0) break
                         xz.write(buffer, 0, read)
-                        packed += read
                         setState(id, ExportJob.Running(packed))
                     }
                 }

@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
@@ -87,6 +88,7 @@ class EnvironmentExporterTest {
     private class FakeInput(
         private val payload: ByteArray,
         private val block: Boolean,
+        private val trickleMs: Long = 0,
     ) : java.io.InputStream() {
         private var pos = 0
         @Volatile var closed = false
@@ -100,6 +102,9 @@ class EnvironmentExporterTest {
         override fun read(b: ByteArray, off: Int, len: Int): Int {
             while (!closed && pos >= payload.size && block) Thread.sleep(5)
             if (closed || pos >= payload.size) return -1
+            // Paced reads keep an export alive long enough for a state collector to see
+            // the Running figures; instant payloads can finish before one is delivered.
+            if (trickleMs > 0) Thread.sleep(trickleMs)
             val n = minOf(len, payload.size - pos)
             System.arraycopy(payload, pos, b, off, n)
             pos += n
@@ -117,8 +122,9 @@ class EnvironmentExporterTest {
         eof: Boolean,
         private val exitCode: Int = 0,
         stderrText: String = "",
+        trickleMs: Long = 0,
     ) : Process() {
-        private val input = FakeInput(payload, block = !eof)
+        private val input = FakeInput(payload, block = !eof, trickleMs = trickleMs)
         private val stdin = ByteArrayOutputStream()
         private val stderr = ByteArrayInputStream(stderrText.toByteArray(Charsets.UTF_8))
         private val done = CountDownLatch(1)
@@ -215,6 +221,37 @@ class EnvironmentExporterTest {
         }
         assertTrue(names.contains("zerotermux-next.json"))
         assertTrue(names.contains("rootfs/bin/sh"))
+    }
+
+    @Test
+    fun exportProgressCountsCompressedBytesWritten() = runBlocking {
+        rootfsEnv()
+        // Incompressible input well past the LZMA2 chunk size (the 2 MiB dictionary):
+        // xz then emits compressed bytes while the feed is still running, so Running
+        // states carry real packedBytes. A smaller or compressible payload stays
+        // buffered inside the encoder until close and progress would read ~0 — and a
+        // stream that counted each byte twice would overshoot the finished file.
+        val payload = ByteArray(6 shl 20).also { kotlin.random.Random(7).nextBytes(it) }
+        val exporter = exporter { FakeProcess(payload, eof = true, trickleMs = 5) }
+        val out = File(filesDir, "progress.tar.xz")
+        val seen = mutableListOf<Long>()
+        val collect = launch {
+            exporter.states.collect { states ->
+                (states[99L] as? ExportJob.Running)?.packedBytes?.let { seen += it }
+            }
+        }
+        val ok = exporter.export(environment(), "Alpine", { FileOutputStream(out) }, { true })
+        collect.cancel()
+        assertTrue("export state: ${exporter.states.value}", ok)
+        assertTrue("no Running state observed", seen.isNotEmpty())
+        val peak = seen.maxOrNull() ?: 0
+        // packedBytes is the compressed stream actually written to the document, so it
+        // can never exceed the finished file — and it must get meaningfully close to it.
+        assertTrue(
+            "progress $peak should track compressed output ${out.length()}, " +
+                "not exceed it",
+            peak <= out.length() && peak >= out.length() / 4,
+        )
     }
 
     @Test
