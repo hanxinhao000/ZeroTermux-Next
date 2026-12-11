@@ -45,7 +45,6 @@ import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.feedStdinScript
 import dev.zerotermux.terminal.data.SessionHost
 import java.io.File
-import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -1452,34 +1451,18 @@ internal suspend fun runLaunchSpec(spec: LaunchSpec, timeoutMs: Long): LaunchOut
             return@withContext LaunchOutcome(spec.executable, false, false, null, e.toString())
         }
         process.feedStdinScript(spec)
-        val output = StringBuilder()
-        val reader = Thread {
-            // A timed-out su is destroyed while this thread reads; its closed stream
-            // ends the read with an IOException, and what was read so far is kept.
-            try {
-                process.inputStream.bufferedReader().useLines { lines ->
-                    lines.forEach {
-                        if (output.length < LAUNCH_OUTPUT_LIMIT) output.appendLine(it)
-                    }
-                }
-            } catch (e: IOException) {
-                Log.d("RealEnvironmentBackend", "su output ended: ${e.message}")
-            }
-        }
-        reader.isDaemon = true
-        reader.start()
+        val output = ProcessOutputDrain(process, LAUNCH_OUTPUT_LIMIT).also { it.start() }
         val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
         if (!finished) {
             process.destroyForcibly()
             process.waitFor(10, TimeUnit.SECONDS)
         }
-        joinProcessReader(reader, process)
         LaunchOutcome(
             suPath = spec.executable,
             spawned = true,
             timedOut = !finished,
             exitCode = if (finished) process.exitValue() else null,
-            output = output.toString().ifEmpty { null },
+            output = output.finish().ifEmpty { null },
         )
     }
 

@@ -10,7 +10,8 @@ import dev.zerotermux.runtime.LaunchSpec
 /**
  * [runLaunchSpec] against a script that leaves a grandchild holding the pipe: the
  * output a failed run reports must still contain the last line even when it has no
- * trailing newline, because the reader only emits it once the stream ends.
+ * trailing newline — a line reader only emits it once the stream ends, which a
+ * held-open pipe may never reach.
  */
 class RunLaunchSpecTest {
 
@@ -28,8 +29,12 @@ class RunLaunchSpecTest {
             environment = emptyMap(),
             workingDirectory = System.getProperty("java.io.tmpdir"),
         )
-        val outcome = runLaunchSpec(spec, timeoutMs = 10_000)
-        assertTrue(outcome.ok)
-        assertTrue(outcome.output.orEmpty().contains("last-line-without-newline"))
+        // repeat: whether the grandchild ends up holding our end of the pipe is
+        // itself racy, so one pass may not exercise the held-pipe path at all.
+        repeat(6) {
+            val outcome = runLaunchSpec(spec, timeoutMs = 10_000)
+            assertTrue(outcome.ok)
+            assertTrue(outcome.output.orEmpty().contains("last-line-without-newline"))
+        }
     }
 }

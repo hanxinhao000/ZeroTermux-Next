@@ -162,18 +162,22 @@ class SuProbeTest {
     @Test
     fun `a root answer without a trailing newline survives a pipe-holding grandchild`() {
         assumePosixShell()
-        // The uid=0 line has no newline, so the reader only emits it at end of file —
-        // and the grandchild keeps the pipe open well past the one-second join. The
-        // probe must close the stream and collect it anyway, or a rooted su reads as
-        // a refusal. The grandchild spawns first: forked right before `exit` it can
-        // lose the race to inherit the pipes.
+        // The uid=0 line has no newline, so a line reader only emits it at end of
+        // file — and the grandchild keeps the pipe open well past any grace. The
+        // probe must drain what is buffered and collect it anyway, or a rooted su
+        // reads as a refusal. The grandchild spawns first: forked right before
+        // `exit` it can lose the race to inherit the pipes. repeat: whether it ends
+        // up holding our end of the pipe is itself racy, so one pass may not
+        // exercise the held-pipe path at all.
         val su = fakeSu(
             temporaryFolder.newFolder("su-held-pipe"),
             """(sleep 30) & printf 'uid=0(root) gid=0(root)'; exit 0""",
         )
-        val result = probeSu(su, timeoutMs = 10_000, environment = emptyMap())
-        assertTrue(result.spawned)
-        assertTrue(result.rooted)
-        assertTrue(result.output.contains("uid=0"))
+        repeat(6) {
+            val result = probeSu(su, timeoutMs = 10_000, environment = emptyMap())
+            assertTrue(result.spawned)
+            assertTrue(result.rooted)
+            assertTrue(result.output.contains("uid=0"))
+        }
     }
 }
