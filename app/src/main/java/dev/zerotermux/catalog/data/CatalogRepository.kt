@@ -32,7 +32,7 @@ import kotlinx.coroutines.withContext
 internal class CatalogRepository(
     private val cacheDir: File,
     private val scope: CoroutineScope,
-    private val sites: List<DownloadSite> = DownloadSite.ALL,
+    private val sites: List<DownloadSite>,
     /** The build's catalog signing key, injected like the site addresses; empty without sites. */
     private val publicKey: String = BuildConfig.CATALOG_PUBLIC_KEY,
     /** Test hook: replaces the per-site HTTP pair fetch; null uses [SiteSelector]. */

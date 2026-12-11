@@ -56,6 +56,20 @@ val catalogPublicKey = providers.gradleProperty("catalogPublicKey")
 val problemReportUrl = providers.gradleProperty("problemReportUrl")
     .orElse(providers.environmentVariable("ZT_PROBLEM_REPORT_URL"))
     .orElse("")
+val signingDigests = providers.gradleProperty("signingDigests")
+    .orElse(providers.environmentVariable("ZT_SIGNING_DIGESTS"))
+    .orElse("")
+
+if (
+    (downloadSitePrimary.get().isNotBlank() || downloadSiteMirror.get().isNotBlank() ||
+        problemReportUrl.get().isNotBlank()) &&
+    signingDigests.get().isBlank()
+) {
+    throw GradleException(
+        "Online services are configured but signingDigests is not. Set the Gradle property " +
+            "signingDigests or the environment variable ZT_SIGNING_DIGESTS."
+    )
+}
 
 // Sites without the key would ship a build whose catalogs can never verify; fail at
 // configuration time so the missing piece is named instead of breaking downloads later.
@@ -93,6 +107,7 @@ android {
         buildConfigField("String", "DOWNLOAD_SITE_MIRROR", javaStringLiteral(downloadSiteMirror.get()))
         buildConfigField("String", "CATALOG_PUBLIC_KEY", javaStringLiteral(catalogPublicKey.get()))
         buildConfigField("String", "PROBLEM_REPORT_URL", javaStringLiteral(problemReportUrl.get()))
+        buildConfigField("String", "SIGNING_DIGESTS", javaStringLiteral(signingDigests.get()))
         // The pty check is a bare Instrumentation; no androidx.test dependency is added for it.
         testInstrumentationRunner = "dev.zerotermux.terminal.PtyShellInstrumentation"
     }

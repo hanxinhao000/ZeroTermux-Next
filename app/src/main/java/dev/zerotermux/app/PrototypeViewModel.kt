@@ -143,6 +143,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val catalogRepository = CatalogRepository(
         cacheDir = File(application.cacheDir, "catalog"),
         scope = viewModelScope,
+        sites = DownloadSite.all(application),
     )
     /** Rootfs download/install progress per environment id, shared with the environment backend. */
     val rootfsInstalls = RootfsInstalls.installer(application)
@@ -173,7 +174,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val pluginDownloads = PluginPackageDownloads(
         downloadDir = File(application.filesDir, "plugin-downloads"),
         scope = viewModelScope,
-        sites = DownloadSite.ALL,
+        sites = DownloadSite.all(application),
         networkState = pluginDownloadMonitor.state,
     )
     val pluginRuntime = PluginRuntime(application)

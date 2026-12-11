@@ -54,7 +54,7 @@ import kotlinx.coroutines.launch
  * servers. The caller must run this inside a foreground service for large downloads.
  */
 internal class SegmentedDownloader(
-    private val sites: List<DownloadSite> = DownloadSite.ALL,
+    private val sites: List<DownloadSite>,
     private val allowInsecureHttp: Boolean = false,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,

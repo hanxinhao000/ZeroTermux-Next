@@ -14,6 +14,7 @@ import dev.zerotermux.report.crashReportDraft
 import dev.zerotermux.report.sanitizeReportText
 import dev.zerotermux.report.toJson
 import java.io.File
+import dev.zerotermux.common.BuildSigner
 
 /**
  * The app's side of problem reports (doc/runtime.md, "Problem reports"): turns what a failure
@@ -43,7 +44,7 @@ internal class ProblemReportService(
         buildType = BuildConfig.BUILD_TYPE,
     )
 
-    val configured: Boolean get() = BuildConfig.PROBLEM_REPORT_URL.isNotBlank()
+    val configured: Boolean get() = BuildConfig.PROBLEM_REPORT_URL.isNotBlank() && BuildSigner.verified(appContext)
 
     /**
      * Chains onto the default uncaught-exception handler: the crash's report is saved first so

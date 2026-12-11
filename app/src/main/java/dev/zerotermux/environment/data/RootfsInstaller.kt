@@ -590,7 +590,7 @@ internal object RootfsInstalls {
             networkState = monitor.state,
             fetch = { source, target, onProgress ->
                 fetchRootfsArchive(
-                    source, target, DownloadSite.ALL, monitor.state, onProgress,
+                    source, target, DownloadSite.all(app), monitor.state, onProgress,
                 ).also { result ->
                     if (result !is DownloadResult.Success) {
                         logWarn("rootfs fetch failed: $result")

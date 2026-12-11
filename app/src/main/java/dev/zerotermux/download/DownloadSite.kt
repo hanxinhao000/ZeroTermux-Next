@@ -1,6 +1,8 @@
 package dev.zerotermux.download
 
 import dev.zerotermux.BuildConfig
+import dev.zerotermux.common.BuildSigner
+import android.content.Context
 
 /**
  * A download-site root address; catalog paths hang directly off it. The two published
@@ -11,9 +13,12 @@ import dev.zerotermux.BuildConfig
  */
 internal data class DownloadSite(val rootUrl: String) {
     companion object {
-        val ALL: List<DownloadSite> = listOfNotNull(
+        private val configured: List<DownloadSite> = listOfNotNull(
             BuildConfig.DOWNLOAD_SITE_PRIMARY.takeIf { it.isNotBlank() }?.let(::DownloadSite),
             BuildConfig.DOWNLOAD_SITE_MIRROR.takeIf { it.isNotBlank() }?.let(::DownloadSite),
         )
+
+        fun all(context: Context): List<DownloadSite> =
+            if (BuildSigner.verified(context)) configured else emptyList()
     }
 }
