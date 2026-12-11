@@ -106,6 +106,7 @@ class RuriLaunchTest {
                 "--set-flag no_cpuset_cgroup --set-flag no_pids_cgroup " +
                 "--set-flag no_io_cgroup --set-flag no_freezer_cgroup " +
                 "--set-flag no_memory_cgroup --set-flag no_cpupercent_cgroup " +
+                "--set-flag dev_nodes=+tty " +
                 "-m BIND:/sdcard /sdcard " +
                 "-e HOME /root -e USER root " +
                 "-e PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin " +
@@ -126,6 +127,7 @@ class RuriLaunchTest {
                 "--set-flag", "no_freezer_cgroup",
                 "--set-flag", "no_memory_cgroup",
                 "--set-flag", "no_cpupercent_cgroup",
+                "--set-flag", "dev_nodes=+tty",
                 "-m", "BIND:/sdcard", "/sdcard",
                 "-e", "HOME", "/root",
                 "-e", "USER", "root",
@@ -188,6 +190,10 @@ class RuriLaunchTest {
         assertEquals("-l", args[cpu - 1])
     }
 
+    /** The cgroup `no_*` feature flags passed through `--set-flag`. */
+    private fun cgroupFlags(args: List<String>) =
+        setFlags(args).filter { it.startsWith("no_") && it.endsWith("_cgroup") }
+
     @Test
     fun `cgroup flags disable only the controllers without a limit`() {
         // ruri joins every detected controller even without a configured
@@ -202,11 +208,11 @@ class RuriLaunchTest {
                 "no_memory_cgroup",
                 "no_cpupercent_cgroup",
             ),
-            setFlags(argv()),
+            cgroupFlags(argv()),
         )
         assertEquals(
             listOf("no_cpuset_cgroup", "no_pids_cgroup", "no_io_cgroup", "no_freezer_cgroup"),
-            setFlags(argv(ChrootOptions(memoryLimitMb = 512, cpuPercent = 50))),
+            cgroupFlags(argv(ChrootOptions(memoryLimitMb = 512, cpuPercent = 50))),
         )
         assertEquals(
             listOf(
@@ -216,12 +222,21 @@ class RuriLaunchTest {
                 "no_freezer_cgroup",
                 "no_cpupercent_cgroup",
             ),
-            setFlags(argv(ChrootOptions(memoryLimitMb = 512))),
+            cgroupFlags(argv(ChrootOptions(memoryLimitMb = 512))),
         )
         // The blanket no_cgroup flag is never emitted: on unshare containers
         // it reroutes the setup into setup_cgroup2, which exits when
         // /sys/fs/cgroup is not a writable cgroup2.
-        assertFalse(setFlags(argv()).contains("no_cgroup"))
+        assertFalse(cgroupFlags(argv()).contains("no_cgroup"))
+    }
+
+    @Test
+    fun `dev tty is a real node so shells keep job control`() {
+        // ruri defaults /dev/tty to a /dev/null symlink: it opens fine but
+        // tcgetpgrp fails, so busybox ash and bash report "can't access
+        // tty" and disable job control. The session pty is already the
+        // controlling terminal; the flag makes ruri mknod the real node.
+        assertTrue(setFlags(argv()).contains("dev_nodes=+tty"))
     }
 
     @Test
@@ -354,6 +369,7 @@ class RuriLaunchTest {
                 "--set-flag no_cpuset_cgroup --set-flag no_pids_cgroup " +
                 "--set-flag no_io_cgroup --set-flag no_freezer_cgroup " +
                 "--set-flag no_memory_cgroup --set-flag no_cpupercent_cgroup " +
+                "--set-flag dev_nodes=+tty " +
                 "-e HOME /root -e USER root " +
                 "-e PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin " +
                 "-e TERM xterm-256color -e LANG C.UTF-8 " +

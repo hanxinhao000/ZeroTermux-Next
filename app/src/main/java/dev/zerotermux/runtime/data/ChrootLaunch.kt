@@ -114,6 +114,11 @@ internal object ChrootLaunch {
         for (flag in cgroupOffFlags(options)) {
             argv += listOf("--set-flag", flag)
         }
+        // ruri's /dev/tty defaults to a symlink at /dev/null, which opens
+        // fine but is no terminal: shells then report "can't access tty"
+        // and lose job control. The node lets them reach the session's
+        // controlling terminal — the pty slave every launch already has.
+        argv += listOf("--set-flag", "dev_nodes=+tty")
         options.memoryLimitMb?.let {
             require(it > 0) { "memoryLimitMb must be positive: $it" }
             argv += listOf("-l", "memory=${it}M")
