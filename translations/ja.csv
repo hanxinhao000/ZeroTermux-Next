@@ -340,6 +340,7 @@ export_failed,,Could not export,导出失败,エクスポートできません�
 export_failed_body,,Could not write the file. Choose another location and retry.,无法写入文件。请选择其他位置后重试。,ファイルを書き込めませんでした。別の場所を選んで再試行してください。,
 export_pack_failed_body,,Could not pack the environment files.,无法打包环境文件。,環境ファイルをパッケージ化できませんでした。,
 export_inside_environment,,The backup cannot be written inside the environment itself. Choose a location outside it.,无法将备份写入环境内部。请选择环境之外的位置。,バックアップを環境の内部に書き込めません。環境の外にある場所を選んでください。,
+export_unsupported_body,,This environment cannot be exported in its current state.,此环境当前无法导出。,この環境は現在の状態ではエクスポートできません。,
 export_stop_running,,This environment is running. Stop it before exporting so the backup is consistent.,此环境正在运行。导出前请先停止，确保备份内容一致。,この環境は実行中です。バックアップの内容を一貫させるため、エクスポート前に停止してください。,
 select_item_for,,Select %1$s,选择 %1$s,%1$s を選択,
 exit_selection,,Exit selection,退出选择,選択を終了,

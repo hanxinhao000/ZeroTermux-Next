@@ -729,6 +729,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                 succeeded -> ManifestExport.Outcome.Exported
                 failed?.reason == ExportJob.Reason.Cancelled -> ManifestExport.Outcome.Cancelled
                 failed?.reason == ExportJob.Reason.Pack -> ManifestExport.Outcome.PackFailed
+                failed?.reason == ExportJob.Reason.Unsupported -> ManifestExport.Outcome.Unsupported
                 else -> ManifestExport.Outcome.WriteFailed
             }
             manifestExport.publish(environmentId, outcome)

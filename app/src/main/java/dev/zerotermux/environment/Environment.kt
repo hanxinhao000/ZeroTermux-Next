@@ -326,6 +326,8 @@ internal data class ManifestExport(val environmentId: Long, val outcome: Outcome
      * Cancelled is the person's own doing: the export ends without a result to report.
      * InvalidTarget means the picked destination sits inside the environment's own
      * storage, where the backup would feed back into the pack it is written to.
+     * Unsupported means the environment itself cannot be packed — leftover mounts, no
+     * tar inside, no su — so no destination would have helped.
      */
-    enum class Outcome { Exported, PackFailed, WriteFailed, Cancelled, InvalidTarget }
+    enum class Outcome { Exported, PackFailed, WriteFailed, Cancelled, InvalidTarget, Unsupported }
 }

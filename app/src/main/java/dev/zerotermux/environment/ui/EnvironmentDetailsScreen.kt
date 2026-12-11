@@ -164,7 +164,7 @@ internal fun EnvironmentDetails(
                     lastFailedExport = null
                 }
                 ManifestExport.Outcome.PackFailed, ManifestExport.Outcome.WriteFailed,
-                ManifestExport.Outcome.InvalidTarget -> {
+                ManifestExport.Outcome.InvalidTarget, ManifestExport.Outcome.Unsupported -> {
                     exportOutcome = result.outcome
                     lastFailedExport = job as? ExportJob.Failed
                 }
@@ -490,6 +490,7 @@ internal fun EnvironmentDetails(
                             ManifestExport.Outcome.Exported -> R.string.export_config_only
                             ManifestExport.Outcome.PackFailed -> R.string.export_pack_failed_body
                             ManifestExport.Outcome.InvalidTarget -> R.string.export_inside_environment
+                            ManifestExport.Outcome.Unsupported -> R.string.export_unsupported_body
                             ManifestExport.Outcome.WriteFailed, ManifestExport.Outcome.Cancelled ->
                                 R.string.export_failed_body
                         },
