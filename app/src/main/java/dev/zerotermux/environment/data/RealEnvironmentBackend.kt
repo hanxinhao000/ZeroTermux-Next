@@ -190,6 +190,33 @@ internal class RealEnvironmentBackend(
         records.filter { it.runtime == RuntimeKind.Termux }
             .filter { termux.stateOf(it.id) !is TermuxInstaller.State.Failed }
             .forEach { install(it.id) }
+        // A killed process leaves ruri's mounts in the mount-master namespace with
+        // nothing left to run `ruri -U`; they would sit there — inflating size scans
+        // and tripping every mount guard — until each environment's next stop,
+        // delete or start. Foreground entry is the earliest safe sweep.
+        scope.launch(Dispatchers.IO) { sweepChrootResidue() }
+    }
+
+    /**
+     * Runs [runChrootTeardown] for every environment that cannot be live, so the
+     * mounts and `.rurienv` a force-stop orphaned in the mount-master namespace
+     * are undone once, here, instead of lingering until each environment's next
+     * stop, delete or start. An unreadable mounts table skips the sweep — the
+     * su probe could not prove anything either. Each environment is re-checked
+     * against the live status and busy sets right before its su calls: the maps
+     * can move while earlier environments are being cleaned, and an environment
+     * that just went live must keep its mounts.
+     */
+    private suspend fun sweepChrootResidue() {
+        val mounts = withContext(Dispatchers.IO) { procMounts() } ?: return
+        for (record in records) {
+            val env = currentEnvironment(record.id) ?: continue
+            val busy = synchronized(lock) { startingIds + deletingIds }
+            if (chrootTeardownCandidates(listOf(env), busy).isEmpty()) continue
+            val rootfs = environmentRootfsDir(filesDir, env).path
+            if (!ChrootLaunch.teardownNeeded(rootfs, mounts)) continue
+            runChrootTeardown(env)
+        }
     }
 
     override fun install(id: Long) {
@@ -1505,6 +1532,22 @@ internal fun procMounts(mountsFile: File = File("/proc/mounts")): String? =
  */
 internal fun mountsAllowDelete(rootfs: String, mounts: String?): Boolean =
     mounts != null && ChrootLaunch.mountsUnder(rootfs, mounts).isEmpty()
+
+/**
+ * The environments a foreground chroot sweep may tear down: only ones that
+ * cannot be live — not starting, not being deleted, and not reading Running
+ * or Starting — because their mounts can only be residue. [busyIds] carries
+ * the lifecycle sets the derived status can lag (startingIds, deletingIds).
+ */
+internal fun chrootTeardownCandidates(
+    environments: List<LinuxEnvironment>,
+    busyIds: Set<Long>,
+): List<LinuxEnvironment> =
+    environments.filter {
+        it.id !in busyIds &&
+            it.status != EnvironmentStatus.Running &&
+            it.status != EnvironmentStatus.Starting
+    }
 
 /**
  * Whether [envDir]'s environment still owes its one-time chroot ownership restore. Until

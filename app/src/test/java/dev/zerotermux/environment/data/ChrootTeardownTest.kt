@@ -1,6 +1,11 @@
 package dev.zerotermux.environment.data
 
+import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentStatus
+import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RuntimeKind
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -57,4 +62,47 @@ class ChrootTeardownTest {
     fun `missing mounts file reads as null not empty`() {
         assertNull(procMounts(File("/definitely/missing/proc-mounts")))
     }
+
+    // region chrootTeardownCandidates
+
+    private fun env(id: Long, status: EnvironmentStatus) = LinuxEnvironment(
+        id = id,
+        distribution = Distribution.Debian,
+        runtime = RuntimeKind.Chroot,
+        storage = "0 B",
+        status = status,
+    )
+
+    @Test
+    fun `foreground sweep only picks environments that cannot be live`() {
+        // A force-stopped app leaves ruri's mounts in the mount-master namespace
+        // with nothing left to run `ruri -U`; the foreground sweep undoes them.
+        // But an environment that reads live — a session still attached, a start
+        // in flight, a delete under way — owns its mounts: sweeping it would
+        // kill a running container.
+        val envs = listOf(
+            env(1, EnvironmentStatus.Stopped),
+            env(2, EnvironmentStatus.Failed),
+            env(3, EnvironmentStatus.Ready),
+            env(4, EnvironmentStatus.Running),
+            env(5, EnvironmentStatus.Starting),
+        )
+        assertEquals(
+            listOf(1L, 2L, 3L),
+            chrootTeardownCandidates(envs, emptySet()).map { it.id },
+        )
+    }
+
+    @Test
+    fun `foreground sweep skips ids busy outside the status`() {
+        // startingIds and deletingIds can lag the derived status; either way the
+        // environment is not residue and must not be touched.
+        val envs = listOf(env(1, EnvironmentStatus.Stopped), env(2, EnvironmentStatus.Stopped))
+        assertEquals(
+            listOf(1L),
+            chrootTeardownCandidates(envs, setOf(2L)).map { it.id },
+        )
+    }
+
+    // endregion
 }

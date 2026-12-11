@@ -96,10 +96,11 @@ internal interface EnvironmentBackend {
     fun install(id: Long)
     /**
      * The app entered the foreground: resume the installs a killed process left
-     * interrupted. Kept out of the backend's constructor because the backend may be built
-     * by the documents provider while the process is in the background, where a
-     * foreground service cannot start. Repair mode leaves them alone, and a recorded
-     * failure waits for the explicit [install] retry.
+     * interrupted and undo whatever else it orphaned (chroot mounts). Kept out of
+     * the backend's constructor because the backend may be built by the documents
+     * provider while the process is in the background, where a foreground service
+     * cannot start. Repair mode leaves them alone, and a recorded failure waits for
+     * the explicit [install] retry.
      */
     fun resumeInstalls()
 
