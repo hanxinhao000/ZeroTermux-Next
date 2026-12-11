@@ -31,7 +31,7 @@
 - **Android**: 8.0(API 26) 이상
 - **지원 아키텍처**: `arm64-v8a`
 - **PRoot(기본값)**: 루트 불필요, 가장 높은 호환성
-- **chroot-ng(실험적)**: 루트 불필요, `arm64-v8a` 전용, 시스템 지원 필요
+- **chroot-ng(실험적)**: 루트 불필요, `arm64-v8a` 전용, 시스템 지원 필요; 파일 작업은 PRoot보다 2~5배 빠름([측정 결과](../runtime.en.md#performance-of-chroot-ng-and-proot))
 - **chroot(ruri)**: 루트 필요, 선택하거나 실행할 때만 권한 요청
 
 ## 기존 ZeroTermux에서 마이그레이션

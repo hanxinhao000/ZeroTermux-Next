@@ -36,7 +36,7 @@ Download the latest release from [GitHub Releases](https://github.com/hanxinhao0
 - **Android**: 8.0 (API 26) or higher
 - **Architectures**: `arm64-v8a`
 - **PRoot (default)**: No root required, widest compatibility
-- **chroot-ng (experimental)**: No root required, `arm64-v8a` only, requires system support
+- **chroot-ng (experimental)**: No root required, `arm64-v8a` only, requires system support; file operations run 2 to 5 times faster than PRoot ([measurements](doc/runtime.en.md#performance-of-chroot-ng-and-proot))
 - **chroot (ruri)**: Requires root, requested only when selected or started
 
 ## Migrating from ZeroTermux

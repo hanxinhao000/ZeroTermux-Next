@@ -31,7 +31,7 @@ Téléchargez la dernière version sur [GitHub Releases](https://github.com/hanx
 - **Android** : 8.0 (API 26) ou supérieur
 - **Architectures** : `arm64-v8a`
 - **PRoot (par défaut)** : sans root, compatibilité maximale
-- **chroot-ng (expérimental)** : sans root, `arm64-v8a` uniquement, nécessite la prise en charge du système
+- **chroot-ng (expérimental)** : sans root, `arm64-v8a` uniquement, nécessite la prise en charge du système ; les opérations sur les fichiers sont 2 à 5 fois plus rapides qu'avec PRoot ([mesures](../runtime.en.md#performance-of-chroot-ng-and-proot))
 - **chroot (ruri)** : nécessite root, demandé uniquement lors de la sélection ou du démarrage
 
 ## Migration depuis ZeroTermux

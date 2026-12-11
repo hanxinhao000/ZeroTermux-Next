@@ -31,7 +31,7 @@
 - **Android**：8.0（API 26）以上
 - **対応アーキテクチャ**：`arm64-v8a`
 - **PRoot（既定）**：root 不要、最も高い互換性
-- **chroot-ng（実験的）**：root 不要、`arm64-v8a` のみ、システム側の対応が必要
+- **chroot-ng（実験的）**：root 不要、`arm64-v8a` のみ、システム側の対応が必要。ファイル操作は PRoot より 2〜5 倍速い（[測定結果](../runtime.en.md#performance-of-chroot-ng-and-proot)）
 - **chroot（ruri）**：root が必要、選択または起動時のみ権限を要求
 
 ## 旧 ZeroTermux からの移行

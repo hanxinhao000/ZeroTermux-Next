@@ -25,7 +25,7 @@
 ## 发行版的运行方式
 
 - 发行版环境可用 PRoot 或 [chroot-ng](https://github.com/sylirre/fake-chroot-ng)，默认 PRoot。两者使用同一份 rootfs，硬链接的处理方式兼容，切换只需重启环境。Termux 环境不提供这个选择：实测 chroot-ng 下 clang 崩溃、git 和 dpkg 出错。
-- chroot-ng 在进程内用 seccomp 处理系统调用，不用 ptrace。同一份 Debian 13 实测，启动 1000 个进程 0.86 秒（PRoot 5.7 秒），遍历 /usr 0.33 秒（PRoot 3.8 秒），编译、apt、脚本这类工作快 7 到 11 倍。它还在早期开发，所以默认 PRoot，只让愿意尝试的人选择。
+- chroot-ng 在进程内用 seccomp 处理系统调用，不用 ptrace，碰文件路径的操作比 PRoot 快 2 到 5 倍，实测见下文 [chroot-ng 与 PRoot 的性能对比](#chroot-ng-与-proot-的性能对比)。它还在早期开发，所以默认 PRoot，只让愿意尝试的人选择。
 - chroot-ng 需要 arm64，且设备上实测可用（seccomp 可用、系统允许 execmem），所选 rootfs 也能用它运行。和 PRoot 一样作为原生库打包进 APK，按固定提交从源码编译，编译前打上 `upstream/patches/chroot-ng/` 的补丁序列。应用启动时运行 `libchrootng.so --probe` 实测（`environment/data/RuntimeProbe`），seccomp、execmem 或架构不满足时运行方式的检查直接判为不支持，不依赖推测。
 - 不做自动回退：chroot-ng 出错时如实报告，由用户决定是否改回 PRoot。
 - PRoot 与插件运行时（底层同为 PRoot）的启动把 `PROOT_L2S_DIR` 固定到 `<rootfs>/.l2s` 并放进 proot 进程的环境：不固定时 proot 把每个硬链接的间接文件放在原文件旁边，原文件被改名或删除后链就断，libzypp 的 link()+rename 会因此丢 solv 缓存（termux/proot#111，openSUSE 的 `zypper refresh` 退出码 4）；固定后间接文件集中一处，重命名不再误伤。`.l2s` 必须是真实目录——guest 里放的符号链接会把 proot 的落盘写到任意位置——不是目录就不设置变量，proot 退回原文件旁的老位置；值取 rootfs 的规范路径，与 proot 对 `-r` 参数的 realpath 一致，guest 侧链接目标才能解析回来。变量只在 proot 进程环境里，`env -i` 不会带进 guest；chroot-ng 与 ruri 不读它——chroot-ng 用 `-l` 直接读盘上 `.l2s.` 格式，ruri 靠首启还原成真硬链接——都不受影响。
@@ -45,6 +45,23 @@
 - chroot-distro：依赖 Python，增加运行时依赖。
 - Linux Deploy：已停止维护。
 - LXC：需要定制内核。
+
+### chroot-ng 与 PRoot 的性能对比
+
+测试条件：小米 15（骁龙 8 Elite），提交 3014a1eb（含两者的提速补丁），同一份 Debian 13 rootfs 先后用 chroot-ng 和 PRoot 运行，两者都开假 root（程序问身份时答 root、文件属主显示为 root，apt、dpkg 因此能照常工作，实际仍是应用的普通用户，拿不到任何真正的 root 权限）；每项跑 3 次取中位数，chroot-ng 在 PRoot 前后各测一轮、取较慢的一轮。“快多少”按 PRoot 耗时 ÷ chroot-ng 耗时 − 1 计算，★ 标出较快的一方。
+
+| 测试项（骁龙 8 Elite） | chroot-ng | PRoot | chroot-ng 比 PRoot 快 |
+| --- | --- | --- | --- |
+| getpid 20 万次（不拦截的调用） | ★ 56 ms | 62 ms | 11% |
+| getuid 20 万次（身份查询） | ★ 58 ms | 10468 ms | 约 180 倍 |
+| stat 2 万次（查看文件属性） | ★ 320 ms | 1615 ms | 405%（5.0 倍） |
+| stat 2 万次 × 4 个进程并行 | ★ 430 ms | 1733 ms | 303%（4.0 倍） |
+| `find /usr`（遍历文件） | ★ 119 ms | 392 ms | 229%（3.3 倍） |
+| 200 次 `sh -c true`（启动进程） | ★ 664 ms | 688 ms | 4% |
+| tar 打包解包再删除 | ★ 208 ms | 651 ms | 213%（3.1 倍） |
+| `dpkg -L` 列 6 个包的文件 | ★ 66 ms | 148 ms | 124%（2.2 倍） |
+
+getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需要改写路径或伪装身份的系统调用都要停下来，交给另一个进程处理再放行；chroot-ng 在程序自己的进程里处理，所以差距集中在碰文件路径和身份的操作上。getuid 一项差距最大，但真实工作里这类调用很少，日常感受到的是文件操作 2 到 5 倍的差距。
 
 ## 备份的导入与导出
 

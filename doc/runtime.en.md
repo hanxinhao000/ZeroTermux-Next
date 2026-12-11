@@ -25,7 +25,7 @@ Not adopted:
 ## Runtime for distributions
 
 - Distribution environments can use PRoot or [chroot-ng](https://github.com/sylirre/fake-chroot-ng), with PRoot by default. Both use the same rootfs and handle hard links compatibly, so switching only needs a restart. Termux environments have no such choice: under chroot-ng clang crashed and git and dpkg failed in tests.
-- chroot-ng handles system calls in-process with seccomp instead of ptrace. On the same Debian 13 rootfs, starting 1000 processes took 0.86 seconds (PRoot 5.7) and walking /usr took 0.33 seconds (PRoot 3.8); compiling, apt, and scripts run 7 to 11 times faster. It is still in early development, so PRoot is the default and only people willing to try choose it.
+- chroot-ng handles system calls in-process with seccomp instead of ptrace, and operations that touch file paths run 2 to 5 times faster than under PRoot; see [Performance of chroot-ng and PRoot](#performance-of-chroot-ng-and-proot) below. It is still in early development, so PRoot is the default and only people willing to try choose it.
 - chroot-ng needs arm64, must work in an on-device probe (seccomp available, execmem allowed), and the selected rootfs must run under it. Like PRoot it is packed into the APK as a native library, compiled from source at a pinned commit with the patch series in `upstream/patches/chroot-ng/` applied beforehand. At launch the app runs `libchrootng.so --probe` (`environment/data/RuntimeProbe`); when seccomp, execmem, or the architecture fails, the runtime check reports unsupported rather than guessing.
 - No automatic fallback: when chroot-ng fails, the error is reported as it is and the user decides whether to switch back to PRoot.
 - PRoot and plugin-runtime launches (the latter runs on PRoot too) pin `PROOT_L2S_DIR` to `<rootfs>/.l2s` in the proot process environment: unpinned, proot places each hard link's intermediate next to the original, and a rename or delete of the original breaks the chain — libzypp's link()+rename then loses the solv cache (termux/proot#111, openSUSE's `zypper refresh` exits 4). Pinned, the intermediates stay in one place and renames no longer hit them. `.l2s` must be a real directory — a symlink a guest plants there would aim proot's backing writes anywhere — so the variable stays unset and proot falls back to next-to-original placement when it is not; the value is the rootfs's canonical path, matching how proot realpaths its `-r` argument so guest-side link targets resolve back inside. The variable lives only in the proot process environment and `env -i` keeps it out of the guest; chroot-ng and ruri never read it — chroot-ng reads the on-disk `.l2s.` format via `-l`, and ruri restores real hard links at first start — so neither is affected.
@@ -45,6 +45,23 @@ Not adopted:
 - chroot-distro: depends on Python, adding a runtime dependency.
 - Linux Deploy: no longer maintained.
 - LXC: requires a custom kernel.
+
+### Performance of chroot-ng and PRoot
+
+Setup: Xiaomi 15 (Snapdragon 8 Elite), commit 3014a1eb (with the speed patches for both engines), the same Debian 13 rootfs run first with chroot-ng and then with PRoot, fake root on in both (programs asking who they are get root and see files owned by root, so apt and dpkg work as usual, while everything still runs as the app's ordinary user with no real root rights). Each item runs 3 times and the median is taken; chroot-ng was measured before and after PRoot and the slower round is used. "Faster by" is PRoot time ÷ chroot-ng time − 1, and ★ marks the faster engine.
+
+| Test (Snapdragon 8 Elite) | chroot-ng | PRoot | chroot-ng faster than PRoot by |
+| --- | --- | --- | --- |
+| 200,000 getpid calls (not intercepted) | ★ 56 ms | 62 ms | 11% |
+| 200,000 getuid calls (identity query) | ★ 58 ms | 10468 ms | about 180 times |
+| 20,000 stat calls (file attributes) | ★ 320 ms | 1615 ms | 405% (5.0 times) |
+| 20,000 stat calls × 4 processes in parallel | ★ 430 ms | 1733 ms | 303% (4.0 times) |
+| `find /usr` (walking files) | ★ 119 ms | 392 ms | 229% (3.3 times) |
+| 200 × `sh -c true` (starting processes) | ★ 664 ms | 688 ms | 4% |
+| tar create, extract and delete | ★ 208 ms | 651 ms | 213% (3.1 times) |
+| `dpkg -L` for 6 packages | ★ 66 ms | 148 ms | 124% (2.2 times) |
+
+The getpid and process-start gaps are within measurement noise. PRoot stops every system call that needs a path rewrite or a faked identity and hands it to another process before letting it continue; chroot-ng handles it inside the program's own process, so the gap sits in operations on file paths and identity. getuid shows the largest gap, but real work makes few such calls; what people notice day to day is the 2 to 5 times gap on file operations.
 
 ## Backup import and export
 

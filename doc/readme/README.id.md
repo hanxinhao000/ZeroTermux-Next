@@ -31,7 +31,7 @@ Unduh rilis terbaru dari [GitHub Releases](https://github.com/hanxinhao000/ZeroT
 - **Android**: 8.0 (API 26) atau lebih baru
 - **Arsitektur**: `arm64-v8a`
 - **PRoot (bawaan)**: Tanpa root, kompatibilitas terluas
-- **chroot-ng (eksperimental)**: Tanpa root, khusus `arm64-v8a`, memerlukan dukungan sistem
+- **chroot-ng (eksperimental)**: Tanpa root, khusus `arm64-v8a`, memerlukan dukungan sistem; operasi berkas 2 sampai 5 kali lebih cepat daripada PRoot ([hasil pengukuran](../runtime.en.md#performance-of-chroot-ng-and-proot))
 - **chroot (ruri)**: Memerlukan root, hanya diminta saat dipilih atau dijalankan
 
 ## Migrasi dari ZeroTermux
