@@ -61,7 +61,7 @@ Setup: Xiaomi 15 (Snapdragon 8 Elite), commit 3014a1eb (with the speed patches f
 | tar create, extract and delete | ★ 208 ms | 651 ms | 213% (3.1 times) |
 | `dpkg -L` for 6 packages | ★ 66 ms | 148 ms | 124% (2.2 times) |
 
-The getpid and process-start gaps are within measurement noise. PRoot stops every system call that needs a path rewrite or a faked identity and hands it to another process before letting it continue; chroot-ng handles it inside the program's own process, so the gap sits in operations on file paths and identity. getuid shows the largest gap, but real work makes few such calls; what people notice day to day is the 2 to 5 times gap on file operations.
+The getpid and process-start gaps are within measurement noise. PRoot stops every system call that needs a path rewrite or a faked identity and hands it to another process before letting it continue; chroot-ng handles it inside the program's own process. Reading and writing an open file is intercepted by neither and runs at native speed; the gap comes from operations on paths such as opening, checking attributes, creating, renaming, deleting and changing permissions, and grows with the number of files: unpacking, compiling, git and walking directories run 2 to 5 times faster, while reading or writing a few large files shows little difference. The getuid item measures the cost of one intercepted call; its gap comes from how the two engines work and stays in the same range on other devices, but real programs rarely query their identity that often, so day to day the difference shows in file operations.
 
 ## Backup import and export
 
