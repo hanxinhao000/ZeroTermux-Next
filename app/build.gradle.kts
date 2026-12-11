@@ -194,6 +194,10 @@ dependencies {
     // tukaani decodes xz. Apache-2.0 and 0BSD.
     implementation("org.apache.commons:commons-compress:1.27.1")
     implementation("org.tukaani:xz:1.10")
+    // Backup export compresses with zstd (multi-worker frames); BSD-2-Clause. The app takes
+    // the AAR so the native library lands in jni/; JVM unit tests use the plain jar.
+    implementation("com.github.luben:zstd-jni:1.5.7-28@aar")
+    testImplementation("com.github.luben:zstd-jni:1.5.7-28")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     // Android ships org.json, but unit tests run on the JVM against empty stubs; this is the real one.

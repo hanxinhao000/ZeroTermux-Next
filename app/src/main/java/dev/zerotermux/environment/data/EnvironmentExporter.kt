@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.github.luben.zstd.ZstdOutputStream
 import dev.zerotermux.common.deleteTree
 import dev.zerotermux.common.listDirEntries
 import dev.zerotermux.environment.ExportJob
@@ -43,15 +44,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 import org.json.JSONObject
-import org.tukaani.xz.LZMA2Options
-import org.tukaani.xz.XZOutputStream
 
 /**
  * Writes a real backup package for an environment (doc/runtime.md, "备份的导入与导出"):
  * a stopped distro environment is packed by tar running inside its own runtime — PRoot and
  * chroot-ng through the engine with fake root, chroot through su on the host so root-owned
  * files and special bits survive — while the Termux environment packs its usr/home prefix
- * through its usual PRoot launch. The tar stream is xz-compressed into the destination the
+ * through its usual PRoot launch. The tar stream is zstd-compressed into the destination the
  * person picked; progress counts the compressed bytes actually written and [cancel]
  * kills the packer.
  *
@@ -227,13 +226,13 @@ internal class EnvironmentExporter(
                         packed += len
                     }
                 }
-                XZOutputStream(counting.buffered(), EXPORT_LZMA2).use { xz ->
+                exportCompressor(counting.buffered()).use { zst ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
                         checkActive()
                         val read = input.read(buffer)
                         if (read < 0) break
-                        xz.write(buffer, 0, read)
+                        zst.write(buffer, 0, read)
                         setState(id, ExportJob.Running(packed))
                     }
                 }
@@ -498,25 +497,24 @@ internal class EnvironmentExporter(
         )
 
         /**
-         * The xz settings every export package is written with. Encoder memory is bounded
-         * by the dictionary and the match finder, and the smallest heap the app supports —
-         * 48 MiB on Android 10 devices — cannot hold the default preset's ~93 MiB of
-         * encoder tables (its 8 MiB dictionary drives a 64 MiB binary-tree array alone).
-         * A 2 MiB dictionary with the hash-chain finder keeps the encoder near 16 MiB,
-         * which leaves the rest of the heap to the app; decompression needs only ~2 MiB
-         * because the stream header carries the dictionary size. Preset parameters
-         * (lc/lp/pb, normal mode, niceLen 64) match preset 6's parsing effort.
+         * The compressor every export package is written with: zstd at its default level,
+         * fanned across the device's spare cores — libzstd compresses jobs on worker threads
+         * inside one standard frame, so the backup stays a plain .zst any reader opens and
+         * still finishes in seconds where the old single-threaded xz took minutes. The frame
+         * checksum keeps the integrity guarantee xz's CRC64 gave; memory stays a few MB per
+         * worker, far under what the 48 MiB-heap floor could hold of an xz encoder.
          */
-        internal val EXPORT_LZMA2 = LZMA2Options(
-            2 shl 20,
-            LZMA2Options.LC_DEFAULT,
-            LZMA2Options.LP_DEFAULT,
-            LZMA2Options.PB_DEFAULT,
-            LZMA2Options.MODE_NORMAL,
-            64,
-            LZMA2Options.MF_HC4,
-            0,
-        )
+        internal fun exportCompressor(out: OutputStream): ZstdOutputStream =
+            ZstdOutputStream(out.buffered(), EXPORT_ZSTD_LEVEL)
+                .setWorkers(exportZstdWorkers())
+                .setChecksum(true)
+
+        /** One core stays free for the in-guest tar and the app itself. */
+        internal fun exportZstdWorkers(): Int =
+            (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, EXPORT_ZSTD_MAX_WORKERS)
+
+        internal const val EXPORT_ZSTD_LEVEL = 3
+        internal const val EXPORT_ZSTD_MAX_WORKERS = 4
     }
 }
 

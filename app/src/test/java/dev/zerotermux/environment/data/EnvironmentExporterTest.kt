@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import com.github.luben.zstd.ZstdInputStream
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.ExportJob
@@ -33,12 +34,10 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import org.tukaani.xz.LZMA2Options
-import org.tukaani.xz.XZInputStream
 
 /**
- * The exporter's contract: the tar stream it pipes into xz is a readable backup package, and
- * cancel kills the packer instead of leaving a half-written file looking finished.
+ * The exporter's contract: the tar stream it pipes into zstd is a readable backup package,
+ * and cancel kills the packer instead of leaving a half-written file looking finished.
  */
 class EnvironmentExporterTest {
 
@@ -195,7 +194,7 @@ class EnvironmentExporterTest {
     }
 
     @Test
-    fun exportWritesAXzPackageTheProbeCanRead() = runBlocking {
+    fun exportWritesAZstPackageTheProbeCanRead() = runBlocking {
         rootfsEnv()
         val payload = tarBytes(
             listOf(
@@ -204,15 +203,15 @@ class EnvironmentExporterTest {
             ),
         )
         val exporter = exporter { FakeProcess(payload, eof = true) }
-        val out = File(filesDir, "out.tar.xz")
+        val out = File(filesDir, "out.tar.zst")
         var deletes = 0
         val ok = exporter.export(environment(), "Alpine", { FileOutputStream(out) }, { deletes++; true })
         assertTrue("export state: ${exporter.states.value}", ok)
         assertEquals(0, deletes)
         // The package unpacks to the same members the fake process emitted.
         val names = mutableListOf<String>()
-        XZInputStream(out.inputStream().buffered()).use { xz ->
-            TarArchiveInputStream(xz).use { tar ->
+        ZstdInputStream(out.inputStream().buffered()).use { zst ->
+            TarArchiveInputStream(zst).use { tar ->
                 var entry = tar.nextEntry
                 while (entry != null) {
                     names += entry.name
@@ -260,7 +259,7 @@ class EnvironmentExporterTest {
         rootfsEnv()
         // The pipe stays open: without cancel the read would block forever.
         val exporter = exporter { FakeProcess(byteArrayOf(1, 2, 3), eof = false) }
-        val out = File(filesDir, "out-cancel.tar.xz")
+        val out = File(filesDir, "out-cancel.tar.zst")
         var deletes = 0
         val job = async {
             exporter.export(environment(), "Alpine", { FileOutputStream(out) }, { deletes++; true })
@@ -292,7 +291,7 @@ class EnvironmentExporterTest {
                 environment(), "Alpine",
                 {
                     exporter.cancel(99L)
-                    FileOutputStream(File(filesDir, "out-early-cancel.tar.xz"))
+                    FileOutputStream(File(filesDir, "out-early-cancel.tar.zst"))
                 },
                 { deletes++; true },
             )
@@ -306,17 +305,30 @@ class EnvironmentExporterTest {
     }
 
     @Test
-    fun exportCompressionStaysInsideTheMinimumHeap() {
-        // The heap floor on the oldest supported devices is 48 MB. The preset-6 default this
-        // replaced allocated ~93 MiB of encoder tables and died with OutOfMemoryError; the
-        // fixed config must leave the estimate small enough that the rest of the app still
-        // fits, while the decoder side stays cheap for both dictionary sizes in the wild.
-        // xz-java reports memory usage in KiB.
-        val options = EnvironmentExporter.EXPORT_LZMA2
-        assertTrue("encoder estimate ${options.encoderMemoryUsage} KiB", options.encoderMemoryUsage <= 32 * 1024)
-        assertTrue("decoder estimate ${options.decoderMemoryUsage} KiB", options.decoderMemoryUsage <= 4 * 1024)
-        assertTrue(options.dictSize <= 2 * 1024 * 1024)
-        assertEquals(LZMA2Options.MF_HC4, options.matchFinder)
+    fun exportCompressionProducesAStandardZstdFrame() {
+        // Every export is a plain zstd frame — any zstd reader opens it — and the frame
+        // checksum keeps the integrity guarantee xz's CRC64 gave. Workers fan the jobs
+        // across spare cores but stay inside one frame.
+        val payload = ByteArray(1 shl 20) { (it % 251).toByte() }
+        val out = java.io.ByteArrayOutputStream()
+        EnvironmentExporter.exportCompressor(out).use { it.write(payload) }
+        val packed = out.toByteArray()
+        assertTrue(packed.size >= 4)
+        assertEquals(0x28, packed[0].toInt() and 0xFF)
+        assertEquals(0xB5, packed[1].toInt() and 0xFF)
+        assertEquals(0x2F, packed[2].toInt() and 0xFF)
+        assertEquals(0xFD, packed[3].toInt() and 0xFF)
+        val restored = ZstdInputStream(java.io.ByteArrayInputStream(packed)).use { it.readBytes() }
+        assertTrue(restored.contentEquals(payload))
+    }
+
+    @Test
+    fun exportZstdWorkersStayBounded() {
+        val workers = EnvironmentExporter.exportZstdWorkers()
+        assertTrue(
+            "workers=$workers",
+            workers in 1..EnvironmentExporter.EXPORT_ZSTD_MAX_WORKERS,
+        )
     }
 
     @Test
@@ -385,7 +397,7 @@ class EnvironmentExporterTest {
         )
         val ok = exporter.export(
             environment(98L).copy(runtime = RuntimeKind.Chroot), "Alpine",
-            { FileOutputStream(File(filesDir, "chroot.tar.xz")) },
+            { FileOutputStream(File(filesDir, "chroot.tar.zst")) },
             { true },
         )
         assertTrue("export state: ${exporter.states.value}", ok)
@@ -490,7 +502,7 @@ class EnvironmentExporterTest {
         )
         val ok = recording.export(
             termuxEnvironment(), "Termux",
-            { FileOutputStream(File(filesDir, "termux.tar.xz")) },
+            { FileOutputStream(File(filesDir, "termux.tar.zst")) },
             { true },
         )
         assertTrue("export state: ${recording.states.value}", ok)
@@ -530,7 +542,7 @@ class EnvironmentExporterTest {
             )
             val ok = recording.export(
                 environment().copy(runtime = runtime), "Alpine",
-                { FileOutputStream(File(filesDir, "distro-${runtime.name}.tar.xz")) },
+                { FileOutputStream(File(filesDir, "distro-${runtime.name}.tar.zst")) },
                 { true },
             )
             assertTrue("export state for $runtime: ${recording.states.value}", ok)
@@ -577,7 +589,7 @@ class EnvironmentExporterTest {
         )
         val ok = recording.export(
             termuxEnvironment(), "Termux",
-            { FileOutputStream(File(filesDir, "termux-exclude.tar.xz")) },
+            { FileOutputStream(File(filesDir, "termux-exclude.tar.zst")) },
             { true },
         )
         assertTrue("export state: ${recording.states.value}", ok)
@@ -593,7 +605,7 @@ class EnvironmentExporterTest {
         var deletes = 0
         val ok = exporter.export(
             environment(), "Alpine",
-            { FileOutputStream(File(filesDir, "pack-fail.tar.xz")) },
+            { FileOutputStream(File(filesDir, "pack-fail.tar.zst")) },
             { deletes++; true },
         )
         assertFalse(ok)

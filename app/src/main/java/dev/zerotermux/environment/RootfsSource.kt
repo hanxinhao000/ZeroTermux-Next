@@ -19,7 +19,7 @@ internal data class RootfsSource(
     val chunkSha256: List<String>,
     /** Archive layout: zerotermux-backup, zerotermux-rootfs or rootfs-tar. */
     val format: String,
-    /** Archive compression: xz, gz, bz2 or none. */
+    /** Archive compression: zst, xz, gz, bz2 or none. */
     val compression: String,
     /** The Linux distribution id the catalog declares, e.g. debian. */
     val distribution: String,

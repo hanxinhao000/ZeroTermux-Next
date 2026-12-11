@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import com.github.luben.zstd.ZstdOutputStream
 import dev.zerotermux.environment.BackupInspection
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.RootfsSource
@@ -60,6 +61,7 @@ class BackupProbeTest {
             "gz" -> TarArchiveOutputStream(GZIPOutputStream(raw))
             "xz" -> TarArchiveOutputStream(XZCompressorOutputStream(raw))
             "bz2" -> TarArchiveOutputStream(BZip2CompressorOutputStream(raw))
+            "zst" -> TarArchiveOutputStream(ZstdOutputStream(raw))
             else -> TarArchiveOutputStream(raw)
         }
         out.use { tar ->
@@ -324,6 +326,7 @@ class BackupProbeTest {
 
     @Test
     fun compressionIsReadFromMagicBytes() {
+        assertEquals("zst", BackupProbe.detectCompression(tar(listOf(Entry("a", "x".toByteArray())), "zst")))
         assertEquals("xz", BackupProbe.detectCompression(tar(listOf(Entry("a", "x".toByteArray())), "xz")))
         assertEquals("gz", BackupProbe.detectCompression(tar(listOf(Entry("a", "x".toByteArray())), "gz")))
         assertEquals("bz2", BackupProbe.detectCompression(tar(listOf(Entry("a", "x".toByteArray())), "bz2")))
@@ -338,7 +341,7 @@ class BackupProbeTest {
             Entry("bin/", dir = true),
             Entry("bin/sh", arm64),
         )
-        listOf("xz", "gz", "bz2").forEach { compression ->
+        listOf("zst", "xz", "gz", "bz2").forEach { compression ->
             val result = probe(tar(entries, compression))
             assertTrue("$compression should detect", result is BackupInspection.Distro)
         }

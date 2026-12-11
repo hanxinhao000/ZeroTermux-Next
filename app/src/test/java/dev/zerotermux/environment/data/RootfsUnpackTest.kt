@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import com.github.luben.zstd.ZstdOutputStream
 import dev.zerotermux.common.deleteTree
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.UnpackFailure
@@ -59,10 +60,19 @@ class RootfsUnpackTest {
         val gid: Int = 0,
     )
 
-    private fun tar(entries: List<Entry>, gzip: Boolean = false): File {
-        val file = File(temporaryFolder.root, "archive-${System.nanoTime()}.tar${if (gzip) ".gz" else ""}")
+    private fun tar(entries: List<Entry>, compression: String = "none"): File {
+        val ext = when (compression) {
+            "gz" -> ".gz"
+            "zst" -> ".zst"
+            else -> ""
+        }
+        val file = File(temporaryFolder.root, "archive-${System.nanoTime()}.tar$ext")
         val raw = FileOutputStream(file)
-        val out = if (gzip) TarArchiveOutputStream(GZIPOutputStream(raw)) else TarArchiveOutputStream(raw)
+        val out = when (compression) {
+            "gz" -> TarArchiveOutputStream(GZIPOutputStream(raw))
+            "zst" -> TarArchiveOutputStream(ZstdOutputStream(raw))
+            else -> TarArchiveOutputStream(raw)
+        }
         out.use { tar ->
             entries.forEach { e ->
                 val entry = when {
@@ -143,9 +153,20 @@ class RootfsUnpackTest {
     fun gzipCompressionIsInflated() {
         val archive = tar(
             listOf(Entry("file.txt", "payload".toByteArray())),
-            gzip = true,
+            compression = "gz",
         )
         val (result, staging) = unpack(archive, source("rootfs-tar", "gz"))
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+        assertEquals("payload", File(staging, "file.txt").readText())
+    }
+
+    @Test
+    fun zstdCompressionIsInflated() {
+        val archive = tar(
+            listOf(Entry("file.txt", "payload".toByteArray())),
+            compression = "zst",
+        )
+        val (result, staging) = unpack(archive, source("rootfs-tar", "zst"))
         assertEquals(RootfsUnpack.Result.Success(1), result)
         assertEquals("payload", File(staging, "file.txt").readText())
     }

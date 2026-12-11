@@ -201,6 +201,17 @@
       "modified": false
     },
     {
+      "id": "zstd-jni",
+      "name": "zstd-jni",
+      "purpose": { "en": "Zstandard compression for backup export and import", "zh": "备份导出与导入的 Zstandard 压缩" },
+      "license": "BSD-2-Clause",
+      "licenseText": "BSD-2-Clause.txt",
+      "source": "https://github.com/luben/zstd-jni",
+      "version": "1.5.7-28",
+      "maven": ["com.github.luben:zstd-jni"],
+      "modified": false
+    },
+    {
       "id": "okhttp",
       "name": "OkHttp",
       "purpose": { "en": "HTTP client for the sync transports", "zh": "同步传输的 HTTP 客户端" },

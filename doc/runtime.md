@@ -74,10 +74,10 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
   - 普通 rootfs 压缩包（根目录直接是 `etc`、`usr`，或整体放在 `rootfs/` 下）：作为发行版环境导入，发行版从 `etc/os-release` 读取。
 - 包里程序的架构与本机不同时不导入，写明两者的架构。
 - 导出 Termux 环境时写出原版的结构，原版 ZeroTermux 也能恢复，用户可以在新旧应用之间来回迁移；新版需要的信息放在根目录的 `zerotermux-next.json`，原版恢复时忽略它。
-- 导出发行版环境时只含 rootfs：`.tar.xz`（导入还接受 `.tar.gz`、`.tar.bz2` 与未压缩的 tar），根目录只有 `zerotermux-next.json`（`format` 为 `zerotermux-rootfs`，`schema`、名称、发行版、版本、架构、运行方式、创建时间、应用版本）和 `rootfs/`。体积更小，也不依赖某个版本的 Termux 或 PRoot。
-- 打包在环境内部完成：通过运行引擎以模拟 root 运行环境里的 `tar`，属主、权限和硬链接都是发行版内部看到的样子，不含 PRoot 留在本机的辅助文件；`/proc`、`/sys`、`/dev`、`/tmp`、`/run` 不打包。导入解包时缺哪个就在 rootfs 顶层建哪个空目录，已有的不动；`/tmp` 在属主清单里记为 1777，粘滞位由 chroot 首启的属主还原补上，PRoot 下为 0777。换引擎或换设备导入结果都一样。
+- 导出发行版环境时只含 rootfs：`.tar.zst`（导入还接受 `.tar.xz`、`.tar.gz`、`.tar.bz2` 与未压缩的 tar），根目录只有 `zerotermux-next.json`（`format` 为 `zerotermux-rootfs`，`schema`、名称、发行版、版本、架构、运行方式、创建时间、应用版本）和 `rootfs/`。体积更小，也不依赖某个版本的 Termux 或 PRoot。
+- 打包在环境内部完成：通过运行引擎以假 root 运行环境里的 `tar`，属主、权限和硬链接都是发行版内部看到的样子，不含 PRoot 留在本机的辅助文件；`/proc`、`/sys`、`/dev`、`/tmp`、`/run` 不打包。导入解包时缺哪个就在 rootfs 顶层建哪个空目录，已有的不动；`/tmp` 在属主清单里记为 1777，粘滞位由 chroot 首启的属主还原补上，PRoot 下为 0777。换引擎或换设备导入结果都一样。
 - chroot 环境的备份由宿主机的 tar 经 su 打包：rootfs 下的挂载检查在计划时做一次、在 tar 前的同一个 su 脚本里再做一次（与 tar 同一挂载命名空间、同一拼写规则），计划与打包之间落进来的挂载让导出如实失败而不是混进包里；导出进行期间该环境的会话与插件脚本一律拒绝发起——tar 自身没有能挡住同设备绑定的选项，ruri 的挂载一旦落在遍历里就会被打进包。
-- 导出的 `.tar.xz` 用固定的 LZMA2 参数写出（2 MiB 字典、HC4 匹配查找器、normal 模式）：编码约需 16 MB 内存，最小堆只有 48 MB 的设备放不下默认预设的约 93 MB 编码表；解码按流头中的字典大小分配，旧包（8 MiB 字典）与新包都能在最小堆上解压。代价是体积略大：实测 245 MB 的 Ubuntu rootfs，新配置约 46 MB、默认预设约 42 MB，用时相当。
+- 导出的 `.tar.zst` 是标准 zstd 帧（zstd-jni，级别 3，帧带校验和）：libzstd 把输入切成作业分给空闲核并行压缩，仍是单个标准帧，任何 zstd 解码器都能打开；帧校验和承担原来 xz CRC64 的完整性作用。单线程 xz 编码约 16 MB 内存且只能用一个核，约 1 GB 的 rootfs 要压几分钟；zstd 多 worker 在同等设备上是秒级，内存每 worker 数 MB。导入端对 `.tar.xz`、`.tar.gz`、`.tar.bz2` 与未压缩 tar 的兼容不变。
 - 进程在导出中途被杀会留下半截包：应用为每个导出目标文档记下一条记录并持久化访问授权，导出结束即销记；下次启动时删除仍记录在案的文档，文档已不在的条目直接销掉，删除失败的留下次再试。
 
 不采用：
@@ -139,7 +139,7 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 - 应用只从下载站获取可下载的内容。插件和 rootfs 列在同一个清单 `catalog.json` 里，附签名 `catalog.json.sig`：一个清单、一个签名、一套下载与校验代码，应用和下载站都更简单。
 - 下载站有两个内容一致的地址。地址不写入仓库，构建时由维护者通过 Gradle 属性或环境变量提供；没有配置的构建不能下载，也不显示下载入口。路径即文件，支持按范围请求（HTTP 206）；下载站上不使用 `README.md` 这个文件名（站点会把它当作页面）。刷新清单时同时请求两个站，采用先得到且签名有效的结果；大文件的分段可同时从两个站取，失败的段换站重试。
 - 签名：对 `catalog.json` 原始字节做 ECDSA P-384 / SHA-384 签名，DER 编码后 Base64。验签公钥必须位于 secp384r1 曲线，按曲线参数核对而不只看算法名；不再兼容 P-256。验签公钥与下载站地址一样不写入仓库，构建时经 Gradle 属性 `catalogPublicKey` 或环境变量 `ZT_CATALOG_PUBLIC_KEY` 注入；配了下载站而没配公钥的构建直接失败。应用先验签再解析。
-- 清单格式：顶层 `schema`、`generatedAt`（Unix 秒，必填）、`items`。每项有 `kind`（`plugin` 或 `rootfs`）、`id`、`origin`（`official` 或 `community`）、`version`、`url`（站内相对路径，不以 `/` 开头；或完整的 https 地址）、`sha256`、`size`，大于 16 MiB 的文件另有 `chunks`（`chunkSize` 为块字节数，`sha256` 按顺序列出每块的 SHA256）。插件项带完整的 `manifest`、`developerVerified`、`installs`；rootfs 项带 `name`、`summary`、`distribution`、`release`、`arch`、`format`（`zerotermux-backup`、`zerotermux-rootfs`、`rootfs-tar`）、`compression`（`xz`、`gz`、`none`）、`installedSize`，可选 `recommended`（布尔，至多一项为真）：首次使用卡片推荐它，名称与下载量取自清单；没有该字段就没有推荐块。社区项另有分享者 `sharedBy` 和发布时间 `publishedAt`（Unix 秒）。任一项可用 `runtimes` 声明支持的运行后端（`proot`、`chroot-ng` 等），没有声明就是都支持：rootfs 项创建和更改运行方式时只能选声明过的后端，插件项只能安装到声明过的后端上的环境。分享者最清楚自己的包在哪些后端上测过，不写则不加限制。rootfs 项的 `name`、`summary` 是同时含 `en` 与 `zh` 的对象；插件的 `manifest` 按 plugin.json 的规则，`en` 必填、其余语言标签不限。
+- 清单格式：顶层 `schema`、`generatedAt`（Unix 秒，必填）、`items`。每项有 `kind`（`plugin` 或 `rootfs`）、`id`、`origin`（`official` 或 `community`）、`version`、`url`（站内相对路径，不以 `/` 开头；或完整的 https 地址）、`sha256`、`size`，大于 16 MiB 的文件另有 `chunks`（`chunkSize` 为块字节数，`sha256` 按顺序列出每块的 SHA256）。插件项带完整的 `manifest`、`developerVerified`、`installs`；rootfs 项带 `name`、`summary`、`distribution`、`release`、`arch`、`format`（`zerotermux-backup`、`zerotermux-rootfs`、`rootfs-tar`）、`compression`（`zst`、`xz`、`gz`、`none`）、`installedSize`，可选 `recommended`（布尔，至多一项为真）：首次使用卡片推荐它，名称与下载量取自清单；没有该字段就没有推荐块。社区项另有分享者 `sharedBy` 和发布时间 `publishedAt`（Unix 秒）。任一项可用 `runtimes` 声明支持的运行后端（`proot`、`chroot-ng` 等），没有声明就是都支持：rootfs 项创建和更改运行方式时只能选声明过的后端，插件项只能安装到声明过的后端上的环境。分享者最清楚自己的包在哪些后端上测过，不写则不加限制。rootfs 项的 `name`、`summary` 是同时含 `en` 与 `zh` 的对象；插件的 `manifest` 按 plugin.json 的规则，`en` 必填、其余语言标签不限。
 - 回滚保护：只采用 `generatedAt` 不早于本机已接受过的最新值的清单；这个基准随缓存记录保存在本机，缓存本身丢失也不丢。缺 `generatedAt`、或它不是非负整数的清单整体拒绝，较旧的清单在竞速中按失败处理。
 - 社区分享沿用原版 ZeroTermux 的传统：用户把包上传到下载站，维护者审核后收录。官方 rootfs 由下载站的生成工具按上游同步流程取得、校验后写入清单；应用不在运行时读取 images.linuxcontainers.org，列表不会因为第三方页面改版而出错。
 - 清单缓存在本机；联网失败时如实告诉用户无法连接，显示缓存时标明缓存时间。

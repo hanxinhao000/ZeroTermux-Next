@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import com.github.luben.zstd.ZstdInputStream
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.UnpackFailure
 import java.io.BufferedInputStream
@@ -74,6 +75,7 @@ internal object RootfsUnpack {
                 "none" -> raw
                 "gz", "gzip" -> GZIPInputStream(raw)
                 "xz" -> XZInputStream(raw)
+                "zst", "zstd" -> ZstdInputStream(raw)
                 "bz2", "bzip2" -> BZip2CompressorInputStream(raw)
                 else -> {
                     raw.close()

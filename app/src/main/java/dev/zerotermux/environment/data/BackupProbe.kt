@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import com.github.luben.zstd.ZstdInputStream
 import dev.zerotermux.environment.BackupInspection
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.RuntimeKind
@@ -38,13 +39,19 @@ internal object BackupProbe {
     private const val ELF_SAMPLE_BYTES = 64
 
     /**
-     * The compression the file's magic bytes say it is: xz, gz, bz2 or none for a bare tar.
-     * Names lie — a renamed .tar.xz must still unpack — so the content decides, and anything
-     * unrecognized reads as an uncompressed tar for the reader to reject.
+     * The compression the file's magic bytes say it is: zstd, xz, gz, bz2 or none for a bare
+     * tar. Names lie — a renamed .tar.xz must still unpack — so the content decides, and
+     * anything unrecognized reads as an uncompressed tar for the reader to reject.
      */
     fun detectCompression(file: File): String {
         val head = ByteArray(262)
         val read = FileInputStream(file).use { it.read(head) }
+        // Zstandard frames open with the little-endian magic 0xFD2FB528.
+        if (read >= 4 && head[0] == 0x28.toByte() && head[1] == 0xB5.toByte() &&
+            head[2] == 0x2F.toByte() && head[3] == 0xFD.toByte()
+        ) {
+            return "zst"
+        }
         if (read >= 6 && head[0] == 0xFD.toByte() && head[1] == 0x37.toByte() &&
             head[2] == 0x7A.toByte() && head[3] == 0x58.toByte() && head[4] == 0x5A.toByte() &&
             head[5] == 0x00.toByte()
@@ -68,6 +75,7 @@ internal object BackupProbe {
                 "none" -> raw
                 "gz", "gzip" -> GZIPInputStream(raw)
                 "xz" -> XZInputStream(raw)
+                "zst", "zstd" -> ZstdInputStream(raw)
                 "bz2", "bzip2" -> BZip2CompressorInputStream(raw)
                 else -> {
                     raw.close()
