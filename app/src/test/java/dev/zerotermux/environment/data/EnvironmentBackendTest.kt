@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -164,12 +165,14 @@ class EnvironmentBackendTest {
         prefs: FakePreferences = FakePreferences(emptyMap()),
         scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         termuxInstalled: Boolean = false,
+        chrootCanLeave: StateFlow<Boolean> = MutableStateFlow(false),
     ): MockEnvironmentBackend = MockEnvironmentBackend(
         preferences = prefs,
         termux = termuxInstaller(scope, termuxInstalled),
         rootfsInstaller = rootfsInstaller(scope),
         filesDir = filesDir,
         scope = scope,
+        chrootCanLeave = chrootCanLeave,
     )
 
     private fun source() = RootfsSource(
@@ -313,6 +316,101 @@ class EnvironmentBackendTest {
 
         assertEquals(RuntimeKind.PRoot, env(backend, id).runtime)
         startJob.join()
+    }
+
+    @Test
+    fun `chroot cannot move to PRoot or chroot-ng while the switch is off`() {
+        val backend = backend()
+        val id = backend.createEnvironment(
+            Distribution.Debian, "boxed", RuntimeKind.Chroot, null, null, source(),
+        )
+
+        assertFalse(backend.setRuntime(id, RuntimeKind.PRoot))
+        assertFalse(backend.setRuntime(id, RuntimeKind.ChrootNg))
+        assertEquals(RuntimeKind.Chroot, env(backend, id).runtime)
+    }
+
+    @Test
+    fun `a refused chroot switch leaves a running environment alone`() = runBlocking {
+        MockRuntimeProbe.rooted.value = true
+        try {
+            val backend = backend()
+            // No rootfs source: a plain environment that start() can move to Running.
+            val id = backend.createEnvironment(
+                Distribution.Debian, "boxed", RuntimeKind.Chroot, null, null, null,
+            )
+            backend.start(id)
+            assertEquals(EnvironmentStatus.Running, env(backend, id).status)
+            val session = backend.newSession(id)
+            assertNotNull(session)
+
+            assertFalse(backend.setRuntime(id, RuntimeKind.PRoot))
+            assertFalse(backend.setRuntime(id, RuntimeKind.ChrootNg))
+
+            val unchanged = env(backend, id)
+            assertEquals(RuntimeKind.Chroot, unchanged.runtime)
+            assertEquals(EnvironmentStatus.Running, unchanged.status)
+            assertEquals(listOf(session), backend.snapshot.value.terminals.map { it.id })
+        } finally {
+            MockRuntimeProbe.rooted.value = false
+        }
+    }
+
+    @Test
+    fun `the backend reads the switch's current value`() {
+        val flag = MutableStateFlow(false)
+        val backend = backend(chrootCanLeave = flag)
+        val id = backend.createEnvironment(
+            Distribution.Debian, "boxed", RuntimeKind.Chroot, null, null, source(),
+        )
+
+        assertFalse(backend.setRuntime(id, RuntimeKind.PRoot))
+        flag.value = true
+        assertTrue(backend.setRuntime(id, RuntimeKind.PRoot))
+        assertEquals(RuntimeKind.PRoot, env(backend, id).runtime)
+    }
+
+    @Test
+    fun `chroot moves to PRoot and chroot-ng while the switch is on`() = runBlocking {
+        MockRuntimeProbe.rooted.value = true
+        try {
+            val backend = backend(chrootCanLeave = MutableStateFlow(true))
+            // No rootfs source: a plain environment that start() can move to Running.
+            val id = backend.createEnvironment(
+                Distribution.Debian, "boxed", RuntimeKind.Chroot, null, null, null,
+            )
+            backend.start(id)
+            assertEquals(EnvironmentStatus.Running, env(backend, id).status)
+
+            assertTrue(backend.setRuntime(id, RuntimeKind.PRoot))
+            assertEquals(RuntimeKind.PRoot, env(backend, id).runtime)
+            assertEquals(EnvironmentStatus.Stopped, env(backend, id).status)
+            // PRoot → chroot needs no switch, and chroot → chroot-ng is free again here.
+            assertTrue(backend.setRuntime(id, RuntimeKind.Chroot))
+            assertEquals(RuntimeKind.Chroot, env(backend, id).runtime)
+            assertTrue(backend.setRuntime(id, RuntimeKind.ChrootNg))
+            assertEquals(RuntimeKind.ChrootNg, env(backend, id).runtime)
+        } finally {
+            MockRuntimeProbe.rooted.value = false
+        }
+    }
+
+    @Test
+    fun `proot and chroot-ng swap freely and moving to chroot never needs the switch`() {
+        val backend = backend()
+        val proot = backend.createEnvironment(
+            Distribution.Debian, "p", RuntimeKind.PRoot, null, null, source(),
+        )
+        val ng = backend.createEnvironment(
+            Distribution.Debian, "n", RuntimeKind.ChrootNg, null, null, source(),
+        )
+
+        assertTrue(backend.setRuntime(proot, RuntimeKind.ChrootNg))
+        assertTrue(backend.setRuntime(ng, RuntimeKind.PRoot))
+        assertTrue(backend.setRuntime(proot, RuntimeKind.Chroot))
+        assertTrue(backend.setRuntime(ng, RuntimeKind.Chroot))
+        assertEquals(RuntimeKind.Chroot, env(backend, proot).runtime)
+        assertEquals(RuntimeKind.Chroot, env(backend, ng).runtime)
     }
 
     @Test

@@ -30,6 +30,7 @@ import dev.zerotermux.environment.formatBytes
 import dev.zerotermux.environment.profileFor
 import dev.zerotermux.environment.suFailureKind
 import dev.zerotermux.environment.suOutputHead
+import dev.zerotermux.environment.switchableRuntimes
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginKind
@@ -91,6 +92,8 @@ internal class RealEnvironmentBackend(
     /** The name a new Termux environment starts with before numbering; resolved once by the caller. */
     private val termuxBaseName: String = "Termux",
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    /** The debug switch letting chroot environments move back to PRoot or chroot-ng. */
+    private val chrootCanLeave: StateFlow<Boolean> = MutableStateFlow(false),
 ) : EnvironmentBackend {
 
     private val filesDir = File(paths.filesDir)
@@ -122,6 +125,8 @@ internal class RealEnvironmentBackend(
     private val deleteFailures = mutableMapOf<Long, EnvironmentFailure.Delete>()
     /** env ids whose chroot start is waiting on the su request; they read Starting meanwhile. */
     private val startingIds = mutableSetOf<Long>()
+    /** env ids whose chroot → PRoot/chroot-ng switch is running its su handback; they read Starting meanwhile. */
+    private val runtimeSwitching = mutableSetOf<Long>()
     private val storageBytes = mutableMapOf<Long, Long>()
     private val activityState = mutableMapOf<Long, ActivitySample>()
     private val sampler = ProcSampler()
@@ -519,13 +524,23 @@ internal class RealEnvironmentBackend(
     override fun setRuntime(id: Long, runtime: RuntimeKind): Boolean {
         val env = records.find { it.id == id } ?: return false
         if (!runtime.rootfs || !env.runtime.rootfs || env.runtime == runtime) return false
-        when (currentEnvironment(id)?.status) {
-            null, EnvironmentStatus.Starting -> return false
-            // A running environment stops first — its sessions end before the runtime
-            // changes — while an idle one's stay open and launch under the new runtime.
-            EnvironmentStatus.Running -> stop(id)
-            else -> Unit
+        // chroot moves back to the unprivileged runtimes only while the debug switch is
+        // on; its files are handed back to the app through su before the record may change.
+        if (runtime !in env.runtime.switchableRuntimes(chrootCanLeave.value)) return false
+        if (synchronized(lock) { id in runtimeSwitching }) return false
+        val status = currentEnvironment(id)?.status
+        if (status == null || status == EnvironmentStatus.Starting) return false
+        if (env.runtime == RuntimeKind.Chroot) {
+            // A delete in flight owns the files; handing them back underneath it helps nobody.
+            if (synchronized(lock) { id in deletingIds }) return false
+            // Leaving chroot is the one switch that must finish its su handback before
+            // the record may change; it runs detached and reports like a failed start.
+            beginChrootHandback(id, runtime)
+            return true
         }
+        // A running environment stops first — its sessions end before the runtime
+        // changes — while an idle one's stay open and launch under the new runtime.
+        if (status == EnvironmentStatus.Running) stop(id)
         // A failure recorded against the old runtime does not follow the switch.
         synchronized(lock) { startFailures.remove(id) }
         // A profile belongs to one runtime, so a new runtime starts from its default profile.
@@ -785,6 +800,114 @@ internal class RealEnvironmentBackend(
         return true
     }
 
+    /**
+     * The chroot → PRoot/chroot-ng switch [setRuntime] accepted: it runs detached on
+     * [scope] while the environment reads Starting, and only a completed su handback
+     * lets the record change. Any failure keeps the chroot record and reports on the
+     * environment like a failed start.
+     */
+    private fun beginChrootHandback(id: Long, target: RuntimeKind) {
+        synchronized(lock) { runtimeSwitching += id }
+        // No transport may spawn into the tree while su rewrites its owners — the same
+        // block delete puts on the environment for the same reason.
+        sessions.blockEnvironments(setOf(id))
+        refresh()
+        scope.launch {
+            val failure = try {
+                handbackChroot(id, target)
+            } finally {
+                sessions.unblockEnvironments(setOf(id))
+                synchronized(lock) { runtimeSwitching -= id }
+                refresh()
+            }
+            failure?.let { failStart(id, it) }
+        }
+    }
+
+    /**
+     * One chroot → PRoot/chroot-ng switch: plugin services end, every session process
+     * is reaped, ruri's teardown proves the mounts are gone, the restore marker drops
+     * so the next chroot start redoes the ownership pass, and only then does the su
+     * handback rewrite the tree and the record follow. Null on success; any refusal
+     * comes back as the failure the environment reports, with the record still chroot.
+     */
+    private suspend fun handbackChroot(id: Long, target: RuntimeKind): EnvironmentFailure? {
+        val env = records.find { it.id == id } ?: return null
+        // The record moved on — deleted, or already off chroot — before the handback ran.
+        if (env.runtime != RuntimeKind.Chroot || synchronized(lock) { id in deletingIds }) {
+            return null
+        }
+        val dir = environmentDir(env)
+        val rootfsDir = environmentRootfsDir(filesDir, env)
+        // Services get service.stop while the environment can still host scripts,
+        // before ruri -U and the session kills that follow — the same order delete uses.
+        serviceManager.stopEnvironment(env)
+        // ruri -U kills the container's processes and unmounts; the mounts check must
+        // come back empty before chown walks the tree — the same teardown delete runs.
+        if (!runChrootTeardown(env)) {
+            return EnvironmentFailure.RuntimeCheck(
+                RuntimeSupport.RootFailed, ownershipDiagnostics(null),
+            )
+        }
+        val sessionIds = terminals.filter { it.environmentId == id }.map { it.id }
+        for (sessionId in sessionIds) {
+            if (!sessions.closeAndWait(sessionId)) {
+                return EnvironmentFailure.RuntimeCheck(
+                    RuntimeSupport.RootFailed,
+                    SuDiagnostics(
+                        step = SuStep.Ownership,
+                        kind = SuFailureKind.NoExitStatus,
+                        suPath = null,
+                        exitCode = null,
+                        output = suOutputHead("session processes did not exit"),
+                    ),
+                )
+            }
+        }
+        finishStop(id)
+        // The marker goes before the script: a tree the script already touched must get
+        // its recorded owners back on the next chroot start, not be trusted half-handed.
+        val marker = File(dir, ChrootOwnership.RESTORED_NAME)
+        if (marker.exists() && !marker.delete()) {
+            return EnvironmentFailure.Storage
+        }
+        val failure = withContext(Dispatchers.IO) { runHandbackScript(dir, rootfsDir) }
+        if (failure != null) return failure
+        updateRecord(id) { it.copy(runtime = target, profileId = null, pluginRuntime = null) }
+        return null
+    }
+
+    /**
+     * Writes [ChrootHandback.script] into the environment directory and runs it through
+     * su under the mount guard; a failed run reports the outcome's diagnostics. The
+     * script may already have chowned part of the tree — the caller dropped the restore
+     * marker, so the next chroot start redoes the ownership pass.
+     */
+    private suspend fun runHandbackScript(dir: File, rootfsDir: File): EnvironmentFailure? {
+        val script = File(dir, ChrootHandback.SCRIPT_NAME)
+        try {
+            dir.mkdirs()
+            script.writeText(
+                ChrootHandback.script(rootfsDir.path, Os.getuid(), Os.getgid()),
+            )
+        } catch (e: Exception) {
+            return EnvironmentFailure.Storage
+        }
+        val spec = ChrootHandback.handbackSpec(
+            suPaths(), script.absolutePath, rootfsDir.path,
+        ) ?: return EnvironmentFailure.RuntimeCheck(
+            RuntimeSupport.RootFailed, ownershipDiagnostics(null),
+        )
+        val outcome = runLaunchSpec(spec, HANDBACK_TIMEOUT_MS)
+        return if (outcome.ok) {
+            null
+        } else {
+            EnvironmentFailure.RuntimeCheck(
+                RuntimeSupport.RootFailed, ownershipDiagnostics(outcome),
+            )
+        }
+    }
+
     // -- internals ---------------------------------------------------------
 
     private fun currentEnvironment(id: Long): LinuxEnvironment? =
@@ -889,7 +1012,9 @@ internal class RealEnvironmentBackend(
             idleStatus(env, install)
         }
         val startFailure = synchronized(lock) { startFailures[env.id] }
-        val starting = synchronized(lock) { env.id in startingIds }
+        val starting = synchronized(lock) {
+            env.id in startingIds || env.id in runtimeSwitching
+        }
         val (status, failure) = when {
             running -> EnvironmentStatus.Running to null
             starting || installStatus == EnvironmentStatus.Starting -> EnvironmentStatus.Starting to null
@@ -1487,6 +1612,8 @@ internal class RealEnvironmentBackend(
         const val TREND_POINTS = 40
         const val TEARDOWN_TIMEOUT_MS = 30_000L
         const val RESTORE_TIMEOUT_MS = 120_000L
+        /** The chown/chmod walk over a whole rootfs is heavier than the restore's. */
+        const val HANDBACK_TIMEOUT_MS = 180_000L
         const val DELETE_TIMEOUT_MS = 120_000L
         /** One-shot `runtime.*` calls (create, stop, status) and the delete-time stop script. */
         const val RUNTIME_CALL_TIMEOUT_MS = 120_000L

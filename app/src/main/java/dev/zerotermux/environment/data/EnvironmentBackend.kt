@@ -33,6 +33,7 @@ import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.cardStatus
 import dev.zerotermux.environment.profileFor
+import dev.zerotermux.environment.switchableRuntimes
 import dev.zerotermux.plugins.PluginServices
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.TERMUX_PREFIX
@@ -76,7 +77,11 @@ internal interface EnvironmentBackend {
     /**
      * Moves a rootfs environment to another rootfs runtime; both use the same files. A running
      * environment is stopped first — its sessions end — while an idle one's stay open and
-     * simply launch under the new runtime. Returns false when the switch could not happen.
+     * simply launch under the new runtime. The targets are [RuntimeKind.switchableRuntimes]
+     * for the environment's current runtime and the debug switch: chroot moves back to
+     * PRoot or chroot-ng only while that switch is on, and only once the rootfs's owners
+     * have been handed back to the app through su — a refused or failed handback changes
+     * nothing. Returns false when the switch could not happen.
      */
     fun setRuntime(id: Long, runtime: RuntimeKind): Boolean
     /** Points an environment at a runtime profile; null goes back to its runtime's default. */
@@ -141,6 +146,8 @@ internal class MockEnvironmentBackend(
     /** Same stores the real backend gets; null in tests, where the elevated write cannot run. */
     private val paths: RuntimePaths? = null,
     private val profiles: RuntimeProfileStore? = null,
+    /** The debug switch letting chroot environments move back to PRoot or chroot-ng. */
+    private val chrootCanLeave: StateFlow<Boolean> = MutableStateFlow(false),
 ) : EnvironmentBackend {
     init {
         // The legacy termux_enabled flag becomes a normal record and its files-root
@@ -515,7 +522,8 @@ internal class MockEnvironmentBackend(
             exampleEdit = false
             val environment = current.environments.find { it.id == id } ?: return@update current
             if (!runtime.rootfs || !environment.runtime.rootfs || environment.runtime == runtime ||
-                environment.status == EnvironmentStatus.Starting
+                environment.status == EnvironmentStatus.Starting ||
+                runtime !in environment.runtime.switchableRuntimes(chrootCanLeave.value)
             ) {
                 return@update current
             }
