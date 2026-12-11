@@ -113,15 +113,12 @@ internal object PluginScriptRunner {
                 // A script can leave grandchildren holding the pipes open, so the
                 // readers get a bounded grace period and whatever arrived so far
                 // is used; waiting on them unbounded could hang the call forever.
-                // The waits run side by side so one stuck pipe cannot double the delay.
-                coroutineScope {
-                    val outDone = async { stdout.await(READER_GRACE_MS) }
-                    val errDone = async { stderr.await(READER_GRACE_MS) }
-                    outDone.await()
-                    errDone.await()
-                }
-                runCatching { spawned.process.inputStream.close() }
-                runCatching { spawned.process.errorStream.close() }
+                awaitReaders(stdout, stderr, READER_GRACE_MS)
+                closePipes(spawned.process)
+                // The closed pipes end the readers; one last grace lets a final
+                // line without a trailing newline reach the decoder before the
+                // output is judged.
+                awaitReaders(stdout, stderr, READER_GRACE_MS)
                 PluginScriptProtocol.interpret(
                     exitCode = if (spawned.process.isAlive) -1 else spawned.process.exitValue(),
                     timedOut = timedOut,
@@ -221,13 +218,11 @@ internal object PluginScriptRunner {
                         // The process exited before answering; whatever it printed still decodes
                         // through the normal rules so an `ok: false` reply survives. Both pipes
                         // get the drain grace first: the response may have arrived just before
-                        // the exit the poll noticed.
-                        coroutineScope {
-                            val outDone = async { stdout.await(READER_GRACE_MS) }
-                            val errDone = async { stderr.await(READER_GRACE_MS) }
-                            outDone.await()
-                            errDone.await()
-                        }
+                        // the exit the poll noticed. The closed pipes then end the readers,
+                        // and one last grace delivers a final line that has no newline.
+                        awaitReaders(stdout, stderr, READER_GRACE_MS)
+                        closePipes(spawned.process)
+                        awaitReaders(stdout, stderr, READER_GRACE_MS)
                         // This branch only runs once isAlive() reported dead, so
                         // exitValue() is safe; anything else would be a bug worth
                         // surfacing instead of papering over with a fake exit code.
@@ -248,10 +243,7 @@ internal object PluginScriptRunner {
             } finally {
                 // A ready call keeps its pipes: the supervisor may keep writing, and closing
                 // them here would SIGPIPE the process the caller just took ownership of.
-                if (!ready) {
-                    runCatching { spawned.process.inputStream.close() }
-                    runCatching { spawned.process.errorStream.close() }
-                }
+                if (!ready) closePipes(spawned.process)
             }
         }
     }
@@ -295,6 +287,21 @@ internal object PluginScriptRunner {
     /** Waits for the process to exit with no deadline; cancellation still interrupts it. */
     private suspend fun awaitExit(process: Process) {
         runInterruptible { process.waitFor() }
+    }
+
+    /** Waits for both readers, side by side so one stuck pipe cannot double the delay. */
+    private suspend fun awaitReaders(stdout: LineReader, stderr: PipeReader, timeoutMs: Long) =
+        coroutineScope {
+            val outDone = async { stdout.await(timeoutMs) }
+            val errDone = async { stderr.await(timeoutMs) }
+            outDone.await()
+            errDone.await()
+        }
+
+    /** Closes the process's pipes; the readers' blocked reads then end and their last lines still arrive. */
+    private fun closePipes(process: Process) {
+        runCatching { process.inputStream.close() }
+        runCatching { process.errorStream.close() }
     }
 
     /**
@@ -367,15 +374,12 @@ internal object PluginScriptRunner {
         private suspend fun finish(): BackgroundScriptResult {
             awaitExit(spawned.process)
             // Same bounded grace as run(): grandchildren may hold the pipes open.
-            coroutineScope {
-                val outDone = async { stdout.await(READER_GRACE_MS) }
-                val errDone = async { stderr.await(READER_GRACE_MS) }
-                outDone.await()
-                errDone.await()
-            }
-            runCatching { spawned.process.inputStream.close() }
-            runCatching { spawned.process.errorStream.close() }
+            awaitReaders(stdout, stderr, READER_GRACE_MS)
+            closePipes(spawned.process)
             if (cancelRequested.get()) return BackgroundScriptResult.Cancelled
+            // Same last grace as run(): the closed pipes end the readers, and a
+            // final line without a newline must reach the decoder before judging.
+            awaitReaders(stdout, stderr, READER_GRACE_MS)
             return when (
                 val result = PluginScriptProtocol.interpret(
                     exitCode = if (spawned.process.isAlive) -1 else spawned.process.exitValue(),

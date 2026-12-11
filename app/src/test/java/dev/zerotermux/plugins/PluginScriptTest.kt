@@ -878,6 +878,24 @@ class PluginScriptTest {
     }
 
     @Test
+    fun runnerDeliversAnUnterminatedAnswerHeldOpenByAGrandchild() = runBlocking {
+        // The answer has no trailing newline, so the reader only hands it over when the
+        // pipe ends — and the grandchild keeps it open past the grace period. Judging
+        // the output before that last line arrived reported MissingOk for a script
+        // that had answered. Losing the race is scheduling-dependent, so the scenario
+        // repeats: unfixed code fails roughly a third of the time per run.
+        repeat(8) {
+            val result = PluginScriptRunner.run(
+                shSpec("""printf '%s' '{"ok":true,"text":"done"}'; (sleep 30) & exit 0"""),
+                requestJson(),
+                timeoutMs = 10_000,
+            )
+            val responded = result as PluginScriptResult.Responded
+            assertEquals("done", responded.response.text)
+        }
+    }
+
+    @Test
     fun runnerCancellationKillsTheProcess() = runBlocking {
         val job = launch {
             PluginScriptRunner.run(shSpec("sleep 30"), requestJson(), timeoutMs = 60_000)
