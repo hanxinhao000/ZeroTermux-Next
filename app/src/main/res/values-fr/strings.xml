@@ -337,7 +337,7 @@
     <string name="export_failed">Échec de l\'exportation</string>
     <string name="export_failed_body">Impossible d\'écrire le fichier. Choisissez un autre emplacement et réessayez.</string>
     <string name="export_pack_failed_body">Impossible d’empaqueter les fichiers de l’environnement.</string>
-    <string name="export_inside_environment">Impossible d\'écrire la sauvegarde dans l\'environnement lui-même. Choisissez un autre emplacement.</string>
+    <string name="export_inside_environment">La sauvegarde ne peut pas être enregistrée dans cet environnement. Choisissez un emplacement en dehors.</string>
     <string name="export_unsupported_body">Cet environnement ne peut pas être exporté dans son état actuel.</string>
     <string name="export_stop_running">Cet environnement est en cours d\'exécution. Arrêtez-le avant l\'exportation pour que la sauvegarde soit cohérente.</string>
     <string name="select_item_for">Sélectionner %1$s</string>

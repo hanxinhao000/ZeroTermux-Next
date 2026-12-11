@@ -348,7 +348,7 @@
     <string name="export_failed">导出失败</string>
     <string name="export_failed_body">无法写入文件。请选择其他位置后重试。</string>
     <string name="export_pack_failed_body">无法打包环境文件。</string>
-    <string name="export_inside_environment">无法将备份写入环境内部。请选择环境之外的位置。</string>
+    <string name="export_inside_environment">备份不能保存在此环境内部。请选择环境之外的位置。</string>
     <string name="export_unsupported_body">此环境当前无法导出。</string>
     <string name="export_stop_running">此环境正在运行。导出前请先停止，确保备份内容一致。</string>
     <string name="select_item_for">选择 %1$s</string>

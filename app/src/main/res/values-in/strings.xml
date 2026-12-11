@@ -337,7 +337,7 @@
     <string name="export_failed">Gagal mengekspor</string>
     <string name="export_failed_body">Tidak dapat menulis file. Pilih lokasi lain lalu coba lagi.</string>
     <string name="export_pack_failed_body">Tidak dapat mengemas berkas lingkungan.</string>
-    <string name="export_inside_environment">Cadangan tidak dapat ditulis di dalam lingkungan itu sendiri. Pilih lokasi di luarnya.</string>
+    <string name="export_inside_environment">Cadangan tidak dapat disimpan di dalam lingkungan ini. Pilih lokasi di luarnya.</string>
     <string name="export_unsupported_body">Lingkungan ini tidak dapat diekspor dalam keadaan saat ini.</string>
     <string name="export_stop_running">Lingkungan ini sedang berjalan. Hentikan sebelum mengekspor agar cadangan konsisten.</string>
     <string name="select_item_for">Pilih %1$s</string>

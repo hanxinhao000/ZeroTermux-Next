@@ -337,7 +337,7 @@
     <string name="export_failed">エクスポートできませんでした</string>
     <string name="export_failed_body">ファイルを書き込めませんでした。別の場所を選んで再試行してください。</string>
     <string name="export_pack_failed_body">環境ファイルをパッケージ化できませんでした。</string>
-    <string name="export_inside_environment">バックアップを環境の内部に書き込めません。環境の外にある場所を選んでください。</string>
+    <string name="export_inside_environment">バックアップはこの環境の中には保存できません。環境の外の場所を選んでください。</string>
     <string name="export_unsupported_body">この環境は現在の状態ではエクスポートできません。</string>
     <string name="export_stop_running">この環境は実行中です。バックアップの内容を一貫させるため、エクスポート前に停止してください。</string>
     <string name="select_item_for">%1$s を選択</string>

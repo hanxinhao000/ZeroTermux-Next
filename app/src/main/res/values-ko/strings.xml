@@ -337,8 +337,8 @@
     <string name="export_failed">내보내지 못했습니다.</string>
     <string name="export_failed_body">파일을 쓸 수 없습니다. 다른 위치를 선택한 후 다시 시도하세요.</string>
     <string name="export_pack_failed_body">환경 파일을 패키징할 수 없습니다.</string>
-    <string name="export_inside_environment">백업을 환경 자체 내부에 쓸 수 없습니다. 환경 밖의 위치를 선택하세요.</string>
-    <string name="export_unsupported_body">이 환경은 현재 상태에서는 내보낼 수 없습니다.</string>
+    <string name="export_inside_environment">백업을 이 환경 안에 저장할 수 없습니다. 환경 밖의 위치를 선택하세요.</string>
+    <string name="export_unsupported_body">이 환경은 현재 상태로는 내보낼 수 없습니다.</string>
     <string name="export_stop_running">이 환경이 실행 중입니다. 백업이 일관되도록 내보내기 전에 중지하세요.</string>
     <string name="select_item_for">%1$s 선택</string>
     <string name="exit_selection">선택 종료</string>
