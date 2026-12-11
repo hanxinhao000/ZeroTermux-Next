@@ -47,7 +47,7 @@ python3 tools/upstream.py prepare            # 按登记文件生成全部构建
 python3 tools/upstream.py verify <名称>      # 运行登记的验证，设备项打印为待办
 ```
 
-`prepare` 生成全部产物；`git-source` 类上游（chroot-ng、ruri、proot）从固定提交源码用 Android NDK 交叉编译，需要本机安装指定版本的 NDK（版本见 `app/build.gradle.kts` 的 `ndkVersion`，装在 `$ANDROID_HOME/ndk/` 下，缺了报错写明安装方法）与 make。chroot-ng 走上游 Makefile，ruri 用 NDK clang 直接编译源码，proot 走上游 `src/GNUmakefile` 并在编译前打上 `upstream/patches/proot/` 的补丁：它的头文件与库取自 `libtalloc`、`libandroid-shmem` 两个 termux-package 锁定的 deb（配方里 `deps` 声明），产物是 PIE 可执行 `libproot.so` 与静态加载器 `libproot_loader.so` 两个文件（配方里 `members` 声明，`libproot.so` 还做与 Termux 包相同的 ELF 改写）。没有 NDK 时其余产物照常生成，git-source 上游各自单独报错、退出码非 0。
+`prepare` 生成全部产物；`git-source` 类上游（chroot-ng、ruri、proot）从固定提交源码用 Android NDK 交叉编译，需要本机安装指定版本的 NDK（版本见 `app/build.gradle.kts` 的 `ndkVersion`，装在 `$ANDROID_HOME/ndk/` 下，缺了报错写明安装方法）与 make。chroot-ng 走上游 Makefile，ruri 用 NDK clang 直接编译源码，proot 走上游 `src/GNUmakefile`；git-source 上游编译前都打上各自 `upstream/patches/<名称>/` 的补丁，proot 的头文件与库取自 `libtalloc`、`libandroid-shmem` 两个 termux-package 锁定的 deb（配方里 `deps` 声明），产物是 PIE 可执行 `libproot.so` 与静态加载器 `libproot_loader.so` 两个文件（配方里 `members` 声明，`libproot.so` 还做与 Termux 包相同的 ELF 改写）。没有 NDK 时其余产物照常生成，git-source 上游各自单独报错、退出码非 0。
 
 1. `check` 的输出里出现「可更新」才继续；全是「已是最新」就不用做。
 2. `update` 会改登记文件并重新生成该上游的产物。需要指定版本时用 `--version`：`termux-package` 填版本号，`release-asset` 填 release 标签，`git-source` 填分支、标签或提交。`update` 下载文件并计算 sha256：Termux 包的 `Packages` 索引先验 `dists/stable/InRelease` 的仓库签名（`gpgv` 加 `tools/keys/termux-autobuilds.gpg` 里固定的公钥，出自 termux-packages 仓库的 `packages/termux-keyring/termux-autobuilds.gpg`，签名者 "Termux Releases (Termux automatic builds)"，指纹 CC72CF8BA7DBFA0182877D045A897D96E57CF20C），再按签名覆盖的 SHA256 核对索引本身，然后与 GitHub release 资产一样和官方公布的校验值交叉核对，不一致就中止；没有官方校验值的（git-source）以下载值为准，同一提交重复执行时与登记值核对。
@@ -134,7 +134,7 @@ gh release upload runtime-2026-12-07 \
 | `libchrootng.so` | `chroot-ng` 源码编译 | 见 `upstream/chroot-ng.json` | Apache-2.0 | <https://github.com/sylirre/fake-chroot-ng> |
 | `libruri.so` | `ruri` 源码编译 | 见 `upstream/ruri.json` | MIT | <https://github.com/RuriOSS/ruri> |
 
-`libproot.so`、`libproot_loader.so`、`libchrootng.so`、`libruri.so` 由源码用 Android NDK 交叉编译（proot 与 chroot-ng 的补丁分别在 `upstream/patches/proot/`、`upstream/patches/chroot-ng/`）；`libtalloc.so` 与 `libandroid-shmem.so` 由 Termux 官方软件包生成。`prepare` 时 `tools/upstream.py` 改写产物的 ELF 条目（依赖名与库搜索路径），具体改动在应用「开源许可」页逐项说明。
+`libproot.so`、`libproot_loader.so`、`libchrootng.so`、`libruri.so` 由源码用 Android NDK 交叉编译（proot、chroot-ng 与 ruri 的补丁分别在 `upstream/patches/proot/`、`upstream/patches/chroot-ng/`、`upstream/patches/ruri/`）；`libtalloc.so` 与 `libandroid-shmem.so` 由 Termux 官方软件包生成。`prepare` 时 `tools/upstream.py` 改写产物的 ELF 条目（依赖名与库搜索路径），具体改动在应用「开源许可」页逐项说明。
 
 许可证以各包内 `usr/share/doc/<包名>/copyright` 为准：proot 的 copyright 链接到 GPL-2.0 文本，libtalloc 上游声明为 LGPL-3.0-or-later（包内 copyright 链接到 GPL-3.0 文本，LGPL-3.0 是在 GPL-3.0 上附加条款），libandroid-shmem 的 copyright 为 BSD 三条款。
 
