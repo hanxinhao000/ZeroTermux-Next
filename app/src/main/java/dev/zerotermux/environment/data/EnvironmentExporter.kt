@@ -361,15 +361,22 @@ internal class EnvironmentExporter(
                 val socketsXcl = File(filesDir, "export-$id-sockets.xcl")
                 scratch += socketsRaw
                 scratch += socketsXcl
-                ExportPlan(
-                    ChrootLaunch.suScriptSpec(
-                        paths,
+                // tar reads the raw disk, where a never-started (or just switched-over)
+                // rootfs still holds PRoot's link2symlink groups: members and
+                // ".l2s." names are symlinks to absolute host paths that dangle in the
+                // restored environment. The same su pass that runs tar first restores
+                // the groups to real hard links — the state a chroot rootfs is meant
+                // to be in anyway; PRoot and chroot-ng resolve the groups inside their
+                // engines, so only this runtime needs the host-side pass.
+                val script = buildString {
+                    ChrootHardlinks.plan(rootfs).takeIf { it.isNotEmpty() }?.let { append(it) }
+                    append(
                         chrootExportScript(
                             envDir, tops, members, guestLibExclude, socketsRaw, socketsXcl, rootfs,
                         ),
-                    ),
-                    scratch,
-                )
+                    )
+                }
+                ExportPlan(ChrootLaunch.suScriptSpec(paths, script), scratch)
             }
             RuntimeKind.PRoot, RuntimeKind.ChrootNg -> {
                 val tar = guestTar(rootfs) ?: return null
