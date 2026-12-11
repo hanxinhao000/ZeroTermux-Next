@@ -3,8 +3,6 @@ package dev.zerotermux.common
 import androidx.compose.runtime.getValue
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -29,6 +27,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.translate
 
 @Composable
 internal fun ActionIconButton(
@@ -78,23 +87,39 @@ internal fun ActionTextButton(
     )
 }
 
+/*
+ * Rows, switches, checkboxes and selectable items share one highlight: a rounded rectangle a little
+ * inside the item, shown while it is pressed or holds keyboard focus. The platform ripple filled
+ * the item's whole rectangle, so on full-width rows the feedback had square corners; it is no
+ * longer drawn. Items already inside a rounded container pass an inset of zero and let the
+ * container's shape clip it.
+ */
+
+/** Corner of the press highlight on rows and other items. */
+internal val PressShape: Shape = RoundedCornerShape(12.dp)
+
+/** How far the highlight sits inside a full-width row, so its corners show. */
+internal val PressInset = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+
 @Composable
 internal fun Modifier.actionRow(
     onClickLabel: String? = null,
     onLongClickLabel: String? = null,
     onLongClick: (() -> Unit)? = null,
+    shape: Shape = PressShape,
+    inset: PaddingValues = PressInset,
     onClick: () -> Unit,
 ): Modifier {
     val interactions = remember { MutableInteractionSource() }
-    val modifier = background(pressColor(interactions))
+    val modifier = pressHighlight(interactions, shape, inset)
     return if (onLongClick == null) {
         modifier.clickable(
-            interactionSource = interactions, indication = LocalIndication.current,
+            interactionSource = interactions, indication = null,
             onClickLabel = onClickLabel, onClick = onClick,
         )
     } else {
         modifier.combinedClickable(
-            interactionSource = interactions, indication = LocalIndication.current,
+            interactionSource = interactions, indication = null,
             onClickLabel = onClickLabel, onLongClickLabel = onLongClickLabel,
             onLongClick = onLongClick, hapticFeedbackEnabled = true, onClick = onClick,
         )
@@ -104,8 +129,8 @@ internal fun Modifier.actionRow(
 @Composable
 internal fun Modifier.actionCheckbox(checked: Boolean, onToggle: () -> Unit): Modifier {
     val interactions = remember { MutableInteractionSource() }
-    return background(pressColor(interactions)).toggleable(
-        value = checked, interactionSource = interactions, indication = LocalIndication.current,
+    return pressHighlight(interactions, PressShape, PressInset).toggleable(
+        value = checked, interactionSource = interactions, indication = null,
         role = Role.Checkbox, onValueChange = { onToggle() },
     )
 }
@@ -113,19 +138,26 @@ internal fun Modifier.actionCheckbox(checked: Boolean, onToggle: () -> Unit): Mo
 @Composable
 internal fun Modifier.actionSwitch(checked: Boolean, enabled: Boolean = true, onValueChange: (Boolean) -> Unit): Modifier {
     val interactions = remember { MutableInteractionSource() }
-    return background(pressColor(interactions)).toggleable(
-        value = checked, interactionSource = interactions, indication = LocalIndication.current,
+    return pressHighlight(interactions, PressShape, PressInset).toggleable(
+        value = checked, interactionSource = interactions, indication = null,
         enabled = enabled, role = Role.Switch, onValueChange = onValueChange,
     )
 }
 
 @Composable
-internal fun Modifier.actionSelection(selected: Boolean, role: Role, enabled: Boolean = true, onClick: () -> Unit): Modifier {
+internal fun Modifier.actionSelection(
+    selected: Boolean,
+    role: Role,
+    enabled: Boolean = true,
+    shape: Shape = PressShape,
+    inset: PaddingValues = PressInset,
+    onClick: () -> Unit,
+): Modifier {
     val interactions = remember { MutableInteractionSource() }
-    return background(pressColor(interactions)).selectable(
+    return pressHighlight(interactions, shape, inset).selectable(
         selected = selected,
         interactionSource = interactions,
-        indication = LocalIndication.current,
+        indication = null,
         enabled = enabled,
         role = role,
         onClick = onClick,
@@ -133,9 +165,52 @@ internal fun Modifier.actionSelection(selected: Boolean, role: Role, enabled: Bo
 }
 
 @Composable
+private fun Modifier.pressHighlight(
+    interactions: MutableInteractionSource,
+    shape: Shape,
+    inset: PaddingValues,
+): Modifier {
+    val color = pressColor(interactions)
+    // Drawn over the content as a translucent layer: rows such as ListItem paint an opaque
+    // container of their own, which hid a highlight drawn behind it.
+    return drawWithContent {
+        drawContent()
+        if (color.alpha == 0f) return@drawWithContent
+        val left = inset.calculateLeftPadding(layoutDirection).toPx()
+        val top = inset.calculateTopPadding().toPx()
+        val area = Size(
+            size.width - left - inset.calculateRightPadding(layoutDirection).toPx(),
+            size.height - top - inset.calculateBottomPadding().toPx(),
+        )
+        if (area.width <= 0f || area.height <= 0f) return@drawWithContent
+        translate(left, top) { drawOutline(shape.createOutline(area, layoutDirection, this), color) }
+    }
+}
+
+/**
+ * The pressed highlight. A tap lasts a few tens of milliseconds and usually opens the next page
+ * on release, so a highlight that lived only while the finger was down was gone before it could
+ * be seen: it now stays at least [PRESS_HOLD_MS] and then fades over [PRESS_RELEASE_MS], both
+ * scaled with the animation length setting. The action itself is never delayed.
+ */
+@Composable
 private fun pressColor(interactions: MutableInteractionSource, base: Color = Color.Transparent): Color {
     val pressed by interactions.collectIsPressedAsState()
-    val target = if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f).compositeOver(base)
+    val focused by interactions.collectIsFocusedAsState()
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(pressed) {
+        if (pressed) {
+            shown = true
+        } else if (shown) {
+            delay(PRESS_HOLD_MS.toLong())
+            shown = false
+        }
+    }
+    val target = if (shown || focused) MaterialTheme.colorScheme.onSurface.copy(alpha = PRESS_ALPHA).compositeOver(base)
     else base
-    return animateColorAsState(target, animationSpec = tween(if (pressed) 0 else 110)).value
+    return animateColorAsState(target, animationSpec = tween(if (shown || focused) 0 else PRESS_RELEASE_MS)).value
 }
+
+private const val PRESS_ALPHA = 0.10f
+private val PRESS_HOLD_MS: Int get() = MotionScale.ms(120)
+private val PRESS_RELEASE_MS: Int get() = MotionScale.ms(200)

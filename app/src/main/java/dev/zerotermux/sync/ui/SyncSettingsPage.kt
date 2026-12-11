@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -33,7 +32,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -72,6 +70,7 @@ import dev.zerotermux.sync.SyncStatus
 import java.net.URI
 import java.net.URISyntaxException
 import androidx.compose.foundation.layout.PaddingValues
+import dev.zerotermux.common.actionSwitch
 
 /**
  * The sync settings page: the destination's connection fields on top, then the actions — sync
@@ -347,11 +346,7 @@ internal fun SyncSettingsPage(
                     // ListItem's own padding lines the row up with the fields above; nesting it in
                     // the padded column would inset the text twice.
                     ListItem(
-                        modifier = Modifier.toggleable(
-                            value = autoSyncEnabled,
-                            role = Role.Switch,
-                            onValueChange = onAutoSyncChanged,
-                        ),
+                        modifier = Modifier.actionSwitch(checked = autoSyncEnabled, onValueChange = onAutoSyncChanged),
                         headlineContent = { Text(stringResource(R.string.sync_auto)) },
                         supportingContent = { Text(stringResource(R.string.sync_auto_hint)) },
                         trailingContent = { Switch(checked = autoSyncEnabled, onCheckedChange = null) },

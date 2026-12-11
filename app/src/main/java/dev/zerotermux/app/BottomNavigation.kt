@@ -22,7 +22,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -44,6 +43,8 @@ import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.actionSelection
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.settings.Destination
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.foundation.layout.PaddingValues
 
 @Composable
 internal fun EnvironmentNavigation(selected: Destination, onSelect: (Destination) -> Unit) {
@@ -75,7 +76,7 @@ internal fun EnvironmentNavigation(selected: Destination, onSelect: (Destination
             Canvas(Modifier.matchParentSize()) {
                 val width = tabWidth.toPx()
                 val bottom = size.height - TabBottomGap.toPx()
-                val join = 10.dp.toPx()
+                val join = TabJoin.toPx()
                 val corner = TabCorner.toPx()
                 fractions.forEachIndexed { index, fraction ->
                     if (fraction <= 0f) return@forEachIndexed
@@ -83,14 +84,17 @@ internal fun EnvironmentNavigation(selected: Destination, onSelect: (Destination
                     else size.width - width * (index + 1)
                     val end = start + width
                     val tab = Path().apply {
+                        // Circular arcs, the same corners the press highlight below gets from
+                        // RoundedCornerShape; quadratic curves were flatter and the two outlines
+                        // did not line up.
                         moveTo(start - join, 0f)
-                        quadraticTo(start, 0f, start, join)
+                        arcTo(Rect(start - 2 * join, 0f, start, 2 * join), 270f, 90f, false)
                         lineTo(start, bottom - corner)
-                        quadraticTo(start, bottom, start + corner, bottom)
+                        arcTo(Rect(start, bottom - 2 * corner, start + 2 * corner, bottom), 180f, -90f, false)
                         lineTo(end - corner, bottom)
-                        quadraticTo(end, bottom, end, bottom - corner)
+                        arcTo(Rect(end - 2 * corner, bottom - 2 * corner, end, bottom), 90f, -90f, false)
                         lineTo(end, join)
-                        quadraticTo(end, 0f, end + join, 0f)
+                        arcTo(Rect(end, 0f, end + 2 * join, 2 * join), 180f, 90f, false)
                         close()
                     }
                     drawPath(tab, colors.background, alpha = fraction)
@@ -115,13 +119,21 @@ internal fun EnvironmentNavigation(selected: Destination, onSelect: (Destination
                         Destination.Plugins -> label
                     }
                     val tint = if (isSelected) colors.primary else colors.onSurfaceVariant
-                    // Press feedback takes the same rounded shape as the selected tab, not a square tile.
+                    // The press highlight's top corners have the radius of the selected tab's curve
+                    // into its neighbour, so beside the selected tab the two outlines coincide and
+                    // the translucent highlight never overlaps that curve; its bottom corners are
+                    // the selected tab's own.
                     Box(
                         modifier = Modifier.weight(1f)
                             .heightIn(min = BOTTOM_BAR_HEIGHT)
                             .padding(bottom = TabBottomGap)
-                            .clip(RoundedCornerShape(bottomStart = TabCorner, bottomEnd = TabCorner))
-                            .actionSelection(selected = isSelected, role = Role.Tab, onClick = { onSelect(item) })
+                            .actionSelection(
+                                selected = isSelected,
+                                role = Role.Tab,
+                                shape = RoundedCornerShape(TabJoin, TabJoin, TabCorner, TabCorner),
+                                inset = PaddingValues(0.dp),
+                                onClick = { onSelect(item) },
+                            )
                             .padding(horizontal = 8.dp, vertical = 8.dp)
                             .padding(bottom = 4.dp),
                         contentAlignment = Alignment.Center,
@@ -173,3 +185,6 @@ internal fun EnvironmentNavigation(selected: Destination, onSelect: (Destination
 
 private val TabBottomGap = 4.dp
 private val TabCorner = 18.dp
+
+/** Radius of the selected tab's curve where it joins the page above, into the neighbouring tabs. */
+private val TabJoin = 10.dp

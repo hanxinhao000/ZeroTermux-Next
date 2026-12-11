@@ -378,7 +378,13 @@ internal fun SegmentedChoice(
                     Surface(modifier = Modifier.weight(weight), shape = CircleShape, color = fill) {
                         Box(
                             Modifier.heightIn(min = 48.dp)
-                                .actionSelection(selected = active, role = Role.RadioButton, onClick = { onSelect(index) })
+                                .actionSelection(
+                                    selected = active,
+                                    role = Role.RadioButton,
+                                    shape = CircleShape,
+                                    inset = PaddingValues(0.dp),
+                                    onClick = { onSelect(index) },
+                                )
                                 .padding(horizontal = 6.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {

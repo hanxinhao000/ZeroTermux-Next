@@ -107,6 +107,7 @@ import org.connectbot.terminal.ImeShortcutInputMode
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.zerotermux.ai.AiFailure
+import androidx.compose.foundation.layout.PaddingValues
 
 /** Terminal colors stay dark in both themes, as in Termux, so output reads the same everywhere. */
 internal val TerminalBackground = Color(0xFF15161B)
@@ -828,7 +829,12 @@ private fun SessionTabStrip(
                 )
                 Surface(shape = androidx.compose.foundation.shape.CircleShape, color = fill) {
                     Row(
-                        Modifier.actionSelection(selected, Role.Tab) { onSelect(tab.key) }.padding(start = 16.dp),
+                        Modifier.actionSelection(
+                            selected = selected,
+                            role = Role.Tab,
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            inset = PaddingValues(0.dp),
+                        ) { onSelect(tab.key) }.padding(start = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // The current tab's ask already shows in the bar above the input.
