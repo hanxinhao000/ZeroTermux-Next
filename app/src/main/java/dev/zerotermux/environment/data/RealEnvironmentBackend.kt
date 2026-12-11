@@ -1303,9 +1303,11 @@ internal class RealEnvironmentBackend(
 
     private suspend fun scanStorage() {
         val sizes = withContext(Dispatchers.IO) {
+            // The mount table is shared by every environment walked below; read it once.
+            val mounts = procMountPoints()
             buildMap {
                 records.forEach { env ->
-                    put(env.id, directorySizeBytes(environmentDir(env)))
+                    put(env.id, directorySizeBytes(environmentDir(env), mounts))
                 }
             }
         }
@@ -1596,26 +1598,61 @@ internal fun writeStateMarker(dir: File, name: String): Boolean = runCatching {
 
 /**
  * Total bytes under [root], without following symlinks — the same rule the documents provider
- * uses for deletes, so a link inside can never count (or later delete) outside files.
+ * uses for deletes, so a link inside can never count (or later delete) outside files. A path
+ * listed in [mountPoints] is a mount point and is not entered: what sits inside belongs to the
+ * mounted filesystem, not to the environment — a live /sdcard bind once added gigabytes of
+ * shared storage to a running environment's reported size. Mount points outside [root] do not
+ * bound the walk, and an unreadable mount table keeps the old behavior of counting everything.
  */
-internal fun directorySizeBytes(root: File): Long {
+internal fun directorySizeBytes(root: File, mountPoints: Set<String> = procMountPoints()): Long {
     if (!root.exists()) return 0
+    val prefix = "${root.canonicalPath.trimEnd('/')}/"
+    val mounted = mountPoints.mapNotNullTo(HashSet()) { point ->
+        point.takeIf { it.startsWith(prefix) }?.removePrefix(prefix)
+    }
     var total = 0L
-    val pending = ArrayDeque<File>()
-    pending.add(root)
+    val pending = ArrayDeque<Pair<File, String>>()
+    pending.add(root to "")
     while (pending.isNotEmpty()) {
-        val file = pending.removeLast()
+        val (file, rel) = pending.removeLast()
         if (file.isSymbolicLink()) {
             // File.length() follows the link; a link counts its own bytes, never the target's.
             total += linkSize(file)
         } else if (file.isDirectory) {
-            file.listFiles()?.forEach(pending::add)
+            file.listFiles()?.forEach { child ->
+                val childRel = if (rel.isEmpty()) child.name else "$rel/${child.name}"
+                if (childRel !in mounted) pending.add(child to childRel)
+            }
         } else {
             total += file.length()
         }
     }
     return total
 }
+
+/**
+ * Canonical paths of every mount point visible to this process, read from the mount table.
+ * The size walk refuses to cross them: a mounted directory or file counts its own entry only —
+ * what sits inside belongs to the mounted filesystem, not to the environment. Paths with
+ * spaces arrive octal-escaped (\040) and are unescaped before resolving.
+ */
+private fun procMountPoints(): Set<String> = runCatching {
+    File("/proc/self/mounts").useLines { lines ->
+        lines.mapNotNullTo(HashSet()) { line ->
+            val point = line.substringAfter(' ').substringBefore(' ')
+            if (point.isEmpty()) {
+                null
+            } else {
+                runCatching { File(unescapeMountPath(point)).canonicalPath }.getOrNull()
+            }
+        }
+    }
+}.getOrDefault(emptySet())
+
+private val MOUNT_ESCAPE = Regex("\\\\([0-7]{3})")
+
+private fun unescapeMountPath(path: String): String =
+    MOUNT_ESCAPE.replace(path) { it.groupValues[1].toInt(8).toChar().toString() }
 
 private fun File.isSymbolicLink(): Boolean =
     runCatching { java.nio.file.Files.isSymbolicLink(toPath()) }.getOrDefault(false)

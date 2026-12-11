@@ -38,6 +38,35 @@ class EnvironmentSizesTest {
     }
 
     @Test
+    fun `directory size does not cross into mounted filesystems`() {
+        val root = folder.newFolder("env")
+        File(root, "a.bin").writeBytes(ByteArray(100))
+        File(root, "sub").mkdirs()
+        File(root, "sub/b.bin").writeBytes(ByteArray(50))
+        val mounted = File(root, "mnt").apply { mkdirs() }
+        File(mounted, "huge.bin").writeBytes(ByteArray(4096))
+
+        // A path listed in the mount table is a mount point: what sits inside
+        // belongs to the mounted filesystem — a live /sdcard bind once added
+        // gigabytes of shared storage to a running environment's reported size.
+        assertEquals(150L, directorySizeBytes(root, setOf(mounted.canonicalPath)))
+    }
+
+    @Test
+    fun `mount points outside the root keep counting everything`() {
+        val root = folder.newFolder("env")
+        File(root, "sub").mkdirs()
+        File(root, "sub/b.bin").writeBytes(ByteArray(50))
+        val mounted = File(root, "mnt").apply { mkdirs() }
+        File(mounted, "huge.bin").writeBytes(ByteArray(4096))
+
+        // Only mount points under the walked root bound the walk — unrelated
+        // mounts, and an unreadable mount table, keep the old behavior.
+        assertEquals(4146L, directorySizeBytes(root, emptySet()))
+        assertEquals(4146L, directorySizeBytes(root, setOf("/proc", "/sys")))
+    }
+
+    @Test
     fun `state marker write reports failure instead of swallowing it`() {
         val dir = folder.newFolder("env")
         assertTrue(writeStateMarker(dir, "plugin-runtime-created"))
