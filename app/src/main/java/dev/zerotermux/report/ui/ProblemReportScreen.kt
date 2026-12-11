@@ -99,31 +99,29 @@ internal fun ProblemReportScreen(
                             value = phaseLabel(phase),
                         )
                     }
-                    report.stack?.let { stack ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                stringResource(R.string.problem_report_field_stack),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            ) {
-                                SelectionContainer {
-                                    Text(
-                                        stack,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState())
-                                            .padding(12.dp),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontFamily = FontFamily.Monospace,
-                                    )
-                                }
-                            }
-                        }
+                    report.plugin?.let { plugin ->
+                        ReportField(
+                            label = stringResource(R.string.problem_report_field_plugin),
+                            value = facts(plugin.id, plugin.version, plugin.action),
+                        )
                     }
+                    // Everything the report sends is listed here, including what su or tar
+                    // printed: the page promises the person can check it before sending.
+                    report.detail?.let { detail ->
+                        ReportField(
+                            label = stringResource(R.string.problem_report_field_detail),
+                            value = facts(
+                                detail.step,
+                                detail.kind,
+                                detail.exit?.let { stringResource(R.string.problem_report_exit_code, it) },
+                                detail.su,
+                                detail.manager,
+                            ),
+                        )
+                        detail.output?.let { ReportBlock(stringResource(R.string.problem_report_field_output), it) }
+                    }
+                    report.stack?.let { ReportBlock(stringResource(R.string.problem_report_field_stack), it) }
+
                 }
             }
         }
@@ -210,6 +208,11 @@ private fun kindLabel(kind: ProblemKind): String = stringResource(
         ProblemKind.Ssh -> R.string.problem_report_kind_ssh
         ProblemKind.Delete -> R.string.problem_report_kind_delete
         ProblemKind.Export -> R.string.problem_report_kind_export
+        ProblemKind.Sync -> R.string.problem_report_kind_sync
+        ProblemKind.Plugin -> R.string.problem_report_kind_plugin
+        ProblemKind.Data -> R.string.problem_report_kind_data
+        ProblemKind.Shell -> R.string.problem_report_kind_shell
+        ProblemKind.Ai -> R.string.problem_report_kind_ai
     },
 )
 
@@ -222,6 +225,34 @@ private fun phaseLabel(phase: String): String {
         else -> null
     }
     return res?.let { stringResource(it) } ?: phase
+}
+
+/** A multi-line field shown as selectable monospace text, for a call stack or a program's output. */
+@Composable
+private fun ReportBlock(label: String, text: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        ) {
+            SelectionContainer {
+                Text(
+                    text,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(12.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+    }
 }
 
 @Composable

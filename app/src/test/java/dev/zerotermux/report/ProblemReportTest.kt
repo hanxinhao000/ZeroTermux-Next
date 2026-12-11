@@ -77,6 +77,25 @@ class ProblemReportTest {
     }
 
     @Test
+    fun `plugin fields round-trip`() {
+        val plugin = report(kind = ProblemKind.Plugin, code = "plugin.timeout", stack = null)
+            .copy(plugin = ReportPlugin("dev.example.tool", "1.2.0", "restart"))
+        val pluginJson = JSONObject(plugin.toJson())
+        assertEquals("plugin", pluginJson.getString("kind"))
+        assertEquals("dev.example.tool", pluginJson.getJSONObject("plugin").getString("id"))
+        assertEquals("restart", pluginJson.getJSONObject("plugin").getString("action"))
+        assertEquals(plugin.plugin, parseProblemReport(plugin.toJson())?.plugin)
+
+    }
+
+    @Test
+    fun `drafts build their codes from the failure`() {
+        assertEquals("sync.remote.webdav", syncReportDraft("remote", "webdav").code)
+        assertEquals("ai.malformed", aiReportDraft("malformed").code)
+        assertEquals("data.environments_unreadable", environmentRecordsReportDraft().code)
+    }
+
+    @Test
     fun `parseProblemReport rejects foreign or broken payloads`() {
         assertNull(parseProblemReport(""))
         assertNull(parseProblemReport("not json"))

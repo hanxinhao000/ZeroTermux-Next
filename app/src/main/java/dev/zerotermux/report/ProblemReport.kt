@@ -14,7 +14,7 @@ internal const val PROBLEM_REPORT_FORMAT = "zerotermux-problem-report"
 internal const val PROBLEM_REPORT_SCHEMA = 1
 
 /** Where a report came from; serialized lowercase. */
-internal enum class ProblemKind { Crash, Start, Install, Ssh, Delete, Export }
+internal enum class ProblemKind { Crash, Start, Install, Ssh, Delete, Export, Sync, Plugin, Data, Shell, Ai }
 
 /** Where one report stands between preview and upload. */
 internal enum class SendState { Idle, Sending, Sent, Failed }
@@ -56,6 +56,17 @@ internal data class ReportDetail(
     val manager: String? = null,
 )
 
+/**
+ * The plugin a plugin report is about: its published id and version and the action that
+ * failed. These are the same public identifiers the plugin catalog lists; nothing the script
+ * printed is included.
+ */
+internal data class ReportPlugin(
+    val id: String,
+    val version: String,
+    val action: String? = null,
+)
+
 /** One report as it is sent; also what the preview page lists field by field. */
 internal data class ProblemReport(
     val kind: ProblemKind,
@@ -67,6 +78,7 @@ internal data class ProblemReport(
     val phase: String? = null,
     val stack: String? = null,
     val detail: ReportDetail? = null,
+    val plugin: ReportPlugin? = null,
 )
 
 /** The open report on the preview page: its content, the JSON that will be posted, and the send state. */
@@ -113,6 +125,11 @@ internal fun ProblemReport.toJson(): String = JSONObject().apply {
         d.manager?.let { obj.put("manager", it) }
         put("detail", obj)
     }
+    plugin?.let { p ->
+        val obj = JSONObject().put("id", p.id).put("version", p.version)
+        p.action?.let { obj.put("action", it) }
+        put("plugin", obj)
+    }
 }.toString()
 
 /** Reads back a stored crash report for the preview; null when the file is not a report. */
@@ -158,6 +175,13 @@ internal fun parseProblemReport(json: String): ProblemReport? = runCatching {
                 exit = if (d.has("exit") && !d.isNull("exit")) d.optInt("exit") else null,
                 output = d.optString("output").ifEmpty { null },
                 manager = d.optString("manager").ifEmpty { null },
+            )
+        },
+        plugin = obj.optJSONObject("plugin")?.let { p ->
+            ReportPlugin(
+                id = p.optString("id"),
+                version = p.optString("version"),
+                action = p.optString("action").ifEmpty { null },
             )
         },
     )

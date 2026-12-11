@@ -204,12 +204,12 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 
 ## 问题报告
 
-出问题时应用提供“发送问题报告”，用户在预览页确认后才上传；崩溃报告同样先存本机、下次打开询问，绝不自动发送，也没有统计和遥测。
+不是用户造成的错误旁边提供“发送问题报告”，用户在预览页确认后才上传；网络不通、密码或密钥错误、地址或配置写错、存储空间不足这类用户能自己处理的错误不提供，提示本身写明怎么做。崩溃报告同样先存本机、下次打开询问，绝不自动发送，也没有统计和遥测。
 
 - 上传是 `POST {地址}/v1/reports`，`Content-Type: application/json; charset=utf-8`，body 是一份 JSON 报告。接收端回 2xx 即视为送达；其他状态码与网络错误都显示为发送失败，停在原页由用户重试。
 - 地址不写入仓库：Gradle 属性 `problemReportUrl` 或环境变量 `ZT_PROBLEM_REPORT_URL` 注入，规则同下载站地址；没配置的构建不出现入口、不安装崩溃处理。只接受 https，调试构建也一样；本地测试用 http 服务时临时改代码，不提交。
 - 报告格式：`format` 为 `zerotermux-problem-report`，`schema` 为格式版本号（当前 1）。接收端拒绝未知的 `format` 或更高的 `schema`。
-  - `kind`：`crash`（应用崩溃）、`start`（环境启动失败）、`install`（环境安装失败）、`ssh`（SSH 连接失败）。
+  - `kind`：`crash`（应用崩溃）、`start`（环境启动失败）、`install`（环境安装失败）、`ssh`（SSH 连接失败）、`delete`（环境删除失败）、`export`（环境导出时打包失败）、`sync`（同步因远端格式、服务出错或本机步骤失败，`code` 形如 `sync.remote.webdav`，末段是同步方式）、`plugin`（插件脚本超时、崩溃、答复无法读取，或面板定义不可用；插件自己回答失败的不算）、`data`（应用保存的环境记录读不出来）、`shell`（默认 shell 保存失败）、`ai`（AI 服务的答复无法读取或出现意外错误）。
   - `code`：应用自己的稳定错误码（如 `install.download`、`ssh.auth_failed`，崩溃时为异常类名），不含错误消息原文。
   - `occurredAt`：Unix 毫秒。
   - `app`：`versionName`、`versionCode`、`buildType`。
@@ -217,8 +217,9 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
   - `environment`（可选）：`runtime`（`proot`、`chroot-ng`、`chroot`、`termux`、`avf`、`plugin`）、`distribution`、`system`（SSH 远端系统 id）。
   - `phase`（可选）：安装失败的步骤，`download`、`unpack` 或 `setup`。
   - `stack`（可选）：崩溃调用栈，组装时脱敏并限制在 120 行、48 KB 内。
+  - `plugin`（可选，仅 `plugin` 报告）：`id`、`version`（插件目录公开的标识与版本）、`action`（失败的操作 id）；不含脚本输出。
   - `detail`（可选）：chroot 启动失败的 su 诊断。`step` 是失败步骤：`check`（root 探测）、`ownership`（属主还原）、`launch`（会话启动）；`kind` 是失败种类：`spawn_failed`（su 进程没能启动，未授权或未开传统 SU）、`timed_out`（到点仍在运行被杀）、`exit_nonzero`（su 非零退出，`output` 带它自己的报错）、`exit_zero`（su 退出 0 但没有得到预期结果——check 步即输出里没有 `uid=0`，KernelSU 放行 exec 却没给 root 的情形）、`no_exit`（su 没有产生退出状态）；`su` 是按 PATH 解析到的 su 路径，`exit` 是 su 的退出码（进程被杀或未退出时缺省），`output` 是 su 输出的前五行。未找到 su 时省略路径，无法启动时用 output 记录启动错误。`output` 与调用栈走同一套脱敏规则。检测到需要授权的 root 管理器时，`code` 为 `start.check.root_manager_grant_required`，`detail` 额外带 `manager`（管理器显示名，不含包名）。
-- 不收集：终端内容、命令、文件名、主机地址、用户名、密钥、令牌与任何用户输入。调用栈组装前先按规则脱敏：配置的敏感值（主机地址、用户名、环境名、密钥名）先替换，再去网址、`Bearer` 与 `键=值` 形式的凭据、绝对路径、IP 地址与长令牌；代码位置与异常类名保留。规则在 `report/ProblemReport.kt`，有测试。
+- 不收集：终端内容、命令、文件名、主机地址、用户名、密钥、令牌与任何用户输入。预览页逐项列出将要发送的全部字段，包括 `detail` 里程序的输出。调用栈组装前先按规则脱敏：配置的敏感值（主机地址、用户名、环境名、密钥名）先替换，再去网址、`Bearer` 与 `键=值` 形式的凭据、绝对路径、IP 地址与长令牌；代码位置与异常类名保留。规则在 `report/ProblemReport.kt`，有测试。
 - 崩溃报告存在应用私有目录的一个 JSON 文件里，发送成功或用户拒绝后删除；文件损坏按没有处理。
 
 不采用：

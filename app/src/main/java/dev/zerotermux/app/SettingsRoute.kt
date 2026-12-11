@@ -47,6 +47,13 @@ import dev.zerotermux.sync.SyncMethod
 import dev.zerotermux.sync.WORKERS_DEPLOY_URL
 import dev.zerotermux.sync.data.SyncSecrets
 import dev.zerotermux.sync.ui.SyncSettingsPage
+import dev.zerotermux.report.syncReportDraft
+import dev.zerotermux.report.ProblemReportDraft
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import dev.zerotermux.sync.SyncOutcome
+import dev.zerotermux.sync.SyncStatus
 
 /** Settings and the pages under it, which share one set of inputs from the app layer. */
 @Composable
@@ -76,6 +83,8 @@ internal fun SettingsRoute(
     page: Page,
     keyId: String?,
     nav: AppNavigation,
+    /** Opens a problem report's preview; null when reports are not configured in this build. */
+    onSendReport: ((ProblemReportDraft) -> Unit)?,
     model: PrototypeViewModel,
     appearance: AppearanceSettings,
     dark: Boolean,
@@ -269,6 +278,7 @@ internal fun SettingsRoute(
             val syncConflicts by model.syncService.conflicts.collectAsStateWithLifecycle()
             val syncSnapshots by model.syncService.snapshots.collectAsStateWithLifecycle()
             val exampleConflicts by model.syncService.exampleConflicts.collectAsStateWithLifecycle()
+            val syncServiceExample by ReportExamples.syncServiceError.collectAsStateWithLifecycle()
             val exampleSnapshots by model.syncService.exampleSnapshots.collectAsStateWithLifecycle()
             val passphraseRequest by model.syncService.passphraseRequest.collectAsStateWithLifecycle()
             val authRequest by model.syncService.authRequest.collectAsStateWithLifecycle()
@@ -280,7 +290,17 @@ internal fun SettingsRoute(
                 saved = sync,
                 keys = sshKeys,
                 keyActions = keyActions,
-                status = syncStatus,
+                status = if (showExamples && syncServiceExample) {
+                    SyncStatus(outcome = SyncOutcome.Failed(SyncFailure.Remote), at = syncStatus.at)
+                } else {
+                    syncStatus
+                },
+                // A failed run always has a saved destination; its method is part of the code.
+                onReportFailure = sync?.method?.let { method ->
+                    onSendReport?.let { send ->
+                        { failure: SyncFailure -> send(syncReportDraft(failure.name.lowercase(), method.name.lowercase())) }
+                    }
+                },
                 plan = syncPlan,
                 conflicts = syncConflicts ?: exampleConflicts,
                 snapshots = if (showExamples) exampleSnapshots else syncSnapshots,

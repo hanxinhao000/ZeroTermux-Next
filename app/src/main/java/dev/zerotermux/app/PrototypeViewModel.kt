@@ -119,6 +119,8 @@ import dev.zerotermux.terminal.data.mockShellIdentity
 import dev.zerotermux.terminal.data.readTermuxConfig
 import dev.zerotermux.terminal.data.termuxConfigDir
 import dev.zerotermux.terminal.workspaceSessionKeys
+import dev.zerotermux.ai.data.MockAiAgent
+import dev.zerotermux.environment.data.loginShellSaveFails
 
 internal class PrototypeViewModel(application: Application) : AndroidViewModel(application) {
     private val listing = EnvironmentListing.backend(application)
@@ -376,6 +378,10 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         R.string.debug_environment_no_chroot to MockRuntimeProbe.chrootEnvironmentUnsupported,
         R.string.debug_not_responding to MockRuntimeProbe.notResponding,
         R.string.debug_download_interrupted to MockRuntimeProbe.downloadInterrupted,
+        R.string.debug_sync_service_error to ReportExamples.syncServiceError,
+        R.string.debug_records_unreadable to ReportExamples.recordsUnreadable,
+        R.string.debug_login_shell_fails to loginShellSaveFails,
+        R.string.debug_ai_unreadable to MockAiAgent.answersUnreadable,
     )
 
     /** Deleting a key also clears it from the hosts and the SFTP sync that used it. */

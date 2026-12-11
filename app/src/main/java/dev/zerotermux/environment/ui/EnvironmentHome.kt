@@ -124,6 +124,8 @@ internal fun EnvironmentHome(
     onSelectHost: (String) -> Unit,
     /** Null when the build has no report endpoint: failed rows then show no report entry. */
     onSendReport: ((LinuxEnvironment) -> Unit)? = null,
+    /** Opens a problem report for unreadable environment records; null hides the entry. */
+    onReportRecords: (() -> Unit)? = null,
     /** Environments whose delete is in flight; their rows show progress and take no actions. */
     deletingIds: Set<Long> = emptySet(),
     /** Display names for plugin runtimes by [PluginRuntimeRef]; other runtimes use their label. */
@@ -168,7 +170,7 @@ internal fun EnvironmentHome(
             }
             snapshot.recordsFailure?.let { failure ->
                 item(key = "records-failure") {
-                    Box(Modifier.animateItem()) { RecordsFailureNotice(failure) }
+                    Box(Modifier.animateItem()) { RecordsFailureNotice(failure, onReportRecords) }
                 }
             }
             if (firstRun) {
@@ -274,7 +276,7 @@ private fun ContinueRow(environment: LinuxEnvironment, time: String, onClick: ()
 
 /** The saved environment records failed to decode; the list below may be incomplete. */
 @Composable
-private fun RecordsFailureNotice(failure: EnvironmentRecordsFailure) {
+private fun RecordsFailureNotice(failure: EnvironmentRecordsFailure, onReport: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -297,6 +299,16 @@ private fun RecordsFailureNotice(failure: EnvironmentRecordsFailure) {
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onErrorContainer,
             )
+            // Records the app wrote itself and cannot read back are never the person's doing.
+            onReport?.let { report ->
+                // No side padding: the label lines up with the message above it.
+                ActionTextButton(
+                    onClick = report,
+                    modifier = Modifier.padding(top = 4.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp),
+                    contentColor = colors.onErrorContainer,
+                ) { Text(stringResource(R.string.problem_report_entry)) }
+            }
         }
     }
 }

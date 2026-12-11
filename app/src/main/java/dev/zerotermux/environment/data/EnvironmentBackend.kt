@@ -125,6 +125,9 @@ internal interface EnvironmentBackend {
     suspend fun setLoginShell(id: Long, shell: String): Boolean
 }
 
+/** Debug switch: example environments refuse a default-shell change, as a failed write would. */
+internal val loginShellSaveFails = kotlinx.coroutines.flow.MutableStateFlow(false)
+
 internal class MockEnvironmentBackend(
     private val preferences: SharedPreferences,
     private val termux: TermuxInstaller,
@@ -276,7 +279,7 @@ internal class MockEnvironmentBackend(
         val env = state.value.environments.find { it.id == id } ?: return false
         if (!env.isUserCreated) {
             val choices = exampleShells[env.id]?.choices ?: return false
-            if (shell !in choices) return false
+            if (shell !in choices || loginShellSaveFails.value) return false
             exampleShellOverrides[env.id] = shell
             return true
         }

@@ -49,6 +49,8 @@ import dev.zerotermux.plugins.PluginPanelResult
 import dev.zerotermux.plugins.panelFieldDefault
 import dev.zerotermux.plugins.panelFieldValue
 import kotlinx.coroutines.launch
+import dev.zerotermux.plugins.failureId
+import androidx.compose.foundation.layout.PaddingValues
 
 /**
  * A plugin panel as a bottom sheet (doc/plugins.md, Panels): [load] fetches the schema's data
@@ -62,10 +64,12 @@ internal fun PluginPanelSheet(
     load: suspend () -> PluginPanelResult,
     submit: suspend (Map<String, Any?>) -> PluginCallResult,
     onDismiss: () -> Unit,
+    /** Opens a problem report for a failure on the runtime's side, by its failure id; null hides the entry. */
+    onReport: ((String) -> Unit)? = null,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
-        PluginPanelContent(title.resolve(), load, submit, onDismiss)
+        PluginPanelContent(title.resolve(), load, submit, onDismiss, onReport)
     }
 }
 
@@ -75,6 +79,7 @@ private fun PluginPanelContent(
     load: suspend () -> PluginPanelResult,
     submit: suspend (Map<String, Any?>) -> PluginCallResult,
     onDismiss: () -> Unit,
+    onReport: ((String) -> Unit)?,
 ) {
     val result by produceState<PluginPanelResult?>(initialValue = null, title) { value = load() }
     val scope = rememberCoroutineScope()
@@ -101,9 +106,15 @@ private fun PluginPanelContent(
         when (val loaded = result) {
             null -> PanelLoading()
             PluginPanelResult.Unsupported -> PanelMessage(stringResource(R.string.plugin_script_unsupported))
-            is PluginPanelResult.Failed -> PanelMessage(
-                loaded.message ?: stringResource(R.string.plugin_script_failed),
-            )
+            is PluginPanelResult.Failed -> {
+                PanelMessage(loaded.message ?: stringResource(R.string.plugin_script_failed))
+                val failure = loaded.failure
+                if (failure != null && onReport != null) {
+                    ActionTextButton(onClick = { onReport(failure) }, contentPadding = PaddingValues(vertical = 12.dp)) {
+                        Text(stringResource(R.string.problem_report_entry))
+                    }
+                }
+            }
             is PluginPanelResult.Ready -> {
                 val panel = loaded.panel
                 when (panel.schema.kind) {
@@ -121,6 +132,13 @@ private fun PluginPanelContent(
                 if (submitResult != null && !submitting) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+                        // Only a run that broke down is reported; a plugin's own "failed" answer is not.
+                        val broken = submitResult as? PluginCallResult.Failed
+                        if (broken != null && onReport != null) {
+                            ActionTextButton(onClick = { onReport(broken.kind.failureId) }) {
+                                Text(stringResource(R.string.problem_report_entry))
+                            }
+                        }
                     }
                 }
             }

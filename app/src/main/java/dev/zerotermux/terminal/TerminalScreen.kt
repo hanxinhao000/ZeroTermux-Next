@@ -106,6 +106,7 @@ import dev.zerotermux.plugins.ui.resolve
 import org.connectbot.terminal.ImeShortcutInputMode
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
+import dev.zerotermux.ai.AiFailure
 
 /** Terminal colors stay dark in both themes, as in Termux, so output reads the same everywhere. */
 internal val TerminalBackground = Color(0xFF15161B)
@@ -183,6 +184,10 @@ internal fun TerminalScreen(
      */
     loadLoginShells: (suspend () -> LoginShellOptions)? = null,
     onSetLoginShell: suspend (String) -> Boolean = { false },
+    /** Opens a problem report for a failed default-shell save; null hides the entry. */
+    onReportLoginShell: (() -> Unit)? = null,
+    /** Opens a problem report for an AI failure on the app's side; null hides the entry. */
+    onReportAi: ((AiFailure) -> Unit)? = null,
     /**
      * Whether the environment holds a Termux terminal config, checked each time the menu
      * opens since the files can be written from inside the session; null for sessions
@@ -495,6 +500,12 @@ internal fun TerminalScreen(
                 load = loadLoginShells,
                 onSave = onSetLoginShell,
                 onDismiss = { showLoginShell = false },
+                onReport = onReportLoginShell?.let { report ->
+                    {
+                        showLoginShell = false
+                        report()
+                    }
+                },
             )
         }
 
@@ -588,6 +599,7 @@ internal fun TerminalScreen(
                 onStop = { agent?.stop() },
                 onAnswer = { agent?.answer(it) },
                 onDismiss = { agent?.dismiss() },
+                onReport = onReportAi,
             )
         }
 

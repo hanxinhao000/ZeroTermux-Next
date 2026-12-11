@@ -86,6 +86,7 @@ internal class ProblemReportService(
         detail = draft.detail?.let { d ->
             d.copy(output = d.output?.let { boundStackTrace(sanitizeReportText(it, sensitive())) })
         },
+        plugin = draft.plugin,
     )
 
     suspend fun send(json: String): SendResult =

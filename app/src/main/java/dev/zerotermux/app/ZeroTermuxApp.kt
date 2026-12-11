@@ -140,6 +140,11 @@ import dev.zerotermux.terminal.data.TermuxConfigResult
 import dev.zerotermux.terminal.data.TERMUX_PROPERTIES
 import dev.zerotermux.terminal.data.TERMUX_COLORS
 import dev.zerotermux.terminal.TermuxConfigReport
+import dev.zerotermux.plugins.failureId
+import dev.zerotermux.report.environmentRecordsReportDraft
+import dev.zerotermux.report.loginShellReportDraft
+import dev.zerotermux.report.aiReportDraft
+import dev.zerotermux.environment.EnvironmentRecordsFailure
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -263,6 +268,7 @@ internal fun ZeroTermuxApp(
     val terminalColors = BuiltInSchemes.resolve(colorSelection, colorSchemes, customColors)
     val terminalFontSize by model.plugins.fontSize.collectAsStateWithLifecycle()
     val terminalA11yControls by model.plugins.accessibilityControls.collectAsStateWithLifecycle()
+    val recordsExample by ReportExamples.recordsUnreadable.collectAsStateWithLifecycle()
     val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
     val extraKeyRows = keyLayouts.firstOrNull { it.key == keySelection }?.rows ?: ExtraKeyRows
     var pluginImportError by remember { mutableStateOf<PluginImportResult?>(null) }
@@ -816,6 +822,8 @@ internal fun ZeroTermuxApp(
                 var pluginActionResult by remember { mutableStateOf<PluginCallResult?>(null) }
                 // One script action at a time: the menu marks the running entry and refuses the rest.
                 var runningPluginAction by remember { mutableStateOf<String?>(null) }
+                // The script action whose result the dialog shows, for its problem report.
+                var lastScriptAction by remember { mutableStateOf<TerminalPluginAction?>(null) }
                 fun pluginActionKey(action: TerminalPluginAction) = "${action.plugin.id}/${action.action.id}"
                 val pluginAction by model.pluginActionResult.collectAsStateWithLifecycle()
                 LaunchedEffect(pluginAction) {
@@ -834,6 +842,7 @@ internal fun ZeroTermuxApp(
                         script != null -> {
                             if (runningPluginAction != null) return
                             runningPluginAction = pluginActionKey(action)
+                            lastScriptAction = action
                             model.runPluginAction(
                                 action.plugin, terminalEnvironment,
                                 profiles.profileFor(terminalEnvironment), action.action,
@@ -865,6 +874,7 @@ internal fun ZeroTermuxApp(
                             null
                         },
                         aiApproval = ai.approval,
+                        onReportAi = if (reportConfigured) { failure -> openReport(aiReportDraft(failure.name.lowercase())) } else null,
                         workspace = model.workspace,
                         aiWaiting = model.workspace.asking,
                         title = terminalEnvironment.displayName(),
@@ -895,6 +905,11 @@ internal fun ZeroTermuxApp(
                             null
                         },
                         onSetLoginShell = { shell -> model.backend.setLoginShell(terminalEnvironment.id, shell) },
+                        onReportLoginShell = if (reportConfigured) {
+                            { openReport(loginShellReportDraft(terminalEnvironment)) }
+                        } else {
+                            null
+                        },
                         hasTermuxConfig = { model.hasTermuxConfig(terminalEnvironment) },
                         loadTermuxConfig = {
                             // The files sit in the environment, where its own processes can
@@ -950,13 +965,31 @@ internal fun ZeroTermuxApp(
                                 )
                             },
                             onDismiss = { openPluginPanel = null },
+                            onReport = if (reportConfigured) { failure ->
+                                openPluginPanel = null
+                                openReport(pluginFailureReport(failure, action.plugin, action.action.id, terminalEnvironment))
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
                 pluginActionResult?.let { result ->
+                    // A script that timed out, crashed or answered nothing readable is not the
+                    // person's doing; a plugin that answered "failed" with its own reason is.
+                    val failed = result as? PluginCallResult.Failed
+                    val reportAction = lastScriptAction.takeIf { failed != null && reportConfigured }
                     AlertDialog(
                         onDismissRequest = { pluginActionResult = null },
                         text = { Text(pluginResultText(result)) },
+                        dismissButton = reportAction?.let { action ->
+                            {
+                                ActionTextButton(onClick = {
+                                    pluginActionResult = null
+                                    openReport(pluginFailureReport(failed?.kind.failureId, action.plugin, action.action.id, terminalEnvironment))
+                                }) { Text(stringResource(R.string.problem_report_entry)) }
+                            }
+                        },
                         confirmButton = {
                             ActionTextButton(onClick = { pluginActionResult = null }) {
                                 Text(stringResource(R.string.close))
@@ -997,6 +1030,7 @@ internal fun ZeroTermuxApp(
                             null
                         },
                         aiApproval = ai.approval,
+                        onReportAi = if (reportConfigured) { failure -> openReport(aiReportDraft(failure.name.lowercase())) } else null,
                         workspace = model.workspace,
                         aiWaiting = model.workspace.asking,
                         title = sshHost.name,
@@ -1149,6 +1183,7 @@ internal fun ZeroTermuxApp(
                         page = key.page,
                         keyId = key.itemId,
                         nav = nav,
+                        onSendReport = if (reportConfigured) ::openReport else null,
                         model = model,
                         appearance = appearance,
                         dark = dark,
@@ -1285,7 +1320,11 @@ internal fun ZeroTermuxApp(
                         label = "destination",
                     ) { shown -> when (shown) {
                         Destination.Environments -> EnvironmentHome(
-                            snapshot = snapshot,
+                            snapshot = if (snapshot.showExamples && recordsExample) {
+                                snapshot.copy(recordsFailure = EnvironmentRecordsFailure.Unreadable)
+                            } else {
+                                snapshot
+                            },
                             sshHosts = ssh.hosts,
                             sshConnectingId = sshConnectingId,
                             display = navigation.home,
@@ -1320,6 +1359,11 @@ internal fun ZeroTermuxApp(
                             onSelect = ::toggleSelection,
                             selectedHostIds = if (selectionVisible) selectedHostIds.toSet() else null,
                             onSelectHost = ::toggleHostSelection,
+                            onReportRecords = if (reportConfigured) {
+                                { openReport(environmentRecordsReportDraft()) }
+                            } else {
+                                null
+                            },
                             onSendReport = if (reportConfigured) { env ->
                                 openReport(environmentReportDraft(env))
                             } else {

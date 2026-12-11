@@ -203,3 +203,7 @@ internal sealed interface BackgroundScriptResult {
     /** The person cancelled the run; kept apart from [Failed] so it is not reported as an error. */
     data object Cancelled : BackgroundScriptResult
 }
+
+/** The stable lowercase id a script failure is reported under; null means the run ended without saying why. */
+internal val ScriptFailureKind?.failureId: String
+    get() = this?.name?.replace(Regex("([a-z])([A-Z])"), "$1_$2")?.lowercase() ?: "unknown"

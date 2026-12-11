@@ -71,6 +71,7 @@ import dev.zerotermux.sync.SyncSnapshotOrigin
 import dev.zerotermux.sync.SyncStatus
 import java.net.URI
 import java.net.URISyntaxException
+import androidx.compose.foundation.layout.PaddingValues
 
 /**
  * The sync settings page: the destination's connection fields on top, then the actions — sync
@@ -85,6 +86,8 @@ internal fun SyncSettingsPage(
     keys: List<SshKey>,
     keyActions: SshKeyActions,
     status: SyncStatus,
+    /** Opens a problem report for a failure that is not the person's to fix; null hides the entry. */
+    onReportFailure: ((SyncFailure) -> Unit)?,
     plan: SyncPlan?,
     conflicts: SyncConflictRequest?,
     snapshots: List<SyncSnapshot>,
@@ -320,6 +323,16 @@ internal fun SyncSettingsPage(
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                             )
+                        }
+                        val reportable = (status.outcome as? SyncOutcome.Failed)?.kind
+                            ?.takeIf { !status.running && !status.keysSkippedForPassphrase && it.reportable }
+                        AnimatedVisibility(reportable != null && onReportFailure != null) {
+                            ActionTextButton(
+                                onClick = { reportable?.let { onReportFailure?.invoke(it) } },
+                                contentPadding = PaddingValues(vertical = 12.dp),
+                            ) {
+                                Text(stringResource(R.string.problem_report_entry))
+                            }
                         }
                         // Restoring overwrites this device and is the rarer choice, so it stays secondary.
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -561,3 +574,10 @@ private fun portProblem(port: String): Int? =
 
 private fun usernameProblem(username: String): Int? =
     R.string.sync_user_invalid.takeIf { username.trim().any { it.isWhitespace() || it == '@' } }
+
+/**
+ * Failures on the app's or the service's side, worth a problem report. Network, sign-in,
+ * passphrase and configuration failures are the person's to fix and the status line says how.
+ */
+private val SyncFailure.reportable: Boolean
+    get() = this == SyncFailure.Format || this == SyncFailure.Remote || this == SyncFailure.Local

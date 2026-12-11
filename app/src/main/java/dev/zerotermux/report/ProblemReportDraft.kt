@@ -29,6 +29,8 @@ internal data class ProblemReportDraft(
     val system: String? = null,
     /** su diagnostics for a chroot start failure: which step and what su showed. */
     val detail: ReportDetail? = null,
+    /** The plugin a plugin report is about. */
+    val plugin: ReportPlugin? = null,
 )
 
 /** The wire id of a runtime method, matching doc/runtime.md's problem report format. */
@@ -169,3 +171,40 @@ private fun supportReportCode(support: RuntimeSupport): String = when (support) 
     RuntimeSupport.EnvironmentUnsupported -> "environment_unsupported"
     RuntimeSupport.Supported -> "supported"
 }
+
+/*
+ * Drafts for failures outside environments and SSH. This package may not depend on sync,
+ * plugins or ai (doc/ARCHITECTURE.md), so the app layer passes their failures in as the
+ * stable lowercase ids these codes are built from.
+ */
+
+/** A sync run that failed on the app's or the service's side; [method] is webdav, workers or sftp. */
+internal fun syncReportDraft(failure: String, method: String): ProblemReportDraft =
+    ProblemReportDraft(kind = ProblemKind.Sync, code = "sync.$failure.$method")
+
+/** A plugin script that timed out, crashed or answered something unreadable. */
+internal fun pluginReportDraft(failure: String, plugin: ReportPlugin, environment: LinuxEnvironment?): ProblemReportDraft =
+    ProblemReportDraft(
+        kind = ProblemKind.Plugin,
+        code = "plugin.$failure",
+        runtime = environment?.let { runtimeReportId(it.runtime) },
+        distribution = environment?.let { it.rootfs?.distribution ?: it.distribution.name.lowercase() },
+        plugin = plugin,
+    )
+
+/** The saved environment records could not be read back. */
+internal fun environmentRecordsReportDraft(): ProblemReportDraft =
+    ProblemReportDraft(kind = ProblemKind.Data, code = "data.environments_unreadable")
+
+/** The environment did not take the chosen default shell. */
+internal fun loginShellReportDraft(environment: LinuxEnvironment): ProblemReportDraft =
+    ProblemReportDraft(
+        kind = ProblemKind.Shell,
+        code = "shell.save",
+        runtime = runtimeReportId(environment.runtime),
+        distribution = environment.rootfs?.distribution ?: environment.distribution.name.lowercase(),
+    )
+
+/** The assistant's service answered something the app could not handle. */
+internal fun aiReportDraft(failure: String): ProblemReportDraft =
+    ProblemReportDraft(kind = ProblemKind.Ai, code = "ai.$failure")

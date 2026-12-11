@@ -36,6 +36,7 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import dev.zerotermux.plugins.failureId
 
 /**
  * Runs plugin scripts inside environments (doc/plugins.md, Script protocol). A call builds
@@ -128,7 +129,7 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
         profile: RuntimeProfile?,
         onEvent: (PluginScriptEvent) -> Unit = {},
     ): PluginPanelResult {
-        val schema = readSchema(plugin, panel) ?: return PluginPanelResult.Failed(null)
+        val schema = readSchema(plugin, panel) ?: return PluginPanelResult.Failed(null, "panel_schema")
         return when (
             val result = call(
                 plugin, environment, profile, PluginKind.PanelLoad, panel.script,
@@ -136,16 +137,16 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
             )
         ) {
             PluginCallResult.Unsupported -> PluginPanelResult.Unsupported
-            is PluginCallResult.Failed -> PluginPanelResult.Failed(result.message)
+            is PluginCallResult.Failed -> PluginPanelResult.Failed(result.message, result.kind.failureId)
             is PluginCallResult.Responded -> {
                 val response = result.response
                 if (!response.ok) {
-                    PluginPanelResult.Failed(response.error)
+                    PluginPanelResult.Failed(response.error, failure = null)
                 } else {
                     // The response's `options` replace choice fields' static options; a
                     // choice field left with none fails the load.
                     val merged = panelSchemaWithOptions(schema, response.options)
-                        ?: return PluginPanelResult.Failed(null)
+                        ?: return PluginPanelResult.Failed(null, "panel_options")
                     PluginPanelResult.Ready(
                         PluginPanelData(
                             schema = merged,

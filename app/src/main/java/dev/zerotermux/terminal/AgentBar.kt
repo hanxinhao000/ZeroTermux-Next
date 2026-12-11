@@ -41,6 +41,7 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StatusGreen
 import dev.zerotermux.common.stringResource
+import dev.zerotermux.ai.AiFailure
 
 /** The AI's color in the terminal: its mark here and the ✦ before the commands it ran. */
 internal val TerminalAi = Color(0xFFB4A5FF)
@@ -56,6 +57,12 @@ internal fun AgentBar(
     onStop: () -> Unit,
     onAnswer: (run: Boolean) -> Unit,
     onDismiss: () -> Unit,
+    /**
+     * Opens a problem report for a failure on the app's side, given the failure; null hides the
+     * entry. Only an unreadable answer or an unexpected error qualifies: network, key, rate-limit
+     * and refusal failures are the service's or the person's to sort out.
+     */
+    onReport: ((AiFailure) -> Unit)? = null,
 ) {
     AnimatedContent(
         targetState = state,
@@ -130,6 +137,9 @@ internal fun AgentBar(
                 tint = MaterialTheme.colorScheme.error,
                 text = stringResource(shown.failure.label),
                 onDismiss = onDismiss,
+                onReport = onReport?.takeIf {
+                    shown.failure == AiFailure.Malformed || shown.failure == AiFailure.Unexpected
+                }?.let { report -> { report(shown.failure) } },
             )
             AgentState.Stopped -> Ending(
                 icon = R.drawable.ic_stop,
@@ -168,7 +178,7 @@ private fun agentText(text: AgentText): String = when (text) {
 }
 
 @Composable
-private fun Ending(icon: Int, tint: Color, text: String, onDismiss: () -> Unit) {
+private fun Ending(icon: Int, tint: Color, text: String, onDismiss: () -> Unit, onReport: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -176,6 +186,9 @@ private fun Ending(icon: Int, tint: Color, text: String, onDismiss: () -> Unit) 
     ) {
         Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
         Text(text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = TerminalForeground)
+        onReport?.let { report ->
+            ActionTextButton(onClick = report, contentColor = TerminalAi) { Text(stringResource(R.string.problem_report_entry)) }
+        }
         ActionTextButton(onClick = onDismiss, contentColor = TerminalAi) { Text(stringResource(R.string.ai_agent_done)) }
     }
 }

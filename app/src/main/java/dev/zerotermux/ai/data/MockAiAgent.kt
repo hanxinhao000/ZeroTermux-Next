@@ -8,6 +8,7 @@ import dev.zerotermux.ai.AgentTurn
 import dev.zerotermux.environment.PackageManager
 import dev.zerotermux.environment.Distribution
 import kotlinx.coroutines.delay
+import dev.zerotermux.ai.AiFailure
 
 /**
  * Stands in for the AI until requests are sent for real. Like the real agent it is asked for the
@@ -18,9 +19,13 @@ import kotlinx.coroutines.delay
 internal object MockAiAgent {
     private const val THINKING_MS = 900L
 
+    /** Debug switch: the example assistant answers something unreadable, as a broken service would. */
+    val answersUnreadable = kotlinx.coroutines.flow.MutableStateFlow(false)
+
     /** [distribution] picks the package commands; an unknown system falls back to apt, the common case. */
     suspend fun next(task: String, history: List<AgentTurn>, distribution: Distribution?): AgentReply {
         delay(THINKING_MS)
+        if (answersUnreadable.value) return AgentReply.Failed(AiFailure.Malformed)
         val script = script(task.lowercase(), PackageManager.of(distribution) ?: PackageManager.Apt)
         val skipped = history.zip(script.steps).firstOrNull { (turn, planned) -> !turn.ran && planned.essential }
         if (skipped != null) return skipped.second.skipped ?: script.done

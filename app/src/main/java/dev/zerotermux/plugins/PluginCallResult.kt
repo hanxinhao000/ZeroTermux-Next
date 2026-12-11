@@ -32,7 +32,12 @@ internal data class PluginPanelData(
 /** The outcome of loading a panel: ready to show, failed, or unsupported here. */
 internal sealed interface PluginPanelResult {
     data class Ready(val panel: PluginPanelData) : PluginPanelResult
-    /** [message] is the script's own error or failure text when there is one. */
-    data class Failed(val message: String?) : PluginPanelResult
+    /**
+     * [message] is the script's own error or failure text when there is one. [failure] names a
+     * failure on the runtime's side (the script timed out or crashed, the panel's schema or
+     * options were unusable) as a stable lowercase id; it is null when the plugin answered
+     * that it failed, which is the plugin's own outcome rather than a fault to report.
+     */
+    data class Failed(val message: String?, val failure: String?) : PluginPanelResult
     data object Unsupported : PluginPanelResult
 }

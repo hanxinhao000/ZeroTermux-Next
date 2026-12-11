@@ -28,6 +28,7 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.stringResource
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.PaddingValues
 
 /** The shells an environment's sessions can start with, and the one the next session uses. */
 internal class LoginShellOptions(val shells: List<String>, val current: String?)
@@ -43,6 +44,8 @@ internal fun LoginShellDialog(
     /** True when the environment took the choice. */
     onSave: suspend (String) -> Boolean,
     onDismiss: () -> Unit,
+    /** Opens a problem report when saving failed; null hides the entry. */
+    onReport: (() -> Unit)? = null,
 ) {
     var options by remember { mutableStateOf<LoginShellOptions?>(null) }
     var selected by remember { mutableStateOf<String?>(null) }
@@ -87,10 +90,18 @@ internal fun LoginShellDialog(
                             )
                         }
                         AnimatedVisibility(failed) {
-                            Text(
-                                stringResource(R.string.default_shell_failed),
-                                color = MaterialTheme.colorScheme.error,
-                            )
+                            Column {
+                                Text(
+                                    stringResource(R.string.default_shell_failed),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                                // The shell came from the environment's own list, so a failed write is not the person's doing.
+                                onReport?.let { report ->
+                                    ActionTextButton(onClick = report, contentPadding = PaddingValues(vertical = 12.dp)) {
+                                        Text(stringResource(R.string.problem_report_entry))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
