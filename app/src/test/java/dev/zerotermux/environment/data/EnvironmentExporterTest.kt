@@ -8,6 +8,7 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.runtime.ElfArchitecture
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
+import dev.zerotermux.runtime.data.ChrootLaunch
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -371,9 +372,13 @@ class EnvironmentExporterTest {
         File(envDir, "rootfs/etc").mkdirs()
         var spec: LaunchSpec? = null
         var process: FakeProcess? = null
+        var gateDuringLaunch = false
         val exporter = exporter(
             launch = { s ->
                 spec = s
+                // Session and plugin launches refuse the environment while its
+                // export runs, so no ruri mount can land mid-pack.
+                gateDuringLaunch = ChrootExportGate.exporting(98L)
                 FakeProcess(byteArrayOf(1, 2, 3), eof = true).also { process = it }
             },
             paths = paths(suPath = "/system/bin/su"),
@@ -384,6 +389,8 @@ class EnvironmentExporterTest {
             { true },
         )
         assertTrue("export state: ${exporter.states.value}", ok)
+        assertTrue("export gate during launch", gateDuringLaunch)
+        assertFalse("export gate after export", ChrootExportGate.exporting(98L))
         val su = spec!!
         assertEquals("/system/bin/su", su.executable)
         assertTrue(su.arguments.isEmpty())
@@ -401,14 +408,30 @@ class EnvironmentExporterTest {
         assertTrue(lines[2].contains("export-98-sockets.txt"))
         assertTrue(lines[2].contains("export-98-sockets.xcl"))
         assertTrue(lines[2].endsWith("|| exit ${'$'}?"))
+        // The mount check runs inside the same su script, immediately before
+        // tar: the plan-time mountsUnder verdict alone leaves a window for a
+        // mount to land before the pack starts, and whatever it holds would
+        // be archived.
+        val tarLine = lines.indexOfFirst { it.startsWith("tar --exclude=") }
+        assertTrue("no tar line in:\n$script", tarLine > 2)
+        val guardEnd = lines.indexOfFirst { it.startsWith("done < /proc/mounts") }
+        assertTrue("no mounts guard in:\n$script", guardEnd in 3 until tarLine)
+        assertEquals("guard must sit immediately before tar", tarLine, guardEnd + 1)
+        assertTrue(script.contains("case \"\$mount\" in"))
+        assertTrue(script.contains("Mounts remain"))
+        // The guard names the rootfs by its escaped canonical path plus the
+        // path-tail anchor every /proc/mounts alias spelling shares.
+        val rootfsPath = File(filesDir, "environments/98/rootfs").canonicalPath
+        assertTrue(script.contains(ChrootLaunch.procMountsEscape(rootfsPath)))
+        assertTrue(script.contains("files/environments/98/rootfs"))
         assertEquals(
             "tar --exclude=rootfs/opt/zerotermux/lib -X ${filesDir.path}/export-98-sockets.xcl" +
                 " -cf - zerotermux-next.json rootfs/bin rootfs/etc",
-            lines[3],
+            lines[tarLine],
         )
-        assertEquals("rc=${'$'}?", lines[4])
-        assertEquals("cat ${filesDir.path}/export-98-sockets.txt >&2", lines[5])
-        assertEquals("exit ${'$'}rc", lines[6])
+        assertEquals("rc=${'$'}?", lines[tarLine + 1])
+        assertEquals("cat ${filesDir.path}/export-98-sockets.txt >&2", lines[tarLine + 2])
+        assertEquals("exit ${'$'}rc", lines[tarLine + 3])
         // The same script was actually fed to the process's stdin.
         assertEquals(script, process!!.stdinText())
     }
@@ -447,6 +470,7 @@ class EnvironmentExporterTest {
             guestLibExclude = "rootfs/opt/zerotermux/lib",
             socketsRaw = File("/data/data/dev.zerotermux/files/export-7-sockets.txt"),
             socketsXcl = File("/data/data/dev.zerotermux/files/export-7-sockets.xcl"),
+            rootfs = File("/data/data/dev.zerotermux/files/environments/7/rootfs"),
         )
         val awkLine = script.lines().first { it.startsWith("awk '") }
         // The program escapes * ? [ ] and backslash by prepending a backslash to each.

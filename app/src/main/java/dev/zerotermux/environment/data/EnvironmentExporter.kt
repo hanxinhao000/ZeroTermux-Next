@@ -133,6 +133,12 @@ internal class EnvironmentExporter(
             return false
         }
         _activeJobs.update { it + 1 }
+        // A chroot pack must not race a session mount: launches for the
+        // environment refuse while the gate holds its id, from the plan check
+        // through the last tar byte. Other runtimes pack without ruri mounts
+        // and need no gate.
+        val gated = environment.runtime == RuntimeKind.Chroot
+        if (gated) ChrootExportGate.begin(id)
         try {
             startService()
             val ok = withContext(dispatcher) { runExport(environment, displayName, openOutput) }
@@ -141,6 +147,7 @@ internal class EnvironmentExporter(
             }
             return ok
         } finally {
+            if (gated) ChrootExportGate.end(id)
             _activeJobs.update { it - 1 }
         }
     }
@@ -357,7 +364,7 @@ internal class EnvironmentExporter(
                     ChrootLaunch.suScriptSpec(
                         paths,
                         chrootExportScript(
-                            envDir, tops, members, guestLibExclude, socketsRaw, socketsXcl,
+                            envDir, tops, members, guestLibExclude, socketsRaw, socketsXcl, rootfs,
                         ),
                     ),
                     scratch,
@@ -508,6 +515,14 @@ internal class EnvironmentExporter(
  * member argv as before with the sockets left out. The raw list is printed to stderr
  * after tar so skipped sockets land in the export log behind tar's own diagnostics;
  * a find or awk failure aborts before tar runs rather than packing a socket blind.
+ *
+ * Between the socket scan and tar sits the /proc/mounts guard: the plan-time
+ * mountsUnder verdict alone leaves a window for a mount to land before the pack
+ * starts, and whatever it holds — same-device binds included, which no tar option
+ * excludes — would be archived. The guard re-takes that verdict inside su,
+ * immediately before tar, and fails honestly instead. su keeps the app's mount
+ * view — the namespace tar reads through — so the guard sees exactly what the
+ * packer would cross.
  */
 internal fun chrootExportScript(
     envDir: File,
@@ -516,6 +531,7 @@ internal fun chrootExportScript(
     guestLibExclude: String,
     socketsRaw: File,
     socketsXcl: File,
+    rootfs: File,
 ): String = buildString {
     append("cd ").append(ChrootLaunch.shellQuote(envDir.path)).append('\n')
     if (tops.isEmpty()) {
@@ -532,6 +548,7 @@ internal fun chrootExportScript(
         .append(ChrootLaunch.shellQuote(socketsRaw.path))
         .append(" > ").append(ChrootLaunch.shellQuote(socketsXcl.path))
         .append(" || exit $?").append('\n')
+    append(mountGuardScript(rootfs))
     append("tar --exclude=").append(ChrootLaunch.shellQuote(guestLibExclude))
         .append(" -X ").append(ChrootLaunch.shellQuote(socketsXcl.path))
         .append(" -cf -")
@@ -540,6 +557,30 @@ internal fun chrootExportScript(
     append("rc=${'$'}?\n")
     append("cat ").append(ChrootLaunch.shellQuote(socketsRaw.path)).append(" >&2\n")
     append("exit ${'$'}rc\n")
+}
+
+/**
+ * The /proc/mounts guard [chrootExportScript] runs immediately before tar: the same
+ * verdict the plan-time mountsUnder check takes, re-taken inside su so a mount
+ * landing between plan and pack still fails honestly. The match arms are
+ * unmountedSpec's — the escaped canonical path plus the path-tail anchor every
+ * /proc/mounts alias spelling shares.
+ */
+private fun mountGuardScript(rootfs: File): String {
+    val mountPoint = ChrootLaunch.procMountsEscape(rootfs.canonicalPath)
+    val quoted = ChrootLaunch.shellQuote(mountPoint)
+    val anchorArms = ChrootLaunch.mountAnchor(rootfs.canonicalPath)
+        ?.let { "|*\"/$it\"|*\"/$it/\"*" }
+        .orEmpty()
+    return """
+        while read -r device mount rest; do
+            case "${'$'}mount" in
+                $quoted|$quoted/*$anchorArms)
+                    printf '%s\n' 'Mounts remain under the environment rootfs' >&2
+                    exit 1 ;;
+            esac
+        done < /proc/mounts || exit 1
+    """.trimIndent() + "\n"
 }
 
 /**

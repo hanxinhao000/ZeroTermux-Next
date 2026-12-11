@@ -236,6 +236,9 @@ internal class RealEnvironmentBackend(
     override suspend fun start(id: Long) {
         val env = currentEnvironment(id) ?: return
         if (synchronized(lock) { id in deletingIds }) return
+        // A chroot export is packing the rootfs; a start now would mount it
+        // mid-tar. The environment stays Stopped and the tap can be retried.
+        if (ChrootExportGate.exporting(id)) return
         // A start supersedes whatever a refused delete last reported.
         synchronized(lock) { deleteFailures.remove(id) }
         if (env.runtime == RuntimeKind.Termux && !termux.installed(id)) {
@@ -414,6 +417,9 @@ internal class RealEnvironmentBackend(
 
     override fun newSession(id: Long, title: String?): Long? {
         if (synchronized(lock) { id in deletingIds }) return null
+        // Same export gate as start(): a session record on a Ready environment
+        // spawns through SessionHost.transport without ever passing start().
+        if (ChrootExportGate.exporting(id)) return null
         val env = currentEnvironment(id) ?: return null
         if (env.status !in setOf(EnvironmentStatus.Running, EnvironmentStatus.Ready)) return null
         // No session record before the chroot ownership restore: SessionHost.transport
@@ -1577,6 +1583,9 @@ internal fun pluginScriptSessionAllowed(
     viaSessionRecord: Boolean,
 ): Boolean {
     if (environment.runtime != RuntimeKind.Chroot) return true
+    // A backup export is packing the rootfs: mounts a script session would
+    // create land inside tar's walk and leak into the package.
+    if (ChrootExportGate.exporting(environment.id)) return false
     if (chrootRestorePending(envDir, environment.runtime)) return false
     return if (viaSessionRecord) {
         environment.status == EnvironmentStatus.Running ||

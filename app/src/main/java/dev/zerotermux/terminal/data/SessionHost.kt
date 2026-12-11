@@ -7,6 +7,7 @@ import androidx.core.content.ContextCompat
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.TerminalSession
+import dev.zerotermux.environment.data.ChrootExportGate
 import dev.zerotermux.environment.data.environmentFilesPresent
 import dev.zerotermux.environment.data.environmentLaunchSpec
 import dev.zerotermux.runtime.data.findSuPath
@@ -101,6 +102,9 @@ internal class SessionHost(context: Context) {
         onLaunchFailure: (String?, Exception) -> Unit,
     ): Boolean {
         if (environment.id in blockedEnvironments) return false
+        // A chroot export is packing the rootfs; spawning now would mount it
+        // mid-tar and leak the mounted content into the package.
+        if (ChrootExportGate.exporting(environment.id)) return false
         val existing = sessions[session.id]
         if (existing != null) {
             if (!isStopped(session.id)) return true
@@ -138,6 +142,9 @@ internal class SessionHost(context: Context) {
         profile: RuntimeProfile?,
     ): TerminalTransport? {
         if (environment.id in blockedEnvironments) return FailedTransport
+        // Same export gate as ensure(): an attach during a chroot pack gets an
+        // ended transport rather than a process whose mounts tar would pack.
+        if (ChrootExportGate.exporting(environment.id)) return FailedTransport
         sessions[session.id]?.let { return it }
         if (!environmentFilesPresent(appContext.filesDir, environment)) return null
         // Building the spec writes the session's DNS and /proc stand-ins, so it fails like a spawn.

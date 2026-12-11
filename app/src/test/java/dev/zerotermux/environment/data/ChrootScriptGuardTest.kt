@@ -114,6 +114,35 @@ class ChrootScriptGuardTest {
     }
 
     @Test
+    fun `exporting chroot environment refuses script sessions`() {
+        // While the backup export packs the rootfs, a script session's ruri
+        // mounts would land inside tar's walk and leak into the package; the
+        // gate refuses every launch path until the export ends.
+        val envDir = restoredDir()
+        val running = env(EnvironmentStatus.Running)
+        ChrootExportGate.begin(running.id)
+        try {
+            assertFalse(
+                pluginScriptSessionAllowed(envDir, running, viaSessionRecord = false),
+            )
+            assertFalse(
+                pluginScriptSessionAllowed(envDir, running, viaSessionRecord = true),
+            )
+        } finally {
+            ChrootExportGate.end(running.id)
+        }
+        assertTrue(pluginScriptSessionAllowed(envDir, running, viaSessionRecord = false))
+        // The gate names environment ids, not runtimes: an id it never saw
+        // keeps hosting scripts exactly as before.
+        ChrootExportGate.begin(999L)
+        try {
+            assertTrue(pluginScriptSessionAllowed(envDir, running, viaSessionRecord = false))
+        } finally {
+            ChrootExportGate.end(999L)
+        }
+    }
+
+    @Test
     fun `other runtimes host scripts on environments that are not running`() {
         // Only ruri leaves mounts behind; proot and chroot-ng sessions die with
         // their process, so stopped environments keep hosting scripts there.
