@@ -1,6 +1,7 @@
 package dev.zerotermux.environment.data
 
 import android.content.SharedPreferences
+import android.system.Os
 import android.util.Log
 import androidx.core.content.edit
 import dev.zerotermux.common.RepairMode
@@ -1603,13 +1604,20 @@ internal fun writeStateMarker(dir: File, name: String): Boolean = runCatching {
  * mounted filesystem, not to the environment — a live /sdcard bind once added gigabytes of
  * shared storage to a running environment's reported size. Mount points outside [root] do not
  * bound the walk, and an unreadable mount table keeps the old behavior of counting everything.
+ * Hardlinked names share one inode and count once — uutils coreutils ships that way, and
+ * counting every name inflated an environment to 1.8 GB.
  */
-internal fun directorySizeBytes(root: File, mountPoints: Set<String> = procMountPoints()): Long {
+internal fun directorySizeBytes(
+    root: File,
+    mountPoints: Set<String> = procMountPoints(),
+    fileStat: (File) -> FileStat? = ::posixFileStat,
+): Long {
     if (!root.exists()) return 0
     val prefix = "${root.canonicalPath.trimEnd('/')}/"
     val mounted = mountPoints.mapNotNullTo(HashSet()) { point ->
         point.takeIf { it.startsWith(prefix) }?.removePrefix(prefix)
     }
+    val seenInodes = HashSet<Pair<Long, Long>>()
     var total = 0L
     val pending = ArrayDeque<Pair<File, String>>()
     pending.add(root to "")
@@ -1624,11 +1632,29 @@ internal fun directorySizeBytes(root: File, mountPoints: Set<String> = procMount
                 if (childRel !in mounted) pending.add(child to childRel)
             }
         } else {
-            total += file.length()
+            val st = fileStat(file)
+            // Only st_nlink > 1 can hide a hardlink twin; those pay the dedup cost.
+            // An unreadable stat keeps the old behavior — count the bytes.
+            if (st == null) {
+                total += file.length()
+            } else if (st.links <= 1 || seenInodes.add(st.dev to st.ino)) {
+                total += st.size
+            }
         }
     }
     return total
 }
+
+/**
+ * What one stat(2) tells the size walk: identity for hardlink dedup, link count to skip the
+ * dedup cost on ordinary files, and size so a counted file is not stat'ed twice.
+ */
+internal data class FileStat(val dev: Long, val ino: Long, val links: Long, val size: Long)
+
+private fun posixFileStat(file: File): FileStat? = runCatching {
+    val st = Os.stat(file.absolutePath)
+    FileStat(st.st_dev, st.st_ino, st.st_nlink, st.st_size)
+}.getOrNull()
 
 /**
  * Canonical paths of every mount point visible to this process, read from the mount table.

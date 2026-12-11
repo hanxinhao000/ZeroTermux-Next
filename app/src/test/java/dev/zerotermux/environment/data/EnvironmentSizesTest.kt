@@ -67,6 +67,25 @@ class EnvironmentSizesTest {
     }
 
     @Test
+    fun `directory size counts hardlinked files once`() {
+        val root = folder.newFolder("env")
+        File(root, "a.bin").writeBytes(ByteArray(100))
+        File(root, "b.bin").writeBytes(ByteArray(100))
+        File(root, "c.bin").writeBytes(ByteArray(7))
+        File(root, "d.bin").writeBytes(ByteArray(5))
+
+        // a.bin and b.bin are two names for one inode — the way uutils coreutils
+        // ships files hardlinked together; counting both inflated an env to 1.8 GB.
+        // d.bin has no stat entry: an unreadable stat keeps counting its bytes.
+        val stats = mapOf(
+            File(root, "a.bin") to FileStat(1, 10, 2, 100),
+            File(root, "b.bin") to FileStat(1, 10, 2, 100),
+            File(root, "c.bin") to FileStat(1, 11, 1, 7),
+        )
+        assertEquals(112L, directorySizeBytes(root, emptySet()) { stats[it] })
+    }
+
+    @Test
     fun `state marker write reports failure instead of swallowing it`() {
         val dir = folder.newFolder("env")
         assertTrue(writeStateMarker(dir, "plugin-runtime-created"))
