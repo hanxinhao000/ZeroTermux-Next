@@ -57,16 +57,87 @@ internal object ChrootLaunch {
     /**
      * The ordered steps that must run before a chroot environment's rootfs may
      * be deleted: [ChrootTeardownStep.Stop] first undoes the session's mounts,
-     * then [ChrootTeardownStep.VerifyUnmounted] proves nothing is left under
-     * the rootfs — rm -rf follows a live bind mount and has destroyed internal
-     * storage before (doc/runtime.md). The caller runs them in order and must
-     * not delete while the mount check still reports entries.
+     * then [ChrootTeardownStep.VerifyUnmounted] is the point where the caller
+     * proves nothing is left — running [teardownProbeSpec] and, on residue,
+     * [recoverSpec] before judging again. rm -rf follows a live bind mount and
+     * has destroyed internal storage before (doc/runtime.md), so the caller
+     * must not delete while the probe still reports state.
      */
     fun teardownSteps(paths: RuntimePaths, rootfs: String): List<ChrootTeardownStep> =
         listOf(
             ChrootTeardownStep.Stop(stop(paths, rootfs)),
             ChrootTeardownStep.VerifyUnmounted(normalizeRootfs(rootfs)),
         )
+
+    /**
+     * The verdict on whether [rootfs] is really clean after `ruri -U`: the
+     * mount-master mount scan must come back empty AND `.rurienv` must be
+     * gone — ruri deletes the file itself on a successful `-U`, so a surviving
+     * one means the unmount never ran. A corrupt `.rurienv` stops `ruri -U`
+     * before it touches anything (its k2v parser rejects the file and the
+     * process exits nonzero), and ruri's own mount sweep only matches the
+     * canonical spelling, so mounts recorded through the /data/user/0 or
+     * /data_mirror aliases of the app directory survive it too. Exit status
+     * is the verdict; the caller runs [recoverSpec] on failure and probes
+     * again.
+     */
+    fun teardownProbeSpec(paths: RuntimePaths, rootfs: String): LaunchSpec {
+        val info = shellQuote("${normalizeRootfs(rootfs)}/${RURI_ENV_FILE}")
+        return unmountedSpec(paths, rootfs, "[ ! -f $info ]")
+    }
+
+    /**
+     * su script that finishes what `ruri -U` could not, run in the
+     * mount-master namespace like every other teardown call. It does ruri's
+     * job by hand: kill every process rooted at the container directory —
+     * the same `/proc/<pid>/root` realpath check ruri's own fallback uses,
+     * since the cgroup path needs the container id the corrupt file cannot
+     * provide — then detach every mount under it. The mount sweep matches
+     * the same alias spellings [unmountedSpec] does and decodes /proc/mounts'
+     * octal escapes before calling umount; fuse mounts detach without force,
+     * the rest get lazy+force like ruri's MNT_DETACH|MNT_FORCE. Finally it
+     * strips the immutable bit and removes `.rurienv` and the `.ruri_umounted`
+     * marker. The caller judges the result by re-running [teardownProbeSpec],
+     * never by this spec's exit status.
+     */
+    fun recoverSpec(paths: RuntimePaths, rootfs: String): LaunchSpec {
+        val root = normalizeRootfs(rootfs)
+        val mountPoint = procMountsEscape(root)
+        val quoted = shellQuote(mountPoint)
+        val fsPath = shellQuote(root)
+        val anchorArms = mountAnchor(mountPoint)
+            ?.let { "|*\"/$it\"|*\"/$it/\"*" }
+            .orEmpty()
+        val script = """
+            for proc_root in /proc/[0-9]*/root; do
+                target=$(readlink -f "${'$'}proc_root" 2>/dev/null) || continue
+                [ "${'$'}target" = $fsPath ] || continue
+                pid=${'$'}{proc_root%/root}
+                kill -9 "${'$'}{pid#/proc/}" 2>/dev/null
+            done
+            sweep=0
+            while [ "${'$'}sweep" -lt 8 ]; do
+                found=
+                while read -r _dev mnt fstype _rest; do
+                    case "${'$'}mnt" in
+                        $quoted|$quoted/*$anchorArms)
+                            found=1
+                            mp=$(printf '%bX' "${'$'}mnt")
+                            mp=${'$'}{mp%?}
+                            case "${'$'}fstype" in
+                                fuse*) umount -l "${'$'}mp" 2>/dev/null ;;
+                                *) umount -l -f "${'$'}mp" 2>/dev/null || umount -l "${'$'}mp" 2>/dev/null ;;
+                            esac ;;
+                    esac
+                done < /proc/mounts
+                [ -z "${'$'}found" ] && break
+                sweep=$((sweep + 1))
+            done
+            chattr -i $fsPath/${RURI_ENV_FILE} 2>/dev/null
+            rm -f $fsPath/${RURI_ENV_FILE} $fsPath/.ruri_umounted 2>/dev/null || true
+        """.trimIndent() + "\n"
+        return suScriptSpec(paths, script, mountMaster = true)
+    }
 
     /**
      * Whether [rootfs] still holds what only `ruri -U` can undo: the container's

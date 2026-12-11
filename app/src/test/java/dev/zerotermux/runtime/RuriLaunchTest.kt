@@ -642,4 +642,81 @@ class RuriLaunchTest {
     }
 
     // endregion
+
+    // region recoverSpec
+
+    @Test
+    fun recoverSpecRunsInTheMountMasterNamespace() {
+        val spec = ChrootLaunch.recoverSpec(paths(), rootfs)
+        assertEquals("/system/bin/su", spec.executable)
+        assertEquals(listOf("--mount-master"), spec.arguments)
+        assertEquals(paths().environment, spec.environment)
+        assertTrue(spec.stdinScript.orEmpty().isNotEmpty())
+    }
+
+    @Test
+    fun recoverSpecKillsProcessesRootedAtTheRootfs() {
+        // ruri -U exits before its process sweep when .rurienv is corrupt, so
+        // recovery finds container processes the way ruri's own fallback does:
+        // /proc/<pid>/root resolving to the container directory.
+        val script = ChrootLaunch.recoverSpec(paths(), rootfs).stdinScript.orEmpty()
+        assertTrue(script.contains("/proc/[0-9]*/root"))
+        assertTrue(script.contains("readlink -f"))
+        assertTrue(script.contains("""[ "${'$'}target" = $rootfs ]"""))
+        assertTrue(script.contains("kill -9"))
+    }
+
+    @Test
+    fun recoverSpecUnmountsEverySpellingUnderTheRootfs() {
+        // The mount sweep must see the same aliases unmountedSpec does —
+        // /data/user/0 and /data_mirror spellings carry the same mounts.
+        val script = ChrootLaunch.recoverSpec(paths(), rootfs).stdinScript.orEmpty()
+        assertTrue(script.contains("/proc/mounts"))
+        assertTrue(script.contains("umount"))
+        assertTrue(script.contains("""*"/files/envs/debian/rootfs""""))
+        assertTrue(script.contains("""*"/files/envs/debian/rootfs/"*"""))
+    }
+
+    @Test
+    fun recoverSpecDecodesOctalEscapesBeforeUnmounting() {
+        // /proc/mounts writes space/tab/newline/backslash as \NNN; umount needs
+        // the real path, so the script decodes the field before calling it.
+        val script = ChrootLaunch.recoverSpec(paths(), rootfs).stdinScript.orEmpty()
+        assertTrue(script.contains("printf '%b"))
+    }
+
+    @Test
+    fun recoverSpecRemovesTheTrackingFiles() {
+        // .rurienv is immutable once written; recovery strips the flag before rm,
+        // and takes the .ruri_umounted marker with it.
+        val script = ChrootLaunch.recoverSpec(paths(), rootfs).stdinScript.orEmpty()
+        assertTrue(script.contains("chattr -i $rootfs/${ChrootLaunch.RURI_ENV_FILE}"))
+        assertTrue(script.contains("$rootfs/.ruri_umounted"))
+    }
+
+    // endregion
+
+    // region teardownProbeSpec
+
+    @Test
+    fun teardownProbeSpecRefusesWhileTheTrackingFileExists() {
+        // ruri deletes .rurienv itself on a successful -U; a surviving file means
+        // the unmount never ran, so the probe must fail on it even with clean mounts.
+        val spec = ChrootLaunch.teardownProbeSpec(paths(), rootfs)
+        val script = spec.stdinScript.orEmpty()
+        assertTrue(script.contains("/proc/mounts"))
+        assertTrue(script.contains("[ ! -f $rootfs/${ChrootLaunch.RURI_ENV_FILE} ]"))
+        // The file check runs only after the mount scan passed.
+        assertTrue(script.indexOf(".rurienv") > script.indexOf("done < /proc/mounts"))
+    }
+
+    @Test
+    fun teardownProbeSpecMatchesAliasedMounts() {
+        val spec = ChrootLaunch.teardownProbeSpec(paths(), rootfs)
+        val script = spec.stdinScript.orEmpty()
+        assertTrue(script.contains("""*"/files/envs/debian/rootfs""""))
+        assertTrue(script.contains("""*"/files/envs/debian/rootfs/"*"""))
+    }
+
+    // endregion
 }
