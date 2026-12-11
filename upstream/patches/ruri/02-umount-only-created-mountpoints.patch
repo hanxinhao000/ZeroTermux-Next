@@ -1,0 +1,205 @@
+Only remove mountpoints ruri created itself on umount
+
+ruri_umount_container() ran remove() on every extra_mountpoint and
+extra_ro_mountpoint guest path after unmounting it. remove() deletes
+files, symlinks and empty directories alike, so a bind target that
+already existed inside the container — the resolv.conf a rootfs setup
+writes, or any user file a bind happens to cover — was deleted by
+"ruri -U". Silent data loss inside the rootfs.
+
+Record each guest path whose mountpoint did not exist before ruri
+mounted it, persist the list in .rurienv as created_mountpoints, and
+let umount remove only the recorded paths. Mountpoints that already
+existed are left untouched. Containers whose .rurienv predates this
+field simply record nothing and keep everything — the safe direction.
+
+For unshare containers .rurienv is stored by the parent before the
+child mounts anything, so the child stores it once more after
+mount_mountpoints() (still before pivot_root, while the container dir
+is reachable) with ns_pid taken from pid_out, which is the same value
+the parent stored.
+
+
+diff --git a/src/chroot.c b/src/chroot.c
+index 6745c63..d55690d 100644
+--- a/src/chroot.c
++++ b/src/chroot.c
+@@ -866,7 +866,19 @@ static void mount_rootfs(struct RURI_CONTAINER *_Nonnull container)
+ 		ruri_store_info(container);
+ 	}
+ }
+-static void mount_extra_mountpoints(const struct RURI_CONTAINER *_Nonnull container, const char *_Nonnull dir_prefix)
++// Remember a guest path whose mountpoint ruri just created, so umount can
++// tell it apart from a file or directory that was already in the container.
++static void record_created_mountpoint(struct RURI_CONTAINER *_Nonnull container, const char *_Nonnull guest)
++{
++	for (int i = 0; i < RURI_MAX_MOUNTPOINTS + 1; i++) {
++		if (container->created_mountpoints[i] == NULL) {
++			container->created_mountpoints[i] = strdup(guest);
++			container->created_mountpoints[i + 1] = NULL;
++			return;
++		}
++	}
++}
++static void mount_extra_mountpoints(struct RURI_CONTAINER *_Nonnull container, const char *_Nonnull dir_prefix)
+ {
+ 	/*
+ 	 * Mount extra_mountpoint and extra_ro_mountpoint under dir_prefix.
+@@ -884,8 +896,11 @@ static void mount_extra_mountpoints(const struct RURI_CONTAINER *_Nonnull contai
+ 		mountpoint_dir = (char *)ruri_malloc(strlen(container->extra_mountpoint[i + 1]) + strlen(dir_prefix) + 2);
+ 		strcpy(mountpoint_dir, dir_prefix);
+ 		strcat(mountpoint_dir, container->extra_mountpoint[i + 1]);
++		bool existed = access(mountpoint_dir, F_OK) == 0;
+ 		if (ruri_trymount(container->extra_mountpoint[i], mountpoint_dir, 0) != 0) {
+ 			ruri_warn_on_error(1, 0, !ruri_flag(disable_warnings), "{yellow}Warning: Failed to mount %s to %s, will continue.\n", container->extra_mountpoint[i], mountpoint_dir);
++		} else if (!existed) {
++			record_created_mountpoint(container, container->extra_mountpoint[i + 1]);
+ 		}
+ 		free(mountpoint_dir);
+ 	}
+@@ -898,13 +913,16 @@ static void mount_extra_mountpoints(const struct RURI_CONTAINER *_Nonnull contai
+ 		mountpoint_dir = (char *)ruri_malloc(strlen(container->extra_ro_mountpoint[i + 1]) + strlen(dir_prefix) + 2);
+ 		strcpy(mountpoint_dir, dir_prefix);
+ 		strcat(mountpoint_dir, container->extra_ro_mountpoint[i + 1]);
++		bool existed = access(mountpoint_dir, F_OK) == 0;
+ 		if (ruri_trymount(container->extra_ro_mountpoint[i], mountpoint_dir, MS_RDONLY) != 0) {
+ 			ruri_warn_on_error(1, 0, !ruri_flag(disable_warnings), "{yellow}Warning: Failed to mount %s to %s, will continue.\n", container->extra_ro_mountpoint[i], mountpoint_dir);
++		} else if (!existed) {
++			record_created_mountpoint(container, container->extra_ro_mountpoint[i + 1]);
+ 		}
+ 		free(mountpoint_dir);
+ 	}
+ }
+-static void mount_mountpoints(const struct RURI_CONTAINER *_Nonnull container)
++static void mount_mountpoints(struct RURI_CONTAINER *_Nonnull container)
+ {
+ 	/*
+ 	 * Mount extra_mountpoint and extra_ro_mountpoint.
+@@ -1232,6 +1250,11 @@ void ruri_run_chroot_container(struct RURI_CONTAINER *_Nonnull container)
+ 			// Store container info.
+ 			if (!container->enable_unshare && !ruri_flag(just_chroot) && !ruri_flag(no_rurienv)) {
+ 				ruri_store_info(container);
++			} else if (container->enable_unshare && !ruri_flag(just_chroot) && !ruri_flag(no_rurienv)) {
++				// The unshare parent already stored .rurienv before the mounts
++				// existed; store again so created_mountpoints is persisted.
++				container->ns_pid = container->pid_out;
++				ruri_store_info(container);
+ 			}
+ 			// If `-S` option is set, bind-mount /dev/, /sys/ and /proc/ from host.
+ 			if (ruri_flag(use_host_runtime) && !ruri_flag(just_chroot)) {
+diff --git a/src/config.c b/src/config.c
+index 1a19945..451c5b7 100644
+--- a/src/config.c
++++ b/src/config.c
+@@ -52,6 +52,7 @@ void ruri_init_config(struct RURI_CONTAINER *_Nonnull container)
+ 	container->env[0] = NULL;
+ 	container->extra_mountpoint[0] = NULL;
+ 	container->extra_ro_mountpoint[0] = NULL;
++	container->created_mountpoints[0] = NULL;
+ 	container->cross_arch = NULL;
+ 	container->qemu_path = NULL;
+ 	container->ns_pid = RURI_INIT_VALUE;
+diff --git a/src/include/ruri.h b/src/include/ruri.h
+index 0cfaa79..03926d9 100644
+--- a/src/include/ruri.h
++++ b/src/include/ruri.h
+@@ -138,6 +138,8 @@ struct RURI_CONTAINER {
+ 	char *_Nonnull extra_mountpoint[RURI_MAX_MOUNTPOINTS + 2];
+ 	// Extra read-only mountpoints.
+ 	char *_Nonnull extra_ro_mountpoint[RURI_MAX_MOUNTPOINTS + 2];
++	// Guest paths of mountpoints ruri created, removed on umount.
++	char *_Nonnull created_mountpoints[RURI_MAX_MOUNTPOINTS + 2];
+ 	// Environment variables.
+ 	char *_Nonnull env[RURI_MAX_ENVS + 2];
+ 	// Enable built-in seccomp profile.
+diff --git a/src/rurienv.c b/src/rurienv.c
+index 4396fb5..0e1ff43 100644
+--- a/src/rurienv.c
++++ b/src/rurienv.c
+@@ -232,6 +232,16 @@ static char *build_container_info(const struct RURI_CONTAINER *_Nonnull containe
+ 	}
+ 	ret = k2v3_add_comment(ret, "Extra read-only mountpoint.");
+ 	ret = k2v3_add_config(char_array, ret, "extra_ro_mountpoint", container->extra_ro_mountpoint, len);
++	// created_mountpoints.
++	for (int i = 0; true; i++) {
++		if (container->created_mountpoints[i] == NULL) {
++			len = i;
++			break;
++		}
++	}
++	ret = k2v3_add_comment(ret, "Mountpoints created by ruri, removed on umount.");
++	ret = k2v3_add_config(char_array, ret, "created_mountpoints", container->created_mountpoints, len);
++	ret = k2v3_add_newline(ret);
+ 	// env.
+ 	for (int i = 0; true; i++) {
+ 		if (container->env[i] == NULL) {
+@@ -402,6 +412,9 @@ struct RURI_CONTAINER *ruri_read_info(struct RURI_CONTAINER *_Nullable container
+ 		mlen = k2v3_get(char_array, "extra_ro_mountpoint", cache, container->extra_ro_mountpoint, RURI_MAX_MOUNTPOINTS);
+ 		container->extra_ro_mountpoint[mlen] = NULL;
+ 		container->extra_ro_mountpoint[mlen + 1] = NULL;
++		mlen = k2v3_get(char_array, "created_mountpoints", cache, container->created_mountpoints, RURI_MAX_MOUNTPOINTS);
++		container->created_mountpoints[mlen] = NULL;
++		container->created_mountpoints[mlen + 1] = NULL;
+ 		// For ruri_container_ps() and ruri_umount_container().
+ 		if (is_ruri_pid(k2v3_get(int, "ns_pid", cache))) {
+ 			container->ns_pid = k2v3_get(int, "ns_pid", cache);
+diff --git a/src/umount.c b/src/umount.c
+index 58c4440..e555ceb 100644
+--- a/src/umount.c
++++ b/src/umount.c
+@@ -33,6 +33,16 @@
+  * All pids detected in the container will be killed at the same time.
+  *
+  */
++// Whether ruri created the mountpoint at this guest path itself.
++static bool ruri_created_mountpoint(const struct RURI_CONTAINER *_Nonnull container, const char *_Nonnull guest)
++{
++	for (int i = 0; container->created_mountpoints[i] != NULL; i++) {
++		if (strcmp(container->created_mountpoints[i], guest) == 0) {
++			return true;
++		}
++	}
++	return false;
++}
+ static void umount_subdir(const char *_Nonnull dir)
+ {
+ 	/*
+@@ -177,8 +187,11 @@ void ruri_umount_container(const char *_Nonnull container_dir)
+ 				umount(to_umountpoint);
+ 				usleep(20000);
+ 			}
+-			// Remove the empty file we created for mounting files into container.
+-			remove(to_umountpoint);
++			// Remove the mountpoint only when ruri created it; a path that
++			// already existed in the container is the user's own file.
++			if (ruri_created_mountpoint(container, container->extra_mountpoint[i])) {
++				remove(to_umountpoint);
++			}
+ 			// Make ASAN happy.
+ 			free(container->extra_mountpoint[i]);
+ 			free(container->extra_mountpoint[i - 1]);
+@@ -197,9 +210,11 @@ void ruri_umount_container(const char *_Nonnull container_dir)
+ 				umount(to_umountpoint);
+ 				usleep(20000);
+ 			}
+-			// Remove the empty file we created for mounting files into container.
+-			// Not rmdir(), so directory will not be removed.
+-			remove(to_umountpoint);
++			// Remove the mountpoint only when ruri created it; a path that
++			// already existed in the container is the user's own file.
++			if (ruri_created_mountpoint(container, container->extra_ro_mountpoint[i])) {
++				remove(to_umountpoint);
++			}
+ 			// Make ASAN happy.
+ 			free(container->extra_ro_mountpoint[i]);
+ 			free(container->extra_ro_mountpoint[i - 1]);
+@@ -222,6 +237,9 @@ void ruri_umount_container(const char *_Nonnull container_dir)
+ 		usleep(2000);
+ 	}
+ 	// Make Asan happy.
++	for (int i = 0; container->created_mountpoints[i] != NULL; i++) {
++		free(container->created_mountpoints[i]);
++	}
+ 	free(container->container_dir);
+ 	free(container);
+ 	// Use info in /proc/mounts to umount container.
