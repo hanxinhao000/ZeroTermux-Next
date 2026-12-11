@@ -8,6 +8,8 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.data.environmentFilesPresent
 import dev.zerotermux.environment.data.environmentLaunchSpec
+import dev.zerotermux.environment.data.environmentRootfsDir
+import dev.zerotermux.environment.data.pluginScriptSessionAllowed
 import dev.zerotermux.environment.data.uiLocaleTag
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.PanelContribution
@@ -203,8 +205,20 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
         // appears only for authorized uids and that answer can change while the app runs.
         val suPaths = paths.copy(suPath = findSuPath())
         // chroot's launch is a su stdin script, not a spec the proot/chroot-ng
-        // rewriters can patch, so its script spec is built directly.
+        // rewriters can patch, so its script spec is built directly. It is also
+        // the single entry every plugin session launch passes through, so the
+        // chroot host check lives here: ruri mounts are torn down only by the
+        // environment's own lifecycle, and a script session on an environment
+        // that cannot own them would leak them with no one left to remove them.
         if (environment.runtime == RuntimeKind.Chroot) {
+            val envDir = environmentRootfsDir(appContext.filesDir, environment).parentFile
+                ?: return null
+            if (!pluginScriptSessionAllowed(
+                    envDir, environment, viaSessionRecord = requestFile != null,
+                )
+            ) {
+                return null
+            }
             return PluginScriptLaunch.rootfsChroot(
                 suPaths, appContext.filesDir, environment, profile, files, script,
                 extraEnv, requestFile,

@@ -240,9 +240,17 @@ internal class PluginServiceManager(
 
     private suspend fun startInstance(instance: Instance) {
         if (!instance.live) return
+        // The instance's env snapshot predates this coroutine; the record the
+        // script runs against must be fresh — for chroot the status decides
+        // whether a script session may launch at all, and an environment that
+        // stopped or vanished meanwhile has nothing left to own its mounts.
+        val env = environments.value.environments
+            .firstOrNull { it.id == instance.env.id }
+        if (!instance.live || env == null || env.status != EnvironmentStatus.Running) return
+        val profile = profiles.value.profileFor(env)
         _states.update { it + (instance.key to PluginServiceState.Starting) }
         val result = backend.startService(
-            instance.plugin, instance.env, instance.profile, instance.service,
+            instance.plugin, env, profile, instance.service,
         ) { event -> onServiceEvent(instance, event) }
         if (!instance.live) {
             // Stopped while the start was in flight: nothing may stay alive.
@@ -292,11 +300,16 @@ internal class PluginServiceManager(
         instance.job?.cancel()
         val plugin = plugins.value.firstOrNull { it.id == instance.plugin.id }
         // service.stop runs only while the environment can still host scripts and the
-        // plugin still applies; either way the tree dies right after.
-        if (plugin != null && plugin.enabled && plugin.appliesTo(instance.env) &&
-            !RepairMode.requested && backend.supportsScripts(instance.env)
+        // plugin still applies; either way the tree dies right after. The fresh env —
+        // not the instance's snapshot — decides: a deleted environment has nothing
+        // left to say goodbye to, and a chroot env that already stopped must not
+        // gain a new ruri session whose mounts nobody would tear down.
+        val env = environments.value.environments
+            .firstOrNull { it.id == instance.env.id }
+        if (env != null && plugin != null && plugin.enabled && plugin.appliesTo(env) &&
+            !RepairMode.requested && backend.supportsScripts(env)
         ) {
-            backend.stopService(plugin, instance.env, instance.profile, instance.service)
+            backend.stopService(plugin, env, profiles.value.profileFor(env), instance.service)
         }
         instance.call?.close()
         _states.update { it + (instance.key to PluginServiceState.NotRunning) }

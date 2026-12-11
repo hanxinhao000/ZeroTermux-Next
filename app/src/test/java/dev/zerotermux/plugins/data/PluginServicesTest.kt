@@ -1,7 +1,10 @@
 package dev.zerotermux.plugins.data
 
 import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,11 +44,15 @@ import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.plugins.openablePluginUri
 import dev.zerotermux.runtime.LaunchSpec
 
-private fun testEnv(id: Long = 7, status: EnvironmentStatus = EnvironmentStatus.Running) = LinuxEnvironment(
+private fun testEnv(
+    id: Long = 7,
+    status: EnvironmentStatus = EnvironmentStatus.Running,
+    storage: String = "1 GB",
+) = LinuxEnvironment(
     id = id,
     distribution = Distribution.Debian,
     runtime = RuntimeKind.PRoot,
-    storage = "1 GB",
+    storage = storage,
     status = status,
 )
 
@@ -106,8 +113,13 @@ private fun shSpec(script: String): LaunchSpec {
  * exactly like production; `service.stop` is only recorded.
  */
 private class FakeBackend : PluginServiceBackend {
-    data class Started(val pluginId: String, val serviceId: String, val script: String)
-    data class Stopped(val pluginId: String, val serviceId: String)
+    data class Started(
+        val pluginId: String,
+        val serviceId: String,
+        val script: String,
+        val environment: LinuxEnvironment,
+    )
+    data class Stopped(val pluginId: String, val serviceId: String, val environment: LinuxEnvironment)
 
     val supportedEnvs = mutableSetOf<Long>()
     val starts = mutableListOf<Started>()
@@ -127,7 +139,7 @@ private class FakeBackend : PluginServiceBackend {
         service: ServiceContribution,
         onEvent: (PluginScriptEvent) -> Unit,
     ): PluginRuntimeCall {
-        starts += Started(plugin.id, service.id, service.script)
+        starts += Started(plugin.id, service.id, service.script, environment)
         startResult?.let { return it }
         val result = PluginScriptRunner.runPersistent(
             shSpec(startScript),
@@ -162,7 +174,7 @@ private class FakeBackend : PluginServiceBackend {
         profile: RuntimeProfile?,
         service: ServiceContribution,
     ) {
-        stops += Stopped(plugin.id, service.id)
+        stops += Stopped(plugin.id, service.id, environment)
     }
 
     private companion object {
@@ -171,8 +183,35 @@ private class FakeBackend : PluginServiceBackend {
     }
 }
 
-private class Fixture {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+/**
+ * A dispatcher that runs nothing until [runNext] pops the queue, so a test decides
+ * exactly when each queued coroutine resumes — the window between an instance's
+ * env snapshot and its start coroutine is otherwise a scheduling race.
+ */
+private class ManualDispatcher : CoroutineDispatcher() {
+    private val queue = ConcurrentLinkedQueue<Runnable>()
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        queue.add(block)
+    }
+
+    fun runNext() {
+        queue.poll()?.run()
+    }
+}
+
+/** Pumps [dispatcher] until [condition] holds; fails the test on timeout. */
+private fun pumpUntil(dispatcher: ManualDispatcher, condition: () -> Boolean) {
+    val deadline = System.currentTimeMillis() + 15_000
+    while (!condition()) {
+        assertTrue("timed out waiting for the service manager", System.currentTimeMillis() < deadline)
+        dispatcher.runNext()
+        Thread.sleep(1)
+    }
+}
+
+private class Fixture(dispatcher: CoroutineDispatcher = Dispatchers.Default) {
+    val scope = CoroutineScope(SupervisorJob() + dispatcher)
     val environments = MutableStateFlow(EnvironmentSnapshot(emptyList()))
     val plugins = MutableStateFlow<List<InstalledPlugin>>(emptyList())
     val profiles = MutableStateFlow<List<RuntimeProfile>>(emptyList())
@@ -257,6 +296,76 @@ class PluginServicesTest {
             assertEquals(1, f.backend.stops.size)
             assertEquals("web", f.backend.stops[0].serviceId)
             assertEquals(PluginServiceState.NotRunning, f.manager.states.value[testKey()])
+        } finally {
+            f.shutdown()
+        }
+    }
+
+    @Test
+    fun startServiceDoesNotRunWhenItsEnvironmentAlreadyStopped() = runBlocking {
+        // The instance's env snapshot predates its start coroutine; an environment
+        // that stopped in between must not gain a script session — for chroot that
+        // would be an ruri session whose mounts nothing is left to tear down.
+        val dispatcher = ManualDispatcher()
+        val f = Fixture(dispatcher)
+        try {
+            f.backend.supportedEnvs += 7
+            f.plugins.value = listOf(testPlugin())
+            f.environments.value = EnvironmentSnapshot(listOf(testEnv()))
+
+            // restart() reads the fresh env for its instance and queues the start
+            // coroutine without running it; flipping the snapshot before pumping
+            // lands the stop inside the window the fresh lookup must catch.
+            f.manager.restart(testKey())
+            f.environments.value = EnvironmentSnapshot(
+                listOf(testEnv(status = EnvironmentStatus.Stopped)),
+            )
+            pumpUntil(dispatcher) {
+                f.manager.states.value[testKey()] == PluginServiceState.NotRunning
+            }
+
+            assertTrue(f.backend.starts.isEmpty())
+        } finally {
+            f.shutdown()
+        }
+    }
+
+    @Test
+    fun startServiceRunsAgainstTheFreshEnvironment() = runBlocking {
+        assumeShell()
+        val dispatcher = ManualDispatcher()
+        val f = Fixture(dispatcher)
+        try {
+            f.backend.supportedEnvs += 7
+            f.plugins.value = listOf(testPlugin())
+            f.environments.value = EnvironmentSnapshot(listOf(testEnv(storage = "1 GB")))
+
+            f.manager.restart(testKey())
+            f.environments.value = EnvironmentSnapshot(listOf(testEnv(storage = "2 GB")))
+            pumpUntil(dispatcher) {
+                f.manager.states.value[testKey()] is PluginServiceState.Running
+            }
+
+            assertEquals("2 GB", f.backend.starts.single().environment.storage)
+        } finally {
+            f.shutdown()
+        }
+    }
+
+    @Test
+    fun stopServiceRunsAgainstTheFreshEnvironment() = runBlocking {
+        assumeShell()
+        val f = Fixture()
+        try {
+            f.backend.supportedEnvs += 7
+            f.plugins.value = listOf(testPlugin())
+            f.environments.value = EnvironmentSnapshot(listOf(testEnv(storage = "1 GB")))
+            awaitRunning(f, testKey())
+
+            f.environments.value = EnvironmentSnapshot(listOf(testEnv(storage = "2 GB")))
+            f.manager.stopEnvironment(testEnv())
+
+            assertEquals("2 GB", f.backend.stops.single().environment.storage)
         } finally {
             f.shutdown()
         }

@@ -1560,6 +1560,33 @@ internal fun chrootRestorePending(envDir: File, runtime: RuntimeKind): Boolean =
     runtime == RuntimeKind.Chroot && !File(envDir, ChrootOwnership.RESTORED_NAME).isFile
 
 /**
+ * Whether a plugin script may launch a session inside [environment]. Only
+ * chroot needs the check: ruri's mounts live in the shared mount-master
+ * namespace and the environment's own lifecycle is the only thing that tears
+ * them down, so a script process on an environment that cannot own them —
+ * not running, or still owed its ownership restore — leaves them behind with
+ * no one to remove them, the same reason session records refuse those
+ * states. [viaSessionRecord] marks the `run: "session"` contribution path,
+ * which registers a terminal session right after its spec is built; like a
+ * terminal it may use a Ready environment, which then goes live and owns the
+ * mounts. Every other script call needs a running environment.
+ */
+internal fun pluginScriptSessionAllowed(
+    envDir: File,
+    environment: LinuxEnvironment,
+    viaSessionRecord: Boolean,
+): Boolean {
+    if (environment.runtime != RuntimeKind.Chroot) return true
+    if (chrootRestorePending(envDir, environment.runtime)) return false
+    return if (viaSessionRecord) {
+        environment.status == EnvironmentStatus.Running ||
+            environment.status == EnvironmentStatus.Ready
+    } else {
+        environment.status == EnvironmentStatus.Running
+    }
+}
+
+/**
  * Writes an empty marker file into [dir], creating it; false when the write fails so the
  * caller fails the operation honestly instead of losing the record that it already ran.
  */
