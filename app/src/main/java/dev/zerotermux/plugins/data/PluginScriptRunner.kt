@@ -6,7 +6,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
@@ -31,6 +30,8 @@ import dev.zerotermux.plugins.ScriptFailure
 import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.data.ChrootLaunch
+import dev.zerotermux.runtime.data.OutputBuffer
+import dev.zerotermux.runtime.data.ProcessOutputDrain
 import dev.zerotermux.runtime.feedStdinScript
 
 /**
@@ -53,10 +54,7 @@ import dev.zerotermux.runtime.feedStdinScript
  */
 internal object PluginScriptRunner {
 
-    private const val READ_BUFFER = 8 * 1024
     private const val EXIT_POLL_MS = 50L
-    private const val READER_GRACE_MS = 2_000L
-    private const val DRAIN_POLL_MS = 10L
     private const val KILL_WAIT_MS = 5_000L
     private const val PIDFILE_WAIT_MS = 3_000L
     private const val PID_POLL_MS = 10L
@@ -95,12 +93,9 @@ internal object PluginScriptRunner {
             val spawned = spawn(spec)
             writeRequestAsync(spawned.process, requestJson)
             val decoder = PluginScriptProtocol.StreamDecoder()
-            val stdout = LineReader(spawned.process.inputStream, maxOutput, onOverflow = {
-                killTree(spawned, force = true)
-            }) { line ->
+            val pipes = openPipes(spawned, maxOutput) { line ->
                 decoder.feed(line, onEvent)
             }
-            val stderr = PipeReader(spawned.process.errorStream, keepTail = true)
             try {
                 val timedOut = !awaitExit(spawned.process, timeoutMs)
                 if (timedOut) {
@@ -113,17 +108,19 @@ internal object PluginScriptRunner {
                 }
                 // A script can leave grandchildren holding the pipes open, so EOF
                 // may never arrive; finish() drains whatever is buffered instead.
-                finishReaders(stdout, stderr)
+                finishReaders(pipes)
                 PluginScriptProtocol.interpret(
                     exitCode = if (spawned.process.isAlive) -1 else spawned.process.exitValue(),
                     timedOut = timedOut,
-                    stdoutOverflowed = stdout.overflowed(),
+                    stdoutOverflowed = pipes.lines.overflowed(),
                     decoder = decoder,
-                    stderrTail = stderr.text(),
+                    stderrTail = pipes.stderrTail.text(),
                 )
             } catch (e: CancellationException) {
                 killTree(spawned, force = true)
                 runCatching { spawned.process.waitFor(KILL_WAIT_MS, TimeUnit.MILLISECONDS) }
+                // Nobody will finish the drains now; closing the pipes ends their poll loop.
+                closePipes(spawned.process)
                 throw e
             }
         }
@@ -153,21 +150,18 @@ internal object PluginScriptRunner {
             writeRequestAsync(spawned.process, requestJson)
             val decoder = PluginScriptProtocol.StreamDecoder(eventsAfterResponse = true)
             val events = MutableSharedFlow<PluginScriptEvent>(extraBufferCapacity = 64)
-            val stdout = LineReader(spawned.process.inputStream, maxOutput, onOverflow = {
-                killTree(spawned, force = true)
-            }) { line ->
+            val pipes = openPipes(spawned, maxOutput) { line ->
                 decoder.feed(line) { event ->
                     events.tryEmit(event)
                     onEvent(event)
                 }
             }
-            val stderr = PipeReader(spawned.process.errorStream, keepTail = true)
             var ready = false
-            // Every failure below reads pipe output the reader threads may still be
-            // draining; they get the same bounded grace run() gives them so a fast
+            // Every failure below reads pipe output the drain threads may still be
+            // collecting; they get the same bounded grace run() gives them so a fast
             // exit cannot lose its last lines.
             suspend fun drainStderr() {
-                stderr.finish()
+                pipes.stderr.finish()
             }
             try {
                 val deadline = System.nanoTime() +
@@ -191,7 +185,7 @@ internal object PluginScriptRunner {
                         PersistentScriptResult.Failed(
                             ScriptFailure(
                                 ScriptFailureKind.InvalidJson,
-                                stderrTail = stderr.text(),
+                                stderrTail = pipes.stderrTail.text(),
                                 detail = decoder.invalid,
                             ),
                         )
@@ -206,7 +200,7 @@ internal object PluginScriptRunner {
                         awaitExit(spawned.process, KILL_WAIT_MS)
                         drainStderr()
                         PersistentScriptResult.Failed(
-                            ScriptFailure(ScriptFailureKind.Timeout, stderrTail = stderr.text()),
+                            ScriptFailure(ScriptFailureKind.Timeout, stderrTail = pipes.stderrTail.text()),
                         )
                     }
                     else -> {
@@ -214,16 +208,16 @@ internal object PluginScriptRunner {
                         // through the normal rules so an `ok: false` reply survives. finish()
                         // drains both pipes: the response may have arrived just before the exit
                         // the poll noticed, newline or not.
-                        finishReaders(stdout, stderr)
+                        finishReaders(pipes)
                         // This branch only runs once isAlive() reported dead, so
                         // exitValue() is safe; anything else would be a bug worth
                         // surfacing instead of papering over with a fake exit code.
                         PersistentScriptResult.Failed(
                             PluginScriptProtocol.exitedEarlyFailure(
                                 exitCode = spawned.process.exitValue(),
-                                stdoutOverflowed = stdout.overflowed(),
+                                stdoutOverflowed = pipes.lines.overflowed(),
                                 decoder = decoder,
-                                stderrTail = stderr.text(),
+                                stderrTail = pipes.stderrTail.text(),
                             ),
                         )
                     }
@@ -231,6 +225,8 @@ internal object PluginScriptRunner {
             } catch (e: CancellationException) {
                 killTree(spawned, force = true)
                 runCatching { spawned.process.waitFor(KILL_WAIT_MS, TimeUnit.MILLISECONDS) }
+                // Nobody will finish the drains now; closing the pipes ends their poll loop.
+                closePipes(spawned.process)
                 throw e
             } finally {
                 // A ready call keeps its pipes: the supervisor may keep writing, and closing
@@ -259,13 +255,10 @@ internal object PluginScriptRunner {
             val spawned = spawn(spec)
             writeRequestAsync(spawned.process, requestJson)
             val decoder = PluginScriptProtocol.StreamDecoder()
-            val stdout = LineReader(spawned.process.inputStream, maxOutput, onOverflow = {
-                killTree(spawned, force = true)
-            }) { line ->
+            val pipes = openPipes(spawned, maxOutput) { line ->
                 decoder.feed(line, onEvent)
             }
-            val stderr = PipeReader(spawned.process.errorStream, keepTail = true)
-            BackgroundScriptCall(spawned, decoder, stdout, stderr)
+            BackgroundScriptCall(spawned, decoder, pipes)
         }
     }
 
@@ -281,19 +274,51 @@ internal object PluginScriptRunner {
         runInterruptible { process.waitFor() }
     }
 
-    /** Drains both readers, side by side so one stuck pipe cannot double the delay. */
-    private suspend fun finishReaders(stdout: LineReader, stderr: PipeReader) =
+    /** Drains both pipes, side by side so one stuck pipe cannot double the delay. */
+    private suspend fun finishReaders(pipes: ScriptPipes) =
         coroutineScope {
-            val outDone = async { stdout.finish() }
-            val errDone = async { stderr.finish() }
+            val outDone = async { pipes.stdout.finish() }
+            val errDone = async { pipes.stderr.finish() }
             outDone.await()
             errDone.await()
+            // The drain ended: a last line without a newline is still an answer.
+            pipes.lines.finish()
         }
 
-    /** Closes the process's pipes; the readers' blocked reads then end and their last lines still arrive. */
+    /**
+     * Starts the two output drains of [spawned]: stdout into [LineSplitter] for the
+     * decoder, stderr into a bounded tail. [onOverflow] fires once when stdout
+     * passes [maxOutput]; it kills the tree like an over-cap script always did.
+     */
+    private fun openPipes(
+        spawned: Spawned,
+        maxOutput: Int,
+        onLine: (String) -> Unit,
+    ): ScriptPipes {
+        val lines = LineSplitter(maxOutput, onOverflow = {
+            killTree(spawned, force = true)
+        }, onLine = onLine)
+        val stderrTail = OutputBuffer(PluginScriptProtocol.STDERR_TAIL_BYTES, keepTail = true)
+        return ScriptPipes(
+            stdout = ProcessOutputDrain(spawned.process.inputStream, lines::accept).also { it.start() },
+            stderr = ProcessOutputDrain(spawned.process.errorStream, stderrTail::accept).also { it.start() },
+            lines = lines,
+            stderrTail = stderrTail,
+        )
+    }
+
+    /** Closes the process's pipes at teardown; a stream a drain already closed is fine. */
     private fun closePipes(process: Process) {
-        runCatching { process.inputStream.close() }
-        runCatching { process.errorStream.close() }
+        closeQuietly(process.inputStream)
+        closeQuietly(process.errorStream)
+    }
+
+    private fun closeQuietly(stream: InputStream) {
+        try {
+            stream.close()
+        } catch (e: IOException) {
+            // Teardown closes unconditionally: an already-closed or broken pipe is not an error.
+        }
     }
 
     /**
@@ -332,8 +357,8 @@ internal object PluginScriptRunner {
             }
             if (!exited) killTree(spawned, force = true)
             awaitExit(spawned.process, KILL_WAIT_MS)
-            runCatching { spawned.process.inputStream.close() }
-            runCatching { spawned.process.errorStream.close() }
+            closeQuietly(spawned.process.inputStream)
+            closeQuietly(spawned.process.errorStream)
         }
     }
 
@@ -346,8 +371,7 @@ internal object PluginScriptRunner {
     class BackgroundScriptCall internal constructor(
         private val spawned: Spawned,
         private val decoder: PluginScriptProtocol.StreamDecoder,
-        private val stdout: LineReader,
-        private val stderr: PipeReader,
+        private val pipes: ScriptPipes,
     ) {
         private val cancelRequested = AtomicBoolean(false)
         private val done: Deferred<BackgroundScriptResult> = backgroundScope.async { finish() }
@@ -367,15 +391,15 @@ internal object PluginScriptRunner {
             awaitExit(spawned.process)
             // Same drain as run(): grandchildren may hold the pipes open, so EOF
             // may never arrive; finish() takes whatever is buffered.
-            finishReaders(stdout, stderr)
+            finishReaders(pipes)
             if (cancelRequested.get()) return BackgroundScriptResult.Cancelled
             return when (
                 val result = PluginScriptProtocol.interpret(
                     exitCode = if (spawned.process.isAlive) -1 else spawned.process.exitValue(),
                     timedOut = false,
-                    stdoutOverflowed = stdout.overflowed(),
+                    stdoutOverflowed = pipes.lines.overflowed(),
                     decoder = decoder,
-                    stderrTail = stderr.text(),
+                    stderrTail = pipes.stderrTail.text(),
                 )
             ) {
                 is PluginScriptResult.Responded ->
@@ -596,104 +620,30 @@ internal object PluginScriptRunner {
     }
 
     /**
-     * Reads one pipe on a daemon thread so the caller can stop waiting instead of
-     * hanging on a writer that outlives the process. [limit] caps the bytes kept
-     * for standard output (past it [onOverflow] fires once); [keepTail] keeps only
-     * the last [PluginScriptProtocol.STDERR_TAIL_BYTES] for standard error.
-     *
-     * The drain polls [InputStream.available] instead of blocking in read(): a
-     * descendant can keep the pipe open after the process exits, so EOF may never
-     * arrive and closing our end does not reliably wake a reader already blocked
-     * on it. Polling takes whatever is buffered; [finish] stops the thread after
-     * one last sweep, so the final bytes are never stranded behind a held-open
-     * pipe.
+     * The drained output side of one spawned script: [stdout] feeds [lines] for
+     * the decoder and [stderr] feeds [stderrTail]. Both drains are
+     * [ProcessOutputDrain]s — they poll instead of blocking so a descendant
+     * holding the pipes cannot strand the last bytes.
      */
-    class PipeReader(
-        private val input: InputStream,
-        private val limit: Int = Int.MAX_VALUE,
-        private val keepTail: Boolean = false,
-        private val onOverflow: (() -> Unit)? = null,
-    ) {
-        private val buffer = ByteArrayOutputStream()
-        private var overflowed = false
-        private val done = CountDownLatch(1)
-        @Volatile private var finishing = false
-
-        init {
-            thread(isDaemon = true, name = "plugin-script-pipe") {
-                val chunk = ByteArray(READ_BUFFER)
-                try {
-                    while (true) {
-                        var idle = true
-                        while (true) {
-                            val avail = input.available()
-                            if (avail <= 0) break
-                            val read = input.read(chunk, 0, minOf(chunk.size, avail))
-                            if (read <= 0) break
-                            idle = false
-                            store(chunk, read)
-                        }
-                        if (finishing) break
-                        if (idle) Thread.sleep(DRAIN_POLL_MS)
-                    }
-                } catch (e: IOException) {
-                    // the stream was closed after the process died
-                } finally {
-                    done.countDown()
-                }
-            }
-        }
-
-        private fun store(chunk: ByteArray, read: Int) {
-            var overflowNow = false
-            synchronized(buffer) {
-                if (!overflowed) {
-                    buffer.write(chunk, 0, read)
-                    if (keepTail && buffer.size() > PluginScriptProtocol.STDERR_TAIL_BYTES) {
-                        val all = buffer.toByteArray()
-                        buffer.reset()
-                        buffer.write(
-                            all,
-                            all.size - PluginScriptProtocol.STDERR_TAIL_BYTES,
-                            PluginScriptProtocol.STDERR_TAIL_BYTES,
-                        )
-                    } else if (!keepTail && buffer.size() > limit) {
-                        overflowed = true
-                        overflowNow = true
-                    }
-                }
-            }
-            if (overflowNow) onOverflow?.invoke()
-        }
-
-        /** Stops draining and waits, bounded, for the last buffered bytes. */
-        fun finish() {
-            finishing = true
-            done.await(READER_GRACE_MS, TimeUnit.MILLISECONDS)
-            runCatching { input.close() }
-        }
-
-        fun text(): String = synchronized(buffer) { String(buffer.toByteArray(), StandardCharsets.UTF_8) }
-
-        fun overflowed(): Boolean = synchronized(buffer) { overflowed }
-    }
+    class ScriptPipes(
+        val stdout: ProcessOutputDrain,
+        val stderr: ProcessOutputDrain,
+        val lines: LineSplitter,
+        val stderrTail: OutputBuffer,
+    )
 
     /**
-     * Reads standard output as JSON Lines: bytes accumulate until a `\n` and each complete
-     * line goes to [onLine]; a trailing line without a newline is delivered when the drain
-     * ends — at pipe close, or when [finish] stops it after the process exited. The byte
-     * count is capped at [limit] — past it [onOverflow] fires once and further lines are
-     * dropped while the pipe keeps draining so a runaway script cannot block on a full
-     * buffer. `\n` never occurs inside a multi-byte UTF-8 sequence, so splitting on it
-     * cannot cut a character in half.
-     *
-     * Like [PipeReader] the drain polls [InputStream.available] instead of blocking in
-     * read(): a descendant can keep the pipe open after the process exits, so EOF may
-     * never arrive. [finish] stops the thread after one last sweep and the pending
-     * tail is still delivered, newline or not.
+     * Splits the bytes a [ProcessOutputDrain] delivers into lines for [onLine]:
+     * bytes accumulate until a `\n` and each complete line goes out at once; a
+     * trailing line without a newline is delivered by [finish] once the drain
+     * ends — at pipe close, or when the process exited and its pipes are done.
+     * The byte count is capped at [limit] — past it [onOverflow] fires once and
+     * further lines are dropped while the drain keeps running so a runaway
+     * script cannot block on a full buffer. `\n` never occurs inside a
+     * multi-byte UTF-8 sequence, so splitting on it cannot cut a character in
+     * half.
      */
-    class LineReader(
-        private val input: InputStream,
+    class LineSplitter(
         private val limit: Int,
         private val onOverflow: (() -> Unit)? = null,
         private val onLine: (String) -> Unit,
@@ -701,92 +651,56 @@ internal object PluginScriptRunner {
         private val pending = ByteArrayOutputStream()
         private var total = 0
         private var overflowed = false
-        private val done = CountDownLatch(1)
-        @Volatile private var finishing = false
 
-        init {
-            thread(isDaemon = true, name = "plugin-script-lines") {
-                val chunk = ByteArray(READ_BUFFER)
-                try {
-                    while (true) {
-                        var idle = true
-                        while (true) {
-                            val avail = input.available()
-                            if (avail <= 0) break
-                            val read = input.read(chunk, 0, minOf(chunk.size, avail))
-                            if (read <= 0) break
-                            idle = false
-                            processChunk(chunk, read)
-                        }
-                        if (finishing) break
-                        if (idle) Thread.sleep(DRAIN_POLL_MS)
-                    }
-                } catch (e: IOException) {
-                    // the stream was closed after the process died
-                } finally {
-                    // The last line may end at EOF without a newline — or at finish().
-                    synchronized(pending) {
-                        if (pending.size() > 0 && !overflowed) {
-                            onLine(String(pending.toByteArray(), StandardCharsets.UTF_8))
-                        }
-                    }
-                    done.countDown()
-                }
-            }
-        }
-
-        private fun processChunk(chunk: ByteArray, read: Int) {
-            var start = 0
-            for (i in 0 until read) {
+        @Synchronized
+        fun accept(chunk: ByteArray, offset: Int, length: Int) {
+            var start = offset
+            val end = offset + length
+            for (i in offset until end) {
                 if (chunk[i] != '\n'.code.toByte()) continue
                 emit(chunk, start, i)
                 start = i + 1
             }
-            if (start < read) append(chunk, start, read)
+            if (start < end) append(chunk, start, end)
         }
 
-        private fun append(chunk: ByteArray, from: Int, to: Int) {
-            var overflowNow = false
-            synchronized(pending) {
-                if (overflowed) return
-                total += to - from
-                if (total > limit) {
-                    overflowed = true
-                    overflowNow = true
-                    pending.reset()
-                } else {
-                    pending.write(chunk, from, to - from)
-                }
+        /** The drain ended: a last line without a newline is still an answer. */
+        @Synchronized
+        fun finish() {
+            if (pending.size() > 0 && !overflowed) {
+                onLine(String(pending.toByteArray(), StandardCharsets.UTF_8))
             }
-            if (overflowNow) onOverflow?.invoke()
+            pending.reset()
+        }
+
+        @Synchronized
+        fun overflowed(): Boolean = overflowed
+
+        private fun append(chunk: ByteArray, from: Int, to: Int) {
+            if (overflowed) return
+            total += to - from
+            if (total > limit) {
+                overflowed = true
+                pending.reset()
+                onOverflow?.invoke()
+            } else {
+                pending.write(chunk, from, to - from)
+            }
         }
 
         private fun emit(chunk: ByteArray, from: Int, to: Int) {
-            var overflowNow = false
-            synchronized(pending) {
-                if (overflowed) return
-                total += to - from + 1 // the newline itself counts toward the cap
-                if (total > limit) {
-                    overflowed = true
-                    overflowNow = true
-                    pending.reset()
-                } else {
-                    pending.write(chunk, from, to - from)
-                    onLine(String(pending.toByteArray(), StandardCharsets.UTF_8))
-                    pending.reset()
-                }
+            if (overflowed) return
+            total += to - from + 1 // the newline itself counts toward the cap
+            if (total > limit) {
+                overflowed = true
+                pending.reset()
+                onOverflow?.invoke()
+            } else {
+                pending.write(chunk, from, to - from)
+                onLine(String(pending.toByteArray(), StandardCharsets.UTF_8))
+                pending.reset()
             }
-            if (overflowNow) onOverflow?.invoke()
         }
-
-        /** Stops draining and waits, bounded, for the last buffered bytes. */
-        fun finish() {
-            finishing = true
-            done.await(READER_GRACE_MS, TimeUnit.MILLISECONDS)
-            runCatching { input.close() }
-        }
-
-        fun overflowed(): Boolean = synchronized(pending) { overflowed }
     }
 
 }

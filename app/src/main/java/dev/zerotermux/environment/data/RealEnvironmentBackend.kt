@@ -41,6 +41,8 @@ import dev.zerotermux.runtime.ChrootTeardownStep
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.data.ChrootLaunch
+import dev.zerotermux.runtime.data.OutputBuffer
+import dev.zerotermux.runtime.data.ProcessOutputDrain
 import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.feedStdinScript
 import dev.zerotermux.terminal.data.SessionHost
@@ -1451,18 +1453,21 @@ internal suspend fun runLaunchSpec(spec: LaunchSpec, timeoutMs: Long): LaunchOut
             return@withContext LaunchOutcome(spec.executable, false, false, null, e.toString())
         }
         process.feedStdinScript(spec)
-        val output = ProcessOutputDrain(process, LAUNCH_OUTPUT_LIMIT).also { it.start() }
+        val output = OutputBuffer(LAUNCH_OUTPUT_LIMIT)
+        val drain = ProcessOutputDrain(process.inputStream, output::accept)
+        drain.start()
         val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
         if (!finished) {
             process.destroyForcibly()
             process.waitFor(10, TimeUnit.SECONDS)
         }
+        drain.finish()
         LaunchOutcome(
             suPath = spec.executable,
             spawned = true,
             timedOut = !finished,
             exitCode = if (finished) process.exitValue() else null,
-            output = output.finish().ifEmpty { null },
+            output = output.text().ifEmpty { null },
         )
     }
 

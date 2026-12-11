@@ -11,12 +11,12 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.suOutputHead
 import dev.zerotermux.runtime.ElfArchitecture
+import dev.zerotermux.runtime.data.OutputBuffer
+import dev.zerotermux.runtime.data.ProcessOutputDrain
 import dev.zerotermux.runtime.data.elfArchitecture
 import dev.zerotermux.runtime.data.findSuPath
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -286,15 +286,18 @@ internal class RuntimeProbe(context: Context) {
         } catch (e: Exception) {
             return null
         }
-        val output = ProcessOutputDrain(process, OUTPUT_LIMIT).also { it.start() }
+        val output = OutputBuffer(OUTPUT_LIMIT)
+        val drain = ProcessOutputDrain(process.inputStream, output::accept)
+        drain.start()
         val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
         if (!finished) {
             process.destroyForcibly()
             process.waitFor(5, TimeUnit.SECONDS)
-            output.finish()
+            drain.finish()
             return null
         }
-        return ProcessResult(process.exitValue(), output.finish())
+        drain.finish()
+        return ProcessResult(process.exitValue(), output.text())
     }
 
     private companion object {
@@ -350,92 +353,6 @@ internal data class SuProbeResult(
 private const val PROBE_OUTPUT_LIMIT = 64 * 1024
 
 /**
- * Drains a child process' output without relying on end of file: a descendant can
- * keep the pipe open after the child exits, so EOF may never arrive — and closing
- * our end does not reliably wake a reader already blocked on it. The drain thread
- * polls [java.io.InputStream.available], which never blocks, appends every byte it
- * finds, and [finish] stops it after one last sweep; whatever the child wrote is
- * captured whole, newline or not.
- */
-internal class ProcessOutputDrain(
-    private val process: Process,
-    private val limit: Int,
-) {
-    private val buffer = ByteArrayOutputStream()
-    @Volatile private var finishing = false
-    private val done = CountDownLatch(1)
-
-    private val thread = Thread({
-        val input = process.inputStream
-        val chunk = ByteArray(DRAIN_CHUNK)
-        try {
-            while (true) {
-                var idle = true
-                while (true) {
-                    val avail = input.available()
-                    if (avail <= 0) break
-                    val read = input.read(chunk, 0, minOf(chunk.size, avail))
-                    if (read <= 0) break
-                    idle = false
-                    append(chunk, 0, read)
-                }
-                if (finishing) break
-                if (idle) Thread.sleep(DRAIN_POLL_MS)
-            }
-        } catch (e: Exception) {
-            // A closed stream ends the drain; what was captured stays.
-        } finally {
-            done.countDown()
-        }
-    }).apply { isDaemon = true }
-
-    fun start() {
-        thread.start()
-    }
-
-    /** Stops draining and returns the captured output, bounded to [limit] bytes. */
-    fun finish(): String {
-        finishing = true
-        done.await(DRAIN_WAIT_MS, TimeUnit.MILLISECONDS)
-        drainRemaining()
-        runCatching { process.inputStream.close() }
-        return synchronized(buffer) { String(buffer.toByteArray(), Charsets.UTF_8) }
-    }
-
-    /**
-     * Takes whatever the drain thread has not consumed yet; safe beside it — a byte
-     * read once is appended once. Bounded so a flooding descendant cannot spin here.
-     */
-    private fun drainRemaining() {
-        val input = process.inputStream
-        val chunk = ByteArray(DRAIN_CHUNK)
-        var sweeps = 0
-        while (sweeps++ < MAX_DRAIN_SWEEPS) {
-            val avail = runCatching { input.available() }.getOrDefault(0)
-            if (avail <= 0) return
-            val read = runCatching { input.read(chunk, 0, minOf(chunk.size, avail)) }
-                .getOrDefault(-1)
-            if (read <= 0) return
-            append(chunk, 0, read)
-        }
-    }
-
-    private fun append(chunk: ByteArray, from: Int, to: Int) {
-        synchronized(buffer) {
-            val room = limit - buffer.size()
-            if (room > 0) buffer.write(chunk, from, minOf(to - from, room))
-        }
-    }
-
-    private companion object {
-        const val DRAIN_CHUNK = 8 * 1024
-        const val DRAIN_POLL_MS = 10L
-        const val DRAIN_WAIT_MS = 2_000L
-        const val MAX_DRAIN_SWEEPS = 64
-    }
-}
-
-/**
  * The libsu-style root probe (topjohnwu/libsu `ShellImpl.shellCheck`): spawn [suPath]
  * with the caller's environment intact — KernelSU's su rebuilds PATH from what it
  * inherits, so a cleared environment leaves it only its own bin directory — then write
@@ -469,18 +386,21 @@ internal fun probeSu(
     } catch (e: IOException) {
         // The su may exit before reading its commands; its exit status describes that.
     }
-    val output = ProcessOutputDrain(process, PROBE_OUTPUT_LIMIT).also { it.start() }
+    val output = OutputBuffer(PROBE_OUTPUT_LIMIT)
+    val drain = ProcessOutputDrain(process.inputStream, output::accept)
+    drain.start()
     val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
     if (!finished) {
         process.destroyForcibly()
         process.waitFor(5, TimeUnit.SECONDS)
     }
+    drain.finish()
     return SuProbeResult(
         suPath = suPath,
         spawned = true,
         exitCode = if (finished) process.exitValue() else null,
         timedOut = !finished,
-        output = output.finish(),
+        output = output.text(),
     )
 }
 
