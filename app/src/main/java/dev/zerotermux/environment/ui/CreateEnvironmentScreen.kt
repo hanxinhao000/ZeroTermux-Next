@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
@@ -171,6 +172,8 @@ internal fun CreateEnvironmentScreen(
     var distribution by rememberSaveable { mutableStateOf(initialPackage?.distribution ?: Distribution.Debian) }
     var name by rememberSaveable { mutableStateOf(initialName) }
     var profileId by rememberSaveable { mutableStateOf<String?>(null) }
+    // A runtime picked for a package exported under chroot, waiting for the warning to be confirmed.
+    var leavingChrootFor by rememberSaveable { mutableStateOf<RuntimeKind?>(null) }
     // The first runtime the package allows that this device can run.
     var runtime by rememberSaveable {
         mutableStateOf(defaultRuntime(checks, initialPackage?.runtimes))
@@ -553,12 +556,22 @@ internal fun CreateEnvironmentScreen(
                                 }.orEmpty()
                                 val selectedPlugin = pickedPluginRuntime
                                     ?.takeIf { ref -> pluginOptions.any { it.ref == ref } }
+                                // A package exported under chroot was packed by root with real owners;
+                                // under PRoot or chroot-ng some programs may not run, so picking one of
+                                // them asks first, as the owner decided. The pick waits in
+                                // leavingChrootFor until confirmed.
+                                val packedUnderChroot =
+                                    (probedDistro?.inspection as? BackupInspection.Distro)?.runtime == RuntimeKind.Chroot
                                 RuntimeChoice(
                                     selected = if (selectedPlugin != null) RuntimeKind.Plugin else runtime,
                                     onSelect = {
-                                        runtime = it
-                                        // A profile belongs to one runtime; a new runtime starts from its default.
-                                        profileId = null
+                                        if (packedUnderChroot && it != RuntimeKind.Chroot && it != runtime) {
+                                            leavingChrootFor = it
+                                        } else {
+                                            runtime = it
+                                            // A profile belongs to one runtime; a new runtime starts from its default.
+                                            profileId = null
+                                        }
                                     },
                                     chrootCanLeave = chrootCanLeave,
                                     checks = checks,
@@ -574,6 +587,29 @@ internal fun CreateEnvironmentScreen(
                                         }
                                     },
                                 )
+                                leavingChrootFor?.let { picked ->
+                                    AlertDialog(
+                                        onDismissRequest = { leavingChrootFor = null },
+                                        title = {
+                                            Text(stringResource(R.string.runtime_switch_title, stringResource(picked.shortLabel)))
+                                        },
+                                        text = { Text(stringResource(R.string.import_from_chroot_body)) },
+                                        dismissButton = {
+                                            ActionTextButton(onClick = { leavingChrootFor = null }) {
+                                                Text(stringResource(R.string.cancel))
+                                            }
+                                        },
+                                        confirmButton = {
+                                            ActionTextButton(
+                                                onClick = {
+                                                    runtime = picked
+                                                    profileId = null
+                                                    leavingChrootFor = null
+                                                },
+                                            ) { Text(stringResource(R.string.runtime_switch_confirm)) }
+                                        },
+                                    )
+                                }
                             }
                             RuntimeProfileField(
                                 runtime = if (pickedPluginRuntime != null) RuntimeKind.Plugin else runtime,
