@@ -47,14 +47,30 @@ internal object ChrootHardlinks {
      * them, followed by lines removing the dangling indirections a crashed earlier run
      * could leave. Every member symlink found is re-linked onto the backing file: the
      * ".CCCC" count suffix is PRoot's own bookkeeping and plays no part in the restore.
+     * [mountPoints] are the canonical paths from the mount table: a mounted directory
+     * holds another filesystem's files, so the scan does not enter it — an ln/rm line
+     * aimed through a bind mount would rewrite files that are not the environment's.
      */
-    fun plan(rootfsDir: File): String {
+    fun plan(rootfsDir: File, mountPoints: Set<String> = procMountPoints()): String {
         val root = rootfsDir.toPath().toAbsolutePath().normalize()
         val canonicalRoot = rootfsDir.canonicalFile.toPath()
         val indirections = mutableListOf<Indirection>()
         val dangling = mutableListOf<Pair<Path, String>>()
         val memberTargets = mutableMapOf<String, MutableList<Path>>()
         Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
+            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                // A path on the mount table is a mount point: what sits inside belongs to
+                // the mounted filesystem. The real path resolves the spelling /proc/mounts
+                // recorded, which can differ from the walked path's through symlinks; an
+                // entry that cannot be resolved keeps the old descend behavior.
+                if (dir != root &&
+                    runCatching { dir.toRealPath().toString() }.getOrNull() in mountPoints
+                ) {
+                    return FileVisitResult.SKIP_SUBTREE
+                }
+                return FileVisitResult.CONTINUE
+            }
+
             override fun visitFile(path: Path, attrs: BasicFileAttributes): FileVisitResult {
                 // The rootfs can hold entries the app may not inspect: ruri plants
                 // absolute links like etc/mtab -> /proc/mounts as root, and SELinux

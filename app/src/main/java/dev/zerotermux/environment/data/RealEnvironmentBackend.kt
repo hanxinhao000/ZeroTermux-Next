@@ -1662,7 +1662,7 @@ private fun posixFileStat(file: File): FileStat? = runCatching {
  * what sits inside belongs to the mounted filesystem, not to the environment. Paths with
  * spaces arrive octal-escaped (\040) and are unescaped before resolving.
  */
-private fun procMountPoints(): Set<String> = runCatching {
+internal fun procMountPoints(): Set<String> = runCatching {
     File("/proc/self/mounts").useLines { lines ->
         lines.mapNotNullTo(HashSet()) { line ->
             val point = line.substringAfter(' ').substringBefore(' ')

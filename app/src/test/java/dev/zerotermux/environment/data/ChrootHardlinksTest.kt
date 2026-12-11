@@ -221,6 +221,29 @@ class ChrootHardlinksTest {
     }
 
     @Test
+    fun mountedDirectoriesAreNotScanned() {
+        assumePosix()
+        val rootfs = temporaryFolder.newFolder("rootfs")
+        writeGroup(rootfs, "bin", "tool", listOf("tool", "tool2"), "elf")
+        // A bind mount inside the rootfs — /sdcard or a leaked plugin directory —
+        // holds another filesystem's files; scanning it could emit ln/rm lines
+        // against files that are not the environment's.
+        val mounted = File(rootfs, "mnt/foreign")
+        writeGroup(rootfs, "mnt/foreign", "alien", listOf("alien1", "alien2"), "not-ours")
+
+        val script = ChrootHardlinks.plan(
+            rootfs,
+            setOf(mounted.canonicalPath, File(rootfs, "mnt").canonicalPath),
+        )
+
+        assertTrue(script.contains("bin/tool"))
+        assertFalse(script.contains("alien"))
+        assertFalse(script.contains("mnt/foreign"))
+        // The mounted tree is left completely alone.
+        assertTrue(Files.isSymbolicLink(File(mounted, ".l2s.alien0001").toPath()))
+    }
+
+    @Test
     fun ordinarySymlinksAndFilesAreUntouched() {
         assumePosix()
         val rootfs = temporaryFolder.newFolder("rootfs")
