@@ -13,6 +13,7 @@ import android.provider.DocumentsProvider
 import android.webkit.MimeTypeMap
 import dev.zerotermux.R
 import dev.zerotermux.common.deleteTree
+import dev.zerotermux.common.listDirEntries
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.label
@@ -23,6 +24,7 @@ import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.Path
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -129,9 +131,15 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
         val parent = resolve(parentDocumentId)
         if (!parent.file.isDirectory) throw FileNotFoundException(parentDocumentId)
         val cursor = MatrixCursor(projection ?: DEFAULT_DOCUMENT_PROJECTION)
-        parent.file.listFiles()?.sortedBy { it.name }?.forEach { child ->
-            addRow(cursor, Resolved(parent.environment, childPath(parent.path, child.name), child))
-        }
+        // nio listing: File.listFiles aborts the provider's process on names that are not
+        // valid modified UTF-8. Such a name shows with replacement characters and its
+        // document ID cannot resolve back, so operations on it fail as not-found.
+        listDirEntries(parent.file.toPath())
+            .sortedBy { it.fileName.toString() }
+            .forEach { child ->
+                val name = child.fileName.toString()
+                addRow(cursor, Resolved(parent.environment, childPath(parent.path, name), File(parent.file, name)))
+            }
         return cursor
     }
 
@@ -187,7 +195,7 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
         if (isInsideRoot(source.file, targetParent.file)) throw FileNotFoundException(targetParentDocumentId)
         val target = uniqueChild(targetParent.file, source.file.name)
         try {
-            copyTree(source.file, target)
+            copyTree(source.file.toPath(), target.toPath())
         } catch (e: IOException) {
             throw FileNotFoundException(sourceDocumentId)
         }
@@ -277,12 +285,14 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
         return isInsideRoot(home, file)
     }
 
-    private fun copyTree(source: File, target: File) {
-        if (source.isDirectory && !Files.isSymbolicLink(source.toPath())) {
-            if (!target.mkdir()) throw IOException(source.path)
-            source.listFiles()?.forEach { copyTree(it, File(target, it.name)) }
+    private fun copyTree(source: Path, target: Path) {
+        if (Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)) {
+            Files.createDirectory(target)
+            // Paths keep dirent bytes end to end, so names java.io cannot represent
+            // still copy under their real names.
+            listDirEntries(source).forEach { copyTree(it, target.resolve(it.fileName)) }
         } else {
-            Files.copy(source.toPath(), target.toPath(), LinkOption.NOFOLLOW_LINKS)
+            Files.copy(source, target, LinkOption.NOFOLLOW_LINKS)
         }
     }
 

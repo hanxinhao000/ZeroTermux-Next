@@ -1,11 +1,13 @@
 package dev.zerotermux.environment.data
 
+import dev.zerotermux.common.listDirEntries
 import dev.zerotermux.environment.formatBytes
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -115,6 +117,41 @@ class EnvironmentSizesTest {
             File(root, "c.bin") to FileStat(1, 11, 1, 7),
         )
         assertEquals(112L, directorySizeBytes(root, emptySet()) { stats[it] })
+    }
+
+    @Test
+    fun `directory size survives names that are not valid UTF-8`() {
+        // java.io cannot mint such names — every String encodes as UTF-8 — while a Linux
+        // guest creates them freely. On Android, File.listFiles on one aborts the whole
+        // process; the walk must stay on byte-preserving nio Paths instead. Filesystems
+        // that reject non-UTF-8 names outright (macOS) cannot express the scenario.
+        assumeTrue("python3 needed to mint raw-byte names", python3Works())
+        val root = folder.newFolder("env")
+        assumeTrue("filesystem refuses raw-byte names", mintRawByteTree(root))
+        // badname-\xff\xfe holds one byte; "link" points at it, so the link's own size is
+        // the target path's 10 bytes while the target's content never counts.
+        assertEquals(11L, directorySizeBytes(root))
+        assertEquals(2, listDirEntries(root.toPath()).size)
+    }
+
+    private fun python3Works(): Boolean = runCatching {
+        ProcessBuilder("python3", "-c", "pass").start().waitFor() == 0
+    }.getOrDefault(false)
+
+    private fun mintRawByteTree(root: File): Boolean {
+        val script = """
+            import os, sys
+            d = os.fsencode(sys.argv[1])
+            name = b"badname-\xff\xfe"
+            fd = os.open(os.path.join(d, name), os.O_WRONLY | os.O_CREAT, 0o644)
+            os.write(fd, b"x")
+            os.close(fd)
+            os.symlink(name, os.path.join(d, b"link"))
+        """.trimIndent()
+        return runCatching {
+            ProcessBuilder("python3", "-c", script, root.absolutePath)
+                .redirectErrorStream(true).start().waitFor() == 0
+        }.getOrDefault(false)
     }
 
     @Test

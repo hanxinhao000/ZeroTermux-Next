@@ -8,6 +8,7 @@ import android.provider.DocumentsContract
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.zerotermux.common.deleteTree
+import dev.zerotermux.common.listDirEntries
 import dev.zerotermux.environment.ExportJob
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeKind
@@ -416,14 +417,16 @@ internal class EnvironmentExporter(
 
     /**
      * Top-level names under [rootfs] that belong in the package: everything except the
-     * pseudo-filesystems runtime.md keeps out and the export meta dir itself.
+     * pseudo-filesystems runtime.md keeps out and the export meta dir itself. The listing
+     * stays on nio Paths because File.listFiles aborts the process on names that are not
+     * valid modified UTF-8; such a name reaches tar with replacement characters and the
+     * pack fails honestly instead of crashing.
      */
     private fun rootfsTopEntries(rootfs: File): List<String> =
-        rootfs.listFiles()
-            ?.map { it.name }
-            ?.filter { it !in EXPORT_EXCLUDED_TOP }
-            ?.sorted()
-            .orEmpty()
+        listDirEntries(rootfs.toPath())
+            .map { it.fileName.toString() }
+            .filter { it !in EXPORT_EXCLUDED_TOP }
+            .sorted()
 
     // ---- the Termux environment -------------------------------------------------
 

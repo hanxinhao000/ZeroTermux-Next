@@ -8,6 +8,18 @@ import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermission
 
 /**
+ * Immediate children of [dir] as [Path]s; empty when the directory cannot be listed.
+ * java.io.File#list* hands each dirent name to JNI NewStringUTF, which aborts the whole
+ * process on names that are not valid modified UTF-8 — names a Linux guest creates
+ * freely. nio directory streams keep the raw bytes, so such trees stay listable; an
+ * entry's name only becomes a String (with replacement characters) if a caller asks.
+ */
+internal fun listDirEntries(dir: Path): List<Path> =
+    runCatching {
+        Files.newDirectoryStream(dir).use { stream -> stream.toList() }
+    }.getOrDefault(emptyList())
+
+/**
  * Deletes [root] and everything under it without ever following a symbolic link: a link to a
  * directory is removed as a link, so a tree can never delete files outside itself. Every entry
  * is attempted even when some fail; the result reports whether [root] itself is gone, so a

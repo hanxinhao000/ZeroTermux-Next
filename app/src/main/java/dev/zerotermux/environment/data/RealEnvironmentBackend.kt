@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.core.content.edit
 import dev.zerotermux.common.RepairMode
 import dev.zerotermux.common.deleteTree
+import dev.zerotermux.common.listDirEntries
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentActivity
 import dev.zerotermux.environment.EnvironmentFailure
@@ -48,6 +49,10 @@ import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.feedStdinScript
 import dev.zerotermux.terminal.data.SessionHost
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -1627,14 +1632,17 @@ internal fun writeStateMarker(dir: File, name: String): Boolean = runCatching {
 
 /**
  * Total bytes under [root], without following symlinks — the same rule the documents provider
- * uses for deletes, so a link inside can never count (or later delete) outside files. A path
- * listed in [mountPoints] that sits on another device than its parent is a mount point and is
- * not entered: what sits inside belongs to the mounted filesystem, not to the environment — a
- * live /sdcard bind once added gigabytes of shared storage to a running environment's reported
- * size. Same-device binds (ruri mounts the rootfs onto itself and app directories into it)
- * share the parent's device and keep counting: their files are the environment's own. Mount
- * points outside [root] do not bound the walk, and an unreadable mount table keeps the old
- * behavior of counting everything.
+ * uses for deletes, so a link inside can never count (or later delete) outside files. The walk
+ * stays on nio Paths: java.io.File listings abort the process on names that are not valid
+ * modified UTF-8, which a Linux guest can create freely.
+ *
+ * A path listed in [mountPoints] that sits on another device than its parent is a mount point
+ * and is not entered: what sits inside belongs to the mounted filesystem, not to the
+ * environment — a live /sdcard bind once added gigabytes of shared storage to a running
+ * environment's reported size. Same-device binds (ruri mounts the rootfs onto itself and app
+ * directories into it) share the parent's device and keep counting: their files are the
+ * environment's own. Mount points outside [root] do not bound the walk, and an unreadable
+ * mount table keeps the old behavior of counting everything.
  * Hardlinked names share one inode and count once — uutils coreutils ships that way, and
  * counting every name inflated an environment to 1.8 GB.
  */
@@ -1650,18 +1658,20 @@ internal fun directorySizeBytes(
     }
     val seenInodes = HashSet<Pair<Long, Long>>()
     var total = 0L
-    val pending = ArrayDeque<Pair<File, String>>()
-    pending.add(root to "")
+    val pending = ArrayDeque<Pair<Path, String>>()
+    pending.add(root.toPath() to "")
     while (pending.isNotEmpty()) {
-        val (file, rel) = pending.removeLast()
-        if (file.isSymbolicLink()) {
-            // File.length() follows the link; a link counts its own bytes, never the target's.
-            total += linkSize(file)
-        } else if (file.isDirectory) {
+        val (path, rel) = pending.removeLast()
+        if (Files.isSymbolicLink(path)) {
+            // A link's st_size is the byte length of the path it points at; the target's
+            // own bytes never count.
+            total += linkSize(path)
+        } else if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
             var dirDev: Long? = null
             var dirDevRead = false
-            file.listFiles()?.forEach { child ->
-                val childRel = if (rel.isEmpty()) child.name else "$rel/${child.name}"
+            for (child in listDirEntries(path)) {
+                val name = child.fileName?.toString().orEmpty()
+                val childRel = if (rel.isEmpty()) name else "$rel/$name"
                 if (childRel in mounted) {
                     // A mount point bounds the walk only when it carries another
                     // filesystem: ruri bind-mounts the rootfs onto itself and app
@@ -1669,22 +1679,22 @@ internal fun directorySizeBytes(
                     // skipping every mount point reported a running environment
                     // as empty because its whole rootfs is a mount point.
                     if (!dirDevRead) {
-                        dirDev = fileStat(file)?.dev
+                        dirDev = fileStat(path.toFile())?.dev
                         dirDevRead = true
                     }
-                    val childDev = fileStat(child)?.dev
+                    val childDev = fileStat(child.toFile())?.dev
                     if (childDev == null || dirDev == null || childDev != dirDev) {
-                        return@forEach
+                        continue
                     }
                 }
                 pending.add(child to childRel)
             }
         } else {
-            val st = fileStat(file)
+            val st = fileStat(path.toFile())
             // Only st_nlink > 1 can hide a hardlink twin; those pay the dedup cost.
             // An unreadable stat keeps the old behavior — count the bytes.
             if (st == null) {
-                total += file.length()
+                total += fileSize(path)
             } else if (st.links <= 1 || seenInodes.add(st.dev to st.ino)) {
                 total += st.size
             }
@@ -1746,12 +1756,13 @@ internal suspend fun prepareEnvironmentDelete(
     return if (teardown()) null else EnvironmentFailure.Delete.Mounts
 }
 
-private fun File.isSymbolicLink(): Boolean =
-    runCatching { java.nio.file.Files.isSymbolicLink(toPath()) }.getOrDefault(false)
-
-private fun linkSize(file: File): Long =
-    // A link's own size is the byte length of the path it points at.
+private fun linkSize(path: Path): Long =
+    // Files.size has no LinkOption overload on Android; lstat's st_size of a link is
+    // the byte length of the path it points at.
     runCatching {
-        java.nio.file.Files.readSymbolicLink(file.toPath()).toString()
-            .toByteArray(Charsets.UTF_8).size.toLong()
+        Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            .size()
     }.getOrDefault(0L)
+
+private fun fileSize(path: Path): Long =
+    runCatching { Files.size(path) }.getOrDefault(0L)
