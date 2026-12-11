@@ -7,6 +7,7 @@ import java.nio.file.FileSystems
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -229,10 +230,67 @@ class ChrootOwnershipTest {
         assertEquals(listOf("--mount-master"), delete?.arguments)
         assertTrue(delete?.stdinScript.orEmpty().contains("done < /proc/mounts || exit 1"))
         // Immutable bits go first: ruri's .rurienv survives even root's rm without it.
-        assertTrue(
-            delete?.stdinScript.orEmpty().endsWith(
-                "chattr -i -R /data/x/environments/1 2>/dev/null; exec rm -rf /data/x/environments/1\n",
-            ),
-        )
+        // A failed chattr must abort the script nonzero with its diagnostics intact —
+        // swallowing it leaves immutable files behind and rm -rf half-deletes the tree.
+        val script = delete?.stdinScript.orEmpty()
+        assertTrue(script.contains("chattr -i -R /data/x/environments/1"))
+        assertFalse(script.contains("chattr -i -R /data/x/environments/1 2>/dev/null"))
+        assertTrue(script.contains("||"))
+        assertTrue(script.indexOf("chattr") < script.indexOf("exec rm -rf"))
+        assertTrue(script.endsWith("exec rm -rf /data/x/environments/1\n"))
     }
+
+    // region deleteCommand
+
+    private fun runDeleteCommand(dir: File, path: String): Int {
+        val builder = ProcessBuilder("/bin/sh", "-c", ChrootOwnership.deleteCommand(dir.absolutePath))
+        builder.environment()["PATH"] = path
+        val process = builder.redirectErrorStream(true).start()
+        process.waitFor()
+        return process.exitValue()
+    }
+
+    private fun stubBin(name: String, body: String): File {
+        val bin = temporaryFolder.newFolder("bin-${System.nanoTime()}")
+        return File(bin, name).apply {
+            writeText("#!/bin/sh\n$body\n")
+            setExecutable(true)
+        }.parentFile!!
+    }
+
+    @Test
+    fun `delete command aborts nonzero when chattr fails`() {
+        val dir = temporaryFolder.newFolder("env")
+        File(dir, "keep.txt").writeText("x")
+        val bin = stubBin("chattr", "exit 1")
+        val exit = runDeleteCommand(dir, "$bin:/usr/bin:/bin")
+        // rm -rf must never run: the tree stays for the retry the failure invites.
+        assertNotEquals(0, exit)
+        assertTrue(File(dir, "keep.txt").isFile)
+    }
+
+    @Test
+    fun `delete command removes the tree when chattr succeeds`() {
+        val dir = temporaryFolder.newFolder("env")
+        File(dir, "keep.txt").writeText("x")
+        val bin = stubBin("chattr", "exit 0")
+        val exit = runDeleteCommand(dir, "$bin:/usr/bin:/bin")
+        assertEquals(0, exit)
+        assertFalse(dir.exists())
+    }
+
+    @Test
+    fun `delete command proceeds without chattr on the device`() {
+        val dir = temporaryFolder.newFolder("env")
+        File(dir, "keep.txt").writeText("x")
+        // A PATH with rm but no chattr: devices whose toybox lacks the applet must
+        // still delete — immutable leftovers then fail rm honestly, as before.
+        val bin = temporaryFolder.newFolder("bin-no-chattr")
+        Files.createSymbolicLink(File(bin, "rm").toPath(), File("/bin/rm").toPath())
+        val exit = runDeleteCommand(dir, bin.absolutePath)
+        assertEquals(0, exit)
+        assertFalse(dir.exists())
+    }
+
+    // endregion
 }

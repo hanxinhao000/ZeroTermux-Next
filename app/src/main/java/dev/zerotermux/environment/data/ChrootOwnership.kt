@@ -202,11 +202,22 @@ internal object ChrootOwnership {
      * `su` removing a directory that may hold root-owned files; null without su. Ruri
      * marks its `.rurienv` tracking file immutable, which even root's rm cannot remove, so
      * the pass first strips immutable bits — a guest running as root could have set them
-     * on anything else too.
+     * on anything else too. A failed chattr aborts the script nonzero with its own
+     * diagnostics intact: swallowing it let rm -rf half-delete the tree while immutable
+     * files survived, leaving an environment that looked deleted but was not. Devices
+     * whose toybox lacks chattr skip the pass — rm then fails honestly on real
+     * immutable files instead of never being reached.
      */
     fun deleteSpec(paths: RuntimePaths, dirPath: String): LaunchSpec? =
         paths.suPath?.let {
-            val dir = ChrootLaunch.shellQuote(dirPath)
-            ChrootLaunch.unmountedSpec(paths, dirPath, "chattr -i -R $dir 2>/dev/null; exec rm -rf $dir")
+            ChrootLaunch.unmountedSpec(paths, dirPath, deleteCommand(dirPath))
         }
+
+    /** The shell [deleteSpec] hands su after its mount check: clear immutable bits, then remove. */
+    internal fun deleteCommand(dirPath: String): String {
+        val dir = ChrootLaunch.shellQuote(dirPath)
+        return "if command -v chattr >/dev/null 2>&1; then " +
+            "chattr -i -R $dir || { echo 'cannot clear immutable flags; delete aborted' >&2; exit 1; }; " +
+            "fi; exec rm -rf $dir"
+    }
 }
