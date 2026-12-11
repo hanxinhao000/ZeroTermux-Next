@@ -1597,10 +1597,13 @@ internal fun writeStateMarker(dir: File, name: String): Boolean = runCatching {
 /**
  * Total bytes under [root], without following symlinks — the same rule the documents provider
  * uses for deletes, so a link inside can never count (or later delete) outside files. A path
- * listed in [mountPoints] is a mount point and is not entered: what sits inside belongs to the
- * mounted filesystem, not to the environment — a live /sdcard bind once added gigabytes of
- * shared storage to a running environment's reported size. Mount points outside [root] do not
- * bound the walk, and an unreadable mount table keeps the old behavior of counting everything.
+ * listed in [mountPoints] that sits on another device than its parent is a mount point and is
+ * not entered: what sits inside belongs to the mounted filesystem, not to the environment — a
+ * live /sdcard bind once added gigabytes of shared storage to a running environment's reported
+ * size. Same-device binds (ruri mounts the rootfs onto itself and app directories into it)
+ * share the parent's device and keep counting: their files are the environment's own. Mount
+ * points outside [root] do not bound the walk, and an unreadable mount table keeps the old
+ * behavior of counting everything.
  * Hardlinked names share one inode and count once — uutils coreutils ships that way, and
  * counting every name inflated an environment to 1.8 GB.
  */
@@ -1624,9 +1627,26 @@ internal fun directorySizeBytes(
             // File.length() follows the link; a link counts its own bytes, never the target's.
             total += linkSize(file)
         } else if (file.isDirectory) {
+            var dirDev: Long? = null
+            var dirDevRead = false
             file.listFiles()?.forEach { child ->
                 val childRel = if (rel.isEmpty()) child.name else "$rel/${child.name}"
-                if (childRel !in mounted) pending.add(child to childRel)
+                if (childRel in mounted) {
+                    // A mount point bounds the walk only when it carries another
+                    // filesystem: ruri bind-mounts the rootfs onto itself and app
+                    // directories into it, and those share the parent's device —
+                    // skipping every mount point reported a running environment
+                    // as empty because its whole rootfs is a mount point.
+                    if (!dirDevRead) {
+                        dirDev = fileStat(file)?.dev
+                        dirDevRead = true
+                    }
+                    val childDev = fileStat(child)?.dev
+                    if (childDev == null || dirDev == null || childDev != dirDev) {
+                        return@forEach
+                    }
+                }
+                pending.add(child to childRel)
             }
         } else {
             val st = fileStat(file)

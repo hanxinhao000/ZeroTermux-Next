@@ -67,6 +67,38 @@ class EnvironmentSizesTest {
     }
 
     @Test
+    fun `a mount point on another device is not entered`() {
+        val root = folder.newFolder("env")
+        File(root, "a.bin").writeBytes(ByteArray(100))
+        val mounted = File(root, "mnt").apply { mkdirs() }
+        File(mounted, "huge.bin").writeBytes(ByteArray(4096))
+
+        // st_dev differs from the parent's: the mount carries another filesystem
+        // (a /sdcard fuse bind, a proc/sys mask) and its files are not the env's.
+        val stats = mapOf(
+            root to FileStat(7, 1, 1, 0),
+            mounted to FileStat(9, 2, 1, 0),
+        )
+        assertEquals(100L, directorySizeBytes(root, setOf(mounted.canonicalPath)) { stats[it] })
+    }
+
+    @Test
+    fun `a same device bind mount still counts its files`() {
+        val root = folder.newFolder("env")
+        File(root, "a.bin").writeBytes(ByteArray(100))
+        // ruri bind-mounts the rootfs onto itself and app directories into it:
+        // same device, same files. Skipping every mount point once reported a
+        // running environment as 5 KB because its whole rootfs is a mount point.
+        val bound = File(root, "rootfs").apply { mkdirs() }
+        File(bound, "huge.bin").writeBytes(ByteArray(4096))
+        val stats = mapOf(
+            root to FileStat(7, 1, 1, 0),
+            bound to FileStat(7, 2, 1, 0),
+        )
+        assertEquals(4196L, directorySizeBytes(root, setOf(bound.canonicalPath)) { stats[it] })
+    }
+
+    @Test
     fun `directory size counts hardlinked files once`() {
         val root = folder.newFolder("env")
         File(root, "a.bin").writeBytes(ByteArray(100))
