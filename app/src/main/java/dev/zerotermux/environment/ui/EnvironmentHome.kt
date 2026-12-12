@@ -128,6 +128,11 @@ internal fun EnvironmentHome(
     onReportRecords: (() -> Unit)? = null,
     /** Environments whose delete is in flight; their rows show progress and take no actions. */
     deletingIds: Set<Long> = emptySet(),
+    /**
+     * Environments being exported that cannot start meanwhile (chroot: the export holds its
+     * files); their row shows progress in place of the action until the export ends.
+     */
+    exportingIds: Set<Long> = emptySet(),
     /** Display names for plugin runtimes by [PluginRuntimeRef]; other runtimes use their label. */
     pluginRuntimeNames: Map<PluginRuntimeRef, String> = emptyMap(),
     modifier: Modifier = Modifier,
@@ -189,7 +194,7 @@ internal fun EnvironmentHome(
             if (showLocal) {
                 localEnvironmentItems(
                     snapshot, now, stackedRows, onDetails, onPrimary, selectedIds, onSelect, onSendReport,
-                    deletingIds, pluginRuntimeNames,
+                    deletingIds, exportingIds, pluginRuntimeNames,
                 )
             }
             if (showSsh && !display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh, selectedHostIds, onSelectHost)
@@ -376,6 +381,7 @@ private fun LazyListScope.localEnvironmentItems(
     onSelect: (Long) -> Unit,
     onSendReport: ((LinuxEnvironment) -> Unit)?,
     deletingIds: Set<Long>,
+    exportingIds: Set<Long>,
     pluginRuntimeNames: Map<PluginRuntimeRef, String> = emptyMap(),
 ) {
     val environments = snapshot.environments
@@ -395,6 +401,7 @@ private fun LazyListScope.localEnvironmentItems(
             onSelect = { onSelect(environment.id) },
             onSendReport = onSendReport?.let { send -> { send(environment) } },
             deleting = environment.id in deletingIds,
+            exporting = environment.id in exportingIds,
             first = index == 0,
             last = index == environments.lastIndex,
             pluginRuntimeNames = pluginRuntimeNames,
@@ -433,6 +440,7 @@ private fun EnvironmentRow(
     onSelect: () -> Unit,
     onSendReport: (() -> Unit)?,
     deleting: Boolean,
+    exporting: Boolean,
     first: Boolean,
     last: Boolean,
     pluginRuntimeNames: Map<PluginRuntimeRef, String> = emptyMap(),
@@ -502,12 +510,12 @@ private fun EnvironmentRow(
                             Box(Modifier.hiddenWhile(selected != null)) {
                                 AnimatedContent(
                                     // The install's kind, not its byte counts, decides the button.
-                                    targetState = Triple(deleting, environment.status, environment.install?.let { it::class }),
+                                    targetState = Triple(deleting || exporting, environment.status, environment.install?.let { it::class }),
                                     transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                                     contentAlignment = Alignment.CenterEnd,
                                     label = "row action",
-                                ) { (isDeleting, status, _) ->
-                                    if (isDeleting) {
+                                ) { (busy, status, _) ->
+                                    if (busy) {
                                         CircularProgressIndicator(
                                             Modifier.size(20.dp),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -522,7 +530,7 @@ private fun EnvironmentRow(
                         SelectionMark(visible = selected != null && selectable, checked = selected == true)
                     }
                 }
-                if (stacked && !deleting && environment.status != EnvironmentStatus.Starting) {
+                if (stacked && !deleting && !exporting && environment.status != EnvironmentStatus.Starting) {
                     Box(
                         Modifier.fillMaxWidth().padding(end = 12.dp, bottom = 8.dp).hiddenWhile(selected != null),
                         Alignment.CenterEnd,

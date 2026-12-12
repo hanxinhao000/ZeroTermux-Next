@@ -1,5 +1,7 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.ExportJob
 import dev.zerotermux.common.pageForward
 import dev.zerotermux.common.pageBackward
 import dev.zerotermux.common.fadeThrough
@@ -227,6 +229,7 @@ internal fun ZeroTermuxApp(
     var crashReportJson by remember { mutableStateOf<String?>(null) }
     /** Environments whose delete is running; rows show progress until the backend answers. */
     var deletingIds by remember { mutableStateOf(setOf<Long>()) }
+    val exportJobs by model.exportJobs.collectAsStateWithLifecycle()
 
     val environment = snapshot.environments.find { it.id == nav.environmentId }
     val stopEnvironment = snapshot.environments.find { it.id == stopTarget }
@@ -1382,6 +1385,9 @@ internal fun ZeroTermuxApp(
                                 null
                             },
                             deletingIds = deletingIds,
+                            exportingIds = snapshot.environments
+                                .filter { it.runtime == RuntimeKind.Chroot && exportJobs[it.id] is ExportJob.Running }
+                                .mapTo(HashSet()) { it.id },
                             pluginRuntimeNames = pluginRuntimeNames,
                             modifier = modifier,
                         )

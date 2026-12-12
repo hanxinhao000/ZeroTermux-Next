@@ -253,7 +253,15 @@ internal fun EnvironmentDetails(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             // Continue and stop sit side by side: they act on the environment.
                             // A new session belongs to the sessions it joins, so it lives there.
-                            EnvironmentAction(status, onPrimary, sessions.isNotEmpty(), install = environment.install)
+                            // A chroot environment cannot start while it is being exported: the
+                            // export holds its files, so the action waits for the export to end.
+                            AnimatedVisibility(
+                                visible = !(environment.runtime == RuntimeKind.Chroot && (jobRunning || exporting)),
+                                enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)),
+                                exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)),
+                            ) {
+                                EnvironmentAction(status, onPrimary, sessions.isNotEmpty(), install = environment.install)
+                            }
                             if (status == EnvironmentStatus.Running) {
                                 ActionTextButton(onClick = onStop, modifier = Modifier.heightIn(min = 48.dp)) {
                                     AppIcon(R.drawable.ic_stop, modifier = Modifier.padding(end = 8.dp).size(20.dp))
