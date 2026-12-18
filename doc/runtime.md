@@ -8,9 +8,10 @@
 
 - 停止 Termux 或由内置引擎运行的发行版环境时，shell 进程结束，终端标签保留。再次启动会在最近使用的标签中启动新的 shell。进程结束时，正在运行的 AI 任务会中止，终端会说明任务未完成。
 - 运行引擎用 [termux/proot](https://github.com/termux/proot)，Termux 环境和发行版共用。引擎放在后端接口之后，界面和环境管理不依赖 PRoot 的参数，以后可以替换或增加引擎。
-- PRoot、它的加载器和依赖库作为原生库打包进 APK（`lib*.so`），在原生库目录执行；环境里的程序由加载器载入，不直接执行。从 Android 10 起，targetSdk 29 及以上的应用不能执行数据目录里的程序，本项目是 35。依赖库的名称在打包时改写，不在运行时用符号链接指向原生库目录，因为应用更新后这个目录的路径会变。PRoot 本体按 `upstream/proot.json` 登记的固定提交从源码用 Android NDK 编译，本项目的补丁在 `upstream/patches/proot/`、由 `prepare` 在构建前打上，不再分发 Termux 的预编译 deb；libtalloc 与 libandroid-shmem 仍取自锁定的 Termux 包，只提供头文件和链接用的库。
+- PRoot、它的加载器和依赖库作为原生库打包进 APK（`lib*.so`），在原生库目录执行；环境里的程序由加载器载入，不直接执行（宿主自己的 `/system/bin/su` 例外，见下）。从 Android 10 起，targetSdk 29 及以上的应用不能执行数据目录里的程序，本项目是 35。依赖库的名称在打包时改写，不在运行时用符号链接指向原生库目录，因为应用更新后这个目录的路径会变。PRoot 本体按 `upstream/proot.json` 登记的固定提交从源码用 Android NDK 编译，本项目的补丁在 `upstream/patches/proot/`、由 `prepare` 在构建前打上，不再分发 Termux 的预编译 deb；libtalloc 与 libandroid-shmem 仍取自锁定的 Termux 包，只提供头文件和链接用的库。
 - 原生库用 `useLegacyPackaging` 打包：安装时解压到原生库目录，PRoot 的加载器是按路径执行的静态程序，必须是磁盘上的真实文件。16 KB 页设备和应用商店的要求不因此放宽：包里每个 `.so` 的 LOAD 段都要按 16 KB 对齐，由 `checkNativeAlignment` 在构建时检查。
 - Termux 环境原样使用官方初始文件包和官方软件源，保留 `/data/data/com.termux/files/usr` 前缀：PRoot 把应用目录绑定到环境目录下的 `usr`、`home` 和 `tcache`（`environments/<id>/`），进入前清空宿主的环境变量，安装后运行初始文件包自带的第二阶段脚本。不必维护改写流程，原版 ZeroTermux 的备份也能直接运行。
+- 宿主自己的 `/system/bin/su` 不经过 PRoot 的加载器，execve 原样交给内核。KernelSU 及其分支（KernelSU Next、SukiSU）与 KernelPatch 在内核里拦截对它的 execve，换成各自的 su 程序，该路径本身在磁盘上不存在；经过加载器会以找不到文件失败，内核也只会看到加载器的路径而不会触发钩子。发行版环境里的 `/system/bin/su` 属于访客 rootfs，翻译后不是宿主路径，仍按原规则加载。KernelSU 授予 root 时清掉进程的 seccomp 过滤，PRoot 因此不再拦截提权后进程的系统调用：以应用 uid 运行的追踪进程在对方变成 root 后无法读写其内存，这与 Magisk 的 su 由守护进程在 PRoot 之外启动根 shell 一致。
 - 初始文件包不再打进安装包：`upstream/termux-bootstrap.json` 继续登记锁定的 release 与 sha256，是应用认可引导包的唯一依据。新建 Termux 环境时经下载站清单的引导包条目用共享下载器取回（与 rootfs 同一套分段、续传与校验），也可以在导入入口直接选初始文件包文件；两条路径得到的文件都按登记的 sha256 核对，通过才解包。
 - Termux 环境与发行版一样是普通环境记录：可以有多个，各自有独立的环境记录与 `environments/<id>/` 目录（前缀、home、tcache、安装状态分开）；每次“添加 Termux 环境”新建一个，名称按现有重名规则编号；可以重命名、删除，删除清掉该环境的全部目录后可重新创建。备份导入恒建为新环境。旧版的单例布局（`files/` 根下的 `usr`、`home`、`tcache`、`termux`）在首次启动时迁入第一个 Termux 环境的目录。
 - 发行版以 rootfs 为根启动，参数参照 proot-distro（模拟 root、`--link2symlink`、`--sysvipc`、`--kill-on-exit`，绑定 `/dev`、`/proc`、`/sys`、`/dev/shm` 等）；Android 不让应用读取的 `/proc` 文件用假文件代替。
