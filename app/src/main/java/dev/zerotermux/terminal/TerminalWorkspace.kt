@@ -41,6 +41,8 @@ internal class TerminalWorkspace(
     private val chatOps: AiChatOps? = null,
     /** Test hook to supply screen text without instantiating Android's [TerminalEmulator]. */
     private val readScreen: ((key: String) -> String)? = null,
+    /** The plugin stream links of a local session, read when its runtime is created; null for the rest. */
+    private val streams: (key: String) -> SessionStreams? = { null },
 ) {
     private val transports = mutableStateMapOf<String, OrderedTransport>()
     private val runtimes = mutableMapOf<String, TerminalRuntime>()
@@ -72,7 +74,7 @@ internal class TerminalWorkspace(
         val ordered = OrderedTransport(transport, scope)
         // Not cancellable, so a cancelled caller still gets the runtime back to release it.
         val runtime = withContext(NonCancellable + Dispatchers.Default) {
-            TerminalRuntime(ordered, scope, screenTextEnabled, cursorBlinkEnabled, scrollbackLines(), colors)
+            TerminalRuntime(ordered, scope, screenTextEnabled, cursorBlinkEnabled, scrollbackLines(), colors, streams(key))
         }
         // The caller was cancelled, or another attach of this transport landed meanwhile. Only the
         // wrappers go: closing them would end the process the live attach is using.
@@ -116,7 +118,7 @@ internal class TerminalWorkspace(
         val transport = transport(key) ?: return null
         return runtimes.getOrPut(key) {
             TerminalRuntime(
-                transport, scope, screenTextEnabled, cursorBlinkEnabled, scrollbackLines(), initialColors,
+                transport, scope, screenTextEnabled, cursorBlinkEnabled, scrollbackLines(), initialColors, streams(key),
             ).also {
                 it.rendering = rendering
                 it.start()
