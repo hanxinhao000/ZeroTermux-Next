@@ -146,8 +146,8 @@ class PluginHookTracesTest {
     }
 
     @Test
-    fun capKeepsTheNewestRecordsPerRegion() = runBlocking {
-        val cap = PluginRunRecords.MAX_RECORDS
+    fun capKeepsEachPluginsNewestTracesPerRegion() = runBlocking {
+        val cap = PluginHookTraces.MAX_PER_PLUGIN
         for (index in 1..cap + 5) {
             store.record(trace("inv-$index", startedAt = index.toLong())).join()
         }
@@ -157,6 +157,35 @@ class PluginHookTracesTest {
         assertEquals(cap, listed.size)
         assertEquals("inv-${cap + 5}", listed.first().invocation)
         assertEquals("inv-6", listed.last().invocation)
+    }
+
+    @Test
+    fun aBusyPluginDoesNotPushAnotherPluginsTracesOut() = runBlocking {
+        val cap = PluginHookTraces.MAX_PER_PLUGIN
+        store.record(trace("inv-quiet", startedAt = 1, links = listOf(modifyLink("dev.example.quiet")))).join()
+        for (index in 1..cap + 5) {
+            store.record(
+                trace("inv-busy-$index", startedAt = 100L + index, links = listOf(modifyLink("dev.example.busy"))),
+            ).join()
+        }
+
+        assertEquals(listOf("inv-quiet"), store.listByPlugin("dev.example.quiet").map { it.invocation })
+        assertEquals(cap, store.listByPlugin("dev.example.busy").size)
+    }
+
+    @Test
+    fun aTraceStaysWhileAnyPluginInItsChainStillCountsIt() = runBlocking {
+        val cap = PluginHookTraces.MAX_PER_PLUGIN
+        val both = listOf(modifyLink("dev.example.a"), modifyLink("dev.example.b"))
+        store.record(trace("inv-shared", startedAt = 1, links = both)).join()
+        for (index in 1..cap) {
+            store.record(trace("inv-a-$index", startedAt = 100L + index, links = listOf(modifyLink("dev.example.a")))).join()
+        }
+
+        // The shared trace is past a's newest 100 but b still counts it, so it stays for both.
+        assertEquals("inv-shared", store.listByPlugin("dev.example.a").last().invocation)
+        assertEquals(cap + 1, store.listByPlugin("dev.example.a").size)
+        assertEquals(listOf("inv-shared"), store.listByPlugin("dev.example.b").map { it.invocation })
     }
 
     @Test
