@@ -193,8 +193,23 @@ internal sealed interface EnvironmentFailure {
     /** The app could not write the environment's own state files, so the start was refused. */
     data object Storage : EnvironmentFailure
 
+    /**
+     * A plugin's `environment.start` link cancelled the start. [pluginName] is what the
+     * person sees ("blocked by the plugin X"); [reason] is the plugin's own words, when it
+     * gave a usable one.
+     */
+    data class BlockedByPlugin(val pluginId: String, val pluginName: String, val reason: String?) : EnvironmentFailure
+
     /** The environment's files could not be deleted; [detail] says what stopped the delete. */
     enum class Delete : EnvironmentFailure { Sessions, Mounts, Files }
+}
+
+/** How a create request that went through the `environment.create` chain came out. */
+internal sealed interface EnvironmentCreation {
+    data class Created(val id: Long) : EnvironmentCreation
+
+    /** A plugin's link cancelled the creation; nothing was added. */
+    data class Blocked(val pluginId: String, val pluginName: String, val reason: String?) : EnvironmentCreation
 }
 
 /** The distribution's name as a string resource; non-Compose readers such as the documents provider resolve it with Context.getString. */

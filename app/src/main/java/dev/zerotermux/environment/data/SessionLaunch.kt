@@ -8,6 +8,7 @@ import android.os.Environment
 import androidx.core.content.ContextCompat
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.DirectoryBind
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.isSharedStoragePath
 import dev.zerotermux.environment.RuntimeProfile
@@ -73,6 +74,34 @@ internal object PluginSessionCommands {
 }
 
 /**
+ * What `environment.start` links added for the sessions one start brings up: variables and
+ * directory binds. The backend sets them before the start's work runs and clears them when
+ * the environment stops; every session launched in between reads them here, so sessions the
+ * person opens later in the same run get them too.
+ */
+internal object SessionAdditions {
+    data class Added(val variables: Map<String, String>, val binds: List<DirectoryBind>) {
+        val isEmpty: Boolean get() = variables.isEmpty() && binds.isEmpty()
+    }
+
+    private val none = Added(emptyMap(), emptyList())
+    private val added = HashMap<Long, Added>()
+
+    @Synchronized
+    fun set(environmentId: Long, additions: Added) {
+        if (additions.isEmpty) added.remove(environmentId) else added[environmentId] = additions
+    }
+
+    @Synchronized
+    fun get(environmentId: Long): Added = added[environmentId] ?: none
+
+    @Synchronized
+    fun clear(environmentId: Long) {
+        added.remove(environmentId)
+    }
+}
+
+/**
  * The default shell of a Termux environment — the guest path of bash when the bootstrap
  * installed it, sh otherwise. The prefix location inside the guest is fixed by
  * [ProotLaunch.termuxLaunch]. Sessions prefer [termuxLoginShell]'s ~/.termux/shell choice.
@@ -119,8 +148,9 @@ internal fun sessionLaunch(
             paths,
             termuxEnvDir(File(paths.filesDir), environment.id).path,
             shell, loginShellArgs(shell),
-            mapOf("SHELL" to shell) + ZtLib.env(termux = true),
-            binds = listOf(ZtLib.bind(File(paths.filesDir), termux = true)),
+            SessionAdditions.get(environment.id).variables + mapOf("SHELL" to shell) + ZtLib.env(termux = true),
+            binds = listOf(ZtLib.bind(File(paths.filesDir), termux = true)) +
+                SessionAdditions.get(environment.id).binds.map { ChrootBind(it.host, it.guest, it.readOnly) },
         )
         RuntimeKind.Avf -> error("AVF environments have no session launch yet")
         RuntimeKind.Plugin -> error("plugin runtimes build their launch in environmentLaunchSpec")
@@ -199,14 +229,16 @@ private fun pluginRuntimeLaunch(
     writeFakeProcFiles(File(rootfs))
     val shell = rootfsLoginShell(File(rootfs), 0)
     val command = PluginSessionCommands.get(environment.id)
+    val added = SessionAdditions.get(environment.id)
     return ProotLaunch.rootfsLaunch(
         paths = paths,
         rootfs = rootfs,
         program = if (command.isNullOrBlank()) shell else "/bin/sh",
         args = if (command.isNullOrBlank()) loginShellArgs(shell) else listOf("-c", command),
-        extraEnv = mapOf("HOME" to "/root", "SHELL" to shell) + ZtLib.env(termux = false),
+        extraEnv = added.variables + mapOf("HOME" to "/root", "SHELL" to shell) + ZtLib.env(termux = false),
         fakeRoot = true,
-        binds = listOf(ZtLib.bind(filesDir, termux = false)),
+        binds = listOf(ZtLib.bind(filesDir, termux = false)) +
+            added.binds.map { ChrootBind(it.host, it.guest, it.readOnly) },
         workDir = "/root",
     )
 }
@@ -301,8 +333,11 @@ private fun rootfsSession(
     require(rootfsDir.startsWith("/")) { "rootfsDir must be an absolute host path: $rootfsDir" }
     // Every shell and plugin script gets the helper library bound and named, so
     // `. "$ZT_PLUGIN_LIB"` works the same in sessions and in script calls.
-    val guestEnv = mapOf("HOME" to homeDir, "SHELL" to shell) + ZtLib.env(termux = false)
+    val added = SessionAdditions.get(environment.id)
+    // The host's own variables win over what links added.
+    val guestEnv = added.variables + mapOf("HOME" to homeDir, "SHELL" to shell) + ZtLib.env(termux = false)
     val ztBind = ZtLib.bind(File(paths.filesDir), termux = false)
+    val addedBinds = added.binds.map { ChrootBind(it.host, it.guest, it.readOnly) }
     val (program, guestArgs) = guestCommand(environment, rootfsDir, shell)
     return when (environment.runtime) {
         RuntimeKind.PRoot -> ProotLaunch.rootfsLaunch(
@@ -312,7 +347,7 @@ private fun rootfsSession(
             args = guestArgs,
             extraEnv = guestEnv,
             fakeRoot = p.fakeRoot,
-            binds = sessionBinds(p, rootfsDir, sharedStorageReadable) + ztBind,
+            binds = sessionBinds(p, rootfsDir, sharedStorageReadable) + ztBind + addedBinds,
             workDir = homeDir,
         )
         RuntimeKind.ChrootNg -> ChrootNgLaunch.rootfsLaunch(
@@ -324,13 +359,13 @@ private fun rootfsSession(
             // chroot-ng's -u is its standard mode; the profile's fakeRoot
             // setting belongs to PRoot alone.
             fakeRoot = true,
-            binds = sessionBinds(p, rootfsDir, sharedStorageReadable) + ztBind,
+            binds = sessionBinds(p, rootfsDir, sharedStorageReadable) + ztBind + addedBinds,
             workDir = homeDir,
         )
         RuntimeKind.Chroot -> ChrootLaunch.launch(
             paths = paths,
             rootfs = rootfsDir,
-            options = chrootOptions(p).let { it.copy(extraBinds = it.extraBinds + ztBind) },
+            options = chrootOptions(p).let { it.copy(extraBinds = it.extraBinds + ztBind + addedBinds) },
             program = program,
             args = guestArgs,
             extraEnv = guestEnv,

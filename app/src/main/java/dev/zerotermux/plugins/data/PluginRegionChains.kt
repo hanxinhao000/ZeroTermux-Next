@@ -69,6 +69,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** A host rule on a plugin's changed arguments: (plugin id, before, after) to what is wrong, or null. */
+internal typealias RegionArgRule = (String, JSONObject, JSONObject) -> String?
+
 /**
  * Runs the environment and session flows through their region chains (protocol 3, section 5).
  *
@@ -104,6 +107,19 @@ internal class PluginRegionChains(
     private val installedAt: (InstalledPlugin) -> Long = { 0L },
     private val catalog: RegionCatalog = RegionContracts.catalog,
     private val repairMode: () -> Boolean = { RepairMode.requested },
+    /**
+     * Returns once the installed plugins have been scanned ([PluginStore.awaitLoaded]). Before
+     * the first scan of a new process the list is empty because nothing was read yet, so a
+     * chain resolved then would silently leave every plugin out.
+     */
+    private val awaitLoaded: suspend () -> Unit = {},
+    /**
+     * Host rules a plugin's changed arguments must also keep, beyond the contract's types and
+     * access (for example that an added bind exposes the plugin's own directory only). A rule
+     * gets the changing plugin's id and the arguments before and after, and returns what is
+     * wrong or null; a link that breaks one fails like any invalid output and is let through.
+     */
+    private val argRules: Map<RegionId, RegionArgRule> = emptyMap(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val newInvocation: () -> String = { "inv-" + UUID.randomUUID() },
 ) {
@@ -132,18 +148,9 @@ internal class PluginRegionChains(
         check(contract.category == RegionCategory.Blocking) { "${call.region} is not a blocking region" }
         val invocation = newInvocation()
         if (repairMode()) return RegionCallResult.Completed(invocation, implementation(call.args), call.args)
+        awaitLoaded()
         val (chain, byId) = resolve(call.region, call.environment, call.sessionId, call.origin)
         return CallRun(call, contract, chain, byId, invocation, implementation).execute()
-    }
-
-    /**
-     * Runs one call of [region] on [environment] for a flow that does not hand its arguments
-     * over yet: only translated schema 2 links take part, as before schema 3 links existed.
-     * Environment start and stop use it until their arguments are wired (plan P3-4).
-     */
-    suspend fun <R> call(region: RegionId, environment: LinuxEnvironment, implementation: suspend () -> R): R {
-        observe(region, Schema2HookMoment.Before, environment, session = null)
-        return implementation()
     }
 
     /**
@@ -153,7 +160,10 @@ internal class PluginRegionChains(
      */
     fun completed(region: RegionId, environment: LinuxEnvironment, session: PluginSessionContext? = null) {
         if (repairMode()) return
-        scope.launch { observe(region, Schema2HookMoment.After, environment, session) }
+        scope.launch {
+            awaitLoaded()
+            observe(region, Schema2HookMoment.After, environment, session)
+        }
     }
 
     /**
@@ -724,8 +734,9 @@ internal class PluginRegionChains(
                     outcome.args == null -> LinkEnd(HookTraceOutcome.Observe, Then.RunRest(args))
                     else -> {
                         val problems = contract.argsProblems(args, outcome.args)
-                        if (problems.isNotEmpty()) {
-                            failed(null, args, HookFailureKind.InvalidOutput, summary(problems), emptyList())
+                        val broken = if (problems.isEmpty()) argRules[call.region]?.invoke(link.pluginId, args, outcome.args) else null
+                        if (problems.isNotEmpty() || broken != null) {
+                            failed(null, args, HookFailureKind.InvalidOutput, broken ?: summary(problems), emptyList())
                         } else {
                             LinkEnd(
                                 HookTraceOutcome.ModifyArgs,

@@ -1,5 +1,7 @@
 package dev.zerotermux.environment.data
 
+import dev.zerotermux.environment.EnvironmentCreation
+import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.LinuxEnvironment
@@ -18,7 +20,17 @@ internal interface EnvironmentBackend {
      */
     val pluginServices: PluginServices?
     suspend fun start(id: Long)
+
+    /**
+     * Starts [id] for a flow that [origin] started. The origin decides whether other plugins'
+     * `environment.start` links see the call: the AI assistant's, an MCP client's and a
+     * plugin's own starts do not. Backends without region chains ignore it.
+     */
+    suspend fun start(id: Long, origin: RegionCallOrigin) = start(id)
     fun stop(id: Long)
+
+    /** Stops [id] for a flow that [origin] started; see [start]. */
+    fun stop(id: Long, origin: RegionCallOrigin) = stop(id)
     /** Repair mode: clears a failed start so the environment can be started again. */
     fun repair(id: Long)
     /** Returns the most recent session of the environment, creating one when none is open. */
@@ -44,6 +56,21 @@ internal interface EnvironmentBackend {
         rootfs: RootfsSource?,
         pluginRuntime: PluginRuntimeRef? = null,
     ): Long
+
+    /**
+     * Creates the environment [request] describes after the `environment.create` chain had its
+     * say: a plugin may change the name or configuration profile, or cancel the creation
+     * ([EnvironmentCreation.Blocked]), in which case nothing is added. Otherwise as
+     * [createEnvironment]; backends without region chains create it as asked.
+     */
+    suspend fun createEnvironment(origin: RegionCallOrigin, request: EnvironmentCreateRequest): EnvironmentCreation =
+        EnvironmentCreation.Created(
+            createEnvironment(
+                request.distribution, request.name, request.runtime, request.declaredRuntimes,
+                request.profileId, request.rootfs, request.pluginRuntime,
+            ),
+        )
+
     /**
      * Adds another Termux environment — every call creates one, named like any duplicate —
      * and starts its install. Returns the new environment's id.

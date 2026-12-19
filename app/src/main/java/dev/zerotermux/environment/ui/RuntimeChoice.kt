@@ -157,6 +157,9 @@ internal fun LinuxEnvironment.failureMessage(): String = when (val failure = fai
     is EnvironmentFailure.PluginScript ->
         failure.message?.takeIf { it.isNotBlank() } ?: stringResource(R.string.failure_plugin_script)
     is EnvironmentFailure.Install -> stringResource(failure.failureLabel)
+    is EnvironmentFailure.BlockedByPlugin -> failure.reason?.let {
+        stringResource(R.string.failure_blocked_by_plugin_reason, keepTogether(failure.pluginName), it)
+    } ?: stringResource(R.string.failure_blocked_by_plugin, keepTogether(failure.pluginName))
     EnvironmentFailure.PluginUnavailable -> stringResource(R.string.failure_plugin_unavailable)
     EnvironmentFailure.Storage -> stringResource(R.string.failure_storage)
     is EnvironmentFailure.Delete -> stringResource(when (failure) {
