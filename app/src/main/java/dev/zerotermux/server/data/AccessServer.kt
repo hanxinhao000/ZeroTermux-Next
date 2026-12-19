@@ -127,6 +127,9 @@ internal class AccessServer(
     val status: StateFlow<AccessServerStatus> = _status.asStateFlow()
 
     init {
+        // Registered before any reconcile can run: a network change landing between the
+        // first bind and a late registration would otherwise never trigger a rebind.
+        networkWatch = lanSource.watch { scheduleReconcile() }
         scope.launch {
             launch { mcpStore.settings.collect { scheduleReconcile() } }
             launch { remoteStore.config.collect { scheduleReconcile() } }
@@ -135,7 +138,6 @@ internal class AccessServer(
                 combine(mcpListener.runtime, remoteListener.runtime) { mcp, remote -> mcp to remote }
                     .collect { publishStatus() }
             }
-            networkWatch = lanSource.watch { scheduleReconcile() }
             scheduleReconcile()
         }
     }
