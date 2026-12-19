@@ -119,6 +119,7 @@ private val PluginEntryTarget.contributionId: String
         is PluginEntryTarget.TerminalAction -> actionId
         is PluginEntryTarget.EnvironmentAction -> actionId
         is PluginEntryTarget.Panel -> panelId
+        is PluginEntryTarget.Page -> pageId
         is PluginEntryTarget.Boot -> contributionId
     }
 

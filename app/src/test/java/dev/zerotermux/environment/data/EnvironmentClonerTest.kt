@@ -122,6 +122,7 @@ class EnvironmentClonerTest {
         ): Long = error("unused")
         override fun addTermuxEnvironment(): Long = error("unused")
         override fun rename(id: Long, name: String) = Unit
+        override fun clearName(id: Long) = Unit
         override fun setRuntime(id: Long, runtime: RuntimeKind): Boolean = false
         override fun setProfile(id: Long, profileId: String?) = Unit
         override fun forgetProfile(profileId: String) = Unit

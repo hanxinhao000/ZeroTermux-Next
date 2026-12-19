@@ -8,7 +8,7 @@ import org.json.JSONObject
 /**
  * What a plugin entry point refers to (doc/runtime.md, Plugins; the `shortcuts` and
  * `onBoot` manifest fields resolve to these): a terminal or environment action, a
- * panel, or — for boot targets only — an `onBoot` contribution, all bound to one
+ * panel, a page, or — for boot targets only — an `onBoot` contribution, all bound to one
  * environment. Every stored form (pinned shortcut, boot toggle, home entry) and
  * every intent extra carries the same canonical [key] string, so one codec covers
  * storage, intents and shortcut ids.
@@ -36,6 +36,13 @@ internal sealed interface PluginEntryTarget {
         override val pluginId: String,
         override val environmentId: Long,
         val panelId: String,
+    ) : PluginEntryTarget
+
+    /** A `pages` contribution opened inside [environmentId]. */
+    data class Page(
+        override val pluginId: String,
+        override val environmentId: Long,
+        val pageId: String,
     ) : PluginEntryTarget
 
     /**
@@ -112,6 +119,7 @@ internal object PluginEntryCodec {
     private const val KIND_TERMINAL_ACTION = "ta"
     private const val KIND_ENVIRONMENT_ACTION = "ea"
     private const val KIND_PANEL = "pa"
+    private const val KIND_PAGE = "pg"
     private const val KIND_BOOT = "bt"
 
     fun encode(target: PluginEntryTarget): String {
@@ -119,12 +127,14 @@ internal object PluginEntryCodec {
             is PluginEntryTarget.TerminalAction -> KIND_TERMINAL_ACTION
             is PluginEntryTarget.EnvironmentAction -> KIND_ENVIRONMENT_ACTION
             is PluginEntryTarget.Panel -> KIND_PANEL
+            is PluginEntryTarget.Page -> KIND_PAGE
             is PluginEntryTarget.Boot -> KIND_BOOT
         }
         val ref = when (target) {
             is PluginEntryTarget.TerminalAction -> target.actionId
             is PluginEntryTarget.EnvironmentAction -> target.actionId
             is PluginEntryTarget.Panel -> target.panelId
+            is PluginEntryTarget.Page -> target.pageId
             is PluginEntryTarget.Boot -> target.contributionId
         }
         return """{"k":"$kind","p":"${escape(target.pluginId)}","e":${target.environmentId},"r":"${escape(ref)}"}"""
@@ -146,6 +156,7 @@ internal object PluginEntryCodec {
             KIND_TERMINAL_ACTION -> PluginEntryTarget.TerminalAction(pluginId, environmentId, ref)
             KIND_ENVIRONMENT_ACTION -> PluginEntryTarget.EnvironmentAction(pluginId, environmentId, ref)
             KIND_PANEL -> PluginEntryTarget.Panel(pluginId, environmentId, ref)
+            KIND_PAGE -> PluginEntryTarget.Page(pluginId, environmentId, ref)
             KIND_BOOT -> PluginEntryTarget.Boot(pluginId, environmentId, ref)
             else -> null
         }

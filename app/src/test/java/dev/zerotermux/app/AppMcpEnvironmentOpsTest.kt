@@ -916,6 +916,9 @@ class AppMcpEnvironmentOpsTest {
         override fun rename(id: Long, name: String) {
             calls += "rename:$id:$name"
         }
+        override fun clearName(id: Long) {
+            calls += "clearName:$id"
+        }
         override fun setRuntime(id: Long, runtime: RuntimeKind): Boolean {
             calls += "setRuntime:$id:$runtime"
             return true

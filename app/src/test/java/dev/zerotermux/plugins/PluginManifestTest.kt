@@ -9,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import dev.zerotermux.plugins.data.ManifestResult
 import dev.zerotermux.plugins.data.parsePluginManifest
+import dev.zerotermux.plugins.host.HostCapability
 
 private typealias ProblemKind = ManifestProblem.Kind
 
@@ -833,10 +834,10 @@ class PluginManifestTest {
             )
         }
         val changes = declaredChanges(m)
-        // Pages no longer pass as panels, and key additions count as the key layout row.
+        // Pages no longer pass as panels, and key additions are listed apart from layouts.
         assertEquals(
             listOf(
-                ContributionKind.ExtraKeys,
+                ContributionKind.ExtraKeyAddition,
                 ContributionKind.Page,
                 ContributionKind.Service,
                 ContributionKind.McpTool,
@@ -850,6 +851,45 @@ class PluginManifestTest {
         val added = capabilityChanges(manifest(), m)
         assertTrue(added.addedModifyEnvironment)
         assertTrue(ContributionKind.McpTool in added.addedContributions)
+    }
+
+    @Test
+    fun declaredChangesListsEveryHostCapabilityInTheRunsGroup() {
+        val m = manifest {
+            put(
+                "capabilities",
+                JSONArray(HostCapability.entries.map { it.wireName }),
+            )
+        }
+        val changes = declaredChanges(m)
+        assertEquals(HostCapability.entries, changes.hostCapabilities)
+        // The "Runs" group shows each ability next to the execution reach, with its own text.
+        assertEquals(
+            changes.exec.map { it.labelRes } + HostCapability.entries.map { it.labelRes },
+            changes.execLabels,
+        )
+        assertEquals(HostCapability.entries.size, HostCapability.entries.map { it.labelRes }.toSet().size)
+    }
+
+    @Test
+    fun updateNamesNewlyDeclaredHostCapabilitiesAndKeyAdditions() {
+        val withHost = manifest {
+            put("capabilities", JSONArray().put("notify").put("vibrate"))
+            getJSONObject("contributes").put(
+                "extraKeyAdditions",
+                JSONArray().put(
+                    JSONObject().put("id", "ops").put("name", JSONObject().put("en", "Ops"))
+                        .put("keys", JSONArray().put(JSONObject().put("type", "text").put("text", "ls"))),
+                ),
+            )
+        }
+        val added = capabilityChanges(manifest(), withHost)
+        assertEquals(listOf(HostCapability.Notify, HostCapability.Vibrate), added.addedHostCapabilities)
+        assertTrue(ContributionKind.ExtraKeyAddition in added.addedContributions)
+        // Nothing is newly added when the previous version already declared them.
+        val again = capabilityChanges(withHost, withHost)
+        assertTrue(again.addedHostCapabilities.isEmpty())
+        assertFalse(ContributionKind.ExtraKeyAddition in again.addedContributions)
     }
 
     @Test

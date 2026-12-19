@@ -99,6 +99,7 @@ import dev.zerotermux.plugins.PluginTaskInfo
 import dev.zerotermux.plugins.capabilityChanges
 import dev.zerotermux.plugins.compareVersions
 import dev.zerotermux.plugins.declaredChanges
+import dev.zerotermux.plugins.execLabels
 import dev.zerotermux.plugins.labelRes
 import java.text.DateFormat
 import java.util.Date
@@ -418,6 +419,9 @@ internal fun PluginDetail(
     tasks: List<PluginTaskInfo> = emptyList(),
     /** Stops or resumes one task; the schedule follows on the next reconcile. */
     onTaskStop: (String, Boolean) -> Unit = { _, _ -> },
+    /** A notification from this plugin was refused because the app's notifications are off. */
+    notificationsOff: Boolean = false,
+    onAllowNotifications: () -> Unit = {},
     /** The secrets the installed plugin declares, with whether each has a usable value. */
     secrets: List<PluginSecretRow> = emptyList(),
     /** Stores a typed value under the secret's name, replacing any earlier one. */
@@ -677,6 +681,20 @@ internal fun PluginDetail(
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant,
                         )
+                    }
+                }
+            }
+        }
+        if (install != null && notificationsOff) {
+            item(key = "notifications-off") {
+                Box(Modifier.animateItem()) {
+                    DetailSection(stringResource(R.string.plugin_notify_off_title)) {
+                        Text(
+                            stringResource(R.string.plugin_notify_off_body, keepTogether(entry.name.resolve())),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                        ActionTextButton(onClick = onAllowNotifications) { Text(stringResource(R.string.go_to_settings)) }
                     }
                 }
             }
@@ -996,6 +1014,7 @@ internal fun PluginImportConfirm(
                     val addedItems = added?.let {
                         it.addedCapabilities.map { capability -> capability.labelRes } +
                             listOfNotNull(R.string.plugin_exec_modify_environment.takeIf { _ -> it.addedModifyEnvironment }) +
+                            it.addedHostCapabilities.map { host -> host.labelRes } +
                             it.addedContributions.map { kind -> kind.labelRes }
                     }.orEmpty()
                     if (addedItems.isNotEmpty()) {
@@ -1034,7 +1053,7 @@ internal fun PluginImportConfirm(
                                 if (changes.exec.isNotEmpty()) {
                                     ChangeGroup(
                                         stringResource(R.string.plugin_changes_exec),
-                                        changes.exec.map { it.labelRes },
+                                        changes.execLabels,
                                     )
                                 }
                             }

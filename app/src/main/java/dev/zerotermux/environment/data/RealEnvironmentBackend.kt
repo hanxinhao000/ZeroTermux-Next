@@ -618,6 +618,10 @@ internal class RealEnvironmentBackend(
         updateRecord(id) { it.copy(customName = normalized) }
     }
 
+    override fun clearName(id: Long) {
+        updateRecord(id) { it.copy(customName = null) }
+    }
+
     override fun setRuntime(id: Long, runtime: RuntimeKind): Boolean {
         val env = records.find { it.id == id } ?: return false
         if (!runtime.rootfs || !env.runtime.rootfs || env.runtime == runtime) return false

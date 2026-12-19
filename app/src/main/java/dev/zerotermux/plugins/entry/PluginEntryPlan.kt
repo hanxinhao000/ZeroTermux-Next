@@ -4,6 +4,7 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
+import dev.zerotermux.plugins.PageContribution
 import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PluginCapability
 import dev.zerotermux.plugins.PluginRunMode
@@ -73,6 +74,15 @@ internal sealed interface PluginEntryLaunch {
         val panel: PanelContribution,
     ) : PluginEntryLaunch {
         override val title: LocalizedText get() = panel.title
+    }
+
+    /** A page contribution to open in [environment]. */
+    data class Page(
+        override val plugin: InstalledPlugin,
+        override val environment: LinuxEnvironment,
+        val page: PageContribution,
+    ) : PluginEntryLaunch {
+        override val title: LocalizedText get() = page.title
     }
 
     /** An `onBoot` script to run in [environment]; [title] is the contribution's own or the plugin name's. */
@@ -156,6 +166,8 @@ internal object PluginEntryPlan {
                 resolveAction(plugin, environment, target.actionId, PluginEntryMenu.Environment)
             is PluginEntryTarget.Panel ->
                 resolvePanel(plugin, environment, target.panelId)
+            is PluginEntryTarget.Page ->
+                resolvePage(plugin, environment, target.pageId)
             is PluginEntryTarget.Boot ->
                 resolveBoot(plugin, environment, target.contributionId)
         } ?: return PluginEntryResolution.Invalid(PluginEntryInvalidReason.TargetMissing)
@@ -172,8 +184,7 @@ internal object PluginEntryPlan {
      * Every currently runnable entry target the plugins marked as pinnable: one offer
      * per `contributes.shortcuts` declaration whose `target` resolves, per environment.
      * Boot scripts are not offered: they are enabled through their own toggle, not
-     * picked as entries. A shortcut aimed at a `pages` contribution cannot become an
-     * entry target — plugin pages have no launch kind yet — so it is skipped.
+     * picked as entries.
      */
     fun offered(
         plugins: List<InstalledPlugin>,
@@ -331,6 +342,16 @@ internal object PluginEntryPlan {
         return PluginEntryLaunch.Panel(plugin, environment, panel)
     }
 
+    private fun resolvePage(
+        plugin: InstalledPlugin,
+        environment: LinuxEnvironment,
+        pageId: String,
+    ): PluginEntryLaunch.Page? {
+        val page = plugin.manifest.contributions.pages.firstOrNull { it.id == pageId }
+            ?: return null
+        return PluginEntryLaunch.Page(plugin, environment, page)
+    }
+
     private fun resolveBoot(
         plugin: InstalledPlugin,
         environment: LinuxEnvironment,
@@ -373,6 +394,8 @@ internal object PluginEntryPlan {
                     PluginEntryTarget.EnvironmentAction(plugin.id, environment.id, shortcut.target)
                 contributions.panels.any { it.id == shortcut.target } ->
                     PluginEntryTarget.Panel(plugin.id, environment.id, shortcut.target)
+                contributions.pages.any { it.id == shortcut.target } ->
+                    PluginEntryTarget.Page(plugin.id, environment.id, shortcut.target)
                 else -> null
             } ?: return@mapNotNull null
             if (!seen.add(target.key)) return@mapNotNull null

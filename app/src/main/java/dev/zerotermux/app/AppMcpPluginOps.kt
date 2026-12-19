@@ -527,6 +527,7 @@ internal class AppMcpPluginOps(
         get() = when (this) {
             ContributionKind.ColorScheme -> "color-schemes"
             ContributionKind.ExtraKeys -> "extra-keys"
+            ContributionKind.ExtraKeyAddition -> "extra-key-additions"
             ContributionKind.TerminalAction -> "terminal-actions"
             ContributionKind.EnvironmentAction -> "environment-actions"
             ContributionKind.Panel -> "panels"

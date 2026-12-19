@@ -20,6 +20,7 @@ import dev.zerotermux.plugins.host.PluginHostUi
 import dev.zerotermux.plugins.host.PluginCallForwarder
 import dev.zerotermux.plugins.host.PluginSecretProvider
 import dev.zerotermux.plugins.host.HostClipboard
+import dev.zerotermux.plugins.host.HostNotificationsOffException
 import dev.zerotermux.plugins.host.HostNotifier
 import dev.zerotermux.plugins.host.HostVibrator
 
@@ -42,9 +43,10 @@ class PluginHostCallsTest {
 
     // -- fakes ---------------------------------------------------------------
 
-    private class FakeNotifier(var failure: String? = null) : HostNotifier {
+    private class FakeNotifier(var failure: String? = null, var off: Boolean = false) : HostNotifier {
         val posted = mutableListOf<Triple<String, String, String>>()
         override fun notify(title: String, body: String, tag: String): String {
+            if (off) throw HostNotificationsOffException()
             failure?.let { throw HostCallException(it) }
             posted += Triple(title, body, tag)
             return tag
@@ -214,6 +216,20 @@ class PluginHostCallsTest {
         assertEquals("not available", expectError {
             none.handle(call(HostCalls.NOTIFY, mapOf("title" to "t", "body" to "b")))
         })
+    }
+
+    @Test
+    fun aRefusedNotificationMarksThePluginUntilOneGoesThrough() = runBlocking {
+        PluginNotifyDenials.delivered("test.plugin")
+        val notifier = FakeNotifier(off = true)
+        val calls = PluginHostCalls(config(notify = notifier))
+        val args = mapOf("title" to "t", "body" to "b")
+        assertEquals("notifications are not allowed", expectError { calls.handle(call(HostCalls.NOTIFY, args)) })
+        assertTrue("test.plugin" in PluginNotifyDenials.plugins.value)
+        // The person turned notifications on: the next one is delivered and the mark goes.
+        notifier.off = false
+        calls.handle(call(HostCalls.NOTIFY, args))
+        assertFalse("test.plugin" in PluginNotifyDenials.plugins.value)
     }
 
     // -- clipboard ---------------------------------------------------------------

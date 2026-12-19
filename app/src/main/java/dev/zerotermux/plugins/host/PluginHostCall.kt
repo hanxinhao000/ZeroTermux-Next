@@ -56,4 +56,7 @@ internal fun hostCapabilityFor(call: String): HostCapability? = when (call) {
  * A host call that failed on purpose; the message is a short sentence for the script,
  * never a stack trace or an internal detail. The channel turns it into `ok: false`.
  */
-internal class HostCallException(message: String) : Exception(message)
+internal open class HostCallException(message: String) : Exception(message)
+
+/** The phone refuses notifications for the app; the person can switch them on in system settings. */
+internal class HostNotificationsOffException : HostCallException("notifications are not allowed")

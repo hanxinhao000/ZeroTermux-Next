@@ -215,7 +215,7 @@ internal object PluginEntryShortcuts {
         val environmentName = launch.environment.customName
             ?: context.getString(launch.environment.distribution.label)
         val iconRes = shortcut?.icon?.drawableRes ?: when (launch) {
-            is PluginEntryLaunch.Panel -> R.drawable.shortcut_plugins
+            is PluginEntryLaunch.Panel, is PluginEntryLaunch.Page -> R.drawable.shortcut_plugins
             else -> R.drawable.shortcut_terminal
         }
         return ShortcutInfoCompat.Builder(context, shortcutId)

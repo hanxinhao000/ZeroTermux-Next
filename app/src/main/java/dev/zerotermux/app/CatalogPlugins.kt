@@ -9,6 +9,7 @@ import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.PluginPackageRequest
 import dev.zerotermux.plugins.dataOnly
 import dev.zerotermux.plugins.declaredChanges
+import dev.zerotermux.plugins.execLabels
 import dev.zerotermux.plugins.labelRes
 import dev.zerotermux.plugins.ui.toEntry
 
@@ -35,7 +36,7 @@ internal fun PluginItem.toEntry(installed: InstalledPlugin?): PluginEntry {
         environments = manifest.environments,
         runtimes = runtimes,
         uiChanges = changes.ui.map { it.labelRes },
-        execChanges = changes.exec.map { it.labelRes },
+        execChanges = changes.execLabels,
         whatsNew = null,
         installed = installed,
         origin = when (origin) {

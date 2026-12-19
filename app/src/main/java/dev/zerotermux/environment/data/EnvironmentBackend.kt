@@ -58,6 +58,8 @@ internal interface EnvironmentBackend {
      */
     fun cloneEnvironment(source: LinuxEnvironment, name: String): Long?
     fun rename(id: Long, name: String)
+    /** Drops the custom name, so the environment shows its distribution's name again. */
+    fun clearName(id: Long)
     /**
      * Moves a rootfs environment to another rootfs runtime; both use the same files. A running
      * environment is stopped first — its sessions end — while an idle one's stay open and

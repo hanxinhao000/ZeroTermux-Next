@@ -4,6 +4,7 @@ import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.dataOnly
 import dev.zerotermux.plugins.declaredChanges
+import dev.zerotermux.plugins.execLabels
 import dev.zerotermux.plugins.labelRes
 
 /** An installed plugin's manifest as a [PluginEntry]; what the manifest cannot say stays null. */
@@ -25,7 +26,7 @@ internal fun InstalledPlugin.toEntry(): PluginEntry {
         environments = manifest.environments,
         runtimes = null,
         uiChanges = changes.ui.map { it.labelRes },
-        execChanges = changes.exec.map { it.labelRes },
+        execChanges = changes.execLabels,
         whatsNew = null,
         installed = this,
         origin = null,

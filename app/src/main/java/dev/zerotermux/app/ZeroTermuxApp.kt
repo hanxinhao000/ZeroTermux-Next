@@ -122,13 +122,13 @@ import dev.zerotermux.plugins.data.PluginEntryRequests
 import dev.zerotermux.plugins.entry.PluginEntryInvalidReason
 import dev.zerotermux.plugins.entry.PluginEntryTarget
 import dev.zerotermux.plugins.data.PluginEntryPinResult
-import dev.zerotermux.plugins.ui.PluginApplyDialog
 import dev.zerotermux.plugins.ui.PluginControls
 import dev.zerotermux.plugins.ui.PluginDetail
 import dev.zerotermux.plugins.ui.PluginImportConfirm
 import dev.zerotermux.plugins.ui.PluginImportErrorDialog
 import dev.zerotermux.plugins.ui.PluginMarket
 import dev.zerotermux.plugins.ui.PluginMarketCard
+import dev.zerotermux.plugins.host.data.PluginNotifyDenials
 import dev.zerotermux.plugins.ui.PluginPageSheet
 import dev.zerotermux.plugins.ui.pluginResultText
 import dev.zerotermux.plugins.ui.resolve
@@ -163,7 +163,6 @@ import dev.zerotermux.terminal.TerminalScreen
 import dev.zerotermux.terminal.TerminalTab
 import dev.zerotermux.plugins.ui.PluginHome
 import dev.zerotermux.plugins.settings
-import dev.zerotermux.plugins.PluginTerminalApply
 import androidx.compose.runtime.key
 import dev.zerotermux.access.ui.McpConfirmationDialog
 import dev.zerotermux.common.facts
@@ -233,6 +232,7 @@ internal fun ZeroTermuxApp(
     val remindPermissions = missingPermissions.filter { it.remind && it.name !in dismissedReminders }
     // Plugin actions started from any page: their sheet, settings confirmation and result.
     val pluginHost = rememberPluginActionHost()
+    val blockedNotifiers by PluginNotifyDenials.plugins.collectAsStateWithLifecycle()
     var stopTarget by rememberSaveable { mutableStateOf<Long?>(null) }
     // Runs only when the stop dialog is confirmed; a dismissed dialog drops it.
     // Not saveable: a restored stopTarget just stops, it does not replay the action.
@@ -755,6 +755,19 @@ internal fun ZeroTermuxApp(
                     script = null,
                     run = launch.panel.run,
                     target = PluginUiTarget.Panel(launch.panel),
+                )
+            }
+            is PluginEntryPresentation.Page -> {
+                model.pluginEntryPresentation.value = null
+                val launch = presentation.launch
+                pluginHost.open = PluginActionRequest(
+                    plugin = launch.plugin,
+                    environment = launch.environment,
+                    actionId = launch.page.id,
+                    title = launch.page.title,
+                    script = null,
+                    run = launch.page.run,
+                    target = PluginUiTarget.Page(launch.page),
                 )
             }
             is PluginEntryPresentation.Session -> {
@@ -1626,7 +1639,7 @@ internal fun ZeroTermuxApp(
                         val settings = remember(plugin, snapshot.environments, profiles) {
                             plugin.settings(snapshot.environments, profiles::profileFor, model.pluginRuntime::supportsScripts)
                         }
-                        var pendingApply by remember(entry.id) { mutableStateOf<PluginTerminalApply?>(null) }
+                        val pendingChanges = remember(entry.id) { PluginPendingChanges() }
                         // Closing the interface's first entry reopens it: the page has nothing else to show.
                         var opened by remember(entry.id) { mutableStateOf(0) }
                         PluginHome(
@@ -1651,7 +1664,12 @@ internal fun ZeroTermuxApp(
                                             send = { target, component, values, row, onEvent ->
                                                 model.sendPluginTarget(plugin, target, found.environment, profile, component, values, row, onEvent)
                                             },
-                                            onApply = { pendingApply = it },
+                                            onApply = { pendingChanges.apply = it },
+                                            onEnvironment = { change ->
+                                                pendingChanges.requestEnvironment(
+                                                    model, plugin, found.environment, change,
+                                                )
+                                            },
                                             onDismiss = { opened++ },
                                             embedded = true,
                                             modifier = slot,
@@ -1661,17 +1679,7 @@ internal fun ZeroTermuxApp(
                             },
                             modifier = modifier,
                         )
-                        pendingApply?.let { change ->
-                            PluginApplyDialog(
-                                pluginName = plugin.manifest.name.resolve(),
-                                change = change,
-                                onConfirm = {
-                                    pendingApply = null
-                                    model.applyTerminalChange(change)
-                                },
-                                onDismiss = { pendingApply = null },
-                            )
-                        }
+                        PluginPendingChangesDialogs(pendingChanges, plugin.manifest.name.resolve(), model)
                     }
                     Page.PluginDetail -> pluginEntries.find { it.id == key.itemId }?.let { entry ->
                         val secretsRevision by model.pluginSecretsRevision.collectAsStateWithLifecycle()
@@ -1692,6 +1700,9 @@ internal fun ZeroTermuxApp(
                             onTaskStop = { taskId, stopped ->
                                 model.setPluginTaskStopped(entry.id, taskId, stopped)
                             },
+                            notificationsOff = permissionStates[AppPermission.Notifications] != true &&
+                                entry.id in blockedNotifiers,
+                            onAllowNotifications = { requestPermission(AppPermission.Notifications) },
                             secrets = secretRows,
                             onSaveSecret = { name, value -> model.savePluginSecret(entry.id, name, value) },
                             onClearSecret = { name -> model.clearPluginSecret(entry.id, name) },
@@ -2010,6 +2021,8 @@ internal fun ZeroTermuxApp(
         } else {
             null
         },
+        notificationsAllowed = permissionStates[AppPermission.Notifications] == true,
+        onAllowNotifications = { requestPermission(AppPermission.Notifications) },
     )
     if (stopEnvironment != null) {
         StopEnvironmentDialog(
