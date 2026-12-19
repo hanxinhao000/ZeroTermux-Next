@@ -44,9 +44,6 @@ internal object PluginHosts {
     @Volatile
     var programs: PluginPrograms? = null
 
-    /** Every plugin's declared and registered part in every region; the program host and the executors share it. */
-    val regionRegistry = PluginRegionRegistry()
-
     fun store(context: Context): PluginStore = store ?: synchronized(this) {
         store ?: PluginStore(
             context.applicationContext,

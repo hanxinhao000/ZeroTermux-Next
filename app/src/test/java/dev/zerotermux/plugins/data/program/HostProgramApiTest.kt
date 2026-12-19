@@ -104,8 +104,21 @@ class HostProgramApiTest {
     }
 
     @Test
+    fun `hook next goes to the call chain and not the handler`() = runBlocking {
+        val seen = CopyOnWriteArrayList<Pair<ProgramKey, JSONObject>>()
+        val api = HostProgramApi(
+            scope, { _, _ -> null }, { _, _, _ -> },
+            hookNext = { k, p -> seen += k to p; RpcReply.Ok(JSONObject().put("args", JSONObject())) },
+            batchMs = 10,
+        )
+        ok(api.onRequest(key, "hook/next", JSONObject().put("invocation", "inv-1")))
+        assertEquals(key, seen.single().first)
+        assertEquals("inv-1", seen.single().second.getString("invocation"))
+    }
+
+    @Test
     fun `an instance whose plugin is gone gets an internal error`() = runBlocking {
-        val api = HostProgramApi(scope, { _, _ -> null }, { _, _, _ -> }, 10)
+        val api = HostProgramApi(scope, { _, _ -> null }, { _, _, _ -> }, batchMs = 10)
         assertEquals(HostApiCodes.INTERNAL_ERROR, (api.onRequest(key, "environment/get", JSONObject()) as RpcReply.Err).error.code)
     }
 

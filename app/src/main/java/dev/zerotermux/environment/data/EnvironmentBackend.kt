@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.LinuxEnvironment
@@ -25,7 +26,7 @@ internal interface EnvironmentBackend {
     fun openSession(id: Long): Long?
 
     /** Opens a new session; [title] labels it (a plugin run's contribution title), null for plain sessions. */
-    fun newSession(id: Long, title: String? = null): Long?
+    fun newSession(id: Long, title: String? = null, origin: RegionCallOrigin = RegionCallOrigin.Person): Long?
     fun closeSession(sessionId: Long)
     fun touchSession(sessionId: Long)
 

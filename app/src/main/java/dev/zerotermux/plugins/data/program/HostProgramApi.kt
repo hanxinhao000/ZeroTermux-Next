@@ -34,6 +34,10 @@ internal class HostProgramApi(
     private val scope: CoroutineScope,
     private val contextOf: (ProgramKey, HostApiEventQueue) -> HostApiContext?,
     private val deliver: (ProgramKey, String, JSONObject) -> Unit,
+    /** Serves `hook/next`, which belongs to the call chain that is waiting on the program's link. */
+    private val hookNext: suspend (ProgramKey, JSONObject) -> RpcReply = { _, _ ->
+        RpcReply.Err(RpcError(RpcCodes.METHOD_NOT_FOUND, "method not found"))
+    },
     private val batchMs: Long = EVENT_BATCH_MS,
 ) : ProgramApi {
     private class Binding(val handler: HostApiHandler, val queue: HostApiEventQueue)
@@ -72,6 +76,7 @@ internal class HostProgramApi(
     }
 
     override suspend fun onRequest(key: ProgramKey, method: String, params: JSONObject): RpcReply {
+        if (method == "hook/next") return hookNext(key, params)
         val binding = bindingOf(key)
             ?: return RpcReply.Err(RpcError(RpcCodes.INTERNAL_ERROR, "instance not available"))
         // The calls that wait for the person stay outside the guard: a kill while a picker

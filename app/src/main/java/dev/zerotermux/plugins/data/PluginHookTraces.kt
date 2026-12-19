@@ -24,6 +24,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -86,6 +90,7 @@ internal class PluginHookTraces(
         val file = fileFor(trace.region)
         val kept = keepNewestPerPlugin(readRawLines(file) + encode(trace))
         writeFileAtomically(file, kept.joinToString("\n", postfix = "\n"))
+        written.update { it + 1 }
     }
 
     private fun readRawLines(file: File): List<String> {
@@ -313,6 +318,11 @@ internal class PluginHookTraces(
          */
         private val serializedIo = Dispatchers.IO.limitedParallelism(1)
         private val ioScope = CoroutineScope(SupervisorJob() + serializedIo)
+
+        private val written = MutableStateFlow(0L)
+
+        /** Counts every trace written in this process, so a page showing traces can read them again. */
+        val revision: StateFlow<Long> = written.asStateFlow()
     }
 }
 

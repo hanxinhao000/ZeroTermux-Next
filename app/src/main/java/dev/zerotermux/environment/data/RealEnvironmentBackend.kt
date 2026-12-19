@@ -38,6 +38,12 @@ import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginServices
 import dev.zerotermux.plugins.PluginSessionContext
+import dev.zerotermux.plugins.data.RegionCall
+import dev.zerotermux.plugins.region.RegionCallOrigin
+import dev.zerotermux.plugins.scriptRunsAsRoot
+import dev.zerotermux.plugins.scriptWireName
+import org.json.JSONArray
+import org.json.JSONObject
 import dev.zerotermux.plugins.RuntimeContribution
 import dev.zerotermux.plugins.data.PluginEntryStore
 import dev.zerotermux.plugins.data.PluginHosts
@@ -118,7 +124,7 @@ internal class RealEnvironmentBackend(
      */
     private val onEnvironmentsDeleted: (Set<Long>) -> Unit = {},
     /** The plugins' resident programs; this backend reports the environment facts they follow. */
-    private val programs: PluginPrograms? = null,
+    private val programs: PluginPrograms,
 ) : EnvironmentBackend {
 
     private val filesDir = File(paths.filesDir)
@@ -206,9 +212,8 @@ internal class RealEnvironmentBackend(
         profiles = profiles.profiles,
         hooks = PluginLifecycleHooks(pluginRuntime),
         scope = scope,
-        registry = PluginRegionRegistry(
-            choiceStore = FileRegionChoiceStore(File(filesDir, FileRegionChoiceStore.FILE_NAME)),
-        ),
+        registry = programs.registry,
+        links = programs.links,
         traces = PluginHookTraces(File(filesDir, PLUGIN_HOOK_TRACES_DIR))::record,
     )
 
@@ -233,7 +238,7 @@ internal class RealEnvironmentBackend(
                 )
             }
         }
-        programs?.start(snapshot)
+        programs.start(snapshot, regionChains)
         scope.launch { storageLoop() }
         scope.launch { activityLoop() }
         scope.launch { pluginReconcile() }
@@ -434,7 +439,7 @@ internal class RealEnvironmentBackend(
         if (env.runtime == RuntimeKind.Plugin) {
             scope.launch(Dispatchers.IO) {
                 regionChains.call(RegionContracts.EnvironmentStop.id, env) {
-                    programs?.beforeEnvironmentStop(id)
+                    programs.beforeEnvironmentStop(id)
                     serviceManager.stopEnvironment(env)
                     stopPluginRuntime(env)
                     envSessionIds.forEach(sessions::close)
@@ -449,7 +454,7 @@ internal class RealEnvironmentBackend(
             // ruri -U kills the container's processes and unmounts before the su wrappers go.
             scope.launch(Dispatchers.IO) {
                 regionChains.call(RegionContracts.EnvironmentStop.id, env) {
-                    programs?.beforeEnvironmentStop(id)
+                    programs.beforeEnvironmentStop(id)
                     serviceManager.stopEnvironment(env)
                     runChrootTeardown(env)
                     envSessionIds.forEach(sessions::stop)
@@ -459,7 +464,7 @@ internal class RealEnvironmentBackend(
         } else {
             scope.launch(Dispatchers.IO) {
                 regionChains.call(RegionContracts.EnvironmentStop.id, env) {
-                    programs?.beforeEnvironmentStop(id)
+                    programs.beforeEnvironmentStop(id)
                     serviceManager.stopEnvironment(env)
                     envSessionIds.forEach(sessions::stop)
                     finishStop(id)
@@ -521,7 +526,7 @@ internal class RealEnvironmentBackend(
         return existing.id
     }
 
-    override fun newSession(id: Long, title: String?): Long? {
+    override fun newSession(id: Long, title: String?, origin: RegionCallOrigin): Long? {
         if (synchronized(lock) { id in deletingIds }) return null
         // Same export gate as start(): a session record on a Ready environment
         // spawns through SessionHost.transport without ever passing start().
@@ -544,7 +549,40 @@ internal class RealEnvironmentBackend(
         terminals += session
         markUsed(id, now)
         refresh()
+        scope.launch { observeSessionOpen(env, session, origin) }
         return session.id
+    }
+
+    /**
+     * Runs `session.open@1` for a session whose record already exists: links observe it and
+     * the call is traced. The arguments cannot change what opened yet, since the session
+     * process starts from its record when the terminal attaches.
+     */
+    private suspend fun observeSessionOpen(env: LinuxEnvironment, session: TerminalSession, origin: RegionCallOrigin) {
+        val os = env.osRelease ?: OsReleaseInfo.EMPTY
+        val args = JSONObject()
+            .put(
+                "environment",
+                JSONObject().put("id", env.id).put("name", env.customName ?: env.distribution.name)
+                    .put(
+                        "os",
+                        JSONObject().put("id", os.id).put("idLike", JSONArray(os.idLike))
+                            .apply { os.versionId?.let { put("versionId", it) } },
+                    )
+                    .put("runtime", env.runtime.scriptWireName)
+                    .put("root", scriptRunsAsRoot(env.runtime, profiles.profiles.value.profileFor(env))),
+            )
+            .put("command", JSONArray())
+            .put("variables", JSONObject())
+            .apply { session.title?.let { put("title", it) } }
+        regionChains.call(
+            RegionCall(RegionContracts.SessionOpen.id, env, origin, args, session.id, PluginSessionContext(session.title, env.id)),
+        ) {
+            JSONObject().put(
+                "session",
+                JSONObject().put("id", session.id).put("environmentId", env.id).apply { session.title?.let { put("title", it) } },
+            )
+        }
     }
 
     override fun closeSession(sessionId: Long) {
@@ -1852,6 +1890,9 @@ internal class RealEnvironmentBackend(
             val programs = PluginPrograms(
                 app, CoroutineScope(SupervisorJob() + Dispatchers.Default), PluginHosts.store(app),
                 pluginRuntime, profiles.profiles,
+                PluginRegionRegistry(
+                    choiceStore = FileRegionChoiceStore(File(app.filesDir, FileRegionChoiceStore.FILE_NAME)),
+                ),
             )
             return RealEnvironmentBackend(
                 preferences = preferences,

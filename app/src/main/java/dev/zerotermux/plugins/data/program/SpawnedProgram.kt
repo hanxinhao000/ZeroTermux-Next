@@ -137,6 +137,24 @@ internal class RuntimeProgramLauncher(
         val plugin = plugins().firstOrNull { it.id == key.pluginId } ?: return null
         val environment = environments().firstOrNull { it.id == key.environmentId } ?: return null
         val script = plugin.manifest.contributions.program?.script ?: return null
+        return start(plugin, environment, script, "program", reason)
+    }
+
+    /** One-shot process of [script] for a region call: `initialize` mode `once`, then one request, then exit. */
+    suspend fun launchOnce(
+        plugin: InstalledPlugin,
+        environment: LinuxEnvironment,
+        script: String,
+        reason: ProgramStartReason,
+    ): ProgramLaunch? = start(plugin, environment, script, "once", reason)
+
+    private suspend fun start(
+        plugin: InstalledPlugin,
+        environment: LinuxEnvironment,
+        script: String,
+        mode: String,
+        reason: ProgramStartReason,
+    ): ProgramLaunch? {
         val profile = profileOf(environment)
         val request = runtime.pluginRequest(
             environment, profile, PluginKind.Action, emptyMap(),
@@ -144,7 +162,7 @@ internal class RuntimeProgramLauncher(
         val info = request.environment
         val variables = linkedMapOf(
             "ZT_PROTOCOL" to "3",
-            "ZT_MODE" to "program",
+            "ZT_MODE" to mode,
             "ZT_LOCALE" to request.locale,
             "ZT_ENV_ID" to info.id.toString(),
             "ZT_OS_ID" to info.os.id,
@@ -155,8 +173,8 @@ internal class RuntimeProgramLauncher(
         )
         val spec = runtime.scriptSpec(plugin, environment, profile, script, variables) ?: return null
         val spawned = PluginScriptRunner.spawn(spec)
-        val process = SpawnedProgram(spawned, scope, ledger, key)
-        return ProgramLaunch(process, initializeParams(plugin, environment, request, reason))
+        val process = SpawnedProgram(spawned, scope, ledger, ProgramKey(plugin.id, environment.id))
+        return ProgramLaunch(process, initializeParams(plugin, environment, request, reason, mode))
     }
 
     private fun initializeParams(
@@ -164,6 +182,7 @@ internal class RuntimeProgramLauncher(
         environment: LinuxEnvironment,
         request: PluginRequest,
         reason: ProgramStartReason,
+        mode: String,
     ): JSONObject {
         val info = request.environment
         val start = JSONObject().put("kind", reason.wireKind)
@@ -185,7 +204,7 @@ internal class RuntimeProgramLauncher(
         }
         return JSONObject()
             .put("protocol", 3)
-            .put("mode", "program")
+            .put("mode", mode)
             .put("startReason", start)
             .put(
                 "host",

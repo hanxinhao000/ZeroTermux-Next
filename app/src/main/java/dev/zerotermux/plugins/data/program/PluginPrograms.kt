@@ -21,17 +21,28 @@ import dev.zerotermux.plugins.ProgramLimits
 import dev.zerotermux.plugins.ProgramRun
 import dev.zerotermux.plugins.ProgramSpec
 import dev.zerotermux.plugins.ProgramStartReason
+import dev.zerotermux.plugins.ProgramState
 import dev.zerotermux.plugins.ProgramUnavailableReason
 import dev.zerotermux.plugins.PluginCapability
 import dev.zerotermux.plugins.data.ExportCallException
 import dev.zerotermux.plugins.data.PluginDirs
 import dev.zerotermux.plugins.data.PluginHosts
+import dev.zerotermux.plugins.data.PluginRegionChains
 import dev.zerotermux.plugins.data.PluginRegionRegistry
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.plugins.data.PluginScriptLaunch
 import dev.zerotermux.plugins.data.PluginStore
 import dev.zerotermux.plugins.data.ProgramExports
 import dev.zerotermux.plugins.data.rpc.RpcResult
+import dev.zerotermux.plugins.data.RegionLinkRunner
+import dev.zerotermux.plugins.data.rpc.RpcCodes
+import dev.zerotermux.plugins.data.rpc.RpcError
+import dev.zerotermux.plugins.data.rpc.RpcHandler
+import dev.zerotermux.plugins.data.rpc.RpcReply
+import dev.zerotermux.plugins.data.rpc.RpcSession
+import dev.zerotermux.plugins.runs.HookSkipReason
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import dev.zerotermux.plugins.host.HostApiCapability
 import dev.zerotermux.plugins.host.HostApiCodes
 import dev.zerotermux.plugins.host.HostApiEnvironments
@@ -76,19 +87,19 @@ internal class PluginPrograms(
     private val store: PluginStore,
     private val runtime: PluginRuntime,
     private val profiles: StateFlow<List<RuntimeProfile>>,
-    private val registry: PluginRegionRegistry = PluginHosts.regionRegistry,
+    /** The registry the call chains resolve from; programs register their links in it. */
+    val registry: PluginRegionRegistry,
     private val limits: ProgramLimits = ProgramLimits(),
 ) {
     private val app = context.applicationContext
     private val dataRoot = File(app.filesDir, PluginDirs.DATA)
-    private val pluginsRoot = File(app.filesDir, PluginDirs.ROOT)
     private val state = PluginStateStore(File(app.filesDir, STATE_DIRECTORY))
     private val ledger = ProgramLedger(File(app.filesDir, LEDGER_FILE))
 
     @Volatile
     private var snapshot = EnvironmentSnapshot(emptyList())
     private val sessionStarts = ConcurrentHashMap<Long, Long>()
-    private val declared = HashSet<String>()
+    private lateinit var chains: PluginRegionChains
     private var known = emptyMap<String, Any>()
     private var exporting = emptySet<Long>()
 
@@ -96,6 +107,7 @@ internal class PluginPrograms(
         scope = scope,
         contextOf = ::contextOf,
         deliver = { key, method, params -> instances.instance(key).notify(method, params) },
+        hookNext = { key, params -> chains.onHookNext(key.pluginId, key.environmentId, params) },
     )
 
     private val launcher: RuntimeProgramLauncher = RuntimeProgramLauncher(
@@ -162,12 +174,77 @@ internal class PluginPrograms(
         }
     }
 
+    /** How the call chains reach schema 3 links: program instances and one-shot scripts. */
+    val links: RegionLinkRunner = object : RegionLinkRunner {
+        override suspend fun prepare(pluginId: String, environmentId: Long, region: RegionId, budgetMs: Long): HookSkipReason? =
+            when (val start = instances.ensureForRegion(pluginId, environmentId, region, budgetMs)) {
+                ProgramStart.Ready -> null
+                ProgramStart.NotReady -> HookSkipReason.NotReady
+                ProgramStart.Failed -> HookSkipReason.Unavailable
+                ProgramStart.Paused -> HookSkipReason.Paused
+                is ProgramStart.Unavailable ->
+                    if (start.reason == ProgramUnavailableReason.Background) HookSkipReason.Background else HookSkipReason.Unavailable
+            }
+
+        override suspend fun invoke(pluginId: String, environmentId: Long, params: JSONObject): RpcResult =
+            when (val call = instances.instance(ProgramKey(pluginId, environmentId)).call("hook/invoke", params, null)) {
+                is ProgramCall.NotStarted -> RpcResult.Closed
+                is ProgramCall.Answered -> call.result
+            }
+
+        override suspend fun runScript(
+            plugin: InstalledPlugin,
+            environment: LinuxEnvironment,
+            script: String,
+            method: String,
+            params: JSONObject,
+        ): RpcResult = runOnce(plugin, environment, script, method, params)
+    }
+
+    /**
+     * One phase of a one-shot script (spec 2.4, 3.8): the process gets `initialize` and the
+     * request back to back without waiting for the first answer, and is ended once the
+     * request is answered or the call is cancelled. It may not use the host API.
+     */
+    private suspend fun runOnce(
+        plugin: InstalledPlugin,
+        environment: LinuxEnvironment,
+        script: String,
+        method: String,
+        params: JSONObject,
+    ): RpcResult {
+        val launch = launcher.launchOnce(plugin, environment, script, ProgramStartReason.Call) ?: return RpcResult.Closed
+        val session = RpcSession(
+            transport = launch.process,
+            scope = scope,
+            handler = object : RpcHandler {
+                override suspend fun onRequest(method: String, params: JSONObject): RpcReply =
+                    RpcReply.Err(RpcError(RpcCodes.METHOD_NOT_FOUND, "a one-shot script cannot call the host"))
+
+                override fun onNotification(method: String, params: JSONObject) {}
+            },
+        )
+        launch.process.start({ chunk, offset, length -> session.accept(chunk, offset, length) }, { session.inputEnded() })
+        try {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { session.request("initialize", launch.initialize) }
+            return session.request(method, params)
+        } finally {
+            withContext(NonCancellable) {
+                session.notify("exit")
+                launch.process.closeInput()
+                launch.process.terminate()?.let { Log.w(PROGRAM_TAG, "one-shot cleanup failed", it) }
+                session.close()
+            }
+        }
+    }
+
     /**
      * Connects the host to the app: leftover processes of a previous app process end first,
      * then plugin changes, environment changes, repair mode and exports start driving the
      * instances. Called once, by the environment backend that owns the snapshot.
      */
-    fun start(environments: StateFlow<EnvironmentSnapshot>) {
+    fun start(environments: StateFlow<EnvironmentSnapshot>, chains: PluginRegionChains) {
+        this.chains = chains
         PluginHosts.programExports = exports
         PluginHosts.programs = this
         store.programCleanup = ::onUninstalled
@@ -175,14 +252,17 @@ internal class PluginPrograms(
             withContext(Dispatchers.IO) { ledger.killLeftovers() }
             launch { store.plugins.collect { onPlugins(it) } }
             launch { environments.collect { onSnapshot(it) } }
-            launch {
-                RepairMode.session.collect { session ->
-                    instances.onRepairModeChanged(session != null)
-                    syncDeclarations(store.plugins.value)
-                }
-            }
+            launch { RepairMode.session.collect { session -> instances.onRepairModeChanged(session != null) } }
             launch { ExportGate.exportingIds.collect { onExports(it) } }
         }
+    }
+
+    /** The state of every program instance, for the plugin detail page. */
+    val states: StateFlow<Map<ProgramKey, ProgramState>> get() = instances.states
+
+    /** A person's restart of one program; forgets a pause and starts it again. */
+    suspend fun restart(key: ProgramKey) {
+        instances.instance(key).restart()
     }
 
     /** The app's activity went on or off screen. */
@@ -209,33 +289,12 @@ internal class PluginPrograms(
     // -- facts the app reports ------------------------------------------------------
 
     private suspend fun onPlugins(plugins: List<InstalledPlugin>) {
-        syncDeclarations(plugins)
+        chains.refresh()
         val now = plugins.associate { it.id to Triple(it.manifest, it.enabled, it.environments) }
         val changed = (now.keys + known.keys).filter { now[it] != known[it] }
         known = now
         for (id in changed) instances.onPluginChanged(id)
         if (changed.isNotEmpty()) startOnRunningEnvironments()
-    }
-
-    /** Makes the registry's declarations match the plugins that may take part now. */
-    private fun syncDeclarations(plugins: List<InstalledPlugin>) {
-        val repair = RepairMode.requested
-        val present = HashSet<String>()
-        for (plugin in plugins) {
-            if (plugin.manifest.schema < 3 || !plugin.enabled || repair) continue
-            present += plugin.id
-            val result = registry.declare(
-                plugin.id,
-                File(File(pluginsRoot, plugin.id), plugin.manifest.version).lastModified(),
-                plugin.manifest.intercepts.map { it.toRegionDeclaration() },
-            )
-            if (result is dev.zerotermux.plugins.region.RegionDeclareResult.Rejected) {
-                Log.w(TAG, "declarations of ${plugin.id} rejected: ${result.issues}")
-            }
-        }
-        for (id in declared - present) registry.withdraw(id)
-        declared.clear()
-        declared += present
     }
 
     private suspend fun onSnapshot(next: EnvironmentSnapshot) {

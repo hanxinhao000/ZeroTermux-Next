@@ -121,6 +121,9 @@ import dev.zerotermux.plugins.entry.PluginEntryTarget
 import dev.zerotermux.plugins.entry.PluginHomeEntry
 import dev.zerotermux.plugins.data.PluginDirs
 import dev.zerotermux.plugins.data.PluginHosts
+import dev.zerotermux.plugins.data.PluginHookTraces
+import dev.zerotermux.plugins.ProgramState
+import dev.zerotermux.plugins.ProgramKey
 import dev.zerotermux.plugins.data.PluginPackageDownloads
 import dev.zerotermux.plugins.data.PluginPageFiles
 import dev.zerotermux.plugins.data.PluginRuntime
@@ -328,6 +331,17 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     )
     val pluginRunRecords: PluginRunRecords = PluginHosts.runRecords(application)
     private val pluginHookTraces = PluginHosts.hookTraces(application)
+
+    /** Counts the call traces written so far; the call history reads again when it changes. */
+    val pluginTraceRevision: StateFlow<Long> = PluginHookTraces.revision
+
+    /** The state of every plugin program instance; the backend above started the program host. */
+    val programStates: StateFlow<Map<ProgramKey, ProgramState>> = checkNotNull(PluginHosts.programs).states
+
+    /** A person's restart of [pluginId]'s program in [environmentId]. */
+    fun restartProgram(pluginId: String, environmentId: Long) {
+        viewModelScope.launch { PluginHosts.programs?.restart(ProgramKey(pluginId, environmentId)) }
+    }
 
     /** The calls [pluginId] took part in, newest first, for the plugin's call history. */
     suspend fun pluginCallHistory(pluginId: String): List<PluginHookTrace> = pluginHookTraces.listByPlugin(pluginId)

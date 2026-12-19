@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.plugins.region.RegionCallOrigin
 import android.content.Context
 import android.util.Log
 import java.io.File
@@ -373,7 +374,7 @@ internal class PluginRuns(
             return PluginRunStart.Unsupported
         }
         val sessionTitle = title?.let { resolveTitle(it) }
-        val sessionId = backend.newSession(environment.id, sessionTitle)
+        val sessionId = backend.newSession(environment.id, sessionTitle, RegionCallOrigin.Plugin)
             ?: run {
                 channel.close()
                 requestFile.delete()

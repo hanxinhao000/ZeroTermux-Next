@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.plugins.region.RegionCallOrigin
 import android.content.Context
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.TerminalSession
@@ -95,7 +96,7 @@ internal class AppMcpSessionOps(
         if (snapshot.environments.none { it.id == environmentId }) {
             return McpOpResult.Failed(McpToolError.NotFound("environment $environmentId"))
         }
-        val sessionId = backend.newSession(environmentId, title)
+        val sessionId = backend.newSession(environmentId, title, RegionCallOrigin.Mcp)
             ?: return McpOpResult.Failed(
                 McpToolError.Failed(
                     McpFailReason.Unavailable,
