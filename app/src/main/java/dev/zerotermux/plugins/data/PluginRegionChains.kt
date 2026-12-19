@@ -557,10 +557,6 @@ internal class PluginRegionChains(
             val profile = profiles.value.profileFor(call.environment)
             var runtime: RegionRegistration? = null
             for (link in links.subList(index, links.size)) {
-                if (breaker.isSuspended(link.pluginId, call.region)) {
-                    skip(link, HookSkipReason.Suspended)
-                    continue
-                }
                 if (link.replaces) {
                     runtime = link
                     continue
@@ -936,7 +932,8 @@ internal class PluginRegionChains(
             skipReason: HookSkipReason? = null,
             by: String? = null,
         ) {
-            breaker.observe(link.pluginId, call.region, outcome)
+            // Schema 2 hooks run on every call whatever happens to them, as they always did.
+            if (!link.innermost) breaker.observe(link.pluginId, call.region, outcome)
             val position = chain.applied.indexOfFirst { it === link }
             if (position < 0) return
             val translated = link.innermost
