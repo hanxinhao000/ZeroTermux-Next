@@ -24,10 +24,22 @@ hand_back() {
 : > "$ENV/.root-used"
 hand_back
 
-# Wait for the shell even when the terminal hangs up, so the files are still handed back:
-# with MagiskSU's pseudo-terminal this script leads the session and gets the hangup first.
-# A handler, unlike an ignored signal, is reset in the programs started below.
-trap : HUP INT QUIT TERM
+# Wait for the shell even when the terminal hangs up, so the files are still handed back.
+# With MagiskSU's pseudo-terminal this script leads the session, and a hangup signals only
+# the session leader: pass it on to the rest of the session, as the kernel would if the
+# leader exited, or a job running in the foreground would keep the root shell alive.
+# Handlers, unlike ignored signals, are reset in the programs started below.
+hang_up() {
+	for pid in $(pgrep -s $$); do
+		[ "$pid" = $$ ] || kill -HUP "$pid"
+	done
+}
+trap hang_up HUP
+trap : INT QUIT TERM
+# The shell runs as an asynchronous command because only `wait` lets a trap run before the
+# command ends. It keeps the terminal on stdin through fd 4, since an asynchronous command
+# otherwise reads /dev/null; without job control it stays in the foreground process group.
+exec 4<&0
 /system/bin/unshare -m /system/bin/sh -c '
 	set -e
 	ENV=$1 CWD=$2 TERMV=$3
@@ -60,7 +72,14 @@ trap : HUP INT QUIT TERM
 	exec $P/bin/env -i HOME=$T/files/home PREFIX=$P TMPDIR=$P/tmp PATH=$P/bin:/system/bin \
 		LANG=en_US.UTF-8 TERM="$TERMV" ANDROID_ROOT=/system ANDROID_DATA=/data SHELL=$SH \
 		$SH "$@"
-' termux-root "$ENV" "$CWD" "$TERMV" "$@"
-status=$?
+' termux-root "$ENV" "$CWD" "$TERMV" "$@" <&4 4<&- &
+shell=$!
+exec 4<&-
+# A trapped signal ends `wait` early; the shell's own status comes once it has exited.
+while :; do
+	wait $shell
+	status=$?
+	kill -0 $shell 2>/dev/null || break
+done
 hand_back
 exit $status
