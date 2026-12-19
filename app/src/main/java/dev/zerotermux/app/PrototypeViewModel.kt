@@ -174,6 +174,7 @@ import dev.zerotermux.ssh.data.importSshKey
 import dev.zerotermux.sync.data.AndroidSyncSecrets
 import dev.zerotermux.sync.data.LocalSyncSettings
 import dev.zerotermux.terminal.BuiltInSchemes
+import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.terminal.TerminalWorkspace
 import dev.zerotermux.terminal.data.RealSessions
 import dev.zerotermux.terminal.workspaceSessionKeys
@@ -1631,7 +1632,8 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         colors: PluginTerminalColors,
     ) {
         val key = session.id.toString()
-        val transport = withContext(Dispatchers.IO) { sessions.transport(session, environment, profile) }
+        // The person's open goes through session.open@1; the AI's, MCP's and plugin runs' do not.
+        val transport = withContext(Dispatchers.IO) { sessions.open(session, environment, profile, RegionCallOrigin.Person) }
         if (transport != null) {
             workspace.attachWithRuntime(key, transport, colors)
         } else {

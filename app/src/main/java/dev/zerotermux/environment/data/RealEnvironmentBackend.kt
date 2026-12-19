@@ -258,6 +258,14 @@ internal class RealEnvironmentBackend(
             snapshot.collect { sessions.retainForSessions(it.terminals, it.environments) }
         }
         scope.launch { plugins.collect { onPluginsChanged() } }
+        sessions.attachPlugins(regionChains, this.programs)
+        sessions.onTitleChosen = { sessionId, title ->
+            terminals.find { it.id == sessionId }?.let { session ->
+                terminals.removeIf { it.id == sessionId }
+                terminals += session.copy(title = title)
+                refresh()
+            }
+        }
         sessions.onSessionOpened = { sessionId, envId ->
             currentEnvironment(envId)?.let { env ->
                 val session = terminals.firstOrNull { it.id == sessionId }

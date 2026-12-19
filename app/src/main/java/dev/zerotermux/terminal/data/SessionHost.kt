@@ -17,14 +17,29 @@ import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
+import dev.zerotermux.environment.SessionStart
+import dev.zerotermux.environment.data.sessionStartDefaults
+import dev.zerotermux.plugins.PluginSessionContext
+import dev.zerotermux.plugins.data.PluginPrograms
+import dev.zerotermux.plugins.data.PluginRegionChains
+import dev.zerotermux.plugins.data.RegionCall
+import dev.zerotermux.plugins.data.RegionCallResult
+import dev.zerotermux.plugins.data.RegionImplementationException
+import dev.zerotermux.plugins.region.RegionCallOrigin
+import dev.zerotermux.plugins.region.RegionContracts
 import dev.zerotermux.terminal.ObservableTransport
+import dev.zerotermux.terminal.SessionStreams
 import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -57,11 +72,42 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
 
     @Volatile
     var onSessionClosed: ((sessionId: Long) -> Unit)? = null
+
+    /** A `session.open@1` link chose a new title for the session; the environment backend renames its record. */
+    @Volatile
+    var onTitleChosen: ((sessionId: Long, title: String?) -> Unit)? = null
+
+    /** The chains `session.open@1` and `session.close@1` run through; null until the environment backend attaches them. */
+    @Volatile
+    private var regionChains: PluginRegionChains? = null
+
+    /** The schema 3 programs and their stream links; null while no program runs. */
+    @Volatile
+    private var programs: PluginPrograms? = null
+
+    private val outputObservers = SessionOutputObservers(this, scope)
+
+    /**
+     * Sessions the person opened, in the app or on the remote web page, with what
+     * `session.close@1` tells about them: only these go through the session regions.
+     */
+    private val personOpened = mutableMapOf<Long, OpenedSession>()
+
+    /** The trace of the `session.open@1` call each session's process came from, for the session's marks. */
+    private val openInvocations = mutableMapOf<Long, String>()
+
+    /** Opens in progress, so a second attach of the same session waits for the first instead of running the chain twice. */
+    private val opening = mutableMapOf<Long, Deferred<TerminalTransport?>>()
+
+    /** The stream links of live local sessions, created on first use. */
+    private val streamHubs = mutableMapOf<Long, SessionStreams>()
     private val sessions = mutableMapOf<Long, TerminalTransport>()
     /** Sessions whose process is still alive; an exited one keeps its tab but not the service. */
     private val live = mutableMapOf<Long, PtyProcess>()
     /** The environment each live process belongs to; file-replacing jobs read it first. */
     private val liveEnvironments = mutableMapOf<Long, Long>()
+    /** The environment record each live process was launched with, for the stream links' session records. */
+    private val liveRecords = mutableMapOf<Long, LinuxEnvironment>()
     /** Environment ids being deleted; no new process may spawn for them mid-delete. */
     private val blockedEnvironments = mutableSetOf<Long>()
     /**
@@ -140,7 +186,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
             onLaunchFailure(spec.executable, e)
             return false
         }
-        register(session.id, process, environment.id)
+        register(session.id, process, environment)
         return true
     }
 
@@ -160,18 +206,167 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
         // transport rather than a process writing into tar's walk.
         if (ExportGate.exporting(environment.id)) return FailedTransport
         sessions[session.id]?.let { return it }
+        return spawnLocked(session, environment, profile, start = null)
+    }
+
+    /** Starts the session's process with [start] in place of the usual login shell; the caller holds the lock. */
+    private fun spawnLocked(
+        session: TerminalSession,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        start: SessionStart?,
+    ): TerminalTransport? {
         if (!environmentFilesPresent(appContext.filesDir, environment)) return null
         // Building the spec writes the session's DNS and /proc stand-ins, so it fails like a spawn.
         val process = try {
-            val spec = launchSpec(session, environment, profile) ?: return null
+            val spec = launchSpec(session, environment, profile, start) ?: return null
             PtyProcess.start(spec, TerminalSize(INITIAL_COLUMNS, INITIAL_ROWS))
         } catch (e: Exception) {
             Log.w(TAG, "session ${session.id} could not start its process", e)
             return FailedTransport
         }
-        register(session.id, process, environment.id)
+        register(session.id, process, environment)
         return process
     }
+
+    /**
+     * Connects the attaches the person makes, in the app ([RegionCallOrigin.Person]) or on the
+     * remote web page ([RegionCallOrigin.Remote]), to their session's process: a session
+     * without one is opened through `session.open@1` first, whose links may change its start
+     * command, working directory, variables and title, cancel it, or supply its command
+     * (protocol 3, 5; `PersonOpenedSessionsOnly`). Sessions the AI, MCP clients or plugin
+     * runs open use [transport] and never reach the chain. A cancelled open leaves the
+     * session stopped, so no later attach starts it behind the link's back.
+     */
+    suspend fun open(
+        session: TerminalSession,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        origin: RegionCallOrigin,
+    ): TerminalTransport? {
+        require(origin == RegionCallOrigin.Person || origin == RegionCallOrigin.Remote) { "only the person opens through session.open: $origin" }
+        val chains = regionChains ?: return withContext(Dispatchers.IO) { transport(session, environment, profile) }
+        val pending = synchronized(this) {
+            if (environment.id in blockedEnvironments || ExportGate.exporting(environment.id)) return FailedTransport
+            sessions[session.id]?.let { return it }
+            // A plugin's session run pinned its own launch: that is the plugin's session, not the person's.
+            if (session.id in overrides) return spawnLocked(session, environment, profile, start = null)
+            opening[session.id] ?: scope.async { openThroughChain(chains, session, environment, profile, origin) }
+                .also { started ->
+                    opening[session.id] = started
+                    started.invokeOnCompletion {
+                        synchronized(this) { if (opening[session.id] === started) opening.remove(session.id) }
+                    }
+                }
+        }
+        return pending.await()
+    }
+
+    private suspend fun openThroughChain(
+        chains: PluginRegionChains,
+        session: TerminalSession,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        origin: RegionCallOrigin,
+    ): TerminalTransport? {
+        try {
+            val defaults = withContext(Dispatchers.IO) { sessionStartDefaults(appContext.filesDir, environment, profile) }
+                ?: return withContext(Dispatchers.IO) { transport(session, environment, profile) }
+            // Programs that rewrite or observe streams come up now, so their links see the first byte.
+            programs?.let { it.activate(STREAM_REGIONS, environment.id, it.budgets.linkMs.coerceAtLeast(OPEN_ACTIVATION_MS)) }
+            val args = SessionOpenArgs.encode(environment, profile, defaults, session.title)
+            var opened: TerminalTransport? = null
+            val result = chains.call(
+                RegionCall(
+                    RegionContracts.SessionOpen.id, environment, origin, args,
+                    sessionId = session.id,
+                    session = PluginSessionContext(session.title, environment.id),
+                ),
+            ) { settled ->
+                val start = SessionOpenArgs.start(settled, defaults)
+                val title = SessionOpenArgs.title(settled)
+                opened = spawnOpened(session, environment, profile, start.takeIf { it != defaults }, origin, title)
+                if (title != session.title) onTitleChosen?.invoke(session.id, title)
+                JSONObject().put("session", SessionOpenArgs.session(session.id, environment.id, title))
+            }
+            return when (result) {
+                is RegionCallResult.Completed -> {
+                    synchronized(this) { openInvocations[session.id] = result.invocation }
+                    if (result.replacedBy == null) {
+                        opened
+                    } else {
+                        // A replacement supplies the command; the host still opens the session (SessionReplaceSuppliesCommand).
+                        val start = SessionOpenArgs.replacement(result.result, result.args, defaults)
+                        val title = SessionOpenArgs.title(result.args)
+                        if (title != session.title) onTitleChosen?.invoke(session.id, title)
+                        spawnOpened(session, environment, profile, start, origin, title)
+                    }
+                }
+                is RegionCallResult.Cancelled -> {
+                    synchronized(this) {
+                        openInvocations[session.id] = result.invocation
+                        stop(session.id)
+                    }
+                    FailedTransport
+                }
+            }
+        } catch (e: RegionImplementationException) {
+            Log.w(TAG, "session ${session.id} could not open: ${e.message}")
+            synchronized(this) { stop(session.id) }
+            return FailedTransport
+        }
+    }
+
+    /** Spawns the session for an open through the chain, unless another path started it meanwhile. */
+    private suspend fun spawnOpened(
+        session: TerminalSession,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        start: SessionStart?,
+        origin: RegionCallOrigin,
+        title: String?,
+    ): TerminalTransport? = withContext(Dispatchers.IO) {
+        synchronized(this@SessionHost) {
+            sessions[session.id]?.let { return@withContext it }
+            if (environment.id in blockedEnvironments || ExportGate.exporting(environment.id)) return@withContext FailedTransport
+            val transport = spawnLocked(session, environment, profile, start)
+            if (transport != null && transport !== FailedTransport) {
+                personOpened[session.id] = OpenedSession(environment, origin, title)
+            }
+            transport
+        }
+    }
+
+    /** The trace of the `session.open@1` call [sessionId] came from; null for sessions that did not go through it. */
+    @Synchronized
+    fun openInvocation(sessionId: Long): String? = openInvocations[sessionId]
+
+    /** Hands the host the session region chains and the programs whose links join sessions. */
+    fun attachPlugins(chains: PluginRegionChains, programs: PluginPrograms?) {
+        regionChains = chains
+        this.programs = programs
+        if (programs != null) outputObservers.start(programs)
+    }
+
+    /**
+     * The plugin stream links of [sessionId] while it is a live local session, created on
+     * first use and shared by everything that feeds its input or shows its output; null
+     * without programs or a live process.
+     */
+    @Synchronized
+    fun streams(sessionId: Long): SessionStreams? {
+        val programs = programs ?: return null
+        val environment = liveRecords[sessionId] ?: return null
+        return streamHubs.getOrPut(sessionId) {
+            SessionStreams(LocalStreamLinks(programs.streams, environment, sessionId) { sessionTitle(sessionId) }, scope)
+        }
+    }
+
+    private fun sessionTitle(sessionId: Long): String? = synchronized(this) { personOpened[sessionId]?.title }
+
+    /** Live local sessions and their environments, for the output observers. */
+    @Synchronized
+    internal fun liveSessions(): Map<Long, Long> = liveEnvironments.toMap()
 
     /**
      * The session's transport as the fan-out sees it — the same object the workspace wraps
@@ -182,10 +377,12 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     fun transport(sessionId: Long): ObservableTransport? = sessions[sessionId] as? ObservableTransport
 
     /** Books a fresh process as the session's live one and arms its exit watcher. */
-    private fun register(sessionId: Long, process: PtyProcess, environmentId: Long) {
+    private fun register(sessionId: Long, process: PtyProcess, environment: LinuxEnvironment) {
+        val environmentId = environment.id
         sessions[sessionId] = process
         live[sessionId] = process
         liveEnvironments[sessionId] = environmentId
+        liveRecords[sessionId] = environment
         _runningCount.value = live.size
         _changes.value++
         // The service exists exactly while a live process does; it stops itself at zero.
@@ -200,6 +397,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
             }
         }
         onSessionOpened?.invoke(sessionId, environmentId)
+        outputObservers.refresh()
     }
 
     /** Ends the shell and keeps its transport so opening the old tab cannot spawn a shell. */
@@ -214,6 +412,16 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     fun close(sessionId: Long) {
         detach(sessionId)?.close()
         onSessionClosed?.invoke(sessionId)
+        openInvocations.remove(sessionId)
+        val opened = personOpened.remove(sessionId) ?: return
+        // Closing always happens; the links are only told afterwards (CloseAlwaysHappens).
+        regionChains?.notify(
+            RegionCall(
+                RegionContracts.SessionClose.id, opened.environment, opened.origin,
+                JSONObject().put("session", SessionOpenArgs.session(sessionId, opened.environment.id, opened.title)),
+                sessionId = sessionId,
+            ),
+        )
     }
 
     /**
@@ -255,6 +463,10 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     private fun markStopped(sessionId: Long) {
         overrides.remove(sessionId)?.onEnd?.invoke()
         liveEnvironments.remove(sessionId)
+        liveRecords.remove(sessionId)
+        streamHubs.remove(sessionId)?.close()
+        programs?.streams?.forget(sessionId)
+        outputObservers.refresh()
         if (live.remove(sessionId) != null) {
             _runningCount.value = live.size
             _changes.value++
@@ -292,6 +504,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
         session: TerminalSession,
         environment: LinuxEnvironment,
         profile: RuntimeProfile?,
+        start: SessionStart? = null,
     ): LaunchSpec? = synchronized(this) {
         overrides[session.id]?.spec
     } ?: environmentLaunchSpec(
@@ -301,6 +514,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
         profile,
         sharedStorageReadable = canReadSharedStorage(appContext),
         rootManager = detectRootManager(appContext),
+        start = start,
     )
 
     private companion object {
@@ -309,7 +523,13 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
         const val INITIAL_COLUMNS = 80
         const val INITIAL_ROWS = 24
         const val EXIT_WAIT_MS = 10_000L
+        /** How long an open waits for stream programs to come up, at least; a cold PRoot start takes about this. */
+        const val OPEN_ACTIVATION_MS = 2_000L
+        val STREAM_REGIONS = listOf(RegionContracts.SessionInput.id, RegionContracts.SessionOutput.id)
     }
+
+    /** What `session.close@1` tells about a session the person opened. */
+    private class OpenedSession(val environment: LinuxEnvironment, val origin: RegionCallOrigin, val title: String?)
 }
 
 /**
