@@ -35,7 +35,6 @@ import dev.zerotermux.environment.suOutputHead
 import dev.zerotermux.environment.switchableRuntimes
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.PluginCallResult
-import dev.zerotermux.plugins.PluginHookEvent
 import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginServices
 import dev.zerotermux.plugins.PluginSessionContext
@@ -43,10 +42,12 @@ import dev.zerotermux.plugins.RuntimeContribution
 import dev.zerotermux.plugins.data.PluginEntryStore
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginLifecycleHooks
+import dev.zerotermux.plugins.data.PluginRegionChains
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.plugins.data.PluginRuntimeCall
 import dev.zerotermux.plugins.data.PluginScriptRunner
 import dev.zerotermux.plugins.data.PluginServiceManager
+import dev.zerotermux.plugins.region.RegionContracts
 import dev.zerotermux.runtime.ChrootTeardownStep
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
@@ -192,10 +193,11 @@ internal class RealEnvironmentBackend(
     )
     override val pluginServices: PluginServices get() = serviceManager
 
-    private val lifecycleHooks = PluginLifecycleHooks(
-        runtime = pluginRuntime,
+    /** Environment and session flows run through these; schema 2 hooks are their links. */
+    private val regionChains = PluginRegionChains(
         plugins = plugins,
         profiles = profiles.profiles,
+        hooks = PluginLifecycleHooks(pluginRuntime),
         scope = scope,
     )
 
@@ -213,8 +215,8 @@ internal class RealEnvironmentBackend(
         sessions.onSessionOpened = { sessionId, envId ->
             currentEnvironment(envId)?.let { env ->
                 val session = terminals.firstOrNull { it.id == sessionId }
-                lifecycleHooks.launchHooks(
-                    PluginHookEvent.SessionOpened,
+                regionChains.completed(
+                    RegionContracts.SessionOpen.id,
                     env,
                     PluginSessionContext(session?.title, envId),
                 )
@@ -364,11 +366,14 @@ internal class RealEnvironmentBackend(
                 return
             }
         }
-        lifecycleHooks.runHooks(PluginHookEvent.EnvironmentBeforeStart, env)
-        if (env.runtime == RuntimeKind.Plugin) {
-            startPluginRuntime(env)
-            return
+        regionChains.call(RegionContracts.EnvironmentStart.id, env) {
+            if (env.runtime == RuntimeKind.Plugin) startPluginRuntime(env) else startSession(env)
         }
+    }
+
+    /** Brings up the start session of an environment the host runs itself. */
+    private suspend fun startSession(env: LinuxEnvironment) {
+        val id = env.id
         val session = sessionForStart(env)
         val profile = profiles.profiles.value.profileFor(env)
         var launchFailure: SuDiagnostics? = null
@@ -387,7 +392,7 @@ internal class RealEnvironmentBackend(
             }
         }
         if (spawned) {
-            lifecycleHooks.launchHooks(PluginHookEvent.EnvironmentStarted, env)
+            regionChains.completed(RegionContracts.EnvironmentStart.id, env)
         } else {
             failStart(
                 id,
@@ -416,31 +421,34 @@ internal class RealEnvironmentBackend(
         val envSessionIds = terminals.filter { it.environmentId == id }.map { it.id }
         if (env.runtime == RuntimeKind.Plugin) {
             scope.launch(Dispatchers.IO) {
-                lifecycleHooks.runHooks(PluginHookEvent.EnvironmentBeforeStop, env)
-                serviceManager.stopEnvironment(env)
-                stopPluginRuntime(env)
-                envSessionIds.forEach(sessions::close)
-                terminals.removeAll { it.environmentId == id }
-                synchronized(lock) { envSessionIds.forEach(runningPrograms::remove) }
-                finishStop(id)
+                regionChains.call(RegionContracts.EnvironmentStop.id, env) {
+                    serviceManager.stopEnvironment(env)
+                    stopPluginRuntime(env)
+                    envSessionIds.forEach(sessions::close)
+                    terminals.removeAll { it.environmentId == id }
+                    synchronized(lock) { envSessionIds.forEach(runningPrograms::remove) }
+                    finishStop(id)
+                }
             }
             return
         }
         if (env.runtime == RuntimeKind.Chroot) {
             // ruri -U kills the container's processes and unmounts before the su wrappers go.
             scope.launch(Dispatchers.IO) {
-                lifecycleHooks.runHooks(PluginHookEvent.EnvironmentBeforeStop, env)
-                serviceManager.stopEnvironment(env)
-                runChrootTeardown(env)
-                envSessionIds.forEach(sessions::stop)
-                finishStop(id)
+                regionChains.call(RegionContracts.EnvironmentStop.id, env) {
+                    serviceManager.stopEnvironment(env)
+                    runChrootTeardown(env)
+                    envSessionIds.forEach(sessions::stop)
+                    finishStop(id)
+                }
             }
         } else {
             scope.launch(Dispatchers.IO) {
-                lifecycleHooks.runHooks(PluginHookEvent.EnvironmentBeforeStop, env)
-                serviceManager.stopEnvironment(env)
-                envSessionIds.forEach(sessions::stop)
-                finishStop(id)
+                regionChains.call(RegionContracts.EnvironmentStop.id, env) {
+                    serviceManager.stopEnvironment(env)
+                    envSessionIds.forEach(sessions::stop)
+                    finishStop(id)
+                }
             }
         }
     }
@@ -1070,7 +1078,7 @@ internal class RealEnvironmentBackend(
             val marker = File(environmentDir(env), CREATED_HOOK_MARKER)
             if (marker.isFile) return@forEach
             if (writeStateMarker(environmentDir(env), CREATED_HOOK_MARKER)) {
-                lifecycleHooks.launchHooks(PluginHookEvent.EnvironmentCreated, env)
+                regionChains.completed(RegionContracts.EnvironmentCreate.id, env)
             }
         }
     }
@@ -1327,7 +1335,7 @@ internal class RealEnvironmentBackend(
                             started.call.awaitExit()
                             onPluginRuntimeExit(env.id, started.call)
                         }
-                        lifecycleHooks.launchHooks(PluginHookEvent.EnvironmentStarted, env)
+                        regionChains.completed(RegionContracts.EnvironmentStart.id, env)
                         refresh()
                     }
                 }
@@ -1543,7 +1551,7 @@ internal class RealEnvironmentBackend(
         val written = writeStateMarker(environmentDir(env), PLUGIN_CREATED_NAME)
         if (written) {
             writeStateMarker(environmentDir(env), CREATED_HOOK_MARKER)
-            lifecycleHooks.launchHooks(PluginHookEvent.EnvironmentCreated, env)
+            regionChains.completed(RegionContracts.EnvironmentCreate.id, env)
         }
         return written
     }
