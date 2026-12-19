@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -263,7 +264,8 @@ private fun SuspectRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Text buttons carry 12 dp of padding of their own; pulling the row back lines their words up with the name above.
+        FlowRow(Modifier.offset(x = (-12).dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Reveal(plugin.enabled, label = "suspect disable") {
                 ActionTextButton(onClick = onDisable) { Text(stringResource(R.string.plugin_disable)) }
             }
