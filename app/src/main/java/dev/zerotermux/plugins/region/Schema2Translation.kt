@@ -20,6 +20,7 @@ internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
     Panels("panels", ContributionKind.Panel),
     Pages("pages", ContributionKind.Page),
     InfoRows("infoRows", ContributionKind.InfoRow),
+    Runtimes("runtimes", ContributionKind.Runtime),
 }
 
 /**
@@ -117,6 +118,13 @@ internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
         contributions.infoRows.forEach {
             add(supplying(Schema2Key.InfoRows, it.id, RegionContracts.EnvironmentDetails, runsScript = true))
         }
+        // A runtime's scripts carry out the start and the stop of the environments it runs, in
+        // place of the host's own implementation; only those environments, as the contracts say.
+        contributions.runtimes.forEach {
+            for (region in listOf(RegionContracts.EnvironmentStart, RegionContracts.EnvironmentStop)) {
+                add(link(Schema2Key.Runtimes, it.id, region, RegionBehavior.Replace, runsScript = true))
+            }
+        }
     }
     return Schema2Translation(manifest.id, parts)
 }
@@ -124,6 +132,14 @@ internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
 /** A part that hands a surface its data ahead of drawing: the one behavior surfaces offer. */
 private fun supplying(key: Schema2Key, entry: String?, surface: RegionContract, runsScript: Boolean) =
     Schema2Part(key, entry, Schema2Use.Region(surface.id, RegionBehavior.ModifyResult), runsScript)
+
+private fun link(
+    key: Schema2Key,
+    entry: String?,
+    region: RegionContract,
+    behavior: RegionBehavior,
+    runsScript: Boolean,
+) = Schema2Part(key, entry, Schema2Use.Region(region.id, behavior), runsScript)
 
 private fun using(key: Schema2Key, entry: String?, facility: Schema2Facility, runsScript: Boolean) =
     Schema2Part(key, entry, Schema2Use.Facility(facility), runsScript)

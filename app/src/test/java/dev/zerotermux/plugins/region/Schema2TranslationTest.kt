@@ -13,10 +13,13 @@ import dev.zerotermux.plugins.PluginContributions
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.plugins.PluginRunMode
+import dev.zerotermux.plugins.RuntimeContribution
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.plugins.TerminalActionKind
 import dev.zerotermux.plugins.region.RegionBehavior.ModifyResult
+import dev.zerotermux.plugins.region.RegionBehavior.Replace
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -343,6 +346,36 @@ class Schema2TranslationTest {
                 ),
             ),
             translation.declarations,
+        )
+    }
+
+
+    @Test
+    fun `runtimes replace the start and stop of their own environments`() {
+        val translation = translate(
+            PluginContributions(
+                runtimes = listOf(
+                    RuntimeContribution("fake", text("Fake"), "rt/create.sh", "rt/start.sh", "rt/stop.sh", "rt/status.sh"),
+                ),
+            ),
+        )
+        assertEquals(
+            listOf(
+                Schema2Part(Schema2Key.Runtimes, "fake", region(RegionContracts.EnvironmentStart, Replace), runsScript = true),
+                Schema2Part(Schema2Key.Runtimes, "fake", region(RegionContracts.EnvironmentStop, Replace), runsScript = true),
+            ),
+            translation.parts,
+        )
+        assertEquals(
+            listOf(
+                declaration(RegionContracts.EnvironmentStart, setOf(Replace), "runtimes.fake"),
+                declaration(RegionContracts.EnvironmentStop, setOf(Replace), "runtimes.fake"),
+            ),
+            translation.declarations,
+        )
+        assertTrue(
+            RegionInvariant.ReplaceOwnRuntimeOnly in RegionContracts.EnvironmentStart.invariants &&
+                RegionInvariant.ReplaceOwnRuntimeOnly in RegionContracts.EnvironmentStop.invariants,
         )
     }
 }
