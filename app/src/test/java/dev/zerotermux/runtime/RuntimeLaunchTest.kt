@@ -4,20 +4,15 @@ import dev.zerotermux.runtime.data.BUILTIN_SU_PASSTHROUGH_PATHS
 import dev.zerotermux.runtime.data.ChrootNgLaunch
 import dev.zerotermux.runtime.data.FakeProcFiles
 import dev.zerotermux.runtime.data.ProotLaunch
-import dev.zerotermux.runtime.data.suPassthroughFile
+import dev.zerotermux.runtime.data.suPassthroughPaths
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 
 class RuntimeLaunchTest {
-
-    @get:Rule
-    val tempFolder = TemporaryFolder()
 
     private val nld = "/data/app/~~abc==/dev.zerotermux-xyz==/lib/arm64"
     private val filesDir = "/data/user/0/dev.zerotermux/files"
@@ -103,7 +98,9 @@ class RuntimeLaunchTest {
 
     @Test
     fun termuxLaunchEnvironmentCarriesEngineVariablesAndSuPassthrough() {
-        val spec = ProotLaunch.termuxLaunch(paths(), termuxDir, "/data/data/com.termux/files/usr/bin/true", emptyList())
+        val spec = ProotLaunch.termuxLaunch(
+            paths(), termuxDir, "/data/data/com.termux/files/usr/bin/true", emptyList(), suPath = null,
+        )
         assertEquals(
             mapOf(
                 "LD_LIBRARY_PATH" to nld,
@@ -116,38 +113,32 @@ class RuntimeLaunchTest {
     }
 
     @Test
-    fun termuxLaunchAppendsPositiveExtraSuPaths() {
-        val dir = tempFolder.newFolder("7")
-        val file = suPassthroughFile(dir.path)
-        file.parentFile!!.mkdirs()
-        file.writeText(
-            "# paths a plugin added\n" +
-                "/custom/su\n" +
-                "\n" +
-                "relative/su\n" +
-                "/system/bin/su\n" +
-                "/bad path/su\n" +
-                "/a:b/su\n" +
-                "  /custom/su  \n" +
-                "/second/su # trailing comment\n",
+    fun suPassthroughAppendsResolvedSuOutsideTheBuiltInList() {
+        assertEquals(BUILTIN_SU_PASSTHROUGH_PATHS + "/custom/su", suPassthroughPaths("/custom/su"))
+        val spec = ProotLaunch.termuxLaunch(
+            paths(), termuxDir, "/data/data/com.termux/files/usr/bin/true", emptyList(), suPath = "/custom/su",
         )
-        val spec = ProotLaunch.termuxLaunch(paths(), dir.path, "/data/data/com.termux/files/usr/bin/true", emptyList())
         assertEquals(
-            (BUILTIN_SU_PASSTHROUGH_PATHS + listOf("/custom/su", "/second/su")).joinToString(":"),
+            (BUILTIN_SU_PASSTHROUGH_PATHS + "/custom/su").joinToString(":"),
             spec.environment["PROOT_PASSTHROUGH_EXEC"],
         )
     }
 
     @Test
-    fun termuxLaunchIgnoresUnreadableSuPathsFile() {
-        // The default termuxDir has no file at all; a directory in its place is unreadable too.
-        val spec = ProotLaunch.termuxLaunch(paths(), termuxDir, "/data/data/com.termux/files/usr/bin/true", emptyList())
-        assertEquals(BUILTIN_SU_PASSTHROUGH_PATHS.joinToString(":"), spec.environment["PROOT_PASSTHROUGH_EXEC"])
+    fun suPassthroughDoesNotRepeatResolvedSuAlreadyInTheBuiltInList() {
+        assertEquals(BUILTIN_SU_PASSTHROUGH_PATHS, suPassthroughPaths("/system/bin/su"))
+    }
 
-        val dir = tempFolder.newFolder("8")
-        suPassthroughFile(dir.path).mkdirs()
-        val broken = ProotLaunch.termuxLaunch(paths(), dir.path, "/data/data/com.termux/files/usr/bin/true", emptyList())
-        assertEquals(BUILTIN_SU_PASSTHROUGH_PATHS.joinToString(":"), broken.environment["PROOT_PASSTHROUGH_EXEC"])
+    @Test
+    fun suPassthroughIsTheBuiltInListWithoutResolvedSu() {
+        assertEquals(BUILTIN_SU_PASSTHROUGH_PATHS, suPassthroughPaths(null))
+    }
+
+    @Test
+    fun suPassthroughDropsInvalidResolvedSu() {
+        for (bad in listOf("relative/su", "/", "/bad path/su", "/a:b/su", "/tab\tsu", "/line\nsu")) {
+            assertEquals(bad, BUILTIN_SU_PASSTHROUGH_PATHS, suPassthroughPaths(bad))
+        }
     }
 
     // endregion

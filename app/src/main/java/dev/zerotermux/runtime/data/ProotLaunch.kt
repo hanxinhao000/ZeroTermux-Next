@@ -23,8 +23,8 @@ internal object ProotLaunch {
      * expect — [termuxDir] holds usr/, home/ and tcache/, so several Termux
      * environments run side by side without sharing files. [program] is a guest
      * path inside the bound prefix. Android su paths are always passed through to
-     * the kernel (see [suPassthroughPaths]); the environment's home holds any
-     * extra paths a plugin added.
+     * the kernel (see [suPassthroughPaths]). [suPath] defaults to a fresh lookup per
+     * launch because su availability changes while the app runs (see [findSuPath]).
      */
     fun termuxLaunch(
         paths: RuntimePaths,
@@ -33,6 +33,7 @@ internal object ProotLaunch {
         args: List<String>,
         extraEnv: Map<String, String> = emptyMap(),
         binds: List<ChrootBind> = emptyList(),
+        suPath: String? = findSuPath(),
     ): LaunchSpec {
         require(termuxDir.startsWith("/")) {
             "termuxDir must be an absolute host path: $termuxDir"
@@ -75,7 +76,7 @@ internal object ProotLaunch {
         return LaunchSpec(
             prootExecutable(paths),
             argv,
-            prootEnvironment(paths, suPassthroughPaths(termuxDir)),
+            prootEnvironment(paths, suPassthroughPaths(suPath)),
             paths.filesDir,
         )
     }
