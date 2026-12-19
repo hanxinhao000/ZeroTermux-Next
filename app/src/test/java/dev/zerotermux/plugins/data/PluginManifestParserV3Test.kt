@@ -202,6 +202,22 @@ class PluginManifestParserV3Test {
     }
 
     @Test
+    fun nonIntegerSchemaReadsAsSchema2AndFailsTheSameWay() {
+        // 3.0 and 3.5 are not schema 3: the schema 2 parser reports the wrong type, as it does for any non-integer.
+        for (literal in listOf("3.0", "3.5")) {
+            val json = base().toString().replace(Regex("\"schema\":3(?![0-9.])"), "\"schema\":$literal")
+            val result = readPluginManifest(json, appVersion)
+            assertTrue("expected a failure for $literal, got $result", result is ManifestResult.Failure)
+            val problems = (result as ManifestResult.Failure).problems
+            assertEquals(
+                (parsePluginManifest(json, appVersion) as ManifestResult.Failure).problems,
+                problems,
+            )
+            assertTrue(ManifestProblem(Kind.WrongType, "schema") in problems)
+        }
+    }
+
+    @Test
     fun schema2NamingSchema3CapabilityStillFails() {
         val two = JSONObject(
             """{"schema":2,"id":"dev.example.old","version":"1.0.0","minAppVersion":1,"name":{"en":"N"},
