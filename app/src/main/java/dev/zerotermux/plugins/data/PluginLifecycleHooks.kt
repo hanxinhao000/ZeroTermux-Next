@@ -1,7 +1,9 @@
 package dev.zerotermux.plugins.data
 
 import android.util.Log
+import dev.zerotermux.common.GuardKind
 import dev.zerotermux.common.RepairMode
+import dev.zerotermux.common.withCrashGuard
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.profileFor
@@ -54,16 +56,20 @@ internal class PluginLifecycleHooks(
             val script = plugin.manifest.contributions.hooks[event] ?: continue
             try {
                 val outcome = withTimeoutOrNull(HOOK_TIMEOUT_MS + 1_000L) {
-                    runtime.call(
-                        plugin = plugin,
-                        environment = environment,
-                        profile = profile,
-                        kind = kind,
-                        script = script,
-                        timeoutMs = HOOK_TIMEOUT_MS,
-                        session = session,
-                        contributionId = event.wireName,
-                    )
+                    // A hook is the old form of an interception link: the app's operation waits
+                    // on it, and the host reads and records what the script answered.
+                    withCrashGuard(plugin.id, GuardKind.Interception) {
+                        runtime.call(
+                            plugin = plugin,
+                            environment = environment,
+                            profile = profile,
+                            kind = kind,
+                            script = script,
+                            timeoutMs = HOOK_TIMEOUT_MS,
+                            session = session,
+                            contributionId = event.wireName,
+                        )
+                    }
                 }
                 if (outcome == null) {
                     Log.w(TAG, "hook ${event.wireName} timed out for ${plugin.id}")

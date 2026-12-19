@@ -572,6 +572,10 @@
     <string name="repair_plugins_disabled">Tous les plugins sont désactivés</string>
     <string name="repair_exit">Quitter le mode réparation</string>
     <string name="repair_action_disable">Tout désactiver</string>
+    <string name="repair_auto_reason_startup">L\'application s\'est fermée deux fois de suite au démarrage.</string>
+    <string name="repair_auto_reason_plugin">L\'application s\'est fermée deux fois de suite pendant l\'exécution du plugin « %1$s ».</string>
+    <string name="repair_auto_reason_plugins">L\'application s\'est fermée deux fois de suite pendant l\'exécution de plugins.</string>
+    <string name="repair_auto_suspects">Plugins peut-être en cause</string>
     <string name="ssh_key_generated">Générée %1$s</string>
     <string name="ssh_key_imported">Importée %1$s</string>
     <string name="ssh_key_has_passphrase">Protégée par une phrase secrète</string>
@@ -908,6 +912,7 @@
     <string name="plugin_entry_environment_missing">Environnement supprimé</string>
     <string name="plugin_entry_target_missing">Le plugin ne propose plus cette entrée</string>
     <string name="plugin_entry_environment_unsupported">Le plugin ne peut pas s\'exécuter dans cet environnement</string>
+    <string name="plugin_entry_repair_mode">Indisponible en mode réparation</string>
     <string name="plugin_entry_pin_refused">Le lanceur n\'a pas accepté le raccourci.</string>
     <string name="plugin_entry_env_failed">L\'environnement n\'a pas pu démarrer ; l\'entrée n\'a pas été exécutée.</string>
     <string name="plugin_entry_env_exporting">L\'environnement est en cours d\'exportation. Réessayez une fois l\'exportation terminée.</string>
@@ -1065,6 +1070,7 @@
     <string name="access_no_network">Aucun réseau utilisable. Connectez-vous au Wi-Fi ou activez le point d\'accès, et le service démarre de lui-même.</string>
     <string name="access_bind_failed">Le port %1$d est déjà utilisé, le service ne peut pas démarrer.</string>
     <string name="access_accept_failed">Le service s\'est arrêté de façon inattendue. Désactivez-le puis réactivez-le.</string>
+    <string name="access_repair_mode">En pause en mode réparation. Le service redémarre quand vous quittez le mode réparation.</string>
     <string name="remote_access_certificate_regenerate">Régénérer le certificat</string>
     <string name="remote_access_certificate_regenerate_body">Les navigateurs déjà associés le restent, mais à la prochaine ouverture de la page ils doivent vérifier et approuver la nouvelle empreinte du certificat.</string>
     <string name="remote_access_certificate_regenerate_confirm">Régénérer</string>

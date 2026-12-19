@@ -572,6 +572,10 @@
     <string name="repair_plugins_disabled">すべてのプラグインが無効です</string>
     <string name="repair_exit">修復モードを終了</string>
     <string name="repair_action_disable">すべて無効にする</string>
+    <string name="repair_auto_reason_startup">アプリが起動中に 2 回続けて終了しました。</string>
+    <string name="repair_auto_reason_plugin">アプリがプラグイン「%1$s」の実行中に 2 回続けて終了しました。</string>
+    <string name="repair_auto_reason_plugins">アプリがプラグインの実行中に 2 回続けて終了しました。</string>
+    <string name="repair_auto_suspects">関係している可能性のあるプラグイン</string>
     <string name="ssh_key_generated">生成：%1$s</string>
     <string name="ssh_key_imported">インポート：%1$s</string>
     <string name="ssh_key_has_passphrase">パスフレーズで保護</string>
@@ -908,6 +912,7 @@
     <string name="plugin_entry_environment_missing">環境は削除されました</string>
     <string name="plugin_entry_target_missing">プラグインはこの項目を提供しなくなりました</string>
     <string name="plugin_entry_environment_unsupported">プラグインはこの環境では実行できません</string>
+    <string name="plugin_entry_repair_mode">修復モードでは使用できません</string>
     <string name="plugin_entry_pin_refused">ランチャーがショートカットを受け付けませんでした。</string>
     <string name="plugin_entry_env_failed">環境を起動できなかったため、エントリーは実行されませんでした。</string>
     <string name="plugin_entry_env_exporting">環境をエクスポート中です。エクスポートが終わってからもう一度お試しください。</string>
@@ -1065,6 +1070,7 @@
     <string name="access_no_network">使用できるネットワークがありません。Wi-Fi に接続するかテザリングをオンにすると自動で起動します。</string>
     <string name="access_bind_failed">ポート %1$d は使用中のため、サービスを起動できません。</string>
     <string name="access_accept_failed">サービスが予期せず停止しました。オフにしてから再度オンにしてください。</string>
+    <string name="access_repair_mode">修復モードでは一時停止しています。修復モードを終了すると自動で起動します。</string>
     <string name="remote_access_certificate_regenerate">証明書を再生成</string>
     <string name="remote_access_certificate_regenerate_body">ペアリング済みのブラウザーはそのまま使えますが、次にページを開くときに新しい証明書のフィンガープリントを確認して信頼する必要があります。</string>
     <string name="remote_access_certificate_regenerate_confirm">再生成</string>

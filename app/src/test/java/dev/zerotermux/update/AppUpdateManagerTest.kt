@@ -3,6 +3,7 @@ package dev.zerotermux.update
 import dev.zerotermux.catalog.AppRelease
 import dev.zerotermux.catalog.Catalog
 import dev.zerotermux.catalog.CatalogState
+import dev.zerotermux.common.RepairSession
 import dev.zerotermux.download.DownloadRequest
 import dev.zerotermux.download.DownloadResult
 import dev.zerotermux.download.DownloadSite
@@ -93,6 +94,37 @@ class AppUpdateManagerTest {
         // Catalog refresh removing the update clears Available back to None.
         catalogState.value = readyCatalog(null)
         assertEquals(AppUpdate.None, manager.state.value)
+        managerScope.cancel()
+    }
+
+    @Test
+    fun repairModeSkipsTheAutomaticCheckUntilItEnds() = runBlocking {
+        val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val newer = release(versionCode = 11L)
+        val catalogState = MutableStateFlow<CatalogState>(readyCatalog(newer))
+        val repairMode = MutableStateFlow<RepairSession?>(RepairSession.Manual)
+        val manager = AppUpdateManager(
+            updateCacheDir = temporaryFolder.newFolder("update-repair"),
+            scope = managerScope,
+            catalogState = catalogState,
+            sites = sites,
+            currentVersionCode = 10L,
+            dispatcher = Dispatchers.Unconfined,
+            fetch = { _, _, target, _ -> DownloadResult.Success(target, false) },
+            canInstallPackages = { true },
+            openInstallSettings = {},
+            launchPackageInstaller = { true },
+            repairMode = repairMode,
+        )
+
+        // Neither the catalog at hand nor a refresh during the session is evaluated.
+        assertEquals(AppUpdate.None, manager.state.value)
+        catalogState.value = readyCatalog(release(versionCode = 12L))
+        assertEquals(AppUpdate.None, manager.state.value)
+
+        // Leaving repair mode evaluates the catalog as it stands then.
+        repairMode.value = null
+        assertEquals(AppUpdate.Available(release(versionCode = 12L)), manager.state.value)
         managerScope.cancel()
     }
 

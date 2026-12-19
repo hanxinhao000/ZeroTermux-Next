@@ -1,5 +1,6 @@
 package dev.zerotermux.sync.data
 
+import dev.zerotermux.common.RepairMode
 import dev.zerotermux.ssh.AuthStep
 import dev.zerotermux.ssh.HostKey
 import dev.zerotermux.ssh.HostQuestions
@@ -177,9 +178,12 @@ internal class SyncService(
 
     /**
      * The app returned to the foreground: the engine decides whether the automatic check's
-     * conditions hold. Nothing is scheduled for the background.
+     * conditions hold. Nothing is scheduled for the background. Repair mode skips it: the
+     * configuration being repaired is not one to upload, and the next return after the
+     * session checks again.
      */
     fun onForegrounded() {
+        if (RepairMode.requested) return
         scope.launch { engine.autoSync() }
     }
 

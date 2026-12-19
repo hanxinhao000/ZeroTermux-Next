@@ -25,6 +25,7 @@ internal fun entryInvalidReasonRes(reason: PluginEntryInvalidReason): Int = when
     PluginEntryInvalidReason.EnvironmentMissing -> R.string.plugin_entry_environment_missing
     PluginEntryInvalidReason.TargetMissing -> R.string.plugin_entry_target_missing
     PluginEntryInvalidReason.EnvironmentUnsupported -> R.string.plugin_entry_environment_unsupported
+    PluginEntryInvalidReason.RepairMode -> R.string.plugin_entry_repair_mode
 }
 
 /**

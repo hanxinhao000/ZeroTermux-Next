@@ -26,6 +26,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
@@ -36,6 +37,7 @@ import dev.zerotermux.app.ShortcutAction
 import dev.zerotermux.app.ShortcutHandoff
 import dev.zerotermux.app.ShortcutRequest
 import dev.zerotermux.app.ZeroTermuxApp
+import dev.zerotermux.common.CrashGuard
 import dev.zerotermux.common.RepairMode
 import dev.zerotermux.plugins.data.PluginEntryHome
 import dev.zerotermux.plugins.data.PluginEntryRequests
@@ -98,7 +100,7 @@ class MainActivity : ComponentActivity() {
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
         val request = ShortcutHandoff.consume(intent.getStringExtra(ShortcutHandoff.EXTRA_TOKEN))
             ?: return null
-        RepairMode.requested = request.action == ShortcutAction.Repair
+        RepairMode.followShortcut(request.action == ShortcutAction.Repair)
         return request
     }
 
@@ -115,11 +117,19 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Startup is guarded from before the backends exist until the loaded plugins have
+        // been drawn, the effect below; CrashGuard.beginStartup says where it ends.
+        CrashGuard.beginStartup()
         // Must precede the view model: it builds the backends that read the flag.
         val request = consumeShortcut(intent)
         val model = ViewModelProvider(this)[PrototypeViewModel::class.java]
         model.pluginHostUi.attach(this)
-        request?.let { model.shortcutRequest.value = it }
+        // An automatic repair session opens on the repair page through the same request the
+        // launcher's repair shortcut makes. Taken once per process, so a rotation keeps the
+        // page's own state; another shortcut has already ended the session.
+        val automaticRepair = RepairMode.takeAutomaticOpening()
+        (request ?: ShortcutRequest(ShortcutAction.Repair).takeIf { automaticRepair })
+            ?.let { model.shortcutRequest.value = it }
         // A rotation recreates the activity with the same intent: the package to install or the
         // files shared with it were taken the first time, and may already have been handled.
         // Shortcuts and plugin entries hand over one-time tokens and need no such guard.
@@ -140,6 +150,14 @@ class MainActivity : ComponentActivity() {
         AccessServers.ensureStarted(applicationContext)
         val isDebugBuild = BuildConfig.DEBUG_TOOLS
         setContent {
+            LaunchedEffect(Unit) {
+                model.plugins.awaitLoaded()
+                // The published plugins are composed in the next frame; once the frame
+                // after it begins, that one has been laid out and drawn.
+                withFrameNanos { }
+                withFrameNanos { }
+                CrashGuard.endStartup()
+            }
             val snapshot by model.backend.snapshot.collectAsStateWithLifecycle()
             val appearance by model.appearance.collectAsStateWithLifecycle()
             val ssh by model.ssh.snapshot.collectAsStateWithLifecycle()
@@ -211,6 +229,12 @@ class MainActivity : ComponentActivity() {
         ViewModelProvider(this)[PrototypeViewModel::class.java].pluginHostUi.foreground = false
         AppForeground.set(false)
         super.onPause()
+    }
+
+    override fun onStop() {
+        // Nothing is drawn behind a stopped activity, and a kill in the background is ordinary.
+        CrashGuard.endStartup()
+        super.onStop()
     }
 
     override fun onDestroy() {

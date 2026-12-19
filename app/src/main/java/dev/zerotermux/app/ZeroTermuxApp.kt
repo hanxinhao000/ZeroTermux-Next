@@ -1643,6 +1643,7 @@ internal fun ZeroTermuxApp(
                                     val profile = profiles.profileFor(found.environment)
                                     key(found, opened) {
                                         PluginPageSheet(
+                                            pluginId = plugin.id,
                                             start = found.target,
                                             resolve = plugin.manifest::uiTarget,
                                             open = { target, onEvent ->

@@ -1,7 +1,9 @@
 package dev.zerotermux.plugins.data
 
 import android.util.Log
+import dev.zerotermux.common.GuardKind
 import dev.zerotermux.common.RepairMode
+import dev.zerotermux.common.withCrashGuard
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeProfile
@@ -139,16 +141,20 @@ internal class PluginTerminalStatusManager(
                     script = want.script,
                     session = PluginSessionContext(want.session.title, want.environment.id),
                 ) { line ->
-                    val parsed = PluginScriptProtocol.decodeTerminalStatus(line) ?: return@startResident
-                    updateStatus(
-                        sessionId = key.sessionId,
-                        status = TerminalPluginStatus(
-                            pluginId = want.plugin.id,
-                            pluginName = want.plugin.manifest.name,
-                            status = parsed.status,
-                            action = parsed.action,
-                        ),
-                    )
+                    // Each line is the host decoding and publishing what the script sent; the
+                    // resident process itself runs outside the app and is not guarded.
+                    withCrashGuard(want.plugin.id, GuardKind.Message) {
+                        val parsed = PluginScriptProtocol.decodeTerminalStatus(line) ?: return@withCrashGuard
+                        updateStatus(
+                            sessionId = key.sessionId,
+                            status = TerminalPluginStatus(
+                                pluginId = want.plugin.id,
+                                pluginName = want.plugin.manifest.name,
+                                status = parsed.status,
+                                action = parsed.action,
+                            ),
+                        )
+                    }
                 }
                 if (call == null) {
                     mutex.withLock { running.remove(key) }

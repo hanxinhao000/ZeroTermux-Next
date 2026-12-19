@@ -36,6 +36,10 @@ internal object PluginEntrySupport {
     fun pluginsFlow(context: Context): StateFlow<List<InstalledPlugin>> =
         PluginHosts.store(context).plugins
 
+    /** Whether the store is dormant for repair mode: stored targets read as held, not missing. */
+    fun repairingFlow(context: Context): StateFlow<Boolean> =
+        PluginHosts.store(context).repairing
+
     fun environments(context: Context): List<LinuxEnvironment> =
         EnvironmentListing.backend(context).snapshot.value.environments
 

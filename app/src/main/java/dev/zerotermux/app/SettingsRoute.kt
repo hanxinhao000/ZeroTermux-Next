@@ -624,4 +624,5 @@ private fun listenerProblem(listener: AccessListenerStatus): String? = when (lis
     AccessListenerError.BindFailed -> stringResource(R.string.access_bind_failed, listener.port)
     AccessListenerError.NoCertificate -> stringResource(R.string.remote_access_no_certificate)
     AccessListenerError.AcceptFailed -> stringResource(R.string.access_accept_failed)
+    AccessListenerError.RepairMode -> stringResource(R.string.access_repair_mode)
 }

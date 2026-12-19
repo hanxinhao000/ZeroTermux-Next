@@ -572,6 +572,10 @@
     <string name="repair_plugins_disabled">Semua plugin nonaktif</string>
     <string name="repair_exit">Keluar dari mode perbaikan</string>
     <string name="repair_action_disable">Nonaktifkan semua</string>
+    <string name="repair_auto_reason_startup">Aplikasi tertutup dua kali berturut-turut saat dimulai.</string>
+    <string name="repair_auto_reason_plugin">Aplikasi tertutup dua kali berturut-turut saat menjalankan plugin “%1$s”.</string>
+    <string name="repair_auto_reason_plugins">Aplikasi tertutup dua kali berturut-turut saat menjalankan plugin.</string>
+    <string name="repair_auto_suspects">Plugin yang mungkin terkait</string>
     <string name="ssh_key_generated">Dibuat %1$s</string>
     <string name="ssh_key_imported">Diimpor %1$s</string>
     <string name="ssh_key_has_passphrase">Dilindungi frasa sandi</string>
@@ -908,6 +912,7 @@
     <string name="plugin_entry_environment_missing">Lingkungan dihapus</string>
     <string name="plugin_entry_target_missing">Plugin tidak lagi menyediakan entri ini</string>
     <string name="plugin_entry_environment_unsupported">Plugin tidak dapat berjalan di lingkungan ini</string>
+    <string name="plugin_entry_repair_mode">Tidak tersedia dalam mode perbaikan</string>
     <string name="plugin_entry_pin_refused">Peluncur tidak menerima pintasan.</string>
     <string name="plugin_entry_env_failed">Lingkungan tidak dapat dimulai, sehingga entri tidak dijalankan.</string>
     <string name="plugin_entry_env_exporting">Lingkungan sedang diekspor. Coba lagi setelah ekspor selesai.</string>
@@ -1065,6 +1070,7 @@
     <string name="access_no_network">Tidak ada jaringan yang bisa dipakai. Sambungkan ke Wi-Fi atau nyalakan hotspot, layanan akan mulai sendiri.</string>
     <string name="access_bind_failed">Port %1$d sedang dipakai, layanan tidak dapat dimulai.</string>
     <string name="access_accept_failed">Layanan berhenti tanpa diduga. Matikan lalu nyalakan lagi.</string>
+    <string name="access_repair_mode">Dijeda dalam mode perbaikan. Layanan mulai lagi saat Anda keluar dari mode perbaikan.</string>
     <string name="remote_access_certificate_regenerate">Buat ulang sertifikat</string>
     <string name="remote_access_certificate_regenerate_body">Browser yang sudah dipasangkan tetap terpasang, tetapi saat membuka halaman berikutnya harus memeriksa dan memercayai sidik jari sertifikat yang baru.</string>
     <string name="remote_access_certificate_regenerate_confirm">Buat ulang</string>

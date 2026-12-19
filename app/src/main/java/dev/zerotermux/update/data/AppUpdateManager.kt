@@ -10,6 +10,8 @@ import dev.zerotermux.BuildConfig
 import dev.zerotermux.catalog.AppRelease
 import dev.zerotermux.catalog.Catalog
 import dev.zerotermux.catalog.CatalogState
+import dev.zerotermux.common.RepairMode
+import dev.zerotermux.common.RepairSession
 import dev.zerotermux.download.DownloadRequest
 import dev.zerotermux.download.DownloadResult
 import dev.zerotermux.download.DownloadSite
@@ -28,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -53,6 +56,11 @@ internal class AppUpdateManager(
     private val canInstallPackages: () -> Boolean,
     private val openInstallSettings: () -> Unit,
     private val launchPackageInstaller: (File) -> Boolean,
+    /**
+     * Repair mode skips the automatic check: catalog refreshes are not evaluated while a
+     * session runs, and the catalog as it stands then is evaluated when the session ends.
+     */
+    private val repairMode: StateFlow<RepairSession?> = RepairMode.session,
 ) {
     private val _state = MutableStateFlow<AppUpdate>(AppUpdate.None)
     val state: StateFlow<AppUpdate> = _state
@@ -62,9 +70,10 @@ internal class AppUpdateManager(
     private var downloadJob: Job? = null
 
     init {
-        evaluate(catalogState.value)
+        if (repairMode.value == null) evaluate(catalogState.value)
         scope.launch {
-            catalogState.collect { evaluate(it) }
+            combine(catalogState, repairMode) { catalog, repair -> catalog.takeIf { repair == null } }
+                .collect { catalog -> catalog?.let(::evaluate) }
         }
     }
 

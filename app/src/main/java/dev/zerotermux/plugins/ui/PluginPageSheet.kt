@@ -66,6 +66,8 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.ChoiceRow
+import dev.zerotermux.common.CrashGuarded
+import dev.zerotermux.common.GuardKind
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.SwitchRow
@@ -123,6 +125,8 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PluginPageSheet(
+    /** The plugin whose interface this is; drawing it is guarded work for that plugin. */
+    pluginId: String,
     start: PluginUiTarget,
     /** Another page or panel of the same plugin by id; null when the plugin declares none. */
     resolve: (String) -> PluginUiTarget?,
@@ -270,6 +274,7 @@ internal fun PluginPageSheet(
         ) { entry ->
             val focus = LocalFocusManager.current
             PageBody(
+                pluginId = pluginId,
                 entry = entry,
                 // An action leaves the field being edited, so the keyboard no longer hides its result.
                 onAction = { action, component, row ->
@@ -423,6 +428,7 @@ private data class PendingConfirm(
 
 @Composable
 private fun PageBody(
+    pluginId: String,
     entry: PageEntry,
     onAction: (PluginPageAction, String, PanelItem?) -> Unit,
     onDismiss: () -> Unit,
@@ -462,7 +468,12 @@ private fun PageBody(
                         }
                     }
                 }
-                is PageState.Ready -> PageComponents(entry, state, onAction)
+                // The components, rows and values are what the plugin supplied. The person's own
+                // typing changes the values too; a keystroke then sets and clears one mark, a
+                // few memory writes.
+                is PageState.Ready -> CrashGuarded(pluginId, GuardKind.Interface, state, entry.values) {
+                    PageComponents(entry, state, onAction)
+                }
             }
         }
     }

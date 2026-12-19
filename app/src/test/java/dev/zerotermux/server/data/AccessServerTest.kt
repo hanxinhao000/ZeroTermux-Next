@@ -4,6 +4,7 @@ import dev.zerotermux.access.data.AccessSealer
 import dev.zerotermux.access.data.AccessTemplateStore
 import dev.zerotermux.access.data.McpServiceStore
 import dev.zerotermux.access.data.RemoteAccessStore
+import dev.zerotermux.common.RepairSession
 import dev.zerotermux.remote.RemoteBackend
 import dev.zerotermux.remote.RemoteEvents
 import dev.zerotermux.remote.RemoteSession
@@ -27,6 +28,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -108,6 +111,7 @@ class AccessServerTest {
         remotePort: Int? = null,
         remoteSealer: PrivateKeySealer = ReversingSealer(),
         tlsProvider: (() -> SSLContext?)? = null,
+        repairMode: StateFlow<RepairSession?> = MutableStateFlow(null),
     ): AccessServer {
         val mcpStore = McpServiceStore(MemoryStorage(), AccessSealer(ReversingSealer()))
         val remoteStore = RemoteAccessStore(MemoryStorage(), AccessSealer(remoteSealer))
@@ -135,6 +139,7 @@ class AccessServerTest {
             tlsProvider = tlsProvider ?: { RemoteTls.sslContext(remoteStore) },
             lanSource = lan,
             scope = scope,
+            repairMode = repairMode,
         ).also { servers += it }
     }
 
@@ -214,6 +219,26 @@ class AccessServerTest {
         lan.changeTo()
         server.awaitStatus { !it.mcp.running && it.mcp.error == AccessListenerError.NoNetwork }
         assertTrue(server.status.value.mcp.addresses.isEmpty())
+    }
+
+    @Test
+    fun repairModeHoldsAnEnabledListenerUntilItEnds() {
+        val repairMode = MutableStateFlow<RepairSession?>(RepairSession.Manual)
+        val server = newServer(FakeLanSource("127.0.0.1"), mcpPort = freePort(), repairMode = repairMode)
+        server.mcpStore.setEnabled(true)
+
+        // Switched on, yet nothing binds and the foreground service has nothing to keep up.
+        server.awaitStatus { it.mcp.error == AccessListenerError.RepairMode }
+        val held = server.status.value.mcp
+        assertTrue(held.enabled)
+        assertFalse(held.running)
+        assertFalse(held.serving)
+        assertTrue(held.addresses.isEmpty())
+
+        repairMode.value = null
+        server.awaitStatus { it.mcp.running }
+        assertNull(server.status.value.mcp.error)
+        assertTrue(server.status.value.mcp.serving)
     }
 
     @Test

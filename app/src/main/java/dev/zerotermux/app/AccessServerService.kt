@@ -54,7 +54,7 @@ internal class AccessServerService : Service() {
         scope.launch { McpConfirmationNotifier.run(this@AccessServerService) }
         scope.launch {
             AccessServers.status(this@AccessServerService).collectLatest { status ->
-                if (!status.mcp.enabled && !status.remoteAccess.enabled) {
+                if (!status.mcp.serving && !status.remoteAccess.serving) {
                     ServiceCompat.stopForeground(
                         this@AccessServerService,
                         ServiceCompat.STOP_FOREGROUND_REMOVE,
@@ -112,8 +112,8 @@ internal class AccessServerService : Service() {
         )
         val names = buildList {
             // The same names as the settings rows that turn them on.
-            if (status.mcp.enabled) add(getString(R.string.mcp))
-            if (status.remoteAccess.enabled) add(getString(R.string.remote_access))
+            if (status.mcp.serving) add(getString(R.string.mcp))
+            if (status.remoteAccess.serving) add(getString(R.string.remote_access))
         }
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_terminal)

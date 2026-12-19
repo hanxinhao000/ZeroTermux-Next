@@ -6,6 +6,8 @@ import dev.zerotermux.access.RemoteCertificate
 import dev.zerotermux.access.data.AccessTemplateStore
 import dev.zerotermux.access.data.McpServiceStore
 import dev.zerotermux.access.data.RemoteAccessStore
+import dev.zerotermux.common.RepairMode
+import dev.zerotermux.common.RepairSession
 import dev.zerotermux.remote.RemoteBackend
 import dev.zerotermux.remote.RemoteEventDomain
 import dev.zerotermux.remote.RemoteEvents
@@ -68,6 +70,11 @@ internal class AccessServer(
     private val now: () -> Long = System::currentTimeMillis,
     private val exportStaging: McpBackupStaging? = null,
     private val uploadStaging: McpBackupStaging? = null,
+    /**
+     * Repair mode holds both listeners: an enabled one stays switched on in settings but
+     * does not bind until the session ends, so nothing outside can drive the app meanwhile.
+     */
+    private val repairMode: StateFlow<RepairSession?> = RepairMode.session,
 ) {
     private val downloadRoute = exportStaging?.let(::McpBackupDownloadRoute)
     private val uploadRoute = uploadStaging?.let(::McpBackupUploadRoute)
@@ -123,6 +130,7 @@ internal class AccessServer(
         scope.launch {
             launch { mcpStore.settings.collect { scheduleReconcile() } }
             launch { remoteStore.config.collect { scheduleReconcile() } }
+            launch { repairMode.map { it != null }.distinctUntilChanged().collect { scheduleReconcile() } }
             launch {
                 combine(mcpListener.runtime, remoteListener.runtime) { mcp, remote -> mcp to remote }
                     .collect { publishStatus() }
@@ -174,12 +182,17 @@ internal class AccessServer(
      */
     private fun reconcile() {
         val lan = lanSource.current()
+        val held = repairMode.value != null
 
         val mcpSettings = mcpStore.settings.value
         mcpBlocker = when {
             !mcpSettings.enabled -> {
                 mcpListener.close()
                 null
+            }
+            held -> {
+                mcpListener.close()
+                AccessListenerError.RepairMode
             }
             lan.isEmpty() -> {
                 mcpListener.close()
@@ -192,11 +205,15 @@ internal class AccessServer(
         }
 
         val remoteConfig = remoteStore.config.value
-        val tls = if (remoteConfig.enabled) currentTlsContext() else null
+        val tls = if (remoteConfig.enabled && !held) currentTlsContext() else null
         remoteBlocker = when {
             !remoteConfig.enabled -> {
                 remoteListener.close()
                 null
+            }
+            held -> {
+                remoteListener.close()
+                AccessListenerError.RepairMode
             }
             // A missing certificate is the durable problem; it outranks a transient
             // no-network state the person cannot fix from here anyway.
