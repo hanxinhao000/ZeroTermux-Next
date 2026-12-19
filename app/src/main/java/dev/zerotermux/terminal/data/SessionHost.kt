@@ -273,7 +273,10 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
             val defaults = withContext(Dispatchers.IO) { sessionStartDefaults(appContext.filesDir, environment, profile) }
                 ?: return withContext(Dispatchers.IO) { transport(session, environment, profile) }
             // Programs that rewrite or observe streams come up now, so their links see the first byte.
-            programs?.let { it.activate(STREAM_REGIONS, environment.id, it.budgets.linkMs.coerceAtLeast(OPEN_ACTIVATION_MS)) }
+            programs?.let {
+                chains.refresh()
+                it.activate(STREAM_REGIONS, environment.id, OPEN_ACTIVATION_MS)
+            }
             val args = SessionOpenArgs.encode(environment, profile, defaults, session.title)
             var opened: TerminalTransport? = null
             val result = chains.call(
