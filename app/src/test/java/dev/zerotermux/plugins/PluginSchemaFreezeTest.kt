@@ -194,6 +194,7 @@ class PluginSchemaFreezeTest {
             PluginScriptEvent::class.java.declaredClasses.map { it.simpleName }.toSet(),
         )
         val protocol = source("data/PluginScriptProtocol.kt")
+            .substringAfter("private fun decodeEvent").substringBefore("fun environmentVariables")
         assertFrozen(
             "Script event line keys",
             setOf("progress", "status", "open"),
