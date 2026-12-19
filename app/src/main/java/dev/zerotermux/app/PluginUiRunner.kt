@@ -230,8 +230,8 @@ internal class PluginUiRunner(
 
 /** The registry's terminal state as the call result the existing dialogs understand. */
 internal fun PluginRunResult?.toPluginCallResult(): PluginCallResult? = when (this) {
-    is PluginRunResult.Succeeded -> PluginCallResult.Responded(toPluginResponse())
-    is PluginRunResult.Failed -> PluginCallResult.Failed(kind, message, open)
+    is PluginRunResult.Succeeded -> PluginCallResult.Responded(toPluginResponse(), notifyRefused)
+    is PluginRunResult.Failed -> PluginCallResult.Failed(kind, message, open, notifyRefused)
     PluginRunResult.Cancelled, PluginRunResult.Interrupted, null ->
         PluginCallResult.Failed(kind = null, message = null)
     is PluginRunResult.SessionEnded -> PluginCallResult.Responded(PluginResponse(ok = true))

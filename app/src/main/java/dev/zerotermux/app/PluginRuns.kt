@@ -240,14 +240,17 @@ internal class PluginRuns(
                                     response = PluginScriptProtocol.encodeResponse(response),
                                 )
                             }
+                            val notifyRefused = channel.notifyRefused
                             val runResult = when {
-                                refusal != null -> PluginRunResult.Failed(ScriptFailureKind.InvalidJson, null, null)
+                                refusal != null -> PluginRunResult.Failed(ScriptFailureKind.InvalidJson, null, null, notifyRefused)
                                 response.ok -> PluginRunResult.Succeeded(
                                     response.message, response.open, response.apply, response.environment,
                                     values = response.values, page = response.page, close = response.close,
-                                    items = response.items, options = response.options,
+                                    items = response.items, options = response.options, notifyRefused = notifyRefused,
                                 )
-                                else -> PluginRunResult.Failed(kind = null, message = response.error, open = response.open)
+                                else -> PluginRunResult.Failed(
+                                    kind = null, message = response.error, open = response.open, notifyRefused = notifyRefused,
+                                )
                             }
                             finish(runId) {
                                 it.copy(
@@ -275,6 +278,7 @@ internal class PluginRuns(
                                             kind = result.failure.kind,
                                             message = result.failure.response?.error ?: result.failure.detail,
                                             open = result.failure.response?.open,
+                                            notifyRefused = channel.notifyRefused,
                                         ),
                                     ),
                                     finishedAt = System.currentTimeMillis(),

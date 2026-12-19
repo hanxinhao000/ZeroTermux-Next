@@ -37,6 +37,14 @@ internal class PluginHostCalls(private val config: PluginHostChannelConfig) {
     /** Distinguishes auto notification tags within one run. */
     private val notifySeq = AtomicInteger()
 
+    /**
+     * Whether a `notify` call of this run was refused because notifications are off. Each run
+     * has its own dispatcher, so the run's result can say so without the app-wide denial set.
+     */
+    @Volatile
+    var notifyRefused = false
+        private set
+
     suspend fun handle(request: PluginHostProtocol.HostRequest): Any? {
         val call = request.call
         if (call in FORWARDED_HOST_CALLS) return forwarded(call, request.args)
@@ -67,6 +75,7 @@ internal class PluginHostCalls(private val config: PluginHostChannelConfig) {
         try {
             notifier.notify(title, body, tag)
         } catch (e: HostNotificationsOffException) {
+            notifyRefused = true
             PluginNotifyDenials.denied(config.pluginId)
             throw e
         }

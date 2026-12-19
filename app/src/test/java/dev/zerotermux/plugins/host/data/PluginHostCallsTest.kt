@@ -232,6 +232,23 @@ class PluginHostCallsTest {
         assertFalse("test.plugin" in PluginNotifyDenials.plugins.value)
     }
 
+    @Test
+    fun aRefusedNotificationIsRecordedOnlyOnItsOwnRun() = runBlocking {
+        val refused = PluginHostCalls(config(notify = FakeNotifier(off = true)))
+        assertFalse(refused.notifyRefused)
+        expectError { refused.handle(call(HostCalls.NOTIFY, mapOf("title" to "t", "body" to "b"))) }
+        assertTrue(refused.notifyRefused)
+
+        // A run that never asks for a notification, while notifications are off, is not marked.
+        val quiet = PluginHostCalls(config(notify = FakeNotifier(off = true)))
+        quiet.handle(call(HostCalls.CLIPBOARD_GET))
+        assertFalse(quiet.notifyRefused)
+
+        val delivered = PluginHostCalls(config(notify = FakeNotifier()))
+        delivered.handle(call(HostCalls.NOTIFY, mapOf("title" to "t", "body" to "b")))
+        assertFalse(delivered.notifyRefused)
+    }
+
     // -- clipboard ---------------------------------------------------------------
 
     @Test

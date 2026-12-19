@@ -35,7 +35,6 @@ import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.plugins.TerminalPluginStatus
 import dev.zerotermux.plugins.failureId
 import dev.zerotermux.plugins.uiTarget
-import dev.zerotermux.plugins.host.data.PluginNotifyDenials
 import dev.zerotermux.plugins.ui.PluginPageSheet
 import dev.zerotermux.plugins.ui.pluginResultText
 import dev.zerotermux.plugins.ui.resolve
@@ -125,6 +124,20 @@ internal class PluginActionHostState {
 @Composable
 internal fun rememberPluginActionHost(): PluginActionHostState = remember { PluginActionHostState() }
 
+/**
+ * Whether a run's result names the notification switch: only when that run's own `notify` was
+ * refused, and the app's notifications are still off. Another plugin's denial, or one from an
+ * earlier run, says nothing about this result.
+ */
+internal fun notifyOffShown(result: PluginCallResult, notificationsAllowed: Boolean): Boolean {
+    if (notificationsAllowed) return false
+    return when (result) {
+        is PluginCallResult.Responded -> result.notifyRefused
+        is PluginCallResult.Failed -> result.notifyRefused
+        PluginCallResult.Unsupported -> false
+    }
+}
+
 /** Opens [request]'s page or panel, or runs its script; a second script run waits for the first. */
 internal fun PluginActionHostState.start(request: PluginActionRequest, model: PrototypeViewModel, profiles: List<RuntimeProfile>) {
     val script = request.script
@@ -155,7 +168,6 @@ internal fun PluginActionHost(
     notificationsAllowed: Boolean,
     onAllowNotifications: () -> Unit,
 ) {
-    val blocked by PluginNotifyDenials.plugins.collectAsStateWithLifecycle()
     val finished by model.pluginActionResult.collectAsStateWithLifecycle()
     LaunchedEffect(finished) {
         val result = finished ?: return@LaunchedEffect
@@ -194,7 +206,7 @@ internal fun PluginActionHost(
         if (!settled) return@LaunchedEffect
         state.held = null
         if (state.pending.confirmed && held.response.message != null) {
-            state.result = PluginCallResult.Responded(held.response.copy(apply = null, environment = null))
+            state.result = held.copy(response = held.response.copy(apply = null, environment = null))
         }
         state.pending.confirmed = false
     }
@@ -242,7 +254,7 @@ internal fun PluginActionHost(
         val failed = result as? PluginCallResult.Failed
         val reportRequest = state.last.takeIf { failed != null && onReport != null }
         // A refused notification looks like a script error; say what is off and where to turn it on.
-        val notifyOff = state.last?.plugin?.takeIf { !notificationsAllowed && it.id in blocked }
+        val notifyOff = state.last?.plugin?.takeIf { notifyOffShown(result, notificationsAllowed) }
         AlertDialog(
             onDismissRequest = { state.result = null },
             text = {
