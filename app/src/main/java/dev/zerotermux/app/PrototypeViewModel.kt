@@ -127,6 +127,7 @@ import dev.zerotermux.plugins.entry.PluginEntryResolution
 import dev.zerotermux.plugins.entry.PluginEntryTarget
 import dev.zerotermux.plugins.entry.PluginHomeEntry
 import dev.zerotermux.plugins.data.PluginDirs
+import dev.zerotermux.plugins.data.removePluginMountPoints
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginHookTraces
 import dev.zerotermux.plugins.ProgramState
@@ -556,6 +557,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         plugins.secrets = pluginSecrets
         plugins.runRecords = pluginRunRecords
         plugins.entryCleanup = { id -> PluginEntryStore.dropPlugin(application, id) }
+        plugins.mountPointCleanup = { id ->
+            removePluginMountPoints(application.filesDir, backend.snapshot.value.environments, id)
+        }
         // The entry-point flows below read the process-wide stores; starting them here
         // keeps them live even before MainActivity's own ensureStarted calls.
         PluginEntryStore.init(application)

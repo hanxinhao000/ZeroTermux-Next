@@ -1146,6 +1146,41 @@ class PluginScriptTest {
         }
     }
 
+    @Test
+    fun removeMountPointsDeletesEmptyPlaceholdersAndKeepsOtherContent() {
+        val root = Files.createTempDirectory("plugin-mp-remove").toFile()
+        try {
+            PluginScriptLaunch.ensureMountPoints(root, "dev.example.mirror")
+            PluginScriptLaunch.ensureMountPoints(root, "dev.example.other")
+            val kept = File(root, "var/lib/zerotermux/plugins/dev.example.other")
+            File(kept, "note").writeText("x")
+
+            PluginScriptLaunch.removeMountPoints(root, "dev.example.mirror")
+            PluginScriptLaunch.removeMountPoints(root, "dev.example.other")
+
+            assertFalse(File(root, "opt/zerotermux/plugins/dev.example.mirror").exists())
+            assertFalse(File(root, "var/lib/zerotermux/plugins/dev.example.mirror").exists())
+            assertFalse(File(root, "opt/zerotermux/plugins/dev.example.other").exists())
+            assertTrue("content inside a mountpoint is not ours to delete", File(kept, "note").exists())
+            // Removing what is already gone is not an error.
+            PluginScriptLaunch.removeMountPoints(root, "dev.example.mirror")
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun removeMountPointsRejectsBadPluginId() {
+        val root = Files.createTempDirectory("plugin-mp-remove-bad").toFile()
+        try {
+            assertThrows(IllegalArgumentException::class.java) {
+                PluginScriptLaunch.removeMountPoints(root, "../x")
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     // endregion
 
     // region PluginScriptRunner

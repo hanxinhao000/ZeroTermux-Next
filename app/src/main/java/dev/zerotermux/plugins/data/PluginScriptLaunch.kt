@@ -17,6 +17,7 @@ import dev.zerotermux.runtime.TERMUX_PREFIX
 import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.ZtLib
 import java.io.File
+import java.nio.file.DirectoryNotEmptyException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -85,6 +86,24 @@ internal object PluginScriptLaunch {
                 if (!current.containsAll(OWNER_RWX)) {
                     Files.setPosixFilePermissions(path, OWNER_RWX)
                 }
+            }
+        }
+    }
+
+    /**
+     * Removes the mountpoints [ensureMountPoints] made under [hostRoot] for [pluginId], so an
+     * uninstalled plugin leaves nothing in the environment. Only empty directories go: a
+     * mountpoint is a placeholder, and anything inside it is not ours to delete.
+     */
+    fun removeMountPoints(hostRoot: File, pluginId: String) {
+        requireSafeId(pluginId)
+        for (guest in listOf(GUEST_OPT_PLUGINS, GUEST_VAR_PLUGINS)) {
+            val path = File(hostRoot, "${guest.removePrefix("/")}/$pluginId").toPath()
+            if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) continue
+            try {
+                Files.delete(path)
+            } catch (_: DirectoryNotEmptyException) {
+                // Left alone on purpose, see above.
             }
         }
     }
