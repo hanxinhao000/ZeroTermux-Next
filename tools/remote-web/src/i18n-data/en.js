@@ -590,6 +590,7 @@ export default {
   "plugin_behavior_terminal_keys_modify_result": "Add keys and layouts to the terminal's extra keys",
   "plugin_behavior_terminal_layout_modify_result": "Provide terminal layouts",
   "plugin_behavior_terminal_menu_modify_result": "Add items to the terminal menu",
+  "plugin_behavior_terminal_render_modify_result": "Offer terminal display settings such as font size, cursor shape and padding",
   "plugin_behavior_terminal_status_modify_result": "Show a status line under the terminal's top bar",
   "plugin_behavior_terminal_toolbar_modify_result": "Add items to the terminal toolbar",
   "plugin_boot_run": "Run {1} on boot",

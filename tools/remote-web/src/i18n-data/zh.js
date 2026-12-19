@@ -572,6 +572,7 @@ export default {
   "plugin_behavior_terminal_keys_modify_result": "向终端的扩展按键加入按键与布局",
   "plugin_behavior_terminal_layout_modify_result": "提供终端布局",
   "plugin_behavior_terminal_menu_modify_result": "向终端菜单加入项目",
+  "plugin_behavior_terminal_render_modify_result": "提供终端显示设置，如字号、光标形状与边距",
   "plugin_behavior_terminal_status_modify_result": "在终端顶栏下方显示状态行",
   "plugin_behavior_terminal_toolbar_modify_result": "向终端工具栏加入项目",
   "plugin_boot_run": "开机运行“{1}”",
