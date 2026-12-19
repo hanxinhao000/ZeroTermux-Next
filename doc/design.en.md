@@ -190,7 +190,32 @@ Failures show one sentence per kind: unreachable, authentication refused, wrong 
 
 ## Long-press icon and repair mode
 
-Long-pressing the app icon: continue using an environment, new session in that environment, connect to the most recent SSH host ("Add SSH host" when there are no hosts), Plugins. These four entries are generated dynamically with state; repair mode is a fixed entry that stays reachable even when the app cannot start normally. Repair mode is a static shortcut because it must not depend on the app having run once. Launcher3 shows at most 4 items, with static entries first, so "Plugins" does not appear on Pixel; this trade-off is accepted. Repair mode does not load plugins or resume unfinished installs, and it can reset environments that failed to start; plugins come back as they were on exit, and the repair page offers a separate permanent "turn all plugins off" action.
+Long-pressing the app icon: continue using an environment, new session in that environment, connect to the most recent SSH host ("Add SSH host" when there are no hosts), Plugins. These four entries are generated dynamically with state; repair mode is a fixed entry that stays reachable even when the app cannot start normally. Repair mode is a static shortcut because it must not depend on the app having run once. Launcher3 shows at most 4 items, with static entries first, so "Plugins" does not appear on Pixel; this trade-off is accepted.
+
+"Repair mode" is the only name for this in the interface; no other label such as "plugin safe mode" is used.
+
+There are two ways in:
+
+- Manual: long-press the icon and choose "Repair mode", or choose "Reopen in repair mode" in Settings.
+- Automatic: the app exits abnormally twice in a row, and both exits happen during startup or plugin-related work (plugin lifecycle hooks and interception, layouts, interface rendering, reading plugins, script message handling). The next launch enters repair mode directly. Two in a row, not one, so that a single system kill does not interrupt the person. The check uses an "in progress" mark: before such work starts, the app writes a mark carrying the plugin id and clears it when the work ends normally; a mark still present at the next start counts as one abnormal exit. A normal exit breaks the count. The repair page states the reason, for example "The app quit twice in a row while plugin "X" was running", and lists the plugins that may be involved.
+
+Repair mode does not run:
+
+- Anything from plugins: scripts, programs, hooks, interception, layouts, interfaces, plugin color schemes and key layouts (not loaded; the terminal uses its defaults), background tasks, services, and run-on-boot scripts. Plugin entries on the home screen show as unavailable.
+- Resuming unfinished installs: they stay interrupted until a normal launch after leaving repair mode.
+- Automatic starting of environments and plugin runtimes: environments stay stopped.
+- Automatic sync.
+- Automatic starting of MCP and remote access services.
+- The automatic update check in the app.
+
+The repair page can:
+
+- When entered automatically, show the reason and the plugins that may be involved; each plugin can be turned off on its own, rolled back to the previous version, or uninstalled.
+- Turn off all plugins (a deliberate, permanent action); restore terminal settings to their defaults; reset environments that failed to start.
+- View plugin run records and call records; generate a problem report that includes a summary of recent call records, redacted as today.
+- Exit repair mode.
+
+Exiting and re-entering: leaving the repair page (the exit button or the back gesture), or launching the app from a non-repair shortcut, exits repair mode. Plugins come back as they were on exit, and unfinished installs resume on the next normal launch. Exiting clears the count of abnormal exits; the next two in a row start counting again, and the list of plugins that may be involved is then updated from the new records.
 
 ## About and icon
 

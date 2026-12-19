@@ -324,8 +324,14 @@ When a `.ztplugin` is installed, the app re-resolves `dependencies` against the 
 ### What you cannot do
 
 - No Android code, no changes to the app's interface itself; the terminal top bar is not open to plugins.
-- Scripts only run inside an environment as your user: no permissions independent of the app; plugins are not loaded in repair mode.
+- Scripts only run inside an environment as your user: no permissions independent of the app; in repair mode no plugin runs, see the next section.
 - Nothing beyond the extension points: when a feature you want cannot be built, propose adding or extending an extension point in an issue first (see [CONTRIBUTING.en.md](../CONTRIBUTING.en.md)) rather than asking for it in the main app.
+
+## Repair mode
+
+In repair mode no plugin runs: scripts, programs, hooks, interception, layouts, interfaces, background tasks, services and run-on-boot scripts are not called, and plugin runtimes do not start. Color schemes and key layouts a plugin supplies are not loaded, so the terminal uses its defaults. The app therefore runs no plugin code in repair mode, and plugins do not need a repair-mode branch.
+
+If the app exits abnormally twice in a row during startup or plugin-related work, the next launch enters repair mode by itself, and the repair page lists the plugins that may be involved. For entering, leaving and what the repair page offers, see "Long-press icon and repair mode" in [design.en.md](design.en.md); for how the decision is made, see "Plugins" in [runtime.en.md](runtime.en.md).
 
 ## Package structure
 
