@@ -8,6 +8,9 @@ import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginContributions
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginRequires
+import dev.zerotermux.plugins.PluginRunMode
+import dev.zerotermux.plugins.TerminalActionContribution
+import dev.zerotermux.plugins.TerminalActionKind
 import dev.zerotermux.plugins.region.RegionBehavior.ModifyResult
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -168,6 +171,52 @@ class Schema2TranslationTest {
                     "extraKeyAdditions.typed",
                     "extraKeyAdditions.pages",
                     "extraKeyAdditions.ops",
+                ),
+            ),
+            translation.declarations,
+        )
+    }
+
+    @Test
+    fun `terminal actions supply the More menu`() {
+        val translation = translate(
+            PluginContributions(
+                terminalActions = listOf(
+                    TerminalActionContribution(
+                        "flag",
+                        text("Flag"),
+                        script = "scripts/flag.sh",
+                        panel = null,
+                        kind = TerminalActionKind.Toggle,
+                    ),
+                    TerminalActionContribution(
+                        "here",
+                        text("Here"),
+                        script = "scripts/here.sh",
+                        panel = null,
+                        run = PluginRunMode.Session,
+                    ),
+                    TerminalActionContribution("open", text("Open"), script = null, panel = "dashboard"),
+                ),
+            ),
+        )
+        val supply = region(RegionContracts.TerminalMenu, ModifyResult)
+        assertEquals(
+            listOf(
+                Schema2Part(Schema2Key.TerminalActions, "flag", supply, runsScript = true),
+                Schema2Part(Schema2Key.TerminalActions, "here", supply, runsScript = true),
+                Schema2Part(Schema2Key.TerminalActions, "open", supply, runsScript = false),
+            ),
+            translation.parts,
+        )
+        assertEquals(
+            listOf(
+                declaration(
+                    RegionContracts.TerminalMenu,
+                    setOf(ModifyResult),
+                    "terminalActions.flag",
+                    "terminalActions.here",
+                    "terminalActions.open",
                 ),
             ),
             translation.declarations,
