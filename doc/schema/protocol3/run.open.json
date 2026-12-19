@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/run.open.json",
+  "title": "run/open",
+  "description": "An address to open after the person confirms.",
+  "method": "run/open",
+  "direction": "plugin-to-host",
+  "kind": "notification",
+  "section": "3.8",
+  "params": {
+    "type": "object",
+    "properties": {
+      "for": {
+        "$ref": "#/$defs/requestId"
+      },
+      "uri": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "for",
+      "uri"
+    ],
+    "additionalProperties": false
+  },
+  "$defs": {
+    "requestId": {
+      "description": "A JSON-RPC request id: an integer or a string.",
+      "type": [
+        "integer",
+        "string"
+      ]
+    }
+  }
+}

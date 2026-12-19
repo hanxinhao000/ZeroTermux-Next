@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/run.status.json",
+  "title": "run/status",
+  "description": "Status text of the request the notification names.",
+  "method": "run/status",
+  "direction": "plugin-to-host",
+  "kind": "notification",
+  "section": "3.8",
+  "params": {
+    "type": "object",
+    "properties": {
+      "for": {
+        "$ref": "#/$defs/requestId"
+      },
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "for",
+      "text"
+    ],
+    "additionalProperties": false
+  },
+  "$defs": {
+    "requestId": {
+      "description": "A JSON-RPC request id: an integer or a string.",
+      "type": [
+        "integer",
+        "string"
+      ]
+    }
+  }
+}

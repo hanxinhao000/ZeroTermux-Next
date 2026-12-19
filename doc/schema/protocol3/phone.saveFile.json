@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/phone.saveFile.json",
+  "title": "phone/saveFile",
+  "description": "Let the person save a file (save-file).",
+  "method": "phone/saveFile",
+  "direction": "plugin-to-host",
+  "kind": "request",
+  "section": "4.3",
+  "params": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "mimeType": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "result": {
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "saved": {
+            "const": true
+          }
+        },
+        "required": [
+          "saved"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "saved": {
+            "const": false
+          },
+          "cancelled": {
+            "const": true
+          }
+        },
+        "required": [
+          "saved",
+          "cancelled"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

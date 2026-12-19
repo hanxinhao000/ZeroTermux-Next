@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/host.changed.json",
+  "title": "host/changed",
+  "description": "Changed host values; only the changed members are present.",
+  "method": "host/changed",
+  "direction": "host-to-plugin",
+  "kind": "notification",
+  "section": "2.8",
+  "params": {
+    "type": "object",
+    "properties": {
+      "locale": {
+        "type": "string"
+      }
+    },
+    "required": [],
+    "additionalProperties": false
+  }
+}

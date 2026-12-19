@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/ui.closed.json",
+  "title": "ui/closed",
+  "description": "The plugin page was closed.",
+  "method": "ui/closed",
+  "direction": "host-to-plugin",
+  "kind": "notification",
+  "section": "3.8",
+  "params": {
+    "type": "object",
+    "properties": {
+      "view": {
+        "$ref": "#/$defs/viewId"
+      }
+    },
+    "required": [
+      "view"
+    ],
+    "additionalProperties": false
+  },
+  "$defs": {
+    "viewId": {
+      "description": "Host-generated id of one open plugin page instance.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    }
+  }
+}

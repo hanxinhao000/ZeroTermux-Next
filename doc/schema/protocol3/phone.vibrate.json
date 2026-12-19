@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/phone.vibrate.json",
+  "title": "phone/vibrate",
+  "description": "Vibrate for a number of milliseconds (vibrate).",
+  "method": "phone/vibrate",
+  "direction": "plugin-to-host",
+  "kind": "request",
+  "section": "4.3",
+  "params": {
+    "type": "object",
+    "properties": {
+      "ms": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60000
+      }
+    },
+    "required": [
+      "ms"
+    ],
+    "additionalProperties": false
+  },
+  "result": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  }
+}

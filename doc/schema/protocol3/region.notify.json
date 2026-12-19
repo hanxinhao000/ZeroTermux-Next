@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/region.notify.json",
+  "title": "region/notify",
+  "description": "Notification for a notification-category region; it cannot change anything.",
+  "method": "region/notify",
+  "direction": "host-to-plugin",
+  "kind": "notification",
+  "section": "5.6",
+  "params": {
+    "type": "object",
+    "properties": {
+      "invocation": {
+        "$ref": "#/$defs/invocation"
+      },
+      "region": {
+        "$ref": "#/$defs/regionId"
+      },
+      "phase": {
+        "enum": [
+          "after",
+          "completed"
+        ]
+      },
+      "args": {
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "invocation",
+      "region",
+      "phase",
+      "args",
+      "result"
+    ],
+    "additionalProperties": false
+  },
+  "$defs": {
+    "invocation": {
+      "description": "Host-generated id of one region invocation, unique across the host.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "regionId": {
+      "description": "name@major, for example session.open@1.",
+      "type": "string",
+      "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*){1,2}@[1-9][0-9]{0,3}$",
+      "maxLength": 53
+    }
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/storage.delete.json",
+  "title": "storage/delete",
+  "description": "Delete a stored value (storage).",
+  "method": "storage/delete",
+  "direction": "plugin-to-host",
+  "kind": "request",
+  "section": "4.3",
+  "params": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "$ref": "#/$defs/storageKey"
+      },
+      "scope": {
+        "$ref": "#/$defs/storageScope"
+      }
+    },
+    "required": [
+      "key"
+    ],
+    "additionalProperties": false
+  },
+  "result": {
+    "type": "object",
+    "properties": {
+      "deleted": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "deleted"
+    ],
+    "additionalProperties": false
+  },
+  "$defs": {
+    "storageKey": {
+      "description": "A storage key: 1-128 characters from A-Z a-z 0-9 . _ : -.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "storageScope": {
+      "enum": [
+        "plugin",
+        "environment"
+      ]
+    }
+  }
+}

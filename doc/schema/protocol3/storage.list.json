@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/storage.list.json",
+  "title": "storage/list",
+  "description": "List stored keys in sorted order (storage).",
+  "method": "storage/list",
+  "direction": "plugin-to-host",
+  "kind": "request",
+  "section": "4.3",
+  "params": {
+    "type": "object",
+    "properties": {
+      "prefix": {
+        "type": "string",
+        "maxLength": 128
+      },
+      "scope": {
+        "$ref": "#/$defs/storageScope"
+      }
+    },
+    "required": [],
+    "additionalProperties": false
+  },
+  "result": {
+    "type": "object",
+    "properties": {
+      "keys": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/storageKey"
+        }
+      }
+    },
+    "required": [
+      "keys"
+    ],
+    "additionalProperties": false
+  },
+  "$defs": {
+    "storageKey": {
+      "description": "A storage key: 1-128 characters from A-Z a-z 0-9 . _ : -.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "storageScope": {
+      "enum": [
+        "plugin",
+        "environment"
+      ]
+    }
+  }
+}

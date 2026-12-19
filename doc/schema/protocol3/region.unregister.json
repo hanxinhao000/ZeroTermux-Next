@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/region.unregister.json",
+  "title": "region/unregister",
+  "description": "Remove the plugin's registration in a region.",
+  "method": "region/unregister",
+  "direction": "plugin-to-host",
+  "kind": "request",
+  "section": "4.3",
+  "params": {
+    "type": "object",
+    "properties": {
+      "region": {
+        "$ref": "#/$defs/regionId"
+      }
+    },
+    "required": [
+      "region"
+    ],
+    "additionalProperties": false
+  },
+  "result": {
+    "type": "object",
+    "properties": {
+      "removed": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "removed"
+    ],
+    "additionalProperties": false
+  },
+  "$defs": {
+    "regionId": {
+      "description": "name@major, for example session.open@1.",
+      "type": "string",
+      "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*){1,2}@[1-9][0-9]{0,3}$",
+      "maxLength": 53
+    }
+  }
+}

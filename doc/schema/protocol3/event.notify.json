@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/event.notify.json",
+  "title": "event/notify",
+  "description": "Deliver one subscribed event.",
+  "method": "event/notify",
+  "direction": "host-to-plugin",
+  "kind": "notification",
+  "section": "4.3",
+  "params": {
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "event": {
+            "const": "environment.state"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "$ref": "#/$defs/envState"
+              },
+              "previous": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/envState"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "state",
+              "previous"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "event",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "event": {
+            "const": "session.list"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "change": {
+                "enum": [
+                  "opened",
+                  "closed",
+                  "title"
+                ]
+              },
+              "session": {
+                "$ref": "#/$defs/sessionInfo"
+              }
+            },
+            "required": [
+              "change",
+              "session"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "event",
+          "data"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  },
+  "$defs": {
+    "envState": {
+      "enum": [
+        "installing",
+        "stopped",
+        "starting",
+        "running",
+        "stopping",
+        "failed",
+        "unavailable"
+      ]
+    },
+    "sessionInfo": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "environmentId": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "origin": {
+          "$ref": "#/$defs/sessionOrigin"
+        },
+        "startedAt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "ended": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "number",
+        "environmentId",
+        "title",
+        "origin",
+        "startedAt",
+        "ended"
+      ],
+      "additionalProperties": false
+    },
+    "sessionOrigin": {
+      "enum": [
+        "person",
+        "remote",
+        "ai",
+        "mcp",
+        "plugin"
+      ]
+    }
+  }
+}

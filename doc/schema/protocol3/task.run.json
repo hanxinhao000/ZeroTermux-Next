@@ -1,0 +1,223 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/task.run.json",
+  "title": "task/run",
+  "description": "Run a background task.",
+  "method": "task/run",
+  "direction": "host-to-plugin",
+  "kind": "request",
+  "section": "3.8",
+  "params": {
+    "$ref": "#/$defs/contributionParams"
+  },
+  "result": {
+    "$ref": "#/$defs/contributionResult"
+  },
+  "$defs": {
+    "applyDef": {
+      "type": "object",
+      "properties": {
+        "colorScheme": {
+          "type": "object"
+        },
+        "extraKeys": {
+          "type": [
+            "object",
+            "array"
+          ]
+        },
+        "fontSize": {
+          "type": "integer",
+          "minimum": 8,
+          "maximum": 28
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "contextSession": {
+      "type": "object",
+      "properties": {
+        "environmentId": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "environmentId",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "contributionParams": {
+      "type": "object",
+      "properties": {
+        "contribution": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "values": {
+          "type": "object"
+        },
+        "terminal": {
+          "$ref": "#/$defs/terminalContext"
+        },
+        "session": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/contextSession"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "contribution",
+        "values",
+        "terminal",
+        "session"
+      ],
+      "additionalProperties": false
+    },
+    "contributionResult": {
+      "description": "The protocol 2 response members, without ok. Every member is optional.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "values": {
+          "type": "object"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/optionList"
+          }
+        },
+        "command": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "open": {
+          "type": "string"
+        },
+        "checked": {
+          "type": "boolean"
+        },
+        "apply": {
+          "$ref": "#/$defs/applyDef"
+        },
+        "environment": {
+          "$ref": "#/$defs/environmentChange"
+        },
+        "page": {
+          "type": "string"
+        },
+        "close": {
+          "type": "boolean"
+        },
+        "content": {},
+        "data": {}
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "environmentChange": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "profile": {
+          "type": "string"
+        },
+        "newProfile": {
+          "type": "object"
+        },
+        "loginShell": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "optionList": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "terminalContext": {
+      "description": "Terminal settings at the call; null without a terminal context.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "colorScheme": {
+          "type": "object"
+        },
+        "extraKeys": {
+          "type": [
+            "object",
+            "array"
+          ]
+        },
+        "fontSize": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cursorBlink": {
+          "type": "boolean"
+        },
+        "scrollbackLines": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "bellVibrate": {
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+}

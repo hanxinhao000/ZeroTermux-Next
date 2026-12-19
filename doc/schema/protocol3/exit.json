@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/exit.json",
+  "title": "exit",
+  "description": "Exit with status 0.",
+  "method": "exit",
+  "direction": "host-to-plugin",
+  "kind": "notification",
+  "section": "2.9",
+  "params": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  }
+}

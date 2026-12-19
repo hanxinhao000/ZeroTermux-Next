@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/plugin.call.json",
+  "title": "plugin/call",
+  "description": "Call an export of a plugin this one depends on (plugin-calls).",
+  "method": "plugin/call",
+  "direction": "plugin-to-host",
+  "kind": "request",
+  "section": "4.3",
+  "params": {
+    "type": "object",
+    "properties": {
+      "plugin": {
+        "$ref": "#/$defs/pluginId"
+      },
+      "operation": {
+        "type": "string"
+      },
+      "args": {}
+    },
+    "required": [
+      "plugin",
+      "operation"
+    ],
+    "additionalProperties": false
+  },
+  "result": {
+    "type": "object",
+    "properties": {
+      "result": {}
+    },
+    "required": [
+      "result"
+    ],
+    "additionalProperties": false
+  },
+  "$defs": {
+    "pluginId": {
+      "description": "The plugin id from its manifest.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    }
+  }
+}

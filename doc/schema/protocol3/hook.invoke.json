@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/hook.invoke.json",
+  "title": "hook/invoke",
+  "description": "Run a program-declared interception link.",
+  "method": "hook/invoke",
+  "direction": "host-to-plugin",
+  "kind": "request",
+  "section": "5.2",
+  "params": {
+    "type": "object",
+    "properties": {
+      "invocation": {
+        "$ref": "#/$defs/invocation"
+      },
+      "region": {
+        "$ref": "#/$defs/regionId"
+      },
+      "args": {
+        "type": "object"
+      },
+      "context": {
+        "type": "object",
+        "properties": {
+          "origin": {
+            "enum": [
+              "person",
+              "remote",
+              "ai",
+              "mcp",
+              "plugin",
+              "system"
+            ]
+          },
+          "sessionId": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "origin",
+          "sessionId"
+        ],
+        "additionalProperties": false
+      },
+      "deadlineMs": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": [
+      "invocation",
+      "region",
+      "args",
+      "context",
+      "deadlineMs"
+    ],
+    "additionalProperties": false
+  },
+  "result": {
+    "oneOf": [
+      {
+        "$ref": "#/$defs/outcomeProceed"
+      },
+      {
+        "$ref": "#/$defs/outcomeReturn"
+      },
+      {
+        "$ref": "#/$defs/outcomeCancel"
+      }
+    ]
+  },
+  "$defs": {
+    "invocation": {
+      "description": "Host-generated id of one region invocation, unique across the host.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "outcomeCancel": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "const": "cancel"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+        }
+      },
+      "required": [
+        "outcome",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "outcomeProceed": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "const": "proceed"
+        },
+        "args": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "outcome"
+      ],
+      "additionalProperties": false
+    },
+    "outcomeReturn": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "const": "return"
+        },
+        "value": {}
+      },
+      "required": [
+        "outcome",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "regionId": {
+      "description": "name@major, for example session.open@1.",
+      "type": "string",
+      "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*){1,2}@[1-9][0-9]{0,3}$",
+      "maxLength": 53
+    }
+  }
+}

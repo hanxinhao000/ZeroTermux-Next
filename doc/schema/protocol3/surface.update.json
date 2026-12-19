@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/surface.update.json",
+  "title": "surface/update",
+  "description": "Push data for a surface region; the value is the contract result field the plugin owns.",
+  "method": "surface/update",
+  "direction": "plugin-to-host",
+  "kind": "request",
+  "section": "4.3",
+  "params": {
+    "type": "object",
+    "properties": {
+      "region": {
+        "$ref": "#/$defs/regionId"
+      },
+      "scope": {
+        "$ref": "#/$defs/scope"
+      },
+      "value": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "region",
+      "value"
+    ],
+    "additionalProperties": false
+  },
+  "result": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "$defs": {
+    "regionId": {
+      "description": "name@major, for example session.open@1.",
+      "type": "string",
+      "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*){1,2}@[1-9][0-9]{0,3}$",
+      "maxLength": 53
+    },
+    "scope": {
+      "description": "Empty object for the environment; {session} for one session of it.",
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+}
