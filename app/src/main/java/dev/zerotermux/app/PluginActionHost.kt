@@ -134,6 +134,7 @@ internal fun PluginActionHost(
         val start = request.target ?: return@let
         val profile = profiles.profileFor(request.environment)
         PluginPageSheet(
+            pluginId = request.plugin.id,
             start = start,
             resolve = request.plugin.manifest::uiTarget,
             open = { target, onEvent -> model.openPluginTarget(request.plugin, target, request.environment, profile, onEvent) },
