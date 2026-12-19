@@ -350,6 +350,7 @@ internal fun ZeroTermuxApp(
     val terminalKeyVibrate by model.keyVibrate.collectAsStateWithLifecycle()
     val terminalGestureMode by model.gestureMode.collectAsStateWithLifecycle()
     val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
+    val terminalStatuses by model.terminalPluginStatuses.collectAsStateWithLifecycle()
     val extraKeyRows = keyLayouts.firstOrNull { it.key == keySelection }?.rows ?: ExtraKeyRows
     var pluginImportError by remember { mutableStateOf<PluginImportResult?>(null) }
     val sshConnect by model.sshConnectResult.collectAsStateWithLifecycle()
@@ -1055,6 +1056,7 @@ internal fun ZeroTermuxApp(
                     profiles.profileFor(terminalEnvironment),
                     scripts = scriptCapable,
                 )
+                val pluginStatuses = terminalStatuses[terminalSession.id].orEmpty()
                 TerminalPageTheme(barDark, appearance.color) {
                     TerminalScreen(
                         onOpenMcp = { nav.page = Page.Mcp },
@@ -1106,6 +1108,11 @@ internal fun ZeroTermuxApp(
                         pluginKeys = pluginKeys,
                         onPluginKey = { key -> key.request(terminalEnvironment)?.let { pluginHost.start(it, model, profiles) } },
                         pluginKeyRunning = { key -> key.request(terminalEnvironment)?.key == pluginHost.running },
+                        pluginStatuses = pluginStatuses,
+                        pluginStatusOpens = { it.request(realPlugins, pluginActions, terminalEnvironment) != null },
+                        onPluginStatus = { status ->
+                            status.request(realPlugins, pluginActions, terminalEnvironment)?.let { pluginHost.start(it, model, profiles) }
+                        },
                         onBack = ::closePage,
                         onSelect = { key ->
                             model.backend.touchSession(key.toLong())

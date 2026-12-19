@@ -123,6 +123,7 @@ import dev.zerotermux.common.actionRepeatableRow
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.actionSelection
 import dev.zerotermux.common.facts
+import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.rememberCopyConfirmation
 import dev.zerotermux.common.rememberNow
@@ -131,6 +132,7 @@ import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.PluginExtraKey
 import dev.zerotermux.plugins.TerminalPluginAction
+import dev.zerotermux.plugins.TerminalPluginStatus
 import dev.zerotermux.plugins.ui.PluginSourceLine
 import dev.zerotermux.plugins.ui.resolve
 import org.connectbot.terminal.ImeShortcutInputMode
@@ -244,6 +246,11 @@ internal fun TerminalScreen(
     onPluginKey: (PluginExtraKey) -> Unit = {},
     /** Whether a script key's run is still going; the key shows progress and refuses a second press. */
     pluginKeyRunning: (PluginExtraKey) -> Boolean = { false },
+    /** Status lines this session's plugins publish, shown under the top bar. */
+    pluginStatuses: List<TerminalPluginStatus> = emptyList(),
+    /** Whether a status names something to open; only such rows react to a tap. */
+    pluginStatusOpens: (TerminalPluginStatus) -> Boolean = { false },
+    onPluginStatus: (TerminalPluginStatus) -> Unit = {},
     /** Opens a problem report for an AI failure on the app's side; null hides the entry. */
     onReportAi: ((AiFailure) -> Unit)? = null,
     /** Shows the screen reader's review and input controls under the terminal. */
@@ -677,6 +684,8 @@ internal fun TerminalScreen(
             }
         }
 
+        PluginStatusRows(pluginStatuses, pluginStatusOpens, onPluginStatus)
+
         Reveal(visible = showTabStrip) {
             SessionTabStrip(tabs, current.key, waitingBadges, clipboard.copied, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
         }
@@ -1079,6 +1088,54 @@ private data class ExtraCell(
     val icon: Int? = null,
     val pluginName: String = "",
 )
+
+/**
+ * One row per plugin under the top bar, each saying whose line it is because the app writes the
+ * source, not the plugin. A line with something to open is a button. The block grows and fades
+ * with the first line and the last; the text itself changes in place, since a status may
+ * change every few seconds and animating each change would flicker.
+ */
+@Composable
+private fun PluginStatusRows(
+    statuses: List<TerminalPluginStatus>,
+    opens: (TerminalPluginStatus) -> Boolean,
+    onOpen: (TerminalPluginStatus) -> Unit,
+) {
+    // Keep the last rows on screen while the block shrinks away.
+    var shown by remember { mutableStateOf(statuses) }
+    SideEffect { if (statuses.isNotEmpty()) shown = statuses }
+    Reveal(visible = statuses.isNotEmpty(), label = "plugin status") {
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxWidth().animateContentSize(tween(SHORT_UI_TRANSITION_MS))) {
+                shown.forEach { status ->
+                    key(status.pluginId) {
+                        val tappable = opens(status)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .then(if (tappable) Modifier.actionRow(onClick = { onOpen(status) }) else Modifier)
+                                .heightIn(min = 40.dp)
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                facts(status.status, keepTogether(status.pluginName.resolve())),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (tappable) {
+                                AppIcon(R.drawable.ic_chevron)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 /** Session tabs for wide screens: one tap to switch, a close button on each tab and a new-session button at the end. */
 @Composable
