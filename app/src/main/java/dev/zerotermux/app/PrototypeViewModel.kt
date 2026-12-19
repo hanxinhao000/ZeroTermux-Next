@@ -136,6 +136,8 @@ import dev.zerotermux.plugins.toPluginResponse
 import dev.zerotermux.common.RepairMode
 import dev.zerotermux.common.RepairSession
 import dev.zerotermux.plugins.RepairPlugin
+import dev.zerotermux.plugins.region.RegionId
+import dev.zerotermux.plugins.region.RegionSuspension
 import dev.zerotermux.report.ProblemKind
 import dev.zerotermux.report.ReportDetail
 import dev.zerotermux.report.ReportPlugin
@@ -326,6 +328,12 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         },
     )
     val pluginRunRecords: PluginRunRecords = PluginHosts.runRecords(application)
+    private val pluginRegionBreaker = PluginHosts.regionBreaker(application.filesDir)
+    /** Which regions the breaker holds each plugin back in, and why and since when. */
+    val pluginRegionSuspensions: StateFlow<List<RegionSuspension>> = pluginRegionBreaker.suspensions
+    fun resumePluginRegion(pluginId: String, region: RegionId) {
+        pluginRegionBreaker.resume(pluginId, region)
+    }
     val pluginHostUi = PluginHostUiBridge()
     /** Plugin background-task states by plugin id, for the detail page's task section. */
     val pluginTasks = PluginTasks.states

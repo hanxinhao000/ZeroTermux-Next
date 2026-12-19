@@ -207,6 +207,7 @@ internal class RealEnvironmentBackend(
             choiceStore = FileRegionChoiceStore(File(filesDir, FileRegionChoiceStore.FILE_NAME)),
         ),
         traces = PluginHookTraces(File(filesDir, PLUGIN_HOOK_TRACES_DIR))::record,
+        breaker = PluginHosts.regionBreaker(filesDir),
     )
 
     init {
