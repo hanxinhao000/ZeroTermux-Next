@@ -64,8 +64,10 @@ internal class TerminalLayoutMotion {
 
 /**
  * Draws [layout]: the containers here, each leaf through [leaf] with the modifier its place in
- * the tree gives it. The page passes the terminal leaf as movable content, so the session views
- * keep their instances when a layout change moves the terminal node.
+ * the tree gives it and the modifier that folds it (see [foldModifier]); a leaf puts the fold on
+ * its outermost element unless it has a reason to fold only part of itself, as the top bar does.
+ * The page passes the terminal leaf as movable content, so the session views keep their
+ * instances when a layout change moves the terminal node.
  */
 @Composable
 internal fun TerminalLayout(
@@ -73,7 +75,7 @@ internal fun TerminalLayout(
     dock: TerminalDock,
     motion: TerminalLayoutMotion,
     modifier: Modifier = Modifier,
-    leaf: @Composable (TerminalLayoutNode.Leaf, Modifier) -> Unit,
+    leaf: @Composable (TerminalLayoutNode.Leaf, Modifier, Modifier) -> Unit,
 ) {
     LayoutNode(layout, vertical = true, modifier, dock, motion, leaf)
 }
@@ -85,9 +87,10 @@ private fun LayoutNode(
     modifier: Modifier,
     dock: TerminalDock,
     motion: TerminalLayoutMotion,
-    leaf: @Composable (TerminalLayoutNode.Leaf, Modifier) -> Unit,
+    leaf: @Composable (TerminalLayoutNode.Leaf, Modifier, Modifier) -> Unit,
 ) {
-    val placed = modifier.then(foldModifier(node, vertical, motion))
+    val fold = foldModifier(node, vertical, motion)
+    val placed = modifier.then(fold)
     when (node) {
         is TerminalLayoutNode.Column -> Column(placed) {
             node.children.forEach { child ->
@@ -100,7 +103,7 @@ private fun LayoutNode(
             }
         }
         is TerminalLayoutNode.KeyboardDock -> KeyboardDock(node, placed, dock, motion, leaf)
-        is TerminalLayoutNode.Leaf -> leaf(node, placed)
+        is TerminalLayoutNode.Leaf -> leaf(node, modifier, fold)
     }
 }
 
@@ -114,7 +117,7 @@ private fun KeyboardDock(
     modifier: Modifier,
     dock: TerminalDock,
     motion: TerminalLayoutMotion,
-    leaf: @Composable (TerminalLayoutNode.Leaf, Modifier) -> Unit,
+    leaf: @Composable (TerminalLayoutNode.Leaf, Modifier, Modifier) -> Unit,
 ) {
     val density = LocalDensity.current
     val imeInsets = WindowInsets.ime
@@ -157,7 +160,8 @@ private fun KeyboardDock(
 /**
  * Folds a hidden node away along its container's axis while it slides and fades, and unfolds it
  * when it shows again. It stays composed throughout. A shown node at rest gets no modifier at all.
- * The top bar paints behind the status bar, so it keeps that strip when folded.
+ * The top bar paints behind the status bar, so its fold keeps that strip: the bar puts the fold on
+ * its row inside the bar's background, which then still covers the strip.
  */
 @Composable
 private fun foldModifier(node: TerminalLayoutNode, vertical: Boolean, motion: TerminalLayoutMotion): Modifier {

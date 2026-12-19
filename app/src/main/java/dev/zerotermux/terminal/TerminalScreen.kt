@@ -537,7 +537,8 @@ internal fun TerminalScreen(
     val tabStripShown = showTabStrip && layout.leaves().any { it is TerminalLayoutNode.SessionTabs }
 
     Box(Modifier.fillMaxSize()) {
-    TerminalLayout(layout, dock, layoutMotion, Modifier.fillMaxSize().background(terminalBg)) { leaf, modifier ->
+    TerminalLayout(layout, dock, layoutMotion, Modifier.fillMaxSize().background(terminalBg)) { leaf, placement, fold ->
+        val modifier = placement.then(fold)
         when (leaf) {
             is TerminalLayoutNode.TopBar -> TerminalTopBar(
                 items = leaf.items,
@@ -564,7 +565,8 @@ internal fun TerminalScreen(
                     null
                 },
                 onPaste = { paste(current.key) },
-                modifier = modifier,
+                modifier = placement,
+                fold = fold,
             ) {
                 TerminalMoreMenu(
                     expanded = showMenu,
@@ -1121,6 +1123,8 @@ private fun TerminalTopBar(
     onAi: (() -> Unit)?,
     onPaste: () -> Unit,
     modifier: Modifier,
+    /** Folds the bar's row; the bar's background stays behind the status bar while it folds. */
+    fold: Modifier,
     more: @Composable () -> Unit,
 ) {
     // Compact phone landscape embeds SessionTabStrip right inside the single 44dp top bar so
@@ -1128,7 +1132,7 @@ private fun TerminalTopBar(
     val inlineTabs = compactLandscape && TopBarItem.Title in items
     Surface(color = MaterialTheme.colorScheme.surface, modifier = modifier) {
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = if (compactLandscape) 44.dp else 64.dp).padding(end = 4.dp),
+            fold.fillMaxWidth().statusBarsPadding().heightIn(min = if (compactLandscape) 44.dp else 64.dp).padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             items.forEach { item ->
