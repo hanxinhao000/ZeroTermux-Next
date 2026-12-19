@@ -1,0 +1,18 @@
+{
+  "kind": "form",
+  "submit": { "en": "Apply", "zh": "应用" },
+  "confirm": { "en": "Apply these settings?", "zh": "应用这些设置？" },
+  "fields": [
+    {
+      "key": "mirror",
+      "label": { "en": "Mirror", "zh": "镜像源" },
+      "type": "choice",
+      "options": [
+        { "value": "tuna", "label": { "en": "TUNA" } },
+        { "value": "aliyun", "label": { "en": "Aliyun" } }
+      ]
+    },
+    { "key": "note", "label": { "en": "Note", "zh": "备注" }, "type": "text" },
+    { "key": "auto", "label": { "en": "Automatic", "zh": "自动" }, "type": "toggle" }
+  ]
+}

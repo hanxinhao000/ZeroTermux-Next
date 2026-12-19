@@ -1,0 +1,14 @@
+{
+  "components": [
+    { "type": "heading", "id": "title", "text": { "en": "Everything detail", "zh": "全量详情页" } },
+    { "type": "info", "id": "note", "label": { "en": "Note", "zh": "说明" }, "value": { "en": "Runs events in a session", "zh": "事件在会话里运行" } },
+    {
+      "type": "buttons",
+      "id": "row",
+      "buttons": [
+        { "label": { "en": "Finish", "zh": "完成" }, "action": { "type": "submit" } },
+        { "label": { "en": "Back", "zh": "返回" }, "action": { "type": "back" } }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "schema": 2,
+  "id": "dev.zerotermux.test.dependency",
+  "version": "1.0.0",
+  "minAppVersion": 1,
+  "name": { "en": "Everything test dependency", "zh": "全扩展点测试依赖" },
+  "summary": {
+    "en": "Provides the exported operation the everything fixture calls. Not for release.",
+    "zh": "提供全扩展点夹具调用的导出操作，不发布。"
+  },
+  "description": {
+    "en": "Exports one operation that echoes its argument. It exists so that the dependency and call paths of the everything fixture have a real target.",
+    "zh": "导出一个回显参数的操作，让全扩展点夹具的依赖与调用路径有真实的目标。"
+  },
+  "developer": "ZeroTermux",
+  "license": "Apache-2.0",
+  "source": "https://github.com/ixcmstudio/ZeroTermux-Next",
+  "exports": [
+    { "id": "echo", "script": "scripts/echo.sh" }
+  ]
+}

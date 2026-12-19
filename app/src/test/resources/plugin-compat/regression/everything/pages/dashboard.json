@@ -1,0 +1,61 @@
+{
+  "components": [
+    { "type": "heading", "id": "title", "text": { "en": "Everything dashboard", "zh": "全量页面" } },
+    { "type": "info", "id": "current", "label": { "en": "Current", "zh": "当前" }, "value": { "en": "static", "zh": "静态" } },
+    {
+      "type": "action",
+      "id": "refresh",
+      "title": { "en": "Refresh", "zh": "刷新" },
+      "icon": "speed",
+      "action": { "type": "submit" },
+      "value": { "en": "idle", "zh": "空闲" }
+    },
+    {
+      "type": "text",
+      "id": "custom",
+      "label": { "en": "Custom", "zh": "自定义" },
+      "placeholder": { "en": "any text", "zh": "任意文字" },
+      "value": "initial"
+    },
+    { "type": "number", "id": "timeout", "label": { "en": "Timeout", "zh": "超时" }, "min": 1, "max": 60, "step": 1, "value": 10 },
+    { "type": "toggle", "id": "auto", "label": { "en": "Automatic", "zh": "自动" }, "value": true },
+    {
+      "type": "radio",
+      "id": "protocol",
+      "label": { "en": "Protocol", "zh": "协议" },
+      "options": [
+        { "value": "http", "label": { "en": "HTTP" } },
+        { "value": "https", "label": { "en": "HTTPS" } }
+      ],
+      "value": "https"
+    },
+    {
+      "type": "multiselect",
+      "id": "distros",
+      "label": { "en": "Distros", "zh": "发行版" },
+      "options": [
+        { "value": "debian", "label": { "en": "Debian" } },
+        { "value": "ubuntu", "label": { "en": "Ubuntu" } }
+      ],
+      "value": ["debian"]
+    },
+    { "type": "slider", "id": "threshold", "label": { "en": "Threshold", "zh": "阈值" }, "min": 0, "max": 100, "step": 5, "value": 50 },
+    {
+      "type": "list",
+      "id": "results",
+      "title": { "en": "Results", "zh": "结果" },
+      "action": { "type": "confirm", "text": { "en": "Open {title}?", "zh": "打开 {title}？" }, "action": { "type": "submit" } }
+    },
+    {
+      "type": "buttons",
+      "id": "row",
+      "buttons": [
+        { "label": { "en": "Apply", "zh": "应用" }, "icon": "check", "action": { "type": "submit" } },
+        { "label": { "en": "Details", "zh": "详情" }, "icon": "info", "action": { "type": "page", "page": "detail" } },
+        { "label": { "en": "Back", "zh": "返回" }, "action": { "type": "back" } }
+      ]
+    },
+    { "type": "progress", "id": "work", "label": { "en": "Work", "zh": "进度" }, "value": 0.4 },
+    { "type": "empty", "id": "nothing", "text": { "en": "Nothing else here", "zh": "没有更多内容" } }
+  ]
+}

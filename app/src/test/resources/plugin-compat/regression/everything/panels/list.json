@@ -1,0 +1,4 @@
+{
+  "kind": "list",
+  "confirm": { "en": "Use {title}?", "zh": "使用 {title}？" }
+}

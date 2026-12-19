@@ -1,0 +1,169 @@
+{
+  "schema": 2,
+  "id": "dev.zerotermux.test.everything",
+  "version": "1.0.0",
+  "minAppVersion": 1,
+  "name": { "en": "Everything test plugin", "zh": "全扩展点测试插件" },
+  "summary": {
+    "en": "Regression fixture that uses every extension point. Not for release.",
+    "zh": "用到全部扩展点的回归测试夹具，不发布。"
+  },
+  "description": {
+    "en": "Declares one or more of every contribution kind, every execution capability and every host capability, so that the parser, the package check and the script protocol can be pinned against a single package. Its scripts are deterministic and never touch the network.",
+    "zh": "每类贡献至少声明一项，并声明全部执行能力与宿主能力，用一个包同时固定解析、包检查与脚本协议的行为。脚本行为确定，不访问网络。"
+  },
+  "developer": "ZeroTermux",
+  "license": "Apache-2.0",
+  "source": "https://github.com/ixcmstudio/ZeroTermux-Next",
+  "feedback": "https://github.com/ixcmstudio/ZeroTermux-Next/issues",
+  "icon": "icon.svg",
+  "capabilities": [
+    "network", "modify-files", "background", "modify-environment",
+    "notify", "clipboard", "share", "open", "pick-file", "save-file", "vibrate"
+  ],
+  "dependencies": [
+    { "id": "dev.zerotermux.test.dependency", "minVersion": "1.0.0" }
+  ],
+  "exports": [
+    { "id": "ping", "script": "scripts/export_ping.sh" }
+  ],
+  "requires": {
+    "commands": [
+      { "name": "sh", "packages": { "apt": "dash", "apk": "busybox", "pkg": "dash", "pacman": "dash", "dnf": "dash", "zypper": "dash", "xbps": "dash" } }
+    ]
+  },
+  "contributes": {
+    "colorSchemes": [
+      { "id": "static-scheme", "name": { "en": "Everything static", "zh": "全量静态配色" }, "file": "colors/scheme.json" },
+      { "id": "script-scheme", "name": { "en": "Everything generated", "zh": "全量脚本配色" }, "script": "scripts/scheme.sh" }
+    ],
+    "extraKeys": [
+      { "id": "static-keys", "name": { "en": "Everything static keys", "zh": "全量静态按键" }, "file": "keys/layout.json" },
+      { "id": "script-keys", "name": { "en": "Everything generated keys", "zh": "全量脚本按键" }, "script": "scripts/keys.sh" }
+    ],
+    "extraKeyAdditions": [
+      {
+        "id": "ops",
+        "name": { "en": "Everything keys", "zh": "全量追加键" },
+        "keys": [
+          { "type": "text", "text": "echo zt-everything" },
+          { "type": "script", "script": "scripts/key.sh", "label": { "en": "Key op", "zh": "按键操作" }, "icon": "play", "run": "session" },
+          { "type": "page", "page": "dashboard", "label": { "en": "Dashboard", "zh": "面板" } }
+        ]
+      }
+    ],
+    "terminalActions": [
+      { "id": "toggle-flag", "title": { "en": "Flag", "zh": "标记" }, "script": "scripts/toggle.sh", "icon": "check", "kind": "toggle", "run": "background" },
+      { "id": "run-background", "title": { "en": "Run in background", "zh": "后台运行" }, "script": "scripts/action.sh", "icon": "build", "run": "background" },
+      { "id": "run-session", "title": { "en": "Run in session", "zh": "会话运行" }, "script": "scripts/action.sh", "icon": "terminal", "run": "session" },
+      { "id": "open-dashboard", "title": { "en": "Open dashboard", "zh": "打开面板页" }, "panel": "dashboard", "icon": "monitor" },
+      { "id": "apply-settings", "title": { "en": "Apply terminal settings", "zh": "修改终端设置" }, "script": "scripts/apply.sh", "icon": "settings", "run": "background" },
+      { "id": "host-tour", "title": { "en": "Host tour", "zh": "宿主能力巡检" }, "script": "scripts/host.sh", "icon": "plugins", "run": "background" }
+    ],
+    "environmentActions": [
+      { "id": "rename-env", "title": { "en": "Rename environment", "zh": "改环境名" }, "script": "scripts/rename.sh", "run": "background" },
+      { "id": "env-session", "title": { "en": "Run in environment session", "zh": "在环境会话运行" }, "script": "scripts/action.sh", "run": "session" },
+      { "id": "host-files", "title": { "en": "Host file tour", "zh": "宿主文件巡检" }, "script": "scripts/host_files.sh", "run": "background" },
+      { "id": "open-form", "title": { "en": "Open form", "zh": "打开表单" }, "panel": "form-panel" },
+      { "id": "open-list", "title": { "en": "Open list", "zh": "打开列表" }, "panel": "list-panel" }
+    ],
+    "panels": [
+      {
+        "id": "form-panel",
+        "title": { "en": "Everything form", "zh": "全量表单" },
+        "schema": "panels/form.json",
+        "script": "scripts/form.sh",
+        "run": "background",
+        "info": { "en": "Values come from the script.", "zh": "取值来自脚本。" }
+      },
+      {
+        "id": "list-panel",
+        "title": { "en": "Everything list", "zh": "全量列表" },
+        "schema": "panels/list.json",
+        "script": "scripts/list.sh",
+        "run": "background"
+      }
+    ],
+    "pages": [
+      {
+        "id": "dashboard",
+        "title": { "en": "Everything dashboard", "zh": "全量页面" },
+        "file": "pages/dashboard.json",
+        "script": "scripts/dashboard.sh",
+        "run": "background",
+        "info": { "en": "Uses every component.", "zh": "用到全部组件。" }
+      },
+      {
+        "id": "detail",
+        "title": { "en": "Everything detail", "zh": "全量详情页" },
+        "file": "pages/detail.json",
+        "script": "scripts/detail.sh",
+        "run": "session"
+      }
+    ],
+    "infoRows": [
+      { "id": "state", "label": { "en": "Everything state", "zh": "全量状态" }, "script": "scripts/info.sh" }
+    ],
+    "runtimes": [
+      {
+        "id": "fake",
+        "name": { "en": "Everything runtime", "zh": "全量运行方式" },
+        "create": "rt/create.sh",
+        "start": "rt/start.sh",
+        "stop": "rt/stop.sh",
+        "status": "rt/status.sh"
+      }
+    ],
+    "backgroundTasks": [
+      { "id": "tick", "title": { "en": "Everything tick", "zh": "全量定时任务" }, "script": "scripts/task.sh", "everyMinutes": 15 }
+    ],
+    "services": [
+      { "id": "echo-service", "name": { "en": "Everything service", "zh": "全量服务" }, "script": "scripts/service.sh" }
+    ],
+    "mcpTools": [
+      {
+        "id": "echo-read",
+        "name": "everything_read",
+        "description": { "en": "Echoes the text argument (read tier).", "zh": "回显 text 参数（只读档）。" },
+        "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] },
+        "script": "scripts/mcp_read.sh",
+        "permission": "read"
+      },
+      {
+        "id": "echo-operate",
+        "name": "everything_operate",
+        "description": { "en": "Echoes the text argument as an object (operate tier).", "zh": "以对象回显 text 参数（操作档）。" },
+        "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] },
+        "script": "scripts/mcp_operate.sh",
+        "permission": "operate"
+      },
+      {
+        "id": "echo-delete",
+        "name": "everything_delete",
+        "description": { "en": "Echoes the text argument (delete tier).", "zh": "回显 text 参数（删除档）。" },
+        "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] },
+        "script": "scripts/mcp_delete.sh",
+        "permission": "delete"
+      }
+    ],
+    "hooks": {
+      "environment.created": "scripts/hook.sh",
+      "environment.beforeStart": "scripts/hook.sh",
+      "environment.started": "scripts/hook.sh",
+      "environment.beforeStop": "scripts/hook.sh",
+      "session.opened": "scripts/hook.sh"
+    },
+    "shortcuts": [
+      { "id": "flag-shortcut", "title": { "en": "Flag", "zh": "标记" }, "target": "toggle-flag", "icon": "check" },
+      { "id": "dashboard-shortcut", "title": { "en": "Dashboard", "zh": "面板页" }, "target": "dashboard", "icon": "monitor" }
+    ],
+    "onBoot": [
+      { "id": "boot-mark", "title": { "en": "Mark boot", "zh": "记录开机" }, "script": "scripts/boot.sh" }
+    ],
+    "secrets": [
+      { "name": "test-token", "description": { "en": "Token read by the host tour", "zh": "宿主能力巡检读取的令牌" } }
+    ],
+    "terminalStatus": { "script": "scripts/status.sh" }
+  },
+  "settings": "dashboard"
+}
