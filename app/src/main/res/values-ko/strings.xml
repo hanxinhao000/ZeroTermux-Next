@@ -486,6 +486,7 @@
     <string name="plugin_import_added">이 버전에서 추가됨</string>
     <string name="plugin_kind_color_scheme">색상 테마</string>
     <string name="plugin_kind_extra_keys">추가 키 레이아웃</string>
+    <string name="plugin_kind_extra_key_addition">추가 키 행에 넣은 키</string>
     <string name="plugin_kind_terminal_action">터미널 메뉴 항목</string>
     <string name="plugin_kind_panel">패널</string>
     <string name="plugin_kind_info_row">환경 정보 행</string>
@@ -494,6 +495,13 @@
     <string name="plugin_exec_network">네트워크 액세스</string>
     <string name="plugin_exec_modify_files">환경의 파일 수정</string>
     <string name="plugin_exec_background">백그라운드에서 실행</string>
+    <string name="plugin_host_notify">알림 표시</string>
+    <string name="plugin_host_clipboard">클립보드 읽기 및 쓰기</string>
+    <string name="plugin_host_share">텍스트와 파일 공유</string>
+    <string name="plugin_host_open">주소 열기</string>
+    <string name="plugin_host_pick_file">시스템 선택기로 파일 선택</string>
+    <string name="plugin_host_save_file">시스템 대화상자로 파일 저장</string>
+    <string name="plugin_host_vibrate">휴대전화 진동</string>
     <string name="plugin_exec_scripts">환경에서 스크립트 실행</string>
     <string name="close_session_confirm">세션 %1$d을(를) 닫을까요?</string>
     <string name="close_session_running">%1$s이(가) 아직 실행 중입니다. 세션을 닫으면 종료됩니다.</string>
@@ -849,6 +857,16 @@
     <string name="plugin_apply_colors">색상: 플러그인의 색상을 사용하고 사용자 지정 색상을 대체합니다</string>
     <string name="plugin_apply_font_size">글자 크기: %1$d</string>
     <string name="plugin_apply_confirm">변경</string>
+    <string name="plugin_notify_off_title">알림 꺼짐</string>
+    <string name="plugin_notify_off_body">%1$s이(가) 알림을 표시하려 했지만 ZeroTermux의 알림이 꺼져 있습니다.</string>
+    <string name="plugin_environment_title">환경 설정 변경</string>
+    <string name="plugin_environment_body">%1$s이(가) %2$s의 다음 설정을 변경합니다:</string>
+    <string name="plugin_environment_name">이름: %1$s → %2$s</string>
+    <string name="plugin_environment_profile">구성: %1$s → %2$s</string>
+    <string name="plugin_environment_profile_new">구성: %1$s → 새 구성 %2$s</string>
+    <string name="plugin_environment_shell">로그인 셸: %1$s → %2$s</string>
+    <string name="plugin_environment_shell_set">로그인 셸 설정: %1$s</string>
+    <string name="plugin_environment_failed">변경 사항을 저장하지 못했습니다.</string>
     <string name="plugin_page_confirm">계속</string>
     <string name="plugin_page_failed">이 페이지를 열 수 없습니다.</string>
     <string name="plugin_page_number_invalid">숫자를 입력하세요</string>
@@ -1248,6 +1266,9 @@
     </plurals>
     <plurals name="ai_command_output_lines">
         <item quantity="other">출력 %d줄</item>
+    </plurals>
+    <plurals name="plugin_environment_profile_settings">
+        <item quantity="other">새 구성에서 %1$d개 옵션을 설정합니다.</item>
     </plurals>
     <plurals name="plugin_apply_keys">
         <item quantity="other">추가 키: 플러그인 배열, %d줄</item>
