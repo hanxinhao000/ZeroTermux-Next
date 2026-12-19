@@ -89,6 +89,8 @@ internal data class DeclaredChanges(
     val exec: List<PluginExecChange>,
     /** Phone capabilities (`notify`, `clipboard`, `share`, `open`, `pick-file`, `save-file`, `vibrate`). */
     val hostCapabilities: List<HostCapability> = emptyList(),
+    /** The "Behavior" group: region behaviors of a schema 3 plugin; empty for schema 2. */
+    val behaviors: List<BehaviorLine> = emptyList(),
 )
 
 /**
@@ -181,6 +183,7 @@ internal fun declaredChanges(manifest: PluginManifest): DeclaredChanges {
             if (manifest.contributions.hasScriptContributions) add(PluginExecChange.RunScripts)
         },
         hostCapabilities = HostCapability.entries.filter { it in manifest.hostCapabilities },
+        behaviors = behaviorLines(manifest.intercepts.map { it.toRegionDeclaration() }),
     )
 }
 
@@ -209,6 +212,10 @@ internal fun capabilityChanges(old: PluginManifest, new: PluginManifest): Capabi
             it in new.hostCapabilities && it !in old.hostCapabilities
         },
         addedDependencies = addedDeps,
+        addedBehaviors = addedBehaviorLines(
+            old = if (old.schema >= 3) old.intercepts.map { it.toRegionDeclaration() } else null,
+            new = new.intercepts.map { it.toRegionDeclaration() },
+        ),
     )
 }
 

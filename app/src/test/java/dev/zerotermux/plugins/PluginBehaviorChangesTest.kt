@@ -141,4 +141,36 @@ class PluginBehaviorChangesTest {
         assertTrue(addedBehaviorLines(old, new).isEmpty())
         assertTrue(addedBehaviorLines(old, old).isEmpty())
     }
+
+    private fun manifest(schema: Int, vararg intercepts: RegionDeclaration) = PluginManifest(
+        id = "dev.example.tools",
+        version = "1.0.0",
+        minAppVersion = 1,
+        name = LocalizedText(mapOf("en" to "Tools")),
+        summary = LocalizedText(mapOf("en" to "")),
+        description = LocalizedText(mapOf("en" to "")),
+        developer = "dev",
+        license = "MIT",
+        sourceUrl = "https://example.com",
+        environments = null,
+        capabilities = emptySet(),
+        requires = PluginRequires(),
+        contributions = PluginContributions(),
+        schema = schema,
+        intercepts = intercepts.map {
+            InterceptDeclaration(it.region, it.may, it.order, it.experimental)
+        },
+    )
+
+    @Test
+    fun manifestsFeedDeclaredAndAddedBehaviors() {
+        val open = declare("session.open", RegionBehavior.Observe)
+        val v2 = manifest(2)
+        val v3 = manifest(3, open)
+        assertTrue(declaredChanges(v2).behaviors.isEmpty())
+        assertEquals(1, declaredChanges(v3).behaviors.size)
+        assertTrue(capabilityChanges(v2, v2).addedBehaviors.isEmpty())
+        assertEquals(1, capabilityChanges(v2, v3).addedBehaviors.size)
+        assertTrue(capabilityChanges(v3, v3).addedBehaviors.isEmpty())
+    }
 }
