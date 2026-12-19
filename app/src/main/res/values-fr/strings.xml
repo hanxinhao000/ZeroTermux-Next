@@ -791,6 +791,14 @@
     <string name="terminal_key_vibrate">Vibration des touches</string>
     <string name="terminal_gesture_mode">Mode gestes</string>
     <string name="terminal_gesture_mode_body">Glissez vers le haut pour Flèche haut, vers le bas pour Flèche bas et touchez deux fois pour Tab.</string>
+    <string name="terminal_double_tap_chrome">Double appui pour masquer la barre du haut</string>
+    <string name="terminal_double_tap_chrome_body">Appuyez deux fois sur le terminal pour masquer ou afficher la barre du haut ; sélectionnez du texte par un appui long. En mode gestes, utilisez un double appui à deux doigts.</string>
+    <string name="terminal_hide_bar">Masquer la barre du haut</string>
+    <string name="terminal_show_bar">Afficher la barre du haut</string>
+    <string name="terminal_tip_hide_bar">Appuyez deux fois sur le terminal pour masquer la barre du haut</string>
+    <string name="terminal_tip_show_bar">Appuyez de nouveau deux fois pour afficher la barre du haut</string>
+    <string name="terminal_tip_hide_bar_gesture">Appuyez deux fois avec deux doigts pour masquer la barre du haut</string>
+    <string name="terminal_tip_show_bar_gesture">Appuyez de nouveau deux fois avec deux doigts pour afficher la barre du haut</string>
     <string name="advanced_options">Options avancées</string>
     <string name="expanded">Développé</string>
     <string name="collapsed">Réduit</string>

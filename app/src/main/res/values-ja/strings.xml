@@ -791,6 +791,14 @@
     <string name="terminal_key_vibrate">キー入力の振動</string>
     <string name="terminal_gesture_mode">ジェスチャーモード</string>
     <string name="terminal_gesture_mode_body">上スワイプで上矢印、下スワイプで下矢印、ダブルタップで Tab を入力します。</string>
+    <string name="terminal_double_tap_chrome">ダブルタップで上部バーを隠す</string>
+    <string name="terminal_double_tap_chrome_body">ターミナルをダブルタップすると上部バーを隠す・表示します。文字の選択は長押しで行います。ジェスチャーモードでは2本指のダブルタップを使います。</string>
+    <string name="terminal_hide_bar">上部バーを隠す</string>
+    <string name="terminal_show_bar">上部バーを表示</string>
+    <string name="terminal_tip_hide_bar">ターミナルをダブルタップすると上部バーを隠せます</string>
+    <string name="terminal_tip_show_bar">もう一度ダブルタップすると上部バーを表示します</string>
+    <string name="terminal_tip_hide_bar_gesture">2本指でダブルタップすると上部バーを隠せます</string>
+    <string name="terminal_tip_show_bar_gesture">もう一度2本指でダブルタップすると上部バーを表示します</string>
     <string name="advanced_options">詳細オプション</string>
     <string name="expanded">展開</string>
     <string name="collapsed">折りたたみ</string>
