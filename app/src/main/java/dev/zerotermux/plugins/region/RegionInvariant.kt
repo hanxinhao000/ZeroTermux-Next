@@ -106,8 +106,9 @@ internal enum class RegionInvariant(val text: String) {
             "of the current session; no button is required.",
     ),
     LayoutFallsBack(
-        "A layout that fails its check, a plugin program that exits and a host error each bring " +
-            "back the default terminal; repair mode always uses the default.",
+        "A layout that fails its check or cannot be drawn brings back the default layout. When a " +
+            "plugin program exits, its last valid layout stays. A circuit breaker or the person's " +
+            "pause hides that plugin's layout. Repair mode always uses the default.",
     ),
     RestoreOutsideTerminal(
         "Restoring the default terminal stays reachable outside the terminal, whatever a " +
