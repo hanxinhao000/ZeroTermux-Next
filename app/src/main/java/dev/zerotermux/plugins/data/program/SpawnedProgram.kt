@@ -1,0 +1,244 @@
+package dev.zerotermux.plugins.data.program
+
+import dev.zerotermux.environment.EnvironmentStatus
+import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.plugins.InstalledPlugin
+import dev.zerotermux.plugins.PluginCapability
+import dev.zerotermux.plugins.PluginKind
+import dev.zerotermux.plugins.PluginRequest
+import dev.zerotermux.plugins.ProgramKey
+import dev.zerotermux.plugins.ProgramLimits
+import dev.zerotermux.plugins.ProgramStartReason
+import dev.zerotermux.plugins.data.PluginRegionRegistry
+import dev.zerotermux.plugins.data.PluginRuntime
+import dev.zerotermux.plugins.data.PluginScriptProtocol
+import dev.zerotermux.plugins.data.PluginScriptRunner
+import dev.zerotermux.plugins.data.rpc.RPC_MAX_LINE_BYTES
+import dev.zerotermux.plugins.region.RegionCatalog
+import dev.zerotermux.plugins.region.RegionContracts
+import dev.zerotermux.plugins.scriptWireName
+import dev.zerotermux.runtime.data.OutputBuffer
+import dev.zerotermux.runtime.data.ProcessOutputDrain
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Pids of program processes, kept in a file so the next app process can end what this one
+ * left behind (spec 3.5): the pid with its /proc start time, per instance. Entries are
+ * removed when a process ends; whatever is left at startup belongs to a dead app.
+ */
+internal class ProgramLedger(private val file: File) {
+    private val lock = Any()
+
+    fun add(key: ProgramKey, pid: Long, startTime: Long?) = synchronized(lock) {
+        file.appendText("${key.pluginId}\t${key.environmentId}\t$pid\t${startTime ?: ""}\n")
+    }
+
+    fun remove(pid: Long) = synchronized(lock) {
+        if (!file.isFile) return@synchronized
+        val kept = file.readLines().filterNot { it.split('\t').getOrNull(2) == pid.toString() }
+        file.writeText(kept.joinToString("") { it + "\n" })
+    }
+
+    /** Ends every process still listed and empties the ledger; call once at app start. */
+    fun killLeftovers() = synchronized(lock) {
+        if (!file.isFile) return@synchronized
+        for (line in file.readLines()) {
+            val parts = line.split('\t')
+            val pid = parts.getOrNull(2)?.toLongOrNull() ?: continue
+            PluginScriptRunner.killLeftover(pid, parts.getOrNull(3)?.toLongOrNull())
+        }
+        file.delete()
+    }
+}
+
+/** A real program process: a spawned engine whose pipes carry the protocol. */
+internal class SpawnedProgram(
+    private val spawned: PluginScriptRunner.Spawned,
+    private val scope: CoroutineScope,
+    private val ledger: ProgramLedger?,
+    private val key: ProgramKey,
+) : ProgramProcess {
+    private val stderr = OutputBuffer(PluginScriptProtocol.STDERR_TAIL_BYTES, keepTail = true)
+    private val terminated = AtomicBoolean(false)
+    private var outDrain: ProcessOutputDrain? = null
+    private var errDrain: ProcessOutputDrain? = null
+
+    override val stderrTail: String get() = stderr.text()
+
+    init {
+        spawned.pid?.let { ledger?.add(key, it, spawned.identityStartTime) }
+    }
+
+    override fun start(onBytes: (ByteArray, Int, Int) -> Unit, onEnded: (Int?) -> Unit) {
+        outDrain = ProcessOutputDrain(spawned.process.inputStream, onBytes).also { it.start() }
+        errDrain = ProcessOutputDrain(spawned.process.errorStream, stderr::accept).also { it.start() }
+        scope.launch {
+            val code = runInterruptible { spawned.process.waitFor() }
+            outDrain?.finish()
+            errDrain?.finish()
+            spawned.pid?.let { ledger?.remove(it) }
+            onEnded(code)
+        }
+    }
+
+    override fun write(bytes: ByteArray) {
+        val out = spawned.process.outputStream
+        out.write(bytes)
+        out.flush()
+    }
+
+    override fun closeInput() {
+        try {
+            spawned.process.outputStream.close()
+        } catch (e: IOException) {
+            // Already closed or broken: the program is gone or going, which is what we want.
+        }
+    }
+
+    override suspend fun terminate(): IOException? {
+        if (!terminated.compareAndSet(false, true)) return null
+        return PluginScriptRunner.PersistentScriptCall(
+            spawned,
+            MutableSharedFlow(),
+            MutableSharedFlow(),
+        ).close()
+    }
+}
+
+/**
+ * Starts program processes in environments through the plugin runtime's own launch path
+ * ([PluginRuntime.scriptSpec]: the same binds, sealed permissions and chroot rules as every
+ * plugin script), and builds the `initialize` parameters.
+ */
+internal class RuntimeProgramLauncher(
+    private val runtime: PluginRuntime,
+    private val scope: CoroutineScope,
+    private val plugins: () -> List<InstalledPlugin>,
+    private val environments: () -> List<LinuxEnvironment>,
+    private val profileOf: (LinuxEnvironment) -> RuntimeProfile?,
+    /** The package-relative path of the plugin's program script, or null when it has none. */
+    private val scriptOf: (InstalledPlugin) -> String?,
+    private val registry: PluginRegionRegistry,
+    private val ledger: ProgramLedger?,
+    private val limits: ProgramLimits,
+    private val hostVersionCode: Int,
+    private val hostVersionName: String,
+    private val catalog: RegionCatalog = RegionContracts.catalog,
+) : ProgramLauncher {
+
+    override suspend fun launch(key: ProgramKey, reason: ProgramStartReason): ProgramLaunch? {
+        val plugin = plugins().firstOrNull { it.id == key.pluginId } ?: return null
+        val environment = environments().firstOrNull { it.id == key.environmentId } ?: return null
+        val script = scriptOf(plugin) ?: return null
+        val profile = profileOf(environment)
+        val request = runtime.pluginRequest(
+            environment, profile, PluginKind.Action, emptyMap(),
+        )
+        val info = request.environment
+        val variables = linkedMapOf(
+            "ZT_PROTOCOL" to "3",
+            "ZT_MODE" to "program",
+            "ZT_LOCALE" to request.locale,
+            "ZT_ENV_ID" to info.id.toString(),
+            "ZT_OS_ID" to info.os.id,
+            "ZT_OS_ID_LIKE" to info.os.idLike.joinToString(" "),
+            "ZT_OS_VERSION_ID" to (info.os.versionId ?: ""),
+            "ZT_RUNTIME" to info.runtime.scriptWireName,
+            "ZT_ROOT" to if (info.root) "1" else "0",
+        )
+        val spec = runtime.scriptSpec(plugin, environment, profile, script, variables) ?: return null
+        val spawned = PluginScriptRunner.spawn(spec)
+        val process = SpawnedProgram(spawned, scope, ledger, key)
+        return ProgramLaunch(process, initializeParams(plugin, environment, request, reason))
+    }
+
+    private fun initializeParams(
+        plugin: InstalledPlugin,
+        environment: LinuxEnvironment,
+        request: PluginRequest,
+        reason: ProgramStartReason,
+    ): JSONObject {
+        val info = request.environment
+        val start = JSONObject().put("kind", reason.wireKind)
+        if (reason is ProgramStartReason.Region) start.put("region", reason.region.toString())
+        val declarations = JSONArray()
+        for (declaration in registry.declarations(plugin.id)) {
+            declarations.put(
+                JSONObject()
+                    .put("region", declaration.region.toString())
+                    .put("may", JSONArray(declaration.may.map { it.wireName }))
+                    .put("order", declaration.order.wireName)
+                    .put("experimental", declaration.experimental)
+                    .put("category", catalog.find(declaration.region)?.category?.wireName ?: "")
+                    .put("suspended", false),
+            )
+        }
+        return JSONObject()
+            .put("protocol", 3)
+            .put("mode", "program")
+            .put("startReason", start)
+            .put(
+                "host",
+                JSONObject().put("versionCode", hostVersionCode).put("versionName", hostVersionName)
+                    .put("locale", request.locale),
+            )
+            .put(
+                "plugin",
+                JSONObject().put("id", plugin.id).put("version", plugin.manifest.version)
+                    .put("dir", "/opt/zerotermux/plugins/${plugin.id}")
+                    .put("dataDir", "/var/lib/zerotermux/plugins/${plugin.id}"),
+            )
+            .put(
+                "environment",
+                JSONObject().put("id", info.id)
+                    .put("name", environment.customName ?: environment.distribution.name)
+                    .put(
+                        "os",
+                        JSONObject().put("id", info.os.id).put("idLike", JSONArray(info.os.idLike))
+                            .put("versionId", info.os.versionId ?: JSONObject.NULL),
+                    )
+                    .put("runtime", info.runtime.scriptWireName)
+                    .put("root", info.root)
+                    .put("state", stateWord(environment.status)),
+            )
+            .put("capabilities", JSONArray(capabilityWords(plugin)))
+            .put("declarations", declarations)
+            .put(
+                "limits",
+                JSONObject().put("maxLineBytes", RPC_MAX_LINE_BYTES).put("linkBudgetMs", 2000)
+                    .put("chainBudgetMs", 5000).put("streamLinkBudgetMs", JSONObject.NULL)
+                    .put("handshakeTimeoutMs", limits.handshakeTimeoutMs)
+                    .put("idleStopMs", limits.idleStopMs).put("maxInFlight", 16),
+            )
+    }
+
+    /** The words the manifest's capability sets stand for; schema 3's extra words join here. */
+    private fun capabilityWords(plugin: InstalledPlugin): List<String> {
+        val manifest = plugin.manifest
+        val executing = manifest.capabilities.map {
+            when (it) {
+                PluginCapability.Network -> "network"
+                PluginCapability.ModifyFiles -> "modify-files"
+                PluginCapability.Background -> "background"
+            }
+        }
+        val environment = if (manifest.modifyEnvironment) listOf("modify-environment") else emptyList()
+        return executing + environment + manifest.hostCapabilities.map { it.wireName }
+    }
+
+    private fun stateWord(status: EnvironmentStatus) = when (status) {
+        EnvironmentStatus.Running -> "running"
+        EnvironmentStatus.Starting -> "starting"
+        EnvironmentStatus.Failed -> "failed"
+        EnvironmentStatus.Stopped, EnvironmentStatus.Ready -> "stopped"
+    }
+}

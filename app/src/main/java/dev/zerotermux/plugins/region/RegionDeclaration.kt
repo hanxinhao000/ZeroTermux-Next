@@ -113,17 +113,29 @@ internal fun RegionCatalog.issuesWith(declarations: List<RegionDeclaration>): Li
 
 /**
  * One live link: a plugin taking part in a region with [behaviors], which never exceed its
- * [declaration]'s bound. A plugin has at most one registration per region.
- */
+ * [declaration]'s bound.  */
 internal data class RegionRegistration(
     val pluginId: String,
     val declaration: RegionDeclaration,
     val behaviors: Set<RegionBehavior>,
     /** When the plugin was installed, in epoch milliseconds; orders plugins the person has not ordered. */
     val installedAt: Long,
+    /**
+     * The environment whose program instance made this link, or null for a link that reaches
+     * every environment (translated schema 2 contributions and static script entries). A
+     * plugin has at most one registration per region and environment.
+     */
+    val environmentId: Long? = null,
+    /** The sessions the link takes part in, or null for all sessions of its environment. */
+    val sessions: Set<Long>? = null,
 ) {
     val region: RegionId get() = declaration.region
     val replaces: Boolean get() = RegionBehavior.Replace in behaviors
+
+    /** Whether the link reaches a call in [environment], optionally in [session]. */
+    fun reaches(environment: Long, session: Long? = null): Boolean =
+        (environmentId == null || environmentId == environment) &&
+            (sessions == null || session == null || session in sessions)
 }
 
 /** How declaring one plugin's regions went; a rejection changes nothing. */

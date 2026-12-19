@@ -418,6 +418,9 @@ internal object PluginScriptRunner {
     ) {
         private val startTime: Long? = pid?.let { procInfoOf(it)?.startTime }
 
+        /** The engine's /proc start time, which with the pid identifies it across pid reuse. */
+        val identityStartTime: Long? get() = startTime
+
         /**
          * The root-side engine identity the launch shell reported: its pid and
          * /proc start time, which together tell a live engine from a recycled
@@ -962,6 +965,19 @@ internal object PluginScriptRunner {
         val text = "process cleanup failed: ${error.message ?: error.javaClass.simpleName}\n"
         val bytes = text.toByteArray(StandardCharsets.UTF_8)
         pipes.stderrTail.accept(bytes, 0, bytes.size)
+    }
+
+    /**
+     * Ends what a previous app process left running: the process [pid] started at
+     * [startTime] (its /proc identity), its descendants and its session. Does nothing when
+     * the pid now belongs to another process. Engines run under su are root-owned and out
+     * of reach here, as for any app-uid sweep.
+     */
+    internal fun killLeftover(pid: Long, startTime: Long?) {
+        val info = procInfoOf(pid) ?: return
+        if (startTime != null && info.startTime != startTime) return
+        val pids = descendantsOf(pid) + membersOfSession(pid) + pid
+        signal(pids, SIGNAL_KILL)
     }
 
     /** Delivers [signal] to every pid in one `kill` invocation; missing pids are ignored. */
