@@ -58,7 +58,7 @@ gradle/, gradlew     Gradle Wrapper
 | `mcp` | MCP 服务的协议层与工具目录：JSON-RPC 2.0 与 Streamable HTTP 的请求/应答模型（2026-07-28 版：无会话、`server/discover`、`Mcp-Method`/`Mcp-Name` 头校验、进度走 SSE）、39 个内置工具的定义、按权限过滤与 `tools/call` 的目标解析、命令确认门；`data/` 是各功能区的操作接口（环境、会话、文件、SSH、插件、同步、配置方案、设置）与请求处理器，供 `app` 层接真实后端。HTTP 监听在 `server` 包 |
 | `server` | 本地网络服务：MCP 端点与远程网页访问共用的 HTTP/1.1 与 WebSocket（RFC 6455）收发（不引第三方网络库）、按 LAN 地址逐个绑定与重绑的监听器、LAN 地址发现、`/mcp/{段}` 与 `/api/*` 两条路由、终端 WebSocket 泵与状态 StateFlow；`data/` 存协议编解码、监听与路由、编排 `AccessServer`，包根是状态类型与 MCP 协议处理器的接缝 |
 | `ssh` | 主机、认证方式、密钥、连接回调与连接的模型；`data/` 真实主机的后端与会话托管（cbssh 连接、事件驱动的认证流、断线重连）、密钥存储；`ui/` 主机行与编辑框、认证、密钥页 |
-| `plugins` | 插件模型、清单与脚本协议的类型；`entry/` 插件入口点的目标类型、解析与判定（固定快捷方式、首页条目、开机目标共用）；`region/` 区域（插件可参与的流程点与界面）的标识、契约与各区域的契约常量，以及链条顺序与替换者的裁决；`data/` 插件目录与安装状态、区域注册表、`plugin.json` 解析、`.ztplugin` 安装包的校验与安装、清单插件包下载、脚本调用、入口点存储与固定快捷方式的失效处理、开机目标的调度与运行记录；`ui/` 市场与详情。市场列表由清单条目（`catalog` 的 `PluginItem`）与已安装插件（`InstalledPlugin`）在 `app` 层合并为 `PluginEntry` 展示 |
+| `plugins` | 插件模型、清单与脚本协议的类型；`entry/` 插件入口点的目标类型、解析与判定（固定快捷方式、首页条目、开机目标共用）；`region/` 区域（插件可参与的流程点与界面）的标识、契约与各区域的契约常量，以及链条顺序与替换者的裁决；`layout/` 插件提供的终端布局树（`terminal-layout@1`）：节点、能否绘制的检查与回到默认布局的判定；`data/` 插件目录与安装状态、区域注册表、终端布局文档的读取、`plugin.json` 解析、`.ztplugin` 安装包的校验与安装、清单插件包下载、脚本调用、入口点存储与固定快捷方式的失效处理、开机目标的调度与运行记录；`ui/` 市场与详情。市场列表由清单条目（`catalog` 的 `PluginItem`）与已安装插件（`InstalledPlugin`）在 `app` 层合并为 `PluginEntry` 展示 |
 | `catalog` | 下载清单 `catalog.json` 的条目类型（插件、rootfs 与 Termux 初始包共用）；`data/` 验签、解析、跳过原因、本机缓存读写 |
 | `download` | 分段下载：断点续传、分段池、块校验、站点选择与网络监测；被环境安装、Termux 初始包与清单条目下载共用 |
 | `sync` | 同步方式与配置；`data/` 本地保存、配置与私钥加密、同步引擎与 WebDAV、Workers、SFTP 三种传输；`ui/` 设置页 |

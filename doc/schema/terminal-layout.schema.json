@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/terminal-layout.schema.json",
+  "title": "ZeroTermux terminal layout (terminal-layout@1)",
+  "description": "A terminal layout a plugin offers through the experimental terminal.layout@1 region, as a terminalLayouts[].file or a layouts[].tree of surface/update: a tree of host nodes for portrait and optionally one for landscape, drawn by the app with its own components. Containers place their children in listed order, which is also the screen reader's order. This schema mirrors app/src/main/java/dev/zerotermux/plugins/data/TerminalLayouts.kt: every object allows only its documented keys, so style keys are rejected, and no value may be null. The app checks only whether a layout can be drawn, never that it keeps a given control. The AI bar, the MCP confirmation and the plugin marks are not nodes; the app draws them over any layout. Rules JSON Schema cannot express stay with the app: in each tree exactly one terminal, outside any tabs; toolbar, sessionTabs, statusLines and keys at most once and no pluginPage page twice; at most 64 nodes nested at most 8 deep; ids unique within a tree, and an id used in both trees naming the same kind of node; keys with followKeyboard true as the last child of a column; pluginPage pages declared by the same plugin; and \"en\" may be written in any letter case (lowercase is canonical here).",
+  "type": "object",
+  "required": ["format", "portrait"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "terminal-layout@1" },
+    "portrait": { "$ref": "#/$defs/node" },
+    "landscape": {
+      "description": "The tree for landscape; without it landscape uses the portrait tree.",
+      "$ref": "#/$defs/node"
+    }
+  },
+  "$defs": {
+    "nodeId": {
+      "description": "Unique within its tree. Nodes with the same id in the two trees are the same node, whose state (such as the chosen tab) carries over when the device turns.",
+      "type": "string",
+      "pattern": "^[a-z0-9_-]{1,64}$"
+    },
+    "weight": {
+      "description": "The node's share of the room its unweighted siblings leave along the parent's axis. Without one the node takes its natural size; terminal and pluginPage have none, nor does anything holding one, so they take a weight of 1. A spacer takes room only with a weight.",
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 100
+    },
+    "text": {
+      "description": "Localized text: language tags to strings; \"en\" is required and non-blank (the app accepts any letter case of \"en\"; lowercase is canonical).",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "\\S" },
+      "additionalProperties": { "type": "string" },
+      "required": ["en"],
+      "properties": {
+        "en": { "type": "string", "pattern": "\\S" }
+      }
+    },
+    "shape": {
+      "description": "The node types. Their keys are closed by node and tab, which add or forbid the tab label.",
+      "oneOf": [
+        {
+          "description": "column: top to bottom. row: start to end, mirrored in right-to-left languages.",
+          "type": "object",
+          "required": ["type", "id", "children"],
+          "properties": {
+            "type": { "enum": ["column", "row"] },
+            "id": { "$ref": "#/$defs/nodeId" },
+            "weight": { "$ref": "#/$defs/weight" },
+            "children": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "items": { "$ref": "#/$defs/node" }
+            }
+          }
+        },
+        {
+          "description": "One child shown at a time under a tab strip the app draws; each session remembers its chosen tab. Every child carries the label of its tab.",
+          "type": "object",
+          "required": ["type", "id", "children"],
+          "properties": {
+            "type": { "const": "tabs" },
+            "id": { "$ref": "#/$defs/nodeId" },
+            "weight": { "$ref": "#/$defs/weight" },
+            "children": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": { "$ref": "#/$defs/tab" }
+            }
+          }
+        },
+        {
+          "description": "terminal: the current session's terminal view, with its ended-session bar and the AI and MCP command marks. toolbar: the app's own items as terminal.toolbar@1 composes them with the plugins'. sessionTabs: the sessions as tabs. statusLines: the terminal.status@1 lines. spacer: empty space.",
+          "type": "object",
+          "required": ["type", "id"],
+          "properties": {
+            "type": { "enum": ["terminal", "toolbar", "sessionTabs", "statusLines", "spacer"] },
+            "id": { "$ref": "#/$defs/nodeId" },
+            "weight": { "$ref": "#/$defs/weight" }
+          }
+        },
+        {
+          "description": "The extra keys: the selected layout and the keys terminal.keys@1 appends. With followKeyboard true they ride on the soft keyboard as in the default terminal, which only the last child of a column can do.",
+          "type": "object",
+          "required": ["type", "id"],
+          "properties": {
+            "type": { "const": "keys" },
+            "id": { "$ref": "#/$defs/nodeId" },
+            "weight": { "$ref": "#/$defs/weight" },
+            "followKeyboard": { "type": "boolean" }
+          }
+        },
+        {
+          "description": "One of the same plugin's pages or panels, drawn in place by the app's page renderer and filled by its script or program.",
+          "type": "object",
+          "required": ["type", "id", "page"],
+          "properties": {
+            "type": { "const": "pluginPage" },
+            "id": { "$ref": "#/$defs/nodeId" },
+            "weight": { "$ref": "#/$defs/weight" },
+            "page": {
+              "description": "Id of a page or panel the same plugin declares.",
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "node": {
+      "$ref": "#/$defs/shape",
+      "unevaluatedProperties": false
+    },
+    "tab": {
+      "description": "A child of tabs: any node, with the label that names its tab on the strip and to the screen reader.",
+      "$ref": "#/$defs/shape",
+      "required": ["label"],
+      "properties": {
+        "label": { "$ref": "#/$defs/text" }
+      },
+      "unevaluatedProperties": false
+    }
+  }
+}
