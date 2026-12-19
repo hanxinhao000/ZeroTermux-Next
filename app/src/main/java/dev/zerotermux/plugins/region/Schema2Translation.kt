@@ -1,0 +1,101 @@
+package dev.zerotermux.plugins.region
+
+import dev.zerotermux.plugins.ContributionKind
+import dev.zerotermux.plugins.PluginManifest
+
+/**
+ * The schema 2 manifest keys the translation table covers, in the order it translates them.
+ * [kind] is the item a key shows under in "What it changes"; null for a top-level field,
+ * which shows under none.
+ */
+internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
+    ColorSchemes("colorSchemes", ContributionKind.ColorScheme),
+}
+
+/** What one translated contribution becomes. */
+internal sealed interface Schema2Use {
+    /** A link in [region] that uses [behavior]. */
+    data class Region(val region: RegionId, val behavior: RegionBehavior) : Schema2Use
+}
+
+/**
+ * One translated contribution: [key] and [entry] name it in the manifest, [use] is what it
+ * became. A contribution that reaches two regions yields one part for each.
+ */
+internal data class Schema2Part(
+    val key: Schema2Key,
+    /** The entry's id under [key]; null for a key that holds one value. */
+    val entry: String?,
+    val use: Schema2Use,
+    /** The contribution's behavior is a script run inside an environment. */
+    val runsScript: Boolean,
+) {
+    /** The manifest key path, such as `colorSchemes.static-scheme`. */
+    val path: String get() = if (entry == null) key.key else "${key.key}.$entry"
+}
+
+/**
+ * Everything a schema 2 plugin may take part in, fixed by the translation table. This is the
+ * only source of an old plugin's reach in the region system: each contribution gets exactly
+ * the behaviors schema 2 implied for it, so an old plugin can never cancel, change or replace
+ * anything it could not before, and new regions have no schema 2 spelling at all.
+ */
+internal data class Schema2Translation(
+    val pluginId: String,
+    /** Key by key in [Schema2Key] order, each key's entries in manifest order. */
+    val parts: List<Schema2Part>,
+) {
+    /**
+     * One declaration per region the parts use, in region id order: the behaviors its parts
+     * use, sourced from their paths. Schema 2 declarations ignore the tier; their place in a
+     * chain is fixed innermost.
+     */
+    val declarations: List<RegionDeclaration>
+        get() = parts.mapNotNull { part -> (part.use as? Schema2Use.Region)?.let { part to it } }
+            .groupBy { (_, use) -> use.region }
+            .toSortedMap(compareBy { it.toString() })
+            .map { (region, uses) ->
+                RegionDeclaration(
+                    region = region,
+                    may = uses.mapTo(LinkedHashSet()) { (_, use) -> use.behavior },
+                    order = RegionOrder.Normal,
+                    source = RegionSource.Schema2(uses.map { (part, _) -> part.path }.distinct()),
+                )
+            }
+}
+
+/** The translation table: what each contribution in [manifest] becomes. */
+internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
+    val contributions = manifest.contributions
+    val parts = buildList {
+        contributions.colorSchemes.forEach {
+            add(supplying(Schema2Key.ColorSchemes, it.id, RegionContracts.TerminalColorScheme, it.script != null))
+        }
+    }
+    return Schema2Translation(manifest.id, parts)
+}
+
+/** A part that hands a surface its data ahead of drawing: the one behavior surfaces offer. */
+private fun supplying(key: Schema2Key, entry: String?, surface: RegionContract, runsScript: Boolean) =
+    Schema2Part(key, entry, Schema2Use.Region(surface.id, RegionBehavior.ModifyResult), runsScript)
+
+/**
+ * The translation as stable text for golden files, one item per line: each region with the
+ * behaviors its declaration allows, then the parts behind it in translation order. A part
+ * line ends in `script` when the part runs one.
+ */
+internal fun Schema2Translation.describe(): String = buildString {
+    append("plugin ").append(pluginId).append('\n')
+    for (declaration in declarations) {
+        append("region ").append(declaration.region).append(" may ")
+        append(RegionBehavior.entries.filter { it in declaration.may }.joinToString(" ") { it.wireName })
+        append('\n')
+        for (part in parts) {
+            val use = part.use as? Schema2Use.Region ?: continue
+            if (use.region != declaration.region) continue
+            append("  ").append(part.path).append(' ').append(use.behavior.wireName)
+            if (part.runsScript) append(" script")
+            append('\n')
+        }
+    }
+}

@@ -1,0 +1,100 @@
+package dev.zerotermux.plugins.region
+
+import dev.zerotermux.plugins.ColorSchemeContribution
+import dev.zerotermux.plugins.LocalizedText
+import dev.zerotermux.plugins.PluginContributions
+import dev.zerotermux.plugins.PluginManifest
+import dev.zerotermux.plugins.PluginRequires
+import dev.zerotermux.plugins.region.RegionBehavior.ModifyResult
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/**
+ * The schema 2 translation table, key by key: what each contribution becomes, the
+ * declarations that come out, and that the catalog accepts them.
+ */
+class Schema2TranslationTest {
+
+    private fun text(en: String) = LocalizedText(mapOf("en" to en))
+
+    private fun manifest(contributions: PluginContributions = PluginContributions()) = PluginManifest(
+        id = "dev.example.translated",
+        version = "1.0.0",
+        minAppVersion = 1,
+        name = text("Translated"),
+        summary = text("Summary"),
+        description = text("Description"),
+        developer = "Example",
+        license = "Apache-2.0",
+        sourceUrl = "https://example.com/source",
+        environments = null,
+        capabilities = emptySet(),
+        requires = PluginRequires(),
+        contributions = contributions,
+    )
+
+    private fun translate(contributions: PluginContributions): Schema2Translation {
+        val translation = translateSchema2(manifest(contributions))
+        assertEquals(
+            "the catalog refuses the translation",
+            emptyList<RegionDeclarationIssue>(),
+            RegionContracts.catalog.issuesWith(translation.declarations),
+        )
+        return translation
+    }
+
+    private fun region(contract: RegionContract, behavior: RegionBehavior) =
+        Schema2Use.Region(contract.id, behavior)
+
+    private fun declaration(contract: RegionContract, may: Set<RegionBehavior>, vararg paths: String) =
+        RegionDeclaration(contract.id, may, RegionOrder.Normal, RegionSource.Schema2(paths.toList()))
+
+    @Test
+    fun `a plugin without contributions takes part in nothing`() {
+        val translation = translate(PluginContributions())
+        assertEquals(emptyList<Schema2Part>(), translation.parts)
+        assertEquals(emptyList<RegionDeclaration>(), translation.declarations)
+        assertEquals("plugin dev.example.translated\n", translation.describe())
+    }
+
+    @Test
+    fun `color schemes supply the terminal color scheme surface`() {
+        val translation = translate(
+            PluginContributions(
+                colorSchemes = listOf(
+                    ColorSchemeContribution("dark", text("Dark"), file = "colors/dark.json"),
+                    ColorSchemeContribution("live", text("Live"), file = null, script = "scripts/scheme.sh"),
+                ),
+            ),
+        )
+        val supply = region(RegionContracts.TerminalColorScheme, ModifyResult)
+        assertEquals(
+            listOf(
+                Schema2Part(Schema2Key.ColorSchemes, "dark", supply, runsScript = false),
+                Schema2Part(Schema2Key.ColorSchemes, "live", supply, runsScript = true),
+            ),
+            translation.parts,
+        )
+        assertEquals(
+            listOf(
+                declaration(
+                    RegionContracts.TerminalColorScheme,
+                    setOf(ModifyResult),
+                    "colorSchemes.dark",
+                    "colorSchemes.live",
+                ),
+            ),
+            translation.declarations,
+        )
+        assertEquals(
+            """
+            plugin dev.example.translated
+            region terminal.colorScheme@1 may modify-result
+              colorSchemes.dark modify-result
+              colorSchemes.live modify-result script
+
+            """.trimIndent(),
+            translation.describe(),
+        )
+    }
+}
