@@ -80,6 +80,8 @@ internal class PluginServiceManager(
     private val environments: StateFlow<EnvironmentSnapshot>,
     private val profiles: StateFlow<List<RuntimeProfile>>,
     private val scope: CoroutineScope,
+    /** Returns once the plugin store's first scan has published [plugins]. */
+    private val pluginsLoaded: suspend () -> Unit,
 ) : PluginServices {
 
     private val mutex = Mutex()
@@ -98,6 +100,8 @@ internal class PluginServiceManager(
 
     init {
         scope.launch {
+            // Before the first scan the list is empty and would read as "every service removed".
+            pluginsLoaded()
             combine(environments, plugins) { snapshot, installed -> snapshot to installed }
                 .collect { (snapshot, installed) -> reconcile(snapshot, installed) }
         }

@@ -4,6 +4,7 @@ import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -210,13 +211,21 @@ private fun pumpUntil(dispatcher: ManualDispatcher, condition: () -> Boolean) {
     }
 }
 
-private class Fixture(dispatcher: CoroutineDispatcher = Dispatchers.Default) {
+private class Fixture(
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    /** False models a cold start whose first plugin scan has not finished yet. */
+    scanned: Boolean = true,
+) {
     val scope = CoroutineScope(SupervisorJob() + dispatcher)
     val environments = MutableStateFlow(EnvironmentSnapshot(emptyList()))
     val plugins = MutableStateFlow<List<InstalledPlugin>>(emptyList())
     val profiles = MutableStateFlow<List<RuntimeProfile>>(emptyList())
     val backend = FakeBackend()
-    val manager = PluginServiceManager(backend, plugins, environments, profiles, scope)
+    val loaded = CompletableDeferred<Unit>().apply { if (scanned) complete(Unit) }
+    val manager = PluginServiceManager(
+        backend, plugins, environments, profiles, scope,
+        pluginsLoaded = { loaded.await() },
+    )
 
     /** Ends every service of env 7 — the processes die with their calls — then the scope. */
     suspend fun shutdown() {
@@ -260,6 +269,29 @@ class PluginServicesTest {
             awaitRunning(f, testKey())
             assertEquals(1, f.backend.starts.size)
             assertEquals("svc/web.sh", f.backend.starts[0].script)
+        } finally {
+            f.shutdown()
+        }
+    }
+
+    @Test
+    fun serviceWaitsForTheFirstScanBeforeStarting() = runBlocking {
+        assumeShell()
+        // A cold start: the environment is already running when the manager is built, and
+        // the plugin is on disk but not yet listed. Nothing may start before the scan ends,
+        // because an empty list read first would stop or skip the service.
+        val f = Fixture(scanned = false)
+        try {
+            f.backend.supportedEnvs += 7
+            f.environments.value = EnvironmentSnapshot(listOf(testEnv()))
+            f.plugins.value = listOf(testPlugin())
+
+            delay(200)
+            assertTrue(f.backend.starts.isEmpty())
+
+            f.loaded.complete(Unit)
+            awaitRunning(f, testKey())
+            assertEquals(1, f.backend.starts.size)
         } finally {
             f.shutdown()
         }

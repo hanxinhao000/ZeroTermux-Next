@@ -38,6 +38,9 @@ internal object PluginEntryHome {
         val app = context.applicationContext
         PluginEntryStore.init(app)
         scope.launch {
+            // Rows planned from the empty list before the first scan would show every
+            // home entry as missing for the first frames of a cold start.
+            PluginHosts.store(app).awaitLoaded()
             combine(
                 PluginEntryStore.home,
                 PluginEntrySupport.pluginsFlow(app),
