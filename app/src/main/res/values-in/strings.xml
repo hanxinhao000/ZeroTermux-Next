@@ -559,6 +559,13 @@
     <string name="plugin_exec_network">Mengakses jaringan</string>
     <string name="plugin_exec_modify_files">Mengubah file di lingkungan</string>
     <string name="plugin_exec_background">Berjalan di latar belakang</string>
+    <string name="plugin_host_notify">Tampilkan notifikasi</string>
+    <string name="plugin_host_clipboard">Baca dan tulis papan klip</string>
+    <string name="plugin_host_share">Bagikan teks dan berkas</string>
+    <string name="plugin_host_open">Buka alamat</string>
+    <string name="plugin_host_pick_file">Pilih berkas dengan pemilih sistem</string>
+    <string name="plugin_host_save_file">Simpan berkas dengan dialog sistem</string>
+    <string name="plugin_host_vibrate">Getarkan ponsel</string>
     <string name="plugin_exec_scripts">Menjalankan skrip di lingkungan</string>
     <string name="close_session_confirm">Tutup sesi %1$d?</string>
     <string name="close_session_running">%1$s masih berjalan. Menutup sesi akan mengakhirinya.</string>
@@ -934,6 +941,16 @@
     <string name="plugin_apply_colors">Warna: warna dari plugin, menggantikan warna kustom Anda</string>
     <string name="plugin_apply_font_size">Ukuran font: %1$d</string>
     <string name="plugin_apply_confirm">Ubah</string>
+    <string name="plugin_notify_off_title">Notifikasi nonaktif</string>
+    <string name="plugin_notify_off_body">%1$s mencoba menampilkan notifikasi, tetapi notifikasi untuk ZeroTermux dinonaktifkan.</string>
+    <string name="plugin_environment_title">Ubah pengaturan lingkungan</string>
+    <string name="plugin_environment_body">%1$s akan mengubah pengaturan berikut pada %2$s:</string>
+    <string name="plugin_environment_name">Nama: dari %1$s menjadi %2$s</string>
+    <string name="plugin_environment_profile">Konfigurasi: dari %1$s menjadi %2$s</string>
+    <string name="plugin_environment_profile_new">Konfigurasi: dari %1$s menjadi konfigurasi baru bernama %2$s</string>
+    <string name="plugin_environment_shell">Shell login: dari %1$s menjadi %2$s</string>
+    <string name="plugin_environment_shell_set">Shell login: diatur ke %1$s</string>
+    <string name="plugin_environment_failed">Perubahan tidak dapat disimpan.</string>
     <string name="plugin_page_confirm">Lanjutkan</string>
     <string name="plugin_page_failed">Halaman ini tidak dapat dibuka.</string>
     <string name="plugin_page_number_invalid">Masukkan angka</string>
@@ -1333,6 +1350,9 @@
     </plurals>
     <plurals name="ai_command_output_lines">
         <item quantity="other">%d baris keluaran</item>
+    </plurals>
+    <plurals name="plugin_environment_profile_settings">
+        <item quantity="other">Konfigurasi baru mengatur %1$d opsi.</item>
     </plurals>
     <plurals name="plugin_apply_keys">
         <item quantity="other">Tombol tambahan: tata letak dari plugin, %d baris</item>

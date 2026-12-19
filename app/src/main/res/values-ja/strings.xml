@@ -559,6 +559,13 @@
     <string name="plugin_exec_network">ネットワークへのアクセス</string>
     <string name="plugin_exec_modify_files">環境内のファイルを変更</string>
     <string name="plugin_exec_background">バックグラウンドで実行</string>
+    <string name="plugin_host_notify">通知を表示</string>
+    <string name="plugin_host_clipboard">クリップボードの読み取りと書き込み</string>
+    <string name="plugin_host_share">テキストとファイルを共有</string>
+    <string name="plugin_host_open">アドレスを開く</string>
+    <string name="plugin_host_pick_file">システムのピッカーでファイルを選択</string>
+    <string name="plugin_host_save_file">システムのダイアログでファイルを保存</string>
+    <string name="plugin_host_vibrate">スマートフォンを振動させる</string>
     <string name="plugin_exec_scripts">環境内でスクリプトを実行</string>
     <string name="close_session_confirm">セッション %1$d を閉じますか？</string>
     <string name="close_session_running">%1$s がまだ実行中です。セッションを閉じると終了します。</string>
@@ -934,6 +941,16 @@
     <string name="plugin_apply_colors">配色：プラグインの色を使い、カスタム配色を置き換えます</string>
     <string name="plugin_apply_font_size">文字サイズ：%1$d</string>
     <string name="plugin_apply_confirm">変更</string>
+    <string name="plugin_notify_off_title">通知はオフです</string>
+    <string name="plugin_notify_off_body">%1$s が通知を表示しようとしましたが、ZeroTermux の通知はオフになっています。</string>
+    <string name="plugin_environment_title">環境の設定を変更</string>
+    <string name="plugin_environment_body">%1$s は %2$s の次の設定を変更します：</string>
+    <string name="plugin_environment_name">名前：%1$s から %2$s へ</string>
+    <string name="plugin_environment_profile">構成：%1$s から %2$s へ</string>
+    <string name="plugin_environment_profile_new">構成：%1$s から新しい構成「%2$s」へ</string>
+    <string name="plugin_environment_shell">ログインシェル：%1$s から %2$s へ</string>
+    <string name="plugin_environment_shell_set">ログインシェル：%1$s に設定</string>
+    <string name="plugin_environment_failed">変更を保存できませんでした。</string>
     <string name="plugin_page_confirm">続行</string>
     <string name="plugin_page_failed">このページを開けませんでした。</string>
     <string name="plugin_page_number_invalid">数値を入力してください</string>
@@ -1333,6 +1350,9 @@
     </plurals>
     <plurals name="ai_command_output_lines">
         <item quantity="other">出力 %d 行</item>
+    </plurals>
+    <plurals name="plugin_environment_profile_settings">
+        <item quantity="other">新しい構成では %1$d 個の項目を設定します。</item>
     </plurals>
     <plurals name="plugin_apply_keys">
         <item quantity="other">追加キー：プラグインの配置、%d 行</item>
