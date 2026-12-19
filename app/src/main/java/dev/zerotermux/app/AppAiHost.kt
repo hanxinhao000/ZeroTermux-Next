@@ -11,6 +11,7 @@ import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.ssh.data.SshSessions
 import dev.zerotermux.terminal.TerminalWorkspace
+import dev.zerotermux.terminal.data.RealSessions
 import dev.zerotermux.terminal.data.TerminalRenderingFile
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -77,6 +78,8 @@ internal object AppAiHost {
                     cursorBlinkEnabled = { plugins.cursorBlink.value },
                     scrollbackLines = { plugins.scrollbackLines.value },
                     chatOps = client(app),
+                    // Local session keys are their ids; SSH keys are not numbers and get none.
+                    streams = { key -> key.toLongOrNull()?.let { RealSessions.host(app).streams(it) } },
                 ).also { ws ->
                     ws.linkAlive = { key ->
                         val session = sshSessions.records.value.find { it.id == key }

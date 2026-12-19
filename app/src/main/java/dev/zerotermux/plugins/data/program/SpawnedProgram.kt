@@ -131,6 +131,8 @@ internal class RuntimeProgramLauncher(
     private val hostVersionCode: Int,
     private val hostVersionName: String,
     private val catalog: RegionCatalog = RegionContracts.catalog,
+    /** One stream link's time per chunk, told at the handshake; null while stream rewriting is not offered. */
+    private val streamLinkBudgetMs: Long? = null,
 ) : ProgramLauncher {
 
     override suspend fun launch(key: ProgramKey, reason: ProgramStartReason): ProgramLaunch? {
@@ -235,7 +237,7 @@ internal class RuntimeProgramLauncher(
             .put(
                 "limits",
                 JSONObject().put("maxLineBytes", RPC_MAX_LINE_BYTES).put("linkBudgetMs", 2000)
-                    .put("chainBudgetMs", 5000).put("streamLinkBudgetMs", JSONObject.NULL)
+                    .put("chainBudgetMs", 5000).put("streamLinkBudgetMs", streamLinkBudgetMs ?: JSONObject.NULL)
                     .put("handshakeTimeoutMs", limits.handshakeTimeoutMs)
                     .put("idleStopMs", limits.idleStopMs).put("maxInFlight", 16),
             )

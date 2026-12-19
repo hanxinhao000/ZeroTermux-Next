@@ -85,4 +85,17 @@ internal interface RegionLinkRunner {
         method: String,
         params: JSONObject,
     ): RpcResult
+
+    /** Whether [runScript] can start one-shot scripts; when not, script links are skipped as unavailable. */
+    val runsScripts: Boolean get() = true
+
+    /**
+     * A call in [region] is about to run in [environmentId]: starts the programs that
+     * activate on it (`region:` activation) so the links they register at their handshake
+     * join this very call, waiting at most [budgetMs] (protocol 3, 3.2).
+     */
+    suspend fun activate(region: RegionId, environmentId: Long, budgetMs: Long) {}
+
+    /** Sends [method] as a notification to [pluginId]'s running program in [environmentId]; false when it is not running. */
+    fun notify(pluginId: String, environmentId: Long, method: String, params: JSONObject): Boolean = false
 }

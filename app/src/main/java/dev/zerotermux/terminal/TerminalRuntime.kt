@@ -3,6 +3,10 @@ package dev.zerotermux.terminal
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import android.os.Handler
+import android.os.Looper
+import dev.zerotermux.plugins.region.RegionCallOrigin
+import dev.zerotermux.plugins.region.SessionStreamDirection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,7 +45,22 @@ internal class TerminalRuntime(
     scrollbackLines: Int,
     /** Initial terminal palette so the very first rendered frame uses the active scheme without a dark flash. */
     initialColors: PluginTerminalColors = BuiltInSchemes.Dark,
+    /** The session's plugin stream links; null for sessions no plugin may join (SSH). */
+    private val streams: SessionStreams? = null,
 ) : AutoCloseable {
+
+    /** Which output the display emulator is parsing right now; see [writeDisplay]. Main thread only. */
+    private enum class Feed {
+        /** Output as the session wrote it, also fed to the text model. */
+        Real,
+
+        /** Output a `session.output@1` link rewrote: it shows, but answers and side effects come from [realEmulator]. */
+        Rewritten,
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var feeding: Feed? = null
+    private val scrollback = scrollbackLines
 
     /**
      * The emulator [TerminalSurface] draws. It may be built off the main thread: its callbacks
@@ -50,9 +69,19 @@ internal class TerminalRuntime(
     val emulator: TerminalEmulator = TerminalEmulatorFactory.create(
         defaultForeground = terminalColor(initialColors.foreground),
         defaultBackground = terminalColor(initialColors.background),
-        onKeyboardInput = { bytes -> send(bytes) },
-        onBell = { onBell?.invoke() },
+        onKeyboardInput = { bytes ->
+            when (feeding) {
+                null -> send(bytes)
+                // The terminal answering a query in the output: not typing, so no input link sees it.
+                Feed.Real -> answer(bytes)
+                // An answer to output a plugin made up: the session never asked for it.
+                Feed.Rewritten -> Unit
+            }
+        },
+        onBell = { if (feeding != Feed.Rewritten) onBell?.invoke() },
         onResize = { dimensions ->
+            size = dimensions.rows to dimensions.columns
+            realEmulatorOrNull?.resize(dimensions.rows, dimensions.columns)
             transport.resize(
                 TerminalSize(
                     columns = dimensions.columns,
@@ -63,7 +92,7 @@ internal class TerminalRuntime(
             )
             screenText.resize(dimensions.columns, dimensions.rows)
         },
-        onClipboardCopy = { text -> onClipboardCopy?.invoke(text) },
+        onClipboardCopy = { text -> if (feeding != Feed.Rewritten) onClipboardCopy?.invoke(text) },
         autoDetectUrls = true,
         inlineImages = InlineImages.On(),
     ).also {
@@ -101,7 +130,35 @@ internal class TerminalRuntime(
 
     private val screenText = TerminalScreenText()
     private val blinkFilter = CursorBlinkFilter(cursorBlinkEnabled)
+    /** The real output's own cursor-blink state while the screen shows rewritten output. */
+    private val realBlinkFilter = CursorBlinkFilter(cursorBlinkEnabled)
     private var collectJob: Job? = null
+    private var outputPipe: OutputRewritePipe? = null
+
+    /** The display's rows and columns as last reported, for sizing [realEmulator]. */
+    private var size: Pair<Int, Int>? = null
+
+    private var realEmulatorOrNull: TerminalEmulator? = null
+
+    /**
+     * The session's real output, parsed apart from the screen once a `session.output@1` link
+     * rewrites it (protocol 3, 6.9; plan E5): the terminal's answers to queries, the bell and
+     * OSC 52 copies come from here, never from rewritten bytes, so a plugin cannot inject an
+     * answer into the session or reach the clipboard through its rewrite. Null until a link
+     * first rewrites this session's output. Main thread only.
+     */
+    val realEmulator: TerminalEmulator? get() = realEmulatorOrNull
+
+    private fun realEmulator(): TerminalEmulator = realEmulatorOrNull ?: TerminalEmulatorFactory.create(
+        initialRows = size?.first ?: DEFAULT_ROWS,
+        initialCols = size?.second ?: DEFAULT_COLUMNS,
+        onKeyboardInput = { bytes -> answer(bytes) },
+        onBell = { onBell?.invoke() },
+        onClipboardCopy = { text -> onClipboardCopy?.invoke(text) },
+    ).also {
+        TermlibScrollback.set(it, scrollback)
+        realEmulatorOrNull = it
+    }
 
     /** Set by the surface: the AI operating the session pauses what the person types. */
     var userPaused = false
@@ -118,35 +175,95 @@ internal class TerminalRuntime(
     fun start() {
         applyCursorBlink()
         collectJob = scope.launch {
+            // Output as written, for the screen and the text model alike.
             val pending = OutputCoalescer(OUTPUT_PENDING_CAPACITY)
+            // While a link rewrites output: the real bytes for the text model and the real
+            // emulator, and the rewritten ones for the screen alone (plan E5).
+            val real = OutputCoalescer(OUTPUT_PENDING_CAPACITY)
+            val shown = OutputCoalescer(OUTPUT_PENDING_CAPACITY)
             // The emulator only ever sees writes from this ticker: one drain per frame keeps a
             // flooding session from queueing unbounded writeInput calls on the main thread.
             val ticker = launch {
                 while (isActive) {
                     delay(OUTPUT_FLUSH_MS)
                     pending.drain()?.let(::feedOutput)
+                    real.drain()?.let(::feedReal)
+                    shown.drain()?.let(::feedRewritten)
                 }
             }
+            val links = streams?.links
+            val pipe = links?.let { OutputRewritePipe(it, this) { bytes -> enqueueAll(shown, bytes) } }
+            outputPipe = pipe
+            var rewriting = false
             try {
                 // Reading and merging happen off the main thread; only the merged writes cross back.
                 withContext(Dispatchers.IO) {
-                    transport.output.collect { chunk -> enqueueAll(pending, chunk) }
+                    transport.output.collect { chunk ->
+                        // One volatile read decides it while no plugin rewrites output.
+                        val rewrite = pipe != null && links != null &&
+                            (pipe.busy || links.linked(SessionStreamDirection.Output))
+                        if (rewrite != rewriting) {
+                            // What the other path still holds goes out first, so nothing overtakes it.
+                            awaitDrained(if (rewrite) listOf(pending) else listOf(real, shown))
+                            rewriting = rewrite
+                        }
+                        if (rewrite && pipe != null) {
+                            enqueueAll(real, chunk)
+                            pipe.offer(chunk)
+                        } else {
+                            enqueueAll(pending, chunk)
+                        }
+                    }
                 }
             } finally {
                 ticker.cancel()
+                pipe?.close()
                 // The flow ended: whatever is still pending belongs on screen before we stop.
                 while (true) {
                     val rest = pending.drain() ?: break
                     feedOutput(rest)
                 }
+                real.drain()?.let(::feedReal)
+                shown.drain()?.let(::feedRewritten)
             }
         }
+    }
+
+    private suspend fun awaitDrained(coalescers: List<OutputCoalescer>) {
+        while (coalescers.any { it.pendingBytes > 0 }) delay(OUTPUT_BACKPRESSURE_MS)
+    }
+
+    /**
+     * Writes [bytes] to the display emulator, bracketed by two messages on the main looper so
+     * the callbacks it posts meanwhile know which output they answer: termlib posts every
+     * callback, typed keys and query answers alike, so only their place in the queue tells
+     * them apart. Local sessions only; the others have no links to keep answers away from.
+     */
+    private fun writeDisplay(bytes: ByteArray, feed: Feed) {
+        if (streams == null) {
+            emulator.writeInput(bytes)
+            return
+        }
+        mainHandler.post { feeding = feed }
+        emulator.writeInput(bytes)
+        mainHandler.post { feeding = null }
+    }
+
+    /** Output the screen shows as rewritten; the text model already has the real bytes. */
+    private fun feedRewritten(bytes: ByteArray) {
+        writeDisplay(blinkFilter.filter(bytes), Feed.Rewritten)
+    }
+
+    /** The real output while the screen shows rewritten bytes: for the AI's text model and the real emulator. */
+    private fun feedReal(bytes: ByteArray) {
+        realEmulator().writeInput(bytes)
+        if (screenTextLive()) screenText.feed(realBlinkFilter.filter(bytes))
     }
 
     /** termlib parsing runs on the main thread, once per merged chunk; the text model only while the assistant is on. */
     private fun feedOutput(bytes: ByteArray) {
         val filtered = blinkFilter.filter(bytes)
-        emulator.writeInput(filtered)
+        writeDisplay(filtered, Feed.Real)
         if (screenTextLive()) screenText.feed(filtered)
     }
 
@@ -182,11 +299,25 @@ internal class TerminalRuntime(
     /** What is on screen now — scrollback plus visible rows — for the AI to read. */
     fun readScreen(): String = screenText.text()
 
-    /** Bytes the person typed or pasted; dropped while [userPaused] or disconnected. */
+    /**
+     * Bytes the person typed or pasted; dropped while [userPaused] or disconnected. While an
+     * input link takes part they go through the session's input queue first (plan E2).
+     */
     private fun send(bytes: ByteArray) {
         if (!connected || userPaused) return
+        val gate = streams
+        if (gate != null && gate.interceptsInput()) {
+            gate.submitInput(bytes, RegionCallOrigin.Person) { settled -> transport.offer(settled) }
+            return
+        }
         // offer() enqueues synchronously, so the queue sees keystrokes in the order they
         // were produced; a launched write would race its siblings into the queue.
+        transport.offer(bytes)
+    }
+
+    /** The terminal's own answer to a query in the real output; gated like typing, but no input link sees it. */
+    private fun answer(bytes: ByteArray) {
+        if (!connected || userPaused) return
         transport.offer(bytes)
     }
 
@@ -214,12 +345,14 @@ internal class TerminalRuntime(
 
     override fun close() {
         collectJob?.cancel()
+        outputPipe?.close()
         transport.close()
         // The emulator rejects every call once closed, and its surface can still be mid-crossfade
         // for a few hundred milliseconds; release it only after the fade has certainly ended.
         scope.launch {
             delay(EMULATOR_RELEASE_MS)
             emulator.close()
+            realEmulatorOrNull?.close()
         }
     }
 
@@ -231,8 +364,10 @@ internal class TerminalRuntime(
     fun release() {
         collectJob?.cancel()
         collectJob = null
+        outputPipe?.close()
         // No surface is fading here; the emulator can close at once.
         emulator.close()
+        realEmulatorOrNull?.close()
     }
 
     private companion object {
@@ -243,6 +378,9 @@ internal class TerminalRuntime(
         const val OUTPUT_FLUSH_MS = 16L
         const val OUTPUT_BACKPRESSURE_MS = 4L
         const val OUTPUT_PENDING_CAPACITY = 256 * 1024
+        // The real emulator's size until the display reports one; the same as the session's start size.
+        const val DEFAULT_ROWS = 24
+        const val DEFAULT_COLUMNS = 80
         /** RIS, the terminal's full reset. */
         val FULL_RESET = "\u001bc".toByteArray()
     }

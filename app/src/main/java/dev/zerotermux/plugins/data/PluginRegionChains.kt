@@ -167,6 +167,8 @@ internal class PluginRegionChains(
         val invocation = newInvocation()
         if (repairMode()) return RegionCallResult.Completed(invocation, implementation(call.args), call.args)
         awaitLoaded()
+        // Region-activated programs register at their handshake, so the call waits for them first.
+        if (call.origin.interceptable) links?.activate(call.region, call.environment.id, budgets.programLinkMs)
         val (chain, byId) = resolve(call.region, call.environment, call.sessionId, call.origin)
         return CallRun(call, contract, chain, byId, invocation, implementation).execute()
     }
@@ -182,6 +184,83 @@ internal class PluginRegionChains(
             awaitLoaded()
             observe(region, Schema2HookMoment.After, environment, session)
         }
+    }
+
+    /**
+     * Tells the schema 3 links of [call]'s notification region that something happened
+     * (protocol 3, 5.6): programs get `region/notify`, one-shot scripts declaring `after` an
+     * `intercept/after`. It runs on [scope], nothing waits for it and no answer changes
+     * anything; the trace lists who was told. Calls the AI, an MCP client or a plugin started
+     * tell no one, as with blocking calls (plan E3).
+     */
+    fun notify(call: RegionCall) {
+        if (repairMode() || !call.origin.interceptable) return
+        val contract = checkNotNull(catalog.find(call.region)) { "no contract for ${call.region}" }
+        check(contract.category == RegionCategory.Notification) { "${call.region} is not a notification region" }
+        scope.launch { tell(call) }
+    }
+
+    private suspend fun tell(call: RegionCall) {
+        val (chain, byId) = resolve(call.region, call.environment, call.sessionId, call.origin)
+        val told = chain.links.filterNot { it.innermost }
+        if (told.isEmpty()) return
+        val runner = links
+        val invocation = newInvocation()
+        val startedAt = clock()
+        val begun = System.nanoTime()
+        val params = JSONObject()
+            .put("invocation", invocation)
+            .put("region", call.region.toString())
+            .put("phase", "after")
+            .put("args", JSONObject(call.args.toString()))
+            .put("result", JSONObject())
+        val records = told.map { link ->
+            val linkBegun = System.nanoTime()
+            val form = link.form
+            val (outcome, skip) = when {
+                runner == null -> HookTraceOutcome.Skipped to HookSkipReason.Unavailable
+                form is RegionLinkForm.Script -> when {
+                    InterceptPhase.After !in form.phases -> null to null
+                    !runner.runsScripts -> HookTraceOutcome.Skipped to HookSkipReason.Unavailable
+                    else -> when (
+                        withTimeoutOrNull(budgets.scriptLinkMs) {
+                            runner.runScript(byId.getValue(link.pluginId), call.environment, form.script, "intercept/after", params)
+                        }
+                    ) {
+                        null -> HookTraceOutcome.Timeout to null
+                        is RpcResult.Ok -> HookTraceOutcome.Observe to null
+                        else -> HookTraceOutcome.Failed to null
+                    }
+                }
+                runner.notify(link.pluginId, call.environment.id, "region/notify", params) -> HookTraceOutcome.Observe to null
+                else -> HookTraceOutcome.Skipped to HookSkipReason.NotReady
+            }
+            outcome ?: return@map null
+            HookTraceLink(
+                plugin = link.pluginId,
+                source = HookSource.Schema3,
+                form = if (form is RegionLinkForm.Script) HookForm.Script else HookForm.Program,
+                order = link.declaration.order.toHookOrder(),
+                outcome = outcome,
+                ownMs = if (skip == null) (System.nanoTime() - linkBegun) / 1_000_000 else null,
+                skipReason = skip,
+                failure = if (outcome == HookTraceOutcome.Failed) HookFailure(HookFailureKind.Error, "the script failed") else null,
+            )
+        }.filterNotNull()
+        if (records.isEmpty()) return
+        traces(
+            PluginHookTrace(
+                invocation = invocation,
+                region = call.region,
+                environmentId = call.environment.id,
+                sessionId = call.sessionId,
+                origin = call.origin.wireName,
+                startedAt = startedAt,
+                durationMs = (System.nanoTime() - begun) / 1_000_000,
+                links = records,
+                final = HookTraceFinal(HookFinalStatus.Completed),
+            ),
+        )
     }
 
     /**
@@ -461,7 +540,12 @@ internal class PluginRegionChains(
             }
             return when (val form = link.form) {
                 RegionLinkForm.Program -> runProgram(index, runner, args)
-                is RegionLinkForm.Script -> runScript(index, runner, form, args)
+                is RegionLinkForm.Script -> if (runner.runsScripts) {
+                    runScript(index, runner, form, args)
+                } else {
+                    skip(link, HookSkipReason.Unavailable)
+                    runFrom(index + 1, args)
+                }
                 RegionLinkForm.Translated -> error("translated links sit innermost")
             }
         }

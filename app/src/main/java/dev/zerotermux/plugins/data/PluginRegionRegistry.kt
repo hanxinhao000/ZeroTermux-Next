@@ -56,6 +56,18 @@ internal class PluginRegionRegistry(
     /** The person's choices as they change, for pages that show or edit them. */
     val choicesFlow: StateFlow<RegionChoices> get() = currentChoices
 
+    /** The regions that have at least one live link, so hot paths can skip a chain in one read. */
+    @Volatile
+    private var linked: Set<RegionId> = emptySet()
+
+    private val revisionFlow = MutableStateFlow(0L)
+
+    /**
+     * Grows on every change to declarations or links. Whoever keeps something alive per link
+     * (an output observer per plugin and session) re-reads the links when it moves.
+     */
+    val revision: StateFlow<Long> = revisionFlow
+
     /**
      * Sets [pluginId]'s declarations to [declarations], replacing what it declared before.
      * Rejected as a whole, changing nothing, when any declaration has a problem. Links that
@@ -73,6 +85,7 @@ internal class PluginRegionRegistry(
         synchronized(lock) {
             if (bounds.isEmpty()) {
                 plugins.remove(pluginId)
+                changedLocked()
                 return RegionDeclareResult.Accepted
             }
             val kept = plugins[pluginId]?.registrations.orEmpty().mapNotNull { (key, registration) ->
@@ -84,13 +97,16 @@ internal class PluginRegionRegistry(
                 }
             }.toMap()
             plugins[pluginId] = PluginRegions(installedAt, bounds, kept)
+            changedLocked()
         }
         return RegionDeclareResult.Accepted
     }
 
     /** Takes [pluginId] out of every region: disabled, uninstalled or in repair mode. */
     fun withdraw(pluginId: String) {
-        synchronized(lock) { plugins.remove(pluginId) }
+        synchronized(lock) {
+            if (plugins.remove(pluginId) != null) changedLocked()
+        }
     }
 
     /**
@@ -129,6 +145,7 @@ internal class PluginRegionRegistry(
             }
             val key = RegistrationKey(region, environmentId, slot)
             plugins[pluginId] = entry.copy(registrations = entry.registrations + (key to registration))
+            changedLocked()
             return RegionRegisterResult.Registered(registration)
         }
     }
@@ -144,6 +161,7 @@ internal class PluginRegionRegistry(
             false
         } else {
             plugins[pluginId] = entry.copy(registrations = kept)
+            changedLocked()
             true
         }
     }
@@ -158,6 +176,7 @@ internal class PluginRegionRegistry(
             plugins[pluginId] = entry.copy(
                 registrations = entry.registrations.filterKeys { it.environmentId != environmentId },
             )
+            changedLocked()
         }
     }
 
@@ -202,6 +221,12 @@ internal class PluginRegionRegistry(
 
     fun choices(): RegionChoices = currentChoices.value
 
+    /**
+     * Whether any plugin has a live link in [region]. One volatile read: the terminal asks it
+     * for every keystroke and output chunk, so a region nobody joined costs nothing more.
+     */
+    fun hasLinks(region: RegionId): Boolean = region in linked
+
     /** Sets the person's order of plugins in [region], outermost first; empty clears it. */
     fun setOrder(region: RegionId, pluginIds: List<String>) {
         updateChoices { it.withOrder(region, pluginIds) }
@@ -221,6 +246,12 @@ internal class PluginRegionRegistry(
                 choiceStore.save(next)
             }
         }
+    }
+
+    // Must be called under [lock].
+    private fun changedLocked() {
+        linked = plugins.values.flatMapTo(HashSet()) { entry -> entry.registrations.keys.map { it.region } }
+        revisionFlow.value++
     }
 
     private fun snapshot(region: RegionId): Pair<List<RegionRegistration>, RegionChoices> =

@@ -12,6 +12,7 @@ import dev.zerotermux.environment.DirectoryBind
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.isSharedStoragePath
 import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.environment.SessionStart
 import dev.zerotermux.runtime.ChrootBind
 import dev.zerotermux.runtime.ChrootOptions
 import dev.zerotermux.runtime.LaunchSpec
@@ -21,6 +22,7 @@ import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.ChrootNgLaunch
 import dev.zerotermux.runtime.data.FakeProcFiles
 import dev.zerotermux.runtime.data.ProotLaunch
+import dev.zerotermux.runtime.data.TERMUX_HOME
 import dev.zerotermux.runtime.data.TermuxSu
 import dev.zerotermux.runtime.data.ZtLib
 import dev.zerotermux.runtime.data.suPassthroughPaths
@@ -146,6 +148,7 @@ internal fun sessionLaunch(
     shell: String,
     sharedStorageReadable: Boolean = true,
     rootManager: String? = null,
+    start: SessionStart? = null,
 ): LaunchSpec {
     require(shell.startsWith("/")) { "shell must be an absolute guest path: $shell" }
     require(homeDir.startsWith("/")) { "homeDir must be an absolute guest path: $homeDir" }
@@ -162,17 +165,20 @@ internal fun sessionLaunch(
             ProotLaunch.termuxLaunch(
                 paths,
                 envDir.path,
-                shell, loginShellArgs(shell),
-                SessionAdditions.get(environment.id).variables + mapOf("SHELL" to shell) + ZtLib.env(termux = true) + suEnv,
+                start?.command?.first() ?: shell,
+                start?.command?.drop(1) ?: loginShellArgs(shell),
+                // The root wrapper's variables are the host's own and stay whatever a link chose.
+                (start?.variables ?: termuxSessionEnv(environment.id, shell)) + suEnv,
                 binds = listOf(ZtLib.bind(filesDir, termux = true), TermuxSu.bind(filesDir)) +
                     SessionAdditions.get(environment.id).binds.map { ChrootBind(it.host, it.guest, it.readOnly) },
                 suPath = paths.suPath,
+                workDir = start?.workingDirectory ?: TERMUX_HOME,
             )
         }
         RuntimeKind.Avf -> error("AVF environments have no session launch yet")
         RuntimeKind.Plugin -> error("plugin runtimes build their launch in environmentLaunchSpec")
         RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot ->
-            rootfsSession(environment, profile, paths, rootfsDir, homeDir, shell, sharedStorageReadable)
+            rootfsSession(environment, profile, paths, rootfsDir, homeDir, shell, sharedStorageReadable, start)
     }
 }
 
@@ -198,6 +204,8 @@ internal fun environmentLaunchSpec(
     profile: RuntimeProfile?,
     sharedStorageReadable: Boolean = true,
     rootManager: String? = null,
+    /** How the session's program starts when a `session.open@1` link changed it; null for the usual login shell. */
+    start: SessionStart? = null,
 ): LaunchSpec? = when (environment.runtime) {
     RuntimeKind.Termux -> sessionLaunch(
         environment, null, paths,
@@ -205,6 +213,7 @@ internal fun environmentLaunchSpec(
         shell = termuxLoginShell(filesDir, environment.id),
         sharedStorageReadable = sharedStorageReadable,
         rootManager = rootManager,
+        start = start,
     )
     RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> {
         val rootfs = environmentRootfsDir(filesDir, environment)
@@ -219,16 +228,59 @@ internal fun environmentLaunchSpec(
         sessionLaunch(
             environment, profile, paths,
             rootfsDir = rootfs.path,
-            homeDir = if (profile?.fakeRoot == false) "/" else "/root",
+            homeDir = rootfsHome(profile),
             shell = rootfsLoginShell(rootfs, rootfsSessionUid(environment.runtime, profile?.fakeRoot)),
             sharedStorageReadable = sharedStorageReadable,
+            start = start,
         ).let { spec ->
             if (environment.runtime == RuntimeKind.PRoot) spec.withLink2SymlinkDir(rootfs) else spec
         }
     }
-    RuntimeKind.Plugin -> pluginRuntimeLaunch(filesDir, paths, environment)
+    RuntimeKind.Plugin -> pluginRuntimeLaunch(filesDir, paths, environment, start)
         .withLink2SymlinkDir(environmentRootfsDir(filesDir, environment))
     RuntimeKind.Avf -> null
+}
+
+/**
+ * How [environment]'s sessions start when nothing changes it: the login shell, the home
+ * directory and the variables the host sets (with what `environment.start@1` links added),
+ * as `session.open@1` links receive them. Null for runtimes with no session launch (AVF).
+ * Reads the guest's passwd and shell choice, so it runs off the main thread like the launch.
+ */
+internal fun sessionStartDefaults(
+    filesDir: File,
+    environment: LinuxEnvironment,
+    profile: RuntimeProfile?,
+): SessionStart? = when (environment.runtime) {
+    RuntimeKind.Termux -> {
+        val shell = termuxLoginShell(filesDir, environment.id)
+        SessionStart(listOf(shell) + loginShellArgs(shell), null, termuxSessionEnv(environment.id, shell))
+    }
+    RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> {
+        val rootfs = environmentRootfsDir(filesDir, environment)
+        val shell = rootfsLoginShell(rootfs, rootfsSessionUid(environment.runtime, profile?.fakeRoot))
+        SessionStart(listOf(shell) + loginShellArgs(shell), null, rootfsSessionEnv(environment.id, rootfsHome(profile), shell))
+    }
+    RuntimeKind.Plugin -> {
+        val shell = rootfsLoginShell(environmentRootfsDir(filesDir, environment), 0)
+        val (program, args) = pluginRuntimeCommand(environment, shell)
+        SessionStart(listOf(program) + args, null, rootfsSessionEnv(environment.id, "/root", shell))
+    }
+    RuntimeKind.Avf -> null
+}
+
+private fun rootfsHome(profile: RuntimeProfile?): String = if (profile?.fakeRoot == false) "/" else "/root"
+
+// The host's own variables win over what environment.start@1 links added.
+private fun termuxSessionEnv(environmentId: Long, shell: String): Map<String, String> =
+    SessionAdditions.get(environmentId).variables + mapOf("SHELL" to shell) + ZtLib.env(termux = true)
+
+private fun rootfsSessionEnv(environmentId: Long, homeDir: String, shell: String): Map<String, String> =
+    SessionAdditions.get(environmentId).variables + mapOf("HOME" to homeDir, "SHELL" to shell) + ZtLib.env(termux = false)
+
+private fun pluginRuntimeCommand(environment: LinuxEnvironment, shell: String): Pair<String, List<String>> {
+    val command = PluginSessionCommands.get(environment.id)
+    return if (command.isNullOrBlank()) shell to loginShellArgs(shell) else "/bin/sh" to listOf("-c", command)
 }
 
 /**
@@ -242,23 +294,24 @@ private fun pluginRuntimeLaunch(
     filesDir: File,
     paths: RuntimePaths,
     environment: LinuxEnvironment,
+    start: SessionStart?,
 ): LaunchSpec {
     val rootfs = environmentRootfsDir(filesDir, environment).path
     // The PRoot launch binds the /proc stand-ins; they are rewritten per launch like PRoot's.
     writeFakeProcFiles(File(rootfs))
     val shell = rootfsLoginShell(File(rootfs), 0)
-    val command = PluginSessionCommands.get(environment.id)
     val added = SessionAdditions.get(environment.id)
+    val (program, args) = start?.command?.let { it.first() to it.drop(1) } ?: pluginRuntimeCommand(environment, shell)
     return ProotLaunch.rootfsLaunch(
         paths = paths,
         rootfs = rootfs,
-        program = if (command.isNullOrBlank()) shell else "/bin/sh",
-        args = if (command.isNullOrBlank()) loginShellArgs(shell) else listOf("-c", command),
-        extraEnv = added.variables + mapOf("HOME" to "/root", "SHELL" to shell) + ZtLib.env(termux = false),
+        program = program,
+        args = args,
+        extraEnv = start?.variables ?: rootfsSessionEnv(environment.id, "/root", shell),
         fakeRoot = true,
         binds = listOf(ZtLib.bind(filesDir, termux = false)) +
             added.binds.map { ChrootBind(it.host, it.guest, it.readOnly) },
-        workDir = "/root",
+        workDir = start?.workingDirectory ?: "/root",
     )
 }
 
@@ -347,17 +400,22 @@ private fun rootfsSession(
     homeDir: String,
     shell: String,
     sharedStorageReadable: Boolean,
+    start: SessionStart?,
 ): LaunchSpec {
     val p = requireProfile(profile, environment)
     require(rootfsDir.startsWith("/")) { "rootfsDir must be an absolute host path: $rootfsDir" }
     // Every shell and plugin script gets the helper library bound and named, so
     // `. "$ZT_PLUGIN_LIB"` works the same in sessions and in script calls.
     val added = SessionAdditions.get(environment.id)
-    // The host's own variables win over what links added.
-    val guestEnv = added.variables + mapOf("HOME" to homeDir, "SHELL" to shell) + ZtLib.env(termux = false)
+    val guestEnv = start?.variables ?: rootfsSessionEnv(environment.id, homeDir, shell)
     val ztBind = ZtLib.bind(File(paths.filesDir), termux = false)
     val addedBinds = added.binds.map { ChrootBind(it.host, it.guest, it.readOnly) }
-    val (program, guestArgs) = guestCommand(environment, rootfsDir, shell)
+    // A link that left the login shell alone keeps Arch's one-shot keyring init in front of it.
+    val (program, guestArgs) = start?.command
+        ?.takeIf { it != listOf(shell) + loginShellArgs(shell) }
+        ?.let { it.first() to it.drop(1) }
+        ?: guestCommand(environment, rootfsDir, shell)
+    val workDir = start?.workingDirectory ?: homeDir
     return when (environment.runtime) {
         RuntimeKind.PRoot -> ProotLaunch.rootfsLaunch(
             paths = paths,
@@ -367,7 +425,7 @@ private fun rootfsSession(
             extraEnv = guestEnv,
             fakeRoot = p.fakeRoot,
             binds = sessionBinds(p, rootfsDir, sharedStorageReadable) + ztBind + addedBinds,
-            workDir = homeDir,
+            workDir = workDir,
         )
         RuntimeKind.ChrootNg -> ChrootNgLaunch.rootfsLaunch(
             paths = paths,
@@ -379,7 +437,7 @@ private fun rootfsSession(
             // setting belongs to PRoot alone.
             fakeRoot = true,
             binds = sessionBinds(p, rootfsDir, sharedStorageReadable) + ztBind + addedBinds,
-            workDir = homeDir,
+            workDir = workDir,
         )
         RuntimeKind.Chroot -> ChrootLaunch.launch(
             paths = paths,
@@ -388,7 +446,7 @@ private fun rootfsSession(
             program = program,
             args = guestArgs,
             extraEnv = guestEnv,
-            workDir = homeDir,
+            workDir = workDir,
         )
         else -> error("not a rootfs runtime: ${environment.runtime}")
     }

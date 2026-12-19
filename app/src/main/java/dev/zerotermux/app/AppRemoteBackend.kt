@@ -11,6 +11,7 @@ import dev.zerotermux.remote.RemoteObserverEnd
 import dev.zerotermux.remote.RemoteSession
 import dev.zerotermux.remote.RemoteTerminalObserver
 import dev.zerotermux.remote.RemoteTerminalSize
+import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.terminal.ObservableTransport
 import dev.zerotermux.terminal.SessionObserver
 import dev.zerotermux.terminal.SessionObserverEnd
@@ -19,6 +20,7 @@ import dev.zerotermux.terminal.data.RealSessions
 import dev.zerotermux.terminal.data.SessionHost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -50,7 +52,7 @@ internal class AppRemoteBackend(
 
     override fun attachTerminal(sessionId: Long): RemoteTerminalObserver? {
         sessions.transport(sessionId)?.attachObserver()?.let {
-            return RemoteSessionObserver(it, observerScope)
+            return RemoteSessionObserver(it, observerScope, sessionId, sessions)
         }
         // No live transport yet: the record exists but its process was never spawned —
         // the API creates records only, and the terminal page spawns on attach too.
@@ -60,9 +62,12 @@ internal class AppRemoteBackend(
             ?: return null
         val profile = RuntimeProfiles.store(appContext)
             .profiles.value.profileFor(environment)
-        val transport = sessions.transport(session, environment, profile) as? ObservableTransport
-            ?: return null
-        return RemoteSessionObserver(transport.attachObserver(), observerScope)
+        // Opening from the web page is the person's own open: it goes through session.open@1.
+        // The HTTP route waits on its own thread, as it did for the spawn itself.
+        val transport = runBlocking(Dispatchers.IO) {
+            sessions.open(session, environment, profile, RegionCallOrigin.Remote)
+        } as? ObservableTransport ?: return null
+        return RemoteSessionObserver(transport.attachObserver(), observerScope, sessionId, sessions)
     }
 
     private fun TerminalSession.toRemote(): RemoteSession = RemoteSession(
@@ -86,6 +91,8 @@ internal class AppRemoteBackend(
     private class RemoteSessionObserver(
         private val observer: SessionObserver,
         scope: CoroutineScope,
+        private val sessionId: Long,
+        private val sessions: SessionHost,
     ) : RemoteTerminalObserver {
         override val snapshot: ByteArray get() = observer.snapshot
         override val snapshotComplete: Boolean get() = observer.snapshotComplete
@@ -104,7 +111,18 @@ internal class AppRemoteBackend(
                 observer.sessionSize.value?.let { RemoteTerminalSize(it.columns, it.rows) },
             )
 
-        override suspend fun write(bytes: ByteArray) = observer.write(bytes)
+        /**
+         * Typing on the web page is the person's: it passes the session's input links like the
+         * app's own keyboard (plan, P1-1 review point 8), in one queue with it.
+         */
+        override suspend fun write(bytes: ByteArray) {
+            val streams = sessions.streams(sessionId)
+            if (streams != null && streams.interceptsInput()) {
+                streams.submitInput(bytes, RegionCallOrigin.Remote) { settled -> observer.write(settled) }
+            } else {
+                observer.write(bytes)
+            }
+        }
 
         override fun resize(size: RemoteTerminalSize) =
             observer.resize(TerminalSize(size.columns, size.rows))

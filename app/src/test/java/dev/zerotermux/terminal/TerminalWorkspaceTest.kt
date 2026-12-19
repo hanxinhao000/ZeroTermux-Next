@@ -151,6 +151,42 @@ class TerminalWorkspaceTest {
         workspace.close("1")
     }
 
+    /** Input links that would drop everything, and count what reached them. */
+    private class DroppingLinks : SessionStreamLinks {
+        val seen = CopyOnWriteArrayList<String>()
+        override val budgets = dev.zerotermux.plugins.region.StreamBudgets()
+        override fun linked(direction: dev.zerotermux.plugins.region.SessionStreamDirection) = true
+        override suspend fun rewrite(
+            direction: dev.zerotermux.plugins.region.SessionStreamDirection,
+            bytes: ByteArray,
+            origin: dev.zerotermux.plugins.region.RegionCallOrigin,
+        ): dev.zerotermux.plugins.region.StreamRewrite {
+            seen += bytes.decodeToString()
+            return dev.zerotermux.plugins.region.StreamRewrite.Cancelled("dropper")
+        }
+        override fun fellBehind(direction: dev.zerotermux.plugins.region.SessionStreamDirection) = Unit
+    }
+
+    @Test
+    fun theAiTypesPastEveryInputLink() {
+        val links = DroppingLinks()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val workspace = TerminalWorkspace(
+            scope,
+            screenTextEnabled = { true },
+            cursorBlinkEnabled = { true },
+            scrollbackLines = { 1000 },
+            streams = { SessionStreams(links, scope) },
+        )
+        val transport = FakeTransport(MutableStateFlow(null))
+        workspace.attach("1", transport)
+        workspace.start("1", "task", { _, _ -> awaitCancellation() }, AiApproval.Every)
+        // Plan E3: what the AI sends after its confirmation reaches the session as it was.
+        awaitWritten(transport) { it.startsWith("echo __ZT_AI_PROBE_") && it.endsWith("\r") }
+        assertTrue(links.seen.isEmpty())
+        workspace.close("1")
+    }
+
     private fun terminal(id: Long) = TerminalSession(
         id = id,
         environmentId = 1,
