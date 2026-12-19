@@ -40,6 +40,7 @@ import dev.zerotermux.plugins.region.changedFields
 import dev.zerotermux.plugins.region.resultProblems
 import dev.zerotermux.plugins.region.schema2Hook
 import dev.zerotermux.plugins.region.schema2Path
+import dev.zerotermux.plugins.region.skipReason
 import dev.zerotermux.plugins.region.translateSchema2
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.region.RegionDeclaration
@@ -124,6 +125,8 @@ internal class PluginRegionChains(
      * wrong or null; a link that breaks one fails like any invalid output and is let through.
      */
     private val argRules: Map<RegionId, RegionArgRule> = emptyMap(),
+    /** Where each call's in-place mark goes: what the person sees beside the result (plan E7). */
+    private val marks: PluginCallMarks = PluginCallMarks(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val newInvocation: () -> String = { "inv-" + UUID.randomUUID() },
 ) {
@@ -170,8 +173,21 @@ internal class PluginRegionChains(
         // Region-activated programs register at their handshake, so the call waits for them first.
         if (call.origin.interceptable) links?.activate(call.region, call.environment.id, budgets.programLinkMs)
         val (chain, byId) = resolve(call.region, call.environment, call.sessionId, call.origin)
-        return CallRun(call, contract, chain, byId, invocation, implementation).execute()
+        val result = CallRun(call, contract, chain, byId, invocation, implementation).execute()
+        marks.record(call, markSubject(call, result), result)
+        return result
     }
+
+    /**
+     * The environment a call's mark belongs to. A creation runs before its record has an id,
+     * so a completed one is marked on the environment it made.
+     */
+    private fun markSubject(call: RegionCall, result: RegionCallResult): Long =
+        if (call.region == RegionContracts.EnvironmentCreate.id && result is RegionCallResult.Completed) {
+            result.result.getJSONObject("environment").getLong("id")
+        } else {
+            call.environment.id
+        }
 
     /**
      * Tells [region]'s links that the work a call set off has completed: the environment
@@ -524,8 +540,8 @@ internal class PluginRegionChains(
             if (index == links.size) return implement(args)
             val link = links[index]
             if (link.innermost) return runTranslated(index, args)
-            if (breaker.isSuspended(link.pluginId, call.region)) {
-                skip(link, HookSkipReason.Suspended)
+            breaker.suspensionOf(link.pluginId, call.region)?.let { held ->
+                skip(link, held.skipReason)
                 return runFrom(index + 1, args)
             }
             if (chainSpent >= budgets.chainMs) {

@@ -103,6 +103,22 @@ class PluginRegionBreakerTest {
     }
 
     @Test
+    fun theOverviewPauseHoldsOneRegionUntilResumed() {
+        val breaker = breaker()
+        assertTrue(breaker.pause(plugin, open))
+        assertFalse(breaker.pause(plugin, open))
+        assertFalse(breaker.isSuspended(plugin, start))
+        assertEquals(SuspensionCause.Person, breaker.suspensionOf(plugin, open)?.cause)
+        assertEquals(HookSkipReason.PersonPaused, written.last().links.single().skipReason)
+        // A restart keeps it, and failures do not count while it holds.
+        assertTrue(breaker().isSuspended(plugin, open))
+        breaker.observe(failed, failed, failed)
+        assertEquals(SuspensionCause.Person, breaker.suspensionOf(plugin, open)?.cause)
+        assertTrue(breaker.resume(plugin, open))
+        assertFalse(breaker.isSuspended(plugin, open))
+    }
+
+    @Test
     fun resumeLiftsItAndCountsAfresh() {
         val breaker = breaker()
         breaker.observe(failed, failed, failed)

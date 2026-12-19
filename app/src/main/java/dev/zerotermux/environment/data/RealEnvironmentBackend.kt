@@ -231,6 +231,7 @@ internal class RealEnvironmentBackend(
         traces = PluginHookTraces(File(filesDir, PLUGIN_HOOK_TRACES_DIR))::record,
         awaitLoaded = awaitPluginsLoaded,
         breaker = PluginHosts.regionBreaker(filesDir),
+        marks = PluginHosts.callMarks,
         argRules = EnvironmentRegionRules(
             directories = pluginDirectories,
             profileKnown = { runtime, id -> profiles.profiles.value.any { it.id == id && it.runtime == runtime } },

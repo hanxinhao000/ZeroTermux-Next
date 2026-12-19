@@ -4,6 +4,7 @@ import android.util.Log
 import dev.zerotermux.plugins.region.RegionId
 import dev.zerotermux.plugins.region.RegionSuspension
 import dev.zerotermux.plugins.region.SuspensionCause
+import dev.zerotermux.plugins.region.skipReason
 import dev.zerotermux.plugins.runs.HookFinalStatus
 import dev.zerotermux.plugins.runs.HookSkipReason
 import dev.zerotermux.plugins.runs.HookSource
@@ -56,6 +57,28 @@ internal class PluginRegionBreaker(
         synchronized(lock) { (pluginId to region) in held }
 
     fun suspensionsOf(pluginId: String): List<RegionSuspension> = state.value.filter { it.pluginId == pluginId }
+
+    /** Why [pluginId] is held back in [region], or null when it is not; chains name the skip by it. */
+    fun suspensionOf(pluginId: String, region: RegionId): RegionSuspension? =
+        synchronized(lock) { held[pluginId to region] }
+
+    /**
+     * The person holds [pluginId] back in [region] (the overview's pause); false when it
+     * already was held, by the breaker or an earlier pause. It ends only through [resume].
+     */
+    fun pause(pluginId: String, region: RegionId): Boolean {
+        val key = pluginId to region
+        val paused = synchronized(lock) {
+            if (key in held) return false
+            counts.remove(key)
+            RegionSuspension(pluginId, region, SuspensionCause.Person, clock()).also {
+                held[key] = it
+                publish()
+            }
+        }
+        traces(suspendedTrace(paused))
+        return true
+    }
 
     /**
      * Counts one finished link. Only [HookTraceOutcome.Failed] and [HookTraceOutcome.Timeout]
@@ -157,7 +180,7 @@ internal class PluginRegionBreaker(
         suspension.region, suspension.since,
         HookTraceLink(
             plugin = suspension.pluginId, source = HookSource.Schema3, form = null, order = null,
-            outcome = HookTraceOutcome.Skipped, skipReason = HookSkipReason.Suspended,
+            outcome = HookTraceOutcome.Skipped, skipReason = suspension.skipReason,
         ),
         HookTraceFinal(HookFinalStatus.Aborted, reason = "breaker-${suspension.cause.wireName}"),
     )
