@@ -1338,10 +1338,11 @@ class PluginManifestTest {
             )
         }
         // A text-only addition changes no script reach: the plugin stays data-only.
+        // It is still listed on its own line in the install dialog, apart from layouts.
         assertFalse(m.hasScriptContributions)
         assertTrue(m.dataOnly)
         assertEquals(
-            listOf(ContributionKind.ColorScheme, ContributionKind.ExtraKeys),
+            listOf(ContributionKind.ColorScheme, ContributionKind.ExtraKeys, ContributionKind.ExtraKeyAddition),
             declaredChanges(m).ui,
         )
     }
