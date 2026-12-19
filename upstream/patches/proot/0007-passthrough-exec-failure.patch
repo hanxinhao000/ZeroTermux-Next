@@ -1,0 +1,109 @@
+execve: let a refused passthrough execve return its error
+
+When the kernel refuses the execve(2) of a path listed in
+PROOT_PASSTHROUGH_EXEC (the listed su does not exist on this device, or
+KernelSU does not authorize the caller), the old program goes on.  The
+sysenter stage had already moved its stack pointer to write the path
+(set_sysarg_path()) and turned off its heap emulation, and the sysexit
+stage kept those registers whatever the result: on arm64 the caller died
+of SIGBUS (exit status 135) instead of getting ENOENT (127).
+
+Remember that the execve(2) is a passthrough one, and at its sysexit
+stage keep the default register restoration when it failed; only turn
+off the heap emulation once the kernel runs the new program.
+
+diff --git a/src/execve/enter.c b/src/execve/enter.c
+index 93de7e1..96433aa 100644
+--- a/src/execve/enter.c
++++ b/src/execve/enter.c
+@@ -706,12 +706,18 @@ int translate_execve_enter(Tracee *tracee)
+ 	}
+ 	if (passthrough)
+ 		tracee->skip_proot_loader = true;
++	tracee->passthrough_exec = passthrough;
+ 
+ 	talloc_unlink(tracee, tracee->load_info);
+ 
+ 	if (tracee->skip_proot_loader) {
+ 		tracee->load_info = NULL;
+-		tracee->heap->disabled = true;
++		/* The kernel may refuse a passthrough execve(2), the path
++		 * being absent for instance, and the old program goes on
++		 * with the heap PRoot emulates: the sysexit stage handles
++		 * the heap once the outcome is known.  */
++		if (!passthrough)
++			tracee->heap->disabled = true;
+ 
+ 		status = set_sysarg_path(tracee, host_path, SYSARG_1);
+ 		if (status < 0)
+diff --git a/src/execve/exit.c b/src/execve/exit.c
+index abda953..5bf8b14 100644
+--- a/src/execve/exit.c
++++ b/src/execve/exit.c
+@@ -423,6 +423,20 @@ void translate_execve_exit(Tracee *tracee)
+ 	tracee->is_aarch32 = is_aarch32_regs(tracee, CURRENT);
+ #endif
+ 
++	if (tracee->passthrough_exec) {
++		tracee->passthrough_exec = false;
++		syscall_result = peek_reg(tracee, CURRENT, SYSARG_RESULT);
++
++		/* Refused, so the old program goes on: let the default
++		 * restoration bring back the registers set_sysarg_path()
++		 * changed, the stack pointer included, else it resumes on
++		 * a misaligned stack (SIGBUS) instead of seeing the error.  */
++		if ((int) syscall_result < 0)
++			return;
++
++		tracee->heap->disabled = true;
++	}
++
+ 	if (tracee->skip_proot_loader) {
+ 		tracee->restore_original_regs = false;
+ 		tracee->seen_execve = true;
+diff --git a/src/tracee/tracee.h b/src/tracee/tracee.h
+index 4892165..7cc0843 100644
+--- a/src/tracee/tracee.h
++++ b/src/tracee/tracee.h
+@@ -413,6 +413,11 @@ typedef struct tracee {
+ 	char **qemu;
+ 	bool skip_proot_loader;
+ 
++	/* The execve(2) in progress goes to the kernel as is (see
++	 * PROOT_PASSTHROUGH_EXEC); its sysexit stage tells whether the
++	 * old program goes on.  */
++	bool passthrough_exec;
++
+ 	/* Path to glue between the guest rootfs and the host rootfs.  */
+ 	const char *glue;
+ 
+diff --git a/tests/test-5ab1e127.sh b/tests/test-5ab1e127.sh
+new file mode 100644
+index 0000000..a7fa687
+--- /dev/null
++++ b/tests/test-5ab1e127.sh
+@@ -0,0 +1,24 @@
++if [ -z `which sh` ] || [ -z `which true` ] || [ -z `which mcookie` ]; then
++    exit 125;
++fi
++
++# A path listed in PROOT_PASSTHROUGH_EXEC goes to the kernel's execve(2)
++# as is.  When the kernel refuses it, here because the path does not
++# exist, the calling program goes on and gets the error: it used to
++# resume with the stack pointer PRoot had moved for the execve(2) and
++# die of SIGBUS on arm64 (exit status 135) instead of reporting 127.
++
++MISSING=/$(mcookie)/su
++TRUE=$(which true)
++
++STATUS=0
++env PROOT_PASSTHROUGH_EXEC=${MISSING} ${PROOT} sh -c "exec ${MISSING}" || STATUS=$?
++test ${STATUS} -eq 127
++
++# The program that got the error goes on running.
++if [ -n "$(which bash)" ]; then
++    env PROOT_PASSTHROUGH_EXEC=${MISSING} ${PROOT} bash -c "shopt -s execfail; exec ${MISSING}; echo went-on" | grep ^went-on$
++fi
++
++# A listed path that exists still runs.
++env PROOT_PASSTHROUGH_EXEC=${MISSING}:${TRUE} ${PROOT} sh -c "exec ${TRUE}"
