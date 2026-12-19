@@ -15,6 +15,7 @@ import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.RuntimeContribution
+import dev.zerotermux.plugins.ServiceContribution
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.plugins.TerminalActionKind
 import dev.zerotermux.plugins.region.RegionBehavior.ModifyResult
@@ -396,6 +397,21 @@ class Schema2TranslationTest {
                     Schema2Use.Facility(Schema2Facility.ScheduledTask),
                     runsScript = true,
                 ),
+            ),
+            translation.parts,
+        )
+        assertEquals(emptyList<RegionDeclaration>(), translation.declarations)
+    }
+
+
+    @Test
+    fun `services run with their environment`() {
+        val translation = translate(
+            PluginContributions(services = listOf(ServiceContribution("web", text("Web"), "scripts/web.sh"))),
+        )
+        assertEquals(
+            listOf(
+                Schema2Part(Schema2Key.Services, "web", Schema2Use.Facility(Schema2Facility.EnvironmentService), true),
             ),
             translation.parts,
         )

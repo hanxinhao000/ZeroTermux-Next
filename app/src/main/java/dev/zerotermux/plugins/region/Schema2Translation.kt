@@ -22,6 +22,7 @@ internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
     InfoRows("infoRows", ContributionKind.InfoRow),
     Runtimes("runtimes", ContributionKind.Runtime),
     BackgroundTasks("backgroundTasks", ContributionKind.BackgroundTask),
+    Services("services", ContributionKind.Service),
 }
 
 /**
@@ -34,6 +35,9 @@ internal enum class Schema2Facility(val wireName: String) {
 
     /** A script the app's scheduler runs periodically. */
     ScheduledTask("scheduled-task"),
+
+    /** A process the environment keeps running while it is up. */
+    EnvironmentService("environment-service"),
 }
 
 /** What one translated contribution becomes. */
@@ -131,6 +135,9 @@ internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
         }
         contributions.backgroundTasks.forEach {
             add(using(Schema2Key.BackgroundTasks, it.id, Schema2Facility.ScheduledTask, runsScript = true))
+        }
+        contributions.services.forEach {
+            add(using(Schema2Key.Services, it.id, Schema2Facility.EnvironmentService, runsScript = true))
         }
     }
     return Schema2Translation(manifest.id, parts)
