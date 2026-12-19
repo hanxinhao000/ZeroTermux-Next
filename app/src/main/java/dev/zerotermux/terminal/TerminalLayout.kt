@@ -1,0 +1,188 @@
+package dev.zerotermux.terminal
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+
+/** What the keyboard dock needs from the page to hold its content and carry the extra keys. */
+internal class TerminalDock(
+    /** The keyboard height the content keeps: held while the keyboard slides up, dropped first when it hides. */
+    val heldImeBottomPx: Int,
+    /** False while a hardware keyboard replaces the extra keys. */
+    val keysShown: Boolean,
+    /** The extra keys' height; zero while they are not shown. */
+    val keysHeight: Dp,
+    val keysBackground: Color,
+)
+
+/** Tracks folds in progress, so the terminal resizes once when a fold settles instead of on every frame. */
+@Stable
+internal class TerminalLayoutMotion {
+    private var folding by mutableIntStateOf(0)
+
+    val settling: Boolean get() = folding > 0
+
+    suspend fun fold(fraction: Animatable<Float, AnimationVector1D>, target: Float) {
+        folding++
+        try {
+            fraction.animateTo(target, tween(SHORT_UI_TRANSITION_MS * 2))
+        } finally {
+            folding--
+        }
+    }
+}
+
+/**
+ * Draws [layout]: the containers here, each leaf through [leaf] with the modifier its place in
+ * the tree gives it. The page passes the terminal leaf as movable content, so the session views
+ * keep their instances when a layout change moves the terminal node.
+ */
+@Composable
+internal fun TerminalLayout(
+    layout: TerminalLayoutNode,
+    dock: TerminalDock,
+    motion: TerminalLayoutMotion,
+    modifier: Modifier = Modifier,
+    leaf: @Composable (TerminalLayoutNode.Leaf, Modifier) -> Unit,
+) {
+    LayoutNode(layout, vertical = true, modifier, dock, motion, leaf)
+}
+
+@Composable
+private fun LayoutNode(
+    node: TerminalLayoutNode,
+    vertical: Boolean,
+    modifier: Modifier,
+    dock: TerminalDock,
+    motion: TerminalLayoutMotion,
+    leaf: @Composable (TerminalLayoutNode.Leaf, Modifier) -> Unit,
+) {
+    val placed = modifier.then(foldModifier(node, vertical, motion))
+    when (node) {
+        is TerminalLayoutNode.Column -> Column(placed) {
+            node.children.forEach { child ->
+                LayoutNode(child, vertical = true, if (child.fills) Modifier.weight(1f).fillMaxWidth() else Modifier, dock, motion, leaf)
+            }
+        }
+        is TerminalLayoutNode.Row -> Row(placed) {
+            node.children.forEach { child ->
+                LayoutNode(child, vertical = false, if (child.fills) Modifier.weight(1f).fillMaxHeight() else Modifier, dock, motion, leaf)
+            }
+        }
+        is TerminalLayoutNode.KeyboardDock -> KeyboardDock(node, placed, dock, motion, leaf)
+        is TerminalLayoutNode.Leaf -> leaf(node, placed)
+    }
+}
+
+/**
+ * The content and the floating extra keys share the dock so the keys can follow the keyboard
+ * frame by frame in placement without relayouting the terminal.
+ */
+@Composable
+private fun KeyboardDock(
+    node: TerminalLayoutNode.KeyboardDock,
+    modifier: Modifier,
+    dock: TerminalDock,
+    motion: TerminalLayoutMotion,
+    leaf: @Composable (TerminalLayoutNode.Leaf, Modifier) -> Unit,
+) {
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val navInsets = WindowInsets.navigationBars
+    val keys = node.keys
+    val contentBottom = with(density) {
+        maxOf(dock.heldImeBottomPx, navInsets.getBottom(density)).toDp()
+    } + if (keys != null) dock.keysHeight else Dp(0f)
+    Box(modifier) {
+        LayoutNode(node.content, vertical = true, Modifier.fillMaxSize().padding(bottom = contentBottom), dock, motion, leaf)
+        if (keys != null) {
+            // The strip under the keys, behind the navigation bar, takes the keys' color.
+            if (dock.keysShown) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(dock.keysBackground)
+                        .windowInsetsBottomHeight(navInsets),
+                )
+            }
+            LayoutNode(
+                keys,
+                vertical = true,
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .offset {
+                        val shift = maxOf(imeInsets.getBottom(this), navInsets.getBottom(this))
+                        IntOffset(0, -shift)
+                    },
+                dock,
+                motion,
+                leaf,
+            )
+        }
+    }
+}
+
+/**
+ * Folds a hidden node away along its container's axis while it slides and fades, and unfolds it
+ * when it shows again. It stays composed throughout. A shown node at rest gets no modifier at all.
+ * The top bar paints behind the status bar, so it keeps that strip when folded.
+ */
+@Composable
+private fun foldModifier(node: TerminalLayoutNode, vertical: Boolean, motion: TerminalLayoutMotion): Modifier {
+    val target = if (node.visible) 1f else 0f
+    val fraction = remember { Animatable(target) }
+    LaunchedEffect(target) {
+        if (fraction.value != target) motion.fold(fraction, target)
+    }
+    if (target == 1f && !fraction.isRunning && fraction.value == 1f) return Modifier
+    val reservedTop = if (node is TerminalLayoutNode.TopBar) WindowInsets.statusBars.getTop(LocalDensity.current) else 0
+    return Modifier.clipToBounds().layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        val shown = fraction.value
+        if (vertical) {
+            val height = (reservedTop + ((placeable.height - reservedTop) * shown).toInt().coerceAtLeast(0))
+                .coerceAtMost(placeable.height)
+                .coerceIn(constraints.minHeight, constraints.maxHeight)
+            layout(placeable.width, height) {
+                placeable.placeWithLayer(0, height - placeable.height) { alpha = shown }
+            }
+        } else {
+            val width = (placeable.width * shown).toInt().coerceIn(constraints.minWidth, constraints.maxWidth)
+            layout(width, placeable.height) {
+                placeable.placeWithLayer(width - placeable.width, 0) { alpha = shown }
+            }
+        }
+    }
+}

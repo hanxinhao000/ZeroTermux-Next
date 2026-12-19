@@ -83,6 +83,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -255,6 +256,8 @@ internal fun TerminalScreen(
     onReportAi: ((AiFailure) -> Unit)? = null,
     /** Shows the screen reader's review and input controls under the terminal. */
     accessibilityControls: Boolean = false,
+    /** The workspace's layout tree; the terminal as it has always looked unless a layout replaces it. */
+    layout: TerminalLayoutNode = DefaultTerminalLayout,
 ) {
     val current = tabs.find { it.key == currentKey } ?: return
     // An ended session keeps its last screen but is as good as disconnected for input.
@@ -315,6 +318,12 @@ internal fun TerminalScreen(
     }
     // Each session's surface gets its own requester; the top-bar toggle focuses the current one.
     val focusRequests = remember { mutableMapOf<String, FocusRequester>() }
+    // The session views move with the terminal node: a layout change that puts it elsewhere keeps
+    // each session's termlib surface and its screen reader nodes, instead of building new ones.
+    val terminalViews = remember {
+        movableContentOf { modifier: Modifier, views: @Composable (Modifier) -> Unit -> views(modifier) }
+    }
+    val layoutMotion = remember { TerminalLayoutMotion() }
     val context = LocalContext.current
     val clipboard = rememberCopyConfirmation(context)
     // Per session, so switching sessions keeps what each one has on its command line and screen.
@@ -354,7 +363,6 @@ internal fun TerminalScreen(
     //   terminal underneath like a curtain without leaving TUI footers stranded mid-screen.
     val imeInsets = WindowInsets.ime
     val imeTargetInsets = WindowInsets.imeAnimationTarget
-    val navInsets = WindowInsets.navigationBars
     var terminalImeBottomPx by remember { mutableIntStateOf(imeTargetInsets.getBottom(density)) }
     var imeShowing by remember { mutableStateOf(false) }
     var imeHiding by remember { mutableStateOf(false) }
@@ -518,356 +526,139 @@ internal fun TerminalScreen(
         layoutCells + if (rowCount == 0) emptyList() else pluginCells.chunked((pluginCells.size + rowCount - 1) / rowCount)
     }
     val extraKeysHeightDp = if (hardwareKeyboard) 0.dp else 46.dp * extraRows.size
-    val terminalBottomInsetDp = with(density) {
-        maxOf(terminalImeBottomPx, navInsets.getBottom(density)).toDp()
-    } + extraKeysHeightDp
+    val dock = TerminalDock(
+        heldImeBottomPx = terminalImeBottomPx,
+        keysShown = !hardwareKeyboard,
+        keysHeight = extraKeysHeightDp,
+        keysBackground = extraKeysBg,
+    )
+    // The tabs under the top bar replace its sessions button only when the layout has them, so a
+    // layout without them keeps switching sessions reachable.
+    val tabStripShown = showTabStrip && layout.leaves().any { it is TerminalLayoutNode.SessionTabs }
 
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().background(terminalBg)) {
-        Surface(color = MaterialTheme.colorScheme.surface) {
-            Row(
-                Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = if (compactLandscape) 44.dp else 64.dp).padding(end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ActionIconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp)) {
-                    AppIcon(R.drawable.ic_back, description = stringResource(R.string.back))
-                }
-                if (!compactLandscape) Box(Modifier.padding(end = 12.dp)) { leading() }
-                if (compactLandscape) {
-                    SessionTabStrip(
-                        tabs = tabs,
-                        currentKey = current.key,
-                        aiWaiting = waitingBadges,
-                        copiedKey = clipboard.copied,
-                        onSelect = onSelect,
-                        onNew = onNew,
-                        onClose = ::requestClose,
-                        modifier = Modifier.weight(1f),
-                    )
+    TerminalLayout(layout, dock, layoutMotion, Modifier.fillMaxSize().background(terminalBg)) { leaf, modifier ->
+        when (leaf) {
+            is TerminalLayoutNode.TopBar -> TerminalTopBar(
+                items = leaf.items,
+                compactLandscape = compactLandscape,
+                tabStripShown = tabStripShown,
+                title = title,
+                leading = leading,
+                tabs = tabs,
+                current = current,
+                waitingBadges = waitingBadges,
+                copiedKey = clipboard.copied,
+                onBack = onBack,
+                onSelect = onSelect,
+                onNew = onNew,
+                onClose = ::requestClose,
+                hardwareKeyboard = hardwareKeyboard,
+                imeVisible = imeVisible,
+                keyboardLabel = keyboardLabel,
+                onToggleKeyboard = ::toggleKeyboard,
+                onSessions = { showSessions = true },
+                onAi = if (aiNext != null) {
+                    { showAi = true }
                 } else {
-                    Column(Modifier.weight(1f)) {
-                        Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        AnimatedContent(
-                            targetState = clipboard.copied == current.key,
-                            transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
-                            label = "terminal clipboard copied",
-                        ) { copied ->
-                            Text(
-                                if (copied) stringResource(R.string.copied_to_clipboard)
-                                else facts(stringResource(R.string.session_number, current.number), current.directory),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-                val switchLabel = pluralStringResource(R.plurals.switch_session, tabs.size, tabs.size)
-                if (hardwareKeyboard) {
-                    ActionIconButton(onClick = ::toggleKeyboard) {
-                        AppIcon(if (imeVisible) R.drawable.ic_keyboard_hide else R.drawable.ic_keyboard, description = keyboardLabel)
-                    }
-                }
-                if (!showTabStrip && !compactLandscape) ActionIconButton(onClick = { showSessions = true }) {
-                    // The count sits inside the tab outline, in the icon's own color, so it does not read as a notification.
-                    Box(contentAlignment = Alignment.Center) {
-                        AppIcon(R.drawable.ic_tab_outline, description = switchLabel)
-                        // Font padding trimmed and no offset, so the digit sits in the exact centre of the tab outline.
-                        Text(
-                            tabs.size.toString(),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
-                            ),
-                        )
-                        // A session in the background waiting on the AI gets a dot on the switch button. The bars and
-                        // sheet around the terminal follow the theme, so the mark uses the theme color, not the terminal one.
-                        if (tabs.any { it.key != current.key && it.key in waitingBadges }) {
-                            Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-                        }
-                    }
-                }
-                if (aiNext != null) {
-                    ActionIconButton(onClick = { showAi = true }) {
-                        AppIcon(R.drawable.ic_ai, description = stringResource(R.string.ai_assistant))
-                    }
-                }
-                ActionIconButton(onClick = { paste(current.key) }) {
-                    AppIcon(R.drawable.ic_paste, description = stringResource(R.string.paste))
-                }
-                Box {
-                    ActionIconButton(onClick = { showMenu = true }) {
-                        AppIcon(R.drawable.ic_more_vert, description = stringResource(R.string.more_options))
-                    }
-                    DropdownMenu(
-                        expanded = showMenu,
-                        onDismissRequest = { showMenu = false },
-                        // Do not steal window focus so opening the menu never collapses the soft keyboard;
-                        // outside taps are handled by the transparent tap layer so edge back swipes don't
-                        // dismiss the menu before BackHandler sees it.
-                        properties = PopupProperties(focusable = false, dismissOnClickOutside = false),
-                    ) {
-                        if (!agentActive) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.reset_terminal)) },
-                                onClick = {
-                                    showMenu = false
-                                    runtime?.reset()
-                                },
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.keep_screen_on)) },
-                            trailingIcon = { Checkbox(checked = keepScreenOn, onCheckedChange = null) },
-                            onClick = { keepScreenOn = !keepScreenOn },
-                        )
-                        // Compose mode buffers IME input at the cursor until Enter; it is the only
-                        // way an IME can compose CJK text for the terminal. termlib calls it
-                        // "compose mode"; the menu names what it does for the user.
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.ime_composition)) },
-                            trailingIcon = {
-                                Checkbox(
-                                    checked = runtime?.composeController?.isComposeModeActive == true,
-                                    onCheckedChange = null,
-                                )
-                            },
-                            enabled = runtime?.composeController != null,
-                            onClick = {
-                                showMenu = false
-                                runtime?.composeController?.let {
-                                    it.toggleComposeMode()
-                                    it.syncImeShortcutInputMode(ImeShortcutInputMode.FORCE_ASCII)
-                                }
-                            },
-                        )
-                        if (pluginActions.isNotEmpty()) {
-                            HorizontalDivider()
-                            pluginActions.forEach { pluginAction ->
-                                val running = pluginActionRunning(pluginAction)
-                                DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Text(pluginAction.action.title.resolve())
-                                            PluginSourceLine(pluginAction.plugin.manifest.name)
-                                        }
-                                    },
-                                    enabled = !running,
-                                    trailingIcon = if (running) {
-                                        {
-                                            CircularProgressIndicator(
-                                                Modifier.size(INLINE_PROGRESS_SIZE),
-                                                strokeWidth = 2.dp,
-                                            )
-                                        }
-                                    } else {
-                                        null
-                                    },
-                                    onClick = {
-                                        showMenu = false
-                                        onPluginAction(pluginAction)
-                                    },
-                                )
-                            }
-                            HorizontalDivider()
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.close_session), color = MaterialTheme.colorScheme.error) },
-                            onClick = {
-                                showMenu = false
-                                requestClose(current.key)
-                            },
-                        )
-                    }
-                }
+                    null
+                },
+                onPaste = { paste(current.key) },
+                modifier = modifier,
+            ) {
+                TerminalMoreMenu(
+                    expanded = showMenu,
+                    onExpandedChange = { showMenu = it },
+                    runtime = runtime,
+                    agentActive = agentActive,
+                    keepScreenOn = keepScreenOn,
+                    onKeepScreenOn = { keepScreenOn = it },
+                    pluginActions = pluginActions,
+                    pluginActionRunning = pluginActionRunning,
+                    onPluginAction = onPluginAction,
+                    onCloseSession = { requestClose(current.key) },
+                )
             }
-        }
-
-        PluginStatusRows(pluginStatuses, pluginStatusOpens, onPluginStatus)
-
-        Reveal(visible = showTabStrip) {
-            SessionTabStrip(tabs, current.key, waitingBadges, clipboard.copied, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
-        }
-
-        // Terminal body and floating extra-keys overlay share the remaining viewport so the extra
-        // keys row can follow the IME frame-by-frame in placement without relayouting the terminal.
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-        Column(Modifier.fillMaxSize().padding(bottom = terminalBottomInsetDp)) {
-        // Terminal area: the termlib surface draws the session's emulator; it owns gestures,
-        // selection, scrollback and the IME, so no input handling is layered on top here.
-        // Switching sessions crossfades the terminal area; the bars around it stay put.
-        androidx.compose.animation.Crossfade(
-            targetState = current.key,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            animationSpec = tween(SHORT_UI_TRANSITION_MS * 2),
-            label = "session",
-        ) { key ->
-            val shownRuntime = workspace.runtime(key, terminalColors)
-            if (shownRuntime == null) {
-                Box(Modifier.fillMaxSize().background(terminalBg))
-            } else {
-                // While this session's AI works it, what the person types is paused; a dropped
-                // connection keeps the screen but takes no input.
-                val shownAgentActive = workspace.chatState(key)?.collectAsState()?.value?.status == AiChatStatus.RunningCommand
-                val requester = remember(key) { FocusRequester() }
-                DisposableEffect(key) {
-                    onDispose {
-                        focusRequests.remove(key)
-                        shownRuntime.onBell = null
-                        shownRuntime.onClipboardCopy = null
-                    }
-                }
-                SideEffect {
-                    shownRuntime.userPaused = shownAgentActive
-                    shownRuntime.connected = sessionConnected
-                    shownRuntime.onBell = if (bellVibrate) {
-                        { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
-                    } else {
-                        null
-                    }
-                    shownRuntime.onClipboardCopy = { text ->
-                        view.post {
-                            clipboard.copy("", text, item = key)
-                        }
-                    }
-                    focusRequests[key] = requester
-                }
-                TerminalSurface(
-                    runtime = shownRuntime,
-                    inputEnabled = sessionConnected && !shownAgentActive,
-                    showSoftKeyboard = sessionConnected && !shownAgentActive && !hardwareKeyboard,
-                    focusRequester = requester,
-                    // A tap is the terminal's own request for input: the keyboard comes back
-                    // even after it was dismissed, as long as the session can take input. A
-                    // hardware keyboard keeps taps quiet — its soft-keyboard toggle is the
-                    // top-bar button, same as before.
-                    onTerminalTap = {
-                        if (sessionConnected && !shownAgentActive && !hardwareKeyboard) showKeyboard(key)
-                    },
-                    onPasteRequest = { paste(key) },
+            is TerminalLayoutNode.PluginStatus -> PluginStatusRows(pluginStatuses, pluginStatusOpens, onPluginStatus, modifier)
+            is TerminalLayoutNode.SessionTabs -> Reveal(visible = showTabStrip, modifier = modifier) {
+                SessionTabStrip(tabs, current.key, waitingBadges, clipboard.copied, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
+            }
+            is TerminalLayoutNode.TerminalView -> terminalViews(modifier) { viewsModifier ->
+                SessionViews(
+                    currentKey = current.key,
+                    workspace = workspace,
                     terminalColors = terminalColors,
+                    sessionConnected = sessionConnected,
+                    hardwareKeyboard = hardwareKeyboard,
+                    bellVibrate = bellVibrate,
                     fontSize = fontSize,
                     onFontSize = onFontSize,
                     announce = !overlayOpen,
                     accessibilityControls = accessibilityControls,
                     // Suspend vterm resizes only while the keyboard is actively sliding up so
-                    // per-frame IME animations never stall on reflow/SIGWINCH.
-                    resizeSuspended = imeShowing,
+                    // per-frame IME animations never stall on reflow/SIGWINCH; a fold in the
+                    // layout holds them the same way until it settles.
+                    resizeSuspended = imeShowing || layoutMotion.settling,
                     gestureMode = gestureMode,
-                    modifier = Modifier.fillMaxSize(),
+                    focusRequests = focusRequests,
+                    onShowKeyboard = ::showKeyboard,
+                    onPaste = ::paste,
+                    onCopied = { key, text -> clipboard.copy("", text, item = key) },
+                    modifier = viewsModifier,
                 )
             }
-        }
-
-        Reveal(visible = !sessionConnected) {
-            if (current.ended) {
-                // The process is gone for good: say so where a connection bar would sit, with the
-                // one thing left to do with the session. Nothing runs in it, so closing needs no ask.
-                Surface(color = MaterialTheme.colorScheme.surface) {
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            stringResource(R.string.session_ended),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-                        )
-                        ActionTextButton(onClick = { onClose(current.key) }) {
-                            Text(stringResource(R.string.close_session))
-                        }
-                    }
-                }
-            } else {
-                statusBar()
-            }
-        }
-
-        Reveal(visible = aiEnabled && agentState != AgentState.Idle) {
-            AgentBar(
-                state = agentState,
-                onStop = { agent?.stop() },
-                onAnswer = { agent?.answer(it) },
-                onDismiss = { agent?.dismiss() },
-                onReport = onReportAi,
-                onExpand = { showAi = true },
-            )
-        }
-        }
-
-        if (!hardwareKeyboard) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(extraKeysBg)
-                    .windowInsetsBottomHeight(navInsets),
-            )
-        }
-        Reveal(
-            visible = !hardwareKeyboard,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .offset {
-                    val shift = maxOf(imeInsets.getBottom(this), navInsets.getBottom(this))
-                    IntOffset(0, -shift)
-                },
-        ) {
-        Row(
-            Modifier.fillMaxWidth().background(extraKeysBg).height(46.dp * extraRows.size),
-        ) {
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                extraRows.forEach { row ->
-                    Row(Modifier.weight(1f).fillMaxWidth()) {
-                        row.forEach { cell ->
-                            val pluginKey = cell.pluginKey
-                            val busy = pluginKey != null && pluginKeyRunning(pluginKey)
-                            ExtraKey(
-                                cell.label,
-                                active = (cell.label == "CTRL" && runtime?.modifierManager?.ctrl == true) ||
-                                    (cell.label == "ALT" && runtime?.modifierManager?.alt == true),
-                                activeBackground = extraKeyActiveBg,
-                                onClick = if (pluginKey == null) {
-                                    { pressKey(cell.label) }
-                                } else {
-                                    {
-                                        // Scripts and pages are not session input, so a running AI command
-                                        // or a dropped link does not block them.
-                                        if (!busy) {
-                                            if (keyVibrate) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                            onPluginKey(pluginKey)
-                                        }
-                                    }
-                                },
-                                icon = cell.icon,
-                                spokenLabel = cell.label.ifEmpty { cell.pluginName },
-                                busy = busy,
-                                color = terminalFg,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
+            is TerminalLayoutNode.SessionState -> Reveal(visible = !sessionConnected, modifier = modifier) {
+                if (current.ended) {
+                    // The process is gone for good: say so where a connection bar would sit, with the
+                    // one thing left to do with the session. Nothing runs in it, so closing needs no ask.
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                stringResource(R.string.session_ended),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                             )
+                            ActionTextButton(onClick = { onClose(current.key) }) {
+                                Text(stringResource(R.string.close_session))
+                            }
                         }
                     }
+                } else {
+                    statusBar()
                 }
             }
-            Box(
-                Modifier.width(56.dp).fillMaxHeight()
-                    .actionRow(onClickLabel = keyboardLabel, onClick = ::toggleKeyboard)
-                    .semantics { contentDescription = keyboardLabel },
-                contentAlignment = Alignment.Center,
-            ) {
-                androidx.compose.material3.Icon(
-                    androidx.compose.ui.res.painterResource(
-                        if (imeVisible) R.drawable.ic_keyboard_hide else R.drawable.ic_keyboard,
-                    ),
-                    contentDescription = null,
-                    tint = terminalFg,
+            is TerminalLayoutNode.AgentBar -> Reveal(visible = aiEnabled && agentState != AgentState.Idle, modifier = modifier) {
+                AgentBar(
+                    state = agentState,
+                    onStop = { agent?.stop() },
+                    onAnswer = { agent?.answer(it) },
+                    onDismiss = { agent?.dismiss() },
+                    onReport = onReportAi,
+                    onExpand = { showAi = true },
                 )
             }
-        }
-        }
+            is TerminalLayoutNode.ExtraKeys -> Reveal(visible = !hardwareKeyboard, modifier = modifier) {
+                ExtraKeysBar(
+                    rows = extraRows,
+                    modifiers = runtime?.modifierManager,
+                    background = extraKeysBg,
+                    activeBackground = extraKeyActiveBg,
+                    color = terminalFg,
+                    onKey = ::pressKey,
+                    onPluginKey = { pluginKey ->
+                        if (keyVibrate) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        onPluginKey(pluginKey)
+                    },
+                    pluginKeyRunning = pluginKeyRunning,
+                    imeVisible = imeVisible,
+                    keyboardLabel = keyboardLabel,
+                    onToggleKeyboard = ::toggleKeyboard,
+                )
+            }
         }
     }
     if (showMenu) {
@@ -1100,11 +891,12 @@ private fun PluginStatusRows(
     statuses: List<TerminalPluginStatus>,
     opens: (TerminalPluginStatus) -> Boolean,
     onOpen: (TerminalPluginStatus) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     // Keep the last rows on screen while the block shrinks away.
     var shown by remember { mutableStateOf(statuses) }
     SideEffect { if (statuses.isNotEmpty()) shown = statuses }
-    Reveal(visible = statuses.isNotEmpty(), label = "plugin status") {
+    Reveal(visible = statuses.isNotEmpty(), modifier = modifier, label = "plugin status") {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxWidth().animateContentSize(tween(SHORT_UI_TRANSITION_MS))) {
                 shown.forEach { status ->
@@ -1209,6 +1001,376 @@ private fun SessionTabStrip(
             ActionIconButton(onClick = onNew) {
                 AppIcon(R.drawable.ic_add, description = stringResource(R.string.new_session))
             }
+        }
+    }
+}
+
+/**
+ * The terminal area: the termlib surface draws the session's emulator; it owns gestures,
+ * selection, scrollback and the IME, so no input handling is layered on top here. Switching
+ * sessions crossfades the terminal area; the bars around it stay put.
+ */
+@Composable
+private fun SessionViews(
+    currentKey: String,
+    workspace: TerminalWorkspace,
+    terminalColors: PluginTerminalColors,
+    sessionConnected: Boolean,
+    hardwareKeyboard: Boolean,
+    bellVibrate: Boolean,
+    fontSize: Int,
+    onFontSize: (Int) -> Unit,
+    announce: Boolean,
+    accessibilityControls: Boolean,
+    resizeSuspended: Boolean,
+    gestureMode: Boolean,
+    /** Each session's surface registers its requester here; the keyboard toggle focuses the current one. */
+    focusRequests: MutableMap<String, FocusRequester>,
+    onShowKeyboard: (String) -> Unit,
+    onPaste: (String) -> Unit,
+    onCopied: (key: String, text: String) -> Unit,
+    modifier: Modifier,
+) {
+    val view = LocalView.current
+    val terminalBg = terminalColor(terminalColors.background)
+    androidx.compose.animation.Crossfade(
+        targetState = currentKey,
+        modifier = modifier,
+        animationSpec = tween(SHORT_UI_TRANSITION_MS * 2),
+        label = "session",
+    ) { key ->
+        val shownRuntime = workspace.runtime(key, terminalColors)
+        if (shownRuntime == null) {
+            Box(Modifier.fillMaxSize().background(terminalBg))
+        } else {
+            // While this session's AI works it, what the person types is paused; a dropped
+            // connection keeps the screen but takes no input.
+            val shownAgentActive = workspace.chatState(key)?.collectAsState()?.value?.status == AiChatStatus.RunningCommand
+            val requester = remember(key) { FocusRequester() }
+            DisposableEffect(key) {
+                onDispose {
+                    focusRequests.remove(key)
+                    shownRuntime.onBell = null
+                    shownRuntime.onClipboardCopy = null
+                }
+            }
+            SideEffect {
+                shownRuntime.userPaused = shownAgentActive
+                shownRuntime.connected = sessionConnected
+                shownRuntime.onBell = if (bellVibrate) {
+                    { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                } else {
+                    null
+                }
+                shownRuntime.onClipboardCopy = { text ->
+                    view.post {
+                        onCopied(key, text)
+                    }
+                }
+                focusRequests[key] = requester
+            }
+            TerminalSurface(
+                runtime = shownRuntime,
+                inputEnabled = sessionConnected && !shownAgentActive,
+                showSoftKeyboard = sessionConnected && !shownAgentActive && !hardwareKeyboard,
+                focusRequester = requester,
+                // A tap is the terminal's own request for input: the keyboard comes back
+                // even after it was dismissed, as long as the session can take input. A
+                // hardware keyboard keeps taps quiet — its soft-keyboard toggle is the
+                // top-bar button, same as before.
+                onTerminalTap = {
+                    if (sessionConnected && !shownAgentActive && !hardwareKeyboard) onShowKeyboard(key)
+                },
+                onPasteRequest = { onPaste(key) },
+                terminalColors = terminalColors,
+                fontSize = fontSize,
+                onFontSize = onFontSize,
+                announce = announce,
+                accessibilityControls = accessibilityControls,
+                resizeSuspended = resizeSuspended,
+                gestureMode = gestureMode,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/** The top bar: [items] in their order, each drawn only when it can act in this window and session. */
+@Composable
+private fun TerminalTopBar(
+    items: List<TopBarItem>,
+    compactLandscape: Boolean,
+    /** Whether the layout's session tabs are on screen under the bar. */
+    tabStripShown: Boolean,
+    title: String,
+    leading: @Composable () -> Unit,
+    tabs: List<TerminalTab>,
+    current: TerminalTab,
+    waitingBadges: Set<String>,
+    copiedKey: String?,
+    onBack: () -> Unit,
+    onSelect: (String) -> Unit,
+    onNew: () -> Unit,
+    onClose: (String) -> Unit,
+    hardwareKeyboard: Boolean,
+    imeVisible: Boolean,
+    keyboardLabel: String,
+    onToggleKeyboard: () -> Unit,
+    onSessions: () -> Unit,
+    /** Opens the AI conversation; null while the assistant has no connection. */
+    onAi: (() -> Unit)?,
+    onPaste: () -> Unit,
+    modifier: Modifier,
+    more: @Composable () -> Unit,
+) {
+    // Compact phone landscape embeds SessionTabStrip right inside the single 44dp top bar so
+    // tabs stay expanded without sacrificing a second row of vertical terminal space.
+    val inlineTabs = compactLandscape && TopBarItem.Title in items
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = modifier) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = if (compactLandscape) 44.dp else 64.dp).padding(end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEach { item ->
+                when (item) {
+                    TopBarItem.Back -> ActionIconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp)) {
+                        AppIcon(R.drawable.ic_back, description = stringResource(R.string.back))
+                    }
+                    TopBarItem.Title -> if (inlineTabs) {
+                        SessionTabStrip(
+                            tabs = tabs,
+                            currentKey = current.key,
+                            aiWaiting = waitingBadges,
+                            copiedKey = copiedKey,
+                            onSelect = onSelect,
+                            onNew = onNew,
+                            onClose = onClose,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        Box(Modifier.padding(end = 12.dp)) { leading() }
+                        Column(Modifier.weight(1f)) {
+                            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            AnimatedContent(
+                                targetState = copiedKey == current.key,
+                                transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+                                label = "terminal clipboard copied",
+                            ) { copied ->
+                                Text(
+                                    if (copied) stringResource(R.string.copied_to_clipboard)
+                                    else facts(stringResource(R.string.session_number, current.number), current.directory),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    TopBarItem.KeyboardToggle -> if (hardwareKeyboard) {
+                        ActionIconButton(onClick = onToggleKeyboard) {
+                            AppIcon(if (imeVisible) R.drawable.ic_keyboard_hide else R.drawable.ic_keyboard, description = keyboardLabel)
+                        }
+                    }
+                    TopBarItem.Sessions -> if (!tabStripShown && !inlineTabs) {
+                        ActionIconButton(onClick = onSessions) {
+                            // The count sits inside the tab outline, in the icon's own color, so it does not read as a notification.
+                            Box(contentAlignment = Alignment.Center) {
+                                AppIcon(R.drawable.ic_tab_outline, description = pluralStringResource(R.plurals.switch_session, tabs.size, tabs.size))
+                                // Font padding trimmed and no offset, so the digit sits in the exact centre of the tab outline.
+                                Text(
+                                    tabs.size.toString(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+                                    ),
+                                )
+                                // A session in the background waiting on the AI gets a dot on the switch button. The bars and
+                                // sheet around the terminal follow the theme, so the mark uses the theme color, not the terminal one.
+                                if (tabs.any { it.key != current.key && it.key in waitingBadges }) {
+                                    Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                                }
+                            }
+                        }
+                    }
+                    TopBarItem.Ai -> if (onAi != null) {
+                        ActionIconButton(onClick = onAi) {
+                            AppIcon(R.drawable.ic_ai, description = stringResource(R.string.ai_assistant))
+                        }
+                    }
+                    TopBarItem.Paste -> ActionIconButton(onClick = onPaste) {
+                        AppIcon(R.drawable.ic_paste, description = stringResource(R.string.paste))
+                    }
+                    TopBarItem.More -> more()
+                }
+            }
+        }
+    }
+}
+
+/** The top bar's "More" button and its menu. */
+@Composable
+private fun TerminalMoreMenu(
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    runtime: TerminalRuntime?,
+    agentActive: Boolean,
+    keepScreenOn: Boolean,
+    onKeepScreenOn: (Boolean) -> Unit,
+    pluginActions: List<TerminalPluginAction>,
+    pluginActionRunning: (TerminalPluginAction) -> Boolean,
+    onPluginAction: (TerminalPluginAction) -> Unit,
+    onCloseSession: () -> Unit,
+) {
+    Box {
+        ActionIconButton(onClick = { onExpandedChange(true) }) {
+            AppIcon(R.drawable.ic_more_vert, description = stringResource(R.string.more_options))
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { onExpandedChange(false) },
+            // Do not steal window focus so opening the menu never collapses the soft keyboard;
+            // outside taps are handled by the transparent tap layer so edge back swipes don't
+            // dismiss the menu before BackHandler sees it.
+            properties = PopupProperties(focusable = false, dismissOnClickOutside = false),
+        ) {
+            if (!agentActive) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.reset_terminal)) },
+                    onClick = {
+                        onExpandedChange(false)
+                        runtime?.reset()
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.keep_screen_on)) },
+                trailingIcon = { Checkbox(checked = keepScreenOn, onCheckedChange = null) },
+                onClick = { onKeepScreenOn(!keepScreenOn) },
+            )
+            // Compose mode buffers IME input at the cursor until Enter; it is the only
+            // way an IME can compose CJK text for the terminal. termlib calls it
+            // "compose mode"; the menu names what it does for the user.
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.ime_composition)) },
+                trailingIcon = {
+                    Checkbox(
+                        checked = runtime?.composeController?.isComposeModeActive == true,
+                        onCheckedChange = null,
+                    )
+                },
+                enabled = runtime?.composeController != null,
+                onClick = {
+                    onExpandedChange(false)
+                    runtime?.composeController?.let {
+                        it.toggleComposeMode()
+                        it.syncImeShortcutInputMode(ImeShortcutInputMode.FORCE_ASCII)
+                    }
+                },
+            )
+            if (pluginActions.isNotEmpty()) {
+                HorizontalDivider()
+                pluginActions.forEach { pluginAction ->
+                    val running = pluginActionRunning(pluginAction)
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(pluginAction.action.title.resolve())
+                                PluginSourceLine(pluginAction.plugin.manifest.name)
+                            }
+                        },
+                        enabled = !running,
+                        trailingIcon = if (running) {
+                            {
+                                CircularProgressIndicator(
+                                    Modifier.size(INLINE_PROGRESS_SIZE),
+                                    strokeWidth = 2.dp,
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        onClick = {
+                            onExpandedChange(false)
+                            onPluginAction(pluginAction)
+                        },
+                    )
+                }
+                HorizontalDivider()
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.close_session), color = MaterialTheme.colorScheme.error) },
+                onClick = {
+                    onExpandedChange(false)
+                    onCloseSession()
+                },
+            )
+        }
+    }
+}
+
+/** The extra keys rows and, at their end, the soft keyboard toggle. */
+@Composable
+private fun ExtraKeysBar(
+    rows: List<List<ExtraCell>>,
+    /** The session's one-shot modifiers, so held CTRL and ALT show; null before the session has a screen. */
+    modifiers: SessionModifierManager?,
+    background: Color,
+    activeBackground: Color,
+    color: Color,
+    onKey: (String) -> Unit,
+    onPluginKey: (PluginExtraKey) -> Unit,
+    pluginKeyRunning: (PluginExtraKey) -> Boolean,
+    imeVisible: Boolean,
+    keyboardLabel: String,
+    onToggleKeyboard: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().background(background).height(46.dp * rows.size),
+    ) {
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            rows.forEach { row ->
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    row.forEach { cell ->
+                        val pluginKey = cell.pluginKey
+                        val busy = pluginKey != null && pluginKeyRunning(pluginKey)
+                        ExtraKey(
+                            cell.label,
+                            active = (cell.label == "CTRL" && modifiers?.ctrl == true) ||
+                                (cell.label == "ALT" && modifiers?.alt == true),
+                            activeBackground = activeBackground,
+                            onClick = if (pluginKey == null) {
+                                { onKey(cell.label) }
+                            } else {
+                                {
+                                    // Scripts and pages are not session input, so a running AI command
+                                    // or a dropped link does not block them.
+                                    if (!busy) onPluginKey(pluginKey)
+                                }
+                            },
+                            icon = cell.icon,
+                            spokenLabel = cell.label.ifEmpty { cell.pluginName },
+                            busy = busy,
+                            color = color,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
+                    }
+                }
+            }
+        }
+        Box(
+            Modifier.width(56.dp).fillMaxHeight()
+                .actionRow(onClickLabel = keyboardLabel, onClick = onToggleKeyboard)
+                .semantics { contentDescription = keyboardLabel },
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.material3.Icon(
+                androidx.compose.ui.res.painterResource(
+                    if (imeVisible) R.drawable.ic_keyboard_hide else R.drawable.ic_keyboard,
+                ),
+                contentDescription = null,
+                tint = color,
+            )
         }
     }
 }
