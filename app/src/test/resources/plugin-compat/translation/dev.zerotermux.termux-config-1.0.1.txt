@@ -1,0 +1,3 @@
+plugin dev.zerotermux.termux-config
+region terminal.menu@1 may modify-result
+  terminalActions.load modify-result script

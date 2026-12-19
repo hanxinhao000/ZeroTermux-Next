@@ -1,0 +1,3 @@
+plugin dev.zerotermux.test.dependency
+facility exported-operation
+  exports.echo script

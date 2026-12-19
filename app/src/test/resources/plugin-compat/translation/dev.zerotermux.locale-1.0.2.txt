@@ -1,0 +1,9 @@
+plugin dev.zerotermux.locale
+region environment.details@1 may modify-result
+  environmentActions.language modify-result
+  infoRows.language modify-result script
+facility plugin-interface
+  panels.language script
+capability network
+capability modify-files
+capability background

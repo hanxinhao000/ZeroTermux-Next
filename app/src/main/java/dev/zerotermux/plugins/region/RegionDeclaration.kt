@@ -24,7 +24,8 @@ internal sealed interface RegionSource {
      * Translated at load time from a schema 2 manifest. Such links stay innermost, in plugin
      * id order, so old hooks see the arguments that really run and keep their count and
      * timing. [contributions] are the manifest key paths the declaration stands for, such as
-     * `hooks.environment.beforeStart`, in manifest order.
+     * `hooks.environment.beforeStart`, in the translation table's order: key by key, each
+     * key's entries in manifest order.
      */
     data class Schema2(val contributions: List<String>) : RegionSource
 
