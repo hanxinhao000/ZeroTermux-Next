@@ -28,9 +28,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import org.connectbot.terminal.TerminalMouseMode
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -92,7 +89,7 @@ internal fun TerminalSurface(
      * mode, where a double tap is Tab). Programs that take the mouse keep every tap.
      */
     onToggleChrome: (() -> Unit)? = null,
-    /** What the screen reader's custom action on the terminal does, since a double tap is its own gesture. */
+    /** Label of the screen reader action that does the same, since a double tap is the reader's own gesture. */
     chromeActionLabel: String = "",
     modifier: Modifier = Modifier,
 ) {
@@ -135,11 +132,7 @@ internal fun TerminalSurface(
     // termlib draws the first cell flush with its bounds, so the cursor touched the top bar and
     // text the screen edge; a margin in the terminal's own color keeps it off both.
     Box(
-        modifier.background(background).clipToBounds().semantics {
-            if (currentOnToggleChrome != null) {
-                customActions = listOf(CustomAccessibilityAction(chromeActionLabel) { currentOnToggleChrome?.invoke(); true })
-            }
-        }.pointerInput(Unit) {
+        modifier.background(background).clipToBounds().pointerInput(Unit) {
             awaitEachGesture {
                 val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 var pinching = false
@@ -238,6 +231,7 @@ internal fun TerminalSurface(
                 resizeSuspended = resizeSuspended,
                 gestureMode = gestureMode,
                 onToggleChrome = onToggleChrome,
+                toggleChromeLabel = chromeActionLabel,
                 onGestureKey = { label ->
                     gestureHint = label
                     gestureHintSeq++
