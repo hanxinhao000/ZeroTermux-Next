@@ -1,8 +1,10 @@
 package dev.zerotermux.plugins.region
 
 import dev.zerotermux.plugins.ContributionKind
+import dev.zerotermux.plugins.DeclaredChanges
 import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.PluginCapability
+import dev.zerotermux.plugins.PluginExecChange
 import dev.zerotermux.plugins.PluginHookEvent
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.host.HostCapability
@@ -278,6 +280,28 @@ private fun link(
 
 private fun using(key: Schema2Key, entry: String?, facility: Schema2Facility, runsScript: Boolean) =
     Schema2Part(key, entry, Schema2Use.Facility(facility), runsScript)
+
+/**
+ * What the plugin changes as "What it changes" lists it, derived from the translation alone:
+ * the kinds its contributions show under, what its scripts may do, its phone capabilities.
+ * It must equal [dev.zerotermux.plugins.declaredChanges] for the same manifest; the
+ * compatibility tests hold the two together.
+ */
+internal fun Schema2Translation.declaredChanges(): DeclaredChanges {
+    val kinds = parts.mapNotNullTo(HashSet()) { it.key.kind }
+    return DeclaredChanges(
+        ui = ContributionKind.entries.filter { it in kinds },
+        exec = buildList {
+            if (PluginCapability.Network in capabilities) add(PluginExecChange.AccessNetwork)
+            if (PluginCapability.ModifyFiles in capabilities) add(PluginExecChange.ModifyFiles)
+            if (modifyEnvironment) add(PluginExecChange.ModifyEnvironment)
+            if (PluginCapability.Background in capabilities) add(PluginExecChange.RunInBackground)
+            // Only contributions count: exported operations run when another plugin calls them.
+            if (parts.any { it.runsScript && it.key.kind != null }) add(PluginExecChange.RunScripts)
+        },
+        hostCapabilities = HostCapability.entries.filter { it in hostCapabilities },
+    )
+}
 
 /** The manifest's spelling of an execution capability. */
 private val PluginCapability.wireName: String
