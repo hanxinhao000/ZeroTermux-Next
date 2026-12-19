@@ -19,6 +19,8 @@
   I ran and verified these changes myself, can explain each modification, and am responsible for them
 - [ ] `./gradlew :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkNativeAlignment` 通过，没有新增 lint 错误
   Passes with no new lint errors
+- [ ] 本 PR 不含界面改动；含界面改动时，已得到界面与交互设计者 [gougego](https://github.com/gougego) 的许可，并在上面写明在哪里得到的许可
+  This PR has no interface changes; if it does, the UI and interaction designer [gougego](https://github.com/gougego) approved them, and where the approval was given is stated above
 - [ ] 界面改动已检查简体中文和英语、浅色和深色；改动布局时也检查了 150% 字号和横屏；已打开 TalkBack 只用读屏走过改动涉及的流程
   Interface changes checked in Simplified Chinese and English, light and dark; layout changes also checked at 150% font size and in landscape; the changed flows walked through with TalkBack only
 - [ ] 新文案同时写进了中文和英文资源
