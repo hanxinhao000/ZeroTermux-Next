@@ -71,8 +71,8 @@ internal fun resolveReplacers(
 /**
  * [registrations] of one region in chain order, outermost first. Schema 3 links come first,
  * by tier, then the person's order ([personOrder] lists plugin ids; listed plugins precede
- * unlisted ones), then install time, then plugin id. Schema 2 links follow, fixed innermost
- * in plugin id order — the order old hooks run in today — with a translated replacer (a
+ * unlisted ones), then install time, then plugin id. Translated links follow
+ * ([RegionRegistration.innermost]), fixed innermost in plugin id order — the order old hooks run in today — with a translated replacer (a
  * schema 2 runtime) last because it stands in for the host's own implementation, which old
  * hooks always preceded.
  */
@@ -82,8 +82,8 @@ internal fun chainOrder(
 ): List<RegionRegistration> {
     val rank = personOrder.withIndex().associate { (index, id) -> id to index }
     return registrations.sortedWith { a, b ->
-        val aOld = a.declaration.source is RegionSource.Schema2
-        val bOld = b.declaration.source is RegionSource.Schema2
+        val aOld = a.innermost
+        val bOld = b.innermost
         when {
             aOld != bOld -> aOld.compareTo(bOld)
             aOld -> compareValuesBy(a, b, { it.replaces }, { it.pluginId })
@@ -114,12 +114,19 @@ internal data class RegionChain(
     val superseded: List<SupersededReplacer>,
     /** Replacers left out until the person chooses between them, in chain order. */
     val undecided: List<String>,
+    /**
+     * Every link that applied, left-out replacers included, in chain order: what a call's
+     * trace lists, so a person can see who was skipped and why.
+     */
+    val applied: List<RegionRegistration> = links,
 )
 
 /**
  * The chain for one call in [region] through [registrations], the ones that apply to the
- * call. Replacers that lose or stay undecided are left out entirely: a replacer the
- * person did not choose does not take effect in the region at all.
+ * call. Replacing links that lose or stay undecided are left out entirely: a replacer the
+ * person did not choose does not take effect in the region at all. Only replacing links
+ * compete; the same plugin's other link in the region (a translated hook beside a runtime)
+ * keeps running.
  */
 internal fun resolveChain(
     region: RegionId,
@@ -127,20 +134,22 @@ internal fun resolveChain(
     choices: RegionChoices,
 ): RegionChain {
     val ordered = chainOrder(registrations, choices.order[region].orEmpty())
-    val replacers = ordered.filter { it.replaces }.map { it.pluginId }
+    val replacers = ordered.filter { it.replaces }.map { it.pluginId }.distinct()
     return when (val resolution = resolveReplacers(replacers, choices.preferences[region].orEmpty())) {
-        ReplacerResolution.None -> RegionChain(region, ordered, emptyList(), emptyList())
+        ReplacerResolution.None -> RegionChain(region, ordered, emptyList(), emptyList(), ordered)
         is ReplacerResolution.Settled -> RegionChain(
             region = region,
-            links = ordered.filter { it.pluginId !in resolution.superseded },
+            links = ordered.filterNot { it.replaces && it.pluginId in resolution.superseded },
             superseded = resolution.superseded.map { SupersededReplacer(it, resolution.winner) },
             undecided = emptyList(),
+            applied = ordered,
         )
         is ReplacerResolution.Undecided -> RegionChain(
             region = region,
-            links = ordered.filter { it.pluginId !in resolution.candidates },
+            links = ordered.filterNot { it.replaces && it.pluginId in resolution.candidates },
             superseded = emptyList(),
             undecided = resolution.candidates,
+            applied = ordered,
         )
     }
 }

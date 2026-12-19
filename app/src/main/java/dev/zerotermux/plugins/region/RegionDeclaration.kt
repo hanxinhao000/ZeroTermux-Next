@@ -1,5 +1,7 @@
 package dev.zerotermux.plugins.region
 
+import dev.zerotermux.plugins.InterceptPhase
+
 /**
  * Where a plugin's link sits among the others in a region. Three tiers rather than free
  * numbers so plugins cannot outbid each other for the outermost place; inside a tier the
@@ -112,6 +114,22 @@ internal fun RegionCatalog.issuesWith(declarations: List<RegionDeclaration>): Li
     }
 }
 
+/** Who carries out a link when a call reaches it. */
+internal sealed interface RegionLinkForm {
+    /**
+     * A schema 2 style contribution the host carries out itself: a lifecycle hook that
+     * observes, or a runtime whose scripts start and stop its environments in place of the
+     * host's implementation. Fixed innermost, whichever schema the manifest has.
+     */
+    data object Translated : RegionLinkForm
+
+    /** A static `intercepts` entry, handled by one-shot runs of [script] in [phases]. */
+    data class Script(val script: String, val phases: Set<InterceptPhase>) : RegionLinkForm
+
+    /** Registered by the plugin's running program, which answers `hook/invoke`. */
+    data object Program : RegionLinkForm
+}
+
 /**
  * One live link: a plugin taking part in a region with [behaviors], which never exceed its
  * [declaration]'s bound.  */
@@ -124,14 +142,24 @@ internal data class RegionRegistration(
     /**
      * The environment whose program instance made this link, or null for a link that reaches
      * every environment (translated schema 2 contributions and static script entries). A
-     * plugin has at most one registration per region and environment.
+     * plugin has at most one registration per region and environment, except that translated
+     * contributions keep their observing and their replacing link apart (see
+     * [dev.zerotermux.plugins.data.PluginRegionRegistry.register]).
      */
     val environmentId: Long? = null,
     /** The sessions the link takes part in, or null for all sessions of its environment. */
     val sessions: Set<Long>? = null,
+    val form: RegionLinkForm = RegionLinkForm.Program,
 ) {
     val region: RegionId get() = declaration.region
     val replaces: Boolean get() = RegionBehavior.Replace in behaviors
+
+    /**
+     * Whether the link sits fixed innermost: translated from schema 2 style keys, which the
+     * host carries out after every schema 3 link let the call through.
+     */
+    val innermost: Boolean
+        get() = form == RegionLinkForm.Translated || declaration.source is RegionSource.Schema2
 
     /** Whether the link reaches a call in [environment], optionally in [session]. */
     fun reaches(environment: Long, session: Long? = null): Boolean =
