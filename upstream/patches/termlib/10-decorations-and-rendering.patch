@@ -1,0 +1,745 @@
+diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+index 23c9c21..7cdfad7 100644
+--- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
++++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+@@ -28,6 +28,8 @@ import android.text.TextPaint
+ import android.view.KeyEvent
+ import androidx.annotation.VisibleForTesting
+ import androidx.compose.animation.core.Animatable
++import androidx.compose.animation.core.animateFloatAsState
++import androidx.compose.animation.core.tween
+ import androidx.compose.animation.splineBasedDecay
+ import androidx.compose.foundation.Canvas
+ import androidx.compose.foundation.background
+@@ -288,6 +290,29 @@ private const val CURLY_UNDERLINE_AMPLITUDE = 1.5f
+  */
+ private const val DOUBLE_UNDERLINE_SPACING = 2f
+ 
++/** Width of the mark a prompt decoration draws at the start of its row. */
++private val PROMPT_MARK_WIDTH = 2.dp
++
++private val SCROLLBAR_WIDTH = 4.dp
++private val SCROLLBAR_INSET = 2.dp
++private val SCROLLBAR_MIN_THUMB = 24.dp
++
++/** The scroll position bar: the thumb covers the visible rows' share of history plus screen. */
++private fun DrawScope.drawScrollbar(history: Int, rows: Int, scrollbackPosition: Int, color: Color) {
++    if (history <= 0 || rows <= 0) return
++    val total = history + rows
++    val thumb = (size.height * rows / total).coerceAtLeast(SCROLLBAR_MIN_THUMB.toPx()).coerceAtMost(size.height)
++    val first = (history - scrollbackPosition).coerceIn(0, history)
++    val top = (size.height - thumb) * first / history
++    val width = SCROLLBAR_WIDTH.toPx()
++    drawRoundRect(
++        color = color,
++        topLeft = Offset(size.width - width - SCROLLBAR_INSET.toPx(), top),
++        size = Size(width, thumb),
++        cornerRadius = CornerRadius(width / 2f),
++    )
++}
++
+ /**
+  * Terminal - A Jetpack Compose terminal screen component.
+  *
+@@ -334,6 +359,11 @@ private const val DOUBLE_UNDERLINE_SPACING = 2f
+  * @param accessibilityOptions Preferences for feedback, initial accessibility focus, and visible review controls.
+  * @param onAccessibilityControllerAvailable Receives main-thread controls for frozen output review.
+  * @param accessibilityState Optional session-owned review state retained across terminal views.
++ * @param decorations Display rules applied while drawing: links, highlights and prompt marks. They never
++ *                    change the emulator's cells, so copying and the screen reader keep the real output.
++ * @param onDecorationClick Receives taps on a clickable decoration; they take priority over hyperlinks.
++ * @param cursorShape Draws the cursor in this shape whatever the program asked for; null follows the program.
++ * @param scrollbar Shows a scroll position bar while the view is in history; null shows none.
+  */
+ @Composable
+ fun Terminal(
+@@ -368,6 +398,10 @@ fun Terminal(
+     accessibilityOptions: TerminalAccessibilityOptions = TerminalAccessibilityOptions(),
+     onAccessibilityControllerAvailable: ((TerminalAccessibilityController) -> Unit)? = null,
+     accessibilityState: TerminalAccessibilityState? = null,
++    decorations: TerminalDecorations = TerminalDecorations.None,
++    onDecorationClick: (TerminalDecorationClick) -> Unit = {},
++    cursorShape: TerminalCursorShape? = null,
++    scrollbar: TerminalScrollbar? = null,
+ ) {
+     if (LocalInspectionMode.current) {
+         TerminalPreview(modifier, backgroundColor, foregroundColor)
+@@ -407,6 +441,10 @@ fun Terminal(
+         accessibilityOptions = accessibilityOptions,
+         onAccessibilityControllerAvailable = onAccessibilityControllerAvailable,
+         accessibilityState = accessibilityState,
++        decorations = decorations,
++        onDecorationClick = onDecorationClick,
++        cursorShape = cursorShape,
++        scrollbar = scrollbar,
+     )
+ }
+ 
+@@ -513,6 +551,10 @@ internal fun TerminalWithAccessibility(
+     accessibilityOptions: TerminalAccessibilityOptions = TerminalAccessibilityOptions(),
+     onAccessibilityControllerAvailable: ((TerminalAccessibilityController) -> Unit)? = null,
+     accessibilityState: TerminalAccessibilityState? = null,
++    decorations: TerminalDecorations = TerminalDecorations.None,
++    onDecorationClick: (TerminalDecorationClick) -> Unit = {},
++    cursorShape: TerminalCursorShape? = null,
++    scrollbar: TerminalScrollbar? = null,
+ ) {
+     if (terminalEmulator !is TerminalEmulatorImpl) {
+         Box(
+@@ -812,6 +854,17 @@ internal fun TerminalWithAccessibility(
+             strokeWidth = 1f
+         }
+     }
++    val decorationCache = remember(decorations) {
++        val handler = android.os.Handler(android.os.Looper.getMainLooper())
++        DecorationCache(decorations) { handler.post(it) }
++    }
++    val currentDecorationCache by rememberUpdatedState(decorationCache)
++    val currentOnDecorationClick by rememberUpdatedState(onDecorationClick)
++    val scrollbarAlpha by animateFloatAsState(
++        targetValue = if (scrollbar != null && (screenState.scrollbackPosition > 0 || isUserScrolling)) 1f else 0f,
++        animationSpec = tween(scrollbar?.fadeMillis ?: 0),
++        label = "scrollbar",
++    )
+ 
+     // Scroll animation state
+     val scrollOffset = remember(terminalEmulator) { Animatable(0f) }
+@@ -1783,8 +1836,12 @@ internal fun TerminalWithAccessibility(
+                                             textPaint.logicalColumn(screenState, tapRow, tapCol, baseCharWidth),
+                                             terminalEmulator.autoDetectUrls,
+                                         )
++                                        val decorationClick = currentDecorationCache.viewport(screenState)
++                                            ?.clickAt(tapRow, textPaint.logicalColumn(screenState, tapRow, tapCol, baseCharWidth))
+ 
+-                                        if (hyperlinkUrl != null) {
++                                        if (decorationClick != null) {
++                                            currentOnDecorationClick(decorationClick)
++                                        } else if (hyperlinkUrl != null) {
+                                             // User tapped on a hyperlink
+                                             currentOnHyperlinkClick(hyperlinkUrl)
+                                         } else if (terminalEmulator.mouseMode != TerminalMouseMode.NONE) {
+@@ -1871,7 +1928,7 @@ internal fun TerminalWithAccessibility(
+                                     cursorLine.cells.width(cursorCol).coerceAtLeast(1),
+                                     baseCharWidth,
+                                     baseCharHeight,
+-                                    snapshot.cursorShape,
++                                    cursorShape?.shape ?: snapshot.cursorShape,
+                                     textPaint.resolvedRtl(screenState, snapshot.cursorRow, cursorCol, baseCharWidth),
+                                 ),
+                             )
+@@ -1919,6 +1976,7 @@ internal fun TerminalWithAccessibility(
+                         selectionManager = selectionManager,
+                         selectionBackgroundColor = selectionBackgroundColor,
+                         selectionForegroundColor = selectionForegroundColor,
++                        decorations = decorationCache,
+                     )
+                 }
+ 
+@@ -1975,6 +2033,10 @@ internal fun TerminalWithAccessibility(
+                             }
+                         }
+                     }
++
++                    if (scrollbar != null && scrollbarAlpha > 0f) {
++                        drawScrollbar(snapshot.scrollback.size, snapshot.rows, screenState.scrollbackPosition, scrollbar.color.copy(alpha = scrollbar.color.alpha * scrollbarAlpha))
++                    }
+                 }
+             }
+ 
+@@ -2039,6 +2101,7 @@ internal fun TerminalWithAccessibility(
+                 foregroundColor = foregroundColor,
+                 selectionManager = selectionManager,
+                 autoDetectUrls = terminalEmulator.autoDetectUrls,
++                decorations = decorationCache,
+                 componentWidth = availableWidth,
+                 componentHeight = availableHeight,
+                 selectionBackgroundColor = selectionBackgroundColor,
+@@ -2267,6 +2330,7 @@ private fun TerminalRows(
+     selectionManager: SelectionManager,
+     selectionBackgroundColor: Color,
+     selectionForegroundColor: Color,
++    decorations: DecorationCache,
+ ) {
+     val rowCount by remember(screenState) { derivedStateOf { screenState.snapshot.rows } }
+     Canvas(Modifier.fillMaxSize()) { TerminalFrameTrace.draw(screenState.snapshot) }
+@@ -2292,6 +2356,7 @@ private fun TerminalRows(
+                         backgroundsOnly = backgrounds,
+                         shapedLine = (textPaint as? TerminalTextPaint)?.layout(screenState, row, charWidth, forDrawing = true),
+                         selectionRow = screenState.visibleLineIndex(row),
++                        decorations = decorations.viewport(screenState)?.row(row),
+                     )
+                 }
+             }
+@@ -2319,6 +2384,7 @@ internal fun DrawScope.drawLine(
+     belowLine: TerminalLine? = null,
+     shapedLine: ShapedLine? = null,
+     selectionRow: Int = row,
++    decorations: RowDecorations? = null,
+ ) {
+     // Standalone callers need the same final-pixel effect as a complete terminal.
+     if (backgroundsOnly == null) {
+@@ -2328,7 +2394,7 @@ internal fun DrawScope.drawLine(
+                     line, row, charWidth, charHeight, charBaseline, textPaint, underlinePaint,
+                     defaultFg, defaultBg, selectionManager, autoDetectUrls, detectedUrls,
+                     selectionBackgroundColor, selectionForegroundColor, backgrounds, aboveLine, belowLine,
+-                    shapedLine, selectionRow,
++                    shapedLine, selectionRow, decorations,
+                 )
+             }
+         }
+@@ -2374,15 +2440,19 @@ internal fun DrawScope.drawLine(
+             val selected = activeSelection?.let {
+                 it.isCellSelected(selectionRow, col, line) || (width == 2 && it.isCellSelected(selectionRow, col + 1, line))
+             } == true
++            val decorated = decorations?.styleAt(col)?.background ?: Color.Unspecified
+             val color = if (selected) {
+                 selectionBackgroundColor.takeUnless { it == Color.Unspecified } ?: Color(0xFFB3D7FF)
++            } else if (decorated != Color.Unspecified) {
++                decorated
+             } else if (cells.flags(col) and 32 != 0) {
+                 cells.foreground(col)
+             } else {
+                 cells.background(col)
+             }
+             val x = visualCol * charWidth
+-            val visible = !behindBackground || selected || cells.flags(col) and 32 != 0 || cells.flags(col) and CellData.DEFAULT_BACKGROUND == 0
++            val visible = !behindBackground || selected || decorated != Color.Unspecified ||
++                cells.flags(col) and 32 != 0 || cells.flags(col) and CellData.DEFAULT_BACKGROUND == 0
+             if (color != runColor || visible != runVisible) {
+                 if (runEnd > runStart && runVisible) drawRect(runColor, Offset(runStart, y), Size(runEnd - runStart, charHeight))
+                 runColor = color
+@@ -2392,6 +2462,9 @@ internal fun DrawScope.drawLine(
+             runEnd = (visualCol + width) * charWidth
+         }
+         if (runEnd > runStart && runVisible) drawRect(runColor, Offset(runStart, y), Size(runEnd - runStart, charHeight))
++        // Under the glyphs, so a prompt's first character stays readable over the mark.
++        val marker = decorations?.marker ?: Color.Unspecified
++        if (marker != Color.Unspecified) drawRect(marker, Offset(0f, y), Size(PROMPT_MARK_WIDTH.toPx(), charHeight))
+         return
+     }
+     val canvas = drawContext.canvas.nativeCanvas
+@@ -2403,7 +2476,8 @@ internal fun DrawScope.drawLine(
+     var paintedArgb = 0
+     var paintedStyle = -1
+     var boxRenderer: TerminalBoxDrawing? = null
+-    val plainForeground = activeSelection == null && detectedUrls == null && !autoDetectUrls && line.semanticSegments.isEmpty()
++    val plainForeground = activeSelection == null && detectedUrls == null && !autoDetectUrls && line.semanticSegments.isEmpty() &&
++        decorations?.hasMatches != true
+     var drawnUntil = 0
+     for (col in 0 until cells.size) {
+         if (col < drawnUntil) continue
+@@ -2417,24 +2491,28 @@ internal fun DrawScope.drawLine(
+             it.isCellSelected(selectionRow, col, line) || (width == 2 && it.isCellSelected(selectionRow, col + 1, line))
+         } == true
+         val reversed = flags and 32 != 0
++        val decoration = if (isSelected) null else decorations?.styleAt(col)
+         val fg = if (isSelected) {
+             selectionForegroundColor.takeUnless { it == Color.Unspecified } ?: Color.Black
++        } else if (decoration != null && decoration.foreground != Color.Unspecified) {
++            decoration.foreground
+         } else if (reversed) {
+             cells.background(col)
+         } else {
+             cells.foreground(col)
+         }
+         val hyperlink = detectedUrls?.getOrNull(col) != null ||
+-            ((autoDetectUrls || line.semanticSegments.isNotEmpty()) && line.getHyperlinkUrlAt(col, autoDetectUrls) != null)
++            ((autoDetectUrls || line.semanticSegments.isNotEmpty()) && line.getHyperlinkUrlAt(col, autoDetectUrls) != null) ||
++            decoration?.underline == true
+         if (!cells.blank(col) && !cells.placeholder(col)) {
+             if (fg != paintedColor) {
+                 paintedArgb = fg.toArgb()
+                 textPaint.color = paintedArgb
+                 paintedColor = fg
+             }
+-            val style = flags and 9
++            val style = (flags and 9) or (if (decoration?.bold == true) 1 else 0)
+             if (style != paintedStyle) {
+-                textPaint.isFakeBoldText = flags and 1 != 0
++                textPaint.isFakeBoldText = style and 1 != 0
+                 textPaint.textSkewX = if (flags and 8 != 0) -0.25f else 0f
+                 paintedStyle = style
+             }
+@@ -2784,6 +2862,7 @@ private fun MagnifyingGlass(
+     foregroundColor: Color,
+     selectionManager: SelectionManager,
+     autoDetectUrls: Boolean = false,
++    decorations: DecorationCache? = null,
+     componentWidth: Int = 0,
+     componentHeight: Int = 0,
+     selectionBackgroundColor: Color = Color.Unspecified,
+@@ -2883,6 +2962,7 @@ private fun MagnifyingGlass(
+                                     backgroundsOnly = backgrounds,
+                                     shapedLine = (textPaint as? TerminalTextPaint)?.layout(screenState, row, baseCharWidth),
+                                     selectionRow = screenState.visibleLineIndex(row),
++                                    decorations = decorations?.viewport(screenState)?.row(row),
+                                 )
+                             }
+                         }
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalDecorations.kt b/lib/src/main/java/org/connectbot/terminal/TerminalDecorations.kt
+new file mode 100644
+index 0000000..6db758d
+--- /dev/null
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalDecorations.kt
+@@ -0,0 +1,415 @@
++/*
++ * ConnectBot Terminal
++ * Copyright 2026 ZeroTermux-Next contributors
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.connectbot.terminal
++
++import androidx.compose.runtime.Immutable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.graphics.Color
++
++/**
++ * How a decoration draws the cells it covers. Unspecified colors and false flags keep what the
++ * program asked for, so a rule that only underlines leaves the colors alone.
++ */
++@Immutable
++data class TerminalDecorationStyle(
++    val foreground: Color = Color.Unspecified,
++    val background: Color = Color.Unspecified,
++    val bold: Boolean = false,
++    val underline: Boolean = false,
++)
++
++/**
++ * Finds the matches of a pattern rule in the text of one logical line. It runs on the main
++ * thread while the terminal draws, so it must take time linear in the text: a backtracking
++ * regular expression can take exponential time on one line and freeze the screen.
++ */
++fun interface TerminalTextMatcher {
++    /** The first match starting at or after [from], as a range of [text] indexes, or null. */
++    fun find(text: String, from: Int): IntRange?
++}
++
++/**
++ * One display rule. Rules are applied while drawing only: the emulator's bytes, cells, scrollback
++ * and everything read from them (copying, the screen reader, an assistant reading the screen)
++ * stay the real output.
++ */
++@Immutable
++sealed interface TerminalDecorationRule {
++    /** Reported with a tap, so the host knows which of its rules was hit. */
++    val id: String
++
++    /**
++     * Text [matcher] finds in a logical line: rows joined across soft wraps, so a link wrapped
++     * onto the next row is one match. [clickable] reports taps on a match to the host.
++     */
++    data class Pattern(
++        override val id: String,
++        val matcher: TerminalTextMatcher,
++        val style: TerminalDecorationStyle,
++        val clickable: Boolean = false,
++    ) : TerminalDecorationRule
++
++    /**
++     * OSC 8 hyperlinks the program printed. Without [clickable] a tap still opens the link the
++     * usual way; with it the tap is reported to the host with the link's address instead.
++     */
++    data class Osc8Links(
++        override val id: String,
++        val style: TerminalDecorationStyle,
++        val clickable: Boolean = false,
++    ) : TerminalDecorationRule
++
++    /**
++     * A mark at the start of each row where shell integration (OSC 133) reported a prompt.
++     * Rows from a shell without the integration carry no prompt and get no mark.
++     */
++    data class PromptMarks(
++        override val id: String,
++        val color: Color,
++    ) : TerminalDecorationRule
++}
++
++/** A tap on a clickable decoration: the rule, and the text it matched or the OSC 8 address. */
++@Immutable
++data class TerminalDecorationClick(val ruleId: String, val text: String)
++
++/**
++ * A checked set of decoration rules for [Terminal]. Earlier rules win where matches overlap.
++ *
++ * Matching is cached by line text, so output that scrolls past or repeats costs a lookup per
++ * row. Lines not seen before are matched within [FRAME_BUDGET_NANOS] per frame; the ones left
++ * over draw plain and are decorated in the next frames, so a flood of new output never costs a
++ * frame more than the budget, whatever the rules.
++ *
++ * Use from the main thread: matching happens while the terminal draws.
++ */
++class TerminalDecorations private constructor(
++    internal val rules: List<TerminalDecorationRule>,
++) {
++    private val hasPatterns = rules.any { it is TerminalDecorationRule.Pattern }
++    private val scratch = StringBuilder()
++    private val matchCache = object : LinkedHashMap<String, IntArray>(64, 0.75f, true) {
++        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, IntArray>?): Boolean = size > CACHED_LINES
++    }
++
++    internal val isEmpty: Boolean get() = rules.isEmpty()
++
++    companion object {
++        /** Rules one terminal applies at most: two plugins' worth at the region's 32 each. */
++        const val MAX_RULES = 64
++
++        /** Characters of one logical line a pattern rule examines; the rest of a longer line is not matched. */
++        const val MAX_SCAN_LENGTH = 2048
++
++        /** Matches one pattern rule draws in one logical line at most. */
++        const val MAX_MATCHES_PER_LINE = 64
++
++        /** Time one frame spends matching lines it has not seen before. */
++        const val FRAME_BUDGET_NANOS = 2_000_000L
++
++        /** Logical lines whose matches stay cached, a few screens' worth. */
++        private const val CACHED_LINES = 512
++
++        val None = TerminalDecorations(emptyList())
++
++        /** @throws IllegalArgumentException for more than [MAX_RULES] rules or a repeated id */
++        fun of(rules: List<TerminalDecorationRule>): TerminalDecorations {
++            require(rules.size <= MAX_RULES) { "${rules.size} decoration rules, at most $MAX_RULES" }
++            val ids = HashSet<String>()
++            for (rule in rules) require(ids.add(rule.id)) { "decoration rule id ${rule.id} appears twice" }
++            return if (rules.isEmpty()) None else TerminalDecorations(rules)
++        }
++    }
++
++    /**
++     * Decorations for the rows on screen. Lines not matched before are matched until [budgetNanos]
++     * of [clock] have passed; the result is then not [ViewportDecorations.complete].
++     */
++    internal fun decorate(
++        lines: List<TerminalLine>,
++        budgetNanos: Long = FRAME_BUDGET_NANOS,
++        clock: () -> Long = System::nanoTime,
++    ): ViewportDecorations {
++        val builder = ViewportBuilder(lines)
++        val deadline = clock() + budgetNanos
++        var complete = true
++        var start = 0
++        while (start < lines.size) {
++            var end = start
++            while (end + 1 < lines.size && lines[end].softWrapped) end++
++            if (hasPatterns && !decoratePatterns(builder, start, end, deadline, clock)) complete = false
++            start = end + 1
++        }
++        for (index in rules.indices) {
++            when (val rule = rules[index]) {
++                is TerminalDecorationRule.Osc8Links -> for (row in lines.indices) builder.addLinks(row, index, rule)
++                is TerminalDecorationRule.PromptMarks -> for (row in lines.indices) {
++                    if (lines[row].hasPrompt()) builder.mark(row, index, rule.color)
++                }
++                is TerminalDecorationRule.Pattern -> Unit
++            }
++        }
++        return builder.build(complete)
++    }
++
++    /** Adds the pattern matches of rows [first]..[last]; false when they were left for a later frame. */
++    private fun decoratePatterns(builder: ViewportBuilder, first: Int, last: Int, deadline: Long, clock: () -> Long): Boolean {
++        val text = LogicalLineText(builder.lines, first, last, scratch)
++        if (text.value.isEmpty()) return true
++        val found = matchCache[text.value] ?: if (clock() - deadline < 0) {
++            matchAll(text.value).also { matchCache[text.value] = it }
++        } else {
++            return false
++        }
++        var i = 0
++        while (i < found.size) {
++            val rule = rules[found[i]] as TerminalDecorationRule.Pattern
++            builder.addMatch(found[i], rule, text, found[i + 1], found[i + 2])
++            i += 3
++        }
++        return true
++    }
++
++    /** Every pattern rule's matches in [text], as (rule, start, end) triples in rule order. */
++    private fun matchAll(text: String): IntArray {
++        val out = ArrayList<Int>()
++        for (index in rules.indices) {
++            val rule = rules[index] as? TerminalDecorationRule.Pattern ?: continue
++            var from = 0
++            var count = 0
++            while (from <= text.length && count < MAX_MATCHES_PER_LINE) {
++                val range = rule.matcher.find(text, from) ?: break
++                val start = range.first.coerceAtLeast(from)
++                val end = (range.last + 1).coerceAtMost(text.length)
++                if (end <= start) {
++                    from = start + 1
++                    continue
++                }
++                out += index
++                out += start
++                out += end
++                count++
++                from = end
++            }
++        }
++        return out.toIntArray()
++    }
++}
++
++/**
++ * The text of rows [first]..[last] as one string. Built from the cells rather than
++ * [TerminalLine.columnText], which repeats a wide character in its continuation column and so
++ * would hide "错误" from a pattern looking for it. The way back from a character to its cell is
++ * only worked out for lines that have a match, which most lines do not.
++ */
++internal class LogicalLineText(private val lines: List<TerminalLine>, private val first: Int, private val last: Int, scratch: StringBuilder) {
++    val value: String
++    private var rows: IntArray? = null
++    private var columns: IntArray? = null
++
++    init {
++        scratch.setLength(0)
++        walk(scratch) { _, _ -> scratch.length < TerminalDecorations.MAX_SCAN_LENGTH }
++        value = if (scratch.length > TerminalDecorations.MAX_SCAN_LENGTH) {
++            scratch.substring(0, TerminalDecorations.MAX_SCAN_LENGTH)
++        } else {
++            scratch.toString()
++        }
++    }
++
++    /** Appends each cell's text to [text], then calls [each] with its row and column; stops when [each] says so. */
++    private inline fun walk(text: StringBuilder, each: (row: Int, col: Int) -> Boolean) {
++        for (row in first..last) {
++            val cells = lines[row].cells
++            for (col in 0 until cells.size) {
++                if (cells.width(col) == 0) continue
++                if (cells.placeholder(col) || cells.blank(col)) text.append(' ') else cells.appendCellText(text, col)
++                if (!each(row, col)) return
++            }
++        }
++    }
++
++    fun row(index: Int): Int = (rows ?: map().first)[index]
++
++    fun column(index: Int): Int = (columns ?: map().second)[index]
++
++    private fun map(): Pair<IntArray, IntArray> {
++        val rowOf = IntArray(value.length)
++        val colOf = IntArray(value.length)
++        val text = StringBuilder(value.length + 16)
++        var filled = 0
++        walk(text) { row, col ->
++            while (filled < text.length && filled < value.length) {
++                rowOf[filled] = row
++                colOf[filled] = col
++                filled++
++            }
++            filled < value.length
++        }
++        rows = rowOf
++        columns = colOf
++        return rowOf to colOf
++    }
++}
++
++/** One drawn match: which rule, how it looks, and what a tap reports. */
++internal class DecorationMatch(
++    /** The rule's place in the list; earlier rules win where matches overlap. */
++    val ruleIndex: Int,
++    val ruleId: String,
++    val style: TerminalDecorationStyle,
++    val clickable: Boolean,
++    val text: String,
++)
++
++/** The decorations of one row on screen. */
++internal class RowDecorations(
++    private val viewport: ViewportDecorations,
++    /** Per column: index + 1 into the viewport's matches, 0 for none. Null when no match touches the row. */
++    private val cells: IntArray?,
++    /** The prompt mark's color, or [Color.Unspecified] for none. */
++    val marker: Color,
++) {
++    fun matchAt(col: Int): DecorationMatch? {
++        val id = cells?.getOrNull(col) ?: return null
++        return if (id == 0) null else viewport.matches[id - 1]
++    }
++
++    fun styleAt(col: Int): TerminalDecorationStyle? = matchAt(col)?.style
++
++    val hasMatches: Boolean get() = cells != null
++}
++
++internal class ViewportDecorations(
++    val matches: List<DecorationMatch>,
++    /** False when some lines were left for a later frame and draw without their pattern matches. */
++    val complete: Boolean,
++) {
++    internal lateinit var rows: Array<RowDecorations?>
++
++    fun row(row: Int): RowDecorations? = rows.getOrNull(row)
++
++    /** The clickable match under a cell, for a tap. */
++    fun clickAt(row: Int, col: Int): TerminalDecorationClick? {
++        val match = row(row)?.matchAt(col)?.takeIf { it.clickable } ?: return null
++        return TerminalDecorationClick(match.ruleId, match.text)
++    }
++}
++
++private class ViewportBuilder(val lines: List<TerminalLine>) {
++    private val matches = ArrayList<DecorationMatch>()
++    private val cells = arrayOfNulls<IntArray>(lines.size)
++    private val markers = arrayOfNulls<Color>(lines.size)
++    private val markerRules = IntArray(lines.size) { Int.MAX_VALUE }
++
++    /** Claims cells [start, end) of [row] for the latest match unless an earlier rule holds them. */
++    private fun paint(row: Int, start: Int, end: Int) {
++        val width = lines[row].cells.size
++        val target = cells[row] ?: IntArray(width).also { cells[row] = it }
++        val id = matches.size
++        val rule = matches[id - 1].ruleIndex
++        for (col in start.coerceAtLeast(0) until end.coerceAtMost(width)) {
++            val held = target[col]
++            if (held == 0 || matches[held - 1].ruleIndex > rule) target[col] = id
++        }
++    }
++
++    fun addMatch(ruleIndex: Int, rule: TerminalDecorationRule.Pattern, text: LogicalLineText, start: Int, end: Int) {
++        matches += DecorationMatch(ruleIndex, rule.id, rule.style, rule.clickable, text.value.substring(start, end))
++        var index = start
++        while (index < end) {
++            val row = text.row(index)
++            val first = text.column(index)
++            var lastIndex = index
++            while (lastIndex + 1 < end && text.row(lastIndex + 1) == row) lastIndex++
++            val lastCol = text.column(lastIndex)
++            paint(row, first, lastCol + lines[row].cells.width(lastCol).coerceAtLeast(1))
++            index = lastIndex + 1
++        }
++    }
++
++    fun addLinks(row: Int, ruleIndex: Int, rule: TerminalDecorationRule.Osc8Links) {
++        for (segment in lines[row].semanticSegments) {
++            if (segment.semanticType != SemanticType.HYPERLINK) continue
++            val url = segment.metadata
++            if (url.isNullOrEmpty() || segment.startCol >= segment.endCol) continue
++            matches += DecorationMatch(ruleIndex, rule.id, rule.style, rule.clickable, url)
++            paint(row, segment.startCol, segment.endCol)
++        }
++    }
++
++    fun mark(row: Int, ruleIndex: Int, color: Color) {
++        if (ruleIndex < markerRules[row]) {
++            markers[row] = color
++            markerRules[row] = ruleIndex
++        }
++    }
++
++    fun build(complete: Boolean): ViewportDecorations {
++        val viewport = ViewportDecorations(matches, complete)
++        viewport.rows = Array(lines.size) { row ->
++            val marker = markers[row]
++            if (cells[row] == null && marker == null) null else RowDecorations(viewport, cells[row], marker ?: Color.Unspecified)
++        }
++        return viewport
++    }
++}
++
++/**
++ * Remembers the viewport's decorations between frames: rows draw one at a time, and the whole
++ * viewport is decorated once per snapshot and scroll position rather than once per row. When a
++ * frame's budget left lines undecorated, [post] schedules a pass after the frame for the rest.
++ */
++internal class DecorationCache(
++    private val decorations: TerminalDecorations,
++    private val post: (Runnable) -> Unit,
++) {
++    private var revision by mutableIntStateOf(0)
++    private var cachedRevision = -1
++    private var snapshot: TerminalSnapshot? = null
++    private var scrollback = -1
++    private var screen: TerminalScreenState? = null
++    private var cached: ViewportDecorations? = null
++    private var pending = false
++
++    fun viewport(screenState: TerminalScreenState): ViewportDecorations? {
++        if (decorations.isEmpty) return null
++        val current = screenState.snapshot
++        // Read on every call so a draw that saw an incomplete viewport runs again after the catch-up.
++        val wanted = revision
++        if (current !== snapshot || screenState.scrollbackPosition != scrollback || screenState !== screen || wanted != cachedRevision) {
++            val viewport = decorations.decorate(List(current.rows) { screenState.getVisibleLine(it) })
++            cached = viewport
++            snapshot = current
++            scrollback = screenState.scrollbackPosition
++            screen = screenState
++            cachedRevision = wanted
++            if (!viewport.complete && !pending) {
++                pending = true
++                post(
++                    Runnable {
++                        pending = false
++                        revision++
++                    },
++                )
++            }
++        }
++        return cached
++    }
++}
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalDisplayOptions.kt b/lib/src/main/java/org/connectbot/terminal/TerminalDisplayOptions.kt
+new file mode 100644
+index 0000000..d7583f1
+--- /dev/null
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalDisplayOptions.kt
+@@ -0,0 +1,40 @@
++/*
++ * ConnectBot Terminal
++ * Copyright 2026 ZeroTermux-Next contributors
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.connectbot.terminal
++
++import androidx.compose.runtime.Immutable
++import androidx.compose.ui.graphics.Color
++
++/**
++ * A cursor shape the host draws whatever shape the program asked for (DECSCUSR). Only the
++ * drawing changes: the emulator keeps the program's choice.
++ */
++enum class TerminalCursorShape(internal val shape: CursorShape) {
++    Block(CursorShape.BLOCK),
++    Underline(CursorShape.UNDERLINE),
++    Bar(CursorShape.BAR_LEFT),
++}
++
++/**
++ * A scroll position bar along the right edge, shown while the view is in history or being
++ * scrolled and faded in and out over [fadeMillis].
++ */
++@Immutable
++data class TerminalScrollbar(
++    val color: Color,
++    val fadeMillis: Int,
++)

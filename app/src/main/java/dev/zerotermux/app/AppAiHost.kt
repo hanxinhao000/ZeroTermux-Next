@@ -1,6 +1,8 @@
 package dev.zerotermux.app
 
 import android.content.Context
+import android.util.Log
+import dev.zerotermux.BuildConfig
 import dev.zerotermux.ai.data.AiKeyStore
 import dev.zerotermux.ai.data.AiSettingsStore
 import dev.zerotermux.ai.data.AiStores
@@ -9,9 +11,13 @@ import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.ssh.data.SshSessions
 import dev.zerotermux.terminal.TerminalWorkspace
+import dev.zerotermux.terminal.data.TerminalRenderingFile
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Process-wide AI settings, client, and terminal workspace shared between the app UI
@@ -19,6 +25,7 @@ import kotlinx.coroutines.SupervisorJob
  * changes and per-session AI conversations stay unified across phone and browser.
  */
 internal object AppAiHost {
+    private const val TAG = "AppAiHost"
     @Volatile
     private var clientInstance: RealAi? = null
 
@@ -39,6 +46,19 @@ internal object AppAiHost {
             clientInstance ?: RealAi(keys(app), settings(app).settings) { connection, limit ->
                 settings(app).learnContextLength(connection, limit)
             }.also { clientInstance = it }
+        }
+    }
+
+    /** Debug builds only: the internal rendering test entry, read once off the main thread. */
+    private fun applyRenderingFile(app: Context, workspace: TerminalWorkspace) {
+        workspaceScope.launch {
+            try {
+                withContext(Dispatchers.IO) { TerminalRenderingFile.read(app) }?.let(workspace::applyRendering)
+            } catch (e: TerminalRenderingFile.Invalid) {
+                Log.w(TAG, "${TerminalRenderingFile.NAME} not applied: ${e.message}")
+            } catch (e: IOException) {
+                Log.w(TAG, "${TerminalRenderingFile.NAME} could not be read", e)
+            }
         }
     }
 
@@ -63,6 +83,7 @@ internal object AppAiHost {
                         session == null || session.connection == SshConnection.Connected
                     }
                     workspaceInstance = ws
+                    if (BuildConfig.DEBUG_TOOLS) applyRenderingFile(app, ws)
                 }
             }
         }

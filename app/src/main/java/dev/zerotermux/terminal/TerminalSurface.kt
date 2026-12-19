@@ -49,14 +49,15 @@ import androidx.compose.ui.graphics.Color
 import dev.zerotermux.plugins.PluginTerminalColors
 import org.connectbot.terminal.ImeShortcutInputMode
 import org.connectbot.terminal.Terminal
+import org.connectbot.terminal.TerminalScrollbar
 import org.connectbot.terminal.VTermKey
 import org.connectbot.terminal.TerminalAccessibilityOptions
 
 /**
  * The termlib terminal for one session: draws [TerminalRuntime.emulator] with the app's dark
- * colors or the selected plugin scheme, takes keyboard and IME input while [inputEnabled], and
- * reports resizes back to the transport through the runtime. Session chrome — bars, extra keys,
- * dialogs — stays in [TerminalScreen].
+ * colors or the selected plugin scheme and the session's [TerminalRuntime.rendering], takes
+ * keyboard and IME input while [inputEnabled], and reports resizes back to the transport through
+ * the runtime. Session chrome — bars, extra keys, dialogs — stays in [TerminalScreen].
  */
 @Composable
 internal fun TerminalSurface(
@@ -85,6 +86,8 @@ internal fun TerminalSurface(
     modifier: Modifier = Modifier,
 ) {
     val background = terminalColor(terminalColors.background)
+    val foreground = terminalColor(terminalColors.foreground)
+    val rendering = runtime.rendering
     val context = LocalContext.current
     // The app's own monospace font: some phone makers replace the system monospace font with one
     // whose glyphs are not equally wide, which spaced letters unevenly and broke the borders
@@ -118,8 +121,7 @@ internal fun TerminalSurface(
     // termlib's own pinch only magnifies until release; the minimum and maximum equal to the
     // size turn it off, and the gesture here changes the size itself. The new size is applied
     // once on release, so the terminal reflows once instead of on every frame of the pinch.
-    // termlib draws the first cell flush with its bounds, so the cursor touched the top bar and
-    // text the screen edge; a margin in the terminal's own color keeps it off both.
+    // The rendering's padding is drawn in the terminal's own color.
     Box(
         modifier.background(background).clipToBounds().pointerInput(Unit) {
             awaitEachGesture {
@@ -162,7 +164,7 @@ internal fun TerminalSurface(
                     }
                 }
             }
-        }.padding(TERMINAL_MARGIN),
+        }.padding(rendering.padding),
     ) {
         key(runtime) {
             Terminal(
@@ -177,9 +179,9 @@ internal fun TerminalSurface(
                 minFontSize = fontSize.sp,
                 maxFontSize = fontSize.sp,
                 backgroundColor = background,
-                foregroundColor = terminalColor(terminalColors.foreground),
+                foregroundColor = foreground,
                 selectionBackgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-                selectionForegroundColor = terminalColor(terminalColors.foreground),
+                selectionForegroundColor = foreground,
                 keyboardEnabled = inputEnabled,
                 // Let termlib's ImeInputView own initial show once attached, sized and window-focused;
                 // passing false sets imeAllowed=false and fires hideIme() right after entry, aborting
@@ -206,6 +208,16 @@ internal fun TerminalSurface(
                 ),
                 onPasteRequest = onPasteRequest,
                 onComposeControllerAvailable = { runtime.composeController = it },
+                decorations = rendering.decorations,
+                // Clickable decorations are links until rules can carry actions: the matched
+                // text opens like a link the program printed, http and https only.
+                onDecorationClick = { click -> openTerminalUrl(context, click.text) },
+                cursorShape = rendering.cursorShape,
+                scrollbar = if (rendering.scrollbar) {
+                    TerminalScrollbar(foreground.copy(alpha = SCROLLBAR_ALPHA), SHORT_UI_TRANSITION_MS)
+                } else {
+                    null
+                },
             )
         }
         AnimatedVisibility(
@@ -230,8 +242,8 @@ internal fun TerminalSurface(
     }
 }
 
-/** Space between the terminal's cells and the bars and screen edges around it. */
-private val TERMINAL_MARGIN = 4.dp
+/** The scroll position bar in the terminal's text color, faint enough to read text under it. */
+private const val SCROLLBAR_ALPHA = 0.45f
 
 /** Opens http/https links tapped in the terminal; other schemes are ignored to keep untrusted output safe. */
 private fun openTerminalUrl(context: Context, url: String) {

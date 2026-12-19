@@ -128,4 +128,9 @@ internal enum class RegionInvariant(val text: String) {
             "as they are, so the AI, MCP, the remote web page and the screen reader read the " +
             "real output.",
     ),
+    HostRenderOptionsOnly(
+        "Renderer settings choose among the host's own drawing options: font size, cursor " +
+            "shape, padding and the scroll bar. They change only how the terminal is drawn, " +
+            "never the byte stream or the screen content.",
+    ),
 }
