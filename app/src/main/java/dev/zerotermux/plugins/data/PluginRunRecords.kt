@@ -184,7 +184,7 @@ internal class PluginRunRecords(
         // applies here so a caller cannot smuggle bodies into a release build's file.
         val stored = if (recordBodies) record else record.copy(request = null, response = null)
         val kept = (readRawLines(file) + encode(stored)).takeLast(MAX_RECORDS)
-        writeAtomic(file, kept.joinToString("\n", postfix = "\n"))
+        writeFileAtomically(file, kept.joinToString("\n", postfix = "\n"))
     }
 
     private fun readRawLines(file: File): List<String> {
@@ -199,29 +199,6 @@ internal class PluginRunRecords(
         return file.readLines()
             .mapNotNull(::decodeRecord)
             .takeLast(MAX_RECORDS)
-    }
-
-    /** Temp file plus rename in the same directory, so readers never see half a file. */
-    private fun writeAtomic(file: File, content: String) {
-        file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, file.name + TMP_SUFFIX)
-        try {
-            tmp.writeText(content)
-            moveIntoPlace(tmp, file)
-        } finally {
-            if (tmp.exists()) tmp.delete()
-        }
-    }
-
-    private fun moveIntoPlace(tmp: File, target: File) {
-        try {
-            Files.move(
-                tmp.toPath(), target.toPath(),
-                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
-            )
-        } catch (e: AtomicMoveNotSupportedException) {
-            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
     }
 
     private fun encode(record: PluginRunRecord): String {
@@ -358,7 +335,7 @@ internal class PluginRunRecords(
         private const val TAG = "PluginRunRecords"
         private const val DIR_NAME = "plugin-run-records"
         private const val FORMAT_VERSION = 1
-        private const val TMP_SUFFIX = ".tmp"
+        internal const val TMP_SUFFIX = ".tmp"
         private const val TIMESTAMP_PATTERN = "yyyy-MM-dd HH:mm:ss.SSS Z"
         private const val NANOS_PER_MS = 1_000_000L
         private const val TRUNCATED = "...[truncated]"
@@ -387,6 +364,29 @@ internal class PluginRunCall internal constructor(
     internal val startedNanos: Long,
     internal val request: String?,
 )
+
+/** Temp file plus rename in the same directory, so readers never see half a file. */
+internal fun writeFileAtomically(file: File, content: String) {
+    file.parentFile?.mkdirs()
+    val tmp = File(file.parentFile, file.name + PluginRunRecords.TMP_SUFFIX)
+    try {
+        tmp.writeText(content)
+        moveIntoPlace(tmp, file)
+    } finally {
+        if (tmp.exists()) tmp.delete()
+    }
+}
+
+private fun moveIntoPlace(tmp: File, target: File) {
+    try {
+        Files.move(
+            tmp.toPath(), target.toPath(),
+            StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
+        )
+    } catch (e: AtomicMoveNotSupportedException) {
+        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    }
+}
 
 /** The production [PluginRunRecords.log]: a warning to logcat. */
 private fun logcatWarning(tag: String, message: String, error: Throwable?) {
