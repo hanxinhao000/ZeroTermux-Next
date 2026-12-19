@@ -281,7 +281,7 @@ new file mode 100644
 index 0000000..6db758d
 --- /dev/null
 +++ b/lib/src/main/java/org/connectbot/terminal/TerminalDecorations.kt
-@@ -0,0 +1,415 @@
+@@ -0,0 +1,431 @@
 +/*
 + * ConnectBot Terminal
 + * Copyright 2026 ZeroTermux-Next contributors
@@ -431,13 +431,13 @@ index 0000000..6db758d
 +        clock: () -> Long = System::nanoTime,
 +    ): ViewportDecorations {
 +        val builder = ViewportBuilder(lines)
-+        val deadline = clock() + budgetNanos
++        val budget = MatchBudget(budgetNanos, clock)
 +        var complete = true
 +        var start = 0
 +        while (start < lines.size) {
 +            var end = start
 +            while (end + 1 < lines.size && lines[end].softWrapped) end++
-+            if (hasPatterns && !decoratePatterns(builder, start, end, deadline, clock)) complete = false
++            if (hasPatterns && !decoratePatterns(builder, start, end, budget)) complete = false
 +            start = end + 1
 +        }
 +        for (index in rules.indices) {
@@ -453,10 +453,10 @@ index 0000000..6db758d
 +    }
 +
 +    /** Adds the pattern matches of rows [first]..[last]; false when they were left for a later frame. */
-+    private fun decoratePatterns(builder: ViewportBuilder, first: Int, last: Int, deadline: Long, clock: () -> Long): Boolean {
++    private fun decoratePatterns(builder: ViewportBuilder, first: Int, last: Int, budget: MatchBudget): Boolean {
 +        val text = LogicalLineText(builder.lines, first, last, scratch)
 +        if (text.value.isEmpty()) return true
-+        val found = matchCache[text.value] ?: if (clock() - deadline < 0) {
++        val found = matchCache[text.value] ?: if (budget.allowsAnother()) {
 +            matchAll(text.value).also { matchCache[text.value] = it }
 +        } else {
 +            return false
@@ -493,6 +493,22 @@ index 0000000..6db758d
 +            }
 +        }
 +        return out.toIntArray()
++    }
++}
++
++/**
++ * Time a frame may spend matching new lines. The first new line is always matched, however long
++ * the frame took to reach it (a cold start or a slow device), so every frame makes progress.
++ */
++private class MatchBudget(nanos: Long, private val clock: () -> Long) {
++    private val deadline = clock() + nanos
++    private var matchedOne = false
++
++    fun allowsAnother(): Boolean {
++        val inTime = clock() - deadline < 0
++        val first = !matchedOne
++        matchedOne = true
++        return first || inTime
 +    }
 +}
 +
