@@ -10,6 +10,7 @@ import dev.zerotermux.plugins.InfoRowContribution
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.McpToolContribution
 import dev.zerotermux.plugins.McpToolPermission
+import dev.zerotermux.plugins.OnBootContribution
 import dev.zerotermux.plugins.PageContribution
 import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PluginContributions
@@ -528,5 +529,18 @@ class Schema2TranslationTest {
             listOf(declaration(RegionContracts.HomeEntries, setOf(ModifyResult), "shortcuts.quick")),
             translation.declarations,
         )
+    }
+
+
+    @Test
+    fun `boot scripts are boot entries`() {
+        val translation = translate(
+            PluginContributions(onBoot = listOf(OnBootContribution("warm", title = null, script = "scripts/boot.sh"))),
+        )
+        assertEquals(
+            listOf(Schema2Part(Schema2Key.OnBoot, "warm", Schema2Use.Facility(Schema2Facility.BootEntry), true)),
+            translation.parts,
+        )
+        assertEquals(emptyList<RegionDeclaration>(), translation.declarations)
     }
 }

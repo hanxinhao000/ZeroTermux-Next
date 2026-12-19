@@ -27,6 +27,7 @@ internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
     McpTools("mcpTools", ContributionKind.McpTool),
     Hooks("hooks", ContributionKind.Hook),
     Shortcuts("shortcuts", ContributionKind.Shortcut),
+    OnBoot("onBoot", ContributionKind.OnBoot),
 }
 
 /**
@@ -51,6 +52,9 @@ internal enum class Schema2Facility(val wireName: String) {
 
     /** An entry the person can pin to the launcher. */
     LauncherEntry("launcher-entry"),
+
+    /** A script the person can switch on to run after the phone boots. */
+    BootEntry("boot-entry"),
 }
 
 /**
@@ -183,6 +187,9 @@ internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
         contributions.shortcuts.forEach {
             add(supplying(Schema2Key.Shortcuts, it.id, RegionContracts.HomeEntries, runsScript = false))
             add(using(Schema2Key.Shortcuts, it.id, Schema2Facility.LauncherEntry, runsScript = false))
+        }
+        contributions.onBoot.forEach {
+            add(using(Schema2Key.OnBoot, it.id, Schema2Facility.BootEntry, runsScript = true))
         }
     }
     return Schema2Translation(manifest.id, parts)
