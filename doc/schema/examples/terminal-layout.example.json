@@ -1,0 +1,51 @@
+{
+  "format": "terminal-layout@1",
+  "portrait": {
+    "type": "column",
+    "id": "root",
+    "children": [
+      { "type": "toolbar", "id": "bar" },
+      { "type": "statusLines", "id": "status" },
+      { "type": "terminal", "id": "term", "weight": 1 },
+      { "type": "keys", "id": "keys", "followKeyboard": true }
+    ]
+  },
+  "landscape": {
+    "type": "row",
+    "id": "root",
+    "children": [
+      {
+        "type": "column",
+        "id": "main",
+        "weight": 3,
+        "children": [
+          { "type": "toolbar", "id": "bar" },
+          { "type": "terminal", "id": "term", "weight": 1 },
+          { "type": "keys", "id": "keys", "followKeyboard": true }
+        ]
+      },
+      {
+        "type": "tabs",
+        "id": "side",
+        "weight": 1,
+        "children": [
+          {
+            "type": "pluginPage",
+            "id": "dashboard",
+            "page": "dashboard",
+            "label": { "en": "Dashboard", "zh": "概览" }
+          },
+          {
+            "type": "column",
+            "id": "info",
+            "label": { "en": "Sessions", "zh": "会话" },
+            "children": [
+              { "type": "sessionTabs", "id": "sessions" },
+              { "type": "statusLines", "id": "status" }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
