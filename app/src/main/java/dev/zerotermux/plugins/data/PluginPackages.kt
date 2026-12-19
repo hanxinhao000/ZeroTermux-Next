@@ -4,6 +4,7 @@ import android.util.Log
 import dev.zerotermux.common.PathIcon
 import dev.zerotermux.common.PathIconResult
 import dev.zerotermux.common.deleteTree
+import dev.zerotermux.plugins.PageRules
 import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.PluginDataFileKind
 import dev.zerotermux.plugins.PluginManifest
@@ -417,7 +418,11 @@ internal object PluginPackages {
         if (contributions.pages.isNotEmpty()) {
             val targets = (contributions.panels.map { it.id } + contributions.pages.map { it.id }).toSet()
             contributions.pages.forEach { page ->
-                when (val parsed = PluginPages.parse(entryText(archive, page.file) ?: "", targets)) {
+                when (val parsed = PluginPages.parse(
+                    entryText(archive, page.file) ?: "",
+                    targets,
+                    PageRules.forSchema(manifest.schema),
+                )) {
                     is PluginPages.PageResult.Success -> Unit
                     is PluginPages.PageResult.Failure ->
                         return PackageResult.InvalidPageFile(page.file, parsed.problems)

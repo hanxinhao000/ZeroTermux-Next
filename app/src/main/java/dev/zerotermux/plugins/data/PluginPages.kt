@@ -2,6 +2,7 @@ package dev.zerotermux.plugins.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import dev.zerotermux.plugins.PageRules
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PanelOption
 import dev.zerotermux.plugins.PluginButton
@@ -43,7 +44,7 @@ internal object PluginPages {
      * Reads one page file. [targets] is the set of page/panel ids the same plugin declares —
      * `page` actions may only navigate to those.
      */
-    fun parse(json: String, targets: Set<String>): PageResult {
+    fun parse(json: String, targets: Set<String>, rules: PageRules = PageRules.Schema2): PageResult {
         val document = when (val parsed = parseJsonDocument(json)) {
             is JsonDocument.Invalid -> {
                 return PageResult.Failure(
@@ -57,7 +58,7 @@ internal object PluginPages {
                 listOf(PluginPageProblem("", "the page file must be a JSON object")),
             )
         }
-        val reader = Reader(targets)
+        val reader = Reader(targets, componentsFor(rules))
         val page = reader.readPage(document)
         return if (reader.problems.isEmpty()) {
             PageResult.Success(page)
@@ -71,7 +72,10 @@ internal object PluginPages {
         (parse(json, targets) as? PageResult.Success)?.page
 
     /** Accumulates problems while reading; every helper reports and returns a fallback. */
-    private class Reader(private val targets: Set<String>) {
+    private class Reader(
+        private val targets: Set<String>,
+        private val components: Map<String, ComponentSpec>,
+    ) {
         val problems = mutableListOf<PluginPageProblem>()
         private val componentIds = mutableSetOf<String>()
 
@@ -108,11 +112,11 @@ internal object PluginPages {
                     return null
                 }
             }
-            val spec = COMPONENTS[type]
+            val spec = components[type]
             if (spec == null) {
                 problem(
                     "$location.type",
-                    "unknown component type \"$type\"; allowed: ${COMPONENTS.keys.sorted().joinToString(", ")}",
+                    "unknown component type \"$type\"; allowed: ${components.keys.sorted().joinToString(", ")}",
                 )
                 return null
             }
@@ -492,6 +496,14 @@ internal object PluginPages {
     )
 
     private class ComponentSpec(val keys: Set<String>)
+
+    /** Components added by schema 3; none yet, so both rule sets accept the same page files. */
+    private val SCHEMA3_COMPONENTS: Map<String, ComponentSpec> = emptyMap()
+
+    private fun componentsFor(rules: PageRules): Map<String, ComponentSpec> = when (rules) {
+        PageRules.Schema2 -> COMPONENTS
+        PageRules.Schema3 -> COMPONENTS + SCHEMA3_COMPONENTS
+    }
 
     private val COMPONENT_ID = Regex("[A-Za-z0-9_-]{1,64}")
 }

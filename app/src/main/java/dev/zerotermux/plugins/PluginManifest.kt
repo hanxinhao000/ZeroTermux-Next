@@ -57,6 +57,12 @@ internal data class PluginManifest(
      * null hides the entry.
      */
     val settings: String? = null,
+    /** The manifest schema this was read from; the runtime picks the script protocol by it. */
+    val schema: Int = 2,
+    /** Schema 3 `intercepts`: the most the plugin may do in each region. Empty for schema 2. */
+    val intercepts: List<InterceptDeclaration> = emptyList(),
+    /** Schema 3 capabilities beyond the schema 2 sets; always empty for schema 2. */
+    val schema3Capabilities: Set<Schema3Capability> = emptySet(),
 )
 
 /**
@@ -156,6 +162,14 @@ internal data class PluginContributions(
     val onBoot: List<OnBootContribution> = emptyList(),
     val secrets: List<SecretContribution> = emptyList(),
     val terminalStatus: TerminalStatusContribution? = null,
+    // Schema 3 only; all empty for schema 2.
+    val program: ProgramContribution? = null,
+    val settingsEntries: List<SettingsEntryContribution> = emptyList(),
+    val terminalLayouts: List<TerminalLayoutContribution> = emptyList(),
+    val terminalGestures: TerminalGesturesContribution? = null,
+    val terminalKeyboard: TerminalKeyboardContribution? = null,
+    val terminalToolbar: TerminalToolbarContribution? = null,
+    val terminalDecorations: List<TerminalDecorationRule> = emptyList(),
 )
 
 // Every path below is relative to the package root and stays inside it.
@@ -169,6 +183,8 @@ internal data class ColorSchemeContribution(
     val name: LocalizedText,
     val file: String?,
     val script: String? = null,
+    /** Schema 3: the plugin's program supplies the data; [script] is null then. */
+    val program: Boolean = false,
 )
 
 /** An extra-keys layout; same file-or-script source rule as [ColorSchemeContribution]. */
@@ -177,6 +193,7 @@ internal data class ExtraKeysContribution(
     val name: LocalizedText,
     val file: String?,
     val script: String? = null,
+    val program: Boolean = false,
 )
 
 /**
@@ -200,6 +217,8 @@ internal sealed interface ExtraKeySpec {
         val label: LocalizedText?,
         val icon: PluginIcon?,
         val run: PluginRunMode? = null,
+        /** Schema 3: the program handles the key; [script] is empty then. */
+        val program: Boolean = false,
     ) : ExtraKeySpec
 
     /** Opens the page or panel [page] names (an id from `pages` or `panels`). */
@@ -225,6 +244,8 @@ internal data class TerminalActionContribution(
     val run: PluginRunMode = PluginRunMode.Background,
     val icon: PluginIcon? = null,
     val kind: TerminalActionKind = TerminalActionKind.Action,
+    /** Schema 3: the program handles the action; [script] is null then. */
+    val program: Boolean = false,
 )
 
 /** A row in an environment's plugin group: runs [script] in that environment, or opens [panel]. */
@@ -236,6 +257,7 @@ internal data class EnvironmentActionContribution(
     val panel: String?,
     /** How the script run is delivered; null is the protocol default (background). */
     val run: PluginRunMode? = null,
+    val program: Boolean = false,
 )
 
 /** A form or list the app draws with its own components; [script] supplies and receives the data. */
@@ -248,6 +270,8 @@ internal data class PanelContribution(
     val run: PluginRunMode = PluginRunMode.Background,
     /** A note about the panel's content, opened from an info button beside its title. */
     val info: LocalizedText? = null,
+    /** Schema 3: the program serves the panel; [script] is empty then. */
+    val program: Boolean = false,
 )
 
 /**
@@ -263,6 +287,7 @@ internal data class PageContribution(
     val run: PluginRunMode = PluginRunMode.Background,
     /** A note about the page's content, opened from an info button beside its title. */
     val info: LocalizedText? = null,
+    val program: Boolean = false,
 )
 
 /**
@@ -278,6 +303,7 @@ internal data class McpToolContribution(
     val inputSchema: String,
     val script: String,
     val permission: McpToolPermission,
+    val program: Boolean = false,
 )
 
 /** The access tier an MCP tool requires; wire values are `read`, `operate` and `delete`. */
@@ -299,7 +325,12 @@ internal enum class McpToolPermission(val wireName: String) {
 }
 
 /** One line of text on the environment details page, produced by [script]. */
-internal data class InfoRowContribution(val id: String, val label: LocalizedText, val script: String)
+internal data class InfoRowContribution(
+    val id: String,
+    val label: LocalizedText,
+    val script: String,
+    val program: Boolean = false,
+)
 
 /** A new kind of environment, driven by four scripts. */
 internal data class RuntimeContribution(
@@ -368,4 +399,11 @@ internal data class TerminalStatusContribution(
 internal data class ExportedOperation(
     val id: String,
     val script: String,
+    /** Schema 3: the program serves the operation; [script] is empty then. */
+    val program: Boolean = false,
+    /** Schema 3: what the operation does, for developers and tools. */
+    val description: LocalizedText? = null,
+    /** Schema 3: JSON Schema text of the arguments; kept as written, not validated by the app. */
+    val inputSchema: String? = null,
+    val outputSchema: String? = null,
 )

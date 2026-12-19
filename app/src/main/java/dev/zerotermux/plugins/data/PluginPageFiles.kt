@@ -1,6 +1,7 @@
 package dev.zerotermux.plugins.data
 
 import android.util.Log
+import dev.zerotermux.plugins.PageRules
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.PageContribution
 import dev.zerotermux.plugins.PluginPage
@@ -34,7 +35,7 @@ internal object PluginPageFiles {
             }
             val contributions = plugin.manifest.contributions
             val targets = contributions.pages.map { it.id }.toSet() + contributions.panels.map { it.id }
-            when (val parsed = PluginPages.parse(text, targets)) {
+            when (val parsed = PluginPages.parse(text, targets, PageRules.forSchema(plugin.manifest.schema))) {
                 is PluginPages.PageResult.Success -> parsed.page
                 is PluginPages.PageResult.Failure -> {
                     Log.w(TAG, "plugin=${plugin.id} page=${page.id} invalid: ${parsed.problems.first()}")

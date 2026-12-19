@@ -68,5 +68,67 @@ internal data class ManifestProblem(val kind: Kind, val path: String) {
 
         /** `everyMinutes` is below the minimum interval. */
         InvalidInterval,
+
+        // Schema 3 only: reported by the schema 3 front end, never by the schema 2 parser.
+
+        /** A schema 3 manifest has a key this app version does not know. */
+        UnknownKey,
+
+        /** A schema 2 key schema 3 replaced, such as `contributes.hooks`. */
+        ReplacedInSchema3,
+
+        /** `minAppVersion` is below the first app version that reads schema 3. */
+        MinAppVersionTooLow,
+
+        /** `program: true` or an intercept needs the program, but `contributes.program` is absent. */
+        ProgramRequired,
+
+        /** An intercept has neither a script, a static key nor a program to handle it. */
+        NoHandler,
+
+        /** An entry gives both `script` and `program: true` (or another handler), or no handler where one is required. */
+        ConflictingHandler,
+
+        /** `program: true` together with `run: "session"`. */
+        ConflictingRun,
+
+        /** A `program.activation` entry is malformed, repeated, too many, or names an unusable region. */
+        InvalidActivation,
+
+        /** An intercept names a region the app does not have. */
+        UnknownRegion,
+
+        /** An intercept names a region in a major version the app does not support. */
+        UnsupportedRegionVersion,
+
+        /** An intercept's `may` is empty. */
+        NoBehaviors,
+
+        /** An intercept's `may` names a behavior the region does not offer. */
+        BehaviorNotOffered,
+
+        /** The region or a behavior is experimental and the intercept did not accept it. */
+        ExperimentalNotAccepted,
+
+        /** The same region is declared twice. */
+        DuplicateRegion,
+
+        /** `phases` is missing, present without a script, or inconsistent with the category or `may`. */
+        InvalidPhases,
+
+        /** A script is declared on a streaming or surface region. */
+        ScriptNotAllowed,
+
+        /** A static key needs a region declaration that is missing or lacks `modify-result`. */
+        RegionNotDeclared,
+
+        /** A declared secret without the `secrets` capability. */
+        CapabilityRequired,
+
+        /** A terminal layout entry or document is not drawable. */
+        InvalidLayout,
+
+        /** Terminal gesture, keyboard, toolbar or decoration data breaks the terminal rules. */
+        InvalidTerminalRule,
     }
 }
