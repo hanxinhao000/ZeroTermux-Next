@@ -36,7 +36,8 @@ only so the capability is covered; no script uses it. Scripts that keep state wr
 ## Install on a device
 
 Install the dependency first, then the everything plugin, both through "Add plugin" and "Install from
-file". Set the secret `test-token` on the plugin detail page to see the host tour report it as set.
+file". Grant the notification permission to the app first, or the host tour stops at `notify`. Set the
+secret `test-token` on the plugin detail page to see the host tour report it as set.
 
 ## Repacking
 
