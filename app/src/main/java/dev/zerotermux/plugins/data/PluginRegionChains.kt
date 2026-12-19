@@ -102,6 +102,8 @@ internal class PluginRegionChains(
     private val links: RegionLinkRunner? = null,
     /** Where each call's trace goes ([PluginHookTraces.record] in the app). */
     private val traces: (PluginHookTrace) -> Unit = {},
+    /** Holds back a plugin that keeps failing in a region; shared with the detail page. */
+    private val breaker: PluginRegionBreaker = PluginRegionBreaker(),
     private val budgets: RegionBudgets = RegionBudgets(),
     /** When a plugin was installed, which orders schema 3 links the person has not ordered. */
     private val installedAt: (InstalledPlugin) -> Long = { 0L },
@@ -266,6 +268,7 @@ internal class PluginRegionChains(
      * links registered, the rest withdrawn.
      */
     private fun load(current: List<InstalledPlugin>) {
+        breaker.retain(current.mapTo(HashSet()) { it.id })
         val enabled = current.filter { it.enabled }
         val ids = enabled.mapTo(HashSet()) { it.id }
         (declared - ids).forEach(registry::withdraw)
@@ -445,6 +448,10 @@ internal class PluginRegionChains(
             if (index == links.size) return implement(args)
             val link = links[index]
             if (link.innermost) return runTranslated(index, args)
+            if (breaker.isSuspended(link.pluginId, call.region)) {
+                skip(link, HookSkipReason.Suspended)
+                return runFrom(index + 1, args)
+            }
             if (chainSpent >= budgets.chainMs) {
                 skip(link, HookSkipReason.ChainBudget)
                 return runFrom(index + 1, args)
@@ -468,6 +475,10 @@ internal class PluginRegionChains(
             val profile = profiles.value.profileFor(call.environment)
             var runtime: RegionRegistration? = null
             for (link in links.subList(index, links.size)) {
+                if (breaker.isSuspended(link.pluginId, call.region)) {
+                    skip(link, HookSkipReason.Suspended)
+                    continue
+                }
                 if (link.replaces) {
                     runtime = link
                     continue
@@ -843,6 +854,7 @@ internal class PluginRegionChains(
             skipReason: HookSkipReason? = null,
             by: String? = null,
         ) {
+            breaker.observe(link.pluginId, call.region, outcome)
             val position = chain.applied.indexOfFirst { it === link }
             if (position < 0) return
             val translated = link.innermost

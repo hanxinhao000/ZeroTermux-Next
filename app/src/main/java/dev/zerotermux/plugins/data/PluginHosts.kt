@@ -7,6 +7,7 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.plugins.data.program.PluginPrograms
 import dev.zerotermux.plugins.host.PluginHostUi
+import java.io.File
 
 /**
  * The process-wide [PluginStore] the parts of the app outside the view model share: the
@@ -23,6 +24,7 @@ internal object PluginHosts {
 
     @Volatile
     private var traces: PluginHookTraces? = null
+    private var breaker: PluginRegionBreaker? = null
 
     /** App-wired secret storage shared by all [PluginRuntime] instances and [PluginStore]. */
     @Volatile
@@ -61,5 +63,13 @@ internal object PluginHosts {
     /** One trace store for the app, so the call history page reads what the call chain wrote. */
     fun hookTraces(context: Context): PluginHookTraces = traces ?: synchronized(this) {
         traces ?: PluginHookTraces(context.applicationContext).also { traces = it }
+    }
+
+    /** The one breaker the executor trips and the detail page reads, so both see the same suspensions. */
+    fun regionBreaker(filesDir: File): PluginRegionBreaker = breaker ?: synchronized(this) {
+        breaker ?: PluginRegionBreaker(
+            file = File(filesDir, PluginRegionBreaker.FILE_NAME),
+            traces = PluginHookTraces(File(filesDir, PLUGIN_HOOK_TRACES_DIR))::record,
+        ).also { breaker = it }
     }
 }

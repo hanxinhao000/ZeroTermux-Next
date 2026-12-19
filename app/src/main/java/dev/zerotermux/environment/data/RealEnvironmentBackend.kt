@@ -60,7 +60,6 @@ import dev.zerotermux.plugins.data.program.PluginPrograms
 import dev.zerotermux.plugins.data.PluginRuntimeCall
 import dev.zerotermux.plugins.data.PluginScriptRunner
 import dev.zerotermux.plugins.data.PluginServiceManager
-import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.plugins.region.RegionContracts
 import dev.zerotermux.runtime.ChrootTeardownStep
 import dev.zerotermux.runtime.LaunchSpec
@@ -232,6 +231,7 @@ internal class RealEnvironmentBackend(
         links = programs.links,
         traces = PluginHookTraces(File(filesDir, PLUGIN_HOOK_TRACES_DIR))::record,
         awaitLoaded = awaitPluginsLoaded,
+        breaker = PluginHosts.regionBreaker(filesDir),
         argRules = EnvironmentRegionRules(
             directories = pluginDirectories,
             profileKnown = { runtime, id -> profiles.profiles.value.any { it.id == id && it.runtime == runtime } },
