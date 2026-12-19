@@ -34,6 +34,7 @@ import dev.zerotermux.plugins.deps.pluginsAffectedByUninstall
 import dev.zerotermux.plugins.deps.resolvePluginDependencies
 import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.plugins.PluginTerminalColors
+import dev.zerotermux.plugins.RepairPlugin
 import dev.zerotermux.plugins.TERMUX_CONFIG_LAYOUT_KEY
 import dev.zerotermux.plugins.TERMINAL_FONT_SIZES
 import dev.zerotermux.sync.SyncPluginEntry
@@ -318,6 +319,55 @@ internal class PluginStore(
         publish()
     }
 
+    /**
+     * The installed plugins the repair page names — [ids] in that order, or every one when
+     * null — read straight from disk, because repair mode keeps the published list empty.
+     * Reading a manifest is host code working on plugin files, so it is guarded like a scan.
+     */
+    suspend fun repairPlugins(ids: List<String>?): List<RepairPlugin> = withContext(Dispatchers.IO) {
+        ready.await()
+        val names = ids ?: pluginsRoot.listFiles { file -> file.isDirectory }?.map { it.name }?.sorted().orEmpty()
+        names.mapNotNull { id ->
+            val dir = File(pluginsRoot, id)
+            if (!SAFE_ID.matches(id) || !dir.isDirectory) return@mapNotNull null
+            val disk = try {
+                withCrashGuard(id, GuardKind.Load) { scanPluginDir(dir) }
+            } catch (e: Exception) {
+                Log.w(TAG, "plugin $id could not be read for repair", e)
+                null
+            } ?: return@mapNotNull null
+            RepairPlugin(
+                id = id,
+                name = disk.manifest.name,
+                version = disk.manifest.version,
+                previousVersion = disk.previousVersion,
+                enabled = (savedStates[id]?.enabled ?: true) && !disk.tampered && !disk.outdatedSchema,
+            )
+        }
+    }
+
+    /**
+     * Repair mode: puts every terminal choice back to what a fresh install has — colors,
+     * extra keys, cursor, bars, font size and scrollback. The review controls stay as they
+     * are, since someone may depend on them to use the screen at all.
+     */
+    fun resetTerminalSettings() {
+        _colorSelection.value = null
+        state.writeSelection(KEY_COLOR_SCHEME, null)
+        _customColors.value = null
+        state.writeSelection(KEY_CUSTOM_COLORS, null)
+        _keySelection.value = null
+        state.writeSelection(KEY_KEY_LAYOUT, null)
+        _cursorBlink.value = true
+        state.writeToggle(KEY_CURSOR_BLINK, null)
+        _barDark.value = false
+        state.writeToggle(KEY_BAR_DARK, null)
+        _fontSize.value = DEFAULT_TERMINAL_FONT_SIZE
+        state.writeSelection(KEY_FONT_SIZE, null)
+        _scrollbackLines.value = DEFAULT_SCROLLBACK_LINES
+        state.writeSelection(KEY_SCROLLBACK, null)
+    }
+
     /** Removes the plugin; the returned [Job] completes once the removal and rescan finish. */
     fun uninstall(id: String): Job {
         return scope.launch {
@@ -567,6 +617,9 @@ internal class PluginStore(
     }
 
     private fun rescan() {
+        // Repair mode scans nothing: leaving it rescans, and until then a plugin that
+        // was just rolled back or removed must not be read by a scan that could crash on it.
+        if (repairSession) return
         // While the integrity records are unreadable there is no trusted baseline to
         // reconcile against; baselining now would bless whatever happens to be on disk.
         if (PluginStoreFailure.IntegrityUnreadable !in _storeFailures.value) {
@@ -692,7 +745,9 @@ internal class PluginStore(
     }
 
     private fun isRealPlugin(id: String): Boolean =
-        id in savedStates || diskPlugins.any { it.manifest.id == id } || _plugins.value.any { it.id == id }
+        id in savedStates || diskPlugins.any { it.manifest.id == id } || _plugins.value.any { it.id == id } ||
+            // Repair mode keeps the plugin list empty, yet the repair page acts on installed plugins.
+            (repairSession && SAFE_ID.matches(id) && File(pluginsRoot, id).isDirectory)
 
     private fun scanPlugins(): List<DiskPlugin> {
         val dirs = pluginsRoot.listFiles { file -> file.isDirectory } ?: return emptyList()
