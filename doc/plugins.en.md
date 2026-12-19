@@ -834,7 +834,7 @@ A Termux environment changes no root directory, so `ZT_PLUGIN_DIR` is just an or
 | `zt_fail <error>` | Prints the final `{"ok":false,"error":"<error>"}` response |
 | `zt_text <text>` | Prints the info response `{"ok":true,"text":"<text>"}` |
 | `zt_open <uri>` | Opens `<uri>` via the host channel (requires `open`) when active, or prints an `{"open":"<uri>"}` event line otherwise |
-| `zt_notify <title> <body> [id]` | Posts a notification on the "Plugins" channel via the host channel (requires `notify`); same `id` replaces; fails while the app's notifications are turned off, in which case the plugin page and the plugin's run result dialog say notifications are off and offer to open system settings (the app does not ask for the notification permission at install time) |
+| `zt_notify <title> <body> [id]` | Posts a notification on the "Plugins" channel via the host channel (requires `notify`); same `id` replaces; fails while the app's notifications are turned off; the plugin page always says notifications are off, and a run in which a `zt_notify` failed for this reason also says so in its result dialog, offering to open system settings (the app does not ask for the notification permission at install time) |
 | `zt_clipboard_get` / `zt_clipboard_set <text>` | Reads or writes plain-text clipboard via the host channel (requires `clipboard`) |
 | `zt_share <text\|path> [title]` | Shares text or a file under `$ZT_PLUGIN_DATA` via the host channel (requires `share`) |
 | `zt_pick_file` | Opens the system file picker, copies the file into `$ZT_PLUGIN_DATA`, and prints its guest path (requires `pick-file`) |

@@ -48,6 +48,9 @@ internal class PluginHostChannel(
     /** Whether [close] ran; after it no further responses are written. */
     val isClosed: Boolean get() = closed.get()
 
+    /** Whether this run's `notify` was refused because notifications are off; see [PluginHostCalls]. */
+    val notifyRefused: Boolean get() = calls.notifyRefused
+
     private suspend fun serve() {
         try {
             while (!closed.get()) {

@@ -49,10 +49,20 @@ internal sealed interface PluginRunResult {
          */
         val items: List<Any?>? = null,
         val options: Map<String, Any?>? = null,
+        /** Whether a `notify` call of this run was refused because notifications are off. */
+        val notifyRefused: Boolean = false,
     ) : PluginRunResult
 
-    /** The script answered `ok: false`, or the call failed; [kind] is null for a script's own refusal. */
-    data class Failed(val kind: ScriptFailureKind?, val message: String?, val open: String?) : PluginRunResult
+    /**
+     * The script answered `ok: false`, or the call failed; [kind] is null for a script's own refusal.
+     * [notifyRefused] is set when a `notify` call of this run was refused because notifications are off.
+     */
+    data class Failed(
+        val kind: ScriptFailureKind?,
+        val message: String?,
+        val open: String?,
+        val notifyRefused: Boolean = false,
+    ) : PluginRunResult
     data object Cancelled : PluginRunResult
     data object Interrupted : PluginRunResult
 

@@ -834,7 +834,7 @@ Termux 环境不更换根目录，`ZT_PLUGIN_DIR` 只是普通目录：插件脚
 | `zt_fail <error>` | 打印最终回应 `{"ok":false,"error":"<error>"}` |
 | `zt_text <text>` | 打印 info 回应 `{"ok":true,"text":"<text>"}` |
 | `zt_open <uri>` | 有宿主通道时请求应用打开地址（需 `open` 能力），无宿主通道时打印 `{"open":"<uri>"}` 事件行 |
-| `zt_notify <title> <body> [id]` | 经宿主通道发送“插件”渠道通知（需 `notify` 能力），同 `id` 替换；应用的通知被关闭时调用失败，同时插件详情页与该插件的运行结果对话框会说明通知已关闭，并给出前往系统设置的入口（应用不在安装时请求通知权限） |
+| `zt_notify <title> <body> [id]` | 经宿主通道发送“插件”渠道通知（需 `notify` 能力），同 `id` 替换；应用的通知被关闭时调用失败；插件详情页常驻说明通知已关闭，本次运行中有 `zt_notify` 因此失败时，该次运行的结果对话框也会说明，并给出前往系统设置的入口（应用不在安装时请求通知权限） |
 | `zt_clipboard_get` / `zt_clipboard_set <text>` | 经宿主通道读写纯文本剪贴板（需 `clipboard` 能力） |
 | `zt_share <text\|path> [title]` | 经宿主通道分享文本或 `$ZT_PLUGIN_DATA` 下的文件（需 `share` 能力） |
 | `zt_pick_file` | 经宿主通道弹出系统文件选择器并复制到 `$ZT_PLUGIN_DATA`，打印环境内路径（需 `pick-file` 能力） |
