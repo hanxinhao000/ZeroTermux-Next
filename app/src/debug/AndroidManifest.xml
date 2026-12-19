@@ -13,14 +13,5 @@
                 <action android:name="dev.zerotermux.debug.ACCESS" />
             </intent-filter>
         </receiver>
-        <!-- Debug-only: drives protocol 3 program instances from adb (see ProgramDebugReceiver). -->
-        <receiver
-            android:name=".app.ProgramDebugReceiver"
-            android:exported="true"
-            android:permission="android.permission.DUMP">
-            <intent-filter>
-                <action android:name="dev.zerotermux.debug.PROGRAM" />
-            </intent-filter>
-        </receiver>
     </application>
 </manifest>
