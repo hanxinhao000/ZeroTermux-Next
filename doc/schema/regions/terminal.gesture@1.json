@@ -1,0 +1,276 @@
+{
+  "$schema" : "../region-contract.schema.json",
+  "region" : "terminal.gesture@1",
+  "name" : "terminal.gesture",
+  "major" : 1,
+  "category" : "surface",
+  "experimental" : true,
+  "sensitivity" : "normal",
+  "behaviors" : {
+    "modify-result" : {
+      "sensitivity" : "normal",
+      "experimental" : false
+    }
+  },
+  "args" : [
+    {
+      "name" : "environment",
+      "type" : {
+        "kind" : "record",
+        "fields" : [
+          {
+            "name" : "id",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The environment's id.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "name",
+            "type" : {
+              "kind" : "text"
+            },
+            "description" : "The name the person sees.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "os",
+            "type" : {
+              "kind" : "record",
+              "fields" : [
+                {
+                  "name" : "id",
+                  "type" : {
+                    "kind" : "text"
+                  },
+                  "description" : "The os-release ID, lowercased; termux for a Termux environment.",
+                  "required" : true,
+                  "access" : "read-only"
+                },
+                {
+                  "name" : "idLike",
+                  "type" : {
+                    "kind" : "list",
+                    "item" : {
+                      "kind" : "text"
+                    }
+                  },
+                  "description" : "The os-release ID_LIKE words, lowercased.",
+                  "required" : true,
+                  "access" : "read-only"
+                },
+                {
+                  "name" : "versionId",
+                  "type" : {
+                    "kind" : "text"
+                  },
+                  "description" : "The os-release VERSION_ID.",
+                  "required" : false,
+                  "access" : "read-only"
+                }
+              ]
+            },
+            "description" : "The guest's os-release identity; empty words when it could not be read.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "runtime",
+            "type" : {
+              "kind" : "choice",
+              "values" : [
+                "termux",
+                "proot",
+                "chroot-ng",
+                "chroot",
+                "plugin"
+              ]
+            },
+            "description" : "The runtime engine, with the protocol 2 names.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "root",
+            "type" : {
+              "kind" : "flag"
+            },
+            "description" : "Whether programs in it run as uid 0.",
+            "required" : true,
+            "access" : "read-only"
+          }
+        ]
+      },
+      "description" : "The environment concerned.",
+      "required" : true,
+      "access" : "read-only"
+    },
+    {
+      "name" : "session",
+      "type" : {
+        "kind" : "record",
+        "fields" : [
+          {
+            "name" : "id",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The session's id.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "environmentId",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The id of the environment the session runs in.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "title",
+            "type" : {
+              "kind" : "text"
+            },
+            "description" : "The session's title.",
+            "required" : false,
+            "access" : "read-only"
+          }
+        ]
+      },
+      "description" : "The session concerned.",
+      "required" : true,
+      "access" : "read-only"
+    }
+  ],
+  "result" : [
+    {
+      "name" : "bindings",
+      "type" : {
+        "kind" : "list",
+        "item" : {
+          "kind" : "record",
+          "fields" : [
+            {
+              "name" : "gesture",
+              "type" : {
+                "kind" : "choice",
+                "values" : [
+                  "tap",
+                  "double-tap",
+                  "long-press",
+                  "swipe-left",
+                  "swipe-right",
+                  "swipe-up",
+                  "swipe-down",
+                  "pinch"
+                ]
+              },
+              "description" : "The gesture on the terminal view.",
+              "required" : true,
+              "access" : "read-only"
+            },
+            {
+              "name" : "action",
+              "type" : {
+                "kind" : "record",
+                "fields" : [
+                  {
+                    "name" : "kind",
+                    "type" : {
+                      "kind" : "choice",
+                      "values" : [
+                        "send-text",
+                        "run-action",
+                        "open-page",
+                        "host-command"
+                      ]
+                    },
+                    "description" : "Which kind of action.",
+                    "required" : true,
+                    "access" : "read-only"
+                  },
+                  {
+                    "name" : "text",
+                    "type" : {
+                      "kind" : "text"
+                    },
+                    "description" : "The text sent, for send-text.",
+                    "required" : false,
+                    "access" : "read-only"
+                  },
+                  {
+                    "name" : "target",
+                    "type" : {
+                      "kind" : "text"
+                    },
+                    "description" : "An action, page or panel id of the same plugin, for run-action and open-page.",
+                    "required" : false,
+                    "access" : "read-only"
+                  },
+                  {
+                    "name" : "command",
+                    "type" : {
+                      "kind" : "choice",
+                      "values" : [
+                        "paste",
+                        "new-session",
+                        "switch-session",
+                        "toggle-keyboard",
+                        "font-larger",
+                        "font-smaller"
+                      ]
+                    },
+                    "description" : "The host command, for host-command.",
+                    "required" : false,
+                    "access" : "read-only"
+                  }
+                ]
+              },
+              "description" : "What the gesture does.",
+              "required" : true,
+              "access" : "read-only"
+            }
+          ]
+        }
+      },
+      "description" : "What each gesture does, the app's own bindings included.",
+      "required" : true,
+      "access" : "modifiable"
+    },
+    {
+      "name" : "selection",
+      "type" : {
+        "kind" : "record",
+        "fields" : [
+          {
+            "name" : "wordCharacters",
+            "type" : {
+              "kind" : "text"
+            },
+            "description" : "Characters besides letters and digits that word selection keeps together.",
+            "required" : false,
+            "access" : "read-only"
+          }
+        ]
+      },
+      "description" : "Text selection rules.",
+      "required" : false,
+      "access" : "modifiable"
+    }
+  ],
+  "invariants" : [
+    {
+      "id" : "hostDraws",
+      "text" : "The app draws everything with its own components; plugins supply data only."
+    },
+    {
+      "id" : "hostActionsOnly",
+      "text" : "Actions come from the host's fixed set: send text, run a plugin action, open a plugin page, or a host command. Plugins cannot define new host commands."
+    }
+  ]
+}

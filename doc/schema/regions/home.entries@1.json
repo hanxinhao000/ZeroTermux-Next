@@ -1,0 +1,78 @@
+{
+  "$schema" : "../region-contract.schema.json",
+  "region" : "home.entries@1",
+  "name" : "home.entries",
+  "major" : 1,
+  "category" : "surface",
+  "experimental" : false,
+  "sensitivity" : "normal",
+  "behaviors" : {
+    "modify-result" : {
+      "sensitivity" : "normal",
+      "experimental" : false
+    }
+  },
+  "args" : [ ],
+  "result" : [
+    {
+      "name" : "entries",
+      "type" : {
+        "kind" : "list",
+        "item" : {
+          "kind" : "record",
+          "fields" : [
+            {
+              "name" : "id",
+              "type" : {
+                "kind" : "text"
+              },
+              "description" : "The entry's id within the plugin.",
+              "required" : true,
+              "access" : "read-only"
+            },
+            {
+              "name" : "title",
+              "type" : {
+                "kind" : "localized"
+              },
+              "description" : "The entry's title.",
+              "required" : true,
+              "access" : "read-only"
+            },
+            {
+              "name" : "icon",
+              "type" : {
+                "kind" : "text"
+              },
+              "description" : "One of the app's icon names.",
+              "required" : false,
+              "access" : "read-only"
+            },
+            {
+              "name" : "target",
+              "type" : {
+                "kind" : "text"
+              },
+              "description" : "The action, page or panel id of the same plugin the entry runs or opens.",
+              "required" : true,
+              "access" : "read-only"
+            }
+          ]
+        }
+      },
+      "description" : "Entries the person may add to the home page's plugin group.",
+      "required" : true,
+      "access" : "append-only"
+    }
+  ],
+  "invariants" : [
+    {
+      "id" : "hostDraws",
+      "text" : "The app draws everything with its own components; plugins supply data only."
+    },
+    {
+      "id" : "personAddsHomeEntries",
+      "text" : "Entries appear on the home page only after the person adds them, in the person's order."
+    }
+  ]
+}

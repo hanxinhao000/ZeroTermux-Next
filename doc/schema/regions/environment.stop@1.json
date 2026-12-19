@@ -1,0 +1,127 @@
+{
+  "$schema" : "../region-contract.schema.json",
+  "region" : "environment.stop@1",
+  "name" : "environment.stop",
+  "major" : 1,
+  "category" : "blocking",
+  "experimental" : false,
+  "sensitivity" : "sensitive",
+  "behaviors" : {
+    "observe" : {
+      "sensitivity" : "normal",
+      "experimental" : false
+    },
+    "replace" : {
+      "sensitivity" : "sensitive",
+      "experimental" : false
+    }
+  },
+  "args" : [
+    {
+      "name" : "environment",
+      "type" : {
+        "kind" : "record",
+        "fields" : [
+          {
+            "name" : "id",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The environment's id.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "name",
+            "type" : {
+              "kind" : "text"
+            },
+            "description" : "The name the person sees.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "os",
+            "type" : {
+              "kind" : "record",
+              "fields" : [
+                {
+                  "name" : "id",
+                  "type" : {
+                    "kind" : "text"
+                  },
+                  "description" : "The os-release ID, lowercased; termux for a Termux environment.",
+                  "required" : true,
+                  "access" : "read-only"
+                },
+                {
+                  "name" : "idLike",
+                  "type" : {
+                    "kind" : "list",
+                    "item" : {
+                      "kind" : "text"
+                    }
+                  },
+                  "description" : "The os-release ID_LIKE words, lowercased.",
+                  "required" : true,
+                  "access" : "read-only"
+                },
+                {
+                  "name" : "versionId",
+                  "type" : {
+                    "kind" : "text"
+                  },
+                  "description" : "The os-release VERSION_ID.",
+                  "required" : false,
+                  "access" : "read-only"
+                }
+              ]
+            },
+            "description" : "The guest's os-release identity; empty words when it could not be read.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "runtime",
+            "type" : {
+              "kind" : "choice",
+              "values" : [
+                "termux",
+                "proot",
+                "chroot-ng",
+                "chroot",
+                "plugin"
+              ]
+            },
+            "description" : "The runtime engine, with the protocol 2 names.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "root",
+            "type" : {
+              "kind" : "flag"
+            },
+            "description" : "Whether programs in it run as uid 0.",
+            "required" : true,
+            "access" : "read-only"
+          }
+        ]
+      },
+      "description" : "The environment concerned.",
+      "required" : true,
+      "access" : "read-only"
+    }
+  ],
+  "result" : [ ],
+  "invariants" : [
+    {
+      "id" : "stopAlwaysHappens",
+      "text" : "The person's stop always takes place. Links may observe it, and a runtime plugin may carry it out for its own environments, but none can block or alter it."
+    },
+    {
+      "id" : "replaceOwnRuntimeOnly",
+      "text" : "Replacement applies only to environments run by the replacing plugin's own runtime, as a schema 2 runtimes contribution does."
+    }
+  ]
+}

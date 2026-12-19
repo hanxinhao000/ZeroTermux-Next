@@ -1,0 +1,190 @@
+{
+  "$schema" : "../region-contract.schema.json",
+  "region" : "environment.start@1",
+  "name" : "environment.start",
+  "major" : 1,
+  "category" : "blocking",
+  "experimental" : false,
+  "sensitivity" : "sensitive",
+  "behaviors" : {
+    "observe" : {
+      "sensitivity" : "normal",
+      "experimental" : false
+    },
+    "modify-args" : {
+      "sensitivity" : "sensitive",
+      "experimental" : false
+    },
+    "cancel" : {
+      "sensitivity" : "normal",
+      "experimental" : false
+    },
+    "replace" : {
+      "sensitivity" : "sensitive",
+      "experimental" : false
+    }
+  },
+  "args" : [
+    {
+      "name" : "environment",
+      "type" : {
+        "kind" : "record",
+        "fields" : [
+          {
+            "name" : "id",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The environment's id.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "name",
+            "type" : {
+              "kind" : "text"
+            },
+            "description" : "The name the person sees.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "os",
+            "type" : {
+              "kind" : "record",
+              "fields" : [
+                {
+                  "name" : "id",
+                  "type" : {
+                    "kind" : "text"
+                  },
+                  "description" : "The os-release ID, lowercased; termux for a Termux environment.",
+                  "required" : true,
+                  "access" : "read-only"
+                },
+                {
+                  "name" : "idLike",
+                  "type" : {
+                    "kind" : "list",
+                    "item" : {
+                      "kind" : "text"
+                    }
+                  },
+                  "description" : "The os-release ID_LIKE words, lowercased.",
+                  "required" : true,
+                  "access" : "read-only"
+                },
+                {
+                  "name" : "versionId",
+                  "type" : {
+                    "kind" : "text"
+                  },
+                  "description" : "The os-release VERSION_ID.",
+                  "required" : false,
+                  "access" : "read-only"
+                }
+              ]
+            },
+            "description" : "The guest's os-release identity; empty words when it could not be read.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "runtime",
+            "type" : {
+              "kind" : "choice",
+              "values" : [
+                "termux",
+                "proot",
+                "chroot-ng",
+                "chroot",
+                "plugin"
+              ]
+            },
+            "description" : "The runtime engine, with the protocol 2 names.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "root",
+            "type" : {
+              "kind" : "flag"
+            },
+            "description" : "Whether programs in it run as uid 0.",
+            "required" : true,
+            "access" : "read-only"
+          }
+        ]
+      },
+      "description" : "The environment concerned.",
+      "required" : true,
+      "access" : "read-only"
+    },
+    {
+      "name" : "variables",
+      "type" : {
+        "kind" : "textMap"
+      },
+      "description" : "Variables added to the environment of the sessions this start brings up.",
+      "required" : true,
+      "access" : "append-only"
+    },
+    {
+      "name" : "binds",
+      "type" : {
+        "kind" : "list",
+        "item" : {
+          "kind" : "record",
+          "fields" : [
+            {
+              "name" : "source",
+              "type" : {
+                "kind" : "text"
+              },
+              "description" : "A directory inside the plugin's own package or data directory.",
+              "required" : true,
+              "access" : "read-only"
+            },
+            {
+              "name" : "target",
+              "type" : {
+                "kind" : "text"
+              },
+              "description" : "Where it appears inside the environment.",
+              "required" : true,
+              "access" : "read-only"
+            }
+          ]
+        }
+      },
+      "description" : "Directories bound into the environment.",
+      "required" : true,
+      "access" : "append-only"
+    }
+  ],
+  "result" : [
+    {
+      "name" : "started",
+      "type" : {
+        "kind" : "flag"
+      },
+      "description" : "Whether the environment's process came up.",
+      "required" : true,
+      "access" : "read-only"
+    }
+  ],
+  "invariants" : [
+    {
+      "id" : "runningMeansLiveProcess",
+      "text" : "An environment reads running only while the host's own check says so: its process is alive, or its runtime's status script reports it running."
+    },
+    {
+      "id" : "ownDirectoryBindsOnly",
+      "text" : "Added bind mounts may only expose the plugin's own package and data directories."
+    },
+    {
+      "id" : "replaceOwnRuntimeOnly",
+      "text" : "Replacement applies only to environments run by the replacing plugin's own runtime, as a schema 2 runtimes contribution does."
+    }
+  ]
+}

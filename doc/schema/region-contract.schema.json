@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/region-contract.schema.json",
+  "title": "ZeroTermux region contract",
+  "description": "The machine-readable description of one plugin region at one major version, exported from the contracts in app/src/main/java/dev/zerotermux/plugins/region/RegionContracts.kt. Internal for now: regions are not open to plugins yet. Every object allows only its documented keys.",
+  "type": "object",
+  "required": ["region", "name", "major", "category", "experimental", "sensitivity", "behaviors", "args", "result", "invariants"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "region": {
+      "description": "name@major, for example environment.start@1.",
+      "type": "string",
+      "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*){1,2}@[1-9][0-9]{0,3}$",
+      "maxLength": 53
+    },
+    "name": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*){1,2}$", "maxLength": 48 },
+    "major": { "type": "integer", "minimum": 1, "maximum": 9999 },
+    "category": {
+      "description": "How the chain runs: blocking waits on the person's flow, notification tells afterwards, streaming handles terminal chunks, surface hands data to the app ahead of drawing.",
+      "enum": ["blocking", "notification", "streaming", "surface"]
+    },
+    "experimental": {
+      "description": "The whole region may change in any version; a manifest must accept that explicitly.",
+      "type": "boolean"
+    },
+    "sensitivity": {
+      "description": "The highest sensitivity among the offered behaviors.",
+      "$ref": "#/$defs/sensitivity"
+    },
+    "behaviors": {
+      "description": "The behaviors plugins may declare here; the keys are the wire names.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "observe": { "$ref": "#/$defs/behaviorTerms" },
+        "modify-args": { "$ref": "#/$defs/behaviorTerms" },
+        "modify-result": { "$ref": "#/$defs/behaviorTerms" },
+        "cancel": { "$ref": "#/$defs/behaviorTerms" },
+        "replace": { "$ref": "#/$defs/behaviorTerms" }
+      }
+    },
+    "args": {
+      "description": "What a link receives.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/field" }
+    },
+    "result": {
+      "description": "What the chain hands back to its caller; empty when the flow produces nothing.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/field" }
+    },
+    "invariants": {
+      "description": "Rules the region keeps whatever its links do.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "text"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]*$" },
+          "text": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sensitivity": { "enum": ["normal", "sensitive", "high-risk"] },
+    "behaviorTerms": {
+      "type": "object",
+      "required": ["sensitivity", "experimental"],
+      "additionalProperties": false,
+      "properties": {
+        "sensitivity": { "$ref": "#/$defs/sensitivity" },
+        "experimental": {
+          "description": "Added to a stable region experimentally; declaring it needs the manifest's experimental acceptance.",
+          "type": "boolean"
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "required": ["name", "type", "description", "required", "access"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]*$" },
+        "type": { "$ref": "#/$defs/type" },
+        "description": { "type": "string", "minLength": 1 },
+        "required": { "type": "boolean" },
+        "access": {
+          "description": "What a changing link may do to the value: read-only, any valid value (modifiable), or only add to a list or map (append-only).",
+          "enum": ["read-only", "modifiable", "append-only"]
+        }
+      }
+    },
+    "type": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": { "kind": { "enum": ["text", "integer", "flag", "bytes", "localized", "textMap"] } }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "values"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "choice" },
+            "values": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string" } }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "item"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "list" },
+            "item": { "$ref": "#/$defs/type" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "fields"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "record" },
+            "fields": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/field" } }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "format"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "document" },
+            "format": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    }
+  }
+}

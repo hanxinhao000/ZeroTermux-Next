@@ -1,0 +1,87 @@
+{
+  "$schema" : "../region-contract.schema.json",
+  "region" : "session.output@1",
+  "name" : "session.output",
+  "major" : 1,
+  "category" : "streaming",
+  "experimental" : false,
+  "sensitivity" : "high-risk",
+  "behaviors" : {
+    "observe" : {
+      "sensitivity" : "high-risk",
+      "experimental" : false
+    },
+    "modify-args" : {
+      "sensitivity" : "high-risk",
+      "experimental" : true
+    }
+  },
+  "args" : [
+    {
+      "name" : "session",
+      "type" : {
+        "kind" : "record",
+        "fields" : [
+          {
+            "name" : "id",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The session's id.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "environmentId",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The id of the environment the session runs in.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "title",
+            "type" : {
+              "kind" : "text"
+            },
+            "description" : "The session's title.",
+            "required" : false,
+            "access" : "read-only"
+          }
+        ]
+      },
+      "description" : "The session concerned.",
+      "required" : true,
+      "access" : "read-only"
+    },
+    {
+      "name" : "bytes",
+      "type" : {
+        "kind" : "bytes"
+      },
+      "description" : "The output as the session wrote it; a rewrite changes what the person's screen shows.",
+      "required" : true,
+      "access" : "modifiable"
+    }
+  ],
+  "result" : [ ],
+  "invariants" : [
+    {
+      "id" : "localSessionsOnly",
+      "text" : "Only local sessions take part; SSH sessions never do."
+    },
+    {
+      "id" : "slowObserverDetached",
+      "text" : "An observer that falls behind is detached on its own; the session and the other observers carry on."
+    },
+    {
+      "id" : "realOutputForAgents",
+      "text" : "When a link rewrites output, the person's screen and the screen reader show the rewritten text, while AI screen reading, MCP and the remote web page receive the real output, so no plugin can feed text to the AI."
+    },
+    {
+      "id" : "agentConfirmationProtected",
+      "text" : "The AI and MCP command confirmations stay out of plugin reach: the confirmation dialog, the AI and MCP command marks and the read-only check."
+    }
+  ]
+}
