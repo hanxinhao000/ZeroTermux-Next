@@ -1,6 +1,6 @@
 package dev.zerotermux.terminal.data
 
-import dev.zerotermux.plugins.data.PluginPrograms
+import dev.zerotermux.plugins.data.program.PluginPrograms
 import dev.zerotermux.plugins.region.SessionStreamDirection
 import dev.zerotermux.terminal.ObservableTransport
 import dev.zerotermux.terminal.SessionObserver

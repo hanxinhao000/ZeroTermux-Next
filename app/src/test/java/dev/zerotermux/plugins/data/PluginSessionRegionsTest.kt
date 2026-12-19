@@ -125,8 +125,8 @@ class PluginSessionRegionsTest {
         )
 
         fun register(pluginId: String, region: RegionId, vararg behaviors: RegionBehavior) {
-            // The chain loads declarations on its first call; programs register after their handshake.
-            runBlocking { chains.call(RegionContracts.EnvironmentStop.id, DEBIAN) {} }
+            // Programs register after their handshake, against the declarations the chain loaded.
+            chains.refresh()
             registry.register(pluginId, region, behaviors.toSet(), environmentId = 7)
         }
     }

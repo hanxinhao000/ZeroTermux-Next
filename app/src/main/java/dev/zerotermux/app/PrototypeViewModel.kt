@@ -174,7 +174,6 @@ import dev.zerotermux.ssh.data.importSshKey
 import dev.zerotermux.sync.data.AndroidSyncSecrets
 import dev.zerotermux.sync.data.LocalSyncSettings
 import dev.zerotermux.terminal.BuiltInSchemes
-import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.terminal.TerminalWorkspace
 import dev.zerotermux.terminal.data.RealSessions
 import dev.zerotermux.terminal.workspaceSessionKeys

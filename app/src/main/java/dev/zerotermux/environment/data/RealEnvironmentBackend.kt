@@ -1961,6 +1961,7 @@ internal class RealEnvironmentBackend(
                 PluginRegionRegistry(
                     choiceStore = FileRegionChoiceStore(File(app.filesDir, FileRegionChoiceStore.FILE_NAME)),
                 ),
+                breaker = PluginHosts.regionBreaker(app.filesDir),
             )
             return RealEnvironmentBackend(
                 preferences = preferences,

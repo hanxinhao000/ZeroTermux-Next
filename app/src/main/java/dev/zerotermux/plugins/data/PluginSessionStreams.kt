@@ -17,6 +17,7 @@ import dev.zerotermux.plugins.region.StreamCounts
 import dev.zerotermux.plugins.region.StreamLatency
 import dev.zerotermux.plugins.region.StreamRewrite
 import dev.zerotermux.plugins.region.argsProblems
+import dev.zerotermux.plugins.runs.HookTraceOutcome
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.withTimeoutOrNull
@@ -45,6 +46,11 @@ internal class PluginSessionStreams(
     val budgets: StreamBudgets = StreamBudgets(),
     private val repairMode: () -> Boolean = { RepairMode.requested },
     private val catalog: RegionCatalog = RegionContracts.catalog,
+    /**
+     * The breaker every link counts against (protocol 3, 5.10): a stream link that fails or
+     * runs late three times in a row, or five times in ten minutes, drops out of its region.
+     */
+    private val breaker: PluginRegionBreaker = PluginRegionBreaker(),
     /** One line per chunk that met a link, for the E6 measurement; debug builds log it. */
     private val log: ((String) -> Unit)? = null,
 ) {
@@ -66,7 +72,7 @@ internal class PluginSessionStreams(
         if (!registry.hasLinks(direction.region) || repairMode()) return false
         val key = ChainKey(direction, environmentId, sessionId)
         if (behind[key] == registry.revision.value) return false
-        return rewriters(key).isNotEmpty()
+        return active(key).isNotEmpty()
     }
 
     /**
@@ -93,7 +99,7 @@ internal class PluginSessionStreams(
     ): StreamRewrite {
         if (repairMode()) return StreamRewrite.Bytes(bytes)
         val sessionId = session.getLong("id")
-        val chain = rewriters(ChainKey(direction, environmentId, sessionId))
+        val chain = active(ChainKey(direction, environmentId, sessionId))
         val runner = links()
         if (chain.isEmpty() || runner == null) return StreamRewrite.Bytes(bytes)
         val contract = checkNotNull(catalog.find(direction.region))
@@ -114,6 +120,7 @@ internal class PluginSessionStreams(
             val ms = (System.nanoTime() - linkBegun) / 1_000_000
             val end = judge(direction, link, answer, args, contract)
             count(sessionId, link.pluginId, direction, end)
+            breaker.observe(link.pluginId, direction.region, end.outcome)
             log?.invoke("${direction.region} session=$sessionId seq=$seq plugin=${link.pluginId} bytes=${current.size} ms=$ms ${end.word}")
             when (end) {
                 is LinkEnd.Rewritten -> {
@@ -162,6 +169,10 @@ internal class PluginSessionStreams(
         }.mapTo(LinkedHashSet()) { it.pluginId }
     }
 
+    /** The chain's links the breaker has not suspended; suspensions change apart from the registry. */
+    private fun active(key: ChainKey): List<RegionRegistration> =
+        rewriters(key).filterNot { breaker.isSuspended(it.pluginId, key.direction.region) }
+
     private fun rewriters(key: ChainKey): List<RegionRegistration> {
         val revision = registry.revision.value
         val current = plugins()
@@ -187,24 +198,30 @@ internal class PluginSessionStreams(
 
     private sealed interface LinkEnd {
         val word: String
+        val outcome: HookTraceOutcome
 
         data object Passed : LinkEnd {
+            override val outcome = HookTraceOutcome.Observe
             override val word = "observe"
         }
 
         class Rewritten(val bytes: ByteArray) : LinkEnd {
+            override val outcome = HookTraceOutcome.ModifyArgs
             override val word = "modify-args"
         }
 
         data object Cancelled : LinkEnd {
+            override val outcome = HookTraceOutcome.Cancel
             override val word = "cancel"
         }
 
         data class Failed(val detail: String) : LinkEnd {
+            override val outcome = HookTraceOutcome.Failed
             override val word = "failed: $detail"
         }
 
         data object TimedOut : LinkEnd {
+            override val outcome = HookTraceOutcome.Timeout
             override val word = "timeout"
         }
     }

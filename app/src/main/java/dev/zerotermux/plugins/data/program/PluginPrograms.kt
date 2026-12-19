@@ -61,6 +61,9 @@ import dev.zerotermux.plugins.host.data.toWire
 import dev.zerotermux.plugins.host.pluginCallDeniedError
 import dev.zerotermux.plugins.host.pluginCallDisabledError
 import dev.zerotermux.plugins.region.RegionId
+import dev.zerotermux.plugins.region.StreamBudgets
+import dev.zerotermux.plugins.data.PluginRegionBreaker
+import dev.zerotermux.plugins.data.PluginSessionStreams
 import dev.zerotermux.plugins.scriptRunsAsRoot
 import dev.zerotermux.plugins.scriptWireName
 import dev.zerotermux.plugins.scriptsApplyTo
@@ -69,7 +72,9 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -90,6 +95,10 @@ internal class PluginPrograms(
     /** The registry the call chains resolve from; programs register their links in it. */
     val registry: PluginRegionRegistry,
     private val limits: ProgramLimits = ProgramLimits(),
+    /** The stream links' limits (protocol 3, 6.9); programs are told the per-chunk budget at their handshake. */
+    val budgets: StreamBudgets = StreamBudgets(),
+    /** Trips on failed and late links; stream links count against it like every other link. */
+    private val breaker: PluginRegionBreaker = PluginRegionBreaker(),
 ) {
     private val app = context.applicationContext
     private val dataRoot = File(app.filesDir, PluginDirs.DATA)
@@ -139,6 +148,7 @@ internal class PluginPrograms(
         limits = limits,
         hostVersionCode = BuildConfig.VERSION_CODE,
         hostVersionName = BuildConfig.VERSION_NAME,
+        streamLinkBudgetMs = budgets.linkMs,
     )
 
     private val conditions: ProgramConditions = object : ProgramConditions {
@@ -217,6 +227,43 @@ internal class PluginPrograms(
             method: String,
             params: JSONObject,
         ): RpcResult = runOnce(plugin, environment, script, method, params)
+
+        override suspend fun activate(region: RegionId, environmentId: Long, budgetMs: Long) =
+            activate(listOf(region), environmentId, budgetMs)
+
+        override fun notify(pluginId: String, environmentId: Long, method: String, params: JSONObject): Boolean =
+            instances.instance(ProgramKey(pluginId, environmentId)).notify(method, params)
+    }
+
+    /** The synchronous links of local sessions' byte streams, run through [links]. */
+    val streams: PluginSessionStreams = PluginSessionStreams(
+        registry = registry,
+        links = { links },
+        plugins = { store.plugins.value },
+        budgets = budgets,
+        breaker = breaker,
+        log = if (BuildConfig.DEBUG_TOOLS) { line -> Log.d(STREAM_TAG, line) } else null,
+    )
+
+    /**
+     * Starts the programs that activate (`region:`) on any of [regions] in [environmentId],
+     * waiting at most [budgetMs] for their handshakes, so the links they register join what
+     * is about to run: a call in the region, or a session whose streams they rewrite or watch.
+     */
+    suspend fun activate(regions: Collection<RegionId>, environmentId: Long, budgetMs: Long) {
+        val starts = regions.flatMap { region ->
+            conditions.programs(environmentId)
+                .filter { ProgramActivation.Region(region) in it.activations }
+                .map { it.pluginId to region }
+        }.distinctBy { it.first }
+        if (starts.isEmpty()) return
+        withTimeoutOrNull(budgetMs) {
+            coroutineScope {
+                for ((pluginId, region) in starts) {
+                    launch { instances.ensureForRegion(pluginId, environmentId, region, budgetMs) }
+                }
+            }
+        }
     }
 
     /**
@@ -541,6 +588,7 @@ internal class PluginPrograms(
     private companion object {
         const val TAG = "PluginPrograms"
         const val PROGRAM_TAG = "PluginProgram"
+        const val STREAM_TAG = "ZtStreamLinks"
         const val STATE_DIRECTORY = "plugin-state"
         const val LEDGER_FILE = "program-ledger.txt"
         const val EXPORT_TIMEOUT_MS = 60_000L

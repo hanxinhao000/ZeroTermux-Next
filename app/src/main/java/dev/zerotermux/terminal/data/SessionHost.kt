@@ -20,7 +20,7 @@ import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.environment.SessionStart
 import dev.zerotermux.environment.data.sessionStartDefaults
 import dev.zerotermux.plugins.PluginSessionContext
-import dev.zerotermux.plugins.data.PluginPrograms
+import dev.zerotermux.plugins.data.program.PluginPrograms
 import dev.zerotermux.plugins.data.PluginRegionChains
 import dev.zerotermux.plugins.data.RegionCall
 import dev.zerotermux.plugins.data.RegionCallResult

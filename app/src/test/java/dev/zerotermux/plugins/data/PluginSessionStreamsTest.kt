@@ -182,13 +182,28 @@ class PluginSessionStreamsTest {
             proceed(JSONObject(params.getJSONObject("args").toString()).put("session", JSONObject().put("id", 1).put("environmentId", 7)))
         }
         assertEquals("ls", setup.rewrite(Input, "ls").text())
-        setup.runner.answers["a"] = { proceed(JSONObject(it.getJSONObject("args").toString()).put("bytes", "not base64!")) }
+        assertEquals(3, setup.streams.counts(12).getValue("a").failed)
+        // Three failures in a row trip the breaker: the link drops out of the region.
+        assertFalse(setup.streams.linked(Input, 7, 12))
+        val calls = setup.runner.calls.size
         assertEquals("ls", setup.rewrite(Input, "ls").text())
-        setup.runner.answers["a"] = { RpcResult.Error(RpcError(RpcCodes.INTERNAL_ERROR, "boom")) }
-        assertEquals("ls", setup.rewrite(Input, "ls").text())
-        setup.runner.answers["a"] = { RpcResult.Closed }
-        assertEquals("ls", setup.rewrite(Input, "ls").text())
-        assertEquals(6, setup.streams.counts(12).getValue("a").failed)
+        assertEquals(calls, setup.runner.calls.size)
+    }
+
+    @Test
+    fun `bad bytes, errors and a crash let the chunk through`() {
+        for (answer in listOf<suspend (JSONObject) -> RpcResult>(
+            { proceed(JSONObject(it.getJSONObject("args").toString()).put("bytes", "not base64!")) },
+            { RpcResult.Error(RpcError(RpcCodes.INTERNAL_ERROR, "boom")) },
+            { RpcResult.Closed },
+        )) {
+            val setup = Setup(plugin("a"))
+            setup.declare("a", input to setOf(ModifyArgs))
+            setup.register("a", input, ModifyArgs)
+            setup.runner.answers["a"] = answer
+            assertEquals("ls", setup.rewrite(Input, "ls").text())
+            assertEquals(1, setup.streams.counts(12).getValue("a").failed)
+        }
     }
 
     @Test
