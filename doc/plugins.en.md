@@ -967,6 +967,326 @@ Once installed:
 
 Scripts only run in environments whose files are really on the device and whose runtime can host them (Termux, PRoot, chroot-ng, chroot, and plugin-provided runtimes — their sessions and scripts launch through the same PRoot); example environments and SSH sessions never run plugin scripts. To debug a script, run the protocol by hand as above first, then read the failure reason shown in the interface (timeout, too much output, exit code, and unreadable response each have their own message).
 
+## Schema 3 and the program runtime
+
+Schema 3 is the new plugin format. It lets a plugin keep one program resident, take part in several app regions (interception points), and talk to the app with protocol 3. Schema 2 plugins need no changes. This section does not alter the rules in the sections above; it adds the new format.
+
+### Schema 3 and schema 2
+
+Schema 2 is frozen and supported permanently (see "Schema 2 is frozen"). Schema 3 inherits every schema 2 field, required-field rule, validation method, and error report. It differs only in these places:
+
+- It adds the top-level key `intercepts`, and `contributes` gains `program` and `settingsEntries`.
+- Most script entries may write `"program": true` to be handled by the resident program instead of `script`.
+- `hooks` is no longer accepted; use `intercepts`. Schema 2 `hooks` keep running under their existing rules.
+- If any level of the manifest contains a key this version does not know, the whole manifest is rejected with a path (`UnknownKey`). Schema 2 ignores unknown keys; schema 3 does not, so that an older app cannot silently lack features.
+- There are five more capability words (see the "Capabilities" subsection).
+- Page files and panel structure files use the same components, events, and validation rules as schema 2.
+
+The same plugin id may have one version on schema 2 and another on schema 3. When an update goes from schema 2 to schema 3, the install page lists every region and behavior the new version uses as new, because the plugin has a different model and the user should confirm again; if the user declines, the old version stays. When a schema 3 plugin is rolled back to a schema 2 version, its declarations, program, and pushed interface data are removed; the data directory, secrets, home entries, boot settings, and environment selection are kept.
+
+### New manifest keys in schema 3
+
+`minAppVersion` must not be lower than the first app version that supports schema 3; otherwise the manifest is rejected with `MinAppVersionTooLow`. An older app that reads a schema 3 manifest shows "needs an app update" instead of an error.
+
+`intercepts` is an array of objects. Each item declares the most a plugin may do in one region:
+
+| Field | Required | Rule |
+| --- | --- | --- |
+| `region` | Yes | `name@major`, for example `session.open@1`. The region and major version must be provided by this version of the app. |
+| `may` | Yes | Non-empty, no duplicates, values from `observe`, `modify-args`, `modify-result`, `cancel`, `replace`, and the region must offer the behavior. |
+| `order` | No | One of `early`, `normal`, `late`; defaults to `normal`. |
+| `experimental` | No | Must be `true` for an experimental region or behavior. Writing `true` for a stable region is accepted and changes nothing. |
+| `script` | No | A path inside the package. Handled by a one-shot script; only allowed for blocking and notification regions. |
+| `phases` | Required with `script` | A non-empty subset of `before`, `after`. If `may` contains `modify-args`, `cancel`, or `replace`, it must contain `before`; if it contains `modify-result`, it must contain `after`; a notification region must be `["after"]`. |
+
+A region may appear only once in `intercepts`. An item without `script` is handled by the program, or is a static key of an interface region; if neither holds, the manifest fails with `NoHandler`. Streaming regions (`session.output@1`, `session.input@1`) can only be handled by the program.
+
+`contributes.program` is the plugin's resident program. A plugin has at most one:
+
+```json
+"program": {"script": "bin/main.sh", "activation": ["environment.started", "region:session.open@1"]}
+```
+
+`activation` has at most 16 items. Each is `environment.started`, or `region:<region>` (the region must be declared in `intercepts`, and that item must not have a `script`). The meanings are in "Program lifecycle".
+
+`contributes.settingsEntries` adds rows to the last group of the settings page. Each item's `kind` is `page` (opens this plugin's page or panel; needs a `page` field), `toggle` (a switch), or `action` (runs an operation). At most 16 items. Using it requires `settings.entries@1` in `intercepts` with `may` containing `modify-result`.
+
+Rules:
+
+- In one item, exactly one of `script` and `program: true` must be given. `program: true` requires `contributes.program` in the manifest and cannot be combined with `run: "session"`.
+- `runtimes`, `backgroundTasks`, `services`, `onBoot`, and `terminalStatus` can only be scripts. They describe the process lifetime, which a resident program cannot replace.
+- Each `exports` item may write `"program": true`. `inputSchema` and `outputSchema` are JSON Schema kept as written; the app does not validate them. The SDK and the host simulator use them for types and checks.
+
+A minimal schema 3 manifest (taken from the SDK hello example):
+
+```json
+{
+  "schema": 3,
+  "id": "dev.example.hello-python",
+  "version": "1.0.0",
+  "minAppVersion": 5,
+  "name": {"en": "Hello (python SDK)"},
+  "summary": {"en": "Smallest protocol 3 example: a counter action and two interceptions."},
+  "developer": "Example",
+  "license": "Apache-2.0",
+  "source": "https://github.com/ixcmstudio/ZeroTermux-Plugin",
+  "capabilities": ["storage"],
+  "intercepts": [
+    {"region": "session.open@1", "may": ["observe", "modify-args"]},
+    {"region": "environment.start@1", "may": ["modify-args", "modify-result"], "script": "once.py", "phases": ["before", "after"]}
+  ],
+  "contributes": {
+    "program": {"script": "main.py"},
+    "terminalActions": [{"id": "count", "title": {"en": "Count"}, "program": true}]
+  }
+}
+```
+
+### Capabilities
+
+Schema 3 adds five capability words, valid only in schema 3. The install and update pages list them as they do the existing ones:
+
+| Word | Use | Sensitivity |
+| --- | --- | --- |
+| `read-environments` | Reads the name, system, and run state of the environments this plugin applies to; for `environment/get`, `environment/list`, and the `environment.state` event | Normal |
+| `read-sessions` | Reads the terminal session list and titles; for `session/get`, `session/list`, and the `session.list` event | Sensitive: session titles may contain paths and host names |
+| `storage` | Keeps a small amount of data inside the app; for `storage/*` | Normal |
+| `secrets` | Reads secrets you saved for the plugin; for `secret/get`, only the secrets the plugin declares | Normal |
+| `plugin-calls` | Calls operations provided by plugins it depends on; for `plugin/call` | Normal |
+
+The existing execution and host capabilities keep their names and meanings. `background` is also the condition for a program to keep running after the app goes to the background.
+
+### Protocol 3 transport and messages
+
+Every schema 3 process (resident program, one-shot script, session script) speaks protocol 3: JSON-RPC 2.0 over standard input and output, one message per line, ended by a newline, encoded as UTF-8 without a BOM.
+
+- The host tells the process its mode with the environment variable `ZT_MODE`: `program` (resident program), `once` (one-shot script; one process per call), or `session` (session script; standard input and output are the terminal, and host API calls go over a pair of FIFOs, `ZT_RPC_OUT` and `ZT_RPC_IN`). `once` and `session` also get `ZT_METHOD`, the method name of this call, so a shell script can branch on it. `ZT_PROTOCOL` is `3`.
+- A line may be at most 1 MiB (excluding the newline). Nesting may not exceed 100 levels. Integers must lie within plus or minus 2^53. Lines that break these limits count as protocol violations.
+- Standard output carries protocol messages only. Write logs to standard error, or send them to the host with the `log/write` notification.
+- Batch requests are not supported. `params` must be an object. The host numbers its requests with positive integers counting up from 1; the plugin's `id` values are strings or integers, and no two outstanding requests share an `id`.
+- Messages in each direction are processed in line order. Each direction has a limit on outstanding requests: the host allows 16 per instance, and the plugin allows 16 outstanding host API requests; extra ones get `-32006`.
+- Cancellation uses the notification `$/cancel` with `params` `{"id": <request id>}`, in either direction. A cancel the plugin sends for `hook/next` is ignored: the inner part of the chain cannot be withdrawn from outside.
+
+### Handshake, shutdown, and errors
+
+After a program starts, the host sends the request `initialize`. Its `params` hold the protocol version, process mode, start reason, app and environment information, the plugin's directory and data directory, the declared capabilities, the declarations the app accepts now (`declarations`), and the `limits`. The plugin answers with `protocol: 3`, and may give its `registrations` (region registrations) and `subscriptions` (event subscriptions); both may be omitted. After processing them, the host sends the notification `initialized`, which reports the result of each registration and subscription: `registered`, `subscribed`, `refused` (with a reason), or `suspended`. The handshake deadline is 10 seconds, counted from process start. If `protocol` is not 3, the host sends no further requests and treats the handshake as failed.
+
+A one-shot script does not wait for the result of `initialize`: the host sends `initialize` and the call back to back, and the whole exchange counts against the call's deadline.
+
+Changes the app makes while running (currently only the interface language) are reported with the `host/changed` notification, which carries only the changed fields.
+
+Shutdown has three steps. The host sends the request `shutdown`; the plugin stops taking new work, finishes what is in progress, and answers `null` within 5 seconds. The host then sends the notification `exit`, and the plugin should end with exit code 0. If the process is still running 2 seconds later, the host ends the whole process tree.
+
+An error object is `{code, message, data?}`. `message` is a short English sentence for developers and is not shown to users; `data.reason` is a machine-readable reason.
+
+| Code | Name | Meaning |
+| --- | --- | --- |
+| -32700 | ParseError | The line is not JSON |
+| -32600 | InvalidRequest | Not a valid JSON-RPC message, including a batch |
+| -32601 | MethodNotFound | Unknown method. A plugin answers a host request with this code to say it does not support the method |
+| -32602 | InvalidParams | Missing or mistyped parameter, unknown member, or contract violation; `data.problems` gives the locations |
+| -32603 | InternalError | The receiver failed internally |
+| -32800 | RequestCancelled | Ended by `$/cancel` |
+| -32001 | CapabilityNotGranted | The method's capability is not in the manifest |
+| -32002 | NotDeclared | A region or behavior is outside the manifest's declarations |
+| -32003 | NotAvailable | Not available right now; `data.reason` gives the reason, such as `foreground` or `permission` |
+| -32004 | NotFound | The object does not exist |
+| -32005 | Denied | A rule does not allow it; `data.reason` gives the reason |
+| -32006 | Busy | Too many concurrent requests |
+| -32007 | TooLarge | Over a size limit |
+| -32008 | InvalidState | Wrong sequence, for example `hook/next` called twice |
+| -32009 | Timeout | An object the host was waiting for on the plugin's behalf timed out |
+| -32010 | Suspended | The plugin is suspended in this region |
+| -32011 | ChainCancelled | A ring further inside the chain cancelled the call |
+| -32012 | ChainFailed | The host implementation further inside the chain failed |
+| -32050 | PluginFailed | The plugin decided this call failed; `message` is one sentence for the user, in the current language, plain text, at most 500 characters |
+
+If a plugin returns any other error code, the host treats the call as failed and shows the failure text the host writes for that kind of failure.
+
+On a protocol violation (not JSON, too long, invalid UTF-8, nested too deeply, or a message that is not valid JSON-RPC), the host drops the line and, where it can tell the `id`, answers with the matching error. If a program commits more than 16 protocol violations within 60 seconds, or three host requests in a row time out, the host treats it as a protocol error or a stall, ends the process, and handles it as a crash. A violation by a one-shot script affects only that call, which fails as invalid output.
+
+### Program lifecycle
+
+- Instance: at most one program process per plugin and environment. An instance exists only while the plugin is enabled, applies to the environment, and the environment can run plugin processes. chroot (ruri) can run them only while the environment is running; during an export, and in the example environment, AVF, and SSH sessions, they cannot run.
+- There are two kinds of start. Explicit starts are set by the manifest's `activation`: `environment.started` starts the program when the environment enters the running state, including environments already running when the app starts; `region:<region>` starts it when that region is about to be called and the instance is not running. That call waits for the handshake, but only within the budget of its ring; if the handshake is not done in time, the ring passes and is recorded as not ready. Implicit starts happen when a contribution the program provides is called (pages, menu items, MCP tools, data loads, and so on), when another plugin calls one of its exports, and when the user taps an interface item the program pushed.
+- States: `stopped`, `starting` (waiting for the handshake), `running` (handshake complete), `stopping` (`shutdown` sent), `backoff` (waiting to restart after a crash), `paused`, and `unavailable` (a condition is not met; the reason is given).
+- Idle stop: when there are no outstanding requests, no page it serves is open, and no `streaming` registration covers an open session, the host sends `shutdown` after 5 minutes. Interface data the program pushed is kept after the stop; tapping it starts the program again. Registrations and event subscriptions end when the instance stops, so a plugin that needs them should re-establish them through a `region:` start or `environment.started`.
+- Crashes are: exiting without `exit`, handshake failure or timeout, protocol error, and stall. While the instance is in use it restarts automatically after 1 second, 5 seconds, then 30 seconds (30 seconds for every later crash). It resets the count after running for 5 continuous minutes. Three crashes within 5 minutes put it in `paused`, until the user taps "restart", the plugin is updated, or it is enabled again.
+- Background: 60 seconds after the app goes to the background, instances of plugins without `background` stop; they start again on demand when the app returns to the foreground. Instances of plugins with `background` keep running until idle stop or until the app process ends.
+- In repair mode no instance starts. When an environment starts exporting, its instances stop and do not start again until the export finishes. When a plugin is disabled, uninstalled, or updated, or the environment is removed from its scope, the related instances stop and their registrations are withdrawn. When an environment stops, its instances end before the environment actually stops.
+- Resident forms: `runtime/start`, `service/start`, `status/start`, and `ui/load` while its page is open keep the program running after the answer, until the host stops it. Other one-shot calls close as soon as they answer.
+
+### Host API
+
+Host API methods are those that reach data outside the plugin (environments, sessions, other plugins) or phone features. Each method is under one capability; if the manifest does not declare that capability, the call gets `-32001` and reaches no backend. Host API calls do not go through the interception chain: when a program calls one, no other plugin's region is triggered.
+
+Protocol methods act only on what the plugin itself declares. They have no capability of their own; the manifest is their limit: `ui/update` (its own open pages), `surface/update`, `region/register`, and `region/unregister` (its own declared regions), `event/subscribe` and `event/unsubscribe` (each event needs its own capability), `log/write`, and `hook/next`.
+
+| Capability | Methods |
+| --- | --- |
+| `read-environments` | `environment/get`, `environment/list`; event `environment.state` |
+| `read-sessions` | `session/get`, `session/list`; event `session.list` |
+| `notify` | `phone/notify` |
+| `clipboard` | `phone/readClipboard`, `phone/writeClipboard` |
+| `share` | `phone/share` |
+| `open` | `phone/open` |
+| `pick-file` | `phone/pickFile` |
+| `save-file` | `phone/saveFile` |
+| `vibrate` | `phone/vibrate` |
+| `secrets` | `secret/get` |
+| `storage` | `storage/get`, `storage/set`, `storage/delete`, `storage/list` |
+| `plugin-calls` | `plugin/call` |
+
+Some conventions:
+
+- Sessions return only the local sessions in this instance's environment, with metadata only and no content. The only route to terminal content is the `session.output@1` region, which is confirmed separately at install time. SSH sessions are not included.
+- Events are notifications. Each instance has an event queue of at most 256 items; when it is full the oldest is dropped, and `event/dropped` reports how many were lost.
+- Storage keys are 1 to 128 characters, using only letters, digits, `.`, `_`, `:`, and `-`. Scope is `plugin` (shared across environments, the default) or `environment` (deleted with the environment). A single value may be at most 64 KiB encoded, and a plugin's total may be at most 1 MiB. Writes are atomic.
+- `secret/get` reads only names declared in the manifest's `contributes.secrets`. Values are never written to logs or run records.
+- `plugin/call` requires a declared dependency, an exported operation on the target, and an enabled target; otherwise it returns `-32005`. If the target does not answer within 60 seconds it returns `-32009`.
+- `surface/update` pushes data for interface regions. The encoded value may be at most 64 KiB (terminal layouts at most 256 KiB), and lists at most 32 items. The host caches values that pass validation and draws them without waiting for the plugin. Pushed items may not carry `run`; the program handles taps, and the host notifies it through `surface/activate`.
+- A plugin's logs are limited to 50 entries per second. Excess entries are dropped, and the next recorded entry says how many were lost.
+
+The following are not open to plugins: writing to terminal sessions; reading other plugins' data and secrets; the settings and tokens of AI, MCP, and remote access; the install and update confirmation pages; backup contents; and changing repair-mode or circuit-breaker state. Opening any of these later requires a separate justification.
+
+### Interception
+
+Each region class determines who takes part:
+
+| Region class | Program | One-shot script |
+| --- | --- | --- |
+| Blocking (a flow the user is waiting for, such as starting an environment or opening a session) | `hook/invoke`, may call `hook/next` | `intercept/before` and `intercept/after`, two stages |
+| Notification (after something has happened) | `region/notify`, no answer | `intercept/after` |
+| Streaming (terminal input and output) | Observation with `stream/chunk`; rewriting with `hook/invoke` | Not supported |
+| Interface (settings rows, menus, status lines, and so on) | Pushes data with `surface/update` | Not supported; use static keys |
+
+Within one call, schema 3 rings are on the outside, ordered by `order` (`early`, `normal`, `late`), the user's ordering, install time, and plugin id. Schema 2 legacy hooks are fixed on the innermost layer. Only one replacer takes effect per call. If the user has not chosen one, the competing replacers take no effect.
+
+The program receives `hook/invoke` with `invocation` (the call's identifier, unique across the app), `region`, `args` (the parameters, encoded by the region contract), `context` (who triggered it: `person`, `remote`, `ai`, `mcp`, `plugin`, or `system`), and `deadlineMs` (the time left for this ring). It answers with an `outcome`:
+
+| `result` | Meaning | Behavior |
+| --- | --- | --- |
+| `{"outcome": "proceed"}` | Passes the call on unchanged; if `hook/next` was called, returns its result unchanged | `observe` |
+| `{"outcome": "proceed", "args": {…}}` | Only valid if `hook/next` was not called; changes the arguments and passes the call on | `modify-args` |
+| `{"outcome": "return", "value": {…}}` | If `hook/next` was called, changes the result; if not, the rest is not run and this value is the result | `modify-result` or `replace` |
+| `{"outcome": "cancel", "reason": "…"}` | Does not run the rest; cancels the call | `cancel` |
+
+`hook/next` makes the host run the rest of the chain and returns its result to the program. It may be called at most once per call. Omitting `args` keeps them unchanged; if given, `args` must be the complete argument object, and the host validates it against the contract. If validation fails, the host answers `-32602`, the ring passes, and the host continues with the original arguments.
+
+A one-shot script is written the same way as a program. The SDK splits it into two stages: the `before` stage ends at `next`; after the host runs the rest, the script starts again for the `after` stage, where `next` returns the real result. The following is an excerpt of `main.py` (the resident program) from the SDK hello example:
+
+```python
+from zerotermux import Plugin, PluginFailed, proceed
+
+zt = Plugin()
+
+@zt.intercept("session.open@1")
+def tag_session(args, next):
+    args["variables"]["HELLO"] = "1"
+    return proceed(args)
+```
+
+`once.py` in the same example is the one-shot script (excerpt from the original file). It changes arguments in the `before` stage and changes the result in the `after` stage. Because the `after` stage runs the script again from the top, anything before `next` must be safe to repeat:
+
+```python
+from zerotermux import Plugin, return_value
+
+zt = Plugin()
+
+@zt.intercept("environment.start@1")
+def tag_start(args, next):
+    args["variables"]["ONCE"] = "1"      # repeated in the after stage, so keep it idempotent
+    result = next(args)
+    result["tagged"] = True
+    return return_value(result)
+```
+
+Notification regions, both `region/notify` and `intercept/after`, cannot change anything; their only valid answer is `proceed`.
+
+The cancel reason (`reason`) is plain text for the user. After trimming surrounding whitespace it is 1 to 200 characters with no control characters. If it does not meet these rules, the host shows only the sentence without a reason. The host shows it inside its own sentence; the reason is shown as text and any markup in it is not interpreted.
+
+Interception provides no security guarantee. On a timeout or a crash the host lets the call pass, and a plugin can see and change the arguments it receives. Plugins run as the user, with the same permissions as the user running commands in the terminal. Do not rely on interception to block an operation, and do not put secrets in arguments.
+
+Each call writes a trace: the result, duration, and skip reason of every ring, and the before and after values of each changed top-level field (truncated above 4 KiB encoded). Traces are kept in the run record, the most recent 100 per region per plugin. Problem reports include only a summary, without the changed values.
+
+### Budgets, timeouts, and the circuit breaker
+
+| Name | Value | Meaning |
+| --- | --- | --- |
+| Program, per ring | 2 seconds | Upper limit of a ring's own time in a blocking region |
+| One-shot script, per ring | 5 seconds | Sum of the time from process start to answer for both stages; cold start included |
+| Whole chain | 10 seconds | Upper limit of the sum of own time for all schema 3 rings in one call |
+| Legacy hooks | 10 seconds each | Not counted in the budgets above |
+
+Own time excludes the time the host spends running the rest of the chain and the duration of the host's real implementation. The actual figures are given to the plugin in the `limits` of `initialize` at the handshake; those values take precedence.
+
+- Ring timeout: the host sends a cancel, the ring passes with the arguments unchanged, and the timeout is recorded. If `hook/next` has not been called, the host runs the rest with the original arguments; if it has, the result is returned unchanged.
+- Whole-chain budget used up: rings not yet called are skipped and recorded as `chain-budget`; a ring already running is treated as timed out.
+- Skips do not count toward the circuit breaker. Reasons include `not-ready` (cold start did not finish the handshake within this ring's budget), `unavailable`, `paused`, `background` (the app is in the background and the plugin does not declare `background`), `person-paused` (the user paused the plugin in this session), `suspended`, `chain-budget`, `superseded` (replaced by a replacer), `undecided` (no replacer chosen yet), and `inside-replacer` (inside an active replacer).
+- Circuit breaker: if the same plugin fails or times out 3 times in a row in the same region, or 5 times within 10 minutes, the host suspends all of its registrations in that region. Other regions are not affected. The plugin receives `region/suspended`, and the details page can resume it.
+
+### Terminal regions
+
+The terminal layout and decoration interfaces will be opened later; this section does not cover them yet.
+
+### Compatibility and versions
+
+- Schema 2 plugins are unchanged: the manifest, page files, protocol 2, the existing `zt.sh` functions, the host channel, installed state, catalog entries, and the five lifecycle hooks (each 10 seconds, fixed in the innermost layer) all keep working as before.
+- The protocol is chosen only from the manifest's `schema`; it is never guessed from output.
+- Cross-schema calls: a schema 3 plugin calling a schema 2 export runs the target with protocol 2; a schema 2 plugin calling a schema 3 export runs the target with protocol 3, and the return value goes into the `result` of the channel answer.
+- Regions have a major version written in the manifest, such as `session.open@1`. Within one major version, only optional parameter fields and result fields are added, and a plugin must ignore fields it does not know. Removing a field or changing its meaning requires a new major version. A stable region supports the current and the previous major version at once; after a new major version is released, the old one is kept for at least two further app minor versions. A plugin that declares an old major version gets a note on its details page.
+- Protocol 3 changes only by addition: new methods, new optional parameters, new result fields, and new notifications. A plugin can find out whether the host has a method by checking `host.versionCode`, or by receiving `-32601`. A plugin should ignore notifications and fields it does not know, and answer unknown requests with `-32601`. Host API parameters and region data are validated strictly, and unknown members get `-32602`; so a misspelled field produces an error instead of being silently ignored. Before using a parameter that only a newer version provides, a plugin should check `host.versionCode`.
+- Experimental: to declare an experimental region, or an experimental behavior in a stable region, the manifest must contain `"experimental": true`. Experimental interfaces may change in any version and carry no guarantee for older versions. The install page and details page mark them "uses experimental interfaces". When an interface becomes stable its marker is removed, and existing manifests remain valid.
+- After an app update, if a region or major version is no longer provided, or an experimental behavior has changed, that declaration is dropped together with the static keys and `activation` items that depend on it; the rest of the plugin keeps running. The details page states which feature is unavailable because the interface changed. The same problem at install or update time rejects the install directly.
+
+### SDK and host simulator
+
+There are two SDKs. Both are single files that use only the standard library and can be copied into a plugin package or placed on `PYTHONPATH`: `sdk/python/zerotermux.py` and `sdk/node/zerotermux.js`. The SDK writes resident programs and one-shot scripts with the same code. They are in the `sdk/` directory of the plugin repository [ZeroTermux-Plugin](https://github.com/ixcmstudio/ZeroTermux-Plugin), and `examples/hello` is the smallest example.
+
+The SDK checks at development time: calling a method whose capability is not declared in the manifest raises an error. The host remains the final judge. The counter operation in the hello example is written as follows (excerpt; the message for a full counter is shortened and drops its language branch):
+
+```python
+from zerotermux import Plugin, PluginFailed
+
+zt = Plugin()
+
+@zt.method("action/run")
+def count(params, ctx):
+    runs = ctx.host.storage_get("runs", 0) + 1
+    if runs > 100:
+        raise PluginFailed("The counter is full.")
+    ctx.host.storage_set("runs", runs)
+    ctx.status("Counting")
+    return {"message": "Run %d" % runs}
+```
+
+The host simulator is `tools/hostsim.py` in the plugin repository, using only the standard library. It runs a schema 3 plugin on a computer the way the app does: it starts the program or one-shot scripts, completes the handshake, replays calls and region invocations, answers host API calls (including capability checks), applies the interception rules (results, budgets, skips, and traces), and can inject the three failures of protocol violation, stall, and crash. It does not need Android:
+
+```sh
+python3 tools/hostsim.py plugins/dev.example.hello-python --steps steps.json
+```
+
+`steps.json` is an array of steps, each one of three forms:
+
+```json
+[
+  {"call": "action/run", "params": {}, "mode": "program"},
+  {"region": "session.open@1", "args": {"command": ["/bin/bash", "-l"], "variables": {}}, "context": {"origin": "person"}},
+  {"event": "session.list", "data": {"change": "opened"}},
+  {"sleep": 0.5}
+]
+```
+
+The simulator approximates region contracts with a small table; the authoritative definitions are in the app, and the JSON files of the regions are in [`doc/schema/regions/`](schema/regions/). It prints the result or error of each step, and the simulated host state (storage, interface data, logs, calls, and traces).
+
+### Debugging
+
+- Run the main paths through the host simulator first, then try the plugin in a development build of the app.
+- For logs, use the SDK's `zt.host.log(level, message)`, or write to standard error. `log/write` content goes into the instance's run record and is written to the app log with the tag `PluginProgram`. Standard error keeps only its last 64 KB.
+- Each program run writes one run record with the handshake duration, the exit reason, and the end of standard error. After a crash, calls in progress are treated as failed (interception rings pass, other calls fail).
+- Try the plugin with "install from file" in a development build. If the manifest has a problem, the interface gives the rejection reason, and the full list of problems is written to the app log with the tag `PluginStore`.
+- Each protocol method's parameters and results have JSON Schema definitions in [`doc/schema/protocol3/`](schema/protocol3/); they are the machine-readable definition of the protocol.
+
 ## Publishing
 
 Plugin source goes to the plugin repository [ZeroTermux-Plugin](https://github.com/ixcmstudio/ZeroTermux-Plugin): official and community plugins are submitted and reviewed there, following its `CONTRIBUTING.en.md` and `AGENTS.md` (AI coding tools that make plugins read the latter first). Do not submit plugins to this repository. Once reviewed, the maintainers package the plugin and list it in the download site's `catalog.json` catalog with `origin: "community"`, the sharer `sharedBy`, and the publication time `publishedAt` (Unix seconds). Review looks at whether the manifest is complete, whether the capability declarations are honest, and whether the scripts have obvious security or privacy problems.
