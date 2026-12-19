@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins.region
 
+import dev.zerotermux.plugins.BackgroundTaskContribution
 import dev.zerotermux.plugins.ColorSchemeContribution
 import dev.zerotermux.plugins.EnvironmentActionContribution
 import dev.zerotermux.plugins.ExtraKeyAdditionContribution
@@ -377,5 +378,27 @@ class Schema2TranslationTest {
             RegionInvariant.ReplaceOwnRuntimeOnly in RegionContracts.EnvironmentStart.invariants &&
                 RegionInvariant.ReplaceOwnRuntimeOnly in RegionContracts.EnvironmentStop.invariants,
         )
+    }
+
+
+    @Test
+    fun `background tasks are scheduled tasks`() {
+        val translation = translate(
+            PluginContributions(
+                backgroundTasks = listOf(BackgroundTaskContribution("tick", text("Tick"), "scripts/task.sh", 15)),
+            ),
+        )
+        assertEquals(
+            listOf(
+                Schema2Part(
+                    Schema2Key.BackgroundTasks,
+                    "tick",
+                    Schema2Use.Facility(Schema2Facility.ScheduledTask),
+                    runsScript = true,
+                ),
+            ),
+            translation.parts,
+        )
+        assertEquals(emptyList<RegionDeclaration>(), translation.declarations)
     }
 }

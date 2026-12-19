@@ -21,6 +21,7 @@ internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
     Pages("pages", ContributionKind.Page),
     InfoRows("infoRows", ContributionKind.InfoRow),
     Runtimes("runtimes", ContributionKind.Runtime),
+    BackgroundTasks("backgroundTasks", ContributionKind.BackgroundTask),
 }
 
 /**
@@ -30,6 +31,9 @@ internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
 internal enum class Schema2Facility(val wireName: String) {
     /** The plugin's own pages and panels, which the app draws with its own components. */
     PluginInterface("plugin-interface"),
+
+    /** A script the app's scheduler runs periodically. */
+    ScheduledTask("scheduled-task"),
 }
 
 /** What one translated contribution becomes. */
@@ -124,6 +128,9 @@ internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
             for (region in listOf(RegionContracts.EnvironmentStart, RegionContracts.EnvironmentStop)) {
                 add(link(Schema2Key.Runtimes, it.id, region, RegionBehavior.Replace, runsScript = true))
             }
+        }
+        contributions.backgroundTasks.forEach {
+            add(using(Schema2Key.BackgroundTasks, it.id, Schema2Facility.ScheduledTask, runsScript = true))
         }
     }
     return Schema2Translation(manifest.id, parts)
