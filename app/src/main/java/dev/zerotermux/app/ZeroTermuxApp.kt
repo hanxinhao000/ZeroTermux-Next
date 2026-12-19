@@ -30,6 +30,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import dev.zerotermux.plugins.runs.PluginHookTrace
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -1687,6 +1689,9 @@ internal fun ZeroTermuxApp(
                         val secretRows = remember(entry.installed, secretsRevision) {
                             entry.installed?.let(model::pluginSecretRows).orEmpty()
                         }
+                        val callHistory by produceState(emptyList<PluginHookTrace>(), entry.id) {
+                            value = model.pluginCallHistory(entry.id)
+                        }
                         PluginDetail(
                             entry = entry,
                             install = installedPlugins[entry.id],
@@ -1726,6 +1731,7 @@ internal fun ZeroTermuxApp(
                             uninstallAffects = remember(realPlugins, entry.id) {
                                 model.plugins.affectedByUninstall(entry.id).map { it.pluginId }
                             }.map { pluginNames[it]?.resolve() ?: it },
+                            traces = callHistory,
                             controls = if (!nav.pluginDetailFromHome && realPlugins.any { it.id == entry.id }) {
                                 PluginControls(
                                     onEnabled = { model.plugins.setEnabled(entry.id, it) },

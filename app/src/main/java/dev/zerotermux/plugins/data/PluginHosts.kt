@@ -20,6 +20,9 @@ internal object PluginHosts {
     @Volatile
     private var records: PluginRunRecords? = null
 
+    @Volatile
+    private var traces: PluginHookTraces? = null
+
     /** App-wired secret storage shared by all [PluginRuntime] instances and [PluginStore]. */
     @Volatile
     var secrets: PluginSecrets? = null
@@ -44,5 +47,10 @@ internal object PluginHosts {
             context.applicationContext,
             recordBodies = BuildConfig.DEBUG_TOOLS,
         ).also { records = it }
+    }
+
+    /** One trace store for the app, so the call history page reads what the call chain wrote. */
+    fun hookTraces(context: Context): PluginHookTraces = traces ?: synchronized(this) {
+        traces ?: PluginHookTraces(context.applicationContext).also { traces = it }
     }
 }

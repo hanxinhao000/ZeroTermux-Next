@@ -106,6 +106,7 @@ import dev.zerotermux.plugins.data.PluginEntryShortcuts
 import dev.zerotermux.plugins.data.PluginEntryStore
 import dev.zerotermux.plugins.data.PluginEntrySupport
 import dev.zerotermux.plugins.data.PluginRunRecords
+import dev.zerotermux.plugins.runs.PluginHookTrace
 import dev.zerotermux.plugins.data.PluginSecretSealer
 import dev.zerotermux.plugins.data.PluginSecrets
 import dev.zerotermux.plugins.data.PluginTerminalStatusManager
@@ -319,6 +320,10 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         },
     )
     val pluginRunRecords: PluginRunRecords = PluginHosts.runRecords(application)
+    private val pluginHookTraces = PluginHosts.hookTraces(application)
+
+    /** The calls [pluginId] took part in, newest first, for the plugin's call history. */
+    suspend fun pluginCallHistory(pluginId: String): List<PluginHookTrace> = pluginHookTraces.listByPlugin(pluginId)
     val pluginHostUi = PluginHostUiBridge()
     /** Plugin background-task states by plugin id, for the detail page's task section. */
     val pluginTasks = PluginTasks.states
