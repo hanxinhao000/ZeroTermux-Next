@@ -430,6 +430,11 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     /** Whether optional terminal gesture mode (swipe up/down for arrows, double-tap for Tab) is enabled. */
     val gestureMode = appSettings.gestureMode
 
+    /** Whether a double tap on the terminal hides the top bar. */
+    val doubleTapChrome = appSettings.doubleTapChrome
+
+    fun setDoubleTapChrome(enabled: Boolean) = appSettings.setDoubleTapChrome(enabled)
+
     fun setMotionScale(factor: Float) = appSettings.setMotionScale(factor)
 
     fun setBellVibrate(enabled: Boolean) = appSettings.setBellVibrate(enabled)

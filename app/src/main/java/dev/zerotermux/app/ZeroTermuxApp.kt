@@ -350,6 +350,7 @@ internal fun ZeroTermuxApp(
     val terminalBellVibrate by model.bellVibrate.collectAsStateWithLifecycle()
     val terminalKeyVibrate by model.keyVibrate.collectAsStateWithLifecycle()
     val terminalGestureMode by model.gestureMode.collectAsStateWithLifecycle()
+    val terminalDoubleTapChrome by model.doubleTapChrome.collectAsStateWithLifecycle()
     val shownTerminalTips by model.terminalTips.shown.collectAsStateWithLifecycle()
     val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
     val extraKeyRows = keyLayouts.firstOrNull { it.key == keySelection }?.rows ?: ExtraKeyRows
@@ -1095,6 +1096,7 @@ internal fun ZeroTermuxApp(
                         bellVibrate = terminalBellVibrate,
                         keyVibrate = terminalKeyVibrate,
                         gestureMode = terminalGestureMode,
+                        doubleTapHidesBar = terminalDoubleTapChrome,
                         shownTips = shownTerminalTips,
                         onTipShown = model.terminalTips::markShown,
                         accessibilityControls = terminalA11yControls,
@@ -1141,6 +1143,7 @@ internal fun ZeroTermuxApp(
                         bellVibrate = terminalBellVibrate,
                         keyVibrate = terminalKeyVibrate,
                         gestureMode = terminalGestureMode,
+                        doubleTapHidesBar = terminalDoubleTapChrome,
                         shownTips = shownTerminalTips,
                         onTipShown = model.terminalTips::markShown,
                         accessibilityControls = terminalA11yControls,

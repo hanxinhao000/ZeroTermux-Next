@@ -872,7 +872,9 @@
     <string name="terminal_bell_vibrate">响铃震动</string>
     <string name="terminal_key_vibrate">按键震动</string>
     <string name="terminal_gesture_mode">手势模式</string>
-    <string name="terminal_gesture_mode_body">上滑输入上方向键，下滑输入下方向键，双击输入 Tab，两指双击收起或显示顶栏。</string>
+    <string name="terminal_gesture_mode_body">上滑输入上方向键，下滑输入下方向键，双击输入 Tab。</string>
+    <string name="terminal_double_tap_chrome">双击收起顶栏</string>
+    <string name="terminal_double_tap_chrome_body">双击终端收起或恢复顶栏，选择文字改用长按。手势模式下用两指双击。</string>
     <string name="terminal_hide_bar">收起顶栏</string>
     <string name="terminal_show_bar">显示顶栏</string>
     <string name="terminal_tip_hide_bar">双击终端可以收起顶栏</string>

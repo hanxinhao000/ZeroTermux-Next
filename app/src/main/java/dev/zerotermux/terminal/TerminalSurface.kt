@@ -91,7 +91,7 @@ internal fun TerminalSurface(
      * Hides or shows the page's top bar: a double tap, or a two-finger double tap (also in gesture
      * mode, where a double tap is Tab). Programs that take the mouse keep every tap.
      */
-    onToggleChrome: () -> Unit = {},
+    onToggleChrome: (() -> Unit)? = null,
     /** What the screen reader's custom action on the terminal does, since a double tap is its own gesture. */
     chromeActionLabel: String = "",
     modifier: Modifier = Modifier,
@@ -136,8 +136,8 @@ internal fun TerminalSurface(
     // text the screen edge; a margin in the terminal's own color keeps it off both.
     Box(
         modifier.background(background).clipToBounds().semantics {
-            if (chromeActionLabel.isNotEmpty()) {
-                customActions = listOf(CustomAccessibilityAction(chromeActionLabel) { currentOnToggleChrome(); true })
+            if (currentOnToggleChrome != null) {
+                customActions = listOf(CustomAccessibilityAction(chromeActionLabel) { currentOnToggleChrome?.invoke(); true })
             }
         }.pointerInput(Unit) {
             awaitEachGesture {
@@ -190,11 +190,11 @@ internal fun TerminalSurface(
                     lastEvent - first.uptimeMillis <= viewConfiguration.longPressTimeoutMillis
                 if (!twoFingerTap) {
                     lastTwoFingerTapEnd = 0L
-                } else if (runtime.emulator.mouseMode != TerminalMouseMode.NONE) {
+                } else if (currentOnToggleChrome == null || runtime.emulator.mouseMode != TerminalMouseMode.NONE) {
                     lastTwoFingerTapEnd = 0L
                 } else if (first.uptimeMillis - lastTwoFingerTapEnd <= viewConfiguration.doubleTapTimeoutMillis) {
                     lastTwoFingerTapEnd = 0L
-                    currentOnToggleChrome()
+                    currentOnToggleChrome?.invoke()
                 } else {
                     lastTwoFingerTapEnd = lastEvent
                 }

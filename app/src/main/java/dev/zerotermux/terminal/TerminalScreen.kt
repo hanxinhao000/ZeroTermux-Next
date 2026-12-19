@@ -247,6 +247,8 @@ internal fun TerminalScreen(
     onReportAi: ((AiFailure) -> Unit)? = null,
     /** Shows the screen reader's review and input controls under the terminal. */
     accessibilityControls: Boolean = false,
+    /** Whether a double tap hides the top bar (Settings, Terminal); off keeps the double tap selecting a word. */
+    doubleTapHidesBar: Boolean = false,
     /** The one-time tips already shown; see [TIP_HIDE_BAR] and [TIP_SHOW_BAR]. */
     shownTips: Set<String> = emptySet(),
     /** Records that a tip was shown, so it never appears again. */
@@ -284,7 +286,9 @@ internal fun TerminalScreen(
     val screenReader by rememberTouchExploration()
     var tip by remember { mutableStateOf<String?>(null) }
     // The tips teach the gesture a screen reader does not get; its users have the custom action.
-    val tipsAllowed = !screenReader
+    val tipsAllowed = !screenReader && doubleTapHidesBar
+    // Turning the setting off puts a folded bar back at once.
+    LaunchedEffect(doubleTapHidesBar) { if (!doubleTapHidesBar) chromeHidden = false }
     val hideBarTip = stringResource(if (gestureMode) R.string.terminal_tip_hide_bar_gesture else R.string.terminal_tip_hide_bar)
     val showBarTip = stringResource(if (gestureMode) R.string.terminal_tip_show_bar_gesture else R.string.terminal_tip_show_bar)
     val tipMessage = if (tip == TIP_SHOW_BAR) showBarTip else hideBarTip
@@ -782,7 +786,7 @@ internal fun TerminalScreen(
                     // per-frame IME animations never stall on reflow/SIGWINCH.
                     resizeSuspended = imeShowing || chromeSettling,
                     gestureMode = gestureMode,
-                    onToggleChrome = ::toggleChrome,
+                    onToggleChrome = if (doubleTapHidesBar) ::toggleChrome else null,
                     chromeActionLabel = stringResource(if (chromeHidden) R.string.terminal_show_bar else R.string.terminal_hide_bar),
                     modifier = Modifier.fillMaxSize(),
                 )
