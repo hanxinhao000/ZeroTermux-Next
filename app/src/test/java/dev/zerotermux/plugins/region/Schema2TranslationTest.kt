@@ -3,6 +3,7 @@ package dev.zerotermux.plugins.region
 import dev.zerotermux.plugins.BackgroundTaskContribution
 import dev.zerotermux.plugins.ColorSchemeContribution
 import dev.zerotermux.plugins.EnvironmentActionContribution
+import dev.zerotermux.plugins.ExportedOperation
 import dev.zerotermux.plugins.ExtraKeyAdditionContribution
 import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.ExtraKeysContribution
@@ -13,6 +14,7 @@ import dev.zerotermux.plugins.McpToolPermission
 import dev.zerotermux.plugins.OnBootContribution
 import dev.zerotermux.plugins.PageContribution
 import dev.zerotermux.plugins.PanelContribution
+import dev.zerotermux.plugins.PluginCapability
 import dev.zerotermux.plugins.PluginContributions
 import dev.zerotermux.plugins.PluginHookEvent
 import dev.zerotermux.plugins.PluginManifest
@@ -25,6 +27,8 @@ import dev.zerotermux.plugins.ShortcutContribution
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.plugins.TerminalActionKind
 import dev.zerotermux.plugins.TerminalStatusContribution
+import dev.zerotermux.plugins.deps.PluginDependency
+import dev.zerotermux.plugins.host.HostCapability
 import dev.zerotermux.plugins.region.RegionBehavior.ModifyResult
 import dev.zerotermux.plugins.region.RegionBehavior.Observe
 import dev.zerotermux.plugins.region.RegionBehavior.Replace
@@ -40,7 +44,15 @@ class Schema2TranslationTest {
 
     private fun text(en: String) = LocalizedText(mapOf("en" to en))
 
-    private fun manifest(contributions: PluginContributions = PluginContributions()) = PluginManifest(
+    private fun manifest(
+        contributions: PluginContributions = PluginContributions(),
+        settings: String? = null,
+        dependencies: List<PluginDependency> = emptyList(),
+        exports: List<ExportedOperation> = emptyList(),
+        capabilities: Set<PluginCapability> = emptySet(),
+        modifyEnvironment: Boolean = false,
+        hostCapabilities: Set<HostCapability> = emptySet(),
+    ) = PluginManifest(
         id = "dev.example.translated",
         version = "1.0.0",
         minAppVersion = 1,
@@ -51,13 +63,20 @@ class Schema2TranslationTest {
         license = "Apache-2.0",
         sourceUrl = "https://example.com/source",
         environments = null,
-        capabilities = emptySet(),
+        capabilities = capabilities,
+        modifyEnvironment = modifyEnvironment,
+        hostCapabilities = hostCapabilities,
+        dependencies = dependencies,
+        exports = exports,
         requires = PluginRequires(),
         contributions = contributions,
+        settings = settings,
     )
 
-    private fun translate(contributions: PluginContributions): Schema2Translation {
-        val translation = translateSchema2(manifest(contributions))
+    private fun translate(contributions: PluginContributions): Schema2Translation = translate(manifest(contributions))
+
+    private fun translate(manifest: PluginManifest): Schema2Translation {
+        val translation = translateSchema2(manifest)
         assertEquals(
             "the catalog refuses the translation",
             emptyList<RegionDeclarationIssue>(),
@@ -572,6 +591,60 @@ class Schema2TranslationTest {
         assertEquals(
             listOf(declaration(RegionContracts.TerminalStatus, setOf(ModifyResult), "terminalStatus")),
             translation.declarations,
+        )
+    }
+
+    @Test
+    fun `top-level fields keep their reach and capabilities keep their names`() {
+        val translation = translate(
+            manifest(
+                contributions = PluginContributions(
+                    pages = listOf(PageContribution("prefs", text("Prefs"), file = "pages/prefs.json", script = "scripts/prefs.sh")),
+                ),
+                settings = "prefs",
+                dependencies = listOf(PluginDependency("dev.example.base", "1.0.0")),
+                exports = listOf(ExportedOperation("ping", "scripts/ping.sh")),
+                capabilities = setOf(PluginCapability.Background, PluginCapability.Network),
+                modifyEnvironment = true,
+                hostCapabilities = setOf(HostCapability.Vibrate, HostCapability.Notify),
+            ),
+        )
+        assertEquals(
+            listOf(
+                Schema2Part(Schema2Key.Pages, "prefs", Schema2Use.Facility(Schema2Facility.PluginInterface), true),
+                Schema2Part(Schema2Key.Settings, null, region(RegionContracts.PluginSettings, ModifyResult), false),
+                Schema2Part(Schema2Key.Settings, null, region(RegionContracts.SettingsEntries, ModifyResult), false),
+                Schema2Part(
+                    Schema2Key.Dependencies,
+                    "dev.example.base",
+                    Schema2Use.Facility(Schema2Facility.Dependency),
+                    false,
+                ),
+                Schema2Part(Schema2Key.Exports, "ping", Schema2Use.Facility(Schema2Facility.ExportedOperation), true),
+            ),
+            translation.parts,
+        )
+        assertEquals(
+            """
+            plugin dev.example.translated
+            region plugin.settings@1 may modify-result
+              settings modify-result
+            region settings.entries@1 may modify-result
+              settings modify-result
+            facility plugin-interface
+              pages.prefs script
+            facility dependency
+              dependencies.dev.example.base
+            facility exported-operation
+              exports.ping script
+            capability network
+            capability background
+            capability modify-environment
+            host-capability notify
+            host-capability vibrate
+
+            """.trimIndent(),
+            translation.describe(),
         )
     }
 }

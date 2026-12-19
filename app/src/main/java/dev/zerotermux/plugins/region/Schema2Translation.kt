@@ -2,8 +2,10 @@ package dev.zerotermux.plugins.region
 
 import dev.zerotermux.plugins.ContributionKind
 import dev.zerotermux.plugins.ExtraKeySpec
+import dev.zerotermux.plugins.PluginCapability
 import dev.zerotermux.plugins.PluginHookEvent
 import dev.zerotermux.plugins.PluginManifest
+import dev.zerotermux.plugins.host.HostCapability
 
 /**
  * The schema 2 manifest keys the translation table covers, in the order it translates them.
@@ -30,6 +32,9 @@ internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
     OnBoot("onBoot", ContributionKind.OnBoot),
     Secrets("secrets", ContributionKind.Secret),
     TerminalStatus("terminalStatus", ContributionKind.TerminalStatus),
+    Settings("settings", null),
+    Dependencies("dependencies", null),
+    Exports("exports", null),
 }
 
 /**
@@ -60,6 +65,12 @@ internal enum class Schema2Facility(val wireName: String) {
 
     /** A secret the app seals for the plugin, read only over the host channel. */
     Secret("secret"),
+
+    /** Another plugin whose exported operations this one may call. */
+    Dependency("dependency"),
+
+    /** An operation plugins depending on this one may call. */
+    ExportedOperation("exported-operation"),
 }
 
 /**
@@ -116,6 +127,12 @@ internal data class Schema2Translation(
     val pluginId: String,
     /** Key by key in [Schema2Key] order, each key's entries in manifest order (hooks in event order). */
     val parts: List<Schema2Part>,
+    /** The execution capabilities, with their schema 2 names and meaning. */
+    val capabilities: Set<PluginCapability> = emptySet(),
+    /** The `modify-environment` capability. */
+    val modifyEnvironment: Boolean = false,
+    /** The phone capabilities; host calls beyond them stay refused. */
+    val hostCapabilities: Set<HostCapability> = emptySet(),
 ) {
     /**
      * One declaration per region the parts use, in region id order: the behaviors its parts
@@ -202,8 +219,26 @@ internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
         contributions.terminalStatus?.let {
             add(supplying(Schema2Key.TerminalStatus, entry = null, RegionContracts.TerminalStatus, runsScript = true))
         }
+        // The settings entry opens on the plugin's detail page and, as the owner decided for
+        // schema 2 plugins (plan E1), in the last group of the settings page without a new key.
+        manifest.settings?.let {
+            add(supplying(Schema2Key.Settings, entry = null, RegionContracts.PluginSettings, runsScript = false))
+            add(supplying(Schema2Key.Settings, entry = null, RegionContracts.SettingsEntries, runsScript = false))
+        }
+        manifest.dependencies.forEach {
+            add(using(Schema2Key.Dependencies, it.pluginId, Schema2Facility.Dependency, runsScript = false))
+        }
+        manifest.exports.forEach {
+            add(using(Schema2Key.Exports, it.id, Schema2Facility.ExportedOperation, runsScript = true))
+        }
     }
-    return Schema2Translation(manifest.id, parts)
+    return Schema2Translation(
+        pluginId = manifest.id,
+        parts = parts,
+        capabilities = manifest.capabilities,
+        modifyEnvironment = manifest.modifyEnvironment,
+        hostCapabilities = manifest.hostCapabilities,
+    )
 }
 
 /**
@@ -244,10 +279,19 @@ private fun link(
 private fun using(key: Schema2Key, entry: String?, facility: Schema2Facility, runsScript: Boolean) =
     Schema2Part(key, entry, Schema2Use.Facility(facility), runsScript)
 
+/** The manifest's spelling of an execution capability. */
+private val PluginCapability.wireName: String
+    get() = when (this) {
+        PluginCapability.Network -> "network"
+        PluginCapability.ModifyFiles -> "modify-files"
+        PluginCapability.Background -> "background"
+    }
+
 /**
  * The translation as stable text for golden files, one item per line: each region with the
  * behaviors its declaration allows, then the parts behind it in translation order; then each
- * facility with its parts. A part line ends in `script` when the part runs one.
+ * facility with its parts; then the capabilities. A part line ends in `script` when the part
+ * runs one.
  */
 internal fun Schema2Translation.describe(): String = buildString {
     append("plugin ").append(pluginId).append('\n')
@@ -273,5 +317,12 @@ internal fun Schema2Translation.describe(): String = buildString {
             if (part.runsScript) append(" script")
             append('\n')
         }
+    }
+    for (capability in PluginCapability.entries) {
+        if (capability in capabilities) append("capability ").append(capability.wireName).append('\n')
+    }
+    if (modifyEnvironment) append("capability modify-environment\n")
+    for (capability in HostCapability.entries) {
+        if (capability in hostCapabilities) append("host-capability ").append(capability.wireName).append('\n')
     }
 }
