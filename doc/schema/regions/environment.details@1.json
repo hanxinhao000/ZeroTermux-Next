@@ -1,0 +1,191 @@
+{
+  "$schema" : "../region-contract.schema.json",
+  "region" : "environment.details@1",
+  "name" : "environment.details",
+  "major" : 1,
+  "category" : "surface",
+  "experimental" : false,
+  "sensitivity" : "normal",
+  "behaviors" : {
+    "modify-result" : {
+      "sensitivity" : "normal",
+      "experimental" : false
+    }
+  },
+  "args" : [
+    {
+      "name" : "environment",
+      "type" : {
+        "kind" : "record",
+        "fields" : [
+          {
+            "name" : "id",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The environment's id.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "name",
+            "type" : {
+              "kind" : "text"
+            },
+            "description" : "The name the person sees.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "os",
+            "type" : {
+              "kind" : "record",
+              "fields" : [
+                {
+                  "name" : "id",
+                  "type" : {
+                    "kind" : "text"
+                  },
+                  "description" : "The os-release ID, lowercased; termux for a Termux environment.",
+                  "required" : true,
+                  "access" : "read-only"
+                },
+                {
+                  "name" : "idLike",
+                  "type" : {
+                    "kind" : "list",
+                    "item" : {
+                      "kind" : "text"
+                    }
+                  },
+                  "description" : "The os-release ID_LIKE words, lowercased.",
+                  "required" : true,
+                  "access" : "read-only"
+                },
+                {
+                  "name" : "versionId",
+                  "type" : {
+                    "kind" : "text"
+                  },
+                  "description" : "The os-release VERSION_ID.",
+                  "required" : false,
+                  "access" : "read-only"
+                }
+              ]
+            },
+            "description" : "The guest's os-release identity; empty words when it could not be read.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "runtime",
+            "type" : {
+              "kind" : "choice",
+              "values" : [
+                "termux",
+                "proot",
+                "chroot-ng",
+                "chroot",
+                "plugin"
+              ]
+            },
+            "description" : "The runtime engine, with the protocol 2 names.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "root",
+            "type" : {
+              "kind" : "flag"
+            },
+            "description" : "Whether programs in it run as uid 0.",
+            "required" : true,
+            "access" : "read-only"
+          }
+        ]
+      },
+      "description" : "The environment concerned.",
+      "required" : true,
+      "access" : "read-only"
+    }
+  ],
+  "result" : [
+    {
+      "name" : "rows",
+      "type" : {
+        "kind" : "list",
+        "item" : {
+          "kind" : "record",
+          "fields" : [
+            {
+              "name" : "id",
+              "type" : {
+                "kind" : "text"
+              },
+              "description" : "The row's id within the plugin.",
+              "required" : true,
+              "access" : "read-only"
+            },
+            {
+              "name" : "title",
+              "type" : {
+                "kind" : "localized"
+              },
+              "description" : "The row's label.",
+              "required" : true,
+              "access" : "read-only"
+            },
+            {
+              "name" : "text",
+              "type" : {
+                "kind" : "text"
+              },
+              "description" : "The latest line an info row reported.",
+              "required" : false,
+              "access" : "read-only"
+            },
+            {
+              "name" : "opens",
+              "type" : {
+                "kind" : "text"
+              },
+              "description" : "A page or panel id of the same plugin; absent when the plugin handles the tap.",
+              "required" : false,
+              "access" : "read-only"
+            },
+            {
+              "name" : "run",
+              "type" : {
+                "kind" : "choice",
+                "values" : [
+                  "background",
+                  "session"
+                ]
+              },
+              "description" : "How the row's work runs.",
+              "required" : false,
+              "access" : "read-only"
+            }
+          ]
+        }
+      },
+      "description" : "Rows of the plugin group on the environment details page.",
+      "required" : true,
+      "access" : "append-only"
+    }
+  ],
+  "invariants" : [
+    {
+      "id" : "hostDraws",
+      "text" : "The app draws everything with its own components; plugins supply data only."
+    },
+    {
+      "id" : "appliesWherePluginApplies",
+      "text" : "Entries show only in environments the plugin applies to."
+    },
+    {
+      "id" : "infoRowMergesAction",
+      "text" : "An info row and an action that opens the same interface show as one row."
+    }
+  ]
+}

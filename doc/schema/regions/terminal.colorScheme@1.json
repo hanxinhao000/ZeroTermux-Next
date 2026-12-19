@@ -1,0 +1,165 @@
+{
+  "$schema" : "../region-contract.schema.json",
+  "region" : "terminal.colorScheme@1",
+  "name" : "terminal.colorScheme",
+  "major" : 1,
+  "category" : "surface",
+  "experimental" : false,
+  "sensitivity" : "normal",
+  "behaviors" : {
+    "modify-result" : {
+      "sensitivity" : "normal",
+      "experimental" : false
+    }
+  },
+  "args" : [
+    {
+      "name" : "environment",
+      "type" : {
+        "kind" : "record",
+        "fields" : [
+          {
+            "name" : "id",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The environment's id.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "name",
+            "type" : {
+              "kind" : "text"
+            },
+            "description" : "The name the person sees.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "os",
+            "type" : {
+              "kind" : "record",
+              "fields" : [
+                {
+                  "name" : "id",
+                  "type" : {
+                    "kind" : "text"
+                  },
+                  "description" : "The os-release ID, lowercased; termux for a Termux environment.",
+                  "required" : true,
+                  "access" : "read-only"
+                },
+                {
+                  "name" : "idLike",
+                  "type" : {
+                    "kind" : "list",
+                    "item" : {
+                      "kind" : "text"
+                    }
+                  },
+                  "description" : "The os-release ID_LIKE words, lowercased.",
+                  "required" : true,
+                  "access" : "read-only"
+                },
+                {
+                  "name" : "versionId",
+                  "type" : {
+                    "kind" : "text"
+                  },
+                  "description" : "The os-release VERSION_ID.",
+                  "required" : false,
+                  "access" : "read-only"
+                }
+              ]
+            },
+            "description" : "The guest's os-release identity; empty words when it could not be read.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "runtime",
+            "type" : {
+              "kind" : "choice",
+              "values" : [
+                "termux",
+                "proot",
+                "chroot-ng",
+                "chroot",
+                "plugin"
+              ]
+            },
+            "description" : "The runtime engine, with the protocol 2 names.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "root",
+            "type" : {
+              "kind" : "flag"
+            },
+            "description" : "Whether programs in it run as uid 0.",
+            "required" : true,
+            "access" : "read-only"
+          }
+        ]
+      },
+      "description" : "The environment concerned.",
+      "required" : true,
+      "access" : "read-only"
+    }
+  ],
+  "result" : [
+    {
+      "name" : "schemes",
+      "type" : {
+        "kind" : "list",
+        "item" : {
+          "kind" : "record",
+          "fields" : [
+            {
+              "name" : "id",
+              "type" : {
+                "kind" : "text"
+              },
+              "description" : "The scheme's id within the plugin.",
+              "required" : true,
+              "access" : "read-only"
+            },
+            {
+              "name" : "name",
+              "type" : {
+                "kind" : "localized"
+              },
+              "description" : "The name settings list it under.",
+              "required" : true,
+              "access" : "read-only"
+            },
+            {
+              "name" : "colors",
+              "type" : {
+                "kind" : "textMap"
+              },
+              "description" : "Color keys to #RRGGBB or #AARRGGBB, in the colorSchemes data-file format.",
+              "required" : true,
+              "access" : "read-only"
+            }
+          ]
+        }
+      },
+      "description" : "Color schemes the person can pick.",
+      "required" : true,
+      "access" : "append-only"
+    }
+  ],
+  "invariants" : [
+    {
+      "id" : "hostDraws",
+      "text" : "The app draws everything with its own components; plugins supply data only."
+    },
+    {
+      "id" : "userSelectsOne",
+      "text" : "A whole option, such as a layout or a color scheme, takes effect only once the person selects it in settings; installing a plugin never switches it, and one option is in effect at a time."
+    }
+  ]
+}

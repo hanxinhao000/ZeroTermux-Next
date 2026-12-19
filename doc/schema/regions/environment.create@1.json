@@ -1,0 +1,208 @@
+{
+  "$schema" : "../region-contract.schema.json",
+  "region" : "environment.create@1",
+  "name" : "environment.create",
+  "major" : 1,
+  "category" : "blocking",
+  "experimental" : false,
+  "sensitivity" : "sensitive",
+  "behaviors" : {
+    "observe" : {
+      "sensitivity" : "normal",
+      "experimental" : false
+    },
+    "modify-args" : {
+      "sensitivity" : "sensitive",
+      "experimental" : false
+    },
+    "cancel" : {
+      "sensitivity" : "normal",
+      "experimental" : false
+    }
+  },
+  "args" : [
+    {
+      "name" : "name",
+      "type" : {
+        "kind" : "text"
+      },
+      "description" : "The name the person entered.",
+      "required" : true,
+      "access" : "modifiable"
+    },
+    {
+      "name" : "distribution",
+      "type" : {
+        "kind" : "text"
+      },
+      "description" : "The distribution being installed, lowercased, such as debian; termux for a Termux environment.",
+      "required" : true,
+      "access" : "read-only"
+    },
+    {
+      "name" : "runtime",
+      "type" : {
+        "kind" : "choice",
+        "values" : [
+          "termux",
+          "proot",
+          "chroot-ng",
+          "chroot",
+          "plugin"
+        ]
+      },
+      "description" : "The runtime engine the environment will use.",
+      "required" : true,
+      "access" : "read-only"
+    },
+    {
+      "name" : "pluginRuntime",
+      "type" : {
+        "kind" : "record",
+        "fields" : [
+          {
+            "name" : "plugin",
+            "type" : {
+              "kind" : "text"
+            },
+            "description" : "The id of the plugin that provides the runtime.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "runtime",
+            "type" : {
+              "kind" : "text"
+            },
+            "description" : "The runtime's id within that plugin.",
+            "required" : true,
+            "access" : "read-only"
+          }
+        ]
+      },
+      "description" : "The plugin runtime, when runtime is plugin.",
+      "required" : false,
+      "access" : "read-only"
+    },
+    {
+      "name" : "profile",
+      "type" : {
+        "kind" : "text"
+      },
+      "description" : "The id of the configuration profile the environment will use; absent for the default.",
+      "required" : false,
+      "access" : "modifiable"
+    }
+  ],
+  "result" : [
+    {
+      "name" : "environment",
+      "type" : {
+        "kind" : "record",
+        "fields" : [
+          {
+            "name" : "id",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The environment's id.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "name",
+            "type" : {
+              "kind" : "text"
+            },
+            "description" : "The name the person sees.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "os",
+            "type" : {
+              "kind" : "record",
+              "fields" : [
+                {
+                  "name" : "id",
+                  "type" : {
+                    "kind" : "text"
+                  },
+                  "description" : "The os-release ID, lowercased; termux for a Termux environment.",
+                  "required" : true,
+                  "access" : "read-only"
+                },
+                {
+                  "name" : "idLike",
+                  "type" : {
+                    "kind" : "list",
+                    "item" : {
+                      "kind" : "text"
+                    }
+                  },
+                  "description" : "The os-release ID_LIKE words, lowercased.",
+                  "required" : true,
+                  "access" : "read-only"
+                },
+                {
+                  "name" : "versionId",
+                  "type" : {
+                    "kind" : "text"
+                  },
+                  "description" : "The os-release VERSION_ID.",
+                  "required" : false,
+                  "access" : "read-only"
+                }
+              ]
+            },
+            "description" : "The guest's os-release identity; empty words when it could not be read.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "runtime",
+            "type" : {
+              "kind" : "choice",
+              "values" : [
+                "termux",
+                "proot",
+                "chroot-ng",
+                "chroot",
+                "plugin"
+              ]
+            },
+            "description" : "The runtime engine, with the protocol 2 names.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "root",
+            "type" : {
+              "kind" : "flag"
+            },
+            "description" : "Whether programs in it run as uid 0.",
+            "required" : true,
+            "access" : "read-only"
+          }
+        ]
+      },
+      "description" : "The record the host created; it reads installing until the install finishes.",
+      "required" : true,
+      "access" : "read-only"
+    }
+  ],
+  "invariants" : [
+    {
+      "id" : "createValidatedLikeForm",
+      "text" : "A changed name or configuration profile passes the same checks the create form applies."
+    },
+    {
+      "id" : "createRecordFromHost",
+      "text" : "The environment record is the one the host creates; no link can forge or alter it."
+    },
+    {
+      "id" : "createCompletionNotified",
+      "text" : "Creation finishes long after the request, once the download and install are done. Observers are told about completion asynchronously, outside the chain, with the finished record, and cannot hold it up."
+    }
+  ]
+}

@@ -53,8 +53,9 @@ internal enum class RegionInvariant(val text: String) {
             "observers carry on.",
     ),
     AgentInputUntouched(
-        "Input the AI assistant or an MCP client sends never enters the chain, so nothing after " +
-            "their confirmation can change what runs.",
+        "Input the AI assistant, an MCP client or a plugin's session run sends never enters " +
+            "the chain, so nothing after their confirmation can change what runs. Input typed " +
+            "on the remote web page is the person's own and passes through the chain.",
     ),
     RealOutputForAgents(
         "When a link rewrites output, the person's screen and the screen reader show the " +

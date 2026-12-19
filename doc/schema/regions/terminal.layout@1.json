@@ -1,0 +1,228 @@
+{
+  "$schema" : "../region-contract.schema.json",
+  "region" : "terminal.layout@1",
+  "name" : "terminal.layout",
+  "major" : 1,
+  "category" : "surface",
+  "experimental" : true,
+  "sensitivity" : "normal",
+  "behaviors" : {
+    "modify-result" : {
+      "sensitivity" : "normal",
+      "experimental" : false
+    }
+  },
+  "args" : [
+    {
+      "name" : "environment",
+      "type" : {
+        "kind" : "record",
+        "fields" : [
+          {
+            "name" : "id",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The environment's id.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "name",
+            "type" : {
+              "kind" : "text"
+            },
+            "description" : "The name the person sees.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "os",
+            "type" : {
+              "kind" : "record",
+              "fields" : [
+                {
+                  "name" : "id",
+                  "type" : {
+                    "kind" : "text"
+                  },
+                  "description" : "The os-release ID, lowercased; termux for a Termux environment.",
+                  "required" : true,
+                  "access" : "read-only"
+                },
+                {
+                  "name" : "idLike",
+                  "type" : {
+                    "kind" : "list",
+                    "item" : {
+                      "kind" : "text"
+                    }
+                  },
+                  "description" : "The os-release ID_LIKE words, lowercased.",
+                  "required" : true,
+                  "access" : "read-only"
+                },
+                {
+                  "name" : "versionId",
+                  "type" : {
+                    "kind" : "text"
+                  },
+                  "description" : "The os-release VERSION_ID.",
+                  "required" : false,
+                  "access" : "read-only"
+                }
+              ]
+            },
+            "description" : "The guest's os-release identity; empty words when it could not be read.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "runtime",
+            "type" : {
+              "kind" : "choice",
+              "values" : [
+                "termux",
+                "proot",
+                "chroot-ng",
+                "chroot",
+                "plugin"
+              ]
+            },
+            "description" : "The runtime engine, with the protocol 2 names.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "root",
+            "type" : {
+              "kind" : "flag"
+            },
+            "description" : "Whether programs in it run as uid 0.",
+            "required" : true,
+            "access" : "read-only"
+          }
+        ]
+      },
+      "description" : "The environment concerned.",
+      "required" : true,
+      "access" : "read-only"
+    },
+    {
+      "name" : "session",
+      "type" : {
+        "kind" : "record",
+        "fields" : [
+          {
+            "name" : "id",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The session's id.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "environmentId",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The id of the environment the session runs in.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "title",
+            "type" : {
+              "kind" : "text"
+            },
+            "description" : "The session's title.",
+            "required" : false,
+            "access" : "read-only"
+          }
+        ]
+      },
+      "description" : "The session concerned.",
+      "required" : true,
+      "access" : "read-only"
+    }
+  ],
+  "result" : [
+    {
+      "name" : "layouts",
+      "type" : {
+        "kind" : "list",
+        "item" : {
+          "kind" : "record",
+          "fields" : [
+            {
+              "name" : "id",
+              "type" : {
+                "kind" : "text"
+              },
+              "description" : "The layout's id within the plugin.",
+              "required" : true,
+              "access" : "read-only"
+            },
+            {
+              "name" : "name",
+              "type" : {
+                "kind" : "localized"
+              },
+              "description" : "The name terminal settings list it under.",
+              "required" : true,
+              "access" : "read-only"
+            },
+            {
+              "name" : "tree",
+              "type" : {
+                "kind" : "document",
+                "format" : "terminal-layout@1"
+              },
+              "description" : "The layout tree: host containers and leaves the app draws.",
+              "required" : true,
+              "access" : "read-only"
+            }
+          ]
+        }
+      },
+      "description" : "Whole terminal layouts the person can pick in terminal settings.",
+      "required" : true,
+      "access" : "append-only"
+    }
+  ],
+  "invariants" : [
+    {
+      "id" : "hostDraws",
+      "text" : "The app draws everything with its own components; plugins supply data only."
+    },
+    {
+      "id" : "userSelectsOne",
+      "text" : "A whole option, such as a layout or a color scheme, takes effect only once the person selects it in settings; installing a plugin never switches it, and one option is in effect at a time."
+    },
+    {
+      "id" : "layoutRenderableOnly",
+      "text" : "A layout is checked only for whether it can be drawn, with exactly one terminal view of the current session; no button is required."
+    },
+    {
+      "id" : "layoutFallsBack",
+      "text" : "A layout that fails its check, a plugin program that exits and a host error each bring back the default terminal; repair mode always uses the default."
+    },
+    {
+      "id" : "restoreOutsideTerminal",
+      "text" : "Restoring the default terminal stays reachable outside the terminal, whatever a plugin removes from it."
+    },
+    {
+      "id" : "sessionViewKept",
+      "text" : "Layout changes never recreate a session's terminal emulator or its screen reader node."
+    },
+    {
+      "id" : "remoteWebDefaultLayout",
+      "text" : "The remote web page always uses the default layout and shows the real output."
+    },
+    {
+      "id" : "agentConfirmationProtected",
+      "text" : "The AI and MCP command confirmations stay out of plugin reach: the confirmation dialog, the AI and MCP command marks and the read-only check."
+    }
+  ]
+}

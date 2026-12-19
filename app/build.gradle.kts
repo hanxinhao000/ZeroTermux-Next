@@ -691,6 +691,8 @@ tasks.withType<Test>().configureEach {
     // on 2026-12-14 one waited 3h18m on a child process and blocked every queued
     // CI run behind it.
     timeout = Duration.ofMinutes(12)
+    // RegionContractDocumentsTest rewrites doc/schema/regions from the code when asked.
+    System.getProperty("zt.exportRegions")?.let { systemProperty("zt.exportRegions", it) }
 }
 
 abstract class GenerateUpstreamAssetsTask : DefaultTask() {

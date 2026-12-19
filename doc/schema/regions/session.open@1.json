@@ -1,0 +1,217 @@
+{
+  "$schema" : "../region-contract.schema.json",
+  "region" : "session.open@1",
+  "name" : "session.open",
+  "major" : 1,
+  "category" : "blocking",
+  "experimental" : false,
+  "sensitivity" : "sensitive",
+  "behaviors" : {
+    "observe" : {
+      "sensitivity" : "normal",
+      "experimental" : false
+    },
+    "modify-args" : {
+      "sensitivity" : "sensitive",
+      "experimental" : false
+    },
+    "cancel" : {
+      "sensitivity" : "normal",
+      "experimental" : false
+    },
+    "replace" : {
+      "sensitivity" : "sensitive",
+      "experimental" : false
+    }
+  },
+  "args" : [
+    {
+      "name" : "environment",
+      "type" : {
+        "kind" : "record",
+        "fields" : [
+          {
+            "name" : "id",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The environment's id.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "name",
+            "type" : {
+              "kind" : "text"
+            },
+            "description" : "The name the person sees.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "os",
+            "type" : {
+              "kind" : "record",
+              "fields" : [
+                {
+                  "name" : "id",
+                  "type" : {
+                    "kind" : "text"
+                  },
+                  "description" : "The os-release ID, lowercased; termux for a Termux environment.",
+                  "required" : true,
+                  "access" : "read-only"
+                },
+                {
+                  "name" : "idLike",
+                  "type" : {
+                    "kind" : "list",
+                    "item" : {
+                      "kind" : "text"
+                    }
+                  },
+                  "description" : "The os-release ID_LIKE words, lowercased.",
+                  "required" : true,
+                  "access" : "read-only"
+                },
+                {
+                  "name" : "versionId",
+                  "type" : {
+                    "kind" : "text"
+                  },
+                  "description" : "The os-release VERSION_ID.",
+                  "required" : false,
+                  "access" : "read-only"
+                }
+              ]
+            },
+            "description" : "The guest's os-release identity; empty words when it could not be read.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "runtime",
+            "type" : {
+              "kind" : "choice",
+              "values" : [
+                "termux",
+                "proot",
+                "chroot-ng",
+                "chroot",
+                "plugin"
+              ]
+            },
+            "description" : "The runtime engine, with the protocol 2 names.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "root",
+            "type" : {
+              "kind" : "flag"
+            },
+            "description" : "Whether programs in it run as uid 0.",
+            "required" : true,
+            "access" : "read-only"
+          }
+        ]
+      },
+      "description" : "The environment concerned.",
+      "required" : true,
+      "access" : "read-only"
+    },
+    {
+      "name" : "command",
+      "type" : {
+        "kind" : "list",
+        "item" : {
+          "kind" : "text"
+        }
+      },
+      "description" : "The program and its arguments; the environment's login shell unless changed.",
+      "required" : true,
+      "access" : "modifiable"
+    },
+    {
+      "name" : "workingDirectory",
+      "type" : {
+        "kind" : "text"
+      },
+      "description" : "The directory the program starts in; the home directory when absent.",
+      "required" : false,
+      "access" : "modifiable"
+    },
+    {
+      "name" : "variables",
+      "type" : {
+        "kind" : "textMap"
+      },
+      "description" : "The environment variables of the session's program.",
+      "required" : true,
+      "access" : "modifiable"
+    },
+    {
+      "name" : "title",
+      "type" : {
+        "kind" : "text"
+      },
+      "description" : "The session's title.",
+      "required" : false,
+      "access" : "modifiable"
+    }
+  ],
+  "result" : [
+    {
+      "name" : "session",
+      "type" : {
+        "kind" : "record",
+        "fields" : [
+          {
+            "name" : "id",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The session's id.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "environmentId",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The id of the environment the session runs in.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "title",
+            "type" : {
+              "kind" : "text"
+            },
+            "description" : "The session's title.",
+            "required" : false,
+            "access" : "read-only"
+          }
+        ]
+      },
+      "description" : "The session the host opened.",
+      "required" : true,
+      "access" : "read-only"
+    }
+  ],
+  "invariants" : [
+    {
+      "id" : "personOpenedSessionsOnly",
+      "text" : "Links see only the sessions the person opens. Sessions the AI assistant, an MCP client or a plugin's session run opens never enter the chain. The translated schema 2 session.opened hook keeps its present reach: every local session process that starts."
+    },
+    {
+      "id" : "localSessionsOnly",
+      "text" : "Only local sessions take part; SSH sessions never do."
+    },
+    {
+      "id" : "sessionReplaceSuppliesCommand",
+      "text" : "A replacement supplies the session's start command outright, as a runtime's runtime.start answer does; the host still opens the session and makes its record."
+    }
+  ]
+}

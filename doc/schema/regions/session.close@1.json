@@ -1,0 +1,66 @@
+{
+  "$schema" : "../region-contract.schema.json",
+  "region" : "session.close@1",
+  "name" : "session.close",
+  "major" : 1,
+  "category" : "notification",
+  "experimental" : false,
+  "sensitivity" : "normal",
+  "behaviors" : {
+    "observe" : {
+      "sensitivity" : "normal",
+      "experimental" : false
+    }
+  },
+  "args" : [
+    {
+      "name" : "session",
+      "type" : {
+        "kind" : "record",
+        "fields" : [
+          {
+            "name" : "id",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The session's id.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "environmentId",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The id of the environment the session runs in.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "title",
+            "type" : {
+              "kind" : "text"
+            },
+            "description" : "The session's title.",
+            "required" : false,
+            "access" : "read-only"
+          }
+        ]
+      },
+      "description" : "The session concerned.",
+      "required" : true,
+      "access" : "read-only"
+    }
+  ],
+  "result" : [ ],
+  "invariants" : [
+    {
+      "id" : "closeAlwaysHappens",
+      "text" : "Closing a session always succeeds; links are told afterwards and cannot hold it up."
+    },
+    {
+      "id" : "localSessionsOnly",
+      "text" : "Only local sessions take part; SSH sessions never do."
+    }
+  ]
+}

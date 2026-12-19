@@ -1,0 +1,92 @@
+{
+  "$schema" : "../region-contract.schema.json",
+  "region" : "settings.entries@1",
+  "name" : "settings.entries",
+  "major" : 1,
+  "category" : "surface",
+  "experimental" : false,
+  "sensitivity" : "normal",
+  "behaviors" : {
+    "modify-result" : {
+      "sensitivity" : "normal",
+      "experimental" : false
+    }
+  },
+  "args" : [ ],
+  "result" : [
+    {
+      "name" : "rows",
+      "type" : {
+        "kind" : "list",
+        "item" : {
+          "kind" : "record",
+          "fields" : [
+            {
+              "name" : "id",
+              "type" : {
+                "kind" : "text"
+              },
+              "description" : "The row's id within the plugin.",
+              "required" : true,
+              "access" : "read-only"
+            },
+            {
+              "name" : "title",
+              "type" : {
+                "kind" : "localized"
+              },
+              "description" : "The row's label.",
+              "required" : true,
+              "access" : "read-only"
+            },
+            {
+              "name" : "kind",
+              "type" : {
+                "kind" : "choice",
+                "values" : [
+                  "page",
+                  "toggle",
+                  "action"
+                ]
+              },
+              "description" : "Opens a page or panel, flips a switch, or runs an action.",
+              "required" : true,
+              "access" : "read-only"
+            },
+            {
+              "name" : "opens",
+              "type" : {
+                "kind" : "text"
+              },
+              "description" : "The page or panel id of the same plugin, for page rows.",
+              "required" : false,
+              "access" : "read-only"
+            },
+            {
+              "name" : "state",
+              "type" : {
+                "kind" : "flag"
+              },
+              "description" : "A toggle's current state.",
+              "required" : false,
+              "access" : "read-only"
+            }
+          ]
+        }
+      },
+      "description" : "Rows in the last group of the settings page.",
+      "required" : true,
+      "access" : "append-only"
+    }
+  ],
+  "invariants" : [
+    {
+      "id" : "hostDraws",
+      "text" : "The app draws everything with its own components; plugins supply data only."
+    },
+    {
+      "id" : "settingsLastGroup",
+      "text" : "Rows sit in the last group of the settings page, grouped by plugin. A schema 2 plugin's settings entry appears there without any new manifest key."
+    }
+  ]
+}

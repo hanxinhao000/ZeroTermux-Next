@@ -1,0 +1,47 @@
+{
+  "$schema" : "../region-contract.schema.json",
+  "region" : "plugin.settings@1",
+  "name" : "plugin.settings",
+  "major" : 1,
+  "category" : "surface",
+  "experimental" : false,
+  "sensitivity" : "normal",
+  "behaviors" : {
+    "modify-result" : {
+      "sensitivity" : "normal",
+      "experimental" : false
+    }
+  },
+  "args" : [
+    {
+      "name" : "plugin",
+      "type" : {
+        "kind" : "text"
+      },
+      "description" : "The id of the plugin whose detail page is drawn.",
+      "required" : true,
+      "access" : "read-only"
+    }
+  ],
+  "result" : [
+    {
+      "name" : "opens",
+      "type" : {
+        "kind" : "text"
+      },
+      "description" : "The page or panel id the detail page opens as the plugin's settings.",
+      "required" : false,
+      "access" : "modifiable"
+    }
+  ],
+  "invariants" : [
+    {
+      "id" : "hostDraws",
+      "text" : "The app draws everything with its own components; plugins supply data only."
+    },
+    {
+      "id" : "ownDetailPageOnly",
+      "text" : "Only the plugin's own detail page shows the entry, and it opens one of the plugin's own pages or panels."
+    }
+  ]
+}

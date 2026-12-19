@@ -1,0 +1,87 @@
+{
+  "$schema" : "../region-contract.schema.json",
+  "region" : "session.input@1",
+  "name" : "session.input",
+  "major" : 1,
+  "category" : "streaming",
+  "experimental" : true,
+  "sensitivity" : "high-risk",
+  "behaviors" : {
+    "observe" : {
+      "sensitivity" : "high-risk",
+      "experimental" : false
+    },
+    "modify-args" : {
+      "sensitivity" : "high-risk",
+      "experimental" : false
+    },
+    "cancel" : {
+      "sensitivity" : "high-risk",
+      "experimental" : false
+    },
+    "replace" : {
+      "sensitivity" : "high-risk",
+      "experimental" : false
+    }
+  },
+  "args" : [
+    {
+      "name" : "session",
+      "type" : {
+        "kind" : "record",
+        "fields" : [
+          {
+            "name" : "id",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The session's id.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "environmentId",
+            "type" : {
+              "kind" : "integer"
+            },
+            "description" : "The id of the environment the session runs in.",
+            "required" : true,
+            "access" : "read-only"
+          },
+          {
+            "name" : "title",
+            "type" : {
+              "kind" : "text"
+            },
+            "description" : "The session's title.",
+            "required" : false,
+            "access" : "read-only"
+          }
+        ]
+      },
+      "description" : "The session concerned.",
+      "required" : true,
+      "access" : "read-only"
+    },
+    {
+      "name" : "bytes",
+      "type" : {
+        "kind" : "bytes"
+      },
+      "description" : "What the person typed or pasted, as it would reach the session.",
+      "required" : true,
+      "access" : "modifiable"
+    }
+  ],
+  "result" : [ ],
+  "invariants" : [
+    {
+      "id" : "localSessionsOnly",
+      "text" : "Only local sessions take part; SSH sessions never do."
+    },
+    {
+      "id" : "agentInputUntouched",
+      "text" : "Input the AI assistant, an MCP client or a plugin's session run sends never enters the chain, so nothing after their confirmation can change what runs. Input typed on the remote web page is the person's own and passes through the chain."
+    }
+  ]
+}
