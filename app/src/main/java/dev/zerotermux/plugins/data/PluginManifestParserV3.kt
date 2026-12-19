@@ -46,8 +46,21 @@ import java.util.regex.PatternSyntaxException
  */
 internal fun readPluginManifest(json: String, appVersionCode: Int): ManifestResult {
     val document = (parseJsonDocument(json) as? JsonDocument.Parsed)?.value as? JSONObject
-    val schema = (document?.opt("schema") as? Number)?.toLong()
-    return if (schema == 3L) parsePluginManifestV3(json, appVersionCode) else parsePluginManifest(json, appVersionCode)
+    return if (document != null && integerSchema(document) == 3L) {
+        parsePluginManifestV3(json, appVersionCode)
+    } else {
+        parsePluginManifest(json, appVersionCode)
+    }
+}
+
+/**
+ * The `schema` value when it is a JSON integer; `3.0` and `3.5` are not versions, so they read as
+ * null here and the schema 2 parser reports them as a wrong type, as it does for any non-integer.
+ */
+private fun integerSchema(document: JSONObject): Long? = when (val value = document.opt("schema")) {
+    is Int -> value.toLong()
+    is Long -> value
+    else -> null
 }
 
 /**
@@ -63,7 +76,7 @@ internal fun parsePluginManifestV3(json: String, appVersionCode: Int): ManifestR
         is JsonDocument.Parsed -> parsed.value
     }
     if (document !is JSONObject) return ManifestResult.Failure(listOf(ManifestProblem(Kind.NotObject, "")))
-    if ((document.opt("schema") as? Number)?.toLong() != 3L) {
+    if (integerSchema(document) != 3L) {
         return ManifestResult.Failure(listOf(ManifestProblem(Kind.UnsupportedSchema, "schema")))
     }
     val declaredMin = (document.opt("minAppVersion") as? Number)?.toLong()
