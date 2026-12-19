@@ -1,6 +1,7 @@
 package dev.zerotermux.plugins.region
 
 import dev.zerotermux.plugins.ContributionKind
+import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.PluginManifest
 
 /**
@@ -11,6 +12,9 @@ import dev.zerotermux.plugins.PluginManifest
 internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
     ColorSchemes("colorSchemes", ContributionKind.ColorScheme),
     ExtraKeys("extraKeys", ContributionKind.ExtraKeys),
+
+    // Keys added after the selected layout change the same row a layout does.
+    ExtraKeyAdditions("extraKeyAdditions", ContributionKind.ExtraKeys),
 }
 
 /** What one translated contribution becomes. */
@@ -74,6 +78,11 @@ internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
         }
         contributions.extraKeys.forEach {
             add(supplying(Schema2Key.ExtraKeys, it.id, RegionContracts.TerminalKeys, it.script != null))
+        }
+        contributions.extraKeyAdditions.forEach { addition ->
+            // A page key opens one of the plugin's pages or panels, whose own part runs the script.
+            val runsScript = addition.keys.any { it is ExtraKeySpec.Script }
+            add(supplying(Schema2Key.ExtraKeyAdditions, addition.id, RegionContracts.TerminalKeys, runsScript))
         }
     }
     return Schema2Translation(manifest.id, parts)

@@ -1,6 +1,8 @@
 package dev.zerotermux.plugins.region
 
 import dev.zerotermux.plugins.ColorSchemeContribution
+import dev.zerotermux.plugins.ExtraKeyAdditionContribution
+import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.ExtraKeysContribution
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginContributions
@@ -119,6 +121,55 @@ class Schema2TranslationTest {
         )
         assertEquals(
             listOf(declaration(RegionContracts.TerminalKeys, setOf(ModifyResult), "extraKeys.fixed", "extraKeys.live")),
+            translation.declarations,
+        )
+    }
+
+    @Test
+    fun `added keys supply the terminal keys surface beside the layouts`() {
+        val translation = translate(
+            PluginContributions(
+                extraKeys = listOf(ExtraKeysContribution("fixed", text("Fixed"), file = "keys/fixed.json")),
+                extraKeyAdditions = listOf(
+                    ExtraKeyAdditionContribution("typed", text("Typed"), listOf(ExtraKeySpec.Text("ls"))),
+                    ExtraKeyAdditionContribution(
+                        "pages",
+                        text("Pages"),
+                        listOf(ExtraKeySpec.Page("dashboard", label = null, icon = null)),
+                    ),
+                    ExtraKeyAdditionContribution(
+                        "ops",
+                        text("Ops"),
+                        listOf(
+                            ExtraKeySpec.Text("ls"),
+                            ExtraKeySpec.Script("scripts/key.sh", label = null, icon = null),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val supply = region(RegionContracts.TerminalKeys, ModifyResult)
+        assertEquals(
+            listOf(
+                Schema2Part(Schema2Key.ExtraKeys, "fixed", supply, runsScript = false),
+                Schema2Part(Schema2Key.ExtraKeyAdditions, "typed", supply, runsScript = false),
+                // The page it opens runs the script, as that page's own part.
+                Schema2Part(Schema2Key.ExtraKeyAdditions, "pages", supply, runsScript = false),
+                Schema2Part(Schema2Key.ExtraKeyAdditions, "ops", supply, runsScript = true),
+            ),
+            translation.parts,
+        )
+        assertEquals(
+            listOf(
+                declaration(
+                    RegionContracts.TerminalKeys,
+                    setOf(ModifyResult),
+                    "extraKeys.fixed",
+                    "extraKeyAdditions.typed",
+                    "extraKeyAdditions.pages",
+                    "extraKeyAdditions.ops",
+                ),
+            ),
             translation.declarations,
         )
     }
