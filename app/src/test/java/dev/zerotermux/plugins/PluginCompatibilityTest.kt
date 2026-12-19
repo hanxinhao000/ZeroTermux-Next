@@ -34,7 +34,7 @@ import java.lang.reflect.Modifier
  *    built from a fixed fake environment and fixed fake terminal settings.
  * 4. `limits`: the default timeout of each triggered kind and the output limits.
  *
- * `_protocol-limits.json` holds the whole timeout table and every limit constant once.
+ * `protocol-limits.json` holds the whole timeout table and every limit constant once.
  *
  * Default runs only compare. A difference means schema 2 behavior changed; an intended
  * change must update the golden files in the same commit and say why in the message.
@@ -475,7 +475,7 @@ class PluginCompatibilityTest {
         const val APP_VERSION = 10_000
         const val FAKE_LOCALE = "en-US"
         const val FAKE_ENV_ID = 7L
-        const val LIMITS_FILE = "_protocol-limits.json"
+        const val LIMITS_FILE = "protocol-limits.json"
         const val MAX_REPORTED = 25
         const val MAX_SHOWN = 300
 
