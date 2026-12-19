@@ -406,6 +406,7 @@ class AppMcpSessionOpsTest {
         override fun addTermuxEnvironment(): Long = 0
         override fun cloneEnvironment(source: LinuxEnvironment, name: String): Long? = null
         override fun rename(id: Long, name: String) = Unit
+        override fun clearName(id: Long) = Unit
         override fun setRuntime(id: Long, runtime: RuntimeKind): Boolean = false
         override fun setProfile(id: Long, profileId: String?) = Unit
         override fun forgetProfile(profileId: String) = Unit

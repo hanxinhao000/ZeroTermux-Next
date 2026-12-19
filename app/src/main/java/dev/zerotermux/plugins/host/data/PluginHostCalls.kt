@@ -6,6 +6,7 @@ import dev.zerotermux.plugins.host.FORWARDED_HOST_CALLS
 import dev.zerotermux.plugins.host.HostCalls
 import dev.zerotermux.plugins.host.HostCallException
 import dev.zerotermux.plugins.host.HostCapability
+import dev.zerotermux.plugins.host.HostNotificationsOffException
 import dev.zerotermux.plugins.host.PluginHostChannelConfig
 import dev.zerotermux.plugins.host.PluginHostUi
 import dev.zerotermux.plugins.host.hostCapabilityFor
@@ -63,7 +64,13 @@ internal class PluginHostCalls(private val config: PluginHostChannelConfig) {
         val body = args.reqString("body")
         val tag = "${config.pluginId}:${args.optString("id")?.takeIf { it.isNotBlank() }
             ?: "auto-${notifySeq.getAndIncrement()}"}"
-        notifier.notify(title, body, tag)
+        try {
+            notifier.notify(title, body, tag)
+        } catch (e: HostNotificationsOffException) {
+            PluginNotifyDenials.denied(config.pluginId)
+            throw e
+        }
+        PluginNotifyDenials.delivered(config.pluginId)
         return mapOf("id" to tag)
     }
 

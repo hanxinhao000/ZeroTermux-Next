@@ -83,6 +83,7 @@ import dev.zerotermux.plugins.PluginButtons
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginComponent
 import dev.zerotermux.plugins.PluginEmpty
+import dev.zerotermux.plugins.PluginEnvironmentChange
 import dev.zerotermux.plugins.PluginHeading
 import dev.zerotermux.plugins.PluginInfo
 import dev.zerotermux.plugins.PluginList
@@ -145,6 +146,11 @@ internal fun PluginPageSheet(
     ) -> PluginCallResult,
     /** A terminal-settings change a response asked for; the app confirms it with the person. */
     onApply: (PluginTerminalApply) -> Unit,
+    /**
+     * An environment change a response asked for; the app checks and confirms it. False when
+     * the response is invalid as a whole, which the page reports like a failed call.
+     */
+    onEnvironment: suspend (PluginEnvironmentChange) -> Boolean,
     onDismiss: () -> Unit,
     /** Opens a problem report for a runtime-side failure id; null hides the entry. */
     onReport: ((String) -> Unit)? = null,
@@ -164,6 +170,14 @@ internal fun PluginPageSheet(
         entry.loading?.cancel()
         entry.updates?.cancel()
         entry.connection?.close()
+    }
+
+    fun askEnvironment(entry: PageEntry, change: PluginEnvironmentChange) {
+        scope.launch {
+            if (!onEnvironment(change)) {
+                entry.message = PageMessage.Result(PluginCallResult.Failed(ScriptFailureKind.InvalidJson, null))
+            }
+        }
     }
 
     fun load(entry: PageEntry) {
@@ -188,7 +202,7 @@ internal fun PluginPageSheet(
                     entry.message = result.message?.let(PageMessage::Update)
                     entry.updates = scope.launch {
                         result.connection.updates.collect { update ->
-                            applyUpdate(entry, update, stack, ::leave, ::load, resolve, onApply, onDismiss)
+                            applyUpdate(entry, update, stack, ::leave, ::load, resolve, onApply, ::askEnvironment, onDismiss)
                             update.message?.let { entry.message = PageMessage.Update(it) }
                         }
                     }
@@ -244,7 +258,7 @@ internal fun PluginPageSheet(
                             page = response.page, close = response.close,
                             apply = response.apply, environment = response.environment,
                         )
-                        applyUpdate(entry, update, stack, ::leave, ::load, resolve, onApply, onDismiss)
+                        applyUpdate(entry, update, stack, ::leave, ::load, resolve, onApply, ::askEnvironment, onDismiss)
                         // A panel list submit sets the tapped row's value: it is the current one now.
                         if (row != null && entry.target is PluginUiTarget.Panel && update.items == null) {
                             (entry.state as? PageState.Ready)?.let { now ->
@@ -253,7 +267,7 @@ internal fun PluginPageSheet(
                         }
                         // A submit that changed nothing on screen still says it went through.
                         val visible = update.values != null || update.items != null ||
-                            update.options != null || update.page != null || update.apply != null
+                            update.options != null || update.page != null || update.apply != null || update.environment != null
                         if (response.message != null || !visible) entry.message = PageMessage.Result(result)
                     } else {
                         entry.message = PageMessage.Result(result)
@@ -336,6 +350,7 @@ private fun applyUpdate(
     load: (PageEntry) -> Unit,
     resolve: (String) -> PluginUiTarget?,
     onApply: (PluginTerminalApply) -> Unit,
+    onEnvironment: (PageEntry, PluginEnvironmentChange) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val ready = entry.state as? PageState.Ready
@@ -346,6 +361,7 @@ private fun applyUpdate(
         entry.state = ready.copy(items = rows, options = choiceOptions)
     }
     update.apply?.takeUnless { it.isEmpty }?.let(onApply)
+    update.environment?.let { onEnvironment(entry, it) }
     if (update.close == true) {
         stack.forEach(leave)
         stack.clear()

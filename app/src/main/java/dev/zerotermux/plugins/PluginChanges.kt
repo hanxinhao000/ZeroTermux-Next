@@ -16,6 +16,9 @@ internal enum class ContributionKind {
     /** An extra-keys layout the user can pick on the terminal page. */
     ExtraKeys,
 
+    /** Keys added to the built-in extra keys row, next to the keys already there. */
+    ExtraKeyAddition,
+
     /** An item in the terminal's More menu. */
     TerminalAction,
 
@@ -108,6 +111,7 @@ internal val ContributionKind.labelRes: Int
     get() = when (this) {
         ContributionKind.ColorScheme -> R.string.plugin_kind_color_scheme
         ContributionKind.ExtraKeys -> R.string.plugin_kind_extra_keys
+        ContributionKind.ExtraKeyAddition -> R.string.plugin_kind_extra_key_addition
         ContributionKind.TerminalAction -> R.string.plugin_kind_terminal_action
         ContributionKind.EnvironmentAction -> R.string.plugin_kind_environment_action
         ContributionKind.Panel -> R.string.plugin_kind_panel
@@ -133,6 +137,22 @@ internal val PluginExecChange.labelRes: Int
         PluginExecChange.RunInBackground -> R.string.plugin_exec_background
         PluginExecChange.RunScripts -> R.string.plugin_exec_scripts
     }
+
+/** The "Runs" text for one phone ability the plugin may use. */
+internal val HostCapability.labelRes: Int
+    get() = when (this) {
+        HostCapability.Notify -> R.string.plugin_host_notify
+        HostCapability.Clipboard -> R.string.plugin_host_clipboard
+        HostCapability.Share -> R.string.plugin_host_share
+        HostCapability.Open -> R.string.plugin_host_open
+        HostCapability.PickFile -> R.string.plugin_host_pick_file
+        HostCapability.SaveFile -> R.string.plugin_host_save_file
+        HostCapability.Vibrate -> R.string.plugin_host_vibrate
+    }
+
+/** The "Runs" group as text: the execution reach first, then the phone abilities. */
+internal val DeclaredChanges.execLabels: List<Int>
+    get() = exec.map { it.labelRes } + hostCapabilities.map { it.labelRes }
 
 /** The text for one declared capability; capabilities share the "Runs" group's wording. */
 internal val PluginCapability.labelRes: Int
@@ -192,10 +212,9 @@ internal fun capabilityChanges(old: PluginManifest, new: PluginManifest): Capabi
 
 private fun contributionKinds(contributions: PluginContributions): Set<ContributionKind> = buildSet {
     if (contributions.colorSchemes.isNotEmpty()) add(ContributionKind.ColorScheme)
-    // Keys added to the built-in layout change the same row a layout does.
-    if (contributions.extraKeys.isNotEmpty() || contributions.extraKeyAdditions.isNotEmpty()) {
-        add(ContributionKind.ExtraKeys)
-    }
+    if (contributions.extraKeys.isNotEmpty()) add(ContributionKind.ExtraKeys)
+    // Additions are listed apart from layouts: they change the built-in row without the person picking anything.
+    if (contributions.extraKeyAdditions.isNotEmpty()) add(ContributionKind.ExtraKeyAddition)
     if (contributions.terminalActions.isNotEmpty()) add(ContributionKind.TerminalAction)
     if (contributions.environmentActions.isNotEmpty()) add(ContributionKind.EnvironmentAction)
     if (contributions.panels.isNotEmpty()) add(ContributionKind.Panel)

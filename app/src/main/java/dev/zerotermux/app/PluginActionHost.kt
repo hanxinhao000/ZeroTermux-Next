@@ -1,5 +1,8 @@
 package dev.zerotermux.app
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -10,9 +13,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeProfile
@@ -23,14 +28,14 @@ import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginExtraKey
-import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.PluginUiTarget
 import dev.zerotermux.plugins.TerminalPluginAction
+import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.plugins.TerminalPluginStatus
 import dev.zerotermux.plugins.failureId
 import dev.zerotermux.plugins.uiTarget
-import dev.zerotermux.plugins.ui.PluginApplyDialog
+import dev.zerotermux.plugins.host.data.PluginNotifyDenials
 import dev.zerotermux.plugins.ui.PluginPageSheet
 import dev.zerotermux.plugins.ui.pluginResultText
 import dev.zerotermux.plugins.ui.resolve
@@ -97,7 +102,9 @@ internal fun EnvironmentPluginAction.request(environment: LinuxEnvironment) = Pl
 internal class PluginActionHostState {
     internal var open by mutableStateOf<PluginActionRequest?>(null)
     internal var result by mutableStateOf<PluginCallResult?>(null)
-    internal var pendingApply by mutableStateOf<PluginCallResult.Responded?>(null)
+    internal val pending = PluginPendingChanges()
+    /** A response whose settings changes wait for the person; its message shows once they are settled. */
+    internal var held by mutableStateOf<PluginCallResult.Responded?>(null)
     /** One script action at a time: menus mark the running entry and refuse the rest. */
     var running by mutableStateOf<String?>(null)
         internal set
@@ -144,22 +151,52 @@ internal fun PluginActionHost(
     profiles: List<RuntimeProfile>,
     /** Opens a problem report for a runtime-side failure; null when the build has no report endpoint. */
     onReport: ((String, PluginActionRequest) -> Unit)?,
+    /** Whether the app may post notifications; a plugin blocked while it is off is named in the result. */
+    notificationsAllowed: Boolean,
+    onAllowNotifications: () -> Unit,
 ) {
+    val blocked by PluginNotifyDenials.plugins.collectAsStateWithLifecycle()
     val finished by model.pluginActionResult.collectAsStateWithLifecycle()
     LaunchedEffect(finished) {
         val result = finished ?: return@LaunchedEffect
         model.pluginActionResult.value = null
         state.running = null
         state.changed()
-        // A response that asks to change terminal settings is confirmed first; every other
-        // outcome gets the dialog: text or error when the script gave one, the "done" line
-        // when it answered silently.
-        val apply = (result as? PluginCallResult.Responded)?.response?.apply
-        if (apply != null && !apply.isEmpty) {
-            state.pendingApply = result as PluginCallResult.Responded
-        } else {
-            state.result = result
+        // A response that asks to change terminal or environment settings is confirmed first;
+        // every other outcome gets the dialog: text or error when the script gave one, the
+        // "done" line when it answered silently.
+        state.pending.confirmed = false
+        val request = state.last
+        val response = (result as? PluginCallResult.Responded)?.response
+        val apply = response?.apply?.takeUnless { it.isEmpty }
+        val environment = response?.environment
+        if (apply != null) state.pending.apply = apply
+        var invalid = false
+        if (environment != null && request != null) {
+            invalid = !state.pending.requestEnvironment(
+                model, request.plugin, request.environment, environment,
+            )
         }
+        when {
+            invalid -> {
+                state.pending.apply = null
+                state.result = PluginCallResult.Failed(ScriptFailureKind.InvalidJson, null)
+            }
+            state.pending.idle -> state.result = result
+            else -> state.held = result as PluginCallResult.Responded
+        }
+    }
+    // Once the person has settled every change, the script's own words still show if they
+    // confirmed something; a refusal of all of them shows nothing.
+    val settled = state.pending.idle
+    LaunchedEffect(settled) {
+        val held = state.held ?: return@LaunchedEffect
+        if (!settled) return@LaunchedEffect
+        state.held = null
+        if (state.pending.confirmed && held.response.message != null) {
+            state.result = PluginCallResult.Responded(held.response.copy(apply = null, environment = null))
+        }
+        state.pending.confirmed = false
     }
     state.open?.let { request ->
         val start = request.target ?: return@let
@@ -174,7 +211,13 @@ internal fun PluginActionHost(
             },
             onApply = { change ->
                 state.last = request
-                state.pendingApply = PluginCallResult.Responded(PluginResponse(ok = true, apply = change))
+                state.pending.apply = change
+            },
+            onEnvironment = { change ->
+                state.last = request
+                state.pending.requestEnvironment(
+                    model, request.plugin, request.environment, change,
+                )
             },
             onDismiss = {
                 state.open = null
@@ -188,37 +231,47 @@ internal fun PluginActionHost(
             },
         )
     }
-    state.pendingApply?.let { result ->
-        val change = result.response.apply ?: return@let
-        PluginApplyDialog(
-            pluginName = state.last?.plugin?.manifest?.name?.resolve().orEmpty(),
-            change = change,
-            onConfirm = {
-                state.pendingApply = null
-                model.applyTerminalChange(change)
-                // The script's own words still show once the change is made.
-                if (result.response.message != null) {
-                    state.result = PluginCallResult.Responded(result.response.copy(apply = null))
-                }
-            },
-            onDismiss = { state.pendingApply = null },
-        )
-    }
+    PluginPendingChangesDialogs(
+        pending = state.pending,
+        pluginName = state.last?.plugin?.manifest?.name?.resolve().orEmpty(),
+        model = model,
+    )
     state.result?.let { result ->
         // A script that timed out, crashed or answered nothing readable is not the person's
         // doing; a plugin that answered "failed" with its own reason is.
         val failed = result as? PluginCallResult.Failed
         val reportRequest = state.last.takeIf { failed != null && onReport != null }
+        // A refused notification looks like a script error; say what is off and where to turn it on.
+        val notifyOff = state.last?.plugin?.takeIf { !notificationsAllowed && it.id in blocked }
         AlertDialog(
             onDismissRequest = { state.result = null },
-            text = { Text(pluginResultText(result)) },
-            dismissButton = reportRequest?.let { request ->
-                {
-                    ActionTextButton(onClick = {
-                        state.result = null
-                        onReport?.invoke(failed?.kind.failureId, request)
-                    }) { Text(stringResource(R.string.problem_report_entry)) }
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(pluginResultText(result))
+                    notifyOff?.let {
+                        Text(stringResource(R.string.plugin_notify_off_body, keepTogether(it.manifest.name.resolve())))
+                    }
                 }
+            },
+            dismissButton = if (reportRequest != null || notifyOff != null) {
+                {
+                    Row {
+                        if (notifyOff != null) {
+                            ActionTextButton(onClick = {
+                                state.result = null
+                                onAllowNotifications()
+                            }) { Text(stringResource(R.string.go_to_settings)) }
+                        }
+                        if (reportRequest != null) {
+                            ActionTextButton(onClick = {
+                                state.result = null
+                                onReport?.invoke(failed?.kind.failureId, reportRequest)
+                            }) { Text(stringResource(R.string.problem_report_entry)) }
+                        }
+                    }
+                }
+            } else {
+                null
             },
             confirmButton = {
                 ActionTextButton(onClick = { state.result = null }) {

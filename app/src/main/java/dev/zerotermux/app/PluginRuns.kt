@@ -37,6 +37,7 @@ import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.plugins.data.PluginDirs
 import dev.zerotermux.plugins.data.PluginRunStore
 import dev.zerotermux.plugins.data.PluginRuntime
+import dev.zerotermux.plugins.data.environmentChangeRefusal
 import dev.zerotermux.plugins.data.PluginScriptProtocol
 import dev.zerotermux.plugins.data.PluginScriptRunner
 import dev.zerotermux.plugins.host.data.PluginHostChannel
@@ -223,23 +224,30 @@ internal class PluginRuns(
                         is BackgroundScriptResult.Responded -> {
                             // `ok: false` is still a response; it maps to a refusal, not a transport failure.
                             val response = result.response
+                            // The same gate foreground calls apply: a plugin that may not modify
+                            // the environment gets its whole response treated as invalid.
+                            val refusal = response.environment?.let { environmentChangeRefusal(plugin, environment) }
+                            if (refusal != null) {
+                                Log.w(RUNS_TAG, "plugin=${plugin.id} kind=${kind.wireName} environment change refused: $refusal")
+                            }
                             runCall?.let {
                                 runtime.runRecords?.end(
                                     it,
-                                    if (response.ok) PluginRunOutcome.Succeeded else PluginRunOutcome.Failed,
-                                    exitCode = if (response.ok) 0 else null,
-                                    error = if (response.ok) null else response.error,
+                                    if (response.ok && refusal == null) PluginRunOutcome.Succeeded else PluginRunOutcome.Failed,
+                                    failureKind = if (refusal != null) ScriptFailureKind.InvalidJson else null,
+                                    exitCode = if (response.ok && refusal == null) 0 else null,
+                                    error = refusal ?: if (response.ok) null else response.error,
                                     response = PluginScriptProtocol.encodeResponse(response),
                                 )
                             }
-                            val runResult = if (response.ok) {
-                                PluginRunResult.Succeeded(
+                            val runResult = when {
+                                refusal != null -> PluginRunResult.Failed(ScriptFailureKind.InvalidJson, null, null)
+                                response.ok -> PluginRunResult.Succeeded(
                                     response.message, response.open, response.apply, response.environment,
                                     values = response.values, page = response.page, close = response.close,
                                     items = response.items, options = response.options,
                                 )
-                            } else {
-                                PluginRunResult.Failed(kind = null, message = response.error, open = response.open)
+                                else -> PluginRunResult.Failed(kind = null, message = response.error, open = response.open)
                             }
                             finish(runId) {
                                 it.copy(
@@ -666,6 +674,8 @@ internal object PluginRunRecordCodec {
 
     private const val TAG = "PluginRuns"
 }
+
+private const val RUNS_TAG = "PluginRuns"
 
 /** The production [PluginRunRecordCodec.decode] log: a warning to logcat. */
 private fun logcatWarning(tag: String, message: String, error: Throwable?) {

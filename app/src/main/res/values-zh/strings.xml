@@ -548,6 +548,7 @@
     <string name="plugin_import_added">此版本新增</string>
     <string name="plugin_kind_color_scheme">配色方案</string>
     <string name="plugin_kind_extra_keys">扩展按键布局</string>
+    <string name="plugin_kind_extra_key_addition">加入扩展按键行的按键</string>
     <string name="plugin_kind_terminal_action">终端菜单项</string>
     <string name="plugin_kind_panel">面板</string>
     <string name="plugin_kind_info_row">环境信息行</string>
@@ -556,6 +557,13 @@
     <string name="plugin_exec_network">访问网络</string>
     <string name="plugin_exec_modify_files">修改环境中的文件</string>
     <string name="plugin_exec_background">在后台运行</string>
+    <string name="plugin_host_notify">显示通知</string>
+    <string name="plugin_host_clipboard">读写剪贴板</string>
+    <string name="plugin_host_share">分享文本与文件</string>
+    <string name="plugin_host_open">打开网址</string>
+    <string name="plugin_host_pick_file">通过系统选择器选择文件</string>
+    <string name="plugin_host_save_file">通过系统对话框保存文件</string>
+    <string name="plugin_host_vibrate">使手机振动</string>
     <string name="plugin_exec_scripts">在环境中运行脚本</string>
     <string name="close_session_confirm">关闭会话 %1$d？</string>
     <string name="close_session_running">%1$s 仍在运行，关闭会话将终止该进程。</string>
@@ -937,6 +945,19 @@
     <string name="plugin_apply_colors">配色：改用插件提供的颜色，并替换你的自定义配色</string>
     <string name="plugin_apply_font_size">字号：%1$d</string>
     <string name="plugin_apply_confirm">更改</string>
+    <string name="plugin_notify_off_title">通知已关闭</string>
+    <string name="plugin_notify_off_body">%1$s 想显示通知，但 ZeroTermux 的通知已关闭。</string>
+    <string name="plugin_environment_title">更改环境设置</string>
+    <string name="plugin_environment_body">%1$s 将更改 %2$s 的以下设置：</string>
+    <string name="plugin_environment_name">名称：由 %1$s 改为 %2$s</string>
+    <string name="plugin_environment_profile">配置方案：由 %1$s 改为 %2$s</string>
+    <string name="plugin_environment_profile_new">配置方案：由 %1$s 改为新建的方案 %2$s</string>
+    <string name="plugin_environment_shell">登录 Shell：由 %1$s 改为 %2$s</string>
+    <string name="plugin_environment_shell_set">登录 Shell：设为 %1$s</string>
+    <string name="plugin_environment_failed">更改未能保存。</string>
+    <plurals name="plugin_environment_profile_settings">
+        <item quantity="other">新方案设置了 %1$d 项。</item>
+    </plurals>
     <plurals name="plugin_apply_keys">
         <item quantity="other">扩展按键：改用插件提供的布局，共 %d 行</item>
     </plurals>

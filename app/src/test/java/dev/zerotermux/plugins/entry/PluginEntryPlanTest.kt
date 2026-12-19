@@ -381,12 +381,11 @@ class PluginEntryPlanTest {
     }
 
     @Test
-    fun `offered skips page targets, unknown ids and duplicate targets`() {
+    fun `offered skips unknown ids and duplicate targets`() {
         val p = plugin(
             terminalActions = listOf(terminalAction("refresh")),
             pages = listOf(page("pg")),
             shortcuts = listOf(
-                shortcut("s-page", "pg"),       // pages have no entry target kind
                 shortcut("s-ghost", "ghost"),   // names no contribution
                 shortcut("s-a", "refresh"),
                 shortcut("s-b", "refresh"),     // same target as s-a
@@ -395,6 +394,32 @@ class PluginEntryPlanTest {
         val offers = PluginEntryPlan.offered(listOf(p), listOf(env()), canHost, noProfile)
         assertEquals(1, offers.size)
         assertEquals("s-a", offers.single().shortcut?.id) // first declaration wins
+    }
+
+    @Test
+    fun `offered lists a shortcut aimed at a page with a page launch`() {
+        val p = plugin(
+            pages = listOf(page("pg")),
+            shortcuts = listOf(shortcut("s-page", "pg")),
+        )
+        val offers = PluginEntryPlan.offered(listOf(p), listOf(env()), canHost, noProfile)
+        val offer = offers.single()
+        assertEquals("s-page", offer.shortcut?.id)
+        assertEquals(PluginEntryTarget.Page(p.id, env().id, "pg"), offer.target)
+        assertEquals("pg", (offer.launch as PluginEntryLaunch.Page).page.id)
+    }
+
+    @Test
+    fun `a page target resolves while its page exists and goes stale when it is removed`() {
+        val p = plugin(pages = listOf(page("pg")))
+        val target = PluginEntryTarget.Page(p.id, env().id, "pg")
+        assertTrue(resolve(target, listOf(p)) is PluginEntryResolution.Ready)
+        val gone = plugin(pages = emptyList())
+        assertEquals(
+            PluginEntryResolution.Invalid(PluginEntryInvalidReason.TargetMissing),
+            resolve(target, listOf(gone)),
+        )
+        assertEquals(target, PluginEntryTarget.parse(target.key))
     }
 
     @Test

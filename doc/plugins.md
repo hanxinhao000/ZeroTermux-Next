@@ -386,7 +386,7 @@ mirror.ztplugin
 
 文本对象是键为 BCP 47 语言标签（如 `en`、`zh`、`zh-Hant`、`fr-CA`）的对象：`en` 必填且非空，其余标签可选；应用按用户语言取用，先找完整标签，再找语言部分，最后回退英文。`name`、`summary`、`description` 和每个贡献条目的 `name`、`title`、`label` 都是文本对象。
 
-`capabilities` 的声明会在安装前和更新时展示给用户。插件的脚本不做沙箱，声明是如实说明实际会做什么；清单之外的行为无法被声明约束，所以只声明真实需要的能力。另外，只要插件有任何由脚本驱动的贡献——脚本版配色与按键、含脚本或页面键的追加按键，以及 `terminalActions`、`environmentActions`、`panels`、`pages`、`infoRows`、`runtimes`、`backgroundTasks`、`services`、`mcpTools`——插件详情的“影响范围”里就会出现“运行脚本”；只由应用读取的数据（文件版配色与按键、纯文本追加按键）不算。
+`capabilities` 的声明会在安装前和更新时展示给用户。插件的脚本不做沙箱，声明是如实说明实际会做什么；清单之外的行为无法被声明约束，所以只声明真实需要的能力。另外，只要插件有任何由脚本驱动的贡献——脚本版配色与按键、含脚本或页面键的追加按键，以及 `terminalActions`、`environmentActions`、`panels`、`pages`、`infoRows`、`runtimes`、`backgroundTasks`、`services`、`mcpTools`——插件详情的“影响范围”里就会出现“运行脚本”；只由应用读取的数据（文件版配色与按键、纯文本追加按键）不算。“影响范围”的界面一组把追加按键与按键布局分开列出；执行一组在访问网络等项之后，逐项列出声明的宿主能力（显示通知、读写剪贴板、分享文本与文件、打开网址、通过系统选择器选择文件、通过系统对话框保存文件、使手机振动）；更新时新增的追加按键与宿主能力同样列在“此版本新增”里。
 
 贡献条目的共通规则：`id` 为 1 到 100 个字符的小写字母、数字、`-`、`_`，在同一类列表内唯一；`file`、`script`、`schema`、`create` 等路径字段相对包根，规则与 zip 条目相同。`terminalActions`、`environmentActions` 与 `pages` 的条目用 `title`，`panels` 用 `title`，`infoRows` 用 `label`，`colorSchemes`、`extraKeys`、`extraKeyAdditions`、`runtimes`、`services` 用 `name`；`mcpTools` 的 `name` 是工具名（字符串，不是文本对象），给用户看的说明用 `description`（文本对象）。
 
@@ -725,7 +725,7 @@ zt_ok_ex "\"apply\":$(zt_apply fontSize=16),\"message\":$(zt_json_string 'done')
 - `newProfile`：对象，新建一份配置方案并切换过去；字段是配置方案存储的 JSON 形状（`sharedStorage`、`binds`、`dns`、`fakeRoot`、`isolate`、`memoryLimitMb`、`cpuLimitPercent`、`hostname`、`readOnlyRoot`，均可省略）。与 `profile` 不能同时出现。
 - `loginShell`：字符串，新会话的登录 Shell，guest 内的绝对路径。
 
-运行方式、删除、导出不开放。只有声明了 `modify-environment` 能力、且插件作用于该环境（启用且 `environments`/`requires` 允许）时应用才接受；否则整个回应按无效处理并在日志里记录原因。同样先向用户展示改动，确认后才写入。
+运行方式、删除、导出不开放。只有声明了 `modify-environment` 能力、且插件作用于该环境（启用且 `environments`/`requires` 允许）时应用才接受；否则整个回应按无效处理并在日志里记录原因。同样先向用户展示改动，确认后才写入：确认对话框逐项列出要改的名称、配置方案、登录 Shell，每项写明改前与改后；取消则什么都不改。配置方案必须属于该环境的运行方式，登录 Shell 必须是该运行方式提供的；否则整个回应按无效处理。终端操作、环境操作、面板、页面、追加按键等所有拿到回应的入口走同一个确认。
 
 ```sh
 #!/bin/sh
@@ -834,7 +834,7 @@ Termux 环境不更换根目录，`ZT_PLUGIN_DIR` 只是普通目录：插件脚
 | `zt_fail <error>` | 打印最终回应 `{"ok":false,"error":"<error>"}` |
 | `zt_text <text>` | 打印 info 回应 `{"ok":true,"text":"<text>"}` |
 | `zt_open <uri>` | 有宿主通道时请求应用打开地址（需 `open` 能力），无宿主通道时打印 `{"open":"<uri>"}` 事件行 |
-| `zt_notify <title> <body> [id]` | 经宿主通道发送“插件”渠道通知（需 `notify` 能力），同 `id` 替换 |
+| `zt_notify <title> <body> [id]` | 经宿主通道发送“插件”渠道通知（需 `notify` 能力），同 `id` 替换；应用的通知被关闭时调用失败，同时插件详情页与该插件的运行结果对话框会说明通知已关闭，并给出前往系统设置的入口（应用不在安装时请求通知权限） |
 | `zt_clipboard_get` / `zt_clipboard_set <text>` | 经宿主通道读写纯文本剪贴板（需 `clipboard` 能力） |
 | `zt_share <text\|path> [title]` | 经宿主通道分享文本或 `$ZT_PLUGIN_DATA` 下的文件（需 `share` 能力） |
 | `zt_pick_file` | 经宿主通道弹出系统文件选择器并复制到 `$ZT_PLUGIN_DATA`，打印环境内路径（需 `pick-file` 能力） |

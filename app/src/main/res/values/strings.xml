@@ -588,6 +588,7 @@
     <string name="plugin_import_added">Added in this version</string>
     <string name="plugin_kind_color_scheme">Color schemes</string>
     <string name="plugin_kind_extra_keys">Extra keys layouts</string>
+    <string name="plugin_kind_extra_key_addition">Keys added to the extra keys row</string>
     <string name="plugin_kind_terminal_action">Terminal menu items</string>
     <string name="plugin_kind_panel">Panels</string>
     <string name="plugin_kind_info_row">Environment info rows</string>
@@ -596,6 +597,13 @@
     <string name="plugin_exec_network">Access the network</string>
     <string name="plugin_exec_modify_files">Modify files in the environment</string>
     <string name="plugin_exec_background">Run in the background</string>
+    <string name="plugin_host_notify">Show notifications</string>
+    <string name="plugin_host_clipboard">Read and write the clipboard</string>
+    <string name="plugin_host_share">Share text and files</string>
+    <string name="plugin_host_open">Open addresses</string>
+    <string name="plugin_host_pick_file">Choose files with the system picker</string>
+    <string name="plugin_host_save_file">Save files with the system dialog</string>
+    <string name="plugin_host_vibrate">Vibrate the phone</string>
     <string name="plugin_exec_scripts">Run scripts in the environment</string>
     <string name="close_session_confirm">Close session %1$d?</string>
     <string name="close_session_running">%1$s is still running. Closing the session ends it.</string>
@@ -993,6 +1001,20 @@
     <string name="plugin_apply_colors">Colors: the plugin\'s colors, replacing your custom colors</string>
     <string name="plugin_apply_font_size">Font size: %1$d</string>
     <string name="plugin_apply_confirm">Change</string>
+    <string name="plugin_notify_off_title">Notifications are off</string>
+    <string name="plugin_notify_off_body">%1$s tried to show a notification, but notifications are turned off for ZeroTermux.</string>
+    <string name="plugin_environment_title">Change environment settings</string>
+    <string name="plugin_environment_body">%1$s will change these settings of %2$s:</string>
+    <string name="plugin_environment_name">Name: from %1$s to %2$s</string>
+    <string name="plugin_environment_profile">Configuration: from %1$s to %2$s</string>
+    <string name="plugin_environment_profile_new">Configuration: from %1$s to a new configuration named %2$s</string>
+    <string name="plugin_environment_shell">Login shell: from %1$s to %2$s</string>
+    <string name="plugin_environment_shell_set">Login shell: set to %1$s</string>
+    <string name="plugin_environment_failed">The changes could not be saved.</string>
+    <plurals name="plugin_environment_profile_settings">
+        <item quantity="one">The new configuration sets %1$d option.</item>
+        <item quantity="other">The new configuration sets %1$d options.</item>
+    </plurals>
     <plurals name="plugin_apply_keys">
         <item quantity="one">Extra keys: the plugin\'s layout, %d row</item>
         <item quantity="other">Extra keys: the plugin\'s layout, %d rows</item>

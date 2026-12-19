@@ -56,6 +56,7 @@ import dev.zerotermux.environment.data.RuntimeProbes
 import dev.zerotermux.environment.data.RuntimeProfiles
 import dev.zerotermux.environment.data.deleteRuntimeProfile
 import dev.zerotermux.environment.data.TermuxInstalls
+import dev.zerotermux.environment.data.uiLocaleTag
 import dev.zerotermux.environment.data.deleteExportDocument
 import dev.zerotermux.environment.data.safUriInsideEnvironment
 import dev.zerotermux.environment.label
@@ -68,6 +69,9 @@ import dev.zerotermux.plugins.PageContribution
 import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PanelItem
 import dev.zerotermux.plugins.PluginCallResult
+import dev.zerotermux.plugins.PluginEnvironmentChange
+import dev.zerotermux.plugins.PluginEnvironmentPlan
+import dev.zerotermux.plugins.PluginEnvironmentPlanResult
 import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.PluginImportResult
 import dev.zerotermux.plugins.PluginInspection
@@ -783,6 +787,8 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                 is PluginEntryLaunch.Action -> runPluginEntryAction(launch)
                 is PluginEntryLaunch.Panel ->
                     pluginEntryPresentation.value = PluginEntryPresentation.Panel(launch)
+                is PluginEntryLaunch.Page ->
+                    pluginEntryPresentation.value = PluginEntryPresentation.Page(launch)
                 is PluginEntryLaunch.Boot -> viewModelScope.launch {
                     (target as? PluginEntryTarget.Boot)
                         ?.let { PluginBoot.runEntry(getApplication(), it) }
@@ -1498,6 +1504,46 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         change.fontSize?.let(plugins::setFontSize)
     }
 
+    /**
+     * Checks an `environment` response and builds what the person confirms. The shells are
+     * read only when the response asks for a login shell: that is a call into the guest.
+     */
+    suspend fun planPluginEnvironment(
+        plugin: InstalledPlugin,
+        environment: LinuxEnvironment,
+        change: PluginEnvironmentChange,
+    ): PluginEnvironmentPlanResult {
+        // The environment as it is now: the response may be minutes old by the time it is read.
+        val current = backend.snapshot.value.environments.firstOrNull { it.id == environment.id }
+            ?: return PluginEnvironmentPlanResult.Invalid("environment ${environment.id} is gone")
+        val wantsShell = change.loginShell != null
+        return planPluginEnvironmentChange(
+            plugin, plugin.manifest.name.resolve(uiLocaleTag(getApplication())), current, change, profiles.profiles.value, profiles::newId,
+            currentShell = if (wantsShell) backend.loginShell(current.id) else null,
+            availableShells = if (wantsShell) backend.availableShells(current.id) else null,
+        )
+    }
+
+    /**
+     * Writes a confirmed plan: the name, then the configuration (saved first when new), then
+     * the login shell. False when a part could not be stored; parts written before it stay.
+     */
+    suspend fun applyPluginEnvironment(plan: PluginEnvironmentPlan): Boolean =
+        writePluginEnvironmentPlan(
+            plan,
+            object : PluginEnvironmentWriter {
+                override fun rename(id: Long, name: String) = backend.rename(id, name)
+                override fun clearName(id: Long) = backend.clearName(id)
+                override fun saveProfile(profile: RuntimeProfile): Boolean {
+                    if (profiles.storedProfilesUnreadable.value) return false
+                    profiles.save(profile)
+                    return true
+                }
+                override fun setProfile(id: Long, profileId: String) = backend.setProfile(id, profileId)
+                override suspend fun setLoginShell(id: Long, shell: String) = backend.setLoginShell(id, shell)
+            },
+        )
+
     /** The terminal colors in effect right now; gaps in a `.termux` colors file fill from these. */
     private fun terminalColors() = BuiltInSchemes.resolve(
         plugins.colorSelection.value, plugins.colorSchemes.value, plugins.customColors.value,
@@ -1603,6 +1649,9 @@ private data class PluginEntryInputs(
 internal sealed interface PluginEntryPresentation {
     /** Show [launch]'s panel sheet. */
     data class Panel(val launch: PluginEntryLaunch.Panel) : PluginEntryPresentation
+
+    /** Show [launch]'s page sheet. */
+    data class Page(val launch: PluginEntryLaunch.Page) : PluginEntryPresentation
 
     /** Navigate to the terminal session a `session`-mode run opened. */
     data class Session(val environmentId: Long, val sessionId: Long) : PluginEntryPresentation

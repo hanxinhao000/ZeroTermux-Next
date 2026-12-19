@@ -14,6 +14,7 @@ import android.annotation.SuppressLint
 import dev.zerotermux.R
 import dev.zerotermux.plugins.host.HostCallException
 import dev.zerotermux.plugins.host.HostClipboard
+import dev.zerotermux.plugins.host.HostNotificationsOffException
 import dev.zerotermux.plugins.host.HostNotifier
 import dev.zerotermux.plugins.host.HostVibrator
 
@@ -43,7 +44,7 @@ internal class PluginHostNotifier(
             notifications.getNotificationChannel(CHANNEL_ID)?.importance ==
             NotificationManager.IMPORTANCE_NONE
         ) {
-            throw HostCallException("notifications are not allowed")
+            throw HostNotificationsOffException()
         }
         val notification = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_plugins)
