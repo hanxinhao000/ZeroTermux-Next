@@ -8,6 +8,8 @@ import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.ExtraKeysContribution
 import dev.zerotermux.plugins.InfoRowContribution
 import dev.zerotermux.plugins.LocalizedText
+import dev.zerotermux.plugins.McpToolContribution
+import dev.zerotermux.plugins.McpToolPermission
 import dev.zerotermux.plugins.PageContribution
 import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PluginContributions
@@ -413,6 +415,30 @@ class Schema2TranslationTest {
             listOf(
                 Schema2Part(Schema2Key.Services, "web", Schema2Use.Facility(Schema2Facility.EnvironmentService), true),
             ),
+            translation.parts,
+        )
+        assertEquals(emptyList<RegionDeclaration>(), translation.declarations)
+    }
+
+
+    @Test
+    fun `mcp tools are offered through the MCP service`() {
+        val translation = translate(
+            PluginContributions(
+                mcpTools = listOf(
+                    McpToolContribution(
+                        "echo",
+                        "echo_text",
+                        text("Echoes."),
+                        inputSchema = "{}",
+                        script = "scripts/mcp.sh",
+                        permission = McpToolPermission.Read,
+                    ),
+                ),
+            ),
+        )
+        assertEquals(
+            listOf(Schema2Part(Schema2Key.McpTools, "echo", Schema2Use.Facility(Schema2Facility.McpTool), true)),
             translation.parts,
         )
         assertEquals(emptyList<RegionDeclaration>(), translation.declarations)

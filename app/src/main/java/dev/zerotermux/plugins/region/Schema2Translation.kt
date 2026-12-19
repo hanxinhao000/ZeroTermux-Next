@@ -23,6 +23,7 @@ internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
     Runtimes("runtimes", ContributionKind.Runtime),
     BackgroundTasks("backgroundTasks", ContributionKind.BackgroundTask),
     Services("services", ContributionKind.Service),
+    McpTools("mcpTools", ContributionKind.McpTool),
 }
 
 /**
@@ -38,6 +39,12 @@ internal enum class Schema2Facility(val wireName: String) {
 
     /** A process the environment keeps running while it is up. */
     EnvironmentService("environment-service"),
+
+    /**
+     * A tool the app's MCP service offers its clients. Research 3.2 names an `mcp.tools`
+     * region for it; the catalog has none yet, so the tools stay a facility until it does.
+     */
+    McpTool("mcp-tool"),
 }
 
 /** What one translated contribution becomes. */
@@ -138,6 +145,9 @@ internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
         }
         contributions.services.forEach {
             add(using(Schema2Key.Services, it.id, Schema2Facility.EnvironmentService, runsScript = true))
+        }
+        contributions.mcpTools.forEach {
+            add(using(Schema2Key.McpTools, it.id, Schema2Facility.McpTool, runsScript = true))
         }
     }
     return Schema2Translation(manifest.id, parts)
