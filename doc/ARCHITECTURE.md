@@ -48,8 +48,8 @@ gradle/, gradlew     Gradle Wrapper
 
 | 包 | 内容 |
 | --- | --- |
-| `app` | 组合根（最上层）：`ZeroTermuxApp`（页面切换和各页的连接）、`Navigation`（页面枚举、`AppNavigation` 导航状态与返回规则、页面过渡）、`PrototypeViewModel`（界面状态与各后端、存储的装配）、`SettingsRoute`（设置及其子页）、`SessionsTab`、`BottomNavigation`、`LanguageTransition`、`AppShortcuts`、`ShortcutActivity` 与 `PluginEntryActivity`（快捷方式入口，后者接固定在桌面的插件入口）、清单与插件的界面接线（`CatalogPackages`、`PluginFiles`、`PluginInfoRows`）、本地服务的接线（`AccessServers` 组合根、`AccessServerService` 前台服务、`AppRemoteBackend` 与 `AppMcpEndpointHandler` 两个应用侧接口实现） |
-| `common` | 最下层的公共部分：公共界面组件（`CommonUi`）、按压反馈（`PressFeedback`）、中文断行与取词（`TextWrapping`）、配色与主题（`Theme`）、时间常量、文件树工具（`FileTree`） |
+| `app` | 组合根（最上层）：`ZeroTermuxApplication`（进程启动时判定上一个进程是否异常退出）、`ZeroTermuxApp`（页面切换和各页的连接）、`Navigation`（页面枚举、`AppNavigation` 导航状态与返回规则、页面过渡）、`PrototypeViewModel`（界面状态与各后端、存储的装配）、`SettingsRoute`（设置及其子页）、`SessionsTab`、`BottomNavigation`、`LanguageTransition`、`AppShortcuts`、`ShortcutActivity` 与 `PluginEntryActivity`（快捷方式入口，后者接固定在桌面的插件入口）、清单与插件的界面接线（`CatalogPackages`、`PluginFiles`、`PluginInfoRows`）、本地服务的接线（`AccessServers` 组合根、`AccessServerService` 前台服务、`AppRemoteBackend` 与 `AppMcpEndpointHandler` 两个应用侧接口实现） |
+| `common` | 最下层的公共部分：公共界面组件（`CommonUi`）、按压反馈（`PressFeedback`）、中文断行与取词（`TextWrapping`）、配色与主题（`Theme`）、时间常量、文件树工具（`FileTree`）、修复模式与异常退出判定（`RepairMode`、`CrashGuard`） |
 | `environment` | 环境与会话的模型、备份检查结果与导出任务类型；`data/` 后端接口与真实实现（`RealEnvironmentBackend`）、运行方式探测、环境记录、Termux 与 rootfs 安装器、备份探测/导入/导出、会话启动描述、系统文件提供器（DocumentsProvider）；`ui/` 环境的名称与标志、首页、详情、创建、安装进度、多选栏、确认框 |
 | `terminal` | 终端页与 termlib 终端界面、按会话持有传输与 AI 的 `TerminalWorkspace`、让 AI 操作会话的 `TerminalAgent`、输入区上方的 AI 栏；`data/` 是本地伪终端 `PtyProcess`（JNI `libztpty.so`）、进程级会话宿主 `SessionHost`/`RealSessions` 与前台服务 `TerminalSessionService` |
 | `ai` | AI 设置、确认方式、AI 的步骤与回答等模型；`data/` 设置存储、API 密钥封存、真实后端（`RealAi`/`AiApi`/`AiHttp`）、连接测试；`ui/` 设置页、终端里布置任务的面板 |
@@ -94,7 +94,7 @@ flowchart TD
     Data --> Prefs
 ```
 
-**入口**：`MainActivity` 创建 ViewModel，应用主题和语言过渡，把状态交给 `ZeroTermuxApp`。长按图标的快捷方式也从这里进入，转成 ViewModel 里的一次性请求。
+**入口**：每次进程启动先经过 `ZeroTermuxApplication`：`CrashGuard` 读出上一个进程留下的“进行中”标记，连续两次异常退出时让本进程进入修复模式。`MainActivity` 创建 ViewModel，应用主题和语言过渡，把状态交给 `ZeroTermuxApp`。长按图标的快捷方式也从这里进入，转成 ViewModel 里的一次性请求。
 
 **导航**：`AppNavigation` 保存当前的底栏页签、打开的页面和页面所显示的对象，随 Activity 保存与恢复。每个页面有固定的上一页（例如密钥详情的上一页是密钥列表），返回时回到上一页，页面切换的方向也由这条链的深度决定。没有使用导航库。
 
