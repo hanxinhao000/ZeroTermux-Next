@@ -73,8 +73,8 @@ class AccessServerTest {
 
     /** A [LanAddressSource] the test rewrites; [changeTo] fires the watch callback. */
     private class FakeLanSource(vararg initial: String) : LanAddressSource {
-        var addresses = initial.map { InetAddress.getByName(it) }
-        private var onChange: (() -> Unit)? = null
+        @Volatile var addresses = initial.map { InetAddress.getByName(it) }
+        @Volatile private var onChange: (() -> Unit)? = null
 
         override fun current(): List<InetAddress> = addresses
 
