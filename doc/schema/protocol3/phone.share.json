@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/phone.share.json",
+  "title": "phone/share",
+  "description": "Share text or a file in the plugin data directory (share).",
+  "method": "phone/share",
+  "direction": "plugin-to-host",
+  "kind": "request",
+  "section": "4.3",
+  "params": {
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  },
+  "result": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  }
+}

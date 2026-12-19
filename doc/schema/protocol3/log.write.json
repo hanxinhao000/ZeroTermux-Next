@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/log.write.json",
+  "title": "log/write",
+  "description": "Write one structured log entry to the run record.",
+  "method": "log/write",
+  "direction": "plugin-to-host",
+  "kind": "notification",
+  "section": "4.3",
+  "params": {
+    "type": "object",
+    "properties": {
+      "level": {
+        "enum": [
+          "debug",
+          "info",
+          "warn",
+          "error"
+        ]
+      },
+      "message": {
+        "type": "string",
+        "maxLength": 4096
+      },
+      "data": {}
+    },
+    "required": [
+      "level",
+      "message"
+    ],
+    "additionalProperties": false
+  }
+}

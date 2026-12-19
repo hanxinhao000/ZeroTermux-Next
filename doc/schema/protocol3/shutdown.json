@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/shutdown.json",
+  "title": "shutdown",
+  "description": "Stop accepting work and finish in-flight requests.",
+  "method": "shutdown",
+  "direction": "host-to-plugin",
+  "kind": "request",
+  "section": "2.9",
+  "params": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "result": {
+    "type": "null"
+  }
+}

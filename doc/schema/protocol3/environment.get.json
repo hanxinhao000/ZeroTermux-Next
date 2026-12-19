@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/environment.get.json",
+  "title": "environment/get",
+  "description": "Read the environment of this instance (read-environments).",
+  "method": "environment/get",
+  "direction": "plugin-to-host",
+  "kind": "request",
+  "section": "4.3",
+  "params": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "result": {
+    "$ref": "#/$defs/environment"
+  },
+  "$defs": {
+    "envState": {
+      "enum": [
+        "installing",
+        "stopped",
+        "starting",
+        "running",
+        "stopping",
+        "failed",
+        "unavailable"
+      ]
+    },
+    "environment": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "name": {
+          "type": "string"
+        },
+        "os": {
+          "$ref": "#/$defs/os"
+        },
+        "runtime": {
+          "type": "string",
+          "minLength": 1
+        },
+        "root": {
+          "type": "boolean"
+        },
+        "state": {
+          "$ref": "#/$defs/envState"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "os",
+        "runtime",
+        "root",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "os": {
+      "description": "The guest os-release identity. id is lowercased; versionId is null when absent.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "idLike": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "versionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "idLike",
+        "versionId"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

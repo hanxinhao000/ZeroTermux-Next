@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/ui.update.json",
+  "title": "ui/update",
+  "description": "Update an open plugin page. Requests for apply and environment are confirmed by the person first.",
+  "method": "ui/update",
+  "direction": "plugin-to-host",
+  "kind": "request",
+  "section": "4.3",
+  "params": {
+    "type": "object",
+    "properties": {
+      "view": {
+        "$ref": "#/$defs/viewId"
+      },
+      "values": {
+        "type": "object"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "options": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/$defs/optionList"
+        }
+      },
+      "page": {
+        "type": "string"
+      },
+      "close": {
+        "type": "boolean"
+      },
+      "message": {
+        "type": "string"
+      },
+      "apply": {
+        "$ref": "#/$defs/applyDef"
+      },
+      "environment": {
+        "$ref": "#/$defs/environmentChange"
+      }
+    },
+    "required": [
+      "view"
+    ],
+    "additionalProperties": false
+  },
+  "result": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "$defs": {
+    "applyDef": {
+      "type": "object",
+      "properties": {
+        "colorScheme": {
+          "type": "object"
+        },
+        "extraKeys": {
+          "type": [
+            "object",
+            "array"
+          ]
+        },
+        "fontSize": {
+          "type": "integer",
+          "minimum": 8,
+          "maximum": 28
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "environmentChange": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "profile": {
+          "type": "string"
+        },
+        "newProfile": {
+          "type": "object"
+        },
+        "loginShell": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "optionList": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "viewId": {
+      "description": "Host-generated id of one open plugin page instance.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    }
+  }
+}

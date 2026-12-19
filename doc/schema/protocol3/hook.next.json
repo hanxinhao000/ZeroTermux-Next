@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/hook.next.json",
+  "title": "hook/next",
+  "description": "Run the rest of the chain; the result is the contract result object.",
+  "method": "hook/next",
+  "direction": "plugin-to-host",
+  "kind": "request",
+  "section": "5.3",
+  "params": {
+    "type": "object",
+    "properties": {
+      "invocation": {
+        "$ref": "#/$defs/invocation"
+      },
+      "args": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "invocation"
+    ],
+    "additionalProperties": false
+  },
+  "result": {
+    "type": "object",
+    "properties": {
+      "result": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "result"
+    ],
+    "additionalProperties": false
+  },
+  "$defs": {
+    "invocation": {
+      "description": "Host-generated id of one region invocation, unique across the host.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    }
+  }
+}

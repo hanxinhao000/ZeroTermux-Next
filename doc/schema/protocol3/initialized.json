@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/initialized.json",
+  "title": "initialized",
+  "description": "Tells the plugin how its registrations and subscriptions were handled.",
+  "method": "initialized",
+  "direction": "host-to-plugin",
+  "kind": "notification",
+  "section": "2.8",
+  "params": {
+    "type": "object",
+    "properties": {
+      "registrations": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "region": {
+              "$ref": "#/$defs/regionId"
+            },
+            "status": {
+              "enum": [
+                "registered",
+                "refused",
+                "suspended"
+              ]
+            },
+            "reason": {
+              "$ref": "#/$defs/refuseReason"
+            },
+            "beyond": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/behavior"
+              }
+            }
+          },
+          "required": [
+            "region",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "subscriptions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "event": {
+              "$ref": "#/$defs/eventName"
+            },
+            "status": {
+              "enum": [
+                "subscribed",
+                "refused"
+              ]
+            },
+            "reason": {
+              "$ref": "#/$defs/refuseReason"
+            }
+          },
+          "required": [
+            "event",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "registrations",
+      "subscriptions"
+    ],
+    "additionalProperties": false
+  },
+  "$defs": {
+    "behavior": {
+      "enum": [
+        "observe",
+        "modify-args",
+        "modify-result",
+        "cancel",
+        "replace"
+      ]
+    },
+    "eventName": {
+      "enum": [
+        "environment.state",
+        "session.list"
+      ]
+    },
+    "refuseReason": {
+      "enum": [
+        "not-declared",
+        "beyond-declaration",
+        "no-behaviors",
+        "capability",
+        "unknown-event"
+      ]
+    },
+    "regionId": {
+      "description": "name@major, for example session.open@1.",
+      "type": "string",
+      "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*){1,2}@[1-9][0-9]{0,3}$",
+      "maxLength": 53
+    }
+  }
+}

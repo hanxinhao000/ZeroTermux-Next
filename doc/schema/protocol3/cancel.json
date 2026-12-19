@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/cancel.json",
+  "title": "$/cancel",
+  "description": "Cancel an earlier request by id.",
+  "method": "$/cancel",
+  "direction": "both",
+  "kind": "notification",
+  "section": "2.5",
+  "params": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "$ref": "#/$defs/requestId"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "$defs": {
+    "requestId": {
+      "description": "A JSON-RPC request id: an integer or a string.",
+      "type": [
+        "integer",
+        "string"
+      ]
+    }
+  }
+}

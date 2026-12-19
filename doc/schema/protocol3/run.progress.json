@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/run.progress.json",
+  "title": "run/progress",
+  "description": "Progress of the request the notification names.",
+  "method": "run/progress",
+  "direction": "plugin-to-host",
+  "kind": "notification",
+  "section": "3.8",
+  "params": {
+    "type": "object",
+    "properties": {
+      "for": {
+        "$ref": "#/$defs/requestId"
+      },
+      "value": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 1
+      }
+    },
+    "required": [
+      "for",
+      "value"
+    ],
+    "additionalProperties": false
+  },
+  "$defs": {
+    "requestId": {
+      "description": "A JSON-RPC request id: an integer or a string.",
+      "type": [
+        "integer",
+        "string"
+      ]
+    }
+  }
+}

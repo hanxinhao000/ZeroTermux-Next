@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/storage.set.json",
+  "title": "storage/set",
+  "description": "Write a stored value atomically (storage).",
+  "method": "storage/set",
+  "direction": "plugin-to-host",
+  "kind": "request",
+  "section": "4.3",
+  "params": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "$ref": "#/$defs/storageKey"
+      },
+      "value": {},
+      "scope": {
+        "$ref": "#/$defs/storageScope"
+      }
+    },
+    "required": [
+      "key",
+      "value"
+    ],
+    "additionalProperties": false
+  },
+  "result": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "$defs": {
+    "storageKey": {
+      "description": "A storage key: 1-128 characters from A-Z a-z 0-9 . _ : -.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "storageScope": {
+      "enum": [
+        "plugin",
+        "environment"
+      ]
+    }
+  }
+}

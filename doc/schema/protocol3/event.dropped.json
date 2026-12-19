@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/event.dropped.json",
+  "title": "event/dropped",
+  "description": "Events were dropped because the queue was full.",
+  "method": "event/dropped",
+  "direction": "host-to-plugin",
+  "kind": "notification",
+  "section": "4.3",
+  "params": {
+    "type": "object",
+    "properties": {
+      "count": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "required": [
+      "count"
+    ],
+    "additionalProperties": false
+  }
+}

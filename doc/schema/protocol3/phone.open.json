@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/protocol3/phone.open.json",
+  "title": "phone/open",
+  "description": "Open an address after the person confirms (open).",
+  "method": "phone/open",
+  "direction": "plugin-to-host",
+  "kind": "request",
+  "section": "4.3",
+  "params": {
+    "type": "object",
+    "properties": {
+      "uri": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "uri"
+    ],
+    "additionalProperties": false
+  },
+  "result": {
+    "type": "object",
+    "properties": {
+      "opened": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "opened"
+    ],
+    "additionalProperties": false
+  }
+}
