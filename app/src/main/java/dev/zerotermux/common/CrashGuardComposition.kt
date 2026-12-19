@@ -30,7 +30,11 @@ internal fun CrashGuarded(
     content()
 }
 
-/** Also ends when the composition forgets or abandons it, so a mark never outlives its keys. */
+/**
+ * Also ends when the composition forgets it, so a mark never outlives its keys. A
+ * composition that threw abandons what it remembered on the way out, before the throw
+ * reaches the thread's handler; that counts as failed work, so a crash keeps the mark.
+ */
 private class GuardedFrame(pluginId: String, kind: GuardKind) : RememberObserver {
     private val token = CrashGuard.begin(pluginId, kind)
 
@@ -40,5 +44,5 @@ private class GuardedFrame(pluginId: String, kind: GuardKind) : RememberObserver
 
     override fun onForgotten() = token.end()
 
-    override fun onAbandoned() = token.end()
+    override fun onAbandoned() = token.failed()
 }

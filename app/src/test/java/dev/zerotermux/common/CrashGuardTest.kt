@@ -179,8 +179,20 @@ class CrashGuardTest {
     private val warnings = mutableListOf<String>()
 
     /** A new process: maps the same files afresh, as the next start after a death would. */
-    private fun process(): ProcessGuard =
-        ProcessGuard(GuardMarkerFile.open(markerFile), ExitRecordFile(recordFile)) { message, _ -> warnings += message }
+    /** Settle tasks the guards scheduled, run by hand: the delay passing is the test's call. */
+    private val scheduled = mutableListOf<Pair<Long, () -> Unit>>()
+
+    private fun settleAll() {
+        val due = scheduled.toList()
+        scheduled.clear()
+        due.forEach { (_, task) -> task() }
+    }
+
+    private fun process(): ProcessGuard = ProcessGuard(
+        GuardMarkerFile.open(markerFile),
+        ExitRecordFile(recordFile),
+        schedule = { delayMs, task -> scheduled += delayMs to task },
+    ) { message, _ -> warnings += message }
 
     private fun inFlight(): Set<GuardMark>? = GuardMarkerFile.open(markerFile).read()
 
@@ -224,22 +236,46 @@ class CrashGuardTest {
     }
 
     @Test
-    fun `work that throws ends its mark, since the process lives on`() {
+    fun `work that threw keeps its mark until it settles, then the exit is ordinary`() {
         val guard = process()
         guard.start(now = 1)
-        // The shape of withCrashGuard, over this test's own guard rather than the process's.
-        try {
-            val token = guard.begin(ui)
-            try {
-                assertEquals(setOf(ui), inFlight())
-                throw IllegalStateException("plugin answer rejected")
-            } finally {
-                token.end()
-            }
-        } catch (expected: IllegalStateException) {
-            assertEquals(emptySet<GuardMark>(), inFlight())
-        }
+        val token = guard.begin(ui)
+        token.failed()
+        token.end()
+        // The throw may still be on its way to the thread's handler.
+        assertEquals(setOf(ui), inFlight())
+        assertEquals(listOf(ProcessGuard.SETTLE_MS), scheduled.map { it.first })
+        settleAll()
+        assertEquals(emptySet<GuardMark>(), inFlight())
         assertNull(process().start(now = 2))
+        assertEquals(0, present(ExitRecordFile(recordFile).read()).consecutive)
+    }
+
+    @Test
+    fun `a process dying from a throw keeps the marks of the work it came out of`() {
+        val guard = process()
+        guard.start(now = 1)
+        val startupToken = guard.begin(startup)
+        guard.begin(load).failed()
+        guard.processDying()
+        // Settling, or work ending while the handlers run, no longer reaches the file.
+        settleAll()
+        startupToken.end()
+        assertEquals(setOf(startup, load), inFlight())
+        process().start(now = 2)
+        assertEquals(listOf(setOf(startup, load)), present(ExitRecordFile(recordFile).read()).exits)
+    }
+
+    @Test
+    fun `work that threw and work still running share a mark until both are done`() {
+        val guard = process()
+        guard.start(now = 1)
+        val running = guard.begin(ui)
+        guard.begin(ui).failed()
+        settleAll()
+        assertEquals(setOf(ui), inFlight())
+        running.end()
+        assertEquals(emptySet<GuardMark>(), inFlight())
     }
 
     @Test

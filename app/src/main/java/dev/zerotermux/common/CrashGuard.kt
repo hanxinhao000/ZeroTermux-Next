@@ -1,9 +1,14 @@
 package dev.zerotermux.common
 
+import android.os.Process
 import android.util.Log
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.system.exitProcess
+import kotlinx.coroutines.CancellationException
 
 /**
  * The work a guard mark covers. Each is a stretch where the app's own process handles
@@ -38,12 +43,22 @@ internal enum class GuardKind(val word: String) {
 /** One stretch of guarded work: its kind and the plugin it runs for, null for none. */
 internal data class GuardMark(val kind: GuardKind, val pluginId: String?)
 
-/** Ends a stretch of guarded work; ending it again does nothing. */
-internal class GuardToken internal constructor(private val onEnd: (() -> Unit)?) {
+/** Ends a stretch of guarded work; only the first [end] or [failed] counts. */
+internal class GuardToken internal constructor(private val onEnd: ((failed: Boolean) -> Unit)?) {
     private val ended = AtomicBoolean(false)
 
-    fun end() {
-        if (onEnd != null && ended.compareAndSet(false, true)) onEnd.invoke()
+    /** The work finished, or was cancelled: the process lives on, the mark goes. */
+    fun end() = finish(failed = false)
+
+    /**
+     * The work threw. Whether the process survives is not known yet: an uncaught throw
+     * reaches the thread's handler only after it has unwound past here. The mark stays for
+     * [ProcessGuard.SETTLE_MS] and goes then if the process is still alive.
+     */
+    fun failed() = finish(failed = true)
+
+    private fun finish(failed: Boolean) {
+        if (onEnd != null && ended.compareAndSet(false, true)) onEnd.invoke(failed)
     }
 
     companion object {
@@ -54,16 +69,21 @@ internal class GuardToken internal constructor(private val onEnd: (() -> Unit)?)
 
 /**
  * Runs [block] as guarded work: if the process dies before it returns, the next start
- * counts an abnormal exit in [kind] work for [pluginId]. A thrown exception or a
- * cancellation ends the mark like a return, since the process lives on. Usable from
- * suspending code: the block is inlined.
+ * counts an abnormal exit in [kind] work for [pluginId]. A return, a non-local return or a
+ * cancellation ends the mark; a throw ends it with [GuardToken.failed], so a throw that
+ * goes on to kill the process still leaves the mark behind. Usable from suspending code:
+ * the block is inlined.
  */
 internal inline fun <T> withCrashGuard(pluginId: String?, kind: GuardKind, block: () -> T): T {
     val token = CrashGuard.begin(pluginId, kind)
+    var threw = false
     try {
         return block()
+    } catch (e: Throwable) {
+        threw = e !is CancellationException
+        throw e
     } finally {
-        token.end()
+        if (threw) token.failed() else token.end()
     }
 }
 
@@ -108,16 +128,30 @@ internal object CrashGuard {
      */
     fun install(directory: File) {
         if (guard != null) return
+        val settler = ScheduledThreadPoolExecutor(1) { task -> Thread(task, TAG).apply { isDaemon = true } }
         val opened = try {
             ProcessGuard(
                 GuardMarkerFile.open(File(directory, GuardMarkerFile.NAME)),
                 ExitRecordFile(File(directory, ExitRecordFile.NAME)),
+                schedule = { delayMs, task -> settler.schedule(task, delayMs, TimeUnit.MILLISECONDS) },
             ) { message, error -> Log.w(TAG, message, error) }
         } catch (e: IOException) {
             Log.w(TAG, "the in-flight marks cannot be mapped; this process runs unguarded", e)
             return
         }
         guard = opened
+        // An uncaught throw ends the process: the marks of the work it came out of, still
+        // settling, must stay in the file, whatever the handlers after this one take.
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            opened.processDying()
+            if (previous != null) {
+                previous.uncaughtException(thread, error)
+            } else {
+                Process.killProcess(Process.myPid())
+                exitProcess(10)
+            }
+        }
         val automatic = opened.start(System.currentTimeMillis()) ?: return
         Log.w(
             TAG,
@@ -155,15 +189,20 @@ internal object CrashGuard {
 /**
  * One process's guard: the marks in flight, counted so nested and parallel work of the same
  * kind for the same plugin shares one mark, and the record of the exits before it. The file
- * is written only when the set of distinct marks changes.
+ * holds the work in flight and the work that threw in the last [SETTLE_MS]; it is written
+ * only when that set of distinct marks changes, and no longer once the process is dying.
  */
 internal class ProcessGuard(
     private val markers: GuardMarkerFile,
     private val records: ExitRecordFile,
+    /** Runs a task after a delay in milliseconds, off the caller's thread. */
+    private val schedule: (Long, () -> Unit) -> Unit,
     private val warn: (String, Throwable?) -> Unit,
 ) {
     private val lock = Any()
     private val inFlight = LinkedHashMap<GuardMark, Int>()
+    private val settling = LinkedHashMap<GuardMark, Int>()
+    private var dying = false
 
     /**
      * Folds the previous process's marks into the exit record and clears them; returns the
@@ -175,7 +214,7 @@ internal class ProcessGuard(
         val leftover = markers.read() ?: emptySet<GuardMark>().also {
             warn("the in-flight marks are unreadable; the last exit counts as ordinary", null)
         }
-        synchronized(lock) { markers.write(inFlight.keys) }
+        synchronized(lock) { markers.write(marks()) }
         val saved = records.read()
         if (saved == null) warn("the exit record is unreadable; counting starts again", null)
         val before = saved ?: ExitRecord()
@@ -186,24 +225,43 @@ internal class ProcessGuard(
     }
 
     fun begin(mark: GuardMark): GuardToken {
-        synchronized(lock) {
-            val count = inFlight[mark] ?: 0
-            inFlight[mark] = count + 1
-            if (count == 0) markers.write(inFlight.keys)
+        change { inFlight.add(mark) }
+        return GuardToken { failed ->
+            change {
+                inFlight.take(mark)
+                if (failed) settling.add(mark)
+            }
+            if (failed) schedule(SETTLE_MS) { change { settling.take(mark) } }
         }
-        return GuardToken { end(mark) }
     }
 
-    private fun end(mark: GuardMark) {
+    /**
+     * The process is going down from an uncaught throw: the file keeps what it holds now,
+     * the marks of the work the throw came out of included.
+     */
+    fun processDying() {
+        synchronized(lock) { dying = true }
+    }
+
+    private fun change(update: () -> Unit) {
         synchronized(lock) {
-            val count = inFlight[mark] ?: return
-            if (count > 1) {
-                inFlight[mark] = count - 1
-            } else {
-                inFlight.remove(mark)
-                markers.write(inFlight.keys)
-            }
+            if (dying) return
+            val before = marks()
+            update()
+            val after = marks()
+            if (after != before) markers.write(after)
         }
+    }
+
+    private fun marks(): Set<GuardMark> = LinkedHashSet(inFlight.keys).apply { addAll(settling.keys) }
+
+    private fun LinkedHashMap<GuardMark, Int>.add(mark: GuardMark) {
+        this[mark] = (this[mark] ?: 0) + 1
+    }
+
+    private fun LinkedHashMap<GuardMark, Int>.take(mark: GuardMark) {
+        val count = this[mark] ?: return
+        if (count > 1) this[mark] = count - 1 else remove(mark)
     }
 
     fun automaticRepairEnded() {
@@ -216,5 +274,14 @@ internal class ProcessGuard(
         } catch (e: IOException) {
             warn("the exit record cannot be saved", e)
         }
+    }
+
+    companion object {
+        /**
+         * How long the mark of work that threw stays. An uncaught throw reaches the
+         * thread's handler as soon as it has unwound, long before this; a throw caught on
+         * the way lets the mark go once this has passed.
+         */
+        const val SETTLE_MS = 2_000L
     }
 }
