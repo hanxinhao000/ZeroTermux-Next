@@ -56,7 +56,10 @@ internal class PluginLifecycleHooks(
         },
     )
 
-    /** Runs [plugin]'s [script] for [event], swallowing its failure or timeout so the caller goes on. */
+    /**
+     * Runs [plugin]'s [script] for [event]; its failure or timeout is logged and reported
+     * back for the call's trace, never thrown, so the caller goes on.
+     */
     suspend fun run(
         plugin: InstalledPlugin,
         environment: LinuxEnvironment,
@@ -64,18 +67,25 @@ internal class PluginLifecycleHooks(
         event: PluginHookEvent,
         script: String,
         session: PluginSessionContext?,
-    ) {
+    ): HookRunEnd {
         try {
             val outcome = withTimeoutOrNull(timeoutMs + 1_000L) {
                 hookScript.run(plugin, environment, profile, event, script, timeoutMs, session)
             }
-            if (outcome == null) {
-                Log.w(TAG, "hook ${event.wireName} timed out for ${plugin.id}")
+            return when (outcome) {
+                null -> {
+                    Log.w(TAG, "hook ${event.wireName} timed out for ${plugin.id}")
+                    HookRunEnd.TimedOut
+                }
+                is PluginCallResult.Responded ->
+                    if (outcome.response.ok) HookRunEnd.Answered else HookRunEnd.Failed
+                else -> HookRunEnd.Failed
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "hook ${event.wireName} failed for ${plugin.id}", e)
+            return HookRunEnd.Failed
         }
     }
 
@@ -84,6 +94,9 @@ internal class PluginLifecycleHooks(
         const val HOOK_TIMEOUT_MS = 10_000L
     }
 }
+
+/** How one hook run ended, for the call's trace; none of these holds the call up. */
+internal enum class HookRunEnd { Answered, Failed, TimedOut }
 
 internal fun PluginHookEvent.toPluginKind(): PluginKind = when (this) {
     PluginHookEvent.EnvironmentCreated -> PluginKind.HookEnvironmentCreated

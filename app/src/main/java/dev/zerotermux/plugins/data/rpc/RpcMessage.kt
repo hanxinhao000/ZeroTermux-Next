@@ -14,7 +14,10 @@ internal object RpcCodes {
     const val INTERNAL_ERROR = -32603
     const val REQUEST_CANCELLED = -32800
     const val BUSY = -32006
+    const val INVALID_STATE = -32008
     const val TIMEOUT = -32009
+    const val CHAIN_CANCELLED = -32011
+    const val CHAIN_FAILED = -32012
     const val PLUGIN_FAILED = -32050
 }
 
