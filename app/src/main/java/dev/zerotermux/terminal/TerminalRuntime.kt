@@ -82,6 +82,9 @@ internal class TerminalRuntime(
     /** Sticky CTRL/ALT state for the extra keys row; termlib reads it for typed input too. */
     val modifierManager = SessionModifierManager()
 
+    /** How the surface draws this session; snapshot state so a change redraws it at once. */
+    var rendering by mutableStateOf(TerminalRendering())
+
     /**
      * The screen reader's review of this session: frozen text, reading position and selection
      * survive switching sessions or leaving the page, as long as the session lives.

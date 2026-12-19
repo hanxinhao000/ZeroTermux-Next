@@ -49,6 +49,9 @@ internal class TerminalWorkspace(
     private val ended = mutableStateMapOf<String, Boolean>()
     private val exitJobs = mutableMapOf<String, Job>()
 
+    /** What sessions are drawn with; new runtimes start with it. */
+    private var rendering = TerminalRendering()
+
     /**
      * Gives [key] its byte stream. A repeat attach of the same transport keeps the screen
      * and writer; a new process needs a fresh screen, exit watch and ordered write path.
@@ -80,6 +83,7 @@ internal class TerminalWorkspace(
             return
         }
         install(key, ordered)
+        runtime.rendering = rendering
         runtimes[key] = runtime
         runtime.start()
     }
@@ -113,7 +117,10 @@ internal class TerminalWorkspace(
         return runtimes.getOrPut(key) {
             TerminalRuntime(
                 transport, scope, screenTextEnabled, cursorBlinkEnabled, scrollbackLines(), initialColors,
-            ).also { it.start() }
+            ).also {
+                it.rendering = rendering
+                it.start()
+            }
         }
     }
 
@@ -123,6 +130,12 @@ internal class TerminalWorkspace(
      */
     fun applyCursorBlink() {
         runtimes.values.forEach { it.applyCursorBlink() }
+    }
+
+    /** Draws every open session, and the ones opened later, with [rendering]. Main thread. */
+    fun applyRendering(rendering: TerminalRendering) {
+        this.rendering = rendering
+        runtimes.values.forEach { it.rendering = rendering }
     }
 
     /** The session's agent, or null before its first task; reading it creates nothing. */
