@@ -22,7 +22,9 @@ internal object ProotLaunch {
      * environment's own directories onto the fixed com.termux paths the packages
      * expect — [termuxDir] holds usr/, home/ and tcache/, so several Termux
      * environments run side by side without sharing files. [program] is a guest
-     * path inside the bound prefix.
+     * path inside the bound prefix. Android su paths are always passed through to
+     * the kernel (see [suPassthroughPaths]); the environment's home holds any
+     * extra paths a plugin added.
      */
     fun termuxLaunch(
         paths: RuntimePaths,
@@ -70,7 +72,12 @@ internal object ProotLaunch {
         argv += guestEnv.map { "${it.key}=${it.value}" }
         argv += program
         argv += args
-        return LaunchSpec(prootExecutable(paths), argv, prootEnvironment(paths), paths.filesDir)
+        return LaunchSpec(
+            prootExecutable(paths),
+            argv,
+            prootEnvironment(paths, suPassthroughPaths(termuxDir)),
+            paths.filesDir,
+        )
     }
 
     /**
@@ -140,11 +147,25 @@ internal object ProotLaunch {
 
     private fun prootExecutable(paths: RuntimePaths) = "${paths.nativeLibraryDir}/libproot.so"
 
-    private fun prootEnvironment(paths: RuntimePaths) = mapOf(
-        "LD_LIBRARY_PATH" to paths.nativeLibraryDir,
-        "PROOT_LOADER" to "${paths.nativeLibraryDir}/libproot_loader.so",
-        "PROOT_TMP_DIR" to paths.prootTempDir,
-    )
+    /**
+     * PRoot's own environment. [suPassthroughPaths] is set only for Termux sessions: the
+     * kernel's execve hook (KernelSU and similar) is the only way to run those Android su
+     * wrappers, while rootfs environments keep their rootfs path translation.
+     */
+    private fun prootEnvironment(
+        paths: RuntimePaths,
+        suPassthroughPaths: List<String> = emptyList(),
+    ): Map<String, String> {
+        val env = linkedMapOf(
+            "LD_LIBRARY_PATH" to paths.nativeLibraryDir,
+            "PROOT_LOADER" to "${paths.nativeLibraryDir}/libproot_loader.so",
+            "PROOT_TMP_DIR" to paths.prootTempDir,
+        )
+        if (suPassthroughPaths.isNotEmpty()) {
+            env[PROOT_PASSTHROUGH_EXEC] = suPassthroughPaths.joinToString(":")
+        }
+        return env
+    }
 
     /** The utsname tuple proot parses: \sysname\nodename\release\version\machine\domainname\hwcap\. */
     private fun kernelReleaseArg() =
