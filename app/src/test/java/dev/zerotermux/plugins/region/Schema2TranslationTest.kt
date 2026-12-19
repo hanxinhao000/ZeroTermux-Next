@@ -1,6 +1,7 @@
 package dev.zerotermux.plugins.region
 
 import dev.zerotermux.plugins.ColorSchemeContribution
+import dev.zerotermux.plugins.EnvironmentActionContribution
 import dev.zerotermux.plugins.ExtraKeyAdditionContribution
 import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.ExtraKeysContribution
@@ -217,6 +218,38 @@ class Schema2TranslationTest {
                     "terminalActions.flag",
                     "terminalActions.here",
                     "terminalActions.open",
+                ),
+            ),
+            translation.declarations,
+        )
+    }
+
+
+    @Test
+    fun `environment actions supply the environment details surface`() {
+        val translation = translate(
+            PluginContributions(
+                environmentActions = listOf(
+                    EnvironmentActionContribution("rename", text("Rename"), script = "scripts/rename.sh", panel = null),
+                    EnvironmentActionContribution("form", text("Form"), script = null, panel = "form-panel"),
+                ),
+            ),
+        )
+        val supply = region(RegionContracts.EnvironmentDetails, ModifyResult)
+        assertEquals(
+            listOf(
+                Schema2Part(Schema2Key.EnvironmentActions, "rename", supply, runsScript = true),
+                Schema2Part(Schema2Key.EnvironmentActions, "form", supply, runsScript = false),
+            ),
+            translation.parts,
+        )
+        assertEquals(
+            listOf(
+                declaration(
+                    RegionContracts.EnvironmentDetails,
+                    setOf(ModifyResult),
+                    "environmentActions.rename",
+                    "environmentActions.form",
                 ),
             ),
             translation.declarations,

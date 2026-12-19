@@ -16,6 +16,7 @@ internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
     // Keys added after the selected layout change the same row a layout does.
     ExtraKeyAdditions("extraKeyAdditions", ContributionKind.ExtraKeys),
     TerminalActions("terminalActions", ContributionKind.TerminalAction),
+    EnvironmentActions("environmentActions", ContributionKind.EnvironmentAction),
 }
 
 /** What one translated contribution becomes. */
@@ -88,6 +89,9 @@ internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
         // An action that opens a page or panel runs no script itself; that page's part does.
         contributions.terminalActions.forEach {
             add(supplying(Schema2Key.TerminalActions, it.id, RegionContracts.TerminalMenu, it.script != null))
+        }
+        contributions.environmentActions.forEach {
+            add(supplying(Schema2Key.EnvironmentActions, it.id, RegionContracts.EnvironmentDetails, it.script != null))
         }
     }
     return Schema2Translation(manifest.id, parts)
