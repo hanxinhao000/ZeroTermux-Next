@@ -613,6 +613,58 @@ class PluginStoreTest {
     }
 
     @Test
+    fun `repair mode lists reads and changes installed plugins without scanning`() = runBlocking {
+        val installer = newStore()
+        installer.refresh()
+        installer.importPackage(pluginZip("1.0.0"))
+        installer.importPackage(pluginZip("2.0.0"))
+
+        val store = PluginStore(pluginsRoot, dataRoot, states, repairMode = true)
+        store.refresh()
+        val listed = store.repairPlugins(listOf("dev.example.test", "dev.example.gone")).single()
+        assertEquals("2.0.0", listed.version)
+        assertEquals("1.0.0", listed.previousVersion)
+        assertTrue(listed.enabled)
+
+        // The published list stays empty throughout: nothing is scanned while repairing.
+        store.setEnabled("dev.example.test", false)
+        assertFalse(store.repairPlugins(null).single().enabled)
+        assertTrue(store.rollback("dev.example.test"))
+        val rolledBack = store.repairPlugins(null).single()
+        assertEquals("1.0.0", rolledBack.version)
+        assertNull(rolledBack.previousVersion)
+        assertTrue(store.plugins.value.isEmpty())
+
+        withTimeout(5_000) { store.uninstall("dev.example.test").join() }
+        assertTrue(store.repairPlugins(null).isEmpty())
+    }
+
+    @Test
+    fun `resetting terminal settings restores the defaults`() = runBlocking {
+        val store = newStore()
+        store.refresh()
+        store.selectColorScheme("builtin/x")
+        store.selectKeyLayout("builtin/y")
+        store.setCursorBlink(false)
+        store.setBarDark(true)
+        store.setFontSize(20)
+        store.setScrollbackLines(5000)
+        store.setAccessibilityControls(true)
+
+        store.resetTerminalSettings()
+
+        assertNull(store.colorSelection.value)
+        assertNull(store.keySelection.value)
+        assertNull(store.customColors.value)
+        assertTrue(store.cursorBlink.value)
+        assertFalse(store.barDark.value)
+        assertEquals(DEFAULT_TERMINAL_FONT_SIZE, store.fontSize.value)
+        assertEquals(DEFAULT_SCROLLBACK_LINES, store.scrollbackLines.value)
+        // The review controls are left alone: someone may need them to use the screen.
+        assertTrue(store.accessibilityControls.value)
+    }
+
+    @Test
     fun `enter and exit repair move the process repair flag`() = runBlocking {
         RepairMode.exit()
         val installer = newStore()
