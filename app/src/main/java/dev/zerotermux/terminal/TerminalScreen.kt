@@ -18,6 +18,11 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import android.content.res.Configuration
 import android.view.inputmethod.InputMethodManager
 import kotlinx.coroutines.delay
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.PointerEventPass
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.AnimatedContent
@@ -39,6 +44,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -241,6 +247,10 @@ internal fun TerminalScreen(
     onReportAi: ((AiFailure) -> Unit)? = null,
     /** Shows the screen reader's review and input controls under the terminal. */
     accessibilityControls: Boolean = false,
+    /** The one-time tips already shown; see [TIP_HIDE_BAR] and [TIP_SHOW_BAR]. */
+    shownTips: Set<String> = emptySet(),
+    /** Records that a tip was shown, so it never appears again. */
+    onTipShown: (String) -> Unit = {},
 ) {
     val current = tabs.find { it.key == currentKey } ?: return
     // An ended session keeps its last screen but is as good as disconnected for input.
@@ -263,6 +273,32 @@ internal fun TerminalScreen(
     // Any layer over the terminal takes the screen reader's attention; output read meanwhile
     // would talk over it.
     val overlayOpen = showAi || showSessions || showMenu || confirmClose != null
+    // The top bar and the tab strip under it fold away on a double tap, giving the terminal their
+    // height. Saved with the page, so a rotation or a return from the background keeps it; leaving
+    // the page drops it with the rest of the page's state.
+    var chromeHidden by rememberSaveable { mutableStateOf(false) }
+    val chromeTarget = if (chromeHidden) 0f else 1f
+    val chromeFraction by animateFloatAsState(chromeTarget, tween(SHORT_UI_TRANSITION_MS * 2), label = "terminal chrome")
+    // The terminal reflows once when the fold settles, not on every frame of it.
+    val chromeSettling = chromeFraction != chromeTarget
+    val screenReader by rememberTouchExploration()
+    var tip by remember { mutableStateOf<String?>(null) }
+    // The tips teach the gesture a screen reader does not get; its users have the custom action.
+    val tipsAllowed = !screenReader
+    val hideBarTip = stringResource(if (gestureMode) R.string.terminal_tip_hide_bar_gesture else R.string.terminal_tip_hide_bar)
+    val showBarTip = stringResource(if (gestureMode) R.string.terminal_tip_show_bar_gesture else R.string.terminal_tip_show_bar)
+    val tipMessage = if (tip == TIP_SHOW_BAR) showBarTip else hideBarTip
+    val currentShownTips by rememberUpdatedState(shownTips)
+    LaunchedEffect(tip) {
+        if (tip != null) {
+            delay(TIP_VISIBLE_MS)
+            tip = null
+        }
+    }
+    fun toggleChrome() {
+        tip = null
+        chromeHidden = !chromeHidden
+    }
     // Closing a session that still runs a program or has the AI operating ends that work, so ask first.
     // The sample behind tab.running can lag a task started moments ago; a session it still
     // reads idle gets one fresh answer from the backend before closing without asking.
@@ -305,6 +341,21 @@ internal fun TerminalScreen(
     val clipboard = rememberCopyConfirmation(context)
     // Per session, so switching sessions keeps what each one has on its command line and screen.
     val runtime = workspace.runtime(current.key, terminalColors)
+    // First terminal ever opened: say how to fold the bar away, once the screen is up.
+    LaunchedEffect(tipsAllowed, runtime != null) {
+        if (tipsAllowed && runtime != null && TIP_HIDE_BAR !in currentShownTips && !chromeHidden) {
+            delay(TIP_VISIBLE_MS / 4)
+            tip = TIP_HIDE_BAR
+            onTipShown(TIP_HIDE_BAR)
+        }
+    }
+    // First time the bar is folded away: say how to bring it back.
+    LaunchedEffect(chromeHidden, tipsAllowed) {
+        if (chromeHidden && tipsAllowed && TIP_SHOW_BAR !in currentShownTips) {
+            tip = TIP_SHOW_BAR
+            onTipShown(TIP_SHOW_BAR)
+        }
+    }
     // One agent per session, created by its first task; before that there is nothing to show.
     val agent = workspace.existingAgent(current.key)
     val agentActive = agent?.active == true
@@ -494,7 +545,7 @@ internal fun TerminalScreen(
     Column(Modifier.fillMaxSize().background(terminalBg)) {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = if (compactLandscape) 44.dp else 64.dp).padding(end = 4.dp),
+                Modifier.chromeReveal(chromeFraction, WindowInsets.statusBars).fillMaxWidth().statusBarsPadding().heightIn(min = if (compactLandscape) 44.dp else 64.dp).padding(end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ActionIconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp)) {
@@ -652,13 +703,23 @@ internal fun TerminalScreen(
             }
         }
 
-        Reveal(visible = showTabStrip) {
-            SessionTabStrip(tabs, current.key, waitingBadges, clipboard.copied, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
+        Box(Modifier.chromeReveal(chromeFraction)) {
+            Reveal(visible = showTabStrip) {
+                SessionTabStrip(tabs, current.key, waitingBadges, clipboard.copied, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
+            }
         }
 
         // Terminal body and floating extra-keys overlay share the remaining viewport so the extra
         // keys row can follow the IME frame-by-frame in placement without relayouting the terminal.
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(
+            Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
+                // A touch anywhere ends a tip early; it is only watched, never consumed.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    tip = null
+                }
+            },
+        ) {
         Column(Modifier.fillMaxSize().padding(bottom = terminalBottomInsetDp)) {
         // Terminal area: the termlib surface draws the session's emulator; it owns gestures,
         // selection, scrollback and the IME, so no input handling is layered on top here.
@@ -719,8 +780,10 @@ internal fun TerminalScreen(
                     accessibilityControls = accessibilityControls,
                     // Suspend vterm resizes only while the keyboard is actively sliding up so
                     // per-frame IME animations never stall on reflow/SIGWINCH.
-                    resizeSuspended = imeShowing,
+                    resizeSuspended = imeShowing || chromeSettling,
                     gestureMode = gestureMode,
+                    onToggleChrome = ::toggleChrome,
+                    chromeActionLabel = stringResource(if (chromeHidden) R.string.terminal_show_bar else R.string.terminal_hide_bar),
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -762,6 +825,11 @@ internal fun TerminalScreen(
             )
         }
         }
+
+        TerminalTip(
+            text = tipMessage.takeIf { tip != null },
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp, start = 16.dp, end = 16.dp),
+        )
 
         if (!hardwareKeyboard) {
             Box(

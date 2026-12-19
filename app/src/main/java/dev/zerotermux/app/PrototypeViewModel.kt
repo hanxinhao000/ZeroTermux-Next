@@ -141,6 +141,7 @@ import dev.zerotermux.settings.AppearanceSettings
 import dev.zerotermux.settings.NavigationSettings
 import dev.zerotermux.settings.data.AppSettings
 import dev.zerotermux.settings.data.PermissionReminders
+import dev.zerotermux.terminal.data.TerminalTips
 import dev.zerotermux.ssh.SshAuthFlow
 import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.ssh.SshHost
@@ -330,6 +331,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val aiClient = AppAiHost.client(application)
     val permissionReminders = PermissionReminders(
         application.getSharedPreferences("permissions", Context.MODE_PRIVATE),
+    )
+    val terminalTips = TerminalTips(
+        application.getSharedPreferences("terminal_tips", Context.MODE_PRIVATE),
     )
     val sync = LocalSyncSettings.shared(application)
     /** Sync secrets (WebDAV password, Workers token) sealed like SSH key material, never in config. */

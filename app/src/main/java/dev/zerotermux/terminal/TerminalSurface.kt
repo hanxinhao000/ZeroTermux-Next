@@ -27,6 +27,11 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import org.connectbot.terminal.TerminalMouseMode
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -82,6 +87,13 @@ internal fun TerminalSurface(
     resizeSuspended: Boolean = false,
     /** Enables optional gesture mode (swipe up/down for arrows, double-tap for Tab). */
     gestureMode: Boolean = false,
+    /**
+     * Hides or shows the page's top bar: a double tap, or a two-finger double tap (also in gesture
+     * mode, where a double tap is Tab). Programs that take the mouse keep every tap.
+     */
+    onToggleChrome: () -> Unit = {},
+    /** What the screen reader's custom action on the terminal does, since a double tap is its own gesture. */
+    chromeActionLabel: String = "",
     modifier: Modifier = Modifier,
 ) {
     val background = terminalColor(terminalColors.background)
@@ -97,6 +109,8 @@ internal fun TerminalSurface(
     var gestureHintSeq by remember { mutableStateOf(0) }
     val currentFontSize by rememberUpdatedState(fontSize)
     val currentOnFontSize by rememberUpdatedState(onFontSize)
+    val currentOnToggleChrome by rememberUpdatedState(onToggleChrome)
+    var lastTwoFingerTapEnd by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(gestureHintSeq) {
         if (gestureHint != null) {
@@ -121,14 +135,35 @@ internal fun TerminalSurface(
     // termlib draws the first cell flush with its bounds, so the cursor touched the top bar and
     // text the screen edge; a margin in the terminal's own color keeps it off both.
     Box(
-        modifier.background(background).clipToBounds().pointerInput(Unit) {
+        modifier.background(background).clipToBounds().semantics {
+            if (chromeActionLabel.isNotEmpty()) {
+                customActions = listOf(CustomAccessibilityAction(chromeActionLabel) { currentOnToggleChrome(); true })
+            }
+        }.pointerInput(Unit) {
             awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 var pinching = false
                 var gestureScale = 1f
+                // A two-finger tap: two fingers down together, neither moving, both up quickly.
+                // Two of them in a row hide or show the bar; the pinch below takes over any
+                // gesture that moves.
+                val origins = mutableMapOf(first.id to first.position)
+                var mostFingers = 1
+                var secondFingerAt = 0L
+                var travelled = false
+                var lastEvent = first.uptimeMillis
                 do {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val pressedCount = event.changes.count { it.pressed }
+                    lastEvent = event.changes.first().uptimeMillis
+                    event.changes.forEach { change ->
+                        val origin = origins.getOrPut(change.id) { change.position }
+                        if ((change.position - origin).getDistance() > viewConfiguration.touchSlop) travelled = true
+                    }
+                    if (pressedCount > mostFingers) {
+                        mostFingers = pressedCount
+                        if (pressedCount == 2) secondFingerAt = lastEvent
+                    }
                     if (pressedCount >= 2) {
                         if (!pinching) {
                             pinching = true
@@ -150,6 +185,19 @@ internal fun TerminalSurface(
                     }
                     if (pinching) event.changes.forEach { it.consume() }
                 } while (event.changes.any { it.pressed })
+                val twoFingerTap = mostFingers == 2 && !travelled &&
+                    secondFingerAt - first.uptimeMillis <= TWO_FINGER_LANDING_MS &&
+                    lastEvent - first.uptimeMillis <= viewConfiguration.longPressTimeoutMillis
+                if (!twoFingerTap) {
+                    lastTwoFingerTapEnd = 0L
+                } else if (runtime.emulator.mouseMode != TerminalMouseMode.NONE) {
+                    lastTwoFingerTapEnd = 0L
+                } else if (first.uptimeMillis - lastTwoFingerTapEnd <= viewConfiguration.doubleTapTimeoutMillis) {
+                    lastTwoFingerTapEnd = 0L
+                    currentOnToggleChrome()
+                } else {
+                    lastTwoFingerTapEnd = lastEvent
+                }
                 if (pinching) {
                     val base = currentFontSize
                     val target = (base * gestureScale).roundToInt().coerceIn(TERMINAL_FONT_SIZES)
@@ -189,6 +237,7 @@ internal fun TerminalSurface(
                 onHyperlinkClick = { url -> openTerminalUrl(context, url) },
                 resizeSuspended = resizeSuspended,
                 gestureMode = gestureMode,
+                onToggleChrome = onToggleChrome,
                 onGestureKey = { label ->
                     gestureHint = label
                     gestureHintSeq++
@@ -229,6 +278,9 @@ internal fun TerminalSurface(
         runtime.composeController?.syncImeShortcutInputMode(ImeShortcutInputMode.FORCE_ASCII)
     }
 }
+
+/** How far apart in time the two fingers of a tap may land; people never land them at the same instant. */
+private const val TWO_FINGER_LANDING_MS = 120L
 
 /** Space between the terminal's cells and the bars and screen edges around it. */
 private val TERMINAL_MARGIN = 4.dp

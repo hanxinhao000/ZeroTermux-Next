@@ -926,7 +926,13 @@
     <string name="terminal_bell_vibrate">Bell vibration</string>
     <string name="terminal_key_vibrate">Key press vibration</string>
     <string name="terminal_gesture_mode">Gesture mode</string>
-    <string name="terminal_gesture_mode_body">Swipe up for Up arrow, swipe down for Down arrow, and double-tap for Tab.</string>
+    <string name="terminal_gesture_mode_body">Swipe up for Up arrow, swipe down for Down arrow, and double-tap for Tab. Double-tap with two fingers to hide or show the top bar.</string>
+    <string name="terminal_hide_bar">Hide top bar</string>
+    <string name="terminal_show_bar">Show top bar</string>
+    <string name="terminal_tip_hide_bar">Double-tap the terminal to hide the top bar</string>
+    <string name="terminal_tip_show_bar">Double-tap again to show the top bar</string>
+    <string name="terminal_tip_hide_bar_gesture">Double-tap the terminal with two fingers to hide the top bar</string>
+    <string name="terminal_tip_show_bar_gesture">Double-tap again with two fingers to show the top bar</string>
     <string name="advanced_options">Advanced options</string>
     <string name="expanded">Expanded</string>
     <string name="collapsed">Collapsed</string>
