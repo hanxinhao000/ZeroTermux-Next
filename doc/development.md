@@ -79,6 +79,141 @@ adb shell am start -n dev.zerotermux/.MainActivity
 
 以下状态随模拟数据整体删除，不再有对应界面：示例环境与会话、示例 SSH 主机与示例密钥、示例插件安装状态、示例配置方案、示例权限模板与 MCP 服务、示例 AI 应答，以及安全密钥的全部界面（注册、PIN、触碰等待）。
 
+## 插件兼容回归
+
+本节是设备上的回归清单，覆盖兼容语料中的每个插件。改动插件运行核心、插件扩展点或插件相关界面，以及每个开发阶段结束后，都要按这里逐项执行。解析结果、金标准与校验结论的一致性由 CI 中的单元测试负责，这里只记录在设备上才能看到的结果。
+
+语料位于 `app/src/test/resources/plugin-compat/`：`official/` 是四个官方插件已发布版本的原包，`regression/` 是两个只用于测试的回归插件，说明见该目录的 README.md。
+
+### 适用范围
+
+| 插件 | 版本 | 适用的环境（清单的 `environments`） | 运行方式 |
+| --- | --- | --- | --- |
+| `dev.zerotermux.locale` | 1.0.3 | debian、alpine、arch、fedora、rocky、openeuler、opensuse、void；ubuntu 与 kali 经 `ID_LIKE` 匹配 debian | PRoot、ruri chroot；清单说明它不在 Termux 与 chroot-ng 中显示 |
+| `dev.zerotermux.mirrors` | 1.2.1 | termux、debian、ubuntu、kali、alpine、arch、fedora、rocky、openeuler、opensuse、void | 四种 |
+| `dev.zerotermux.shell` | 1.0.1 | 清单省略 `environments`，即全部环境 | 四种 |
+| `dev.zerotermux.termux-config` | 1.0.1 | 清单省略 `environments`，即全部环境 | 四种 |
+| `dev.zerotermux.test.everything` 与 `dev.zerotermux.test.dependency` | 1.0.0 | 清单省略 `environments`，即全部环境；两者成对安装 | 四种 |
+
+运行方式的列按下列规则确定：PRoot、chroot-ng、ruri chroot 的环境按其 `/etc/os-release` 的 `ID` 与 `ID_LIKE` 匹配清单；Termux 环境只对应 `termux` 一行。chroot-ng 只支持 AArch64，所以它那一列需要 arm64 设备。表中的“不适用”由清单决定，不算跳过；做不出的格子（例如某发行版在该运行方式下无法创建环境）要在记录中写明原因。
+
+### 组合
+
+每个格子打勾，表示该插件在该环境与运行方式下，通用步骤与专项步骤都已走完并符合通过标准。
+
+#### dev.zerotermux.locale
+
+| 环境 | PRoot | chroot-ng | ruri chroot | Termux |
+| --- | --- | --- | --- | --- |
+| debian | ☐ | 不适用 | ☐ | 不适用 |
+| alpine | ☐ | 不适用 | ☐ | 不适用 |
+| arch | ☐ | 不适用 | ☐ | 不适用 |
+| fedora | ☐ | 不适用 | ☐ | 不适用 |
+| rocky | ☐ | 不适用 | ☐ | 不适用 |
+| openeuler | ☐ | 不适用 | ☐ | 不适用 |
+| opensuse | ☐ | 不适用 | ☐ | 不适用 |
+| void | ☐ | 不适用 | ☐ | 不适用 |
+
+#### dev.zerotermux.mirrors
+
+| 环境 | PRoot | chroot-ng | ruri chroot | Termux |
+| --- | --- | --- | --- | --- |
+| termux | 不适用 | 不适用 | 不适用 | ☐ |
+| debian | ☐ | ☐ | ☐ | 不适用 |
+| ubuntu | ☐ | ☐ | ☐ | 不适用 |
+| kali | ☐ | ☐ | ☐ | 不适用 |
+| alpine | ☐ | ☐ | ☐ | 不适用 |
+| arch | ☐ | ☐ | ☐ | 不适用 |
+| fedora | ☐ | ☐ | ☐ | 不适用 |
+| rocky | ☐ | ☐ | ☐ | 不适用 |
+| openeuler | ☐ | ☐ | ☐ | 不适用 |
+| opensuse | ☐ | ☐ | ☐ | 不适用 |
+| void | ☐ | ☐ | ☐ | 不适用 |
+
+#### dev.zerotermux.shell
+
+| 环境 | PRoot | chroot-ng | ruri chroot | Termux |
+| --- | --- | --- | --- | --- |
+| termux | 不适用 | 不适用 | 不适用 | ☐ |
+| debian | ☐ | ☐ | ☐ | 不适用 |
+| ubuntu | ☐ | ☐ | ☐ | 不适用 |
+| kali | ☐ | ☐ | ☐ | 不适用 |
+| alpine | ☐ | ☐ | ☐ | 不适用 |
+| arch | ☐ | ☐ | ☐ | 不适用 |
+| fedora | ☐ | ☐ | ☐ | 不适用 |
+| rocky | ☐ | ☐ | ☐ | 不适用 |
+| openeuler | ☐ | ☐ | ☐ | 不适用 |
+| opensuse | ☐ | ☐ | ☐ | 不适用 |
+| void | ☐ | ☐ | ☐ | 不适用 |
+
+#### dev.zerotermux.termux-config
+
+| 环境 | PRoot | chroot-ng | ruri chroot | Termux |
+| --- | --- | --- | --- | --- |
+| termux | 不适用 | 不适用 | 不适用 | ☐ |
+| debian | ☐ | ☐ | ☐ | 不适用 |
+| ubuntu | ☐ | ☐ | ☐ | 不适用 |
+| kali | ☐ | ☐ | ☐ | 不适用 |
+| alpine | ☐ | ☐ | ☐ | 不适用 |
+| arch | ☐ | ☐ | ☐ | 不适用 |
+| fedora | ☐ | ☐ | ☐ | 不适用 |
+| rocky | ☐ | ☐ | ☐ | 不适用 |
+| openeuler | ☐ | ☐ | ☐ | 不适用 |
+| opensuse | ☐ | ☐ | ☐ | 不适用 |
+| void | ☐ | ☐ | ☐ | 不适用 |
+
+#### dev.zerotermux.test.everything 与 dev.zerotermux.test.dependency
+
+两个回归插件的组合与 `dev.zerotermux.termux-config` 相同，共用同一张表：先装 dependency，再装 everything，并在插件详情里把密钥 `test-token` 设为任意值。专项步骤见下表。
+
+| 环境 | PRoot | chroot-ng | ruri chroot | Termux |
+| --- | --- | --- | --- | --- |
+| termux | 不适用 | 不适用 | 不适用 | ☐ |
+| debian | ☐ | ☐ | ☐ | 不适用 |
+| ubuntu | ☐ | ☐ | ☐ | 不适用 |
+| kali | ☐ | ☐ | ☐ | 不适用 |
+| alpine | ☐ | ☐ | ☐ | 不适用 |
+| arch | ☐ | ☐ | ☐ | 不适用 |
+| fedora | ☐ | ☐ | ☐ | 不适用 |
+| rocky | ☐ | ☐ | ☐ | 不适用 |
+| openeuler | ☐ | ☐ | ☐ | 不适用 |
+| opensuse | ☐ | ☐ | ☐ | 不适用 |
+| void | ☐ | ☐ | ☐ | 不适用 |
+
+### 通用步骤
+
+每个打勾的格子都要走完下面十项。
+
+| 编号 | 步骤 | 做法 | 通过标准 |
+| --- | --- | --- | --- |
+| G1 | 安装 | 在插件页用“从文件安装”选择对应版本的 `.ztplugin`，再从市场安装同一版本。 | 列表中的名称与版本和清单一致。影响范围（能力、适用环境、依赖）与清单字段逐项一致。有旧版本可以对照时，与旧版应用显示的影响范围相同。 |
+| G2 | 选择作用环境 | 在打勾的环境中打开插件入口，在不适用的环境中查看列表。 | 适用的环境出现入口，不适用的环境不出现。清单声明的 `requires.commands` 缺失时，运行前先安装对应的包，安装失败时显示原因。`requires.root` 为真时，没有 root 的环境显示需要 root 且不运行。 |
+| G3 | 主要操作的三种结果 | 按专项步骤表分别走成功、出错、取消。 | 成功后环境内的结果与界面一致。出错时显示原因，环境内的文件不被写入一半。取消后不产生任何改动。 |
+| G4 | 停用与启用 | 停用插件，等待后再启用。 | 停用后入口、信息行、钩子与后台任务都不再出现或运行。启用后恢复，数据目录内容不变。 |
+| G5 | 更新 | 从上一版本更新到本版本。 | 数据目录、密钥、首页入口、桌面快捷方式和开机开关保持不变，插件按新版本运行。 |
+| G6 | 回退 | 从本版本装回上一版本。 | 上一版本能按原样运行，已有的数据可读，回退不删除数据目录。 |
+| G7 | 卸载 | 卸载插件，先在确认框中选择取消，再选择确认。 | 取消时插件与数据保留。确认后插件、数据目录、密钥、快捷方式和开机项全部删除，环境内没有残留入口。 |
+| G8 | 修复模式 | 进入修复模式，检查插件的各个入口，再退出。 | 修复模式下插件的入口、钩子与后台任务都不运行。退出后，启用的仍启用，停用的仍停用。 |
+| G9 | 应用升级 | 在升级前的应用中装好并各运行一次语料插件，再覆盖安装本版应用。 | 插件仍为启用，影响范围不变，运行记录保留，快捷方式可用。 |
+| G10 | 新旧同装 | 装一个 schema 3 测试包，与同一区域上的 schema 2 插件同装，在该区域注册拦截。 | schema 2 插件的钩子次数与时机和单独安装时相同。语料中还没有 schema 3 测试包时，本项不适用。 |
+
+### 专项步骤
+
+每个插件在通用步骤之外，还要走下面的操作。
+
+| 插件 | 操作 | 成功 | 出错 | 取消 |
+| --- | --- | --- | --- | --- |
+| `dev.zerotermux.locale` | 在“系统语言”面板选择语言并保存 | 新打开的终端输出所选语言，已打开的终端不变，信息行显示新语言。 | 语言数据安装失败（例如断网）时显示原因，系统语言保持原值。 | 面板关闭，语言不变。 |
+| `dev.zerotermux.mirrors` | 在“换源助手”页面列出镜像、测速并切换 | 包管理器的源配置指向所选镜像，索引更新成功。 | 切换失败（例如所选镜像不可达）时显示原因，源配置与切换前逐字节相同。 | 不写入源配置。 |
+| `dev.zerotermux.mirrors` | 撤销上一次切换 | 源配置回到切换前的内容。 | 撤销失败时显示原因，源配置保持当前值。 | 不写入源配置。 |
+| `dev.zerotermux.shell` | 在“默认 shell”面板选择 shell 并保存 | 新打开的会话使用所选 shell。rootfs 环境写入会话用户在 `/etc/passwd` 中的登录 shell，Termux 环境写入 `~/.termux/shell`。已打开的会话不变。 | 写入失败（例如 `/etc/passwd` 不可写）时显示原因，原值不变。 | 不写入。 |
+| `dev.zerotermux.termux-config` | 从终端菜单选择“加载终端配置文件” | 读取 `~/.termux` 后，确认框列出将应用的按键与配色项，确认后终端按键行与配色更新。显示的来源文件与跳过项正确。 | 格式错误时显示文件名与起始行号，只拒绝出错的文件，另一个文件中的有效项仍可应用。 | 确认框取消后终端设置不变。 |
+| `dev.zerotermux.test.everything` | 依次运行终端操作“Host tour”、环境操作“Host file tour”，打开 dashboard 页面、form 与 list 面板 | 各项返回 `regression/README.md` 中列出的结果，依赖的 `echo` 调用结果正确。 | 未授予通知权限时，Host tour 在 `notify` 处停止并显示权限提示。 | 面板与文件选择器取消后没有任何改动。 |
+
+### 记录
+
+每个打勾的格子记录应用版本、设备、环境、运行方式、通过或失败的步骤编号。失败的格子不打勾，修复后重测该格子的全部步骤。改动语料包或插件兼容相关规则时，在同一提交中更新本节。
+
 ## 本地化
 
 可翻译文案的英文源在 `res/values/strings.xml`，简体中文在 `res/values-zh/strings.xml`；法语、印尼语、日语、韩语由 `translations/<语言>.csv` 译表经 `python3 tools/i18n.py import` 生成到 `res/values-*`，生成文件不手改，`python3 tools/i18n.py check` 校验一致。应用内语言设置（`settings` 的 `AppLanguage`）可覆盖系统语言：跟随系统 / 简体中文 / English / Français / Bahasa Indonesia / 日本語 / 한국어；系统语言不在其中时回退到英语。品牌与发行版名称、通用元数据格式只在默认资源声明一次。新增英文文案要同时更新中文并保持格式参数一致，译表里对应行由 `export` 标为待复核。中文的复数资源只写 `other`。
