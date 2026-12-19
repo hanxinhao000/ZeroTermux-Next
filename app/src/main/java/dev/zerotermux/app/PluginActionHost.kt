@@ -18,9 +18,11 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.profileFor
 import dev.zerotermux.plugins.EnvironmentPluginAction
+import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginCallResult
+import dev.zerotermux.plugins.PluginExtraKey
 import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.PluginUiTarget
@@ -52,6 +54,18 @@ internal data class PluginActionRequest(
 internal fun TerminalPluginAction.request(environment: LinuxEnvironment) = PluginActionRequest(
     plugin, environment, action.id, action.title, action.script, action.run, target,
 )
+
+/** A script or page key as the same request a menu entry makes; text keys have none. */
+internal fun PluginExtraKey.request(environment: LinuxEnvironment): PluginActionRequest? {
+    val id = "$additionId#$index"
+    return when (val key = spec) {
+        is ExtraKeySpec.Text -> null
+        is ExtraKeySpec.Script ->
+            PluginActionRequest(plugin, environment, id, key.label ?: plugin.manifest.name, key.script, key.run, null)
+        is ExtraKeySpec.Page ->
+            PluginActionRequest(plugin, environment, id, key.label ?: plugin.manifest.name, null, null, target)
+    }
+}
 
 internal fun EnvironmentPluginAction.request(environment: LinuxEnvironment) = PluginActionRequest(
     plugin, environment, action.id, action.title, action.script, action.run, target,

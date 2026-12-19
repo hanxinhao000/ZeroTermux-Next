@@ -115,6 +115,7 @@ import dev.zerotermux.plugins.environmentActionsFor
 import dev.zerotermux.plugins.failureId
 import dev.zerotermux.plugins.pluginsInstalledFor
 import dev.zerotermux.plugins.runtimeContributions
+import dev.zerotermux.plugins.extraKeysFor
 import dev.zerotermux.plugins.terminalActionsFor
 import dev.zerotermux.plugins.uiTarget
 import dev.zerotermux.plugins.data.PluginEntryRequests
@@ -1049,6 +1050,11 @@ internal fun ZeroTermuxApp(
                 } else {
                     emptyList()
                 }
+                val pluginKeys = realPlugins.extraKeysFor(
+                    terminalEnvironment,
+                    profiles.profileFor(terminalEnvironment),
+                    scripts = scriptCapable,
+                )
                 TerminalPageTheme(barDark, appearance.color) {
                     TerminalScreen(
                         onOpenMcp = { nav.page = Page.Mcp },
@@ -1097,6 +1103,9 @@ internal fun ZeroTermuxApp(
                         pluginActions = pluginActions,
                         onPluginAction = { pluginHost.start(it.request(terminalEnvironment), model, profiles) },
                         pluginActionRunning = { it.request(terminalEnvironment).key == pluginHost.running },
+                        pluginKeys = pluginKeys,
+                        onPluginKey = { key -> key.request(terminalEnvironment)?.let { pluginHost.start(it, model, profiles) } },
+                        pluginKeyRunning = { key -> key.request(terminalEnvironment)?.key == pluginHost.running },
                         onBack = ::closePage,
                         onSelect = { key ->
                             model.backend.touchSession(key.toLong())

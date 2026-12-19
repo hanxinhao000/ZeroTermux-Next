@@ -128,6 +128,44 @@ internal fun List<InstalledPlugin>.terminalActionsFor(
             }
         }
 
+/** One key a plugin appends to the extra-keys layout (`extraKeyAdditions`), in manifest order. */
+internal data class PluginExtraKey(
+    val plugin: InstalledPlugin,
+    val additionId: String,
+    val index: Int,
+    val spec: ExtraKeySpec,
+    /** The page or panel a [ExtraKeySpec.Page] key opens; null for the other kinds. */
+    val target: PluginUiTarget?,
+)
+
+/**
+ * The enabled plugins' appended keys for [environment]. Text keys run nothing, so they need
+ * only the plugin to apply; script and page keys also need an environment that hosts scripts
+ * ([scripts]) and the manifest's script rules.
+ */
+internal fun List<InstalledPlugin>.extraKeysFor(
+    environment: LinuxEnvironment,
+    profile: RuntimeProfile?,
+    scripts: Boolean,
+): List<PluginExtraKey> =
+    filter { it.enabled && it.appliesTo(environment) }
+        .flatMap { plugin ->
+            val scriptsOk = scripts && plugin.scriptsApplyTo(environment, profile)
+            plugin.manifest.contributions.extraKeyAdditions.flatMap { addition ->
+                addition.keys.mapIndexedNotNull { index, spec ->
+                    when (spec) {
+                        is ExtraKeySpec.Text -> PluginExtraKey(plugin, addition.id, index, spec, null)
+                        is ExtraKeySpec.Script ->
+                            if (scriptsOk) PluginExtraKey(plugin, addition.id, index, spec, null) else null
+                        is ExtraKeySpec.Page -> {
+                            val target = plugin.manifest.uiTarget(spec.page)
+                            if (scriptsOk && target != null) PluginExtraKey(plugin, addition.id, index, spec, target) else null
+                        }
+                    }
+                }
+            }
+        }
+
 /** The enabled plugins' environment actions whose script contributions apply to [environment]. */
 internal fun List<InstalledPlugin>.environmentActionsFor(
     environment: LinuxEnvironment,
