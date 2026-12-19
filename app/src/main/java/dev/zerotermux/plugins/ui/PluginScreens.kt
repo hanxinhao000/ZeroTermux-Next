@@ -1139,7 +1139,7 @@ internal fun PluginImportConfirm(
                                         color = colors.onSurfaceVariant,
                                     )
                                     ReplacerChoices(
-                                        contests, pluginNames, pickByRegion,
+                                        contests, pluginNames + (manifest.id to manifest.name), pickByRegion,
                                         onSelect = { region, id -> picks = picks + (region.toString() to id) },
                                         thisPlugin = manifest.id,
                                     )

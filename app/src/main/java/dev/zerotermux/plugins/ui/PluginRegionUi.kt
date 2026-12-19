@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
@@ -24,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
@@ -76,11 +78,15 @@ internal fun BehaviorChangeGroup(lines: List<BehaviorLine>, title: String = stri
 @Composable
 private fun BehaviorLineRow(line: BehaviorLine) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+        // Both marks sit in one text-line-wide column so the sentences start at the same edge at any font size.
+        val mark = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
         LineMark(MaterialTheme.typography.bodyMedium) {
-            if (line.highRisk) {
-                FullAccessMark(Modifier.size(18.dp), contentDescription = stringResource(R.string.plugin_behavior_high_risk))
-            } else {
-                Box(Modifier.size(5.dp).background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
+            Box(Modifier.width(mark), contentAlignment = Alignment.Center) {
+                if (line.highRisk) {
+                    FullAccessMark(Modifier.size(mark), contentDescription = stringResource(R.string.plugin_behavior_high_risk))
+                } else {
+                    Box(Modifier.size(5.dp).background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
+                }
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -138,7 +144,7 @@ internal fun ReplacerChoices(
 /** The pick shown for each contest: the person's earlier decision, otherwise a plugin that is already in place. */
 internal fun defaultReplacerPicks(contests: List<ReplacerContest>, thisPlugin: String): Map<RegionId, String> =
     contests.mapNotNull { contest ->
-        (contest.chosen ?: contest.candidates.firstOrNull { it != thisPlugin })?.let { contest.region to it }
+        (contest.chosen ?: contest.incumbent ?: contest.candidates.firstOrNull { it != thisPlugin })?.let { contest.region to it }
     }.toMap()
 
 /**

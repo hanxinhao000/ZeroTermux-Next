@@ -375,11 +375,16 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         installed.filter { it.enabled }.associate { it.id to it.manifest.regionDeclarations() }
 
     /** The replacer contests [manifest] would join if it were installed or enabled now; empty when it replaces nothing that another plugin replaces. */
-    fun pluginReplacerContests(manifest: PluginManifest): List<ReplacerContest> =
-        buildRegionPlan(
-            enabledRegionDeclarations(plugins.plugins.value) + (manifest.id to manifest.regionDeclarations()),
-            pluginRegionRegistry.choices(),
-        ).contestsOf(manifest.id)
+    fun pluginReplacerContests(manifest: PluginManifest): List<ReplacerContest> {
+        val others = enabledRegionDeclarations(plugins.plugins.value) - manifest.id
+        val choices = pluginRegionRegistry.choices()
+        val without = buildRegionPlan(others, choices)
+        return buildRegionPlan(others + (manifest.id to manifest.regionDeclarations()), choices).contestsOf(manifest.id).map { contest ->
+            val rivals = contest.candidates - manifest.id
+            // Alone, a rival replaces; among several it is the one the person already chose.
+            contest.copy(incumbent = if (rivals.size == 1) rivals.single() else without.contests.firstOrNull { it.region == contest.region }?.chosen)
+        }
+    }
 
     fun setPluginRegionOrder(region: RegionId, pluginIds: List<String>) = pluginRegionRegistry.setOrder(region, pluginIds)
 

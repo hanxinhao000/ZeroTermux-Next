@@ -28,7 +28,13 @@ internal data class OrderSection(val region: RegionId, val rows: List<OrderRow>)
  * Several plugins that may replace [region]'s own work. [chosen] is the one the person picked
  * over all the others; null while nothing is decided, in which case none of them replaces.
  */
-internal data class ReplacerContest(val region: RegionId, val candidates: List<String>, val chosen: String?) {
+internal data class ReplacerContest(
+    val region: RegionId,
+    val candidates: List<String>,
+    val chosen: String?,
+    /** For a plugin about to join: the one that replaces now without it, which the pick starts at; null when none does. */
+    val incumbent: String? = null,
+) {
     /** The candidates left out because [chosen] was picked over them. */
     val superseded: List<String> get() = if (chosen == null) emptyList() else candidates - chosen
 }
