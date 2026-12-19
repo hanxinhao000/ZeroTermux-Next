@@ -413,11 +413,11 @@ class PluginEntryPlanTest {
     fun `a page target resolves while its page exists and goes stale when it is removed`() {
         val p = plugin(pages = listOf(page("pg")))
         val target = PluginEntryTarget.Page(p.id, env().id, "pg")
-        assertTrue(resolve(target, listOf(p)) is PluginEntryResolution.Ready)
+        assertTrue(resolve(target, listOf(p), listOf(env())) is PluginEntryResolution.Ready)
         val gone = plugin(pages = emptyList())
         assertEquals(
             PluginEntryResolution.Invalid(PluginEntryInvalidReason.TargetMissing),
-            resolve(target, listOf(gone)),
+            resolve(target, listOf(gone), listOf(env())),
         )
         assertEquals(target, PluginEntryTarget.parse(target.key))
     }
