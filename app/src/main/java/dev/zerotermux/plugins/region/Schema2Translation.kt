@@ -29,6 +29,7 @@ internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
     Shortcuts("shortcuts", ContributionKind.Shortcut),
     OnBoot("onBoot", ContributionKind.OnBoot),
     Secrets("secrets", ContributionKind.Secret),
+    TerminalStatus("terminalStatus", ContributionKind.TerminalStatus),
 }
 
 /**
@@ -197,6 +198,9 @@ internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
         }
         contributions.secrets.forEach {
             add(using(Schema2Key.Secrets, it.name, Schema2Facility.Secret, runsScript = false))
+        }
+        contributions.terminalStatus?.let {
+            add(supplying(Schema2Key.TerminalStatus, entry = null, RegionContracts.TerminalStatus, runsScript = true))
         }
     }
     return Schema2Translation(manifest.id, parts)

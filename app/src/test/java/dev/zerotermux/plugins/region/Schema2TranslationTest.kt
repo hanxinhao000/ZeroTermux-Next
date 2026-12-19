@@ -24,6 +24,7 @@ import dev.zerotermux.plugins.ServiceContribution
 import dev.zerotermux.plugins.ShortcutContribution
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.plugins.TerminalActionKind
+import dev.zerotermux.plugins.TerminalStatusContribution
 import dev.zerotermux.plugins.region.RegionBehavior.ModifyResult
 import dev.zerotermux.plugins.region.RegionBehavior.Observe
 import dev.zerotermux.plugins.region.RegionBehavior.Replace
@@ -556,5 +557,21 @@ class Schema2TranslationTest {
             translation.parts,
         )
         assertEquals(emptyList<RegionDeclaration>(), translation.declarations)
+    }
+
+
+    @Test
+    fun `the terminal status script supplies the status surface`() {
+        val translation = translate(
+            PluginContributions(terminalStatus = TerminalStatusContribution("scripts/status.sh")),
+        )
+        assertEquals(
+            listOf(Schema2Part(Schema2Key.TerminalStatus, null, region(RegionContracts.TerminalStatus, ModifyResult), true)),
+            translation.parts,
+        )
+        assertEquals(
+            listOf(declaration(RegionContracts.TerminalStatus, setOf(ModifyResult), "terminalStatus")),
+            translation.declarations,
+        )
     }
 }
