@@ -2,6 +2,7 @@ package dev.zerotermux.plugins.region
 
 import dev.zerotermux.plugins.ContributionKind
 import dev.zerotermux.plugins.ExtraKeySpec
+import dev.zerotermux.plugins.PluginHookEvent
 import dev.zerotermux.plugins.PluginManifest
 
 /**
@@ -24,6 +25,7 @@ internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
     BackgroundTasks("backgroundTasks", ContributionKind.BackgroundTask),
     Services("services", ContributionKind.Service),
     McpTools("mcpTools", ContributionKind.McpTool),
+    Hooks("hooks", ContributionKind.Hook),
 }
 
 /**
@@ -47,10 +49,29 @@ internal enum class Schema2Facility(val wireName: String) {
     McpTool("mcp-tool"),
 }
 
+/**
+ * When a translated hook observes a call. Old hooks sit innermost in their region's chain,
+ * so they see the call that really runs and keep their count and timing.
+ */
+internal enum class Schema2HookMoment(val wireName: String) {
+    /** Once the chain lets the call through, right before the host's implementation; the call waits for it. */
+    Before("before"),
+
+    /**
+     * Once the work the call set off has completed (the install finished, the environment
+     * came up, the session's process started); told asynchronously, nothing waits for it.
+     */
+    After("after"),
+}
+
 /** What one translated contribution becomes. */
 internal sealed interface Schema2Use {
-    /** A link in [region] that uses [behavior]. */
-    data class Region(val region: RegionId, val behavior: RegionBehavior) : Schema2Use
+    /** A link in [region] that uses [behavior]; a hook says when it observes. */
+    data class Region(
+        val region: RegionId,
+        val behavior: RegionBehavior,
+        val moment: Schema2HookMoment? = null,
+    ) : Schema2Use
 
     data class Facility(val facility: Schema2Facility) : Schema2Use
 }
@@ -80,7 +101,7 @@ internal data class Schema2Part(
  */
 internal data class Schema2Translation(
     val pluginId: String,
-    /** Key by key in [Schema2Key] order, each key's entries in manifest order. */
+    /** Key by key in [Schema2Key] order, each key's entries in manifest order (hooks in event order). */
     val parts: List<Schema2Part>,
 ) {
     /**
@@ -149,9 +170,36 @@ internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
         contributions.mcpTools.forEach {
             add(using(Schema2Key.McpTools, it.id, Schema2Facility.McpTool, runsScript = true))
         }
+        // In event order: the JSON object's own key order does not survive every parser.
+        PluginHookEvent.entries.filter { it in contributions.hooks }.forEach { event ->
+            add(Schema2Part(Schema2Key.Hooks, event.wireName, event.observes(), runsScript = true))
+        }
     }
     return Schema2Translation(manifest.id, parts)
 }
+
+/**
+ * Where each schema 2 hook observes: the region its event belongs to and the moment. Hooks
+ * only ever observe; schema 2 has no way to cancel, change or replace what they watch.
+ * `session.opened` keeps its reach in session.open@1: every local session process that starts.
+ */
+internal fun PluginHookEvent.observes(): Schema2Use.Region = when (this) {
+    PluginHookEvent.EnvironmentCreated -> observing(RegionContracts.EnvironmentCreate, Schema2HookMoment.After)
+    PluginHookEvent.EnvironmentBeforeStart -> observing(RegionContracts.EnvironmentStart, Schema2HookMoment.Before)
+    PluginHookEvent.EnvironmentStarted -> observing(RegionContracts.EnvironmentStart, Schema2HookMoment.After)
+    PluginHookEvent.EnvironmentBeforeStop -> observing(RegionContracts.EnvironmentStop, Schema2HookMoment.Before)
+    PluginHookEvent.SessionOpened -> observing(RegionContracts.SessionOpen, Schema2HookMoment.After)
+}
+
+/** The hook event that observes [region] at [moment], or null when no schema 2 hook does. */
+internal fun schema2Hook(region: RegionId, moment: Schema2HookMoment): PluginHookEvent? =
+    PluginHookEvent.entries.firstOrNull { it.observes().let { use -> use.region == region && use.moment == moment } }
+
+/** The manifest key path of [this] hook, as translated declarations name it. */
+internal val PluginHookEvent.schema2Path: String get() = "${Schema2Key.Hooks.key}.$wireName"
+
+private fun observing(region: RegionContract, moment: Schema2HookMoment) =
+    Schema2Use.Region(region.id, RegionBehavior.Observe, moment)
 
 /** A part that hands a surface its data ahead of drawing: the one behavior surfaces offer. */
 private fun supplying(key: Schema2Key, entry: String?, surface: RegionContract, runsScript: Boolean) =
@@ -183,6 +231,7 @@ internal fun Schema2Translation.describe(): String = buildString {
             val use = part.use as? Schema2Use.Region ?: continue
             if (use.region != declaration.region) continue
             append("  ").append(part.path).append(' ').append(use.behavior.wireName)
+            use.moment?.let { append(' ').append(it.wireName) }
             if (part.runsScript) append(" script")
             append('\n')
         }

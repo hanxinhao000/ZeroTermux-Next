@@ -13,6 +13,7 @@ import dev.zerotermux.plugins.McpToolPermission
 import dev.zerotermux.plugins.PageContribution
 import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PluginContributions
+import dev.zerotermux.plugins.PluginHookEvent
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.plugins.PluginRunMode
@@ -21,6 +22,7 @@ import dev.zerotermux.plugins.ServiceContribution
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.plugins.TerminalActionKind
 import dev.zerotermux.plugins.region.RegionBehavior.ModifyResult
+import dev.zerotermux.plugins.region.RegionBehavior.Observe
 import dev.zerotermux.plugins.region.RegionBehavior.Replace
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -442,5 +444,69 @@ class Schema2TranslationTest {
             translation.parts,
         )
         assertEquals(emptyList<RegionDeclaration>(), translation.declarations)
+    }
+
+
+    @Test
+    fun `hooks observe their region innermost, before or after the host's implementation`() {
+        val translation = translate(
+            PluginContributions(
+                runtimes = listOf(
+                    RuntimeContribution("fake", text("Fake"), "rt/create.sh", "rt/start.sh", "rt/stop.sh", "rt/status.sh"),
+                ),
+                hooks = PluginHookEvent.entries.associateWith { "scripts/hook.sh" },
+            ),
+        )
+        fun hook(event: PluginHookEvent, contract: RegionContract, moment: Schema2HookMoment) =
+            Schema2Part(Schema2Key.Hooks, event.wireName, Schema2Use.Region(contract.id, Observe, moment), true)
+        assertEquals(
+            listOf(
+                hook(PluginHookEvent.EnvironmentCreated, RegionContracts.EnvironmentCreate, Schema2HookMoment.After),
+                hook(PluginHookEvent.EnvironmentBeforeStart, RegionContracts.EnvironmentStart, Schema2HookMoment.Before),
+                hook(PluginHookEvent.EnvironmentStarted, RegionContracts.EnvironmentStart, Schema2HookMoment.After),
+                hook(PluginHookEvent.EnvironmentBeforeStop, RegionContracts.EnvironmentStop, Schema2HookMoment.Before),
+                hook(PluginHookEvent.SessionOpened, RegionContracts.SessionOpen, Schema2HookMoment.After),
+            ),
+            translation.parts.filter { it.key == Schema2Key.Hooks },
+        )
+        assertEquals(
+            listOf(
+                declaration(RegionContracts.EnvironmentCreate, setOf(Observe), "hooks.environment.created"),
+                declaration(
+                    RegionContracts.EnvironmentStart,
+                    setOf(Replace, Observe),
+                    "runtimes.fake",
+                    "hooks.environment.beforeStart",
+                    "hooks.environment.started",
+                ),
+                declaration(RegionContracts.EnvironmentStop, setOf(Replace, Observe), "runtimes.fake", "hooks.environment.beforeStop"),
+                declaration(RegionContracts.SessionOpen, setOf(Observe), "hooks.session.opened"),
+            ),
+            translation.declarations,
+        )
+        assertEquals(
+            """
+            plugin dev.example.translated
+            region environment.create@1 may observe
+              hooks.environment.created observe after script
+            region environment.start@1 may observe replace
+              runtimes.fake replace script
+              hooks.environment.beforeStart observe before script
+              hooks.environment.started observe after script
+            region environment.stop@1 may observe replace
+              runtimes.fake replace script
+              hooks.environment.beforeStop observe before script
+            region session.open@1 may observe
+              hooks.session.opened observe after script
+
+            """.trimIndent(),
+            translation.describe(),
+        )
+        PluginHookEvent.entries.forEach { event ->
+            val use = event.observes()
+            assertEquals(event, schema2Hook(use.region, checkNotNull(use.moment)))
+            assertEquals("hooks.${event.wireName}", event.schema2Path)
+        }
+        assertEquals(null, schema2Hook(RegionContracts.EnvironmentStop.id, Schema2HookMoment.After))
     }
 }
