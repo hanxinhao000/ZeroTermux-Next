@@ -111,6 +111,8 @@ import dev.zerotermux.plugins.runs.PluginHookTrace
 import dev.zerotermux.plugins.data.PluginSecretSealer
 import dev.zerotermux.plugins.data.PluginSecrets
 import dev.zerotermux.plugins.data.PluginTerminalStatusManager
+import dev.zerotermux.plugins.data.program.SurfaceKey
+import dev.zerotermux.plugins.data.program.terminalStatusesOf
 import dev.zerotermux.plugins.deps.PluginDepNode
 import dev.zerotermux.plugins.entry.PluginBootOffer
 import dev.zerotermux.plugins.entry.PluginEntryInvalidReason
@@ -194,6 +196,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import kotlinx.coroutines.withContext
 
 internal class PrototypeViewModel(application: Application) : AndroidViewModel(application) {
@@ -388,8 +391,19 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         profiles = profiles.profiles,
         scope = viewModelScope,
     )
-    /** Live `terminalStatus` plugin entries per open terminal session id. */
-    val terminalPluginStatuses = terminalStatusManager.statuses
+    /** Live plugin status entries per open terminal session id: the status scripts' and what programs pushed. */
+    val terminalPluginStatuses: StateFlow<Map<Long, List<TerminalPluginStatus>>> = combine(
+        terminalStatusManager.statuses,
+        checkNotNull(PluginHosts.programs).surfaces.values,
+        backend.snapshot,
+        plugins.plugins,
+    ) { scripts, pushed, snapshot, installed ->
+        val programs = terminalStatusesOf(pushed, snapshot.terminals, snapshot.environments, installed)
+        if (programs.isEmpty()) scripts else (scripts.keys + programs.keys).associateWith { scripts[it].orEmpty() + programs[it].orEmpty() }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /** What programs pushed into interface regions, for the pages that draw them. */
+    val pushedSurfaces: StateFlow<Map<SurfaceKey, JSONObject>> = checkNotNull(PluginHosts.programs).surfaces.values
     /**
      * User-triggered plugin runs (protocol 2 `run`): background processes and session
      * launches registered app-wide so closing the panel or page does not stop them.

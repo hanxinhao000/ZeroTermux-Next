@@ -108,6 +108,24 @@ internal class PluginPrograms(
         contextOf = ::contextOf,
         deliver = { key, method, params -> instances.instance(key).notify(method, params) },
         hookNext = { key, params -> chains.onHookNext(key.pluginId, key.environmentId, params) },
+        uiUpdate = { key, params -> pages.onUpdate(key, params) },
+        surfaceUpdate = { key, params -> surfaces.update(key, params) },
+    )
+
+    /** The plugin pages programs supply; the page runner opens and submits them here. */
+    val pages: ProgramPages = ProgramPages(instanceOf = { instances.instance(it) }, pluginOf = ::pluginOf)
+
+    /** What programs pushed into interface regions, for the places that draw those regions. */
+    val surfaces: ProgramSurfaces = ProgramSurfaces(
+        declared = { pluginId, region -> registry.declarations(pluginId).firstOrNull { it.region == region }?.may },
+        references = { pluginId ->
+            val contributions = pluginOf(pluginId)?.manifest?.contributions
+            SurfaceReferences(
+                pages = contributions?.let { c -> (c.pages.map { it.id } + c.panels.map { it.id }).toSet() }.orEmpty(),
+                actions = contributions?.let { c -> (c.terminalActions.map { it.id } + c.environmentActions.map { it.id }).toSet() }.orEmpty(),
+            )
+        },
+        sessionEnvironment = { id -> snapshot.terminals.firstOrNull { it.id == id }?.environmentId },
     )
 
     private val launcher: RuntimeProgramLauncher = RuntimeProgramLauncher(
@@ -252,7 +270,18 @@ internal class PluginPrograms(
             withContext(Dispatchers.IO) { ledger.killLeftovers() }
             launch { store.plugins.collect { onPlugins(it) } }
             launch { environments.collect { onSnapshot(it) } }
-            launch { RepairMode.session.collect { session -> instances.onRepairModeChanged(session != null) } }
+            launch {
+                RepairMode.session.collect { session ->
+                    if (session != null) surfaces.clearAll()
+                    instances.onRepairModeChanged(session != null)
+                }
+            }
+            // A paused program's data is not shown; a person's restart pushes it again.
+            launch {
+                instances.states.collect { all ->
+                    all.forEach { (key, state) -> if (state == ProgramState.Paused) surfaces.clearInstance(key) }
+                }
+            }
             launch { ExportGate.exportingIds.collect { onExports(it) } }
         }
     }
@@ -275,6 +304,7 @@ internal class PluginPrograms(
     fun onEnvironmentsDeleted(ids: Set<Long>) {
         scope.launch {
             for (id in ids) {
+                surfaces.clearEnvironment(id)
                 instances.onEnvironmentDeleted(id)
                 withContext(Dispatchers.IO) { state.deleteEnvironment(id) }
             }
@@ -293,7 +323,10 @@ internal class PluginPrograms(
         val now = plugins.associate { it.id to Triple(it.manifest, it.enabled, it.environments) }
         val changed = (now.keys + known.keys).filter { now[it] != known[it] }
         known = now
-        for (id in changed) instances.onPluginChanged(id)
+        for (id in changed) {
+            surfaces.clearPlugin(id)
+            instances.onPluginChanged(id)
+        }
         if (changed.isNotEmpty()) startOnRunningEnvironments()
     }
 
@@ -332,6 +365,7 @@ internal class PluginPrograms(
             if (session.id !in now) {
                 publishSession("closed", session.copy(exitCode = session.exitCode ?: 0))
                 sessionStarts.remove(session.id)
+                surfaces.clearSession(session.id)
             }
         }
     }

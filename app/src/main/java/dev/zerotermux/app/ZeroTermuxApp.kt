@@ -121,6 +121,7 @@ import dev.zerotermux.plugins.extraKeysFor
 import dev.zerotermux.plugins.terminalActionsFor
 import dev.zerotermux.plugins.uiTarget
 import dev.zerotermux.plugins.data.PluginEntryRequests
+import dev.zerotermux.plugins.data.program.environmentRowsOf
 import dev.zerotermux.plugins.entry.PluginEntryInvalidReason
 import dev.zerotermux.plugins.entry.PluginEntryTarget
 import dev.zerotermux.plugins.data.PluginEntryPinResult
@@ -365,6 +366,7 @@ internal fun ZeroTermuxApp(
     val shownTerminalTips by model.terminalTips.shown.collectAsStateWithLifecycle()
     val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
     val terminalStatuses by model.terminalPluginStatuses.collectAsStateWithLifecycle()
+    val pushedSurfaces by model.pushedSurfaces.collectAsStateWithLifecycle()
     val extraKeyRows = keyLayouts.firstOrNull { it.key == keySelection }?.rows ?: ExtraKeyRows
     var pluginImportError by remember { mutableStateOf<PluginImportResult?>(null) }
     val sshConnect by model.sshConnectResult.collectAsStateWithLifecycle()
@@ -1587,7 +1589,7 @@ internal fun ZeroTermuxApp(
                             plugins = pluginsInstalledFor(pluginEntries, installedPlugins, environment),
                             infoRows = rememberPluginInfoRows(
                                 environment, realPlugins, model.pluginRuntime, profiles, pluginHost.revision,
-                            ),
+                            ) + environmentRowsOf(pushedSurfaces, environment, realPlugins),
                             // Only an environment that can host scripts offers actions that run there.
                             pluginActions = remember(environment.id, realPlugins, profiles) {
                                 if (model.pluginRuntime.supportsScripts(environment)) {

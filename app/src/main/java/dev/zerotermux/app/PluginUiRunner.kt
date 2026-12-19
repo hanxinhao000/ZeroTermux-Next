@@ -25,6 +25,7 @@ import dev.zerotermux.plugins.toPluginResponse
 import dev.zerotermux.plugins.PluginUiTarget
 import dev.zerotermux.plugins.PluginUiUpdate
 import dev.zerotermux.plugins.components
+import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginPageFiles
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.plugins.data.PluginRuntimeCall
@@ -67,7 +68,8 @@ internal class PluginUiRunner(
     )
 
     /**
-     * Opens [page]: reads its installed file, then starts its `ui.load` call. The call stays
+     * Opens [page]: reads its installed file, then starts its `ui.load` call (a program-supplied
+     * page asks the plugin's program instead). The call stays
      * resident so the script can keep pushing `{"ui": ...}` updates; the returned connection
      * ends it. A refusal or failure ends it here.
      */
@@ -80,6 +82,10 @@ internal class PluginUiRunner(
     ): PluginPageOpen {
         val parsed = PluginPageFiles.read(pluginsRoot, plugin, page)
             ?: return PluginPageOpen.Failed(message = null, failure = "page_file")
+        if (page.program) {
+            val programs = PluginHosts.programs ?: return PluginPageOpen.Unsupported
+            return programs.pages.open(plugin, environment, page, parsed)
+        }
         val timeout = PluginScriptProtocol.defaultTimeoutMs(PluginKind.UiLoad)
             ?: error("ui.load has no timeout")
         return when (
@@ -178,9 +184,15 @@ internal class PluginUiRunner(
         profile: RuntimeProfile?,
         event: Map<String, Any?>,
         onEvent: (PluginScriptEvent) -> Unit = {},
-    ): PluginCallResult = dispatchPluginRun(
-        plugin, environment, profile, PluginKind.UiEvent, page.script, event, page.run, page.title, page.id, onEvent,
-    )
+    ): PluginCallResult {
+        if (page.program) {
+            val programs = PluginHosts.programs ?: return PluginCallResult.Unsupported
+            return programs.pages.send(plugin, environment, page, event)
+        }
+        return dispatchPluginRun(
+            plugin, environment, profile, PluginKind.UiEvent, page.script, event, page.run, page.title, page.id, onEvent,
+        )
+    }
 
     private suspend fun dispatchPluginRun(
         plugin: InstalledPlugin,
