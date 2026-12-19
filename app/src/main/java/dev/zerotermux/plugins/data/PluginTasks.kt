@@ -64,18 +64,23 @@ internal object PluginTasks {
     /**
      * Starts watching the plugin store: every plugin-list change re-plans the schedule and
      * republishes the task states. Idempotent; the view model calls it once.
+     *
+     * The first plan waits for the store's first scan, and none of this runs on the caller's
+     * (main) thread. A plan made from the still-empty list took every task for removed: its
+     * job was cancelled, then rescheduled under a new id once the scan finished, which
+     * restarted its period and ran it at once, in the middle of every cold start.
      */
     fun start(context: Context) {
         if (!started.compareAndSet(false, true)) return
         val app = context.applicationContext
         scope.launch {
-            PluginHosts.store(app).plugins.collect {
+            val store = PluginHosts.store(app)
+            store.awaitLoaded()
+            store.plugins.collect {
                 reconcile(app)
                 refreshStates(app)
             }
         }
-        reconcile(app)
-        refreshStates(app)
     }
 
     /** Stops or resumes one task; the schedule follows on the next reconcile. */
@@ -104,6 +109,8 @@ internal object PluginTasks {
         if (RepairMode.requested) return
         val app = context.applicationContext
         val store = PluginHosts.store(app)
+        // A due job may be what started the process; its plugin is listed only after the scan.
+        store.awaitLoaded()
         val plugin = store.plugins.value.firstOrNull { it.id == pluginId && it.enabled } ?: return
         val task = plugin.manifest.contributions.backgroundTasks
             .firstOrNull { it.id == taskId } ?: return

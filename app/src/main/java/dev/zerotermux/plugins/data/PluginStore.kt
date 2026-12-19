@@ -180,6 +180,15 @@ internal class PluginStore(
     private val ready = CompletableDeferred<Unit>()
 
     /**
+     * Returns once the first disk scan has published [plugins]. Before that the list is empty
+     * because nothing has been read yet, not because nothing is installed, so code that acts
+     * on a plugin's absence (cancelling its jobs, skipping its run) waits here first.
+     */
+    suspend fun awaitLoaded() {
+        ready.await()
+    }
+
+    /**
      * Repair mode: nothing is scanned, committed or published — a startup crash a plugin
      * could cause cannot happen while repairing. Saved choices stay untouched, so
      * [exitRepair] brings every plugin back exactly as it was.
