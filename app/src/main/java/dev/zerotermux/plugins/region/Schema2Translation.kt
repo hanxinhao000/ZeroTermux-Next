@@ -26,6 +26,7 @@ internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
     Services("services", ContributionKind.Service),
     McpTools("mcpTools", ContributionKind.McpTool),
     Hooks("hooks", ContributionKind.Hook),
+    Shortcuts("shortcuts", ContributionKind.Shortcut),
 }
 
 /**
@@ -47,6 +48,9 @@ internal enum class Schema2Facility(val wireName: String) {
      * region for it; the catalog has none yet, so the tools stay a facility until it does.
      */
     McpTool("mcp-tool"),
+
+    /** An entry the person can pin to the launcher. */
+    LauncherEntry("launcher-entry"),
 }
 
 /**
@@ -173,6 +177,12 @@ internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
         // In event order: the JSON object's own key order does not survive every parser.
         PluginHookEvent.entries.filter { it in contributions.hooks }.forEach { event ->
             add(Schema2Part(Schema2Key.Hooks, event.wireName, event.observes(), runsScript = true))
+        }
+        // A shortcut is offered on the home page and can be pinned to the launcher; what it runs
+        // or opens is another contribution's part.
+        contributions.shortcuts.forEach {
+            add(supplying(Schema2Key.Shortcuts, it.id, RegionContracts.HomeEntries, runsScript = false))
+            add(using(Schema2Key.Shortcuts, it.id, Schema2Facility.LauncherEntry, runsScript = false))
         }
     }
     return Schema2Translation(manifest.id, parts)

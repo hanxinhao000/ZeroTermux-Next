@@ -19,6 +19,7 @@ import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.RuntimeContribution
 import dev.zerotermux.plugins.ServiceContribution
+import dev.zerotermux.plugins.ShortcutContribution
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.plugins.TerminalActionKind
 import dev.zerotermux.plugins.region.RegionBehavior.ModifyResult
@@ -508,5 +509,24 @@ class Schema2TranslationTest {
             assertEquals("hooks.${event.wireName}", event.schema2Path)
         }
         assertEquals(null, schema2Hook(RegionContracts.EnvironmentStop.id, Schema2HookMoment.After))
+    }
+
+
+    @Test
+    fun `shortcuts supply home entries and launcher entries`() {
+        val translation = translate(
+            PluginContributions(shortcuts = listOf(ShortcutContribution("quick", text("Quick"), target = "dashboard"))),
+        )
+        assertEquals(
+            listOf(
+                Schema2Part(Schema2Key.Shortcuts, "quick", region(RegionContracts.HomeEntries, ModifyResult), false),
+                Schema2Part(Schema2Key.Shortcuts, "quick", Schema2Use.Facility(Schema2Facility.LauncherEntry), false),
+            ),
+            translation.parts,
+        )
+        assertEquals(
+            listOf(declaration(RegionContracts.HomeEntries, setOf(ModifyResult), "shortcuts.quick")),
+            translation.declarations,
+        )
     }
 }
