@@ -1,0 +1,155 @@
+diff --git a/lib/src/main/java/org/connectbot/terminal/SelectionManager.kt b/lib/src/main/java/org/connectbot/terminal/SelectionManager.kt
+index 9730a7b..5b6fd5c 100644
+--- a/lib/src/main/java/org/connectbot/terminal/SelectionManager.kt
++++ b/lib/src/main/java/org/connectbot/terminal/SelectionManager.kt
+@@ -426,7 +426,10 @@ internal class SelectionManager {
+         snapshot.lines.getOrNull(row - snapshot.scrollback.size)
+     }
+ 
+-    private fun isWordChar(char: Char): Boolean = char.isLetterOrDigit() || char == '_'
++    /** Characters besides letters, digits and underscore that belong to a word; set by the host. */
++    var wordCharacters: String = ""
++
++    private fun isWordChar(char: Char): Boolean = char.isLetterOrDigit() || char == '_' || char in wordCharacters
+ 
+     private fun findWordBoundaries(line: TerminalLine, col: Int): Pair<Int, Int> {
+         val cells = line.cells
+diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+index a2e65f1..1bd26b4 100644
+--- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
++++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+@@ -149,8 +149,25 @@ private val CURLY_UNDERLINE_PATH = ThreadLocal.withInitial { Path() }
+ /**
+  * Gesture type for unified gesture handling state machine.
+  */
++/**
++ * A touch gesture the host may take over through [Terminal]'s onGesture. Swipes are named by
++ * the direction the finger moves.
++ */
++enum class TerminalGesture {
++    Tap,
++    DoubleTap,
++    LongPress,
++    SwipeLeft,
++    SwipeRight,
++    SwipeUp,
++    SwipeDown,
++}
++
+ private enum class GestureType {
+     Undetermined,
++
++    /** The host took the gesture over; the terminal ignores the rest of it. */
++    Claimed,
+     Scroll,
+     AlternateScroll,
+     GestureMode,
+@@ -359,6 +376,10 @@ private fun DrawScope.drawScrollbar(history: Int, rows: Int, scrollbackPosition:
+  *                       double tap sends Tab). Never called while the program reports the mouse, so those
+  *                       taps reach it. While it is set a double tap no longer selects a word; a long press does.
+  * @param toggleChromeLabel Label of the screen reader action that calls [onToggleChrome], since a double tap is the reader's own gesture.
++ * @param onGesture Optional callback asked before the terminal's own response to a tap, double tap, long press or
++ *                  swipe; returning true means the host handled it and the terminal skips its own response. Never
++ *                  asked while the program reports the mouse, so those gestures reach it.
++ * @param wordCharacters Characters besides letters, digits and underscore that a word selection treats as part of a word.
+  * @param onInterceptKey Optional callback to intercept raw Compose KeyEvents before the terminal emulator handles them. Return true to consume the event.
+  * @param accessibilityOptions Preferences for feedback, initial accessibility focus, and visible review controls.
+  * @param onAccessibilityControllerAvailable Receives main-thread controls for frozen output review.
+@@ -401,6 +422,8 @@ fun Terminal(
+     onPageGesture: ((Int) -> Unit)? = null,
+     onToggleChrome: (() -> Unit)? = null,
+     toggleChromeLabel: String = "",
++    onGesture: ((TerminalGesture) -> Boolean)? = null,
++    wordCharacters: String = "",
+     accessibilityOptions: TerminalAccessibilityOptions = TerminalAccessibilityOptions(),
+     onAccessibilityControllerAvailable: ((TerminalAccessibilityController) -> Unit)? = null,
+     accessibilityState: TerminalAccessibilityState? = null,
+@@ -446,6 +469,8 @@ fun Terminal(
+         onPageGesture = onPageGesture,
+         onToggleChrome = onToggleChrome,
+         toggleChromeLabel = toggleChromeLabel,
++        onGesture = onGesture,
++        wordCharacters = wordCharacters,
+         accessibilityOptions = accessibilityOptions,
+         onAccessibilityControllerAvailable = onAccessibilityControllerAvailable,
+         accessibilityState = accessibilityState,
+@@ -558,6 +583,8 @@ internal fun TerminalWithAccessibility(
+     onPageGesture: ((Int) -> Unit)? = null,
+     onToggleChrome: (() -> Unit)? = null,
+     toggleChromeLabel: String = "",
++    onGesture: ((TerminalGesture) -> Boolean)? = null,
++    wordCharacters: String = "",
+     accessibilityOptions: TerminalAccessibilityOptions = TerminalAccessibilityOptions(),
+     onAccessibilityControllerAvailable: ((TerminalAccessibilityController) -> Unit)? = null,
+     accessibilityState: TerminalAccessibilityState? = null,
+@@ -585,6 +612,7 @@ internal fun TerminalWithAccessibility(
+     val currentOnGestureKey by rememberUpdatedState(onGestureKey)
+     val currentOnTerminalTap by rememberUpdatedState(onTerminalTap)
+     val currentOnToggleChrome by rememberUpdatedState(onToggleChrome)
++    val currentOnGesture by rememberUpdatedState(onGesture)
+     val currentOnHyperlinkClick by rememberUpdatedState(onHyperlinkClick)
+     val currentOnInterceptKey by rememberUpdatedState(onInterceptKey)
+     val currentKeyboardEnabled by rememberUpdatedState(keyboardEnabled)
+@@ -890,6 +918,7 @@ internal fun TerminalWithAccessibility(
+     val selectionManager = remember(terminalEmulator) {
+         SelectionManager()
+     }
++    selectionManager.wordCharacters = wordCharacters
+     SideEffect {
+         screenState.onSnapshotChanged = selectionManager::onSnapshotChanged
+         if (isReviewMode) liveScreenState.onSnapshotChanged = null
+@@ -1347,7 +1376,16 @@ internal fun TerminalWithAccessibility(
+ 
+                             // With a toggle callback a double tap is acted on at release instead, once the
+                             // gesture is known to be a plain tap rather than a long press or drag.
+-                            if (isDoubleTap && !currentGestureMode && currentOnToggleChrome == null) {
++                            // The host is asked only while the program does not report the mouse.
++                            fun claim(gesture: TerminalGesture): Boolean =
++                                terminalEmulator.mouseMode == TerminalMouseMode.NONE && currentOnGesture?.invoke(gesture) == true
++
++                            if (isDoubleTap && claim(TerminalGesture.DoubleTap)) {
++                                gestureType = GestureType.Claimed
++                                tapTracker.lastTimestamp = 0L
++                            }
++
++                            if (gestureType == GestureType.Undetermined && isDoubleTap && !currentGestureMode && currentOnToggleChrome == null) {
+                                 gestureType = GestureType.Selection
+                                 val target = selectionPoint(down.position)
+                                 val tapCol = (target.x / baseCharWidth).toInt()
+@@ -1512,6 +1550,11 @@ internal fun TerminalWithAccessibility(
+                                         !gestureEnded
+                                     ) {
+                                         longPressDetected = true
++                                        if (claim(TerminalGesture.LongPress)) {
++                                            gestureType = GestureType.Claimed
++                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
++                                            return@launch
++                                        }
+                                         gestureType = GestureType.Selection
+ 
+                                         // Start selection
+@@ -1608,7 +1651,14 @@ internal fun TerminalWithAccessibility(
+                                             longPressJob?.cancel()
+                                             val mouseMode = terminalEmulator.mouseMode
+                                             val verticalDrag = abs(panAccumulator.y) >= abs(panAccumulator.x)
++                                            val swipe = when {
++                                                verticalDrag && panAccumulator.y < 0f -> TerminalGesture.SwipeUp
++                                                verticalDrag -> TerminalGesture.SwipeDown
++                                                panAccumulator.x < 0f -> TerminalGesture.SwipeLeft
++                                                else -> TerminalGesture.SwipeRight
++                                            }
+                                             gestureType = when {
++                                                singleTouch && claim(swipe) -> GestureType.Claimed
+                                                 singleTouch && mouseMode != TerminalMouseMode.NONE && verticalDrag ->
+                                                     GestureType.AlternateScroll
+                                                 singleTouch && (mouseMode == TerminalMouseMode.DRAG || mouseMode == TerminalMouseMode.MOVE) ->
+@@ -1873,6 +1923,9 @@ internal fun TerminalWithAccessibility(
+                                                 terminalEmulator.dispatchKey(0, VTermKey.TAB)
+                                                 currentOnGestureKey("TAB")
+                                                 tapTracker.lastTimestamp = 0L
++                                            } else if (claim(TerminalGesture.Tap)) {
++                                                tapTracker.lastTimestamp = down.uptimeMillis
++                                                tapTracker.lastPosition = down.position
+                                             } else {
+                                                 // Request focus when terminal is tapped to show keyboard
+                                                 if (currentKeyboardEnabled) {

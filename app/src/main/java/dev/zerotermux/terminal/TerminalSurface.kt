@@ -15,6 +15,7 @@ import android.content.Intent
 import android.net.Uri
 import kotlin.math.roundToInt
 import dev.zerotermux.plugins.TERMINAL_FONT_SIZES
+import dev.zerotermux.plugins.layout.TerminalBinding
 import dev.zerotermux.R
 import androidx.core.content.res.ResourcesCompat
 import androidx.compose.ui.unit.sp
@@ -28,6 +29,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.input.key.KeyEvent
+import org.connectbot.terminal.TerminalGesture
 import org.connectbot.terminal.TerminalMouseMode
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -92,6 +95,17 @@ internal fun TerminalSurface(
     onToggleChrome: (() -> Unit)? = null,
     /** Label of the screen reader action that does the same, since a double tap is the reader's own gesture. */
     chromeActionLabel: String = "",
+    /**
+     * Gestures plugins rebound (terminal.gesture@1), by contract name; empty leaves every
+     * gesture as it is. A bound gesture runs [onGestureAction] instead of its default, and one
+     * bound to nothing just loses its default. Programs that take the mouse keep every tap.
+     */
+    gestures: Map<String, TerminalBinding> = emptyMap(),
+    onGestureAction: (TerminalBinding) -> Unit = {},
+    /** Characters a word selection also takes as part of a word. */
+    wordCharacters: String = "",
+    /** Asked first for every key event (terminal.keyboard@1); true means it was handled. */
+    onKey: ((KeyEvent) -> Boolean)? = null,
     modifier: Modifier = Modifier,
 ) {
     val background = terminalColor(terminalColors.background)
@@ -110,6 +124,8 @@ internal fun TerminalSurface(
     val currentFontSize by rememberUpdatedState(fontSize)
     val currentOnFontSize by rememberUpdatedState(onFontSize)
     val currentOnToggleChrome by rememberUpdatedState(onToggleChrome)
+    val currentGestures by rememberUpdatedState(gestures)
+    val currentOnGestureAction by rememberUpdatedState(onGestureAction)
     var lastTwoFingerTapEnd by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(gestureHintSeq) {
@@ -159,7 +175,10 @@ internal fun TerminalSurface(
                         mostFingers = pressedCount
                         if (pressedCount == 2) secondFingerAt = lastEvent
                     }
-                    if (pressedCount >= 2) {
+                    // A pinch a plugin rebound changes no size; it runs once the fingers lift.
+                    if (pressedCount >= 2 && PINCH in currentGestures) {
+                        pinching = true
+                    } else if (pressedCount >= 2) {
                         if (!pinching) {
                             pinching = true
                             gestureScale = 1f
@@ -193,7 +212,10 @@ internal fun TerminalSurface(
                 } else {
                     lastTwoFingerTapEnd = lastEvent
                 }
-                if (pinching) {
+                val pinchBinding = currentGestures[PINCH]
+                if (pinching && pinchBinding != null) {
+                    if (travelled) currentOnGestureAction(pinchBinding)
+                } else if (pinching) {
                     val base = currentFontSize
                     val target = (base * gestureScale).roundToInt().coerceIn(TERMINAL_FONT_SIZES)
                     if (target != base) {
@@ -234,6 +256,17 @@ internal fun TerminalSurface(
                 gestureMode = gestureMode,
                 onToggleChrome = onToggleChrome,
                 toggleChromeLabel = chromeActionLabel,
+                onGesture = if (gestures.isEmpty()) {
+                    null
+                } else {
+                    { gesture ->
+                        val binding = currentGestures[gesture.contractName]
+                        binding?.let(currentOnGestureAction)
+                        binding != null
+                    }
+                },
+                wordCharacters = wordCharacters,
+                onInterceptKey = onKey,
                 onGestureKey = { label ->
                     gestureHint = label
                     gestureHintSeq++
@@ -284,6 +317,21 @@ internal fun TerminalSurface(
         runtime.composeController?.syncImeShortcutInputMode(ImeShortcutInputMode.FORCE_ASCII)
     }
 }
+
+/** terminal.gesture@1's name for a two-finger pinch. */
+private const val PINCH = "pinch"
+
+/** terminal.gesture@1's name for the gesture. */
+private val TerminalGesture.contractName: String
+    get() = when (this) {
+        TerminalGesture.Tap -> "tap"
+        TerminalGesture.DoubleTap -> "double-tap"
+        TerminalGesture.LongPress -> "long-press"
+        TerminalGesture.SwipeLeft -> "swipe-left"
+        TerminalGesture.SwipeRight -> "swipe-right"
+        TerminalGesture.SwipeUp -> "swipe-up"
+        TerminalGesture.SwipeDown -> "swipe-down"
+    }
 
 /** The scroll position bar in the terminal's text color, faint enough to read text under it. */
 private const val SCROLLBAR_ALPHA = 0.45f

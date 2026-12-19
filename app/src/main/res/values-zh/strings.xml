@@ -492,6 +492,15 @@
     <string name="terminal">终端</string>
     <string name="terminal_color_scheme">配色方案</string>
     <string name="terminal_key_layout">扩展按键</string>
+    <string name="terminal_layout">终端布局</string>
+    <string name="terminal_layout_removed">已移除插件的布局</string>
+    <string name="terminal_layout_invalid">未生效：此布局无法绘制，终端使用默认布局。</string>
+    <string name="terminal_layout_unavailable">未生效：所属插件已停用、已移除，或未安装到此环境，终端使用默认布局。</string>
+    <string name="terminal_layout_paused">未生效：此布局中的插件页面连续多次出错，终端已改用默认布局。再次选择此布局可重试。</string>
+    <string name="terminal_layout_paused_by_person">未生效：插件在终端布局中已暂停，终端使用默认布局。再次选择此布局可恢复。</string>
+    <string name="terminal_layout_draw_failed">未生效：应用无法绘制此布局，终端已改用默认布局。再次选择此布局可重试。</string>
+    <string name="terminal_layout_repair_mode">修复模式下终端始终使用默认布局。</string>
+    <string name="terminal_layout_restore_default">恢复默认终端</string>
     <string name="option_default">默认</string>
     <string name="plugin_done">完成</string>
     <string name="plugin_panel_loading">正在加载</string>

@@ -200,6 +200,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import dev.zerotermux.plugins.layout.PluginTerminalLayoutEntry
+import dev.zerotermux.plugins.layout.TerminalLayoutFailure
+import dev.zerotermux.plugins.data.program.terminalLayoutsOf
+import dev.zerotermux.plugins.layout.TerminalLayoutKey
+import dev.zerotermux.plugins.runs.HookTraceOutcome
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -401,6 +406,37 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
     fun choosePluginReplacer(region: RegionId, chosen: String, rivals: Collection<String>) =
         pluginRegionRegistry.chooseReplacer(region, chosen, rivals)
+    private val _terminalLayoutFailure = MutableStateFlow<TerminalLayoutFailure?>(null)
+
+    /**
+     * The picked terminal layout the app last failed to draw, in this process: the default
+     * terminal stands in until the person picks a layout again (spec 6.3, rule 3).
+     */
+    val terminalLayoutFailure: StateFlow<TerminalLayoutFailure?> = _terminalLayoutFailure
+
+    fun terminalLayoutDrawFailed(key: TerminalLayoutKey, detail: String) {
+        Log.w("TerminalLayout", "layout ${key.key} could not be drawn: $detail")
+        _terminalLayoutFailure.value = TerminalLayoutFailure(key, detail)
+    }
+
+    /**
+     * The person's pick in terminal settings, or the default terminal for null. Picking a
+     * layout again is the retry: it clears a draw failure and lifts a suspension of its
+     * plugin's part in terminal.layout@1.
+     */
+    fun selectTerminalLayout(key: TerminalLayoutKey?) {
+        _terminalLayoutFailure.value = null
+        key?.let { pluginRegionBreaker.resume(it.pluginId, RegionContracts.TerminalLayout.id) }
+        plugins.selectTerminalLayout(key?.key)
+    }
+
+    /**
+     * How a page drawn inside the picked layout loaded: failures and timeouts count toward
+     * suspending the plugin's part in terminal.layout@1, which puts the default terminal back.
+     */
+    fun observeTerminalLayout(pluginId: String, outcome: HookTraceOutcome) {
+        pluginRegionBreaker.observe(pluginId, RegionContracts.TerminalLayout.id, outcome)
+    }
     val pluginHostUi = PluginHostUiBridge()
     /** Plugin background-task states by plugin id, for the detail page's task section. */
     val pluginTasks = PluginTasks.states
@@ -462,6 +498,15 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         combine(plugins.colorSchemes, pushedSurfaces, plugins.plugins) { files, pushed, installed ->
             files + colorSchemesOf(pushed, surfaceOrdered(RegionContracts.TerminalColorScheme.id, installed))
         }.stateIn(viewModelScope, SharingStarted.Eagerly, plugins.colorSchemes.value)
+
+    /**
+     * The terminal layouts the person may pick: the plugins' package files, then what programs
+     * pushed; a pushed layout with the id of a package one is left out.
+     */
+    val terminalLayouts: StateFlow<List<PluginTerminalLayoutEntry>> =
+        combine(plugins.terminalLayouts, pushedSurfaces, plugins.plugins) { files, pushed, installed ->
+            (files + terminalLayoutsOf(pushed, surfaceOrdered(RegionContracts.TerminalLayout.id, installed))).distinctBy { it.key }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, plugins.terminalLayouts.value)
 
     /** The extra-key layouts the person may pick: the plugins' files, then what programs pushed. */
     val keyLayouts: StateFlow<List<PluginKeyLayoutEntry>> =

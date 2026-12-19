@@ -37,6 +37,11 @@ import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.RepairPlugin
 import dev.zerotermux.plugins.TERMUX_CONFIG_LAYOUT_KEY
 import dev.zerotermux.plugins.TERMINAL_FONT_SIZES
+import dev.zerotermux.plugins.layout.PluginTerminalLayoutEntry
+import dev.zerotermux.plugins.layout.TerminalLayoutCheck
+import dev.zerotermux.plugins.layout.TerminalLayoutKey
+import dev.zerotermux.plugins.layout.TerminalLayoutProblem
+import dev.zerotermux.plugins.layout.TerminalLayoutTargets
 import dev.zerotermux.sync.SyncPluginEntry
 import java.io.File
 import java.io.IOException
@@ -79,6 +84,7 @@ internal class PluginStore(
         val previousVersion: String?,
         val colorSchemes: List<PluginColorSchemeEntry>,
         val keyLayouts: List<PluginKeyLayoutEntry>,
+        val terminalLayouts: List<PluginTerminalLayoutEntry> = emptyList(),
         /** The version directory's content differs from the hash recorded at install. */
         val tampered: Boolean,
         /** plugin.json declares manifest schema 1: disabled until a schema-2 package replaces it. */
@@ -137,6 +143,11 @@ internal class PluginStore(
     /** Selectable extra-keys layouts: enabled plugins' contributions, then the `.termux`-loaded one when present. */
     val keyLayouts = _keyLayouts.asStateFlow()
 
+    private val _terminalLayouts = MutableStateFlow<List<PluginTerminalLayoutEntry>>(emptyList())
+
+    /** The enabled plugins' terminal layouts, each with the check its file got (spec 6.2). */
+    val terminalLayouts = _terminalLayouts.asStateFlow()
+
     /** The selected color scheme's key ("pluginId/contributionId"); null is the default scheme. */
     private val _colorSelection = MutableStateFlow(state.readSelection(KEY_COLOR_SCHEME))
     val colorSelection = _colorSelection.asStateFlow()
@@ -144,6 +155,10 @@ internal class PluginStore(
     /** The selected extra-keys layout's key; null is the built-in layout. */
     private val _keySelection = MutableStateFlow(state.readSelection(KEY_KEY_LAYOUT))
     val keySelection = _keySelection.asStateFlow()
+
+    // The picked terminal layout, "<plugin id>/<layout id>"; null is the default terminal.
+    private val _layoutSelection = MutableStateFlow(state.readSelection(KEY_TERMINAL_LAYOUT))
+    val layoutSelection = _layoutSelection.asStateFlow()
 
     /** Whether the terminal cursor blinks; on unless the user turned it off. */
     private val _cursorBlink = MutableStateFlow(state.readToggle(KEY_CURSOR_BLINK) ?: true)
@@ -362,6 +377,8 @@ internal class PluginStore(
         state.writeSelection(KEY_CUSTOM_COLORS, null)
         _keySelection.value = null
         state.writeSelection(KEY_KEY_LAYOUT, null)
+        _layoutSelection.value = null
+        state.writeSelection(KEY_TERMINAL_LAYOUT, null)
         _cursorBlink.value = true
         state.writeToggle(KEY_CURSOR_BLINK, null)
         _barDark.value = false
@@ -573,6 +590,11 @@ internal class PluginStore(
         state.writeSelection(KEY_KEY_LAYOUT, key)
     }
 
+    fun selectTerminalLayout(key: String?) {
+        _layoutSelection.value = key
+        state.writeSelection(KEY_TERMINAL_LAYOUT, key)
+    }
+
     /** termlib's review and input controls under the terminal; off by default, as in ConnectBot. */
     private val _accessibilityControls = MutableStateFlow(state.readToggle(KEY_A11Y_CONTROLS) ?: false)
     val accessibilityControls = _accessibilityControls.asStateFlow()
@@ -695,6 +717,7 @@ internal class PluginStore(
             _installed.value = emptyMap()
             _colorSchemes.value = emptyList()
             _keyLayouts.value = emptyList()
+            _terminalLayouts.value = emptyList()
             return
         }
         val depEvaluation = evaluatePluginDependencies(installedDepNodes())
@@ -721,6 +744,7 @@ internal class PluginStore(
         // consumer — the terminal's rows and the settings page's choices — sees it uniformly.
         _keyLayouts.value = diskPlugins.filter { it.manifest.id in enabledIds }.flatMap { it.keyLayouts } +
             listOfNotNull(fileKeyLayoutEntry())
+        _terminalLayouts.value = diskPlugins.filter { it.manifest.id in enabledIds }.flatMap { it.terminalLayouts }
     }
 
     /**
@@ -837,6 +861,7 @@ internal class PluginStore(
             previousVersion = previous,
             colorSchemes = colorEntries(versionDir, manifest),
             keyLayouts = keyEntries(versionDir, manifest),
+            terminalLayouts = layoutEntries(versionDir, manifest),
             tampered = tampered,
             outdatedSchema = false,
             icon = manifest.icon?.let { readIcon(versionDir, manifest.id, it) },
@@ -882,6 +907,27 @@ internal class PluginStore(
                 ?: return@mapNotNull null
             PluginKeyLayoutEntry(manifest.id, contribution.id, contribution.name, rows)
         }
+
+    /**
+     * Installs refuse layouts that cannot be drawn, so these check clean; the check runs again
+     * because a later app may read the format more strictly, and then the option says why.
+     */
+    private fun layoutEntries(versionDir: File, manifest: PluginManifest): List<PluginTerminalLayoutEntry> {
+        val layouts = manifest.contributions.terminalLayouts
+        if (layouts.isEmpty()) return emptyList()
+        val targets = TerminalLayoutTargets(
+            (manifest.contributions.pages.map { it.id } + manifest.contributions.panels.map { it.id }).toSet(),
+        )
+        return layouts.map { contribution ->
+            val text = readDataFile(versionDir, contribution.file)
+            val check = if (text == null) {
+                TerminalLayoutCheck.Invalid(listOf(TerminalLayoutProblem(TerminalLayoutProblem.Kind.InvalidJson, "")))
+            } else {
+                TerminalLayouts.check(text, targets)
+            }
+            PluginTerminalLayoutEntry(TerminalLayoutKey(manifest.id, contribution.id), contribution.name, check)
+        }
+    }
 
     private fun readIcon(versionDir: File, pluginId: String, path: String): ImageVector? {
         val svg = readDataFile(versionDir, path) ?: return null
@@ -976,6 +1022,7 @@ internal class PluginStore(
             is PluginPackages.PackageResult.MissingFile -> PluginRejectReason.MissingFile
             is PluginPackages.PackageResult.InvalidDataFile -> PluginRejectReason.InvalidManifest
             is PluginPackages.PackageResult.InvalidPageFile -> PluginRejectReason.InvalidManifest
+            is PluginPackages.PackageResult.InvalidLayoutFile -> PluginRejectReason.InvalidManifest
             is PluginPackages.PackageResult.IoError -> PluginRejectReason.IoError
             is PluginPackages.PackageResult.NewerAppRequired -> PluginRejectReason.InvalidManifest
             is PluginPackages.PackageResult.Success -> PluginRejectReason.IoError
@@ -988,6 +1035,8 @@ internal class PluginStore(
                 PluginRejectDetail.InvalidDataFile(path, kind)
             is PluginPackages.PackageResult.InvalidPageFile ->
                 PluginRejectDetail.InvalidPageFile(path, problems)
+            is PluginPackages.PackageResult.InvalidLayoutFile ->
+                PluginRejectDetail.InvalidLayoutFile(path, problems)
             else -> null
         }
 
@@ -1000,6 +1049,7 @@ internal class PluginStore(
         const val PREVIOUS_FILE = "previous"
         const val KEY_COLOR_SCHEME = "terminal_color_scheme"
         const val KEY_KEY_LAYOUT = "extra_keys_layout"
+        const val KEY_TERMINAL_LAYOUT = "terminal_layout"
         const val KEY_CURSOR_BLINK = "cursor_blink"
         const val KEY_A11Y_CONTROLS = "terminal_accessibility_controls"
         const val KEY_BAR_DARK = "terminal_bar_dark"

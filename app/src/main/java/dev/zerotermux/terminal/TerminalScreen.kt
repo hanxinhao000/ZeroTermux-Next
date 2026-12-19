@@ -134,6 +134,20 @@ import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.rememberCopyConfirmation
 import dev.zerotermux.common.rememberNow
 import dev.zerotermux.common.stringResource
+import android.util.Log
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.type
+import dev.zerotermux.common.CrashGuarded
+import dev.zerotermux.common.GuardKind
+import dev.zerotermux.common.withCrashGuard
+import dev.zerotermux.plugins.TERMINAL_FONT_SIZES
+import dev.zerotermux.plugins.TerminalAction
+import dev.zerotermux.plugins.layout.TerminalBinding
+import dev.zerotermux.plugins.layout.TerminalInteraction
+import dev.zerotermux.plugins.layout.TerminalLayoutKey
+import dev.zerotermux.plugins.layout.TerminalLayoutState
+import dev.zerotermux.plugins.layout.ToolbarEntry
 import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.PluginExtraKey
@@ -263,6 +277,16 @@ internal fun TerminalScreen(
     accessibilityControls: Boolean = false,
     /** The workspace's layout tree; the terminal as it has always looked unless a layout replaces it. */
     layout: TerminalLayoutNode = DefaultTerminalLayout,
+    /** The plugin layout the person picked, checked and in effect here; null draws [layout]. */
+    pluginLayout: TerminalLayoutState.Applied? = null,
+    /** Drawing [pluginLayout] failed in the app's own code; the app puts the default back. */
+    onLayoutDrawFailed: (TerminalLayoutKey, String) -> Unit = { _, _ -> },
+    /** Draws a plugin layout's page node in place, filled by the page's script or program. */
+    pluginPage: @Composable (pluginId: String, page: String, sessionKey: String, modifier: Modifier) -> Unit = { _, _, _, _ -> },
+    /** The plugins' gesture, key and toolbar changes; [TerminalInteraction.None] keeps the defaults. */
+    interaction: TerminalInteraction = TerminalInteraction.None,
+    /** Runs a plugin item's run-action or open-page action; the app layer resolves its target. */
+    onPluginTerminalAction: (pluginId: String, action: TerminalAction) -> Unit = { _, _ -> },
     /** Whether a double tap hides the top bar (Settings, Terminal); off keeps the double tap selecting a word. */
     doubleTapHidesBar: Boolean = false,
     /** The one-time tips already shown; see [TIP_HIDE_BAR] and [TIP_SHOW_BAR]. */
@@ -455,6 +479,9 @@ internal fun TerminalScreen(
             }
         }
     }
+    // A plugin may keep the keyboard down as the terminal opens (terminal.keyboard@1); the
+    // first tap or toggle asks for it as usual.
+    var keyboardHeld by rememberSaveable { mutableStateOf(!interaction.showKeyboardOnOpen) }
     // Bumped by every hide so a show attempt still retrying cannot bring the keyboard back
     // after the session changed its mind — an agent starting or the link dropping mid-retry.
     val keyboardEpoch = remember { mutableStateOf(0) }
@@ -474,6 +501,7 @@ internal fun TerminalScreen(
         }
     }
     fun showKeyboard(key: String = current.key) {
+        keyboardHeld = false
         // Bump epoch so any prior retry chain stops instead of racing this request.
         val epoch = ++keyboardEpoch.value
         imeHiding = false
@@ -555,6 +583,35 @@ internal fun TerminalScreen(
         if (keyVibrate) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         if (imeVisible) hideKeyboard() else showKeyboard()
     }
+    // A plugin's gesture, key or toolbar item: only the host's fixed actions (spec 6.5).
+    fun runBinding(binding: TerminalBinding) {
+        when (val action = binding.action ?: return) {
+            is TerminalAction.SendText -> if (!commandRunning && sessionConnected) runtime?.sendTyped(action.text)
+            is TerminalAction.HostCommand -> when (action.command) {
+                "paste" -> paste(current.key)
+                "new-session" -> onNew()
+                "switch-session" -> {
+                    val ordered = tabs.sortedBy { it.number }
+                    val next = ordered.getOrNull((ordered.indexOfFirst { it.key == current.key } + 1) % ordered.size)
+                    if (next != null && next.key != current.key) onSelect(next.key)
+                }
+                "toggle-keyboard" -> toggleKeyboard()
+                "font-larger" -> onFontSize((fontSize + 1).coerceIn(TERMINAL_FONT_SIZES))
+                "font-smaller" -> onFontSize((fontSize - 1).coerceIn(TERMINAL_FONT_SIZES))
+            }
+            is TerminalAction.RunAction, is TerminalAction.OpenPage -> onPluginTerminalAction(binding.pluginId, action)
+        }
+    }
+    val onKey: ((KeyEvent) -> Boolean)? = if (interaction.keys.isEmpty()) {
+        null
+    } else {
+        { event ->
+            val binding = event.bindingName()?.let(interaction.keys::get)
+            // Both halves of a bound press are the binding's, so the terminal sees neither.
+            if (binding != null && event.type == KeyEventType.KeyDown) runBinding(binding)
+            binding != null
+        }
+    }
 
     // Plugin keys follow the layout in manifest order. Portrait puts them on rows of their own,
     // as wide as the layout's widest row, so a long list never squeezes the layout's keys;
@@ -576,26 +633,58 @@ internal fun TerminalScreen(
         layoutCells + if (rowCount == 0) emptyList() else pluginCells.chunked((pluginCells.size + rowCount - 1) / rowCount)
     }
     val extraKeysHeightDp = if (hardwareKeyboard) 0.dp else 46.dp * extraRows.size
+    // A plugin layout becomes the page's own tree; a fault in that step is the app's, so the
+    // default terminal stands in and the app hears why (spec 6.3, rule 3).
+    val pluginTree = remember(pluginLayout, landscape) {
+        pluginLayout?.let { applied ->
+            try {
+                withCrashGuard(applied.key.pluginId, GuardKind.Layout) {
+                    PluginTreeResult(applied.layout.toPageTree(applied.key.pluginId, landscape), null)
+                }
+            } catch (e: IllegalStateException) {
+                PluginTreeResult(null, e.message ?: e.javaClass.name)
+            }
+        }
+    }
+    pluginTree?.failure?.let { failure ->
+        val failedKey = checkNotNull(pluginLayout).key
+        LaunchedEffect(failedKey, failure) { onLayoutDrawFailed(failedKey, failure) }
+    }
+    val baseLayout = pluginTree?.tree ?: layout
+    val layoutPlugin = pluginLayout?.key?.pluginId?.takeIf { pluginTree?.tree != null }
     val dock = TerminalDock(
         heldImeBottomPx = terminalImeBottomPx,
         keysShown = !hardwareKeyboard,
         keysHeight = extraKeysHeightDp,
         keysBackground = extraKeysBg,
+        sessionKey = current.key,
+        topBarUnderStatusBar = layoutPlugin == null,
     )
     // The tabs under the top bar replace its sessions button only when the layout has them, so a
     // layout without them keeps switching sessions reachable.
-    val tabStripShown = showTabStrip && layout.leaves().any { it is TerminalLayoutNode.SessionTabs }
+    val tabStripShown = showTabStrip && baseLayout.leaves().any { it is TerminalLayoutNode.SessionTabs }
 
     // Folding the chrome is the layout's own fold of the top bar and the tab strip, so it shares
     // the renderer's transition and its single resize when the fold settles.
-    val shownLayout = if (chromeHidden) layout.withChromeHidden() else layout
+    val shownLayout = if (chromeHidden) baseLayout.withChromeHidden() else baseLayout
+    // A plugin layout keeps the status bar clear wherever it puts the top bar; the strip takes
+    // the bars' color, which the status bar icons are drawn for.
+    val layoutModifier = Modifier.fillMaxSize().then(
+        if (layoutPlugin != null) Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding() else Modifier,
+    ).background(terminalBg)
 
     Box(Modifier.fillMaxSize()) {
-    TerminalLayout(shownLayout, dock, layoutMotion, Modifier.fillMaxSize().background(terminalBg)) { leaf, placement, fold ->
+    GuardedLayout(layoutPlugin, shownLayout) {
+    TerminalLayout(shownLayout, dock, layoutMotion, layoutModifier) { leaf, placement, fold ->
         val modifier = placement.then(fold)
         when (leaf) {
             is TerminalLayoutNode.TopBar -> TerminalTopBar(
-                items = leaf.items,
+                entries = remember(interaction, leaf.items) {
+                    interaction.toolbar(leaf.items.map { it.toolbarId }).also { composed ->
+                        composed.ignored.forEach { Log.w(TAG, "terminal.toolbar@1 change ignored: $it") }
+                    }.entries
+                },
+                onPluginItem = ::runBinding,
                 compactLandscape = compactLandscape,
                 tabStripShown = tabStripShown,
                 title = title,
@@ -658,6 +747,11 @@ internal fun TerminalScreen(
                     gestureMode = gestureMode,
                     onToggleChrome = if (doubleTapHidesBar) ::toggleChrome else null,
                     chromeActionLabel = stringResource(if (chromeHidden) R.string.terminal_show_bar else R.string.terminal_hide_bar),
+                    gestures = interaction.gestures,
+                    onGestureAction = ::runBinding,
+                    wordCharacters = interaction.wordCharacters,
+                    onKey = onKey,
+                    keyboardHeld = keyboardHeld,
                     focusRequests = focusRequests,
                     onShowKeyboard = ::showKeyboard,
                     onPaste = ::paste,
@@ -723,7 +817,13 @@ internal fun TerminalScreen(
                     onToggleKeyboard = ::toggleKeyboard,
                 )
             }
+            // Pages are drawn in the app's colors, like the bars, not the terminal's.
+            is TerminalLayoutNode.PluginPage -> Surface(modifier, color = MaterialTheme.colorScheme.surface) {
+                pluginPage(leaf.pluginId, leaf.page, current.key, Modifier.fillMaxSize())
+            }
+            is TerminalLayoutNode.Spacer -> Box(modifier)
         }
+    }
     }
     TerminalTip(
         text = tipMessage.takeIf { tip != null },
@@ -1099,6 +1199,12 @@ private fun SessionViews(
     gestureMode: Boolean,
     onToggleChrome: (() -> Unit)?,
     chromeActionLabel: String,
+    gestures: Map<String, TerminalBinding>,
+    onGestureAction: (TerminalBinding) -> Unit,
+    wordCharacters: String,
+    onKey: ((KeyEvent) -> Boolean)?,
+    /** A plugin keeps the soft keyboard down until the person asks for it. */
+    keyboardHeld: Boolean,
     /** Each session's surface registers its requester here; the keyboard toggle focuses the current one. */
     focusRequests: MutableMap<String, FocusRequester>,
     onShowKeyboard: (String) -> Unit,
@@ -1147,7 +1253,7 @@ private fun SessionViews(
             TerminalSurface(
                 runtime = shownRuntime,
                 inputEnabled = sessionConnected && !shownAgentActive,
-                showSoftKeyboard = sessionConnected && !shownAgentActive && !hardwareKeyboard,
+                showSoftKeyboard = sessionConnected && !shownAgentActive && !hardwareKeyboard && !keyboardHeld,
                 focusRequester = requester,
                 // A tap is the terminal's own request for input: the keyboard comes back
                 // even after it was dismissed, as long as the session can take input. A
@@ -1166,16 +1272,33 @@ private fun SessionViews(
                 gestureMode = gestureMode,
                 onToggleChrome = onToggleChrome,
                 chromeActionLabel = chromeActionLabel,
+                gestures = gestures,
+                onGestureAction = onGestureAction,
+                wordCharacters = wordCharacters,
+                onKey = onKey,
                 modifier = Modifier.fillMaxSize(),
             )
         }
     }
 }
 
-/** The top bar: [items] in their order, each drawn only when it can act in this window and session. */
+/** A plugin layout drawn as guarded work for its plugin (S-1); the default terminal is the app's own. */
+@Composable
+private fun GuardedLayout(pluginId: String?, tree: TerminalLayoutNode, content: @Composable () -> Unit) {
+    if (pluginId == null) content() else CrashGuarded(pluginId, GuardKind.Layout, tree) { content() }
+}
+
+/** A plugin layout as the page's tree, or why the app could not make it one. */
+private class PluginTreeResult(val tree: TerminalLayoutNode?, val failure: String?)
+
+private const val TAG = "TerminalScreen"
+
+/** The top bar: [entries] in their order, each drawn only when it can act in this window and session. */
 @Composable
 private fun TerminalTopBar(
-    items: List<TopBarItem>,
+    /** The items after the plugins' toolbar changes, in reading order. */
+    entries: List<ToolbarEntry>,
+    onPluginItem: (TerminalBinding) -> Unit,
     compactLandscape: Boolean,
     /** Whether the layout's session tabs are on screen under the bar. */
     tabStripShown: Boolean,
@@ -1204,14 +1327,31 @@ private fun TerminalTopBar(
 ) {
     // Compact phone landscape embeds SessionTabStrip right inside the single 44dp top bar so
     // tabs stay expanded without sacrificing a second row of vertical terminal space.
-    val inlineTabs = compactLandscape && TopBarItem.Title in items
+    val inlineTabs = compactLandscape && ToolbarEntry.App(TopBarItem.Title.toolbarId) in entries
     Surface(color = MaterialTheme.colorScheme.surface, modifier = modifier) {
         Row(
             fold.fillMaxWidth().statusBarsPadding().heightIn(min = if (compactLandscape) 44.dp else 64.dp).padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            items.forEach { item ->
+            entries.forEach { entry ->
+                val item = when (entry) {
+                    is ToolbarEntry.App -> TopBarItem.ofToolbarId(entry.id)
+                    is ToolbarEntry.Plugin -> {
+                        val label = entry.label.resolve()
+                        val binding = TerminalBinding(entry.pluginId, entry.action)
+                        val icon = entry.icon
+                        if (icon != null) {
+                            ActionIconButton(onClick = { onPluginItem(binding) }) {
+                                AppIcon(icon.drawableRes, description = label)
+                            }
+                        } else {
+                            ActionTextButton(onClick = { onPluginItem(binding) }) { Text(label, maxLines = 1) }
+                        }
+                        null
+                    }
+                }
                 when (item) {
+                    null -> Unit
                     TopBarItem.Back -> ActionIconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp)) {
                         AppIcon(R.drawable.ic_back, description = stringResource(R.string.back))
                     }

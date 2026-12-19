@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins
 
+import dev.zerotermux.plugins.layout.TerminalLayoutProblem
 import dev.zerotermux.plugins.deps.PluginDependencyResolution
 import dev.zerotermux.plugins.deps.UnmetDependency
 
@@ -79,4 +80,7 @@ internal sealed interface PluginRejectDetail {
      * location inside the file, what is wrong and how to fix it.
      */
     data class InvalidPageFile(val path: String, val problems: List<PluginPageProblem>) : PluginRejectDetail
+
+    /** A package terminal layout cannot be drawn; [problems] locate each fault inside [path]. */
+    data class InvalidLayoutFile(val path: String, val problems: List<TerminalLayoutProblem>) : PluginRejectDetail
 }

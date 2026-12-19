@@ -9,6 +9,9 @@ import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.PluginDataFileKind
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginPageProblem
+import dev.zerotermux.plugins.layout.TerminalLayoutCheck
+import dev.zerotermux.plugins.layout.TerminalLayoutProblem
+import dev.zerotermux.plugins.layout.TerminalLayoutTargets
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -113,6 +116,12 @@ internal object PluginPackages {
          * location inside the file, what is wrong and how to fix it.
          */
         data class InvalidPageFile(val path: String, val problems: List<PluginPageProblem>) : PackageResult
+
+        /**
+         * A `terminalLayouts[].file` cannot be drawn (protocol 3 spec 6.2); [problems] locate
+         * each fault in the file, the first being the one to fix first.
+         */
+        data class InvalidLayoutFile(val path: String, val problems: List<TerminalLayoutProblem>) : PackageResult
 
         /** Any other filesystem or archive I/O failure. */
         data class IoError(val message: String) : PackageResult
@@ -485,6 +494,21 @@ internal object PluginPackages {
                 }
             }
         }
+        // A package layout either draws or the package is refused: only layouts a program
+        // pushes are checked as they arrive and fall back on the option instead.
+        if (contributions.terminalLayouts.isNotEmpty()) {
+            val targets = TerminalLayoutTargets((contributions.panels.map { it.id } + contributions.pages.map { it.id }).toSet())
+            contributions.terminalLayouts.forEach { layout ->
+                val check = TerminalLayouts.check(entryText(archive, layout.file) ?: "", targets)
+                if (check is TerminalLayoutCheck.Invalid) {
+                    logWarn(
+                        "plugin ${manifest.id} layout '${layout.file}' cannot be drawn: " +
+                            check.problems.joinToString { "${it.kind} at ${it.path.ifEmpty { "(document)" }}" },
+                    )
+                    return PackageResult.InvalidLayoutFile(layout.file, check.problems)
+                }
+            }
+        }
         // Invalid or missing icon files are logged with the concrete reason; the plugin still
         // installs and falls back to its initial avatar.
         manifest.icon?.let { iconPath ->
@@ -643,6 +667,7 @@ internal object PluginPackages {
                 add(it.file)
                 add(it.script)
             }
+            contributions.terminalLayouts.forEach { add(it.file) }
             contributions.infoRows.forEach { add(it.script) }
             contributions.runtimes.forEach {
                 add(it.create)
