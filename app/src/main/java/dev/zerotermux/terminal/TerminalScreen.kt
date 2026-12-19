@@ -123,12 +123,16 @@ import dev.zerotermux.common.actionRepeatableRow
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.actionSelection
 import dev.zerotermux.common.facts
+import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.rememberCopyConfirmation
 import dev.zerotermux.common.rememberNow
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.plugins.PluginTerminalColors
+import dev.zerotermux.plugins.ExtraKeySpec
+import dev.zerotermux.plugins.PluginExtraKey
 import dev.zerotermux.plugins.TerminalPluginAction
+import dev.zerotermux.plugins.TerminalPluginStatus
 import dev.zerotermux.plugins.ui.PluginSourceLine
 import dev.zerotermux.plugins.ui.resolve
 import org.connectbot.terminal.ImeShortcutInputMode
@@ -236,6 +240,17 @@ internal fun TerminalScreen(
     onPluginAction: (TerminalPluginAction) -> Unit = {},
     /** Whether a plugin action's script is still running; running entries show progress and refuse re-entry. */
     pluginActionRunning: (TerminalPluginAction) -> Boolean = { false },
+    /** Keys plugins append after the selected layout; text keys are typed, the rest go to [onPluginKey]. */
+    pluginKeys: List<PluginExtraKey> = emptyList(),
+    /** Runs a script or page key; the app layer starts it like a menu entry. */
+    onPluginKey: (PluginExtraKey) -> Unit = {},
+    /** Whether a script key's run is still going; the key shows progress and refuses a second press. */
+    pluginKeyRunning: (PluginExtraKey) -> Boolean = { false },
+    /** Status lines this session's plugins publish, shown under the top bar. */
+    pluginStatuses: List<TerminalPluginStatus> = emptyList(),
+    /** Whether a status names something to open; only such rows react to a tap. */
+    pluginStatusOpens: (TerminalPluginStatus) -> Boolean = { false },
+    onPluginStatus: (TerminalPluginStatus) -> Unit = {},
     /** Opens a problem report for an AI failure on the app's side; null hides the entry. */
     onReportAi: ((AiFailure) -> Unit)? = null,
     /** Shows the screen reader's review and input controls under the terminal. */
@@ -483,7 +498,25 @@ internal fun TerminalScreen(
         if (imeVisible) hideKeyboard() else showKeyboard()
     }
 
-    val extraRows = if (landscape) listOf(extraKeyRows.flatten()) else extraKeyRows
+    // Plugin keys follow the layout in manifest order. Portrait puts them on rows of their own,
+    // as wide as the layout's widest row, so a long list never squeezes the layout's keys;
+    // landscape has one row anyway.
+    val pluginCells = pluginKeys.map { key ->
+        when (val spec = key.spec) {
+            is ExtraKeySpec.Text -> ExtraCell(spec.text)
+            is ExtraKeySpec.Script -> ExtraCell(spec.label?.resolve().orEmpty(), key, spec.icon?.drawableRes, key.plugin.manifest.name.resolve())
+            is ExtraKeySpec.Page -> ExtraCell(spec.label?.resolve().orEmpty(), key, spec.icon?.drawableRes, key.plugin.manifest.name.resolve())
+        }
+    }
+    val layoutCells = extraKeyRows.map { row -> row.map { ExtraCell(it) } }
+    val extraRows = if (landscape) {
+        listOf(layoutCells.flatten() + pluginCells)
+    } else {
+        val widest = maxOf(extraKeyRows.maxOfOrNull { it.size } ?: 0, 4)
+        val rowCount = (pluginCells.size + widest - 1) / widest
+        // Equal rows, so a short last row does not stretch its keys across the screen.
+        layoutCells + if (rowCount == 0) emptyList() else pluginCells.chunked((pluginCells.size + rowCount - 1) / rowCount)
+    }
     val extraKeysHeightDp = if (hardwareKeyboard) 0.dp else 46.dp * extraRows.size
     val terminalBottomInsetDp = with(density) {
         maxOf(terminalImeBottomPx, navInsets.getBottom(density)).toDp()
@@ -651,6 +684,8 @@ internal fun TerminalScreen(
             }
         }
 
+        PluginStatusRows(pluginStatuses, pluginStatusOpens, onPluginStatus)
+
         Reveal(visible = showTabStrip) {
             SessionTabStrip(tabs, current.key, waitingBadges, clipboard.copied, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
         }
@@ -787,13 +822,29 @@ internal fun TerminalScreen(
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 extraRows.forEach { row ->
                     Row(Modifier.weight(1f).fillMaxWidth()) {
-                        row.forEach { key ->
+                        row.forEach { cell ->
+                            val pluginKey = cell.pluginKey
+                            val busy = pluginKey != null && pluginKeyRunning(pluginKey)
                             ExtraKey(
-                                key,
-                                active = (key == "CTRL" && runtime?.modifierManager?.ctrl == true) ||
-                                    (key == "ALT" && runtime?.modifierManager?.alt == true),
+                                cell.label,
+                                active = (cell.label == "CTRL" && runtime?.modifierManager?.ctrl == true) ||
+                                    (cell.label == "ALT" && runtime?.modifierManager?.alt == true),
                                 activeBackground = extraKeyActiveBg,
-                                onClick = { pressKey(key) },
+                                onClick = if (pluginKey == null) {
+                                    { pressKey(cell.label) }
+                                } else {
+                                    {
+                                        // Scripts and pages are not session input, so a running AI command
+                                        // or a dropped link does not block them.
+                                        if (!busy) {
+                                            if (keyVibrate) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                            onPluginKey(pluginKey)
+                                        }
+                                    }
+                                },
+                                icon = cell.icon,
+                                spokenLabel = cell.label.ifEmpty { cell.pluginName },
+                                busy = busy,
                                 color = terminalFg,
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
@@ -984,9 +1035,15 @@ private fun ExtraKey(
     onClick: () -> Unit,
     color: Color,
     modifier: Modifier,
+    /** A plugin key's own icon, drawn in place of its label. */
+    icon: Int? = null,
+    /** What a screen reader says for a key whose label is not its name; null speaks [label]. */
+    spokenLabel: String? = null,
+    /** A script key whose run has not finished: progress replaces the face. */
+    busy: Boolean = false,
 ) {
     // Screen readers get the key's full name; arrows and abbreviations read poorly on their own.
-    val spoken = when (label) {
+    val spoken = spokenLabel ?: when (label) {
         "↑" -> stringResource(R.string.key_up)
         "↓" -> stringResource(R.string.key_down)
         "←" -> stringResource(R.string.key_left)
@@ -1011,7 +1068,72 @@ private fun ExtraKey(
         },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = TerminalTextStyle.copy(fontSize = 12.sp), color = color, maxLines = 1)
+        when {
+            busy -> CircularProgressIndicator(Modifier.size(INLINE_PROGRESS_SIZE), strokeWidth = 2.dp, color = color)
+            icon != null -> androidx.compose.material3.Icon(
+                androidx.compose.ui.res.painterResource(icon),
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(20.dp),
+            )
+            else -> Text(label, style = TerminalTextStyle.copy(fontSize = 12.sp), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** One cell of the keys row: a built-in or layout key by [label], or a plugin's script or page key. */
+private data class ExtraCell(
+    val label: String,
+    val pluginKey: PluginExtraKey? = null,
+    val icon: Int? = null,
+    val pluginName: String = "",
+)
+
+/**
+ * One row per plugin under the top bar, each saying whose line it is because the app writes the
+ * source, not the plugin. A line with something to open is a button. The block grows and fades
+ * with the first line and the last; the text itself changes in place, since a status may
+ * change every few seconds and animating each change would flicker.
+ */
+@Composable
+private fun PluginStatusRows(
+    statuses: List<TerminalPluginStatus>,
+    opens: (TerminalPluginStatus) -> Boolean,
+    onOpen: (TerminalPluginStatus) -> Unit,
+) {
+    // Keep the last rows on screen while the block shrinks away.
+    var shown by remember { mutableStateOf(statuses) }
+    SideEffect { if (statuses.isNotEmpty()) shown = statuses }
+    Reveal(visible = statuses.isNotEmpty(), label = "plugin status") {
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxWidth().animateContentSize(tween(SHORT_UI_TRANSITION_MS))) {
+                shown.forEach { status ->
+                    key(status.pluginId) {
+                        val tappable = opens(status)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .then(if (tappable) Modifier.actionRow(onClick = { onOpen(status) }) else Modifier)
+                                .heightIn(min = 40.dp)
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                facts(status.status, keepTogether(status.pluginName.resolve())),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (tappable) {
+                                AppIcon(R.drawable.ic_chevron)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

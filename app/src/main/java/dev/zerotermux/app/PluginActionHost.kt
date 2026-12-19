@@ -18,13 +18,16 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.profileFor
 import dev.zerotermux.plugins.EnvironmentPluginAction
+import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginCallResult
+import dev.zerotermux.plugins.PluginExtraKey
 import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.PluginUiTarget
 import dev.zerotermux.plugins.TerminalPluginAction
+import dev.zerotermux.plugins.TerminalPluginStatus
 import dev.zerotermux.plugins.failureId
 import dev.zerotermux.plugins.uiTarget
 import dev.zerotermux.plugins.ui.PluginApplyDialog
@@ -52,6 +55,34 @@ internal data class PluginActionRequest(
 internal fun TerminalPluginAction.request(environment: LinuxEnvironment) = PluginActionRequest(
     plugin, environment, action.id, action.title, action.script, action.run, target,
 )
+
+/** A script or page key as the same request a menu entry makes; text keys have none. */
+internal fun PluginExtraKey.request(environment: LinuxEnvironment): PluginActionRequest? {
+    val id = "$additionId#$index"
+    return when (val key = spec) {
+        is ExtraKeySpec.Text -> null
+        is ExtraKeySpec.Script ->
+            PluginActionRequest(plugin, environment, id, key.label ?: plugin.manifest.name, key.script, key.run, null)
+        is ExtraKeySpec.Page ->
+            PluginActionRequest(plugin, environment, id, key.label ?: plugin.manifest.name, null, null, target)
+    }
+}
+
+/**
+ * What a tap on a status row starts: the plugin's terminal action of that id, else the page or
+ * panel of that id. Null when the status names nothing runnable, so the row stays plain text.
+ */
+internal fun TerminalPluginStatus.request(
+    plugins: List<InstalledPlugin>,
+    actions: List<TerminalPluginAction>,
+    environment: LinuxEnvironment,
+): PluginActionRequest? {
+    val id = action ?: return null
+    actions.firstOrNull { it.plugin.id == pluginId && it.action.id == id }?.let { return it.request(environment) }
+    val plugin = plugins.firstOrNull { it.id == pluginId } ?: return null
+    val target = plugin.manifest.uiTarget(id) ?: return null
+    return PluginActionRequest(plugin, environment, id, plugin.manifest.name, null, null, target)
+}
 
 internal fun EnvironmentPluginAction.request(environment: LinuxEnvironment) = PluginActionRequest(
     plugin, environment, action.id, action.title, action.script, action.run, target,
