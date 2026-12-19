@@ -37,11 +37,12 @@ AI translation or review is fine, but read it yourself: wording should follow th
 
 You may use AI tools to write code, documents, and designs; you do not need to say which tool you used. But the person submitting the PR must:
 
+- have the AI read the whole project before starting: all documents and source code (excluding build output and the third-party content under `upstream/`), so it knows the existing implementation before proposing a change. Changes written after reading only a few related files often rebuild features that already exist;
 - have run and verified the changes personally, not just read the code the AI produced;
 - be able to explain the reason for every change and respond to review comments;
 - be responsible for the changes, including the problems they cause.
 
-Changes that were not verified will be closed.
+Changes made without reading the project, or not verified, will be closed.
 
 ## License
 

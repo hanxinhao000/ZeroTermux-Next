@@ -15,6 +15,8 @@
 
 ## 自查 / Checklist
 
+- [ ] 用了 AI 工具时，动手前已让它读完整个项目的文档和源码
+  If AI tools were used, they read all of the project's documents and source code before starting
 - [ ] 我亲自运行并验证过这些改动，能解释每一处修改，并对它负责
   I ran and verified these changes myself, can explain each modification, and am responsible for them
 - [ ] `./gradlew :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkNativeAlignment` 通过，没有新增 lint 错误
