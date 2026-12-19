@@ -94,6 +94,17 @@
       "modified": false
     },
     {
+      "id": "quickjs-ng",
+      "name": "QuickJS-ng",
+      "purpose": { "en": "JavaScript engine for plugin intercepts on the terminal, run in an isolated process", "zh": "插件终端拦截所用的 JavaScript 引擎，在隔离进程中运行" },
+      "license": "MIT",
+      "licenseText": "MIT.txt",
+      "source": "https://github.com/quickjs-ng/quickjs",
+      "version": "v0.18.0",
+      "upstream": "quickjs-ng",
+      "modified": false
+    },
+    {
       "id": "termux-bootstrap",
       "name": "Termux bootstrap",
       "purpose": { "en": "Base filesystems and package archives bundled inside the app", "zh": "随应用分发的基础文件系统与软件包归档" },

@@ -795,6 +795,9 @@ def ndk_target(arch):
 #   "cpp_sources" globs for C++ sources, compiled by clang++ ("shared" tool)
 #   "includes"    include directories relative to the source root (-I)
 #   "libs"        library names to link with -l ("shared" tool)
+#   "project_sources"  globs for C sources of this repository (repo-relative),
+#                 compiled into the same shared library ("shared" tool); used by
+#                 quickjs-ng, whose JNI glue is this project's own code
 #   "sources_out" {"java", "res", "dest"}: copy the patched tree's Kotlin
 #                 sources and resources into dest (repo-relative, gitignored)
 #                 so Gradle can compile them; used by termlib, whose AAR
@@ -837,6 +840,19 @@ GIT_SOURCE_BUILD = {
             "res": "lib/src/main/res",
             "dest": "app/build/upstream-src/termlib",
         },
+    },
+    "quickjs-ng": {
+        "tool": "shared",
+        "arches": ["aarch64"],
+        # The engine without quickjs-libc: no std or os module reaches files or processes.
+        "sources": ["quickjs.c", "libregexp.c", "libunicode.c", "dtoa.c"],
+        "project_sources": ["app/src/main/cpp/js/*.c"],
+        "includes": ["."],
+        "defines": ["_GNU_SOURCE"],
+        "libs": ["m"],
+        "ldflags": ["-Wl,-z,max-page-size=16384"],
+        "output": "libztjs.so",
+        "elf": "shared",
     },
     "proot": {
         "tool": "make",
@@ -1151,6 +1167,7 @@ def build_shared_source(src_dir, clang, clangxx, arch, spec, name):
     """Compile [spec]'s C sources with clang and C++ sources with clang++
     into one shared library below build/<arch>/."""
     c_sources = glob_sources(src_dir, name, spec["sources"])
+    c_sources += glob_sources(ROOT, name, spec.get("project_sources", []))
     cpp_sources = glob_sources(src_dir, name, spec.get("cpp_sources", []))
     build_dir = src_dir / "build" / arch
     build_dir.mkdir(parents=True, exist_ok=True)
@@ -1181,8 +1198,11 @@ def build_shared_source(src_dir, clang, clangxx, arch, spec, name):
             fail(f"clang++ exited with status {result.returncode} for {arch}: {source.name}")
         objects.append(obj)
     binary = build_dir / spec["output"]
+    # Without C++ objects clang links: clang++ would add libc++_shared.so, which the app
+    # does not ship.
+    linker = clangxx if cpp_sources else clang
     cmd = [
-        str(clangxx),
+        str(linker),
         f"--target={ndk_target(arch)}",
         "-shared",
         "-Wl,--gc-sections", "-Wl,--build-id=sha1",
@@ -1192,10 +1212,10 @@ def build_shared_source(src_dir, clang, clangxx, arch, spec, name):
         *(str(obj) for obj in objects),
         *(f"-l{lib}" for lib in spec.get("libs", [])),
     ]
-    print(f"building {name} for {arch}: {clangxx} --target={ndk_target(arch)}")
+    print(f"building {name} for {arch}: {linker} --target={ndk_target(arch)}")
     result = subprocess.run(cmd, cwd=src_dir)
     if result.returncode != 0:
-        fail(f"clang++ exited with status {result.returncode} for {arch}")
+        fail(f"{Path(linker).name} exited with status {result.returncode} for {arch}")
     if not binary.is_file():
         fail(f"expected build output {binary} was not produced")
     return binary
@@ -1747,6 +1767,14 @@ def build_source_package(reg, out_dir):
                     tar.add(
                         patch,
                         arcname=f"{prefix}/zerotermux-next/patches/{patch.name}",
+                        recursive=False,
+                    )
+            # This project's own sources compiled into the same library (its JNI glue).
+            for pattern in GIT_SOURCE_BUILD.get(name, {}).get("project_sources", []):
+                for path in sorted(ROOT.glob(pattern)):
+                    tar.add(
+                        path,
+                        arcname=f"{prefix}/zerotermux-next/{path.relative_to(ROOT).as_posix()}",
                         recursive=False,
                     )
     print(f"{name}: {target}")
