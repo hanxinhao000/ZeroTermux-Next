@@ -861,7 +861,7 @@ internal class PluginStore(
     }
 
     private fun parseManifest(json: String): ManifestResult =
-        parsePluginManifest(json, BuildConfig.VERSION_CODE).also { result ->
+        readPluginManifest(json, BuildConfig.VERSION_CODE).also { result ->
             // The interface shows one rejection reason; every problem the parser found
             // still lands in the log so a plugin author can see all of them at once.
             // Logcat is best-effort: the android.jar stubs unit tests run against throw here.

@@ -34,7 +34,7 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.data.ManifestResult
 import dev.zerotermux.plugins.compareVersions
-import dev.zerotermux.plugins.data.parsePluginManifest
+import dev.zerotermux.plugins.data.readPluginManifest
 
 /**
  * catalog.json and catalog.json.sig at the root of the download site (doc/runtime.md, Download
@@ -399,7 +399,7 @@ internal object CatalogStore {
     ): CatalogItem? {
         val manifestJson = item.opt("manifest") as? JSONObject ?: return reject("invalid manifest")
         val manifest = when (val result =
-            parsePluginManifest(manifestJson.toString(), BuildConfig.VERSION_CODE)) {
+            readPluginManifest(manifestJson.toString(), BuildConfig.VERSION_CODE)) {
             is ManifestResult.Success -> result.manifest
             is ManifestResult.Failure, is ManifestResult.NewerAppRequired ->
                 return reject("invalid manifest")
