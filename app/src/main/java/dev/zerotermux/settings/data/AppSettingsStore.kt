@@ -44,6 +44,10 @@ internal class AppSettingsStore(private val preferences: SharedPreferences) {
     private val gestureModeState = MutableStateFlow(preferences.getBoolean(KEY_GESTURE_MODE, false))
     val gestureMode: StateFlow<Boolean> = gestureModeState.asStateFlow()
 
+    /** Whether a double tap on the terminal hides the top bar instead of selecting a word; kept on this device like the other terminal switches. */
+    private val doubleTapChromeState = MutableStateFlow(preferences.getBoolean(KEY_DOUBLE_TAP_CHROME, false))
+    val doubleTapChrome: StateFlow<Boolean> = doubleTapChromeState.asStateFlow()
+
     private val navigationState = MutableStateFlow(readNavigation())
     val navigation: StateFlow<NavigationSettings> = navigationState.asStateFlow()
 
@@ -86,6 +90,11 @@ internal class AppSettingsStore(private val preferences: SharedPreferences) {
         preferences.edit { putBoolean(KEY_GESTURE_MODE, enabled) }
     }
 
+    fun setDoubleTapChrome(enabled: Boolean) {
+        doubleTapChromeState.value = enabled
+        preferences.edit { putBoolean(KEY_DOUBLE_TAP_CHROME, enabled) }
+    }
+
     private fun readAppearance(): AppearanceSettings {
         val savedMode = preferences.getString("mode", null)
         val savedColor = preferences.getString("color", null)
@@ -115,6 +124,7 @@ internal class AppSettingsStore(private val preferences: SharedPreferences) {
         const val KEY_BELL_VIBRATE = "terminal_bell_vibrate"
         const val KEY_KEY_VIBRATE = "terminal_key_vibrate"
         const val KEY_GESTURE_MODE = "terminal_gesture_mode"
+        const val KEY_DOUBLE_TAP_CHROME = "terminal_double_tap_chrome"
     }
 }
 

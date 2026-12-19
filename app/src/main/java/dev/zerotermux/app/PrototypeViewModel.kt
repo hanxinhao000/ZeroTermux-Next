@@ -153,6 +153,7 @@ import dev.zerotermux.settings.AppearanceSettings
 import dev.zerotermux.settings.NavigationSettings
 import dev.zerotermux.settings.data.AppSettings
 import dev.zerotermux.settings.data.PermissionReminders
+import dev.zerotermux.terminal.data.TerminalTips
 import dev.zerotermux.ssh.SshAuthFlow
 import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.ssh.SshHost
@@ -347,6 +348,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val permissionReminders = PermissionReminders(
         application.getSharedPreferences("permissions", Context.MODE_PRIVATE),
     )
+    val terminalTips = TerminalTips(
+        application.getSharedPreferences("terminal_tips", Context.MODE_PRIVATE),
+    )
     val sync = LocalSyncSettings.shared(application)
     /** Sync secrets (WebDAV password, Workers token) sealed like SSH key material, never in config. */
     val syncSecrets = AndroidSyncSecrets.shared(application)
@@ -441,6 +445,11 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
     /** Whether optional terminal gesture mode (swipe up/down for arrows, double-tap for Tab) is enabled. */
     val gestureMode = appSettings.gestureMode
+
+    /** Whether a double tap on the terminal hides the top bar. */
+    val doubleTapChrome = appSettings.doubleTapChrome
+
+    fun setDoubleTapChrome(enabled: Boolean) = appSettings.setDoubleTapChrome(enabled)
 
     fun setMotionScale(factor: Float) = appSettings.setMotionScale(factor)
 

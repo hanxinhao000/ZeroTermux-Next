@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +46,8 @@ import dev.zerotermux.files.SharedFiles
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.ui.SshHostIcon
 import dev.zerotermux.ssh.ui.endpoint
+import androidx.compose.foundation.layout.WindowInsets
+import dev.zerotermux.common.appBottomBar
 
 /**
  * “Send to”: what the system share sheet handed over, then where it goes. The first step lists the
@@ -79,7 +80,7 @@ internal fun SendToPage(
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp), browseOnly = true)
                 HorizontalDivider()
                 Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-                    FormActions(Modifier.fillMaxWidth().windowInsetsPadding(NavigationBarDefaults.windowInsets).padding(16.dp)) {
+                    FormActions(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.appBottomBar).padding(16.dp)) {
                         ActionTextButton(
                             onClick = onNewFolder,
                             enabled = shown.content is PaneContent.Listed && shown.canCreate,

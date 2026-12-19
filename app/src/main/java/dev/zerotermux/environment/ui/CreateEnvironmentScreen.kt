@@ -95,6 +95,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.flow.StateFlow
+import androidx.compose.foundation.layout.WindowInsets
+import dev.zerotermux.common.appSystemBars
 
 private enum class CreationStage { Sources, CloudCatalog, LocalFile, Review, Transfer }
 private enum class CreationSource { Cloud, Local }
@@ -380,6 +382,7 @@ internal fun CreateEnvironmentScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.appSystemBars,
         topBar = {
             AppTopBar(
                 title = stringResource(heading),

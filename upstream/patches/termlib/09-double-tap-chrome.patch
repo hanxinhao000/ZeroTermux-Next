@@ -1,0 +1,122 @@
+diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+--- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
++++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+@@ -330,6 +330,10 @@ private const val DOUBLE_UNDERLINE_SPACING = 2f
+  *                      drags starting in the left third, once per five measured text rows. Null keeps
+  *                      normal scrollback everywhere. Selection and pinch zoom take priority; paging
+  *                      does not scroll local history or fling. Upward drags emit PAGEDOWN.
++ * @param onToggleChrome Optional callback for a double tap (unused in gesture mode, where a
++ *                       double tap sends Tab). Never called while the program reports the mouse, so those
++ *                       taps reach it. While it is set a double tap no longer selects a word; a long press does.
++ * @param toggleChromeLabel Label of the screen reader action that calls [onToggleChrome], since a double tap is the reader's own gesture.
+  * @param onInterceptKey Optional callback to intercept raw Compose KeyEvents before the terminal emulator handles them. Return true to consume the event.
+  * @param accessibilityOptions Preferences for feedback, initial accessibility focus, and visible review controls.
+  * @param onAccessibilityControllerAvailable Receives main-thread controls for frozen output review.
+@@ -365,6 +369,8 @@ fun Terminal(
+     gestureMode: Boolean = false,
+     onGestureKey: (String) -> Unit = {},
+     onPageGesture: ((Int) -> Unit)? = null,
++    onToggleChrome: (() -> Unit)? = null,
++    toggleChromeLabel: String = "",
+     accessibilityOptions: TerminalAccessibilityOptions = TerminalAccessibilityOptions(),
+     onAccessibilityControllerAvailable: ((TerminalAccessibilityController) -> Unit)? = null,
+     accessibilityState: TerminalAccessibilityState? = null,
+@@ -404,6 +410,8 @@ fun Terminal(
+         gestureMode = gestureMode,
+         onGestureKey = onGestureKey,
+         onPageGesture = onPageGesture,
++        onToggleChrome = onToggleChrome,
++        toggleChromeLabel = toggleChromeLabel,
+         accessibilityOptions = accessibilityOptions,
+         onAccessibilityControllerAvailable = onAccessibilityControllerAvailable,
+         accessibilityState = accessibilityState,
+@@ -510,6 +518,8 @@ internal fun TerminalWithAccessibility(
+     gestureMode: Boolean = false,
+     onGestureKey: (String) -> Unit = {},
+     onPageGesture: ((Int) -> Unit)? = null,
++    onToggleChrome: (() -> Unit)? = null,
++    toggleChromeLabel: String = "",
+     accessibilityOptions: TerminalAccessibilityOptions = TerminalAccessibilityOptions(),
+     onAccessibilityControllerAvailable: ((TerminalAccessibilityController) -> Unit)? = null,
+     accessibilityState: TerminalAccessibilityState? = null,
+@@ -532,6 +542,7 @@ internal fun TerminalWithAccessibility(
+     val currentGestureMode by rememberUpdatedState(gestureMode)
+     val currentOnGestureKey by rememberUpdatedState(onGestureKey)
+     val currentOnTerminalTap by rememberUpdatedState(onTerminalTap)
++    val currentOnToggleChrome by rememberUpdatedState(onToggleChrome)
+     val currentOnHyperlinkClick by rememberUpdatedState(onHyperlinkClick)
+     val currentOnInterceptKey by rememberUpdatedState(onInterceptKey)
+     val currentKeyboardEnabled by rememberUpdatedState(keyboardEnabled)
+@@ -1281,7 +1292,9 @@ internal fun TerminalWithAccessibility(
+                             val isDoubleTap = (down.uptimeMillis - tapTracker.lastTimestamp) < viewConfiguration.doubleTapTimeoutMillis &&
+                                 (down.position - tapTracker.lastPosition).getDistanceSquared() < touchSlopSquared
+ 
+-                            if (isDoubleTap && !currentGestureMode) {
++                            // With a toggle callback a double tap is acted on at release instead, once the
++                            // gesture is known to be a plain tap rather than a long press or drag.
++                            if (isDoubleTap && !currentGestureMode && currentOnToggleChrome == null) {
+                                 gestureType = GestureType.Selection
+                                 val target = selectionPoint(down.position)
+                                 val tapCol = (target.x / baseCharWidth).toInt()
+@@ -1791,6 +1804,9 @@ internal fun TerminalWithAccessibility(
+                                             terminalEmulator.dispatchMouseMove(tapRow, tapCol, 0)
+                                             terminalEmulator.dispatchMouseButton(1, true, 0)
+                                             terminalEmulator.dispatchMouseButton(1, false, 0)
++                                        } else if (isDoubleTap && !currentGestureMode && currentOnToggleChrome != null) {
++                                            currentOnToggleChrome?.invoke()
++                                            tapTracker.lastTimestamp = 0L
+                                         } else {
+                                             val isDoubleTap = currentGestureMode &&
+                                                 tapTracker.lastTimestamp != 0L &&
+@@ -1986,6 +2002,8 @@ internal fun TerminalWithAccessibility(
+                         view.onMessage = { accessibilityMessage = TerminalAccessibilityMessage(it) }
+                         view.onSearch = { searchRequested = true }
+                         view.onCompose = if (keyboardEnabled) openCommandEditor else null
++                        view.onToggleChrome = currentOnToggleChrome
++                        view.toggleChromeLabel = toggleChromeLabel
+                         view.onLink = currentOnHyperlinkClick
+                         view.visualColumn = { row, column -> textPaint.visualColumn(if (review.isReviewing) review.screenState else liveScreenState, row, column, baseCharWidth) }
+                         view.logicalColumn = { row, column -> textPaint.logicalColumn(if (review.isReviewing) review.screenState else liveScreenState, row, column, baseCharWidth) }
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt b/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt
+@@ -112,6 +112,8 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
+     var onMoveSearchMatch: ((Int) -> Unit)? = null
+     var onSearch: () -> Unit = {}
+     var onCompose: (() -> Unit)? = null
++    var onToggleChrome: (() -> Unit)? = null
++    var toggleChromeLabel: String = ""
+     var onMessage: (String) -> Unit = {}
+     var onLink: (String) -> Unit = {}
+ 
+@@ -502,6 +504,11 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
+                     return focusRow(target)
+                 }
+ 
++                R.id.terminal_a11y_toggle_chrome -> {
++                    onToggleChrome?.invoke() ?: return false
++                    return true
++                }
++
+                 R.id.terminal_a11y_describe -> {
+                     if (row == null) return false
+                     val types = document.lines[row].semanticSegments.map { it.semanticType }.distinct()
+@@ -680,6 +687,7 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
+             node.addAction(AccessibilityActionCompat.ACTION_COPY)
+         }
+         if (onCompose != null) add(R.id.terminal_a11y_compose, R.string.terminal_a11y_compose)
++        if (onToggleChrome != null) node.addAction(AccessibilityActionCompat(R.id.terminal_a11y_toggle_chrome, toggleChromeLabel))
+         if (document.lastOutput() != null) {
+             add(R.id.terminal_a11y_last_output, R.string.terminal_a11y_last_output)
+             add(R.id.terminal_a11y_copy_output, R.string.terminal_a11y_copy_output)
+diff --git a/lib/src/main/res/values/accessibility.xml b/lib/src/main/res/values/accessibility.xml
+--- a/lib/src/main/res/values/accessibility.xml
++++ b/lib/src/main/res/values/accessibility.xml
+@@ -86,6 +86,7 @@
+     <item name="terminal_a11y_previous_prompt" type="id" />
+     <item name="terminal_a11y_next_prompt" type="id" />
+     <item name="terminal_a11y_describe" type="id" />
++    <item name="terminal_a11y_toggle_chrome" type="id" />
+     <item name="terminal_a11y_open_link" type="id" />
+     <!-- Menu and screen reader action that moves one terminal line backward in review. -->
+     <string name="terminal_a11y_previous_line">Previous line</string>

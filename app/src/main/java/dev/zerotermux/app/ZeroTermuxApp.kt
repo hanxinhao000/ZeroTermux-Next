@@ -173,6 +173,8 @@ import dev.zerotermux.plugins.settings
 import androidx.compose.runtime.key
 import dev.zerotermux.access.ui.McpConfirmationDialog
 import dev.zerotermux.common.facts
+import androidx.compose.foundation.layout.WindowInsets
+import dev.zerotermux.common.appSystemBars
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -356,6 +358,8 @@ internal fun ZeroTermuxApp(
     val terminalBellVibrate by model.bellVibrate.collectAsStateWithLifecycle()
     val terminalKeyVibrate by model.keyVibrate.collectAsStateWithLifecycle()
     val terminalGestureMode by model.gestureMode.collectAsStateWithLifecycle()
+    val terminalDoubleTapChrome by model.doubleTapChrome.collectAsStateWithLifecycle()
+    val shownTerminalTips by model.terminalTips.shown.collectAsStateWithLifecycle()
     val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
     val terminalStatuses by model.terminalPluginStatuses.collectAsStateWithLifecycle()
     val extraKeyRows = keyLayouts.firstOrNull { it.key == keySelection }?.rows ?: ExtraKeyRows
@@ -1145,6 +1149,9 @@ internal fun ZeroTermuxApp(
                         bellVibrate = terminalBellVibrate,
                         keyVibrate = terminalKeyVibrate,
                         gestureMode = terminalGestureMode,
+                        doubleTapHidesBar = terminalDoubleTapChrome,
+                        shownTips = shownTerminalTips,
+                        onTipShown = model.terminalTips::markShown,
                         accessibilityControls = terminalA11yControls,
                         onFontSize = model.plugins::setFontSize,
                         pluginActions = pluginActions,
@@ -1197,6 +1204,9 @@ internal fun ZeroTermuxApp(
                         bellVibrate = terminalBellVibrate,
                         keyVibrate = terminalKeyVibrate,
                         gestureMode = terminalGestureMode,
+                        doubleTapHidesBar = terminalDoubleTapChrome,
+                        shownTips = shownTerminalTips,
+                        onTipShown = model.terminalTips::markShown,
                         accessibilityControls = terminalA11yControls,
                         onFontSize = model.plugins::setFontSize,
                         aiModel = ai.connection?.model?.takeIf { ai.ready },
@@ -1321,6 +1331,7 @@ internal fun ZeroTermuxApp(
                 val showSideRail = useSideRail && key.page == null
                 val layoutDirection = LocalLayoutDirection.current
                 Scaffold(
+                contentWindowInsets = WindowInsets.appSystemBars,
                 topBar = {
                     AppTopBar(
                         title = if (selectionVisible) {

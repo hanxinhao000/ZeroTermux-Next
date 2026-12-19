@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -75,6 +74,9 @@ import dev.zerotermux.settings.ui.HomeDisplaySwitches
 import dev.zerotermux.settings.ui.PermissionsPage
 import dev.zerotermux.settings.ui.rememberPermissionRequester
 import dev.zerotermux.settings.ui.rememberPermissionStates
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
+import dev.zerotermux.common.appSafeDrawing
 
 /** The screens of the first run, in order. Personalizing and permissions can be skipped. */
 private enum class OnboardingStep { Welcome, Statement, Personalize, Permissions }
@@ -121,7 +123,7 @@ internal fun Onboarding(
         label = "onboarding",
     ) { shown ->
         Column(
-            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding(),
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.appSafeDrawing),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth()) {
@@ -260,7 +262,7 @@ private fun DisclaimerReader(onClose: () -> Unit) {
         context.assets.open(disclaimerAsset(language)).bufferedReader().use { parseDisclaimer(it.readText()) }
     }
     BackHandler(onBack = onClose)
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.appSafeDrawing)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

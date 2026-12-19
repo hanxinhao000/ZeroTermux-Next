@@ -18,6 +18,11 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import android.content.res.Configuration
 import android.view.inputmethod.InputMethodManager
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.PointerEventPass
+import dev.zerotermux.common.appBottomSheetInsets
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.AnimatedContent
@@ -258,6 +263,12 @@ internal fun TerminalScreen(
     accessibilityControls: Boolean = false,
     /** The workspace's layout tree; the terminal as it has always looked unless a layout replaces it. */
     layout: TerminalLayoutNode = DefaultTerminalLayout,
+    /** Whether a double tap hides the top bar (Settings, Terminal); off keeps the double tap selecting a word. */
+    doubleTapHidesBar: Boolean = false,
+    /** The one-time tips already shown; see [TIP_HIDE_BAR] and [TIP_SHOW_BAR]. */
+    shownTips: Set<String> = emptySet(),
+    /** Records that a tip was shown, so it never appears again. */
+    onTipShown: (String) -> Unit = {},
 ) {
     val current = tabs.find { it.key == currentKey } ?: return
     // An ended session keeps its last screen but is as good as disconnected for input.
@@ -280,6 +291,30 @@ internal fun TerminalScreen(
     // Any layer over the terminal takes the screen reader's attention; output read meanwhile
     // would talk over it.
     val overlayOpen = showAi || showSessions || showMenu || confirmClose != null
+    // The top bar and the tab strip fold away on a double tap, giving the terminal their height.
+    // Saved with the page, so a rotation or a return from the background keeps it; leaving the
+    // page drops it with the rest of the page's state.
+    var chromeHidden by rememberSaveable { mutableStateOf(false) }
+    val screenReader by rememberTouchExploration()
+    var tip by remember { mutableStateOf<String?>(null) }
+    // The tips teach the gesture a screen reader does not get; its users have the custom action.
+    val tipsAllowed = !screenReader && doubleTapHidesBar
+    // Turning the setting off puts a folded bar back at once.
+    LaunchedEffect(doubleTapHidesBar) { if (!doubleTapHidesBar) chromeHidden = false }
+    val hideBarTip = stringResource(if (gestureMode) R.string.terminal_tip_hide_bar_gesture else R.string.terminal_tip_hide_bar)
+    val showBarTip = stringResource(if (gestureMode) R.string.terminal_tip_show_bar_gesture else R.string.terminal_tip_show_bar)
+    val tipMessage = if (tip == TIP_SHOW_BAR) showBarTip else hideBarTip
+    val currentShownTips by rememberUpdatedState(shownTips)
+    LaunchedEffect(tip) {
+        if (tip != null) {
+            delay(TIP_VISIBLE_MS)
+            tip = null
+        }
+    }
+    fun toggleChrome() {
+        tip = null
+        chromeHidden = !chromeHidden
+    }
     // Closing a session that still runs a program or has the AI operating ends that work, so ask first.
     // The sample behind tab.running can lag a task started moments ago; a session it still
     // reads idle gets one fresh answer from the backend before closing without asking.
@@ -328,6 +363,21 @@ internal fun TerminalScreen(
     val clipboard = rememberCopyConfirmation(context)
     // Per session, so switching sessions keeps what each one has on its command line and screen.
     val runtime = workspace.runtime(current.key, terminalColors)
+    // First terminal ever opened: say how to fold the bar away, once the screen is up.
+    LaunchedEffect(tipsAllowed, runtime != null) {
+        if (tipsAllowed && runtime != null && TIP_HIDE_BAR !in currentShownTips && !chromeHidden) {
+            delay(TIP_VISIBLE_MS / 4)
+            tip = TIP_HIDE_BAR
+            onTipShown(TIP_HIDE_BAR)
+        }
+    }
+    // First time the bar is folded away: say how to bring it back.
+    LaunchedEffect(chromeHidden, tipsAllowed) {
+        if (chromeHidden && tipsAllowed && TIP_SHOW_BAR !in currentShownTips) {
+            tip = TIP_SHOW_BAR
+            onTipShown(TIP_SHOW_BAR)
+        }
+    }
     // One agent per session, created by its first task; before that there is nothing to show.
     val agent = workspace.existingAgent(current.key)
     val agentActive = agent?.active == true
@@ -536,8 +586,12 @@ internal fun TerminalScreen(
     // layout without them keeps switching sessions reachable.
     val tabStripShown = showTabStrip && layout.leaves().any { it is TerminalLayoutNode.SessionTabs }
 
+    // Folding the chrome is the layout's own fold of the top bar and the tab strip, so it shares
+    // the renderer's transition and its single resize when the fold settles.
+    val shownLayout = if (chromeHidden) layout.withChromeHidden() else layout
+
     Box(Modifier.fillMaxSize()) {
-    TerminalLayout(layout, dock, layoutMotion, Modifier.fillMaxSize().background(terminalBg)) { leaf, placement, fold ->
+    TerminalLayout(shownLayout, dock, layoutMotion, Modifier.fillMaxSize().background(terminalBg)) { leaf, placement, fold ->
         val modifier = placement.then(fold)
         when (leaf) {
             is TerminalLayoutNode.TopBar -> TerminalTopBar(
@@ -602,11 +656,19 @@ internal fun TerminalScreen(
                     // layout holds them the same way until it settles.
                     resizeSuspended = imeShowing || layoutMotion.settling,
                     gestureMode = gestureMode,
+                    onToggleChrome = if (doubleTapHidesBar) ::toggleChrome else null,
+                    chromeActionLabel = stringResource(if (chromeHidden) R.string.terminal_show_bar else R.string.terminal_hide_bar),
                     focusRequests = focusRequests,
                     onShowKeyboard = ::showKeyboard,
                     onPaste = ::paste,
                     onCopied = { key, text -> clipboard.copy("", text, item = key) },
-                    modifier = viewsModifier,
+                    modifier = viewsModifier.pointerInput(Unit) {
+                        // A touch anywhere ends a tip early; it is only watched, never consumed.
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            tip = null
+                        }
+                    },
                 )
             }
             is TerminalLayoutNode.SessionState -> Reveal(visible = !sessionConnected, modifier = modifier) {
@@ -663,6 +725,10 @@ internal fun TerminalScreen(
             }
         }
     }
+    TerminalTip(
+        text = tipMessage.takeIf { tip != null },
+        modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp, start = 16.dp, end = 16.dp),
+    )
     if (showMenu) {
         // Intercept outside taps without stealing focus so the menu closes cleanly while the IME stays up.
         Box(
@@ -719,7 +785,11 @@ internal fun TerminalScreen(
     if (showSessions) {
         val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val now = rememberNow()
-        ModalBottomSheet(onDismissRequest = { showSessions = false }, sheetState = state) {
+        ModalBottomSheet(
+            onDismissRequest = { showSessions = false },
+            sheetState = state,
+            contentWindowInsets = appBottomSheetInsets,
+        ) {
             Column(
                 Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
                     .animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
@@ -1026,6 +1096,8 @@ private fun SessionViews(
     accessibilityControls: Boolean,
     resizeSuspended: Boolean,
     gestureMode: Boolean,
+    onToggleChrome: (() -> Unit)?,
+    chromeActionLabel: String,
     /** Each session's surface registers its requester here; the keyboard toggle focuses the current one. */
     focusRequests: MutableMap<String, FocusRequester>,
     onShowKeyboard: (String) -> Unit,
@@ -1091,6 +1163,8 @@ private fun SessionViews(
                 accessibilityControls = accessibilityControls,
                 resizeSuspended = resizeSuspended,
                 gestureMode = gestureMode,
+                onToggleChrome = onToggleChrome,
+                chromeActionLabel = chromeActionLabel,
                 modifier = Modifier.fillMaxSize(),
             )
         }

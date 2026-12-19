@@ -16,8 +16,10 @@ import java.io.File
  */
 internal fun runtimePaths(context: Context): RuntimePaths {
     val filesDir = context.filesDir
-    // Every launch binds the plugin helper library from this directory; stage it first.
+    // Every launch binds the plugin helper library from this directory, and Termux sessions
+    // the su scripts; stage them first.
     ZtLib.install(context)
+    TermuxSu.install(context)
     val prootTemp = File(filesDir, "proot-tmp").apply { mkdirs() }
     val chrootNgTemp = File(filesDir, "cng-tmp").apply {
         mkdirs()

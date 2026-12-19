@@ -19,6 +19,9 @@ internal data class KnownRootManager(
  * - APatch (`me.bmax.apatch`)
  * - Magisk (`com.topjohnwu.magisk`); a Magisk app hidden under a random package by older versions, or one already uninstalled, cannot be found by package name.
  */
+/** Magisk's display name, as [detectRootManager] reports it; its su needs -i for a terminal. */
+internal const val MAGISK_ROOT_MANAGER = "Magisk"
+
 internal val KNOWN_ROOT_MANAGERS: List<KnownRootManager> = listOf(
     KnownRootManager("me.weishu.kernelsu", "KernelSU"),
     KnownRootManager("com.rifsxd.ksunext", "KernelSU Next"),
@@ -26,7 +29,7 @@ internal val KNOWN_ROOT_MANAGERS: List<KnownRootManager> = listOf(
     KnownRootManager("com.sukisu.ultra", "SukiSU"),
     KnownRootManager("me.yuki.fina", "FinaSU"),
     KnownRootManager("me.bmax.apatch", "APatch"),
-    KnownRootManager("com.topjohnwu.magisk", "Magisk"),
+    KnownRootManager("com.topjohnwu.magisk", MAGISK_ROOT_MANAGER),
 )
 
 internal fun detectInstalledRootManager(isPackageInstalled: (String) -> Boolean): String? =
