@@ -1,0 +1,123 @@
+{
+  "declaredChanges": {
+    "dataOnly": false,
+    "exec": [],
+    "hasScriptContributions": true,
+    "hostCapabilities": [],
+    "ui": []
+  },
+  "limits": {
+    "defaultTimeoutMsByKind": {
+      "call": null
+    },
+    "maxOutputBytes": 262144,
+    "protocolVersion": 2,
+    "stderrTailBytes": 65536
+  },
+  "manifest": {
+    "capabilities": [],
+    "contributions": {
+      "backgroundTasks": [],
+      "colorSchemes": [],
+      "environmentActions": [],
+      "extraKeyAdditions": [],
+      "extraKeys": [],
+      "hooks": {},
+      "infoRows": [],
+      "mcpTools": [],
+      "onBoot": [],
+      "pages": [],
+      "panels": [],
+      "runtimes": [],
+      "secrets": [],
+      "services": [],
+      "shortcuts": [],
+      "terminalActions": [],
+      "terminalStatus": null
+    },
+    "dependencies": [],
+    "description": {
+      "texts": {
+        "en": "Exports one operation that echoes its argument. It exists so that the dependency and call paths of the everything fixture have a real target.",
+        "zh": "导出一个回显参数的操作，让全扩展点夹具的依赖与调用路径有真实的目标。"
+      }
+    },
+    "developer": "ZeroTermux",
+    "environments": null,
+    "exports": [
+      {
+        "id": "echo",
+        "script": "scripts/echo.sh"
+      }
+    ],
+    "feedbackUrl": null,
+    "hostCapabilities": [],
+    "icon": null,
+    "id": "dev.zerotermux.test.dependency",
+    "license": "Apache-2.0",
+    "minAppVersion": 1,
+    "modifyEnvironment": false,
+    "name": {
+      "texts": {
+        "en": "Everything test dependency",
+        "zh": "全扩展点测试依赖"
+      }
+    },
+    "requires": {
+      "commands": [],
+      "root": false
+    },
+    "settings": null,
+    "sourceUrl": "https://github.com/ixcmstudio/ZeroTermux-Next",
+    "summary": {
+      "texts": {
+        "en": "Provides the exported operation the everything fixture calls. Not for release.",
+        "zh": "提供全扩展点夹具调用的导出操作，不发布。"
+      }
+    },
+    "version": "1.0.0"
+  },
+  "requests": {
+    "call": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "call",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": "",
+        "ZT_VALUE_text": "hello"
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "call",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {
+          "text": "hello"
+        }
+      }
+    }
+  }
+}

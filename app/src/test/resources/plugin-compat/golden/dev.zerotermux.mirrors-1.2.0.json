@@ -1,0 +1,322 @@
+{
+  "declaredChanges": {
+    "dataOnly": false,
+    "exec": ["AccessNetwork", "ModifyFiles", "RunInBackground", "RunScripts"],
+    "hasScriptContributions": true,
+    "hostCapabilities": [],
+    "ui": ["EnvironmentAction", "Page", "InfoRow"]
+  },
+  "limits": {
+    "defaultTimeoutMsByKind": {
+      "info": 10000,
+      "ui.event": null,
+      "ui.load": 30000
+    },
+    "maxOutputBytes": 262144,
+    "protocolVersion": 2,
+    "stderrTailBytes": 65536
+  },
+  "manifest": {
+    "capabilities": ["Background", "ModifyFiles", "Network"],
+    "contributions": {
+      "backgroundTasks": [],
+      "colorSchemes": [],
+      "environmentActions": [
+        {
+          "id": "mirrors",
+          "panel": "mirrors",
+          "run": null,
+          "script": null,
+          "title": {
+            "texts": {
+              "en": "Mirror switcher",
+              "fr": "Outil de changement de miroir",
+              "id": "Alat pengalih cermin",
+              "ja": "ミラー切り替えツール",
+              "ko": "미러 전환 도구",
+              "zh": "换源助手"
+            }
+          }
+        }
+      ],
+      "extraKeyAdditions": [],
+      "extraKeys": [],
+      "hooks": {},
+      "infoRows": [
+        {
+          "id": "mirror",
+          "label": {
+            "texts": {
+              "en": "Mirror",
+              "fr": "Miroir",
+              "id": "Cermin",
+              "ja": "ミラー",
+              "ko": "미러",
+              "zh": "镜像源"
+            }
+          },
+          "script": "scripts/mirrors-info.sh"
+        }
+      ],
+      "mcpTools": [],
+      "onBoot": [],
+      "pages": [
+        {
+          "file": "pages/mirrors.json",
+          "id": "mirrors",
+          "info": {
+            "texts": {
+              "en": "Mirrors and their names are provided by each service provider.",
+              "fr": "Les miroirs et leurs noms sont fournis par chaque prestataire.",
+              "id": "Cermin dan namanya disediakan oleh masing-masing penyedia layanan.",
+              "ja": "ミラーとその名前は各サービス提供者が提供します。",
+              "ko": "미러와 그 이름은 각 서비스 제공업체가 제공합니다.",
+              "zh": "软件源镜像、名称由各服务提供商提供。"
+            }
+          },
+          "run": "Background",
+          "script": "scripts/mirrors.sh",
+          "title": {
+            "texts": {
+              "en": "Mirror switcher",
+              "fr": "Outil de changement de miroir",
+              "id": "Alat pengalih cermin",
+              "ja": "ミラー切り替えツール",
+              "ko": "미러 전환 도구",
+              "zh": "换源助手"
+            }
+          }
+        },
+        {
+          "file": "pages/unreachable.json",
+          "id": "unreachable",
+          "info": null,
+          "run": "Background",
+          "script": "scripts/unreachable.sh",
+          "title": {
+            "texts": {
+              "en": "Unreachable mirrors",
+              "fr": "Miroirs inaccessibles",
+              "id": "Cermin tidak terjangkau",
+              "ja": "接続できないミラー",
+              "ko": "연결할 수 없는 미러",
+              "zh": "无法连接的镜像"
+            }
+          }
+        },
+        {
+          "file": "pages/confirm-fastest.json",
+          "id": "confirm-fastest",
+          "info": null,
+          "run": "Background",
+          "script": "scripts/confirm-fastest.sh",
+          "title": {
+            "texts": {
+              "en": "Confirm mirror switch",
+              "fr": "Confirmer le changement de miroir",
+              "id": "Konfirmasi pengalihan cermin",
+              "ja": "ミラーの切り替えを確認",
+              "ko": "미러 전환 확인",
+              "zh": "确认切换镜像"
+            }
+          }
+        }
+      ],
+      "panels": [],
+      "runtimes": [],
+      "secrets": [],
+      "services": [],
+      "shortcuts": [],
+      "terminalActions": [],
+      "terminalStatus": null
+    },
+    "dependencies": [],
+    "description": {
+      "texts": {
+        "en": "Lists the available package mirrors, measures their response time and switches the environment to the mirror you pick. Works on Debian, Ubuntu, Kali, Alpine, Arch Linux ARM, Fedora, Rocky Linux, openEuler, openSUSE, Void Linux and Termux. The previous configuration is restored if a switch fails.",
+        "fr": "Liste les miroirs de paquets disponibles, mesure leur temps de réponse et bascule l\u2019environnement sur le miroir choisi. Fonctionne sur Debian, Ubuntu, Kali, Alpine, Arch Linux ARM, Fedora, Rocky Linux, openEuler, openSUSE, Void Linux et Termux. La configuration précédente est restaurée en cas d\u2019échec.",
+        "id": "Mendaftar cermin paket yang tersedia, mengukur waktu responsnya, dan mengalihkan lingkungan ke cermin yang dipilih. Berfungsi di Debian, Ubuntu, Kali, Alpine, Arch Linux ARM, Fedora, Rocky Linux, openEuler, openSUSE, Void Linux, dan Termux. Konfigurasi sebelumnya dipulihkan jika pengalihan gagal.",
+        "ja": "利用可能なパッケージミラーを一覧表示し、応答時間を測定して、選択したミラーに環境を切り替えます。Debian、Ubuntu、Kali、Alpine、Arch Linux ARM、Fedora、Rocky Linux、openEuler、openSUSE、Void Linux、Termux で動作します。切り替えに失敗した場合は以前の設定に戻します。",
+        "ko": "사용 가능한 패키지 미러를 나열하고 응답 시간을 측정한 뒤 선택한 미러로 환경을 전환합니다. Debian, Ubuntu, Kali, Alpine, Arch Linux ARM, Fedora, Rocky Linux, openEuler, openSUSE, Void Linux, Termux에서 작동합니다. 전환에 실패하면 이전 설정을 복원합니다.",
+        "zh": "列出可用的软件包镜像源，测量响应速度并将环境切换到所选镜像。适用于 Debian、Ubuntu、Kali、Alpine、Arch Linux ARM、Fedora、Rocky Linux、openEuler、openSUSE、Void Linux 和 Termux。切换失败时自动恢复原配置。"
+      }
+    },
+    "developer": "ZeroTermux",
+    "environments": ["alpine", "arch", "debian", "fedora", "kali", "openeuler", "opensuse", "rocky", "termux", "ubuntu", "void"],
+    "exports": [],
+    "feedbackUrl": null,
+    "hostCapabilities": [],
+    "icon": null,
+    "id": "dev.zerotermux.mirrors",
+    "license": "Apache-2.0",
+    "minAppVersion": 3,
+    "modifyEnvironment": false,
+    "name": {
+      "texts": {
+        "en": "Mirror switcher",
+        "fr": "Outil de changement de miroir",
+        "id": "Alat pengalih cermin",
+        "ja": "ミラー切り替えツール",
+        "ko": "미러 전환 도구",
+        "zh": "换源助手"
+      }
+    },
+    "requires": {
+      "commands": [
+        {
+          "name": "curl",
+          "packages": {
+            "apk": "curl",
+            "apt": "curl",
+            "dnf": "curl",
+            "pacman": "curl",
+            "pkg": "curl",
+            "xbps": "curl",
+            "zypper": "curl"
+          }
+        }
+      ],
+      "root": false
+    },
+    "settings": null,
+    "sourceUrl": "https://github.com/ixcmstudio/ZeroTermux-Plugin/tree/main/plugins/dev.zerotermux.mirrors",
+    "summary": {
+      "texts": {
+        "en": "Choose the package mirror for a Linux environment.",
+        "fr": "Choisir le miroir de paquets d\u2019un environnement Linux.",
+        "id": "Pilih cermin paket untuk lingkungan Linux.",
+        "ja": "Linux 環境のパッケージミラーを選択します。",
+        "ko": "Linux 환경의 패키지 미러를 선택합니다.",
+        "zh": "为 Linux 环境选择软件包镜像源。"
+      }
+    },
+    "version": "1.2.0"
+  },
+  "requests": {
+    "info": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "info",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "alpine",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "alpine",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "info",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "ui.event": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "ui.event",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "alpine",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": "",
+        "ZT_VALUE_component": "save",
+        "ZT_VALUE_event": "submit",
+        "ZT_VALUE_item": "row-1"
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "alpine",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "ui.event",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {
+          "component": "save",
+          "event": "submit",
+          "item": "row-1",
+          "values": {
+            "enabled": false,
+            "name": "demo"
+          }
+        }
+      }
+    },
+    "ui.load": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "ui.load",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "alpine",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "alpine",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "ui.load",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    }
+  }
+}
