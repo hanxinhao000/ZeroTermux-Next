@@ -134,7 +134,11 @@ import dev.zerotermux.plugins.ui.pluginResultText
 import dev.zerotermux.plugins.ui.resolve
 import dev.zerotermux.plugins.ui.toEntry
 import dev.zerotermux.repair.RepairPage
+import dev.zerotermux.repair.RepairRun
+import dev.zerotermux.repair.RepairRunOutcome
 import dev.zerotermux.repair.RepairRunsPage
+import dev.zerotermux.repair.RepairSuspect
+import dev.zerotermux.plugins.runs.PluginRunOutcome
 import dev.zerotermux.report.ProblemReportDraft
 import dev.zerotermux.report.aiReportDraft
 import dev.zerotermux.report.environmentRecordsReportDraft
@@ -635,9 +639,28 @@ internal fun ZeroTermuxApp(
     val pluginOpenRequest by model.pluginOpenRequest.collectAsStateWithLifecycle()
     val pluginsRepairing by model.plugins.repairing.collectAsStateWithLifecycle()
     val repairSession by model.repairSession.collectAsStateWithLifecycle()
-    val repairSuspects by model.repairSuspects.collectAsStateWithLifecycle()
-    val repairReasonPlugin by model.repairReasonPlugin.collectAsStateWithLifecycle()
-    val repairRuns by model.repairRuns.collectAsStateWithLifecycle()
+    val repairSuspectPlugins by model.repairSuspects.collectAsStateWithLifecycle()
+    val repairReasonName by model.repairReasonPlugin.collectAsStateWithLifecycle()
+    val repairRunEntries by model.repairRuns.collectAsStateWithLifecycle()
+    // The repair page stays free of the plugins package: names arrive resolved, outcomes as its own words.
+    val locale = LocalConfiguration.current.locales[0]?.toLanguageTag().orEmpty()
+    val repairSuspects = repairSuspectPlugins.map {
+        RepairSuspect(it.id, it.name.resolve(locale), it.version, it.previousVersion, it.enabled)
+    }
+    val repairReasonPlugin = repairReasonName?.resolve(locale)
+    val repairRuns = repairRunEntries?.map { entry ->
+        RepairRun(
+            plugin = entry.plugin.resolve(locale),
+            outcome = when (entry.record.outcome) {
+                PluginRunOutcome.Succeeded -> RepairRunOutcome.Succeeded
+                PluginRunOutcome.Failed -> RepairRunOutcome.Failed
+                PluginRunOutcome.Cancelled -> RepairRunOutcome.Cancelled
+                PluginRunOutcome.Interrupted -> RepairRunOutcome.Interrupted
+            },
+            startedAt = entry.record.startedAt,
+            error = entry.record.error,
+        )
+    }
     LaunchedEffect(shortcutRequest) {
         val request = shortcutRequest ?: return@LaunchedEffect
         model.shortcutRequest.value = null

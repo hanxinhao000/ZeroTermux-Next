@@ -136,7 +136,6 @@ import dev.zerotermux.report.ProblemKind
 import dev.zerotermux.report.ReportDetail
 import dev.zerotermux.report.ReportPlugin
 import dev.zerotermux.report.pluginReportDraft
-import dev.zerotermux.repair.RepairRun
 import dev.zerotermux.report.ProblemReportDraft
 import dev.zerotermux.report.ProblemReportSession
 import dev.zerotermux.report.SendState
@@ -566,10 +565,10 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     /** The name of the one plugin an automatic session named, once read. */
     val repairReasonPlugin: StateFlow<LocalizedText?> = repairReasonState.asStateFlow()
 
-    private val repairRunsState = MutableStateFlow<List<RepairRun>?>(null)
+    private val repairRunsState = MutableStateFlow<List<RepairRunEntry>?>(null)
 
     /** The latest plugin script calls of every installed plugin; null until read. */
-    val repairRuns: StateFlow<List<RepairRun>?> = repairRunsState.asStateFlow()
+    val repairRuns: StateFlow<List<RepairRunEntry>?> = repairRunsState.asStateFlow()
 
     /** Reads the suspects from disk; repair mode publishes no plugin list to take them from. */
     fun loadRepairSuspects() {
@@ -608,7 +607,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         viewModelScope.launch {
             repairRunsState.value = plugins.repairPlugins(null)
                 .flatMap { plugin ->
-                    pluginRunRecords.list(plugin.id).map { RepairRun(plugin.name, it) }
+                    pluginRunRecords.list(plugin.id).map { RepairRunEntry(plugin.name, it) }
                 }
                 .sortedByDescending { it.record.startedAt }
                 .take(REPAIR_RUN_LIMIT)

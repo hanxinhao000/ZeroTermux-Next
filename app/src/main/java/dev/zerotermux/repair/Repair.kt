@@ -39,10 +39,6 @@ import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.rememberNow
-import dev.zerotermux.plugins.LocalizedText
-import dev.zerotermux.plugins.RepairPlugin
-import dev.zerotermux.plugins.runs.PluginRunOutcome
-import dev.zerotermux.plugins.ui.resolve
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.RowGroup
@@ -67,8 +63,8 @@ internal fun RepairPage(
     pluginsDisabled: Boolean,
     session: RepairSession?,
     /** The plugin an automatic session named, kept after it is uninstalled so the reason still reads. */
-    reasonPlugin: LocalizedText?,
-    suspects: List<RepairPlugin>,
+    reasonPlugin: String?,
+    suspects: List<RepairSuspect>,
     onRepair: (Long) -> Unit,
     onDisablePlugins: () -> Unit,
     onDisableSuspect: (String) -> Unit,
@@ -92,7 +88,7 @@ internal fun RepairPage(
                         when {
                             ids.isEmpty() -> stringResource(R.string.repair_auto_reason_startup)
                             ids.size == 1 && reasonPlugin != null ->
-                                stringResource(R.string.repair_auto_reason_plugin, reasonPlugin.resolve())
+                                stringResource(R.string.repair_auto_reason_plugin, reasonPlugin)
                             else -> stringResource(R.string.repair_auto_reason_plugins)
                         },
                         style = MaterialTheme.typography.bodyLarge,
@@ -222,7 +218,7 @@ internal fun RepairPage(
     val target = suspects.firstOrNull { it.id == uninstalling }
     if (uninstalling != null && target == null) uninstalling = null
     if (target != null) {
-        val name = target.name.resolve()
+        val name = target.name
         AlertDialog(
             onDismissRequest = { uninstalling = null },
             title = { Text(stringResource(R.string.uninstall_confirm, name)) },
@@ -247,13 +243,13 @@ internal fun RepairPage(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SuspectRow(
-    plugin: RepairPlugin,
+    plugin: RepairSuspect,
     onDisable: () -> Unit,
     onRollback: () -> Unit,
     onUninstall: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
-        Text(plugin.name.resolve(), style = MaterialTheme.typography.bodyLarge)
+        Text(plugin.name, style = MaterialTheme.typography.bodyLarge)
         StateSwap(targetState = plugin.enabled to plugin.version, label = "suspect detail") { (enabled, version) ->
             Text(
                 facts(
@@ -302,11 +298,10 @@ internal fun RepairRunsPage(runs: List<RepairRun>?, modifier: Modifier = Modifie
                 item {
                     RowGroup(null) {
                         runs.orEmpty().forEach { run ->
-                            val record = run.record
                             AppInfoRow(
-                                label = run.plugin.resolve(),
-                                value = stringResource(outcomeLabel(record.outcome)),
-                                supporting = facts(relativeTime(record.startedAt, now), record.error?.lineSequence()?.firstOrNull()),
+                                label = run.plugin,
+                                value = stringResource(outcomeLabel(run.outcome)),
+                                supporting = facts(relativeTime(run.startedAt, now), run.error?.lineSequence()?.firstOrNull()),
                             )
                         }
                     }
@@ -316,11 +311,11 @@ internal fun RepairRunsPage(runs: List<RepairRun>?, modifier: Modifier = Modifie
     }
 }
 
-private fun outcomeLabel(outcome: PluginRunOutcome): Int = when (outcome) {
-    PluginRunOutcome.Succeeded -> R.string.repair_run_succeeded
-    PluginRunOutcome.Failed -> R.string.repair_run_failed
-    PluginRunOutcome.Cancelled -> R.string.repair_run_cancelled
-    PluginRunOutcome.Interrupted -> R.string.repair_run_interrupted
+private fun outcomeLabel(outcome: RepairRunOutcome): Int = when (outcome) {
+    RepairRunOutcome.Succeeded -> R.string.repair_run_succeeded
+    RepairRunOutcome.Failed -> R.string.repair_run_failed
+    RepairRunOutcome.Cancelled -> R.string.repair_run_cancelled
+    RepairRunOutcome.Interrupted -> R.string.repair_run_interrupted
 }
 
 @Composable
