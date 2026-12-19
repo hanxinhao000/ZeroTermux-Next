@@ -18,6 +18,7 @@ internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
     TerminalActions("terminalActions", ContributionKind.TerminalAction),
     EnvironmentActions("environmentActions", ContributionKind.EnvironmentAction),
     Panels("panels", ContributionKind.Panel),
+    Pages("pages", ContributionKind.Page),
 }
 
 /**
@@ -108,6 +109,9 @@ internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
         }
         contributions.panels.forEach {
             add(using(Schema2Key.Panels, it.id, Schema2Facility.PluginInterface, runsScript = true))
+        }
+        contributions.pages.forEach {
+            add(using(Schema2Key.Pages, it.id, Schema2Facility.PluginInterface, runsScript = true))
         }
     }
     return Schema2Translation(manifest.id, parts)

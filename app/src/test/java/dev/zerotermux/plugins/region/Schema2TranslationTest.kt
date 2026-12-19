@@ -6,6 +6,7 @@ import dev.zerotermux.plugins.ExtraKeyAdditionContribution
 import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.ExtraKeysContribution
 import dev.zerotermux.plugins.LocalizedText
+import dev.zerotermux.plugins.PageContribution
 import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PluginContributions
 import dev.zerotermux.plugins.PluginManifest
@@ -286,5 +287,29 @@ class Schema2TranslationTest {
             """.trimIndent(),
             translation.describe(),
         )
+    }
+
+
+    @Test
+    fun `pages are the plugin's own interface after its panels`() {
+        val translation = translate(
+            PluginContributions(
+                panels = listOf(
+                    PanelContribution("form-panel", text("Form"), schema = "panels/form.json", script = "scripts/form.sh"),
+                ),
+                pages = listOf(
+                    PageContribution("dashboard", text("Dashboard"), file = "pages/dashboard.json", script = "scripts/dash.sh"),
+                ),
+            ),
+        )
+        val own = Schema2Use.Facility(Schema2Facility.PluginInterface)
+        assertEquals(
+            listOf(
+                Schema2Part(Schema2Key.Panels, "form-panel", own, runsScript = true),
+                Schema2Part(Schema2Key.Pages, "dashboard", own, runsScript = true),
+            ),
+            translation.parts,
+        )
+        assertEquals(emptyList<RegionDeclaration>(), translation.declarations)
     }
 }
