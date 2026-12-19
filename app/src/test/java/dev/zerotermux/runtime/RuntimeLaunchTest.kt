@@ -1,8 +1,10 @@
 package dev.zerotermux.runtime
 
+import dev.zerotermux.runtime.data.BUILTIN_SU_PASSTHROUGH_PATHS
 import dev.zerotermux.runtime.data.ChrootNgLaunch
 import dev.zerotermux.runtime.data.FakeProcFiles
 import dev.zerotermux.runtime.data.ProotLaunch
+import dev.zerotermux.runtime.data.suPassthroughPaths
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -95,16 +97,48 @@ class RuntimeLaunchTest {
     }
 
     @Test
-    fun termuxLaunchEnvironmentOnlyCarriesEngineVariables() {
-        val spec = ProotLaunch.termuxLaunch(paths(), termuxDir, "/data/data/com.termux/files/usr/bin/true", emptyList())
+    fun termuxLaunchEnvironmentCarriesEngineVariablesAndSuPassthrough() {
+        val spec = ProotLaunch.termuxLaunch(
+            paths(), termuxDir, "/data/data/com.termux/files/usr/bin/true", emptyList(), suPath = null,
+        )
         assertEquals(
             mapOf(
                 "LD_LIBRARY_PATH" to nld,
                 "PROOT_LOADER" to "$nld/libproot_loader.so",
                 "PROOT_TMP_DIR" to "$filesDir/tmp",
+                "PROOT_PASSTHROUGH_EXEC" to BUILTIN_SU_PASSTHROUGH_PATHS.joinToString(":"),
             ),
             spec.environment,
         )
+    }
+
+    @Test
+    fun suPassthroughAppendsResolvedSuOutsideTheBuiltInList() {
+        assertEquals(BUILTIN_SU_PASSTHROUGH_PATHS + "/custom/su", suPassthroughPaths("/custom/su"))
+        val spec = ProotLaunch.termuxLaunch(
+            paths(), termuxDir, "/data/data/com.termux/files/usr/bin/true", emptyList(), suPath = "/custom/su",
+        )
+        assertEquals(
+            (BUILTIN_SU_PASSTHROUGH_PATHS + "/custom/su").joinToString(":"),
+            spec.environment["PROOT_PASSTHROUGH_EXEC"],
+        )
+    }
+
+    @Test
+    fun suPassthroughDoesNotRepeatResolvedSuAlreadyInTheBuiltInList() {
+        assertEquals(BUILTIN_SU_PASSTHROUGH_PATHS, suPassthroughPaths("/system/bin/su"))
+    }
+
+    @Test
+    fun suPassthroughIsTheBuiltInListWithoutResolvedSu() {
+        assertEquals(BUILTIN_SU_PASSTHROUGH_PATHS, suPassthroughPaths(null))
+    }
+
+    @Test
+    fun suPassthroughDropsInvalidResolvedSu() {
+        for (bad in listOf("relative/su", "/", "/bad path/su", "/a:b/su", "/tab\tsu", "/line\nsu")) {
+            assertEquals(bad, BUILTIN_SU_PASSTHROUGH_PATHS, suPassthroughPaths(bad))
+        }
     }
 
     // endregion

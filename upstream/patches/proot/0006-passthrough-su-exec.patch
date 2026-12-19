@@ -1,0 +1,127 @@
+execve: pass through su executable paths listed in PROOT_PASSTHROUGH_EXEC
+
+KernelSU exposes /system/bin/su only through its execve hook: stat/access
+recognize it for an allowed uid, but opening it to read the shebang or ELF
+header fails with ENOENT.  PRoot reads every executable before handing it
+to the loader, so Android su cannot run inside a PRoot session, including
+ZeroTermux-Next's Termux environment.
+
+Let selected guest paths (colon-separated in PROOT_PASSTHROUGH_EXEC) skip
+shebang/ELF inspection and the PRoot loader, reaching the kernel execve
+directly so KernelSU can perform its su redirect.  Only Termux launches set
+the variable; rootfs environments keep their normal translation.
+
+diff --git a/src/execve/enter.c b/src/execve/enter.c
+--- a/src/execve/enter.c
++++ b/src/execve/enter.c
+@@ -29,6 +29,7 @@
+ #include <sys/mman.h>   /* PROT_*, */
+ #include <string.h>     /* strlen(3), strcpy(3), */
+ #include <stdlib.h>     /* getenv(3), */
++#include <stdbool.h>    /* bool, */
+ #include <stdio.h>      /* fwrite(3), */
+ #include <assert.h>     /* assert(3), */
+ 
+@@ -589,6 +590,34 @@
+ }
+ 
+ /**
++ * Paths the kernel must resolve and execute itself, colon-separated in
++ * PROOT_PASSTHROUGH_EXEC.  KernelSU's /system/bin/su is only reachable through
++ * its execve hook; opening it to read the shebang or ELF header fails with
++ * ENOENT, so execve of these paths has to bypass PRoot's loader.
++ */
++static bool is_passthrough_exec(const char *user_path)
++{
++	const char *list = getenv("PROOT_PASSTHROUGH_EXEC");
++	const char *entry = list;
++	size_t len;
++
++	if (list == NULL || *list == '\0' || user_path[0] != '/')
++		return false;
++
++	while (*entry != '\0') {
++		const char *end = strchr(entry, ':');
++		len = end != NULL ? (size_t) (end - entry) : strlen(entry);
++		if (len > 0 && strlen(user_path) == len
++		    && strncmp(user_path, entry, len) == 0)
++			return true;
++		if (end == NULL)
++			break;
++		entry = end + 1;
++	}
++	return false;
++}
++
++/**
+  * Extract all the information that will be required by
+  * translate_load_*().  This function returns -errno if an error
+  * occured, otherwise 0.
+@@ -601,6 +630,7 @@
+ 	char *raw_path;
+ 	const char *loader_path;
+ 	struct execve_proc_exe_state proc_exe;
++	bool passthrough;
+ 	int status;
+ 
+ 	if (IS_NOTIFICATION_PTRACED_LOAD_DONE(tracee)) {
+@@ -617,23 +647,33 @@
+ 	if (status < 0)
+ 		return status;
+ 
+-	/* Remember the user path before it is overwritten by
+-	 * expand_shebang().  This "raw" path is useful to fix the
+-	 * value of AT_EXECFN and /proc/{@tracee->pid}/comm.  */
+-	raw_path = talloc_strdup(tracee->ctx, user_path);
+-	if (raw_path == NULL)
+-		return -ENOMEM;
+-
+-	status = expand_shebang(tracee, host_path, user_path);
+-	if (status < 0)
+-		/* The Linux kernel actually returns -EACCES when
+-		 * trying to execute a directory.  */
+-		return status == -EISDIR ? -EACCES : status;
+-
+-	/* user_path is modified only if there's an interpreter
+-	 * (ie. for a script or with qemu).  */
+-	if (status == 0 && tracee->qemu == NULL)
+-		TALLOC_FREE(raw_path);
++	passthrough = is_passthrough_exec(user_path);
++
++	if (passthrough) {
++		/* Do not open the executable: it is a host path the kernel's
++		 * execve hook (KernelSU) has to handle, and PRoot cannot read it. */
++		strcpy(host_path, user_path);
++		raw_path = NULL;
++	}
++	else {
++		/* Remember the user path before it is overwritten by
++		 * expand_shebang().  This "raw" path is useful to fix the
++		 * value of AT_EXECFN and /proc/{@tracee->pid}/comm.  */
++		raw_path = talloc_strdup(tracee->ctx, user_path);
++		if (raw_path == NULL)
++			return -ENOMEM;
++
++		status = expand_shebang(tracee, host_path, user_path);
++		if (status < 0)
++			/* The Linux kernel actually returns -EACCES when
++			 * trying to execute a directory.  */
++			return status == -EISDIR ? -EACCES : status;
++
++		/* user_path is modified only if there's an interpreter
++		 * (ie. for a script or with qemu).  */
++		if (status == 0 && tracee->qemu == NULL)
++			TALLOC_FREE(raw_path);
++	}
+ 
+ 	/* Remember the new value for "/proc/self/exe".  It points to
+ 	 * a canonicalized guest path, hence detranslate_path()
+@@ -664,6 +704,8 @@
+ 		if (status < 0)
+ 			return status;
+ 	}
++	if (passthrough)
++		tracee->skip_proot_loader = true;
+ 
+ 	talloc_unlink(tracee, tracee->load_info);
+ 
