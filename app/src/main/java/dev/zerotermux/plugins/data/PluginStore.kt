@@ -6,7 +6,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import dev.zerotermux.BuildConfig
 import dev.zerotermux.common.PathIcon
 import dev.zerotermux.common.PathIconResult
+import dev.zerotermux.common.GuardKind
 import dev.zerotermux.common.RepairMode
+import dev.zerotermux.common.withCrashGuard
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.plugins.DEFAULT_SCROLLBACK_LINES
@@ -179,6 +181,9 @@ internal class PluginStore(
     /** Completed once the first disk scan finished; mutations wait for it so they never race it. */
     private val ready = CompletableDeferred<Unit>()
 
+    /** Returns once the first scan has published, at once in repair mode, which scans nothing. */
+    suspend fun awaitLoaded() = ready.await()
+
     /**
      * Repair mode: nothing is scanned, committed or published — a startup crash a plugin
      * could cause cannot happen while repairing. Saved choices stay untouched, so
@@ -224,11 +229,11 @@ internal class PluginStore(
     /**
      * Repair mode entered on a warm start, where the store was built normally: every plugin
      * disappears for the session without touching saved choices. The process-wide
-     * [RepairMode.requested] moves here too — enter and exit are the single place both
+     * [RepairMode] session moves here too — enter and exit are the single place both
      * flags change, so the backends gating on it cannot disagree with the store.
      */
     fun enterRepair() {
-        RepairMode.requested = true
+        RepairMode.enterManually()
         if (repairSession) return
         repairSession = true
         _repairing.value = true
@@ -237,12 +242,12 @@ internal class PluginStore(
 
     /**
      * Leaves repair mode: the plugins root is scanned again and everything republishes. The
-     * returned [Job] completes once every flow has been published. Clearing
-     * [RepairMode.requested] here is what lets the environment backend resume the installs
-     * and plugin work repair deferred.
+     * returned [Job] completes once every flow has been published. Ending the
+     * [RepairMode] session here, manual or automatic, is what lets the environment backend
+     * resume the installs and plugin work repair deferred.
      */
     fun exitRepair(): Job {
-        RepairMode.requested = false
+        RepairMode.exit()
         if (!repairSession) return Job().apply { complete() }
         repairSession = false
         _repairing.value = false
@@ -666,7 +671,8 @@ internal class PluginStore(
             // failure is logged: a plugin dropping out of the list unexplained is the
             // same silence the scan guard used to produce.
             try {
-                scanPluginDir(dir)
+                // The host parses what the plugin put on disk here: a death in it names the plugin.
+                withCrashGuard(dir.name, GuardKind.Load) { scanPluginDir(dir) }
             } catch (e: Exception) {
                 Log.w(TAG, "plugin ${dir.name} could not be scanned", e)
                 null

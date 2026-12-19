@@ -20,7 +20,7 @@ internal class ShortcutActivity : Activity() {
         }
         // The repair decision lands before MainActivity — and before anything else in
         // the process can build the backends that read it.
-        RepairMode.requested = request.action == ShortcutAction.Repair
+        RepairMode.followShortcut(request.action == ShortcutAction.Repair)
         val forward = Intent(this, MainActivity::class.java).apply {
             putExtra(ShortcutHandoff.EXTRA_TOKEN, ShortcutHandoff.issue(request))
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
