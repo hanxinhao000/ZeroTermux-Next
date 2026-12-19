@@ -64,6 +64,7 @@ import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.TRAILING_ICON_SIZE
 import dev.zerotermux.common.AppInfoRow
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SearchField
@@ -117,6 +118,8 @@ import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.plugins.PluginSecretRow
 import dev.zerotermux.plugins.PluginSecretState
 import dev.zerotermux.plugins.LocalizedText
+import dev.zerotermux.plugins.ReplacerContest
+import dev.zerotermux.plugins.region.RegionId
 import dev.zerotermux.plugins.deps.PluginDependencyResolution
 import dev.zerotermux.plugins.deps.RuntimeDependencyReason
 import dev.zerotermux.plugins.deps.UnmetDependencyReason
@@ -176,6 +179,8 @@ internal fun PluginMarket(
     onImportFile: (Uri) -> Unit,
     onRefreshCatalog: () -> Unit,
     card: PluginMarketCard?,
+    /** Opens the behavior order page; null while no region has two plugins to order. */
+    onOpenOrder: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var showUploadSteps by rememberSaveable { mutableStateOf(false) }
@@ -292,6 +297,17 @@ internal fun PluginMarket(
                         }
                         PluginCatalogState.Unconfigured -> Unit
                     }
+                }
+            }
+            if (onOpenOrder != null) {
+                item(key = "order") {
+                    AppActionRow(
+                        label = stringResource(R.string.plugin_order_title),
+                        supporting = stringResource(R.string.plugin_order_entry_summary),
+                        onClick = onOpenOrder,
+                        modifier = Modifier.animateItem(),
+                        trailing = { AppIcon(R.drawable.ic_chevron, Modifier.size(TRAILING_ICON_SIZE)) },
+                    )
                 }
             }
             item(key = "search") {
@@ -453,6 +469,8 @@ internal fun PluginDetail(
     onProgramRestart: (Long) -> Unit = {},
     /** The calls the plugin took part in, newest first. */
     traces: List<PluginHookTrace> = emptyList(),
+    /** The plugin's replacer contests, paused regions and the plugin that took its place; null for plugins with none. */
+    regions: PluginRegionDetail? = null,
     modifier: Modifier = Modifier,
 ) {
     val name = entry.name.resolve()
@@ -623,7 +641,7 @@ internal fun PluginDetail(
         if (install != null && controls != null) {
             item(key = "controls") {
                 Column(Modifier.animateItem()) {
-                    PluginInstallControls(entry, install, environments, controls.onEnabled, controls.onScope, controls.disableAffects)
+                    PluginInstallControls(entry, install, environments, controls.onEnabled, controls.onScope, controls.disableAffects, controls.replacers)
                 }
             }
         }
@@ -717,6 +735,29 @@ internal fun PluginDetail(
                     )
                     if (entry.uiChanges.isNotEmpty()) ChangeGroup(stringResource(R.string.plugin_changes_ui), entry.uiChanges)
                     if (entry.execChanges.isNotEmpty()) ChangeGroup(stringResource(R.string.plugin_changes_exec), entry.execChanges)
+                    if (entry.behaviors.isNotEmpty()) BehaviorChangeGroup(entry.behaviors)
+                }
+            }
+        }
+        if (install != null && regions != null && regions.suspensions.isNotEmpty()) {
+            item(key = "paused") {
+                Box(Modifier.animateItem()) {
+                    DetailSection(stringResource(R.string.plugin_paused_title)) {
+                        regions.suspensions.forEach { suspension ->
+                            Box(Modifier.rowBleed()) {
+                                PausedBehaviorRow(suspension, onResume = { regions.onResume(suspension.region) })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (install != null && regions != null && (regions.contests.isNotEmpty() || regions.supersededBy.isNotEmpty())) {
+            item(key = "replacer") {
+                Box(Modifier.animateItem()) {
+                    DetailSection(stringResource(R.string.plugin_replacer_title)) {
+                        PluginReplacerSection(regions, entry.id, pluginNames)
+                    }
                 }
             }
         }
@@ -933,11 +974,25 @@ internal fun PluginImportConfirm(
     installedVersions: Map<String, String> = emptyMap(),
     /** The dependency pass of a confirmed install: what is downloading or installing, or where it stopped. */
     dependencyProgress: PluginDependencyProgress? = null,
+    /** The plugins that could take over the same actions as this one, which the person picks between before installing. */
+    contests: List<ReplacerContest> = emptyList(),
+    /** Records the pick for one contest; called for each of [contests] when the install is confirmed. */
+    onChooseReplacer: (RegionId, String, List<String>) -> Unit = { _, _, _ -> },
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    var confirmingRisk by rememberSaveable { mutableStateOf(false) }
+    val thisPlugin = (inspection as? PluginInspection.Ready)?.manifest?.id.orEmpty()
+    var picks by rememberSaveable(contests) {
+        mutableStateOf<Map<String, String>>(defaultReplacerPicks(contests, thisPlugin).mapKeys { it.key.toString() })
+    }
+    val pickByRegion = contests.associate { it.region to picks[it.region.toString()] }
+    fun confirm() {
+        contests.forEach { contest -> pickByRegion[contest.region]?.let { onChooseReplacer(contest.region, it, contest.candidates) } }
+        onConfirm()
+    }
     StateSwap(
         targetState = inspection,
         modifier = modifier,
@@ -1023,13 +1078,14 @@ internal fun PluginImportConfirm(
                         }
                     }
                     val added = existing?.let { capabilityChanges(it.manifest, manifest) }
+                    val addedBehaviors = added?.addedBehaviors ?: changes.behaviors
                     val addedItems = added?.let {
                         it.addedCapabilities.map { capability -> capability.labelRes } +
                             listOfNotNull(R.string.plugin_exec_modify_environment.takeIf { _ -> it.addedModifyEnvironment }) +
                             it.addedHostCapabilities.map { host -> host.labelRes } +
                             it.addedContributions.map { kind -> kind.labelRes }
                     }.orEmpty()
-                    if (addedItems.isNotEmpty()) {
+                    if (addedItems.isNotEmpty() || (existing != null && addedBehaviors.isNotEmpty())) {
                         item(key = "added") {
                             Box(Modifier.animateItem()) {
                                 DetailSection(stringResource(R.string.plugin_import_added)) {
@@ -1044,6 +1100,7 @@ internal fun PluginImportConfirm(
                                             Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
                                         }
                                     }
+                                    if (existing != null && addedBehaviors.isNotEmpty()) BehaviorChangeGroup(addedBehaviors)
                                 }
                             }
                         }
@@ -1066,6 +1123,25 @@ internal fun PluginImportConfirm(
                                     ChangeGroup(
                                         stringResource(R.string.plugin_changes_exec),
                                         changes.execLabels,
+                                    )
+                                }
+                                if (changes.behaviors.isNotEmpty()) BehaviorChangeGroup(changes.behaviors)
+                            }
+                        }
+                    }
+                    if (contests.isNotEmpty()) {
+                        item(key = "replacer") {
+                            Box(Modifier.animateItem()) {
+                                DetailSection(stringResource(R.string.plugin_replacer_title)) {
+                                    Text(
+                                        stringResource(R.string.plugin_replacer_body),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                    ReplacerChoices(
+                                        contests, pluginNames, pickByRegion,
+                                        onSelect = { region, id -> picks = picks + (region.toString() to id) },
+                                        thisPlugin = manifest.id,
                                     )
                                 }
                             }
@@ -1102,7 +1178,7 @@ internal fun PluginImportConfirm(
                             // Dependencies nothing can supply make the install impossible; the
                             // rows above say which, so the button does not appear at all.
                             if (resolution?.satisfied != false) Button(
-                                onClick = onConfirm,
+                                onClick = { if (addedBehaviors.any { it.highRisk }) confirmingRisk = true else confirm() },
                                 enabled = !busy,
                                 modifier = Modifier.fillMaxWidth(),
                                 elevation = null,
@@ -1127,6 +1203,15 @@ internal fun PluginImportConfirm(
                 }
             }
         }
+    }
+    if (confirmingRisk) {
+        BehaviorRiskDialog(
+            onConfirm = {
+                confirmingRisk = false
+                confirm()
+            },
+            onDismiss = { confirmingRisk = false },
+        )
     }
 }
 
@@ -1623,6 +1708,8 @@ internal fun PluginHome(
     disableAffects: List<String>,
     /** The author's settings interface, in place; null when there is none to show. */
     settings: (@Composable (Modifier) -> Unit)?,
+    /** Asked before enabling when another enabled plugin can take over the same actions. */
+    replacers: ReplacerEnable? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1630,7 +1717,7 @@ internal fun PluginHome(
             // The two rows take the list's 16 dp inset like every other page, so their text
             // lines up at the same edge; the plugin's own settings below keep their own.
             Column(Modifier.padding(horizontal = 16.dp)) {
-                PluginInstallControls(entry, install, environments, onEnabled, onScope, disableAffects)
+                PluginInstallControls(entry, install, environments, onEnabled, onScope, disableAffects, replacers)
             }
             AnimatedVisibility(
                 visible = install.enabled && settings != null,
@@ -1649,6 +1736,14 @@ internal class PluginControls(
     val onEnabled: (Boolean) -> Unit,
     val onScope: (Set<Long>?) -> Unit,
     val disableAffects: List<String>,
+    val replacers: ReplacerEnable? = null,
+)
+
+/** What enabling a plugin needs to ask when another enabled plugin can take over the same actions. */
+internal class ReplacerEnable(
+    val contests: List<ReplacerContest>,
+    val names: Map<String, LocalizedText>,
+    val onChoose: (RegionId, String, List<String>) -> Unit,
 )
 
 /**
@@ -1663,9 +1758,11 @@ internal fun PluginInstallControls(
     onEnabled: (Boolean) -> Unit,
     onScope: (Set<Long>?) -> Unit,
     disableAffects: List<String>,
+    replacers: ReplacerEnable? = null,
 ) {
     val name = entry.name.resolve()
     var choosingTargets by rememberSaveable { mutableStateOf(false) }
+    var choosingReplacer by rememberSaveable { mutableStateOf(false) }
     var confirmDisable by rememberSaveable { mutableStateOf(false) }
     val targets = environments.filter { entry.appliesTo(it) }
     val tampered = entry.installed?.tampered == true
@@ -1692,7 +1789,11 @@ internal fun PluginInstallControls(
             label = stringResource(R.string.plugin_enabled),
             checked = install.enabled,
             onChecked = { on ->
-                if (!on && disableAffects.isNotEmpty()) confirmDisable = true else onEnabled(on)
+                when {
+                    !on && disableAffects.isNotEmpty() -> confirmDisable = true
+                    on && replacers?.contests?.isNotEmpty() == true -> choosingReplacer = true
+                    else -> onEnabled(on)
+                }
             },
         )
     }
@@ -1706,6 +1807,21 @@ internal fun PluginInstallControls(
                 onScope(scope)
             },
             onDismiss = { choosingTargets = false },
+        )
+    }
+    if (choosingReplacer && replacers != null) {
+        ReplacerChoiceDialog(
+            contests = replacers.contests,
+            names = replacers.names,
+            thisPlugin = entry.id,
+            onConfirm = { picks ->
+                choosingReplacer = false
+                replacers.contests.forEach { contest ->
+                    picks[contest.region]?.let { replacers.onChoose(contest.region, it, contest.candidates) }
+                }
+                onEnabled(true)
+            },
+            onDismiss = { choosingReplacer = false },
         )
     }
     if (confirmDisable) {

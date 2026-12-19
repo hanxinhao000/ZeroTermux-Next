@@ -51,6 +51,8 @@ internal data class PluginEntry(
     val requires: PluginRequires,
     /** Parsed monochrome SVG icon from the plugin package or catalog; null shows the initial. */
     val vectorIcon: ImageVector? = null,
+    /** The "Behavior" group of a schema 3 plugin's changes; empty for other entries. */
+    val behaviors: List<BehaviorLine> = emptyList(),
 ) {
     fun appliesTo(environment: LinuxEnvironment): Boolean {
         val applies = (environments == null || environmentsMatch(environments, environment)) &&
