@@ -96,6 +96,7 @@ import dev.zerotermux.plugins.PluginInspection
 import dev.zerotermux.plugins.PluginInstall
 import dev.zerotermux.plugins.PluginRejectReason
 import dev.zerotermux.plugins.PluginTaskInfo
+import dev.zerotermux.plugins.runs.PluginHookTrace
 import dev.zerotermux.plugins.capabilityChanges
 import dev.zerotermux.plugins.compareVersions
 import dev.zerotermux.plugins.declaredChanges
@@ -446,6 +447,12 @@ internal fun PluginDetail(
      * its own; null when its page carries them.
      */
     controls: PluginControls? = null,
+    /** The plugin's program in each environment it applies to; empty when it has none. */
+    programs: List<PluginProgramRow> = emptyList(),
+    /** Restarts the paused program in the environment with this id. */
+    onProgramRestart: (Long) -> Unit = {},
+    /** The calls the plugin took part in, newest first. */
+    traces: List<PluginHookTrace> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val name = entry.name.resolve()
@@ -464,6 +471,7 @@ internal fun PluginDetail(
         if (needsChoice) choosingTargets = true else onInstall(null)
     }
     val colors = MaterialTheme.colorScheme
+    val environmentNames = environments.associate { it.id to it.displayName() }
     CenteredList(modifier) {
         item(key = "header") {
             // The same 16 dp inset as the environment and key details: the name lines up with the rows.
@@ -728,6 +736,10 @@ internal fun PluginDetail(
                     }
                 }
             }
+        }
+        if (install != null && programs.isNotEmpty()) programItems(programs, onProgramRestart)
+        if (install != null && (traces.isNotEmpty() || programs.isNotEmpty() || entry.installed?.manifest?.intercepts?.isNotEmpty() == true)) {
+            traceItems(traces, pluginNames, environmentNames)
         }
         if (install != null && secrets.isNotEmpty()) {
             item(key = "secrets") {
@@ -1292,7 +1304,7 @@ private fun PluginBootDialog(
 }
 
 @Composable
-private fun DetailSection(title: String, content: @Composable () -> Unit) {
+internal fun DetailSection(title: String, content: @Composable () -> Unit) {
     // Text sits 16 dp in, on the line of the rows' text; rows inside reach back out with
     // rowBleed(). The heading reads like the group headings of the other detail pages.
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

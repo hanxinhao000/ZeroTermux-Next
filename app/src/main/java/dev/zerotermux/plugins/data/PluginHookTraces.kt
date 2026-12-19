@@ -33,8 +33,8 @@ import org.json.JSONTokener
 
 /**
  * The hook traces of region calls (protocol 3, section 5.9): one JSON Lines file per region
- * under `filesDir/plugin-hook-traces/`, newest entries kept up to [PluginRunRecords.MAX_RECORDS]
- * per region. Like the run records, the files are app-private, so a plugin cannot read or
+ * under `filesDir/plugin-hook-traces/`, keeping each plugin's newest [MAX_PER_PLUGIN] traces
+ * per region (a trace stays while any plugin in its chain still counts it). Like the run records, the files are app-private, so a plugin cannot read or
  * rewrite what its own hooks did.
  *
  * Writes are queued on a single lane and never block the call that produced the trace; a
@@ -57,7 +57,7 @@ internal class PluginHookTraces(
         }
     }
 
-    /** The traces of [region], newest first, at most [PluginRunRecords.MAX_RECORDS]. */
+    /** The traces of [region], newest first. */
     suspend fun listByRegion(region: RegionId): List<PluginHookTrace> =
         withContext(Dispatchers.IO) { readTraces(region).asReversed() }
 
@@ -84,7 +84,7 @@ internal class PluginHookTraces(
 
     private fun appendNow(trace: PluginHookTrace) {
         val file = fileFor(trace.region)
-        val kept = (readRawLines(file) + encode(trace)).takeLast(PluginRunRecords.MAX_RECORDS)
+        val kept = keepNewestPerPlugin(readRawLines(file) + encode(trace))
         writeFileAtomically(file, kept.joinToString("\n", postfix = "\n"))
     }
 
@@ -95,12 +95,40 @@ internal class PluginHookTraces(
 
     private fun readTraces(region: RegionId): List<PluginHookTrace> = readFile(fileFor(region))
 
-    /** File order is oldest to newest; the cap keeps the newest even for a foreign file. */
+    /** File order is oldest to newest; writes keep the file bounded, so reads take it whole. */
     private fun readFile(file: File): List<PluginHookTrace> {
         if (!file.isFile) return emptyList()
-        return file.readLines()
-            .mapNotNull(::decodeTrace)
-            .takeLast(PluginRunRecords.MAX_RECORDS)
+        return file.readLines().mapNotNull(::decodeTrace)
+    }
+
+    /**
+     * Walks [lines] from the newest and keeps a line while any plugin in its chain has fewer
+     * than [MAX_PER_PLUGIN] newer kept lines, so a busy plugin cannot push another's traces out
+     * of a shared region. Lines that are not JSON are dropped; lines from a newer version stay,
+     * because only the plugin names are read here.
+     */
+    private fun keepNewestPerPlugin(lines: List<String>): List<String> {
+        val counts = HashMap<String, Int>()
+        val kept = ArrayList<String>()
+        for (line in lines.asReversed()) {
+            val plugins = participants(line) ?: continue
+            if (plugins.none { (counts[it] ?: 0) < MAX_PER_PLUGIN }) continue
+            plugins.forEach { counts[it] = (counts[it] ?: 0) + 1 }
+            kept += line
+        }
+        return kept.asReversed()
+    }
+
+    /** The plugins of the line's chain; a call with no links counts under the empty name. */
+    private fun participants(line: String): Set<String>? {
+        return try {
+            val links = JSONObject(line).getJSONArray("links")
+            val names = HashSet<String>()
+            for (index in 0 until links.length()) names += links.getJSONObject(index).getString("plugin")
+            names.ifEmpty { setOf("") }
+        } catch (e: JSONException) {
+            null
+        }
     }
 
     private fun encode(trace: PluginHookTrace): String {
@@ -272,17 +300,19 @@ internal class PluginHookTraces(
     private fun JSONObject.optLongOrNull(key: String): Long? =
         if (!has(key) || isNull(key)) null else getLong(key)
 
-    private companion object {
-        const val TAG = "PluginHookTraces"
-        const val DIR_NAME = PLUGIN_HOOK_TRACES_DIR
-        const val FORMAT_VERSION = 1
+    internal companion object {
+        /** Protocol 3 section 5.9: the newest 100 calls of each plugin in each region. */
+        const val MAX_PER_PLUGIN = 100
+        private const val TAG = "PluginHookTraces"
+        private const val DIR_NAME = PLUGIN_HOOK_TRACES_DIR
+        private const val FORMAT_VERSION = 1
 
         /**
          * One lane for every instance, so trace writes serialize process-wide and [awaitIdle]
          * can use the same view as a barrier.
          */
-        val serializedIo = Dispatchers.IO.limitedParallelism(1)
-        val ioScope = CoroutineScope(SupervisorJob() + serializedIo)
+        private val serializedIo = Dispatchers.IO.limitedParallelism(1)
+        private val ioScope = CoroutineScope(SupervisorJob() + serializedIo)
     }
 }
 
