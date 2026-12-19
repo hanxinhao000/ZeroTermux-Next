@@ -572,6 +572,10 @@
     <string name="repair_plugins_disabled">すべてのプラグインが無効です</string>
     <string name="repair_exit">修復モードを終了</string>
     <string name="repair_action_disable">すべて無効にする</string>
+    <string name="repair_auto_reason_startup">アプリが起動中に 2 回続けて終了しました。</string>
+    <string name="repair_auto_reason_plugin">アプリがプラグイン「%1$s」の実行中に 2 回続けて終了しました。</string>
+    <string name="repair_auto_reason_plugins">アプリがプラグインの実行中に 2 回続けて終了しました。</string>
+    <string name="repair_auto_suspects">関係している可能性のあるプラグイン</string>
     <string name="ssh_key_generated">生成：%1$s</string>
     <string name="ssh_key_imported">インポート：%1$s</string>
     <string name="ssh_key_has_passphrase">パスフレーズで保護</string>

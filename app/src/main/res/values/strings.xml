@@ -688,6 +688,10 @@
     <string name="repair_plugins_disabled">All plugins are off</string>
     <string name="repair_exit">Exit repair mode</string>
     <string name="repair_action_disable">Turn all off</string>
+    <string name="repair_auto_reason_startup">The app quit twice in a row while starting.</string>
+    <string name="repair_auto_reason_plugin">The app quit twice in a row while running the plugin “%1$s”.</string>
+    <string name="repair_auto_reason_plugins">The app quit twice in a row while running plugins.</string>
+    <string name="repair_auto_suspects">Plugins that may be involved</string>
     <string name="ssh_key_generated">Generated %1$s</string>
     <string name="ssh_key_imported">Imported %1$s</string>
     <string name="ssh_key_has_passphrase">Passphrase protected</string>

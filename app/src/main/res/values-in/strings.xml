@@ -572,6 +572,10 @@
     <string name="repair_plugins_disabled">Semua plugin nonaktif</string>
     <string name="repair_exit">Keluar dari mode perbaikan</string>
     <string name="repair_action_disable">Nonaktifkan semua</string>
+    <string name="repair_auto_reason_startup">Aplikasi tertutup dua kali berturut-turut saat dimulai.</string>
+    <string name="repair_auto_reason_plugin">Aplikasi tertutup dua kali berturut-turut saat menjalankan plugin “%1$s”.</string>
+    <string name="repair_auto_reason_plugins">Aplikasi tertutup dua kali berturut-turut saat menjalankan plugin.</string>
+    <string name="repair_auto_suspects">Plugin yang mungkin terkait</string>
     <string name="ssh_key_generated">Dibuat %1$s</string>
     <string name="ssh_key_imported">Diimpor %1$s</string>
     <string name="ssh_key_has_passphrase">Dilindungi frasa sandi</string>
