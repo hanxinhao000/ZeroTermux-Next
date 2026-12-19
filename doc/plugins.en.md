@@ -450,6 +450,12 @@ Unused `contributes` keys may be omitted; unrecognized fields are ignored, but a
 
 `environments` and `requires` are judged at runtime: environment details, terminal actions, panels and pages, info rows, runtime contributions and background tasks appear only in environments they apply to; missing `requires.commands` are checked and their packages installed by the run flow first. Schema 1 plugins installed by an older app no longer parse: they stay listed, disabled, with the details page asking for an update — uninstall and install the new version.
 
+### Schema 2 is frozen
+
+Schema 2 is supported permanently: a published schema 2 plugin keeps parsing and running unchanged on every later version of the app. Manifest keys, capabilities, page components and events, and script call kinds are neither added to, removed from nor redefined. New abilities go only into a later schema 3 and are never added to schema 2. The unit test `PluginSchemaFreezeTest` hard-codes the current full lists, and adding any item to schema 2 makes it fail.
+
+Reason: plugin authors should not have to republish because the app was updated, and installed plugins should not stop working after an update. A fixed format is what keeps old plugins usable and lets one app parse the old and new formats side by side.
+
 ## Plugin interface
 
 A page file contributed through `pages` is a JSON object `{"components": [...]}`: `components` is the array of components shown top to bottom. The app draws these components with its own widgets, matching the native look; the file takes no style fields — colors, fonts, spacing, sizes, images are all impossible to express, and writing one rejects the install. Loading, error, empty and submitting states are built into the components; the page file does not describe them.
