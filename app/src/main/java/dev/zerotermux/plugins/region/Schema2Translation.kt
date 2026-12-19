@@ -10,6 +10,7 @@ import dev.zerotermux.plugins.PluginManifest
  */
 internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
     ColorSchemes("colorSchemes", ContributionKind.ColorScheme),
+    ExtraKeys("extraKeys", ContributionKind.ExtraKeys),
 }
 
 /** What one translated contribution becomes. */
@@ -70,6 +71,9 @@ internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
     val parts = buildList {
         contributions.colorSchemes.forEach {
             add(supplying(Schema2Key.ColorSchemes, it.id, RegionContracts.TerminalColorScheme, it.script != null))
+        }
+        contributions.extraKeys.forEach {
+            add(supplying(Schema2Key.ExtraKeys, it.id, RegionContracts.TerminalKeys, it.script != null))
         }
     }
     return Schema2Translation(manifest.id, parts)

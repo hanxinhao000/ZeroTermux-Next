@@ -1,6 +1,7 @@
 package dev.zerotermux.plugins.region
 
 import dev.zerotermux.plugins.ColorSchemeContribution
+import dev.zerotermux.plugins.ExtraKeysContribution
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginContributions
 import dev.zerotermux.plugins.PluginManifest
@@ -95,6 +96,30 @@ class Schema2TranslationTest {
 
             """.trimIndent(),
             translation.describe(),
+        )
+    }
+
+    @Test
+    fun `key layouts supply the terminal keys surface`() {
+        val translation = translate(
+            PluginContributions(
+                extraKeys = listOf(
+                    ExtraKeysContribution("fixed", text("Fixed"), file = "keys/fixed.json"),
+                    ExtraKeysContribution("live", text("Live"), file = null, script = "scripts/keys.sh"),
+                ),
+            ),
+        )
+        val supply = region(RegionContracts.TerminalKeys, ModifyResult)
+        assertEquals(
+            listOf(
+                Schema2Part(Schema2Key.ExtraKeys, "fixed", supply, runsScript = false),
+                Schema2Part(Schema2Key.ExtraKeys, "live", supply, runsScript = true),
+            ),
+            translation.parts,
+        )
+        assertEquals(
+            listOf(declaration(RegionContracts.TerminalKeys, setOf(ModifyResult), "extraKeys.fixed", "extraKeys.live")),
+            translation.declarations,
         )
     }
 }
