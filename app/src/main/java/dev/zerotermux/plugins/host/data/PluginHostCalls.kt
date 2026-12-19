@@ -185,28 +185,11 @@ internal class PluginHostCalls(private val config: PluginHostChannelConfig) {
         return resolver(path)
     }
 
-    /**
-     * The built-in resolver: only paths under the run's guest data directory, mapped
-     * into [PluginHostChannelConfig.dataDir] with a canonical-path containment check
-     * so a symlink inside the data directory cannot point the share outside it.
-     */
-    private fun defaultFileResolver(path: String): File? {
-        val guestData = config.guestDataDir.trimEnd('/')
-        if (path != guestData && !path.startsWith("$guestData/")) return null
-        val relative = path.removePrefix(guestData).trimStart('/')
-        if (relative.isEmpty()) return null
-        val segments = relative.split('/')
-        if (segments.any { it.isEmpty() || it == "." || it == ".." }) return null
-        val dataDir = config.dataDir.canonicalFile
-        val target = File(dataDir, segments.joinToString("/")).canonicalFile
-        return target.takeIf { it.path.startsWith(dataDir.path + File.separator) }
-    }
+    private fun defaultFileResolver(path: String): File? =
+        resolveGuestDataFile(config.guestDataDir, config.dataDir, path)
 
-    /** A stored file name must stay a single path segment inside the data directory. */
     private fun requireSafeSegment(name: String) {
-        if (name.isEmpty() || name == "." || name == ".." || '/' in name || '\\' in name) {
-            throw HostCallException("bad file name")
-        }
+        if (!isSafeFileSegment(name)) throw HostCallException("bad file name")
     }
 
     private fun Map<String, Any?>.reqString(key: String): String =
@@ -234,3 +217,25 @@ internal class PluginHostCalls(private val config: PluginHostChannelConfig) {
         const val MAX_VIBRATE_MS = 60_000L
     }
 }
+
+/**
+ * Maps a guest path under [guestDataDir] into [dataDir] with a canonical-path containment
+ * check, so a symlink inside the data directory cannot point a share or save outside it.
+ * Returns null for any path outside the directory. Shared by both protocol generations'
+ * host calls.
+ */
+internal fun resolveGuestDataFile(guestDataDir: String, dataDir: File, path: String): File? {
+    val guestData = guestDataDir.trimEnd('/')
+    if (path != guestData && !path.startsWith("$guestData/")) return null
+    val relative = path.removePrefix(guestData).trimStart('/')
+    if (relative.isEmpty()) return null
+    val segments = relative.split('/')
+    if (segments.any { it.isEmpty() || it == "." || it == ".." }) return null
+    val root = dataDir.canonicalFile
+    val target = File(root, segments.joinToString("/")).canonicalFile
+    return target.takeIf { it.path.startsWith(root.path + File.separator) }
+}
+
+/** Whether [name] stays a single path segment inside a directory. */
+internal fun isSafeFileSegment(name: String): Boolean =
+    !(name.isEmpty() || name == "." || name == ".." || '/' in name || '\\' in name)

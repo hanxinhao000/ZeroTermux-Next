@@ -33,7 +33,7 @@ internal class PluginHostNotifier(
     private val manager get() = context.getSystemService(NotificationManager::class.java)
 
     override fun notify(title: String, body: String, tag: String): String {
-        val notifications = manager ?: throw HostCallException("notifications are not available")
+        val notifications = manager ?: throw HostCallException("notifications are not available", "unsupported")
         notifications.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, channelName, NotificationManager.IMPORTANCE_DEFAULT),
         )
@@ -81,11 +81,11 @@ internal class PluginHostClipboard(private val context: Context) : HostClipboard
     }
 
     override fun set(text: String) {
-        val clipboard = manager ?: throw HostCallException("clipboard is not available")
+        val clipboard = manager ?: throw HostCallException("clipboard is not available", "unsupported")
         try {
             clipboard.setPrimaryClip(ClipData.newPlainText(TAG, text))
         } catch (e: SecurityException) {
-            throw HostCallException("clipboard is not allowed")
+            throw HostCallException("clipboard is not allowed", "permission")
         }
     }
 
@@ -102,8 +102,8 @@ internal class PluginHostVibrator(private val context: Context) : HostVibrator {
         } else {
             @Suppress("DEPRECATION")
             context.getSystemService(Vibrator::class.java)
-        } ?: throw HostCallException("no vibrator")
-        if (!vibrator.hasVibrator()) throw HostCallException("no vibrator")
+        } ?: throw HostCallException("no vibrator", "unsupported")
+        if (!vibrator.hasVibrator()) throw HostCallException("no vibrator", "unsupported")
         // VIBRATE is a normal install-time permission; the manifest entry lands with
         // the entrypoints task that owns AndroidManifest.xml (see the delivery notes).
         @SuppressLint("MissingPermission")
