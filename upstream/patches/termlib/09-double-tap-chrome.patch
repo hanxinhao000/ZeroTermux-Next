@@ -1,0 +1,86 @@
+diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+--- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
++++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+@@ -330,6 +330,9 @@ private const val DOUBLE_UNDERLINE_SPACING = 2f
+  *                      drags starting in the left third, once per five measured text rows. Null keeps
+  *                      normal scrollback everywhere. Selection and pinch zoom take priority; paging
+  *                      does not scroll local history or fling. Upward drags emit PAGEDOWN.
++ * @param onToggleChrome Optional callback for a double tap (unused in gesture mode, where a
++ *                       double tap sends Tab). Never called while the program reports the mouse, so those
++ *                       taps reach it. A double tap no longer selects a word; a long press does.
+  * @param onInterceptKey Optional callback to intercept raw Compose KeyEvents before the terminal emulator handles them. Return true to consume the event.
+  * @param accessibilityOptions Preferences for feedback, initial accessibility focus, and visible review controls.
+  * @param onAccessibilityControllerAvailable Receives main-thread controls for frozen output review.
+@@ -365,6 +368,7 @@ fun Terminal(
+     gestureMode: Boolean = false,
+     onGestureKey: (String) -> Unit = {},
+     onPageGesture: ((Int) -> Unit)? = null,
++    onToggleChrome: (() -> Unit)? = null,
+     accessibilityOptions: TerminalAccessibilityOptions = TerminalAccessibilityOptions(),
+     onAccessibilityControllerAvailable: ((TerminalAccessibilityController) -> Unit)? = null,
+     accessibilityState: TerminalAccessibilityState? = null,
+@@ -404,6 +408,7 @@ fun Terminal(
+         gestureMode = gestureMode,
+         onGestureKey = onGestureKey,
+         onPageGesture = onPageGesture,
++        onToggleChrome = onToggleChrome,
+         accessibilityOptions = accessibilityOptions,
+         onAccessibilityControllerAvailable = onAccessibilityControllerAvailable,
+         accessibilityState = accessibilityState,
+@@ -510,6 +515,7 @@ internal fun TerminalWithAccessibility(
+     gestureMode: Boolean = false,
+     onGestureKey: (String) -> Unit = {},
+     onPageGesture: ((Int) -> Unit)? = null,
++    onToggleChrome: (() -> Unit)? = null,
+     accessibilityOptions: TerminalAccessibilityOptions = TerminalAccessibilityOptions(),
+     onAccessibilityControllerAvailable: ((TerminalAccessibilityController) -> Unit)? = null,
+     accessibilityState: TerminalAccessibilityState? = null,
+@@ -532,6 +538,7 @@ internal fun TerminalWithAccessibility(
+     val currentGestureMode by rememberUpdatedState(gestureMode)
+     val currentOnGestureKey by rememberUpdatedState(onGestureKey)
+     val currentOnTerminalTap by rememberUpdatedState(onTerminalTap)
++    val currentOnToggleChrome by rememberUpdatedState(onToggleChrome)
+     val currentOnHyperlinkClick by rememberUpdatedState(onHyperlinkClick)
+     val currentOnInterceptKey by rememberUpdatedState(onInterceptKey)
+     val currentKeyboardEnabled by rememberUpdatedState(keyboardEnabled)
+@@ -1277,28 +1284,11 @@ internal fun TerminalWithAccessibility(
+                             }
+                             scrollJob?.cancel()
+ 
+-                            // 1a. Check for double-tap to start word selection
++                            // 1a. A second tap close to the first is a double tap. It is acted on at release,
++                            // once the gesture is known to be a plain tap rather than a long press or drag.
+                             val isDoubleTap = (down.uptimeMillis - tapTracker.lastTimestamp) < viewConfiguration.doubleTapTimeoutMillis &&
+                                 (down.position - tapTracker.lastPosition).getDistanceSquared() < touchSlopSquared
+ 
+-                            if (isDoubleTap && !currentGestureMode) {
+-                                gestureType = GestureType.Selection
+-                                val target = selectionPoint(down.position)
+-                                val tapCol = (target.x / baseCharWidth).toInt()
+-                                    .coerceIn(0, screenState.snapshot.cols - 1)
+-                                val tapRow = (target.y / baseCharHeight).toInt()
+-                                    .coerceIn(0, screenState.snapshot.rows - 1)
+-                                selectionManager.startSelection(tapRow, textPaint.logicalColumn(screenState, tapRow, tapCol, baseCharWidth), screenState.snapshot.cols, SelectionMode.WORD, screenState.snapshot, screenState.scrollbackPosition)
+-                                selectionManager.selectionRange?.let { releaseFilter.record(it, down.uptimeMillis) }
+-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+-                                showMagnifier = true
+-                                magnifierFingerPosition = down.position
+-                                magnifierTargetPosition = target
+-                                onAutoScroll = { if (selectionManager.isSelecting) selectAt(autoScrollPointer, android.os.SystemClock.uptimeMillis()) }
+-                                startAutoScroll()
+-                                tapTracker.lastTimestamp = 0L // prevent triple-tap double triggers
+-                            }
+-
+                             // 1. Check if touching a selection handle first
+                             if (gestureType == GestureType.Undetermined && selectionManager.mode != SelectionMode.NONE && !selectionManager.isSelecting) {
+                                 val range = selectionManager.selectionRange
+@@ -1791,6 +1781,9 @@ internal fun TerminalWithAccessibility(
+                                             terminalEmulator.dispatchMouseMove(tapRow, tapCol, 0)
+                                             terminalEmulator.dispatchMouseButton(1, true, 0)
+                                             terminalEmulator.dispatchMouseButton(1, false, 0)
++                                        } else if (isDoubleTap && !currentGestureMode && currentOnToggleChrome != null) {
++                                            currentOnToggleChrome?.invoke()
++                                            tapTracker.lastTimestamp = 0L
+                                         } else {
+                                             val isDoubleTap = currentGestureMode &&
+                                                 tapTracker.lastTimestamp != 0L &&
