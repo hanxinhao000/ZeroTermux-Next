@@ -667,10 +667,11 @@ internal fun TerminalScreen(
     // Folding the chrome is the layout's own fold of the top bar and the tab strip, so it shares
     // the renderer's transition and its single resize when the fold settles.
     val shownLayout = if (chromeHidden) baseLayout.withChromeHidden() else baseLayout
-    // A plugin layout keeps the status bar clear wherever it puts the top bar.
-    val layoutModifier = Modifier.fillMaxSize().background(terminalBg).then(
-        if (layoutPlugin != null) Modifier.statusBarsPadding() else Modifier,
-    )
+    // A plugin layout keeps the status bar clear wherever it puts the top bar; the strip takes
+    // the bars' color, which the status bar icons are drawn for.
+    val layoutModifier = Modifier.fillMaxSize().then(
+        if (layoutPlugin != null) Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding() else Modifier,
+    ).background(terminalBg)
 
     Box(Modifier.fillMaxSize()) {
     GuardedLayout(layoutPlugin, shownLayout) {
@@ -816,7 +817,10 @@ internal fun TerminalScreen(
                     onToggleKeyboard = ::toggleKeyboard,
                 )
             }
-            is TerminalLayoutNode.PluginPage -> pluginPage(leaf.pluginId, leaf.page, current.key, modifier)
+            // Pages are drawn in the app's colors, like the bars, not the terminal's.
+            is TerminalLayoutNode.PluginPage -> Surface(modifier, color = MaterialTheme.colorScheme.surface) {
+                pluginPage(leaf.pluginId, leaf.page, current.key, Modifier.fillMaxSize())
+            }
             is TerminalLayoutNode.Spacer -> Box(modifier)
         }
     }

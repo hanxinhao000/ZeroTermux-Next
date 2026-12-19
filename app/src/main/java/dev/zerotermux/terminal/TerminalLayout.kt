@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -151,7 +152,8 @@ private fun LayoutTabs(
 ) {
     var chosen by rememberSaveable(dock.sessionKey, node.id) { mutableIntStateOf(0) }
     val shown = chosen.coerceIn(0, node.tabs.lastIndex)
-    Column(modifier) {
+    // The strip is drawn in the app's colors, like the bars around the terminal.
+    Column(modifier.background(MaterialTheme.colorScheme.surface)) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
