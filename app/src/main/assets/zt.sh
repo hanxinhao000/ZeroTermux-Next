@@ -423,3 +423,72 @@ zt_call() {
     _zt_call_args=${3:-'{}'}
     _zt_host_call call "{\"plugin\":$(zt_json_string "$1"),\"operation\":$(zt_json_string "$2"),\"args\":$_zt_call_args}"
 }
+
+# Protocol 3 helpers (schema 3 plugins, once mode). The host writes two lines to
+# stdin without waiting: "initialize" (id 1) and the call itself (id 2, method in
+# $ZT_METHOD), always with the top-level members in the order jsonrpc, id, method,
+# params. These helpers lean on that order, so they only read host lines. Replies
+# go to stdout; diagnostics belong on stderr. A typical script:
+#   . "$ZT_PLUGIN_LIB"; zt3_begin
+#   case $(zt3_method) in action/run) zt3_result '{"message":"done"}' ;; esac
+
+# Reads the two host lines, answers "initialize" and keeps the call for the
+# accessors below. Returns non-zero when the host closed stdin early.
+zt3_begin() {
+    IFS= read -r _zt3_init || return 1
+    IFS= read -r _zt3_req || return 1
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocol":3,"client":{"name":"zt.sh","version":"0.1.0"}}}'
+    _zt3_id=${_zt3_req#*'"id":'}
+    _zt3_id=${_zt3_id%%,*}
+    case $_zt3_req in
+        *'"params":'*)
+            _zt3_params=${_zt3_req#*'"params":'}
+            _zt3_params=${_zt3_params%'}'} ;;
+        *) _zt3_params='{}' ;;
+    esac
+    case $_zt3_init in
+        *'"params":'*)
+            _zt3_ctx=${_zt3_init#*'"params":'}
+            _zt3_ctx=${_zt3_ctx%'}'} ;;
+        *) _zt3_ctx='{}' ;;
+    esac
+}
+
+# Prints the called method (same as $ZT_METHOD), the params object and the
+# initialize params (host, environment, limits) as raw JSON.
+zt3_method() { printf '%s\n' "${ZT_METHOD:-}"; }
+zt3_params() { printf '%s\n' "$_zt3_params"; }
+zt3_context() { printf '%s\n' "$_zt3_ctx"; }
+
+# Prints the unescaped string member $1 of the call's params (first match anywhere
+# in the object, so use it for flat parameters such as "invocation" or "region").
+zt3_param() { _zt_json_str_field "$_zt3_params" "$1"; }
+
+# Answers the call. zt3_result takes the result JSON; zt3_fail reports a failure
+# with a sentence for the user (error -32050); zt3_error sends any other code.
+zt3_result() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$_zt3_id" "${1:-null}"; }
+zt3_error() {
+    printf '{"jsonrpc":"2.0","id":%s,"error":{"code":%s,"message":%s}}\n' \
+        "$_zt3_id" "$1" "$(zt_json_string "$2")"
+}
+zt3_fail() { zt3_error -32050 "$1"; }
+
+# Interception outcomes for intercept/before and intercept/after.
+zt3_proceed() {
+    if [ -n "${1:-}" ]; then
+        zt3_result "{\"outcome\":\"proceed\",\"args\":$1}"
+    else
+        zt3_result '{"outcome":"proceed"}'
+    fi
+}
+zt3_return() { zt3_result "{\"outcome\":\"return\",\"value\":$1}"; }
+zt3_cancel() { zt3_result "{\"outcome\":\"cancel\",\"reason\":$(zt_json_string "$1")}"; }
+
+# Notifications for the running call: zt3_progress <0..1>, zt3_status <text>,
+# zt3_log <debug|info|warn|error> <message>.
+zt3_progress() { printf '{"jsonrpc":"2.0","method":"run/progress","params":{"for":%s,"value":%s}}\n' "$_zt3_id" "$1"; }
+zt3_status() { printf '{"jsonrpc":"2.0","method":"run/status","params":{"for":%s,"text":%s}}\n' "$_zt3_id" "$(zt_json_string "$1")"; }
+zt3_log() {
+    printf '{"jsonrpc":"2.0","method":"log/write","params":{"level":%s,"message":%s}}\n' \
+        "$(zt_json_string "$1")" "$(zt_json_string "$2")"
+}
