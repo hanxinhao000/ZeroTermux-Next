@@ -5,6 +5,7 @@ import dev.zerotermux.BuildConfig
 import dev.zerotermux.common.RepairMode
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.plugins.data.program.PluginPrograms
 import dev.zerotermux.plugins.host.PluginHostUi
 
 /**
@@ -34,6 +35,17 @@ internal object PluginHosts {
     /** App-wired profile lookup shared by [PluginRuntime] inter-plugin call forwarders. */
     @Volatile
     var profileProvider: (LinuxEnvironment) -> RuntimeProfile? = { null }
+
+    /** The program host's export entry, shared by every [PluginRuntime] so any caller reaches a program-served export. */
+    @Volatile
+    var programExports: ProgramExports? = null
+
+    /** The program host the environment backend started; null until the backend exists. */
+    @Volatile
+    var programs: PluginPrograms? = null
+
+    /** Every plugin's declared and registered part in every region; the program host and the executors share it. */
+    val regionRegistry = PluginRegionRegistry()
 
     fun store(context: Context): PluginStore = store ?: synchronized(this) {
         store ?: PluginStore(

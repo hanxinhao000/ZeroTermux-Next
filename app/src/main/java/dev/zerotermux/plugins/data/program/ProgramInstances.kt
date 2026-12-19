@@ -44,8 +44,10 @@ internal class ProgramInstances(
 
     fun instance(key: ProgramKey): ProgramInstance =
         instances.getOrPut(key) {
-            ProgramInstance(key, scope, launcher, registry, api, limits, catalog, ::blocker, listener, clock)
+            ProgramInstance(key, scope, launcher, registry, api, limits, catalog, ::blocker, ::scriptRegion, listener, clock)
         }
+
+    private fun scriptRegion(key: ProgramKey, region: RegionId) = conditions.isScriptRegion(key.pluginId, region)
 
     /** The state of every instance created so far, for the detail page. */
     fun states(): Map<ProgramKey, ProgramState> = instances.mapValues { it.value.state.value }
@@ -93,6 +95,9 @@ internal class ProgramInstances(
         stopAll { it.environmentId == environmentId }
         refreshAvailability()
     }
+
+    /** The export ended: instances held back by it may run again. */
+    fun onExportEnded() = refreshAvailability()
 
     /** The environment was deleted; its instances end and are forgotten. */
     suspend fun onEnvironmentDeleted(environmentId: Long) {

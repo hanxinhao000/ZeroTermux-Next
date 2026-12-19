@@ -50,6 +50,27 @@ internal data class HostApiContext(
     val clockMs: () -> Long = System::currentTimeMillis,
 )
 
+/** The wire form of an environment, as `environment/get` and the `environment.*` events report it. */
+internal fun HostEnvironmentInfo.toWire(): Map<String, Any?> = mapOf(
+    "id" to id,
+    "name" to name,
+    "os" to mapOf("id" to osId, "idLike" to osIdLike, "versionId" to osVersionId),
+    "runtime" to runtime,
+    "root" to root,
+    "state" to state,
+)
+
+/** The wire form of a session, as `session/get` and the `session.list` event report it. */
+internal fun HostSessionInfo.toWire(): Map<String, Any?> = mapOf(
+    "id" to id,
+    "number" to number,
+    "environmentId" to environmentId,
+    "title" to title,
+    "origin" to origin,
+    "startedAt" to startedAt,
+    "ended" to ended,
+)
+
 /**
  * Serves the protocol 3 host API for one plugin instance. [handle] takes a method and its
  * parsed `params` and returns the `result` or throws [HostApiError]; the transport turns
@@ -360,25 +381,6 @@ internal class HostApiHandler(private val ctx: HostApiContext) {
             HostApiError.notAvailable(e.reason, e.message ?: "not available")
         else -> HostApiError(HostApiCodes.INTERNAL_ERROR, e.message ?: "internal error")
     }
-
-    private fun HostEnvironmentInfo.toWire(): Map<String, Any?> = mapOf(
-        "id" to id,
-        "name" to name,
-        "os" to mapOf("id" to osId, "idLike" to osIdLike, "versionId" to osVersionId),
-        "runtime" to runtime,
-        "root" to root,
-        "state" to state,
-    )
-
-    private fun HostSessionInfo.toWire(): Map<String, Any?> = mapOf(
-        "id" to id,
-        "number" to number,
-        "environmentId" to environmentId,
-        "title" to title,
-        "origin" to origin,
-        "startedAt" to startedAt,
-        "ended" to ended,
-    )
 
     /** Strict view of a request's params: unknown members and wrong types are `-32602`. */
     private class Params(val raw: Map<String, Any?>) {

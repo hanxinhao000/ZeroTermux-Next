@@ -125,8 +125,6 @@ internal class RuntimeProgramLauncher(
     private val plugins: () -> List<InstalledPlugin>,
     private val environments: () -> List<LinuxEnvironment>,
     private val profileOf: (LinuxEnvironment) -> RuntimeProfile?,
-    /** The package-relative path of the plugin's program script, or null when it has none. */
-    private val scriptOf: (InstalledPlugin) -> String?,
     private val registry: PluginRegionRegistry,
     private val ledger: ProgramLedger?,
     private val limits: ProgramLimits,
@@ -138,7 +136,7 @@ internal class RuntimeProgramLauncher(
     override suspend fun launch(key: ProgramKey, reason: ProgramStartReason): ProgramLaunch? {
         val plugin = plugins().firstOrNull { it.id == key.pluginId } ?: return null
         val environment = environments().firstOrNull { it.id == key.environmentId } ?: return null
-        val script = scriptOf(plugin) ?: return null
+        val script = plugin.manifest.contributions.program?.script ?: return null
         val profile = profileOf(environment)
         val request = runtime.pluginRequest(
             environment, profile, PluginKind.Action, emptyMap(),
@@ -171,7 +169,10 @@ internal class RuntimeProgramLauncher(
         val start = JSONObject().put("kind", reason.wireKind)
         if (reason is ProgramStartReason.Region) start.put("region", reason.region.toString())
         val declarations = JSONArray()
+        // Regions declared with a script are handled by one-shot runs of that script; the program never sees them.
+        val scripted = plugin.manifest.intercepts.filter { it.script != null }.mapTo(HashSet()) { it.region }
         for (declaration in registry.declarations(plugin.id)) {
+            if (declaration.region in scripted) continue
             declarations.put(
                 JSONObject()
                     .put("region", declaration.region.toString())
@@ -232,13 +233,17 @@ internal class RuntimeProgramLauncher(
             }
         }
         val environment = if (manifest.modifyEnvironment) listOf("modify-environment") else emptyList()
-        return executing + environment + manifest.hostCapabilities.map { it.wireName }
+        return executing + environment + manifest.hostCapabilities.map { it.wireName } +
+            manifest.schema3Capabilities.map { it.wireName }
     }
 
-    private fun stateWord(status: EnvironmentStatus) = when (status) {
-        EnvironmentStatus.Running -> "running"
-        EnvironmentStatus.Starting -> "starting"
-        EnvironmentStatus.Failed -> "failed"
-        EnvironmentStatus.Stopped, EnvironmentStatus.Ready -> "stopped"
-    }
+    private fun stateWord(status: EnvironmentStatus) = environmentStateWord(status)
+}
+
+/** The `state` word of protocol 3 for an environment's status (spec 2.8). */
+internal fun environmentStateWord(status: EnvironmentStatus): String = when (status) {
+    EnvironmentStatus.Running -> "running"
+    EnvironmentStatus.Starting -> "starting"
+    EnvironmentStatus.Failed -> "failed"
+    EnvironmentStatus.Stopped, EnvironmentStatus.Ready -> "stopped"
 }

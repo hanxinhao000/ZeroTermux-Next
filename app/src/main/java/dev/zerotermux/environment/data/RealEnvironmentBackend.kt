@@ -48,6 +48,7 @@ import dev.zerotermux.plugins.data.PLUGIN_HOOK_TRACES_DIR
 import dev.zerotermux.plugins.data.PluginHookTraces
 import dev.zerotermux.plugins.data.PluginRegionRegistry
 import dev.zerotermux.plugins.data.PluginRuntime
+import dev.zerotermux.plugins.data.program.PluginPrograms
 import dev.zerotermux.plugins.data.PluginRuntimeCall
 import dev.zerotermux.plugins.data.PluginScriptRunner
 import dev.zerotermux.plugins.data.PluginServiceManager
@@ -116,6 +117,8 @@ internal class RealEnvironmentBackend(
      * gone. The app layer drops their plugin entry records.
      */
     private val onEnvironmentsDeleted: (Set<Long>) -> Unit = {},
+    /** The plugins' resident programs; this backend reports the environment facts they follow. */
+    private val programs: PluginPrograms? = null,
 ) : EnvironmentBackend {
 
     private val filesDir = File(paths.filesDir)
@@ -230,6 +233,7 @@ internal class RealEnvironmentBackend(
                 )
             }
         }
+        programs?.start(snapshot)
         scope.launch { storageLoop() }
         scope.launch { activityLoop() }
         scope.launch { pluginReconcile() }
@@ -430,6 +434,7 @@ internal class RealEnvironmentBackend(
         if (env.runtime == RuntimeKind.Plugin) {
             scope.launch(Dispatchers.IO) {
                 regionChains.call(RegionContracts.EnvironmentStop.id, env) {
+                    programs?.beforeEnvironmentStop(id)
                     serviceManager.stopEnvironment(env)
                     stopPluginRuntime(env)
                     envSessionIds.forEach(sessions::close)
@@ -444,6 +449,7 @@ internal class RealEnvironmentBackend(
             // ruri -U kills the container's processes and unmounts before the su wrappers go.
             scope.launch(Dispatchers.IO) {
                 regionChains.call(RegionContracts.EnvironmentStop.id, env) {
+                    programs?.beforeEnvironmentStop(id)
                     serviceManager.stopEnvironment(env)
                     runChrootTeardown(env)
                     envSessionIds.forEach(sessions::stop)
@@ -453,6 +459,7 @@ internal class RealEnvironmentBackend(
         } else {
             scope.launch(Dispatchers.IO) {
                 regionChains.call(RegionContracts.EnvironmentStop.id, env) {
+                    programs?.beforeEnvironmentStop(id)
                     serviceManager.stopEnvironment(env)
                     envSessionIds.forEach(sessions::stop)
                     finishStop(id)
@@ -1841,6 +1848,11 @@ internal class RealEnvironmentBackend(
             val termuxBaseName = app.getString(Distribution.Termux.label)
             val paths = runtimePaths(app)
             val profiles = RuntimeProfiles.store(app)
+            val pluginRuntime = PluginRuntime(app)
+            val programs = PluginPrograms(
+                app, CoroutineScope(SupervisorJob() + Dispatchers.Default), PluginHosts.store(app),
+                pluginRuntime, profiles.profiles,
+            )
             return RealEnvironmentBackend(
                 preferences = preferences,
                 termux = termux,
@@ -1850,14 +1862,16 @@ internal class RealEnvironmentBackend(
                 sessions = sessions,
                 profiles = profiles,
                 probe = RuntimeProbes.probe(app),
-                pluginRuntime = PluginRuntime(app),
+                pluginRuntime = pluginRuntime,
                 plugins = PluginHosts.store(app).plugins,
                 totalMemoryBytes = deviceTotalMemory(app),
                 termuxBaseName = termuxBaseName,
                 chrootCanLeave = chrootLeave.enabled,
                 onEnvironmentsDeleted = { gone ->
                     gone.forEach { PluginEntryStore.dropEnvironment(app, it) }
+                    programs.onEnvironmentsDeleted(gone)
                 },
+                programs = programs,
             )
         }
 
