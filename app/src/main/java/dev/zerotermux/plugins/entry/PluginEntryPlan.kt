@@ -9,6 +9,8 @@ import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PluginCapability
 import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.ShortcutContribution
+import dev.zerotermux.plugins.region.RegionContracts
+import dev.zerotermux.plugins.suppliesRegion
 import dev.zerotermux.plugins.scriptsApplyTo
 
 /**
@@ -216,10 +218,12 @@ internal object PluginEntryPlan {
         environments: List<LinuxEnvironment>,
         canHostScripts: (LinuxEnvironment) -> Boolean,
         profileFor: (LinuxEnvironment) -> RuntimeProfile?,
+        /** What a plugin's program pushed to `home.entries@1`, as shortcut declarations. */
+        pushed: (InstalledPlugin) -> List<ShortcutContribution> = { emptyList() },
     ): List<PluginEntryOffer> =
         plugins.asSequence().filter { it.enabled }.flatMap { plugin ->
             environments.asSequence().flatMap { environment ->
-                shortcutTargets(plugin, environment).asSequence().mapNotNull { (shortcut, target) ->
+                shortcutTargets(plugin, environment, pushed).asSequence().mapNotNull { (shortcut, target) ->
                     (resolve(target, plugins, environments, canHostScripts, profileFor)
                         as? PluginEntryResolution.Ready)
                         ?.let { PluginEntryOffer(target, it.launch, shortcut) }
@@ -410,10 +414,13 @@ internal object PluginEntryPlan {
     private fun shortcutTargets(
         plugin: InstalledPlugin,
         environment: LinuxEnvironment,
+        pushed: (InstalledPlugin) -> List<ShortcutContribution>,
     ): List<Pair<ShortcutContribution, PluginEntryTarget>> {
         val contributions = plugin.manifest.contributions
         val seen = HashSet<String>()
-        return contributions.shortcuts.mapNotNull { shortcut ->
+        // Translated `shortcuts` first, then the entries the plugin's program pushed to home.entries@1.
+        val translated = if (plugin.translation.suppliesRegion(RegionContracts.HomeEntries.id)) contributions.shortcuts else emptyList()
+        return (translated + pushed(plugin)).mapNotNull { shortcut ->
             val target = when {
                 contributions.terminalActions.any { it.id == shortcut.target } ->
                     PluginEntryTarget.TerminalAction(plugin.id, environment.id, shortcut.target)

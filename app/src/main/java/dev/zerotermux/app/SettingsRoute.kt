@@ -37,6 +37,7 @@ import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.ui.RuntimeProfileDetailPage
 import dev.zerotermux.environment.ui.RuntimeProfilesPage
 import dev.zerotermux.environment.ui.displayName
+import dev.zerotermux.plugins.PluginSettingsRow
 import dev.zerotermux.plugins.ui.resolve
 import dev.zerotermux.report.ProblemReportDraft
 import dev.zerotermux.report.runtimeProfilesReportDraft
@@ -127,6 +128,9 @@ internal fun SettingsRoute(
     keyActions: SshKeyActions,
     permissionStates: Map<AppPermission, Boolean>,
     onGrantPermission: (AppPermission) -> Unit,
+    /** The plugin group at the end of the settings page, and what a tap on one of its rows does. */
+    pluginRows: List<PluginSettingsRow>,
+    onPluginRow: (PluginSettingsRow) -> Unit,
     onClose: () -> Unit,
     onProfileSaved: (RuntimeProfile, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier,
@@ -139,8 +143,8 @@ internal fun SettingsRoute(
     val mcpServices by model.mcpServices.services.collectAsStateWithLifecycle()
     val remoteConfig by model.remoteAccess.config.collectAsStateWithLifecycle()
     val accessStatus by model.accessStatus.collectAsStateWithLifecycle()
-    val colorSchemes by model.plugins.colorSchemes.collectAsStateWithLifecycle()
-    val keyLayouts by model.plugins.keyLayouts.collectAsStateWithLifecycle()
+    val colorSchemes by model.colorSchemes.collectAsStateWithLifecycle()
+    val keyLayouts by model.keyLayouts.collectAsStateWithLifecycle()
     val colorSelection by model.plugins.colorSelection.collectAsStateWithLifecycle()
     val cursorBlink by model.plugins.cursorBlink.collectAsStateWithLifecycle()
     val accessibilityControls by model.plugins.accessibilityControls.collectAsStateWithLifecycle()
@@ -222,6 +226,8 @@ internal fun SettingsRoute(
             newVersion = (model.appUpdate.collectAsStateWithLifecycle().value as? AppUpdate.Available)?.release?.versionName,
             onDebug = { nav.page = Page.Debug }.takeIf { isDebugBuild },
             onRepairMode = { model.shortcutRequest.value = ShortcutRequest(ShortcutAction.Repair) },
+            pluginRows = pluginRows,
+            onPluginRow = onPluginRow,
             modifier = modifier,
         )
         Page.RuntimeProfiles -> RuntimeProfilesPage(

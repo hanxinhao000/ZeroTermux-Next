@@ -112,6 +112,9 @@ import dev.zerotermux.plugins.data.PluginSecretSealer
 import dev.zerotermux.plugins.data.PluginSecrets
 import dev.zerotermux.plugins.data.PluginTerminalStatusManager
 import dev.zerotermux.plugins.data.program.SurfaceKey
+import dev.zerotermux.plugins.data.program.colorSchemesOf
+import dev.zerotermux.plugins.data.program.homeShortcutsOf
+import dev.zerotermux.plugins.data.program.keyLayoutsOf
 import dev.zerotermux.plugins.data.program.terminalStatusesOf
 import dev.zerotermux.plugins.deps.PluginDepNode
 import dev.zerotermux.plugins.entry.PluginBootOffer
@@ -131,7 +134,12 @@ import dev.zerotermux.plugins.data.PluginPackageDownloads
 import dev.zerotermux.plugins.data.PluginPageFiles
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.plugins.data.PluginRuntimeCall
+import dev.zerotermux.plugins.data.DecodedResponse
 import dev.zerotermux.plugins.data.PluginScriptProtocol
+import dev.zerotermux.plugins.data.program.ProgramCall
+import dev.zerotermux.plugins.data.rpc.RpcResult
+import dev.zerotermux.plugins.PushedItem
+import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.plugins.data.PluginTasks
 import dev.zerotermux.plugins.failureId
 import dev.zerotermux.plugins.panelFieldDefault
@@ -145,6 +153,9 @@ import dev.zerotermux.common.RepairSession
 import dev.zerotermux.plugins.RepairPlugin
 import dev.zerotermux.plugins.region.RegionId
 import dev.zerotermux.plugins.region.RegionSuspension
+import dev.zerotermux.plugins.region.RegionContracts
+import dev.zerotermux.plugins.PluginColorSchemeEntry
+import dev.zerotermux.plugins.PluginKeyLayoutEntry
 import dev.zerotermux.report.ProblemKind
 import dev.zerotermux.report.ReportDetail
 import dev.zerotermux.report.ReportPlugin
@@ -398,12 +409,33 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         backend.snapshot,
         plugins.plugins,
     ) { scripts, pushed, snapshot, installed ->
-        val programs = terminalStatusesOf(pushed, snapshot.terminals, snapshot.environments, installed)
+        val programs = terminalStatusesOf(
+            pushed, snapshot.terminals, snapshot.environments,
+            surfaceOrdered(RegionContracts.TerminalStatus.id, installed),
+        )
         if (programs.isEmpty()) scripts else (scripts.keys + programs.keys).associateWith { scripts[it].orEmpty() + programs[it].orEmpty() }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     /** What programs pushed into interface regions, for the pages that draw them. */
     val pushedSurfaces: StateFlow<Map<SurfaceKey, JSONObject>> = checkNotNull(PluginHosts.programs).surfaces.values
+
+    /** [installed] in the order [region]'s items draw: the person's order of plugins, then install time. */
+    fun surfaceOrdered(region: RegionId, installed: List<InstalledPlugin>): List<InstalledPlugin> {
+        val byId = installed.associateBy { it.id }
+        return checkNotNull(PluginHosts.programs).registry.surfaceOrder(region, byId.keys).map { byId.getValue(it) }
+    }
+
+    /** The terminal color schemes the person may pick: the plugins' files, then what programs pushed. */
+    val colorSchemes: StateFlow<List<PluginColorSchemeEntry>> =
+        combine(plugins.colorSchemes, pushedSurfaces, plugins.plugins) { files, pushed, installed ->
+            files + colorSchemesOf(pushed, surfaceOrdered(RegionContracts.TerminalColorScheme.id, installed))
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, plugins.colorSchemes.value)
+
+    /** The extra-key layouts the person may pick: the plugins' files, then what programs pushed. */
+    val keyLayouts: StateFlow<List<PluginKeyLayoutEntry>> =
+        combine(plugins.keyLayouts, pushedSurfaces, plugins.plugins) { files, pushed, installed ->
+            files + keyLayoutsOf(pushed, surfaceOrdered(RegionContracts.TerminalKeys.id, installed))
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, plugins.keyLayouts.value)
     /**
      * User-triggered plugin runs (protocol 2 `run`): background processes and session
      * launches registered app-wide so closing the panel or page does not stop them.
@@ -828,6 +860,35 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
      * Runs a menu action's [script] in [environment] (a terminal or environment action);
      * [run] null is the protocol default, a background run.
      */
+    /**
+     * Tells the program that pushed an item that the person tapped it (`surface/activate`, spec 4.3)
+     * and shows its answer like a script action's. [checked] is a switch's new state.
+     */
+    fun activateSurface(plugin: InstalledPlugin, environmentId: Long, pushed: PushedItem, item: String, checked: Boolean?) {
+        val params = JSONObject().put("region", pushed.region.toString())
+            .put("scope", JSONObject().apply { pushed.session?.let { put("session", it) } })
+            .put("item", item)
+        checked?.let { params.put("checked", it) }
+        viewModelScope.launch {
+            val call = checkNotNull(PluginHosts.programs).activate(ProgramKey(plugin.id, environmentId), params)
+            pluginActionResult.value = when (call) {
+                is ProgramCall.NotStarted -> PluginCallResult.Failed(ScriptFailureKind.EarlyExit, null)
+                is ProgramCall.Answered -> when (val result = call.result) {
+                    is RpcResult.Ok -> {
+                        val body = (result.result as? JSONObject ?: JSONObject()).also { if (!it.has("ok")) it.put("ok", true) }
+                        when (val decoded = PluginScriptProtocol.decodeResponse(body.toString())) {
+                            is DecodedResponse.Response -> PluginCallResult.Responded(decoded.response)
+                            else -> PluginCallResult.Failed(ScriptFailureKind.InvalidJson, null)
+                        }
+                    }
+                    is RpcResult.Error -> PluginCallResult.Failed(null, result.error.message)
+                    RpcResult.TimedOut -> PluginCallResult.Failed(ScriptFailureKind.Timeout, null)
+                    RpcResult.Closed -> PluginCallResult.Failed(ScriptFailureKind.EarlyExit, null)
+                }
+            }
+        }
+    }
+
     fun runPluginAction(
         plugin: InstalledPlugin,
         environment: LinuxEnvironment,
@@ -1062,13 +1123,13 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         )
 
     /** Runnable entry targets the "add to desktop" and home pickers may offer. */
-    val pluginEntryOffers: StateFlow<List<PluginEntryOffer>> = pluginEntryInputs
-        .map { pluginEntryOffersOf(it) }
-        .stateIn(
-            viewModelScope,
-            SharingStarted.Eagerly,
-            pluginEntryOffersOf(pluginEntryInputs.value),
-        )
+    val pluginEntryOffers: StateFlow<List<PluginEntryOffer>> = combine(pluginEntryInputs, pushedSurfaces) { inputs, pushed ->
+        pluginEntryOffersOf(inputs, pushed)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        pluginEntryOffersOf(pluginEntryInputs.value, pushedSurfaces.value),
+    )
 
     /** `onBoot` scripts toggleable per environment; only `background` plugins offer them. */
     val pluginBootOffers: StateFlow<List<PluginBootOffer>> = pluginEntryInputs
@@ -1104,12 +1165,13 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val pluginHomeEntries: StateFlow<List<PluginHomeEntry>> = PluginEntryHome.entries
 
     /** [PluginEntryPlan.offered] over the shared inputs. */
-    private fun pluginEntryOffersOf(inputs: PluginEntryInputs): List<PluginEntryOffer> =
+    private fun pluginEntryOffersOf(inputs: PluginEntryInputs, pushed: Map<SurfaceKey, JSONObject>): List<PluginEntryOffer> =
         PluginEntryPlan.offered(
             plugins = inputs.plugins,
             environments = inputs.environments,
             canHostScripts = { PluginEntrySupport.canHostScripts(getApplication(), it) },
             profileFor = { inputs.profiles.profileFor(it) },
+            pushed = { plugin -> homeShortcutsOf(pushed, plugin) },
         )
 
     /** [PluginEntryPlan.bootOffers] over the shared inputs. */
@@ -1709,12 +1771,12 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
     /** The terminal colors in effect right now; gaps in a `.termux` colors file fill from these. */
     private fun terminalColors() = BuiltInSchemes.resolve(
-        plugins.colorSelection.value, plugins.colorSchemes.value, plugins.customColors.value,
+        plugins.colorSelection.value, colorSchemes.value, plugins.customColors.value,
     )
 
     private fun currentTerminalContext(): PluginTerminalContext {
         val selection = plugins.keySelection.value
-        val layoutRows = plugins.keyLayouts.value
+        val layoutRows = keyLayouts.value
             .firstOrNull { "${it.pluginId}/${it.contributionId}" == selection }
             ?.rows
             ?: emptyList()

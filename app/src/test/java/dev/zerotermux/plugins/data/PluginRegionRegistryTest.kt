@@ -57,6 +57,19 @@ class PluginRegionRegistryTest {
         (registry.declare("p", 0L, declarations.toList()) as RegionDeclareResult.Rejected).issues.map { it.problem }
 
     @Test
+    fun `surface order follows the person's order then install time and puts the rest last by id`() {
+        val registry = PluginRegionRegistry()
+        val menu = RegionId("terminal.menu", 1)
+        val bound = declaration(menu, RegionBehavior.ModifyResult)
+        registry.declare("b", 20L, listOf(bound))
+        registry.declare("a", 30L, listOf(bound))
+        registry.declare("c", 10L, listOf(bound))
+        assertEquals(listOf("c", "b", "a", "x", "z"), registry.surfaceOrder(menu, listOf("z", "a", "b", "c", "x")))
+        registry.setOrder(menu, listOf("a"))
+        assertEquals(listOf("a", "c", "b"), registry.surfaceOrder(menu, listOf("a", "b", "c")))
+    }
+
+    @Test
     fun `declarations outside the catalog are refused`() {
         val registry = PluginRegionRegistry()
         assertEquals(

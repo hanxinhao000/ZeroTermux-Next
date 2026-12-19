@@ -177,6 +177,24 @@ internal class PluginRegionRegistry(
         return resolveChain(region, registrations.filter(applies), choices)
     }
 
+    /**
+     * [pluginIds] in the order their items draw in the interface region [region]: the plugins
+     * that declared it first, in chain order (the person's order, then install time), the rest
+     * by id. Surfaces have no calls to chain, so this is the only place the order reaches them.
+     */
+    fun surfaceOrder(region: RegionId, pluginIds: Collection<String>): List<String> {
+        val (ordered, choices) = synchronized(lock) {
+            val links = pluginIds.distinct().mapNotNull { id ->
+                val entry = plugins[id] ?: return@mapNotNull null
+                val bound = entry.declarations[region] ?: return@mapNotNull null
+                RegionRegistration(id, bound, setOf(RegionBehavior.ModifyResult), entry.installedAt)
+            }
+            links to current
+        }
+        val chain = chainOrder(ordered, choices.order[region].orEmpty()).map { it.pluginId }
+        return chain + (pluginIds.distinct() - chain.toSet()).sorted()
+    }
+
     fun choices(): RegionChoices = synchronized(lock) { current }
 
     /** Sets the person's order of plugins in [region], outermost first; empty clears it. */
