@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins.data
 
+import dev.zerotermux.plugins.region.RegionCallOrigin
 import android.app.job.JobInfo
 import android.app.job.JobScheduler
 import android.content.ComponentName
@@ -169,7 +170,7 @@ internal object PluginBoot {
                 val backend = EnvironmentListing.backend(app)
                 when (
                     val awaited = PluginEntryRunner.awaitRunning(
-                        backend.snapshot, backend::start, launch.environment.id,
+                        backend.snapshot, { id -> backend.start(id, RegionCallOrigin.Plugin) }, launch.environment.id,
                     )
                 ) {
                     is PluginEntryRunner.AwaitResult.Running -> {

@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.plugins.region.RegionCallOrigin
 import android.content.Context
 import dev.zerotermux.R
 import dev.zerotermux.catalog.Catalog
@@ -172,13 +173,13 @@ internal class AppMcpEnvironmentOps(
 
     override suspend fun start(id: Long): McpOpResult<Unit> {
         environment(id) ?: return notFound(id)
-        backend.start(id)
+        backend.start(id, RegionCallOrigin.Mcp)
         return McpOpResult.Ok(Unit)
     }
 
     override suspend fun stop(id: Long): McpOpResult<Unit> {
         environment(id) ?: return notFound(id)
-        backend.stop(id)
+        backend.stop(id, RegionCallOrigin.Mcp)
         return McpOpResult.Ok(Unit)
     }
 
@@ -747,6 +748,7 @@ private val EnvironmentFailure.wireName: String
         EnvironmentFailure.Install.AppUpdateRequired -> "install_app_update_required"
         EnvironmentFailure.PluginUnavailable -> "plugin_unavailable"
         is EnvironmentFailure.PluginScript -> "plugin_script"
+        is EnvironmentFailure.BlockedByPlugin -> "blocked_by_plugin"
         EnvironmentFailure.Storage -> "storage"
         EnvironmentFailure.Delete.Sessions -> "delete_sessions"
         EnvironmentFailure.Delete.Mounts -> "delete_mounts"

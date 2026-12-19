@@ -15,14 +15,19 @@ import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.PluginSessionContext
 import dev.zerotermux.plugins.RuntimeContribution
+import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.plugins.region.RegionContracts
+import dev.zerotermux.plugins.region.RegionId
+import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
@@ -115,6 +120,17 @@ class PluginRegionChainsTest {
     ) {
         /** Waits for every asynchronous hook run [PluginRegionChains.completed] launched. */
         suspend fun settle() = withTimeout(10_000) { job.children.toList().joinAll() }
+
+        /** One person-origin call whose arguments no flow in these tests looks at; returns what [implementation] returned. */
+        @Suppress("UNCHECKED_CAST")
+        suspend fun <R> call(region: RegionId, environment: LinuxEnvironment, implementation: suspend () -> R): R {
+            var produced: Any? = null
+            chains.call(RegionCall(region, environment, RegionCallOrigin.Person, JSONObject())) {
+                produced = implementation()
+                JSONObject()
+            }
+            return produced as R
+        }
     }
 
     private fun setup(
@@ -142,7 +158,7 @@ class PluginRegionChainsTest {
             plugin("dev.example.b", PluginHookEvent.EnvironmentBeforeStart, PluginHookEvent.EnvironmentStarted),
             plugin("dev.example.c", PluginHookEvent.EnvironmentStarted),
         )
-        val result = s.chains.call(start, debian) {
+        val result = s.call(start, debian) {
             s.runs.log += "implementation"
             42
         }
@@ -174,11 +190,11 @@ class PluginRegionChainsTest {
         val s = setup(plugin("dev.example.all", *PluginHookEvent.entries.toTypedArray()))
         val session = PluginSessionContext("shell", debian.id)
 
-        s.chains.call(start, debian) {}
-        s.chains.call(stop, debian) {}
+        s.call(start, debian) {}
+        s.call(stop, debian) {}
         // No schema 2 hook observes these calls before their implementation.
-        s.chains.call(create, debian) {}
-        s.chains.call(open, debian) {}
+        s.call(create, debian) {}
+        s.call(open, debian) {}
         assertEquals(listOf("dev.example.all environment.beforeStart", "dev.example.all environment.beforeStop"), s.runs.log)
 
         s.runs.log.clear()
@@ -206,7 +222,7 @@ class PluginRegionChainsTest {
     fun `every hook gets the ten second timeout`() = runBlocking {
         val s = setup(plugin("dev.example.a", PluginHookEvent.EnvironmentBeforeStart, PluginHookEvent.EnvironmentStarted))
         assertEquals(10_000L, PluginLifecycleHooks.HOOK_TIMEOUT_MS)
-        s.chains.call(start, debian) {}
+        s.call(start, debian) {}
         s.chains.completed(start, debian)
         s.settle()
         assertEquals(listOf(10_000L, 10_000L), s.runs.timeouts)
@@ -221,7 +237,7 @@ class PluginRegionChainsTest {
         )
         s.runs.behavior["dev.example.a"] = { awaitCancellation() }
         val began = System.nanoTime()
-        s.chains.call(start, debian) { s.runs.log += "implementation" }
+        s.call(start, debian) { s.runs.log += "implementation" }
         val tookMs = (System.nanoTime() - began) / 1_000_000
         assertEquals(listOf("dev.example.b environment.beforeStart", "implementation"), s.runs.log)
         // The script's own timeout plus the one second the host allows on top of it.
@@ -235,14 +251,14 @@ class PluginRegionChainsTest {
             plugin("dev.example.b", PluginHookEvent.EnvironmentBeforeStop),
         )
         s.runs.behavior["dev.example.a"] = { throw IllegalStateException("broken hook") }
-        s.chains.call(stop, debian) { s.runs.log += "implementation" }
+        s.call(stop, debian) { s.runs.log += "implementation" }
         assertEquals(listOf("dev.example.b environment.beforeStop", "implementation"), s.runs.log)
     }
 
     @Test
     fun `repair mode runs no hook but still runs the call`() = runBlocking {
         val s = setup(plugin("dev.example.all", *PluginHookEvent.entries.toTypedArray()), repairMode = true)
-        val result = s.chains.call(start, debian) { "started" }
+        val result = s.call(start, debian) { "started" }
         s.chains.completed(start, debian)
         s.chains.completed(create, debian)
         s.chains.completed(open, debian, PluginSessionContext(null, debian.id))
@@ -262,9 +278,9 @@ class PluginRegionChainsTest {
             plugin("dev.example.alpine", PluginHookEvent.EnvironmentBeforeStart, environments = setOf("alpine")),
             plugin("dev.example.root", PluginHookEvent.EnvironmentBeforeStart, root = true),
         )
-        s.chains.call(start, debian) {}
+        s.call(start, debian) {}
         // PRoot runs scripts as root by default; Termux never does.
-        s.chains.call(start, termux) {}
+        s.call(start, termux) {}
         assertEquals(
             listOf(
                 "dev.example.applies environment.beforeStart",
@@ -279,7 +295,7 @@ class PluginRegionChainsTest {
     fun `no hook runs where plugin scripts cannot run`() = runBlocking {
         val s = setup(plugin("dev.example.a", PluginHookEvent.EnvironmentBeforeStart, PluginHookEvent.EnvironmentStarted))
         val avf = debian.copy(runtime = RuntimeKind.Avf)
-        s.chains.call(start, avf) {}
+        s.call(start, avf) {}
         s.chains.completed(start, avf)
         s.settle()
         assertEquals(emptyList<String>(), s.runs.log)
@@ -290,13 +306,13 @@ class PluginRegionChainsTest {
         val a = plugin("dev.example.a", PluginHookEvent.EnvironmentBeforeStart)
         val b = plugin("dev.example.b", PluginHookEvent.EnvironmentBeforeStart)
         val s = setup(a)
-        s.chains.call(start, debian) {}
+        s.call(start, debian) {}
         s.plugins.value = listOf(a, b)
-        s.chains.call(start, debian) {}
+        s.call(start, debian) {}
         s.plugins.value = listOf(a.copy(enabled = false), b)
-        s.chains.call(start, debian) {}
+        s.call(start, debian) {}
         s.plugins.value = emptyList()
-        s.chains.call(start, debian) {}
+        s.call(start, debian) {}
         assertEquals(
             listOf(
                 "dev.example.a environment.beforeStart",
@@ -317,7 +333,7 @@ class PluginRegionChainsTest {
             plugin("dev.example.b", PluginHookEvent.EnvironmentBeforeStart),
             plugin("dev.example.c", PluginHookEvent.EnvironmentBeforeStart, runtime = true),
         )
-        s.chains.call(start, debian) {}
+        s.call(start, debian) {}
         assertEquals(
             listOf(
                 "dev.example.a environment.beforeStart",
@@ -326,5 +342,31 @@ class PluginRegionChainsTest {
             ),
             s.runs.log,
         )
+    }
+
+    @Test
+    fun `a new process does not read the plugin list as empty before its first scan`() = runBlocking {
+        // A cold start: the list is empty until the scan publishes it, and the awaited scan is
+        // what says whether any plugin is installed.
+        val list = MutableStateFlow<List<InstalledPlugin>>(emptyList())
+        val scanned = CompletableDeferred<Unit>()
+        val runs = Runs()
+        val chains = PluginRegionChains(
+            plugins = list,
+            profiles = MutableStateFlow(emptyList()),
+            hooks = PluginLifecycleHooks(runs.script),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            repairMode = { false },
+            awaitLoaded = { scanned.await() },
+        )
+        val call = async(Dispatchers.Default) {
+            chains.call(RegionCall(start, debian, RegionCallOrigin.Person, JSONObject())) { JSONObject() }
+        }
+        delay(200)
+        assertEquals(false, call.isCompleted)
+        list.value = listOf(plugin("dev.example.a", PluginHookEvent.EnvironmentBeforeStart))
+        scanned.complete(Unit)
+        withTimeout(10_000) { call.await() }
+        assertEquals(listOf("dev.example.a environment.beforeStart"), runs.log)
     }
 }

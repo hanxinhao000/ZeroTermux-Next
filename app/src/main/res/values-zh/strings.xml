@@ -96,6 +96,8 @@
     <string name="failure_install_files">文件解压或配置没有完成。</string>
     <string name="failure_install_app_update">当前版本的应用已无法安装 Termux，请更新应用。</string>
     <string name="failure_plugin_unavailable">提供此运行方式的插件已停用或卸载。</string>
+    <string name="failure_blocked_by_plugin">已被插件“%1$s”阻止。</string>
+    <string name="failure_blocked_by_plugin_reason">已被插件“%1$s”阻止，原因：%2$s</string>
     <string name="failure_plugin_script">运行方式无法启动。</string>
     <string name="failure_ownership_restore">文件属主还原没有完成。</string>
     <string name="failure_storage">设备无法保存环境状态。</string>

@@ -11,6 +11,7 @@ import dev.zerotermux.common.deleteTree
 import dev.zerotermux.common.listDirEntries
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentActivity
+import dev.zerotermux.environment.EnvironmentCreation
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.EnvironmentRecordsFailure
 import dev.zerotermux.environment.EnvironmentSnapshot
@@ -45,6 +46,7 @@ import dev.zerotermux.plugins.scriptWireName
 import org.json.JSONArray
 import org.json.JSONObject
 import dev.zerotermux.plugins.RuntimeContribution
+import dev.zerotermux.plugins.data.PluginDirs
 import dev.zerotermux.plugins.data.PluginEntryStore
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginLifecycleHooks
@@ -58,6 +60,7 @@ import dev.zerotermux.plugins.data.program.PluginPrograms
 import dev.zerotermux.plugins.data.PluginRuntimeCall
 import dev.zerotermux.plugins.data.PluginScriptRunner
 import dev.zerotermux.plugins.data.PluginServiceManager
+import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.plugins.region.RegionContracts
 import dev.zerotermux.runtime.ChrootTeardownStep
 import dev.zerotermux.runtime.LaunchSpec
@@ -127,6 +130,10 @@ internal class RealEnvironmentBackend(
     private val onEnvironmentsDeleted: (Set<Long>) -> Unit = {},
     /** The plugins' resident programs; this backend reports the environment facts they follow. */
     private val programs: PluginPrograms,
+    /** Returns once the installed plugins have been scanned; region chains wait for it ([PluginStore.awaitLoaded]). */
+    private val awaitPluginsLoaded: suspend () -> Unit = {},
+    /** The language tag the person's plugin names are shown in. */
+    private val localeTag: () -> String = { "en" },
 ) : EnvironmentBackend {
 
     private val filesDir = File(paths.filesDir)
@@ -209,6 +216,12 @@ internal class RealEnvironmentBackend(
     )
     override val pluginServices: PluginServices get() = serviceManager
 
+    private val pluginDirectories = OwnPluginDirectories(
+        pluginsRoot = File(filesDir, PluginDirs.ROOT),
+        dataRoot = File(filesDir, PluginDirs.DATA),
+        versionOf = { id -> plugins.value.firstOrNull { it.id == id }?.manifest?.version },
+    )
+
     /** Environment and session flows run through these; schema 2 hooks are their links. */
     private val regionChains = PluginRegionChains(
         plugins = plugins,
@@ -218,6 +231,19 @@ internal class RealEnvironmentBackend(
         registry = programs.registry,
         links = programs.links,
         traces = PluginHookTraces(File(filesDir, PLUGIN_HOOK_TRACES_DIR))::record,
+        awaitLoaded = awaitPluginsLoaded,
+        argRules = EnvironmentRegionRules(
+            directories = pluginDirectories,
+            profileKnown = { runtime, id -> profiles.profiles.value.any { it.id == id && it.runtime == runtime } },
+        ).all(),
+    )
+
+    private val regionFlows = EnvironmentRegionFlows(
+        chains = regionChains,
+        pluginName = { id -> plugins.value.firstOrNull { it.id == id }?.manifest?.name?.resolve(localeTag()) ?: id },
+        environmentOf = { id -> records.first { it.id == id } },
+        profileFor = { profiles.profiles.value.profileFor(it) },
+        directories = pluginDirectories,
     )
 
     init {
@@ -321,7 +347,9 @@ internal class RealEnvironmentBackend(
 
     // -- lifecycle ---------------------------------------------------------
 
-    override suspend fun start(id: Long) {
+    override suspend fun start(id: Long) = start(id, RegionCallOrigin.Person)
+
+    override suspend fun start(id: Long, origin: RegionCallOrigin) {
         val env = currentEnvironment(id) ?: return
         if (synchronized(lock) { id in deletingIds }) return
         // A clone mid-write is not startable yet; the tap can be retried.
@@ -386,13 +414,19 @@ internal class RealEnvironmentBackend(
                 return
             }
         }
-        regionChains.call(RegionContracts.EnvironmentStart.id, env) {
-            if (env.runtime == RuntimeKind.Plugin) startPluginRuntime(env) else startSession(env)
+        val outcome = regionFlows.start(origin, env) { added ->
+            SessionAdditions.set(id, added)
+            val came = if (env.runtime == RuntimeKind.Plugin) startPluginRuntime(env) else startSession(env)
+            if (!came) SessionAdditions.clear(id)
+            came
+        }
+        if (outcome is EnvironmentStartOutcome.Blocked) {
+            failStart(id, EnvironmentFailure.BlockedByPlugin(outcome.pluginId, outcome.pluginName, outcome.reason))
         }
     }
 
     /** Brings up the start session of an environment the host runs itself. */
-    private suspend fun startSession(env: LinuxEnvironment) {
+    private suspend fun startSession(env: LinuxEnvironment): Boolean {
         val id = env.id
         val session = sessionForStart(env)
         val profile = profiles.profiles.value.profileFor(env)
@@ -434,45 +468,41 @@ internal class RealEnvironmentBackend(
         }
         // Running is derived from the live process; sessions.changes triggers the refresh.
         refresh()
+        return spawned
     }
 
-    override fun stop(id: Long) {
+    override fun stop(id: Long) = stop(id, RegionCallOrigin.Person)
+
+    override fun stop(id: Long, origin: RegionCallOrigin) {
         val env = currentEnvironment(id) ?: return
         val envSessionIds = terminals.filter { it.environmentId == id }.map { it.id }
-        if (env.runtime == RuntimeKind.Plugin) {
-            scope.launch(Dispatchers.IO) {
-                regionChains.call(RegionContracts.EnvironmentStop.id, env) {
-                    programs.beforeEnvironmentStop(id)
-                    serviceManager.stopEnvironment(env)
-                    stopPluginRuntime(env)
-                    envSessionIds.forEach(sessions::close)
-                    terminals.removeAll { it.environmentId == id }
-                    synchronized(lock) { envSessionIds.forEach(runningPrograms::remove) }
-                    finishStop(id)
+        scope.launch(Dispatchers.IO) {
+            // A plugin that carries out its own runtime's stop owns the teardown; the host's
+            // bookkeeping then only re-reads what is running.
+            val replaced = regionFlows.stop(origin, env) {
+                programs.beforeEnvironmentStop(id)
+                when (env.runtime) {
+                    RuntimeKind.Plugin -> {
+                        serviceManager.stopEnvironment(env)
+                        stopPluginRuntime(env)
+                        envSessionIds.forEach(sessions::close)
+                        terminals.removeAll { it.environmentId == id }
+                        synchronized(lock) { envSessionIds.forEach(runningPrograms::remove) }
+                    }
+                    // ruri -U kills the container's processes and unmounts before the su wrappers go.
+                    RuntimeKind.Chroot -> {
+                        serviceManager.stopEnvironment(env)
+                        runChrootTeardown(env)
+                        envSessionIds.forEach(sessions::stop)
+                    }
+                    else -> {
+                        serviceManager.stopEnvironment(env)
+                        envSessionIds.forEach(sessions::stop)
+                    }
                 }
+                finishStop(id)
             }
-            return
-        }
-        if (env.runtime == RuntimeKind.Chroot) {
-            // ruri -U kills the container's processes and unmounts before the su wrappers go.
-            scope.launch(Dispatchers.IO) {
-                regionChains.call(RegionContracts.EnvironmentStop.id, env) {
-                    programs.beforeEnvironmentStop(id)
-                    serviceManager.stopEnvironment(env)
-                    runChrootTeardown(env)
-                    envSessionIds.forEach(sessions::stop)
-                    finishStop(id)
-                }
-            }
-        } else {
-            scope.launch(Dispatchers.IO) {
-                regionChains.call(RegionContracts.EnvironmentStop.id, env) {
-                    programs.beforeEnvironmentStop(id)
-                    serviceManager.stopEnvironment(env)
-                    envSessionIds.forEach(sessions::stop)
-                    finishStop(id)
-                }
-            }
+            if (replaced) refresh()
         }
     }
 
@@ -489,6 +519,7 @@ internal class RealEnvironmentBackend(
             terminals.filter { it.environmentId == id }.forEach { runningPrograms.remove(it.id) }
         }
         PluginSessionCommands.clear(id)
+        SessionAdditions.clear(id)
         refresh()
     }
 
@@ -647,6 +678,28 @@ internal class RealEnvironmentBackend(
         if (rootfs != null) rootfsInstaller.install(environment)
         refresh()
         return id
+    }
+
+    override suspend fun createEnvironment(
+        origin: RegionCallOrigin,
+        request: EnvironmentCreateRequest,
+    ): EnvironmentCreation {
+        // The record does not exist yet; links see the one it will get, without taking its id.
+        val prospective = newEnvironmentRecord(synchronized(lock) { nextId }, request.distribution).copy(
+            customName = normalizedName(request.name),
+            runtime = request.runtime,
+            declaredRuntimes = request.declaredRuntimes,
+            profileId = request.profileId,
+            rootfs = request.rootfs,
+            pluginRuntime = request.pluginRuntime,
+            osRelease = if (request.runtime == RuntimeKind.Termux) OsReleaseInfo.TERMUX else null,
+        )
+        return regionFlows.create(origin, prospective, request) { settled ->
+            createEnvironment(
+                settled.distribution, settled.name, settled.runtime, settled.declaredRuntimes,
+                settled.profileId, settled.rootfs, settled.pluginRuntime,
+            )
+        }
     }
 
     override fun cloneEnvironment(source: LinuxEnvironment, name: String): Long? {
@@ -1309,13 +1362,13 @@ internal class RealEnvironmentBackend(
      * then `runtime.start` as a persistent call — the script answers and keeps running as
      * the runtime's supervisor, so the environment reads Running until that process exits.
      */
-    private fun startPluginRuntime(env: LinuxEnvironment) {
+    private fun startPluginRuntime(env: LinuxEnvironment): Boolean {
         // Repair mode runs no plugin code; the environment simply stays stopped.
-        if (RepairMode.requested) return
+        if (RepairMode.requested) return false
         val resolved = pluginRuntimeFor(env.pluginRuntime)
         if (resolved == null) {
             failStart(env.id, EnvironmentFailure.PluginUnavailable)
-            return
+            return false
         }
         val (plugin, contribution) = resolved
         scope.launch {
@@ -1400,6 +1453,7 @@ internal class RealEnvironmentBackend(
                 refresh()
             }
         }
+        return true
     }
 
     /**
@@ -1912,6 +1966,8 @@ internal class RealEnvironmentBackend(
                 totalMemoryBytes = deviceTotalMemory(app),
                 termuxBaseName = termuxBaseName,
                 chrootCanLeave = chrootLeave.enabled,
+                awaitPluginsLoaded = PluginHosts.store(app)::awaitLoaded,
+                localeTag = { uiLocaleTag(app) },
                 onEnvironmentsDeleted = { gone ->
                     gone.forEach { PluginEntryStore.dropEnvironment(app, it) }
                     programs.onEnvironmentsDeleted(gone)

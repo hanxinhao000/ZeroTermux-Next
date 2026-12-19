@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.remote.data.RemoteCertificates
 import dev.zerotermux.server.data.LanAddresses
 import android.app.Application
@@ -951,7 +952,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                 }
                 val environment = when (
                     val awaited = PluginEntryRunner.awaitRunning(
-                        backend.snapshot, backend::start, launch.environment.id,
+                        backend.snapshot, { id -> backend.start(id, RegionCallOrigin.Plugin) }, launch.environment.id,
                     )
                 ) {
                     is PluginEntryRunner.AwaitResult.Running -> awaited.environment
