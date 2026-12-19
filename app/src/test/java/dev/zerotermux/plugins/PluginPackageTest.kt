@@ -868,4 +868,31 @@ class PluginPackageTest {
             PluginPackages.sha256(file),
         )
     }
+
+    @Test
+    fun packDirectoryProducesAPackageThatInspectionAccepts() {
+        val folder = File(temporaryFolder.root, "folder-plugin").apply { mkdirs() }
+        File(folder, "plugin.json").writeText(manifestJson)
+        File(folder, "scripts").mkdirs()
+        File(folder, "scripts/run.sh").writeText("echo hi\n")
+        val zip = File(temporaryFolder.root, "packed.ztplugin")
+
+        assertEquals(null, PluginPackages.packDirectory(folder, zip))
+
+        val inspected = PluginPackages.inspect(zip, parseAs(testManifest()))
+        assertTrue(inspected is PackageResult.Success)
+    }
+
+    @Test
+    fun packDirectoryRefusesSymbolicLinks() {
+        val folder = File(temporaryFolder.root, "linked-plugin").apply { mkdirs() }
+        File(folder, "plugin.json").writeText(manifestJson)
+        val target = File(temporaryFolder.root, "outside.txt").apply { writeText("secret") }
+        val link = folder.toPath().resolve("leak.txt")
+        assumeTrue(runCatching { Files.createSymbolicLink(link, target.toPath()) }.isSuccess)
+
+        val result = PluginPackages.packDirectory(folder, File(temporaryFolder.root, "linked.ztplugin"))
+
+        assertEquals(PackageResult.SymbolicLink("leak.txt"), result)
+    }
 }

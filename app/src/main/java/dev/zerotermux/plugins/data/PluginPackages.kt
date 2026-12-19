@@ -10,17 +10,23 @@ import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginPageProblem
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.file.FileSystems
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.PosixFilePermission
 import java.security.MessageDigest
 import java.util.Collections
+import java.util.zip.ZipEntry
 import java.util.zip.ZipException
 import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 /**
  * `.ztplugin` packages: a zip archive with `plugin.json` at its root (doc/runtime.md, Plugins). Plugins
@@ -146,6 +152,56 @@ internal object PluginPackages {
             PackageResult.IoError(e.message ?: "cannot inspect ${zip.path}")
         }
     }
+
+    /**
+     * Zips the plugin directory [source] into [target] so the directory can go through the same
+     * [inspect] and [install] checks as a picked `.ztplugin` file (debug builds import a folder
+     * without packaging it first). Symbolic links are reported as [PackageResult.SymbolicLink]
+     * instead of being followed, so a link cannot pull files from outside the folder into the
+     * package. Nothing is checked here beyond that: the size and name rules belong to [inspect].
+     * Returns null when [target] now holds the packed archive, otherwise the failure to report.
+     */
+    fun packDirectory(source: File, target: File): PackageResult? {
+        val root = source.toPath()
+        val entries = ArrayList<Pair<String, Path>>()
+        var symbolicLink: String? = null
+        try {
+            Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    if (dir != root) entries += relativeName(root, dir) + "/" to dir
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    val name = relativeName(root, file)
+                    if (attrs.isSymbolicLink) {
+                        symbolicLink = name
+                        return FileVisitResult.TERMINATE
+                    }
+                    if (!attrs.isRegularFile) throw IOException("not a regular file: $name")
+                    entries += name to file
+                    return FileVisitResult.CONTINUE
+                }
+            })
+            symbolicLink?.let { return PackageResult.SymbolicLink(it) }
+            if (entries.size > MAX_ENTRIES) return PackageResult.TooManyEntries(entries.size)
+            ZipOutputStream(FileOutputStream(target)).use { zip ->
+                for ((name, path) in entries) {
+                    zip.putNextEntry(ZipEntry(name))
+                    if (!name.endsWith("/")) Files.copy(path, zip)
+                    zip.closeEntry()
+                }
+            }
+            return null
+        } catch (e: IOException) {
+            return PackageResult.IoError(e.message ?: "cannot pack ${source.path}")
+        } catch (e: RuntimeException) {
+            return PackageResult.IoError(e.message ?: "cannot pack ${source.path}")
+        }
+    }
+
+    private fun relativeName(root: Path, path: Path): String =
+        root.relativize(path).joinToString("/") { it.toString() }
 
     /**
      * Installs a package that [inspect] accepts as `<pluginsRoot>/<id>/<version>`: entries are
