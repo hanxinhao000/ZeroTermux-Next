@@ -909,8 +909,8 @@ internal class PluginStore(
         }
 
     /**
-     * Each layout is checked here rather than refused at install: whether it can be drawn is
-     * shown on its terminal layout option, and the default terminal stands in meanwhile.
+     * Installs refuse layouts that cannot be drawn, so these check clean; the check runs again
+     * because a later app may read the format more strictly, and then the option says why.
      */
     private fun layoutEntries(versionDir: File, manifest: PluginManifest): List<PluginTerminalLayoutEntry> {
         val layouts = manifest.contributions.terminalLayouts
@@ -1022,6 +1022,7 @@ internal class PluginStore(
             is PluginPackages.PackageResult.MissingFile -> PluginRejectReason.MissingFile
             is PluginPackages.PackageResult.InvalidDataFile -> PluginRejectReason.InvalidManifest
             is PluginPackages.PackageResult.InvalidPageFile -> PluginRejectReason.InvalidManifest
+            is PluginPackages.PackageResult.InvalidLayoutFile -> PluginRejectReason.InvalidManifest
             is PluginPackages.PackageResult.IoError -> PluginRejectReason.IoError
             is PluginPackages.PackageResult.NewerAppRequired -> PluginRejectReason.InvalidManifest
             is PluginPackages.PackageResult.Success -> PluginRejectReason.IoError
@@ -1034,6 +1035,8 @@ internal class PluginStore(
                 PluginRejectDetail.InvalidDataFile(path, kind)
             is PluginPackages.PackageResult.InvalidPageFile ->
                 PluginRejectDetail.InvalidPageFile(path, problems)
+            is PluginPackages.PackageResult.InvalidLayoutFile ->
+                PluginRejectDetail.InvalidLayoutFile(path, problems)
             else -> null
         }
 

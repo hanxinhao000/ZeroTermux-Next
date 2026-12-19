@@ -436,6 +436,30 @@ class PluginPackageTest {
         assertTrue(failure.problems.any { it.location == "components[0].color" })
     }
 
+    private fun layoutContributions() = PluginContributions(
+        terminalLayouts = listOf(TerminalLayoutContribution("wide", LocalizedText(mapOf("en" to "Wide")), "layouts/wide.json")),
+    )
+
+    @Test
+    fun inspectAcceptsADrawableLayoutFile() {
+        val zip = validZip("layouts/wide.json" to """{"format":"terminal-layout@1","portrait":{"type":"terminal","id":"t"}}""".toByteArray())
+
+        assertTrue(PluginPackages.inspect(zip, parseAs(testManifest(contributions = layoutContributions()))) is PackageResult.Success)
+    }
+
+    @Test
+    fun inspectRejectsALayoutFileThatCannotBeDrawnAndSaysWhere() {
+        // Two terminals: the tree reads, but cannot be drawn.
+        val bad = """{"format":"terminal-layout@1","portrait":{"type":"column","id":"r","children":[
+            {"type":"terminal","id":"a"},{"type":"terminal","id":"b"}]}}"""
+        val zip = validZip("layouts/wide.json" to bad.toByteArray())
+
+        val failure = PluginPackages.inspect(zip, parseAs(testManifest(contributions = layoutContributions()))) as PackageResult.InvalidLayoutFile
+
+        assertEquals("layouts/wide.json", failure.path)
+        assertTrue(failure.problems.first().path.startsWith("portrait"))
+    }
+
     @Test
     fun inspectRejectsPageActionToUndeclaredTarget() {
         // The page's own id is the only target this manifest declares.
