@@ -56,4 +56,12 @@ internal fun hostCapabilityFor(call: String): HostCapability? = when (call) {
  * A host call that failed on purpose; the message is a short sentence for the script,
  * never a stack trace or an internal detail. The channel turns it into `ok: false`.
  */
-internal class HostCallException(message: String) : Exception(message)
+internal class HostCallException(
+    message: String,
+    /**
+     * Why the ability is unavailable, as the protocol 3 error vocabulary spells it
+     * (`permission`, `unsupported`, `secret-unreadable`); null when the failure has no
+     * such category. Protocol 2's channel ignores it.
+     */
+    val reason: String? = null,
+) : Exception(message)
