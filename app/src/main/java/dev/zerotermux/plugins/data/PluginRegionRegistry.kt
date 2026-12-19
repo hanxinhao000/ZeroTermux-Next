@@ -14,6 +14,8 @@ import dev.zerotermux.plugins.region.RegionRegistration
 import dev.zerotermux.plugins.region.chainOrder
 import dev.zerotermux.plugins.region.issuesWith
 import dev.zerotermux.plugins.region.resolveChain
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Every plugin's part in every region: the bounds their manifests declare, the links they
@@ -49,7 +51,10 @@ internal class PluginRegionRegistry(
 
     private val lock = Any()
     private val plugins = HashMap<String, PluginRegions>()
-    private var current: RegionChoices = choiceStore.load()
+    private val currentChoices = MutableStateFlow(choiceStore.load())
+
+    /** The person's choices as they change, for pages that show or edit them. */
+    val choicesFlow: StateFlow<RegionChoices> get() = currentChoices
 
     /**
      * Sets [pluginId]'s declarations to [declarations], replacing what it declared before.
@@ -189,13 +194,13 @@ internal class PluginRegionRegistry(
                 val bound = entry.declarations[region] ?: return@mapNotNull null
                 RegionRegistration(id, bound, setOf(RegionBehavior.ModifyResult), entry.installedAt)
             }
-            links to current
+            links to currentChoices.value
         }
         val chain = chainOrder(ordered, choices.order[region].orEmpty()).map { it.pluginId }
         return chain + (pluginIds.distinct() - chain.toSet()).sorted()
     }
 
-    fun choices(): RegionChoices = synchronized(lock) { current }
+    fun choices(): RegionChoices = currentChoices.value
 
     /** Sets the person's order of plugins in [region], outermost first; empty clears it. */
     fun setOrder(region: RegionId, pluginIds: List<String>) {
@@ -209,9 +214,9 @@ internal class PluginRegionRegistry(
 
     private fun updateChoices(change: (RegionChoices) -> RegionChoices) {
         synchronized(lock) {
-            val next = change(current)
-            if (next != current) {
-                current = next
+            val next = change(currentChoices.value)
+            if (next != currentChoices.value) {
+                currentChoices.value = next
                 // Saved under the lock so saves land in the order the changes were made.
                 choiceStore.save(next)
             }
@@ -220,6 +225,6 @@ internal class PluginRegionRegistry(
 
     private fun snapshot(region: RegionId): Pair<List<RegionRegistration>, RegionChoices> =
         synchronized(lock) {
-            plugins.values.flatMap { entry -> entry.registrations.filterKeys { it.region == region }.values } to current
+            plugins.values.flatMap { entry -> entry.registrations.filterKeys { it.region == region }.values } to currentChoices.value
         }
 }

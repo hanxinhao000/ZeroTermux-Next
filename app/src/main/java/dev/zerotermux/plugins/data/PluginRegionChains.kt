@@ -41,6 +41,8 @@ import dev.zerotermux.plugins.region.resultProblems
 import dev.zerotermux.plugins.region.schema2Hook
 import dev.zerotermux.plugins.region.schema2Path
 import dev.zerotermux.plugins.region.translateSchema2
+import dev.zerotermux.plugins.PluginManifest
+import dev.zerotermux.plugins.region.RegionDeclaration
 import dev.zerotermux.plugins.runs.HookChangeTarget
 import dev.zerotermux.plugins.runs.HookFailure
 import dev.zerotermux.plugins.runs.HookFailureKind
@@ -275,11 +277,7 @@ internal class PluginRegionChains(
         for (plugin in enabled) {
             val translated = translateSchema2(plugin.manifest).declarations
             val intercepts = plugin.manifest.intercepts
-            val declarations = if (intercepts.isEmpty()) {
-                translated
-            } else {
-                mergeRegionDeclarations(translated, intercepts.map { it.toRegionDeclaration() })
-            }
+            val declarations = plugin.manifest.regionDeclarations()
             val result = registry.declare(plugin.id, installedAt(plugin), declarations)
             // The translation table only uses behaviors the contracts offer, which the
             // translation tests check for every key, and the schema 3 parser refuses
@@ -908,4 +906,18 @@ private fun RegionOrder.toHookOrder(): HookOrder = when (this) {
     RegionOrder.Early -> HookOrder.Early
     RegionOrder.Normal -> HookOrder.Normal
     RegionOrder.Late -> HookOrder.Late
+}
+
+/**
+ * Everything [this] manifest may do in regions: its schema 2 contributions translated, joined
+ * with its own `intercepts`. One definition for the call chains and for the order and
+ * replacer pages, so a page never lists a plugin the chain would not run.
+ */
+internal fun PluginManifest.regionDeclarations(): List<RegionDeclaration> {
+    val translated = translateSchema2(this).declarations
+    return if (intercepts.isEmpty()) {
+        translated
+    } else {
+        mergeRegionDeclarations(translated, intercepts.map { it.toRegionDeclaration() })
+    }
 }

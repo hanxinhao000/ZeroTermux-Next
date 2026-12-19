@@ -34,5 +34,6 @@ internal fun InstalledPlugin.toEntry(): PluginEntry {
         dataOnly = manifest.dataOnly,
         requires = manifest.requires,
         vectorIcon = icon,
+        behaviors = changes.behaviors,
     )
 }

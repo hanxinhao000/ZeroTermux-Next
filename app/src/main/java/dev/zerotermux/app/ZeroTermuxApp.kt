@@ -143,6 +143,9 @@ import dev.zerotermux.plugins.ProgramKey
 import dev.zerotermux.plugins.ui.PluginImportConfirm
 import dev.zerotermux.plugins.ui.PluginImportErrorDialog
 import dev.zerotermux.plugins.ui.PluginMarket
+import dev.zerotermux.plugins.ui.PluginOrderPage
+import dev.zerotermux.plugins.ui.PluginRegionDetail
+import dev.zerotermux.plugins.ui.ReplacerEnable
 import dev.zerotermux.plugins.ui.PluginMarketCard
 import dev.zerotermux.plugins.host.data.PluginNotifyDenials
 import dev.zerotermux.plugins.ui.PluginPageSheet
@@ -234,6 +237,8 @@ internal fun ZeroTermuxApp(
     var marketCard by rememberSaveable { mutableStateOf<PluginMarketCard?>(null) }
     val installedPlugins by model.plugins.installed.collectAsStateWithLifecycle()
     val realPlugins by model.plugins.plugins.collectAsStateWithLifecycle()
+    val regionPlan by model.pluginRegionPlan.collectAsStateWithLifecycle()
+    val regionSuspensions by model.pluginRegionSuspensions.collectAsStateWithLifecycle()
     val pluginEntryOffers by model.pluginEntryOffers.collectAsStateWithLifecycle()
     val pluginBootOffers by model.pluginBootOffers.collectAsStateWithLifecycle()
     val pluginBootEnabled by model.pluginBootEnabled.collectAsStateWithLifecycle()
@@ -1023,7 +1028,7 @@ internal fun ZeroTermuxApp(
     LaunchedEffect(nav.page, environment) {
         if (nav.page == Page.Details && environment == null) closePage()
     }
-    LaunchedEffect(nav.page, nav.pluginId, realPlugins, catalogPluginItems) {
+    LaunchedEffect(nav.page, nav.pluginId, realPlugins, catalogPluginItems, regionPlan) {
         if (nav.page == Page.PluginDetail &&
             catalogPluginItems.none { it.id == nav.pluginId } && realPlugins.none { it.id == nav.pluginId }
         ) {
@@ -1032,6 +1037,8 @@ internal fun ZeroTermuxApp(
         // An uninstalled plugin has no page of its own: its details stay for reinstalling,
         // and back from them goes where the plugin was opened from.
         if (nav.page == Page.PluginHome && realPlugins.none { it.id == nav.pluginId }) closePage()
+        // With fewer than two plugins left in every region there is nothing to order.
+        if (nav.page == Page.PluginOrder && regionPlan.orders.isEmpty()) closePage()
         if (nav.page == Page.PluginDetail && nav.pluginDetailFromHome && realPlugins.none { it.id == nav.pluginId }) {
             nav.pluginDetailFromHome = false
         }
@@ -1095,6 +1102,7 @@ internal fun ZeroTermuxApp(
                 Page.PluginDetail -> stringResource(R.string.plugin_details)
                 Page.PluginHome -> realPlugins.find { it.id == key.itemId }?.manifest?.name?.resolve().orEmpty()
                 Page.PluginImport -> stringResource(R.string.plugin_import_title)
+                Page.PluginOrder -> stringResource(R.string.plugin_order_title)
                 Page.ProblemReport -> stringResource(R.string.problem_report)
                 Page.Terminal -> environment?.displayName()
                     ?: stringResource(parentTitle)
@@ -1722,9 +1730,21 @@ internal fun ZeroTermuxApp(
                     }
                     // The last package and inspection stay on screen through the exit transition:
                     // a finished install clears them as it navigates away.
+                    Page.PluginOrder -> PluginOrderPage(
+                        plan = regionPlan,
+                        names = pluginNames,
+                        onOrder = model::setPluginRegionOrder,
+                        modifier = modifier,
+                    )
                     Page.PluginImport -> latestNonNull(pendingPluginImport)?.let {
+                        val inspected = latestNonNull(pluginInspection)
+                        val importContests = remember(inspected, regionPlan) {
+                            (inspected as? PluginInspection.Ready)?.let { model.pluginReplacerContests(it.manifest) }.orEmpty()
+                        }
                         PluginImportConfirm(
-                            inspection = latestNonNull(pluginInspection),
+                            inspection = inspected,
+                            contests = importContests,
+                            onChooseReplacer = model::choosePluginReplacer,
                             busy = pluginImportBusy,
                             pluginNames = pluginNames,
                             installedVersions = realPlugins.associate { it.id to it.manifest.version },
@@ -1769,6 +1789,9 @@ internal fun ZeroTermuxApp(
                             disableAffects = remember(realPlugins, entry.id) {
                                 model.plugins.affectedByDisable(entry.id).map { it.pluginId }
                             }.map { pluginNames[it]?.resolve() ?: it },
+                            replacers = plugin.takeIf { !it.enabled }?.let { disabled ->
+                                ReplacerEnable(model.pluginReplacerContests(disabled.manifest), pluginNames, model::choosePluginReplacer)
+                            },
                             settings = settings?.let { found ->
                                 { slot ->
                                     val profile = profiles.profileFor(found.environment)
@@ -1865,6 +1888,13 @@ internal fun ZeroTermuxApp(
                             traces = callHistory,
                             programs = programRows,
                             onProgramRestart = { environmentId -> model.restartProgram(entry.id, environmentId) },
+                            regions = PluginRegionDetail(
+                                contests = regionPlan.contestsOf(entry.id),
+                                supersededBy = regionPlan.supersededBy(entry.id),
+                                suspensions = regionSuspensions.filter { it.pluginId == entry.id },
+                                onChooseReplacer = model::choosePluginReplacer,
+                                onResume = { region -> model.resumePluginRegion(entry.id, region) },
+                            ),
                             controls = if (!nav.pluginDetailFromHome && realPlugins.any { it.id == entry.id }) {
                                 PluginControls(
                                     onEnabled = { model.plugins.setEnabled(entry.id, it) },
@@ -1872,6 +1902,9 @@ internal fun ZeroTermuxApp(
                                     disableAffects = remember(realPlugins, entry.id) {
                                         model.plugins.affectedByDisable(entry.id).map { it.pluginId }
                                     }.map { pluginNames[it]?.resolve() ?: it },
+                                    replacers = entry.installed?.takeIf { !it.enabled }?.let { disabled ->
+                                        ReplacerEnable(model.pluginReplacerContests(disabled.manifest), pluginNames, model::choosePluginReplacer)
+                                    },
                                 )
                             } else {
                                 null
@@ -1982,6 +2015,7 @@ internal fun ZeroTermuxApp(
                             onImportFile = model::importPlugin,
                             onRefreshCatalog = model.catalogRepository::refresh,
                             card = marketCard,
+                            onOpenOrder = if (regionPlan.orders.isNotEmpty()) ({ nav.page = Page.PluginOrder }) else null,
                             modifier = modifier,
                         )
                     } } }

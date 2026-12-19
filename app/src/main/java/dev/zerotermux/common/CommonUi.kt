@@ -1063,15 +1063,24 @@ internal fun FullAccessMark(
     )
 }
 
-/** The warning shown before full access is granted: what it allows, accepted with "I understand". */
+/**
+ * The warning shown before full access is granted: what it allows, accepted with "I understand".
+ * A plugin's high-risk behaviors ask the same way, with their own wording.
+ */
 @Composable
-internal fun FullAccessRiskDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun FullAccessRiskDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    title: String = stringResource(R.string.access_full_access_risk_title),
+    body: String = stringResource(R.string.access_full_access_risk_body),
+    accept: String = stringResource(R.string.access_full_access_accept),
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { FullAccessMark(contentDescription = null) },
-        title = { Text(stringResource(R.string.access_full_access_risk_title)) },
-        text = { Text(stringResource(R.string.access_full_access_risk_body)) },
-        confirmButton = { ActionTextButton(onClick = onConfirm) { Text(stringResource(R.string.access_full_access_accept)) } },
+        title = { Text(title) },
+        text = { Text(body) },
+        confirmButton = { ActionTextButton(onClick = onConfirm) { Text(accept) } },
         dismissButton = { ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
