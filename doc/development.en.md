@@ -79,6 +79,141 @@ Every interface state can be reproduced for real on an emulator or device, witho
 
 The following states went away with the sample data and no longer have an interface: example environments and sessions, example SSH hosts and keys, example plugin install states, example configurations, example access templates and MCP services, example AI replies, and every security-key surface (registration, PIN, touch waiting).
 
+## Plugin compatibility regression
+
+This section is the on-device regression checklist for every plugin in the compatibility corpus. Run it whenever the plugin runtime, a plugin extension point, or plugin-related UI changes, and at the end of each development phase. CI unit tests cover parsing results, golden outputs, and agreement between the validators; this section records only what can be seen on a device.
+
+The corpus lives in `app/src/test/resources/plugin-compat/`: `official/` holds the published packages of the four official plugins, and `regression/` holds two test-only regression plugins. See the README.md in that directory.
+
+### Scope
+
+| Plugin | Version | Environments the plugin applies to (`environments` in the manifest) | Runtimes |
+| --- | --- | --- | --- |
+| `dev.zerotermux.locale` | 1.0.3 | debian, alpine, arch, fedora, rocky, openeuler, opensuse, void; ubuntu and kali match debian through `ID_LIKE` | PRoot, ruri chroot; the manifest says it does not appear in Termux or chroot-ng |
+| `dev.zerotermux.mirrors` | 1.2.1 | termux, debian, ubuntu, kali, alpine, arch, fedora, rocky, openeuler, opensuse, void | All four |
+| `dev.zerotermux.shell` | 1.0.1 | The manifest omits `environments`, so every environment | All four |
+| `dev.zerotermux.termux-config` | 1.0.1 | The manifest omits `environments`, so every environment | All four |
+| `dev.zerotermux.test.everything` and `dev.zerotermux.test.dependency` | 1.0.0 | The manifest omits `environments`, so every environment; the two are installed together | All four |
+
+The runtime columns follow these rules. An environment running under PRoot, chroot-ng, or ruri chroot matches the manifest by the `ID` and `ID_LIKE` values in its `/etc/os-release`. The Termux environment corresponds only to the `termux` row. chroot-ng supports AArch64 only, so its column needs an arm64 device. A "not applicable" cell comes from the manifest and is not a skipped test. A cell that cannot be built, for example when an environment for that distribution cannot be created under that runtime, must state the reason in the record.
+
+### Combinations
+
+A checked cell means that the common steps and the plugin-specific steps have both been completed for that environment and runtime, and that they met the pass criteria.
+
+#### dev.zerotermux.locale
+
+| Environment | PRoot | chroot-ng | ruri chroot | Termux |
+| --- | --- | --- | --- | --- |
+| debian | ☐ | Not applicable | ☐ | Not applicable |
+| alpine | ☐ | Not applicable | ☐ | Not applicable |
+| arch | ☐ | Not applicable | ☐ | Not applicable |
+| fedora | ☐ | Not applicable | ☐ | Not applicable |
+| rocky | ☐ | Not applicable | ☐ | Not applicable |
+| openeuler | ☐ | Not applicable | ☐ | Not applicable |
+| opensuse | ☐ | Not applicable | ☐ | Not applicable |
+| void | ☐ | Not applicable | ☐ | Not applicable |
+
+#### dev.zerotermux.mirrors
+
+| Environment | PRoot | chroot-ng | ruri chroot | Termux |
+| --- | --- | --- | --- | --- |
+| termux | Not applicable | Not applicable | Not applicable | ☐ |
+| debian | ☐ | ☐ | ☐ | Not applicable |
+| ubuntu | ☐ | ☐ | ☐ | Not applicable |
+| kali | ☐ | ☐ | ☐ | Not applicable |
+| alpine | ☐ | ☐ | ☐ | Not applicable |
+| arch | ☐ | ☐ | ☐ | Not applicable |
+| fedora | ☐ | ☐ | ☐ | Not applicable |
+| rocky | ☐ | ☐ | ☐ | Not applicable |
+| openeuler | ☐ | ☐ | ☐ | Not applicable |
+| opensuse | ☐ | ☐ | ☐ | Not applicable |
+| void | ☐ | ☐ | ☐ | Not applicable |
+
+#### dev.zerotermux.shell
+
+| Environment | PRoot | chroot-ng | ruri chroot | Termux |
+| --- | --- | --- | --- | --- |
+| termux | Not applicable | Not applicable | Not applicable | ☐ |
+| debian | ☐ | ☐ | ☐ | Not applicable |
+| ubuntu | ☐ | ☐ | ☐ | Not applicable |
+| kali | ☐ | ☐ | ☐ | Not applicable |
+| alpine | ☐ | ☐ | ☐ | Not applicable |
+| arch | ☐ | ☐ | ☐ | Not applicable |
+| fedora | ☐ | ☐ | ☐ | Not applicable |
+| rocky | ☐ | ☐ | ☐ | Not applicable |
+| openeuler | ☐ | ☐ | ☐ | Not applicable |
+| opensuse | ☐ | ☐ | ☐ | Not applicable |
+| void | ☐ | ☐ | ☐ | Not applicable |
+
+#### dev.zerotermux.termux-config
+
+| Environment | PRoot | chroot-ng | ruri chroot | Termux |
+| --- | --- | --- | --- | --- |
+| termux | Not applicable | Not applicable | Not applicable | ☐ |
+| debian | ☐ | ☐ | ☐ | Not applicable |
+| ubuntu | ☐ | ☐ | ☐ | Not applicable |
+| kali | ☐ | ☐ | ☐ | Not applicable |
+| alpine | ☐ | ☐ | ☐ | Not applicable |
+| arch | ☐ | ☐ | ☐ | Not applicable |
+| fedora | ☐ | ☐ | ☐ | Not applicable |
+| rocky | ☐ | ☐ | ☐ | Not applicable |
+| openeuler | ☐ | ☐ | ☐ | Not applicable |
+| opensuse | ☐ | ☐ | ☐ | Not applicable |
+| void | ☐ | ☐ | ☐ | Not applicable |
+
+#### dev.zerotermux.test.everything and dev.zerotermux.test.dependency
+
+The combinations of the two regression plugins are the same as `dev.zerotermux.termux-config`, so they share one table. Install dependency first, then everything, and set the plugin secret `test-token` to any value on the plugin details page. The plugin-specific steps are in the table below.
+
+| Environment | PRoot | chroot-ng | ruri chroot | Termux |
+| --- | --- | --- | --- | --- |
+| termux | Not applicable | Not applicable | Not applicable | ☐ |
+| debian | ☐ | ☐ | ☐ | Not applicable |
+| ubuntu | ☐ | ☐ | ☐ | Not applicable |
+| kali | ☐ | ☐ | ☐ | Not applicable |
+| alpine | ☐ | ☐ | ☐ | Not applicable |
+| arch | ☐ | ☐ | ☐ | Not applicable |
+| fedora | ☐ | ☐ | ☐ | Not applicable |
+| rocky | ☐ | ☐ | ☐ | Not applicable |
+| openeuler | ☐ | ☐ | ☐ | Not applicable |
+| opensuse | ☐ | ☐ | ☐ | Not applicable |
+| void | ☐ | ☐ | ☐ | Not applicable |
+
+### Common steps
+
+Every checked cell must complete the ten steps below.
+
+| No. | Step | Method | Pass criteria |
+| --- | --- | --- | --- |
+| G1 | Install | On the plugin page, use "Install from file" to select the `.ztplugin` of the version under test, then install the same version from the market. | The name and version in the list match the manifest. The scope (capabilities, environments, dependencies) matches the manifest field by field. Where an older version of the app can be compared, the scope matches what that older app displays. |
+| G2 | Select the environment | Open the plugin entry in each checked environment, and look at the list in each non-applicable environment. | The entry appears in applicable environments and not in others. If a command in `requires.commands` is missing, the matching package is installed before the run, and a failed installation shows its reason. When `requires.root` is true, an environment without root shows that root is required and does not run the plugin. |
+| G3 | The three outcomes of the main operations | Follow the plugin-specific table for the success, error, and cancel cases. | After success, the result in the environment matches the UI. An error shows its reason and leaves no file in the environment half-written. Cancel makes no change. |
+| G4 | Disable and enable | Disable the plugin, wait, then enable it again. | While disabled, its entries, info rows, hooks, and background tasks do not appear or run. After enabling, they return, and the data directory is unchanged. |
+| G5 | Update | Update from the previous version to the version under test. | The data directory, keys, home entry, desktop shortcut, and boot switch are kept, and the plugin runs the new version. |
+| G6 | Roll back | Install the previous version over the version under test. | The previous version runs as before, existing data can still be read, and the rollback deletes no data directory. |
+| G7 | Uninstall | Uninstall the plugin, first choosing cancel in the confirmation dialog, then confirm. | Cancel keeps the plugin and its data. Confirming removes the plugin, data directory, keys, shortcuts, and boot entry, and no entry remains in the environment. |
+| G8 | Repair mode | Enter repair mode, check each entry of the plugin, then leave repair mode. | In repair mode, the plugin's entries, hooks, and background tasks do not run. After leaving, enabled plugins are still enabled and disabled plugins are still disabled. |
+| G9 | App upgrade | Install the corpus plugins in the app before the upgrade and run each of them once, then install the app under test over it. | The plugins are still enabled, the scope is unchanged, run records are kept, and shortcuts work. |
+| G10 | Coexistence with a new format | Install a schema 3 test package alongside a schema 2 plugin on the same area, and register an intercept on that area. | The schema 2 plugin's hooks fire the same number of times and at the same points as when it is installed alone. This item does not apply until the corpus contains a schema 3 test package. |
+
+### Plugin-specific steps
+
+Each plugin also runs the operations below, in addition to the common steps.
+
+| Plugin | Operation | Success | Error | Cancel |
+| --- | --- | --- | --- | --- |
+| `dev.zerotermux.locale` | Select a language in the "System language" panel and save it. | A newly opened terminal prints the selected language, an open terminal keeps its language, and the info row shows the new language. | When the language data cannot be installed (for example with no network), the reason is shown and the system language keeps its previous value. | The panel closes and the language is unchanged. |
+| `dev.zerotermux.mirrors` | In the "Mirror switcher" page, list the mirrors, measure them, and switch. | The package manager's source configuration points to the selected mirror, and the index update succeeds. | When the switch fails (for example the chosen mirror is unreachable), the reason is shown and the source configuration is byte-identical to its state before the switch. | No source configuration is written. |
+| `dev.zerotermux.mirrors` | Undo the last switch. | The source configuration returns to its content before the switch. | When the undo fails, the reason is shown and the source configuration keeps its current value. | No source configuration is written. |
+| `dev.zerotermux.shell` | In the "Default shell" panel, select a shell and save it. | A newly opened session uses the selected shell. A rootfs environment writes the login shell in `/etc/passwd` for the session user, and Termux writes `~/.termux/shell`. Open sessions are unchanged. | When the write fails (for example `/etc/passwd` is not writable), the reason is shown and the previous value is kept. | Nothing is written. |
+| `dev.zerotermux.termux-config` | Choose "Load terminal config" from the terminal menu. | After reading `~/.termux`, the confirmation dialog lists the key and color items to apply. After confirming, the terminal key row and colors update. The source files and skipped items are reported correctly. | A format error shows the file name and the starting line number. Only the file with the error is rejected, and valid entries in the other file can still be applied. | After cancelling the confirmation dialog, the terminal settings are unchanged. |
+| `dev.zerotermux.test.everything` | Run the terminal action "Host tour" and the environment action "Host file tour", then open the dashboard page and the form and list panels. | Each item returns the result listed in `regression/README.md`, including the correct result of the `echo` call into the dependency. | Without the notification permission, Host tour stops at `notify` and shows a permission prompt. | After cancelling the panels and file pickers, nothing has changed. |
+
+### Records
+
+Record the app version, device, environment, runtime, and the steps that passed or failed for each checked cell. A failed cell is not checked; after the fix, repeat all steps for that cell. When the corpus or the plugin compatibility rules change, update this section in the same commit.
+
 ## Localization
 
 The English source of translatable copy is `res/values/strings.xml`, Simplified Chinese is `res/values-zh/strings.xml`; French, Indonesian, Japanese and Korean are generated into `res/values-*` from the `translations/<lang>.csv` tables by `python3 tools/i18n.py import` — generated files are never edited by hand and `python3 tools/i18n.py check` verifies consistency. The in-app language setting (`AppLanguage` in `settings`) can override the system language: System default / 简体中文 / English / Français / Bahasa Indonesia / 日本語 / 한국어; a system language outside the list falls back to English. Brand and distribution names and generic metadata formats are declared once in the default resources. New English copy must update Chinese in step and keep format arguments identical; the matching rows in the tables are marked for review by `export`. Chinese plural resources only write `other`.
