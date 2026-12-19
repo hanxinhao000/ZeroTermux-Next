@@ -19,6 +19,7 @@ import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.RuntimeContribution
+import dev.zerotermux.plugins.SecretContribution
 import dev.zerotermux.plugins.ServiceContribution
 import dev.zerotermux.plugins.ShortcutContribution
 import dev.zerotermux.plugins.TerminalActionContribution
@@ -539,6 +540,19 @@ class Schema2TranslationTest {
         )
         assertEquals(
             listOf(Schema2Part(Schema2Key.OnBoot, "warm", Schema2Use.Facility(Schema2Facility.BootEntry), true)),
+            translation.parts,
+        )
+        assertEquals(emptyList<RegionDeclaration>(), translation.declarations)
+    }
+
+
+    @Test
+    fun `secrets are sealed secrets named by their name`() {
+        val translation = translate(
+            PluginContributions(secrets = listOf(SecretContribution("api_key", text("API key")))),
+        )
+        assertEquals(
+            listOf(Schema2Part(Schema2Key.Secrets, "api_key", Schema2Use.Facility(Schema2Facility.Secret), false)),
             translation.parts,
         )
         assertEquals(emptyList<RegionDeclaration>(), translation.declarations)

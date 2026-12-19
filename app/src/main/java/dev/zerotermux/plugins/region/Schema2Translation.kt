@@ -28,6 +28,7 @@ internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
     Hooks("hooks", ContributionKind.Hook),
     Shortcuts("shortcuts", ContributionKind.Shortcut),
     OnBoot("onBoot", ContributionKind.OnBoot),
+    Secrets("secrets", ContributionKind.Secret),
 }
 
 /**
@@ -55,6 +56,9 @@ internal enum class Schema2Facility(val wireName: String) {
 
     /** A script the person can switch on to run after the phone boots. */
     BootEntry("boot-entry"),
+
+    /** A secret the app seals for the plugin, read only over the host channel. */
+    Secret("secret"),
 }
 
 /**
@@ -190,6 +194,9 @@ internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
         }
         contributions.onBoot.forEach {
             add(using(Schema2Key.OnBoot, it.id, Schema2Facility.BootEntry, runsScript = true))
+        }
+        contributions.secrets.forEach {
+            add(using(Schema2Key.Secrets, it.name, Schema2Facility.Secret, runsScript = false))
         }
     }
     return Schema2Translation(manifest.id, parts)
