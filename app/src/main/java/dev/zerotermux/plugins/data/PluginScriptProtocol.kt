@@ -268,24 +268,35 @@ internal object PluginScriptProtocol {
      * a bad update is ignored like any unknown line rather than failing the call, since
      * the script's response may already be on its way.
      */
-    private fun decodeUiUpdate(json: JSONObject): PluginUiUpdate? = try {
+    private fun decodeUiUpdate(json: JSONObject): PluginUiUpdate? {
         val ui = json.opt("ui") as? JSONObject ?: return null
-        PluginUiUpdate(
-            values = ui.reqMap("values"),
-            items = ui.reqItems("items"),
-            options = ui.reqMap("options"),
-            page = ui.reqText("page"),
-            close = ui.reqBool("close"),
-            apply = ui.reqApply("apply"),
-            environment = ui.reqEnvironment("environment"),
-            message = ui.reqText("message"),
+        return (decodeUiFields(ui) as? DecodedUiUpdate.Update)?.update
+    }
+
+    /**
+     * The page update an object of `ui` fields carries: the payload of a protocol 2 `{"ui": ...}`
+     * line and the params of a protocol 3 `ui/update` without its `view`. Types follow the
+     * `ui.*` response fields; [DecodedUiUpdate.Invalid] names the member that does not.
+     */
+    fun decodeUiFields(ui: JSONObject): DecodedUiUpdate = try {
+        DecodedUiUpdate.Update(
+            PluginUiUpdate(
+                values = ui.reqMap("values"),
+                items = ui.reqItems("items"),
+                options = ui.reqMap("options"),
+                page = ui.reqText("page"),
+                close = ui.reqBool("close"),
+                apply = ui.reqApply("apply"),
+                environment = ui.reqEnvironment("environment"),
+                message = ui.reqText("message"),
+            ),
         )
     } catch (e: JSONException) {
-        null
+        DecodedUiUpdate.Invalid("")
     } catch (e: BadResponseField) {
-        null
+        DecodedUiUpdate.Invalid(e.key)
     } catch (e: StackOverflowError) {
-        null
+        DecodedUiUpdate.Invalid("")
     }
 
     /**
@@ -661,6 +672,14 @@ internal object PluginScriptProtocol {
     }
 
     private class BadResponseField(val key: String) : Exception(key)
+}
+
+/** The outcome of [PluginScriptProtocol.decodeUiFields]. */
+internal sealed interface DecodedUiUpdate {
+    data class Update(val update: PluginUiUpdate) : DecodedUiUpdate
+
+    /** The member named by [key] (empty when the whole object is unusable) has the wrong type. */
+    data class Invalid(val key: String) : DecodedUiUpdate
 }
 
 /** The outcome of [PluginScriptProtocol.decodeResponse]. */

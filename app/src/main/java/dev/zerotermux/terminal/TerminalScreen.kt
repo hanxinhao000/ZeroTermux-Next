@@ -901,8 +901,9 @@ private fun PluginStatusRows(
     Reveal(visible = statuses.isNotEmpty(), modifier = modifier, label = "plugin status") {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxWidth().animateContentSize(tween(SHORT_UI_TRANSITION_MS))) {
-                shown.forEach { status ->
-                    key(status.pluginId) {
+                // A plugin may push several lines, so the position tells them apart.
+                shown.forEachIndexed { index, status ->
+                    key(status.pluginId, index) {
                         val tappable = opens(status)
                         Row(
                             Modifier
