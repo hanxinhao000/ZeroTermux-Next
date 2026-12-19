@@ -97,6 +97,8 @@
     <string name="failure_install_files">파일 압축 해제 또는 설정을 완료하지 못했습니다.</string>
     <string name="failure_install_app_update">이 버전의 앱으로는 더 이상 Termux를 설치할 수 없습니다. 앱을 업데이트하세요.</string>
     <string name="failure_plugin_unavailable">이 환경을 제공하는 플러그인이 비활성화되었거나 제거되었습니다.</string>
+    <string name="failure_blocked_by_plugin">플러그인 “%1$s”에 의해 차단되었습니다.</string>
+    <string name="failure_blocked_by_plugin_reason">플러그인 “%1$s”에 의해 차단되었습니다. 사유: %2$s</string>
     <string name="failure_plugin_script">환경을 시작할 수 없습니다.</string>
     <string name="failure_ownership_restore">파일 소유권을 복원할 수 없습니다.</string>
     <string name="failure_storage">기기가 환경 상태를 저장할 수 없습니다.</string>

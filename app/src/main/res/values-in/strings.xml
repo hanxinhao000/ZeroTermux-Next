@@ -97,6 +97,8 @@
     <string name="failure_install_files">Berkas tidak dapat diekstrak atau disiapkan.</string>
     <string name="failure_install_app_update">Versi aplikasi ini tidak dapat lagi memasang Termux. Perbarui aplikasi.</string>
     <string name="failure_plugin_unavailable">Plugin yang menyediakan lingkungan ini dinonaktifkan atau dihapus.</string>
+    <string name="failure_blocked_by_plugin">Diblokir oleh plugin %1$s.</string>
+    <string name="failure_blocked_by_plugin_reason">Diblokir oleh plugin %1$s. Alasan: %2$s</string>
     <string name="failure_plugin_script">Lingkungan tidak dapat dimulai.</string>
     <string name="failure_ownership_restore">Kepemilikan berkas tidak dapat dipulihkan.</string>
     <string name="failure_storage">Perangkat tidak dapat menyimpan status lingkungan.</string>
