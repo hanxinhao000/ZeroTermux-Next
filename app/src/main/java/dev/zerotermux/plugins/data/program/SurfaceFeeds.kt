@@ -19,6 +19,11 @@ import dev.zerotermux.plugins.ShortcutContribution
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.plugins.TerminalActionKind
 import dev.zerotermux.plugins.TerminalPluginAction
+import dev.zerotermux.plugins.data.TerminalLayouts
+import dev.zerotermux.plugins.layout.PluginTerminalLayoutEntry
+import dev.zerotermux.plugins.layout.TerminalLayoutKey
+import dev.zerotermux.plugins.layout.TerminalLayoutSource
+import dev.zerotermux.plugins.layout.TerminalLayoutTargets
 import dev.zerotermux.plugins.region.RegionContracts
 import dev.zerotermux.plugins.region.RegionId
 import dev.zerotermux.plugins.uiTarget
@@ -38,6 +43,7 @@ import org.json.JSONObject
 
 private val MENU = RegionContracts.TerminalMenu.id
 private val KEYS = RegionContracts.TerminalKeys.id
+private val LAYOUTS = RegionContracts.TerminalLayout.id
 private val SCHEMES = RegionContracts.TerminalColorScheme.id
 private val DETAILS = RegionContracts.EnvironmentDetails.id
 private val HOME = RegionContracts.HomeEntries.id
@@ -198,6 +204,29 @@ internal fun keyLayoutsOf(
         val name = item.localized("name") ?: return@mapNotNull null
         val rows = readRows(item.optJSONArray("rows")) ?: return@mapNotNull null
         PluginKeyLayoutEntry(pushed.plugin.id, id, name, rows)
+    }
+}.distinctBy { it.key }
+
+/**
+ * The terminal layouts programs pushed (terminal.layout@1 `layouts`), checked here rather than
+ * at the push: the contract only knows a tree is an object, and a tree that cannot be drawn is
+ * still offered, with its check, so the person's pick of it falls back and says why (spec 6.3).
+ */
+internal fun terminalLayoutsOf(
+    values: Map<SurfaceKey, JSONObject>,
+    plugins: List<InstalledPlugin>,
+): List<PluginTerminalLayoutEntry> = pushedAnywhere(values, LAYOUTS, plugins).flatMap { pushed ->
+    val contributions = pushed.plugin.manifest.contributions
+    val targets = TerminalLayoutTargets((contributions.pages.map { it.id } + contributions.panels.map { it.id }).toSet())
+    pushed.value.items("layouts").mapNotNull { item ->
+        val id = item.word("id") ?: return@mapNotNull null
+        val name = item.localized("name") ?: return@mapNotNull null
+        PluginTerminalLayoutEntry(
+            TerminalLayoutKey(pushed.plugin.id, id),
+            name,
+            TerminalLayouts.checkDocument(item.opt("tree"), targets),
+            TerminalLayoutSource.Program,
+        )
     }
 }.distinctBy { it.key }
 

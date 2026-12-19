@@ -251,10 +251,9 @@ internal fun ZeroTermuxApp(
     val keyLayouts by model.keyLayouts.collectAsStateWithLifecycle()
     val colorSelection by model.plugins.colorSelection.collectAsStateWithLifecycle()
     val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
-    val terminalLayouts by model.plugins.terminalLayouts.collectAsStateWithLifecycle()
+    val terminalLayouts by model.terminalLayouts.collectAsStateWithLifecycle()
     val layoutSelection by model.plugins.layoutSelection.collectAsStateWithLifecycle()
     val terminalLayoutFailure by model.terminalLayoutFailure.collectAsStateWithLifecycle()
-    val regionSuspensions by model.pluginRegionSuspensions.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val licenseCatalog = remember { LicenseAssets.load(context.assets) }
     val keyActions = model.keyActions
@@ -1158,7 +1157,7 @@ internal fun ZeroTermuxApp(
                     regionSuspensions, terminalLayoutFailure, pluginsRepairing,
                 )
                 val interaction = remember(realPlugins, terminalEnvironment) {
-                    terminalInteractionFor(realPlugins, terminalEnvironment)
+                    terminalInteractionFor(realPlugins, terminalEnvironment, model::surfaceOrdered)
                 }
                 TerminalPageTheme(barDark, appearance.color) {
                     TerminalScreen(

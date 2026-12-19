@@ -149,7 +149,7 @@ internal fun SettingsRoute(
     val cursorBlink by model.plugins.cursorBlink.collectAsStateWithLifecycle()
     val accessibilityControls by model.plugins.accessibilityControls.collectAsStateWithLifecycle()
     val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
-    val terminalLayouts by model.plugins.terminalLayouts.collectAsStateWithLifecycle()
+    val terminalLayouts by model.terminalLayouts.collectAsStateWithLifecycle()
     val layoutSelection by model.plugins.layoutSelection.collectAsStateWithLifecycle()
     val layoutFailure by model.terminalLayoutFailure.collectAsStateWithLifecycle()
     val regionSuspensions by model.pluginRegionSuspensions.collectAsStateWithLifecycle()

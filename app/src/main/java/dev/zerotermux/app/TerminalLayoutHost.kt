@@ -22,6 +22,7 @@ import dev.zerotermux.plugins.layout.TerminalLayoutKey
 import dev.zerotermux.plugins.layout.TerminalLayoutState
 import dev.zerotermux.plugins.layout.terminalLayoutState
 import dev.zerotermux.plugins.region.RegionContracts
+import dev.zerotermux.plugins.region.RegionId
 import dev.zerotermux.plugins.region.RegionSuspension
 import dev.zerotermux.plugins.runs.HookTraceOutcome
 import dev.zerotermux.plugins.uiTarget
@@ -88,19 +89,27 @@ internal fun terminalLayoutFor(
     )
 }
 
-/** The enabled plugins' gesture, key and toolbar changes for a terminal in [environment]. */
-internal fun terminalInteractionFor(plugins: List<InstalledPlugin>, environment: LinuxEnvironment?): TerminalInteraction =
-    TerminalInteraction.compose(
-        plugins.filter { it.enabled && (environment == null || it.appliesTo(environment)) }.map { plugin ->
-            val contributions = plugin.manifest.contributions
-            TerminalInteractionChanges(
-                plugin.id,
-                contributions.terminalGestures,
-                contributions.terminalKeyboard,
-                contributions.terminalToolbar,
-            )
-        },
+/**
+ * The enabled plugins' gesture, key and toolbar changes for a terminal in [environment].
+ * [ordered] gives each region's plugins in chain order, outermost first (the person's order,
+ * then install time); they apply innermost first, so the outermost wins a conflict.
+ */
+internal fun terminalInteractionFor(
+    plugins: List<InstalledPlugin>,
+    environment: LinuxEnvironment?,
+    ordered: (RegionId, List<InstalledPlugin>) -> List<InstalledPlugin>,
+): TerminalInteraction {
+    val applicable = plugins.filter { it.enabled && (environment == null || it.appliesTo(environment)) }
+    fun changes(region: RegionId) = ordered(region, applicable).asReversed().map { plugin ->
+        val contributions = plugin.manifest.contributions
+        TerminalInteractionChanges(plugin.id, contributions.terminalGestures, contributions.terminalKeyboard, contributions.terminalToolbar)
+    }
+    return TerminalInteraction.compose(
+        gestures = changes(RegionContracts.TerminalGesture.id),
+        keyboard = changes(RegionContracts.TerminalKeyboard.id),
+        toolbar = changes(RegionContracts.TerminalToolbar.id),
     )
+}
 
 /** A gesture, key or toolbar item's run-action or open-page as the request a menu entry makes. */
 internal fun TerminalAction.request(

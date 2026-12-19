@@ -3,13 +3,15 @@ package dev.zerotermux.plugins.layout
 import dev.zerotermux.plugins.LocalizedText
 
 /**
- * A terminal layout an enabled plugin's package offers (`terminalLayouts[]`), with the check
- * its file got when the plugin list was read. The person picks one in terminal settings.
+ * A terminal layout an enabled plugin offers, from its package (`terminalLayouts[]`, checked
+ * at install) or pushed by its program (`surface/update`, checked as it is read here, so a
+ * tree that cannot be drawn shows why on its option). The person picks one in terminal settings.
  */
 internal data class PluginTerminalLayoutEntry(
     val key: TerminalLayoutKey,
     val name: LocalizedText,
     val check: TerminalLayoutCheck,
+    val source: TerminalLayoutSource = TerminalLayoutSource.Package,
 )
 
 /**
@@ -27,7 +29,7 @@ internal fun terminalLayoutState(
     repairMode: Boolean,
 ): TerminalLayoutState {
     val offers = entries.filter { appliesHere(it.key.pluginId) }
-        .associate { it.key to TerminalLayoutOffer(it.check, TerminalLayoutSource.Package) }
+        .associate { it.key to TerminalLayoutOffer(it.check, it.source) }
     var machine = TerminalLayoutMachine(
         selected = selected,
         offers = offers,

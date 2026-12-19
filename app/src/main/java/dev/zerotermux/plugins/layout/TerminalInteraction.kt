@@ -104,19 +104,31 @@ internal data class TerminalInteraction(
     companion object {
         val None = TerminalInteraction()
 
-        /** [changes] ordered from the innermost link to the outermost. */
-        fun compose(changes: List<TerminalInteractionChanges>): TerminalInteraction {
-            if (changes.all { it.gestures == null && it.keyboard == null && it.toolbar == null }) return None
-            val gestures = linkedMapOf<String, TerminalBinding>()
+        /**
+         * Each list ordered from the innermost link to the outermost, one per region, since the
+         * person orders each region's plugins on its own; one list serves all three when the
+         * order is the same.
+         */
+        fun compose(
+            gestures: List<TerminalInteractionChanges>,
+            keyboard: List<TerminalInteractionChanges> = gestures,
+            toolbar: List<TerminalInteractionChanges> = gestures,
+        ): TerminalInteraction {
+            if (gestures.all { it.gestures == null } && keyboard.all { it.keyboard == null } && toolbar.all { it.toolbar == null }) {
+                return None
+            }
+            val bound = linkedMapOf<String, TerminalBinding>()
             val keys = linkedMapOf<String, TerminalBinding>()
             var wordCharacters = ""
             var showOnOpen = true
             val ignored = mutableListOf<String>()
-            changes.forEach { change ->
+            gestures.forEach { change ->
                 change.gestures?.let { g ->
-                    g.bindings.forEach { gestures[it.gesture] = TerminalBinding(change.pluginId, it.action) }
+                    g.bindings.forEach { bound[it.gesture] = TerminalBinding(change.pluginId, it.action) }
                     g.wordCharacters?.let { wordCharacters = it }
                 }
+            }
+            keyboard.forEach { change ->
                 change.keyboard?.let { k ->
                     k.showOnOpen?.let { showOnOpen = it }
                     k.keys.forEach { binding ->
@@ -133,11 +145,11 @@ internal data class TerminalInteraction(
                 }
             }
             return TerminalInteraction(
-                gestures = gestures,
+                gestures = bound,
                 wordCharacters = wordCharacters,
                 showKeyboardOnOpen = showOnOpen,
                 keys = keys,
-                toolbarChanges = changes.mapNotNull { c -> c.toolbar?.let { c.pluginId to it } },
+                toolbarChanges = toolbar.mapNotNull { c -> c.toolbar?.let { c.pluginId to it } },
                 ignored = ignored,
             )
         }

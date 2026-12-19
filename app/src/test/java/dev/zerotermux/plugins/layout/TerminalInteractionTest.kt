@@ -124,4 +124,22 @@ class TerminalInteractionTest {
         ).toolbar(listOf("back"))
         assertEquals(listOf(ToolbarEntry.App("back"), ToolbarEntry.Plugin("a.p", "x", add.label, null, keyboard)), composed.entries)
     }
+
+    @Test
+    fun `each region applies in its own order`() {
+        val a = TerminalInteractionChanges(
+            "a.p",
+            gestures = TerminalGesturesContribution(listOf(TerminalGestureBinding("tap", status))),
+            keyboard = TerminalKeyboardContribution(keys = listOf(TerminalKeyBinding("f1", status))),
+        )
+        val b = TerminalInteractionChanges(
+            "b.p",
+            gestures = TerminalGesturesContribution(listOf(TerminalGestureBinding("tap", keyboard))),
+            keyboard = TerminalKeyboardContribution(keys = listOf(TerminalKeyBinding("f1", keyboard))),
+        )
+        // b is outermost for gestures, a for keys.
+        val composed = TerminalInteraction.compose(gestures = listOf(a, b), keyboard = listOf(b, a), toolbar = emptyList())
+        assertEquals("b.p", composed.gestures.getValue("tap").pluginId)
+        assertEquals("a.p", composed.keys.getValue("f1").pluginId)
+    }
 }

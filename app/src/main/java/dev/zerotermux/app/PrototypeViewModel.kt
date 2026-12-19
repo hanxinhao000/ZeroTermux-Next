@@ -200,9 +200,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import dev.zerotermux.plugins.layout.PluginTerminalLayoutEntry
 import dev.zerotermux.plugins.layout.TerminalLayoutFailure
+import dev.zerotermux.plugins.data.program.terminalLayoutsOf
 import dev.zerotermux.plugins.layout.TerminalLayoutKey
-import dev.zerotermux.plugins.region.RegionContracts
 import dev.zerotermux.plugins.runs.HookTraceOutcome
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -497,6 +498,15 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         combine(plugins.colorSchemes, pushedSurfaces, plugins.plugins) { files, pushed, installed ->
             files + colorSchemesOf(pushed, surfaceOrdered(RegionContracts.TerminalColorScheme.id, installed))
         }.stateIn(viewModelScope, SharingStarted.Eagerly, plugins.colorSchemes.value)
+
+    /**
+     * The terminal layouts the person may pick: the plugins' package files, then what programs
+     * pushed; a pushed layout with the id of a package one is left out.
+     */
+    val terminalLayouts: StateFlow<List<PluginTerminalLayoutEntry>> =
+        combine(plugins.terminalLayouts, pushedSurfaces, plugins.plugins) { files, pushed, installed ->
+            (files + terminalLayoutsOf(pushed, surfaceOrdered(RegionContracts.TerminalLayout.id, installed))).distinctBy { it.key }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, plugins.terminalLayouts.value)
 
     /** The extra-key layouts the person may pick: the plugins' files, then what programs pushed. */
     val keyLayouts: StateFlow<List<PluginKeyLayoutEntry>> =

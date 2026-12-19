@@ -10,6 +10,11 @@ import dev.zerotermux.plugins.PluginContributions
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.plugins.PluginSettingsRow
+import dev.zerotermux.plugins.layout.TerminalLayoutFallback
+import dev.zerotermux.plugins.layout.TerminalLayoutKey
+import dev.zerotermux.plugins.layout.TerminalLayoutSource
+import dev.zerotermux.plugins.layout.TerminalLayoutState
+import dev.zerotermux.plugins.layout.terminalLayoutState
 import dev.zerotermux.plugins.region.RegionContracts
 import org.json.JSONArray
 import org.json.JSONObject
@@ -98,5 +103,28 @@ class SurfaceFeedsTest {
         )
         val actions = environmentActionsOf(mapOf(key(RegionContracts.EnvironmentDetails.id) to rows), environment, listOf(plugin()))
         assertEquals(listOf("r"), actions.map { it.action.id })
+    }
+
+    @Test
+    fun `a pushed layout that cannot be drawn is offered and falls back with its reason`() {
+        val layoutRegion = RegionContracts.TerminalLayout.id
+        val good = JSONObject("""{"format":"terminal-layout@1","portrait":{"type":"terminal","id":"t"}}""")
+        val bad = JSONObject("""{"format":"terminal-layout@1","portrait":{"type":"column","id":"r","children":[
+            {"type":"terminal","id":"a"},{"type":"terminal","id":"b"}]}}""")
+        val pushed = obj(
+            "layouts" to list(
+                obj("id" to "good", "name" to text("Good"), "tree" to good),
+                obj("id" to "bad", "name" to text("Bad"), "tree" to bad),
+            ),
+        )
+        val entries = terminalLayoutsOf(mapOf(key(layoutRegion) to pushed), listOf(plugin()))
+        assertEquals(listOf("good", "bad"), entries.map { it.key.layoutId })
+        assertTrue(entries.all { it.source == TerminalLayoutSource.Program })
+
+        val badKey = TerminalLayoutKey("dev.example.p", "bad")
+        val state = terminalLayoutState(badKey, entries, { true }, emptySet(), null, repairMode = false)
+        assertTrue((state as TerminalLayoutState.FellBack).reason is TerminalLayoutFallback.Invalid)
+        val goodState = terminalLayoutState(TerminalLayoutKey("dev.example.p", "good"), entries, { true }, emptySet(), null, false)
+        assertTrue(goodState is TerminalLayoutState.Applied)
     }
 }
