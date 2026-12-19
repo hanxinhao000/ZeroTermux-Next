@@ -29,7 +29,7 @@ class RegionContractsTest {
     )
     private val terminalSkeletons = listOf(
         "terminal.layout@1", "terminal.gesture@1", "terminal.keyboard@1", "terminal.toolbar@1",
-        "terminal.decorations@1", "session.input@1",
+        "terminal.decorations@1", "terminal.render@1", "session.input@1",
     )
 
     @Test

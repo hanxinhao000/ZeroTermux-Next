@@ -791,7 +791,13 @@ internal object RegionContracts {
                                 Choice(listOf("pattern", "osc8-link", "prompt")),
                                 "What the rule finds: a pattern, OSC 8 links, or shell prompt marks.",
                             ),
-                            RegionField("pattern", Text, "A regular expression, for pattern.", required = false),
+                            RegionField(
+                                "pattern",
+                                Text,
+                                "A regular expression of at most 256 characters, for pattern, in the " +
+                                    "host's linear-time syntax: no backreferences or lookaround.",
+                                required = false,
+                            ),
                             RegionField(
                                 "style",
                                 Choice(listOf("link", "highlight", "underline", "marker")),
@@ -809,6 +815,60 @@ internal object RegionContracts {
             RegionInvariant.HostDraws,
             RegionInvariant.DecorationsDisplayOnly,
             RegionInvariant.AgentConfirmationProtected,
+        ),
+    )
+
+    val TerminalRender = RegionContract(
+        id = RegionId("terminal.render", 1),
+        category = RegionCategory.Surface,
+        experimental = true,
+        behaviors = mapOf(ModifyResult to RegionBehaviorTerms(Normal)),
+        args = listOf(ENVIRONMENT_ARG, SESSION_ARG),
+        result = listOf(
+            RegionField(
+                "renderers",
+                ListOf(
+                    Record(
+                        listOf(
+                            RegionField("id", Text, "The renderer setting's id within the plugin."),
+                            RegionField("name", Localized, "The name terminal settings list it under."),
+                            RegionField(
+                                "fontSize",
+                                Integer,
+                                "The font size in sp, 8 to 28, set once when the person selects it; " +
+                                    "pinching and the font size setting still change it.",
+                                required = false,
+                            ),
+                            RegionField(
+                                "cursorShape",
+                                Choice(listOf("block", "underline", "bar")),
+                                "The shape the cursor is drawn in whatever the program asks for; " +
+                                    "absent follows the program.",
+                                required = false,
+                            ),
+                            RegionField(
+                                "padding",
+                                Integer,
+                                "Space between the cells and the edges around them, in dp, 0 to 24.",
+                                required = false,
+                            ),
+                            RegionField(
+                                "scrollbar",
+                                Flag,
+                                "Whether a scroll position bar shows while the view is in history.",
+                                required = false,
+                            ),
+                        ),
+                    ),
+                ),
+                "Renderer settings the person can pick in terminal settings.",
+                access = AppendOnly,
+            ),
+        ),
+        invariants = listOf(
+            RegionInvariant.HostDraws,
+            RegionInvariant.UserSelectsOne,
+            RegionInvariant.HostRenderOptionsOnly,
         ),
     )
 
@@ -832,6 +892,7 @@ internal object RegionContracts {
         TerminalKeyboard,
         TerminalToolbar,
         TerminalDecorations,
+        TerminalRender,
         SessionInput,
     )
 

@@ -183,7 +183,7 @@
               "type" : {
                 "kind" : "text"
               },
-              "description" : "A regular expression, for pattern.",
+              "description" : "A regular expression of at most 256 characters, for pattern, in the host's linear-time syntax: no backreferences or lookaround.",
               "required" : false,
               "access" : "read-only"
             },
