@@ -1,0 +1,77 @@
+plugin dev.zerotermux.test.everything
+region environment.create@1 may observe
+  hooks.environment.created observe after script
+region environment.details@1 may modify-result
+  environmentActions.rename-env modify-result script
+  environmentActions.env-session modify-result script
+  environmentActions.host-files modify-result script
+  environmentActions.open-form modify-result
+  environmentActions.open-list modify-result
+  infoRows.state modify-result script
+region environment.start@1 may observe replace
+  runtimes.fake replace script
+  hooks.environment.beforeStart observe before script
+  hooks.environment.started observe after script
+region environment.stop@1 may observe replace
+  runtimes.fake replace script
+  hooks.environment.beforeStop observe before script
+region home.entries@1 may modify-result
+  shortcuts.flag-shortcut modify-result
+  shortcuts.dashboard-shortcut modify-result
+region plugin.settings@1 may modify-result
+  settings modify-result
+region session.open@1 may observe
+  hooks.session.opened observe after script
+region settings.entries@1 may modify-result
+  settings modify-result
+region terminal.colorScheme@1 may modify-result
+  colorSchemes.static-scheme modify-result
+  colorSchemes.script-scheme modify-result script
+region terminal.keys@1 may modify-result
+  extraKeys.static-keys modify-result
+  extraKeys.script-keys modify-result script
+  extraKeyAdditions.ops modify-result script
+region terminal.menu@1 may modify-result
+  terminalActions.toggle-flag modify-result script
+  terminalActions.run-background modify-result script
+  terminalActions.run-session modify-result script
+  terminalActions.open-dashboard modify-result
+  terminalActions.apply-settings modify-result script
+  terminalActions.host-tour modify-result script
+region terminal.status@1 may modify-result
+  terminalStatus modify-result script
+facility plugin-interface
+  panels.form-panel script
+  panels.list-panel script
+  pages.dashboard script
+  pages.detail script
+facility scheduled-task
+  backgroundTasks.tick script
+facility environment-service
+  services.echo-service script
+facility mcp-tool
+  mcpTools.echo-read script
+  mcpTools.echo-operate script
+  mcpTools.echo-delete script
+facility launcher-entry
+  shortcuts.flag-shortcut
+  shortcuts.dashboard-shortcut
+facility boot-entry
+  onBoot.boot-mark script
+facility secret
+  secrets.test-token
+facility dependency
+  dependencies.dev.zerotermux.test.dependency
+facility exported-operation
+  exports.ping script
+capability network
+capability modify-files
+capability background
+capability modify-environment
+host-capability notify
+host-capability clipboard
+host-capability share
+host-capability open
+host-capability pick-file
+host-capability save-file
+host-capability vibrate

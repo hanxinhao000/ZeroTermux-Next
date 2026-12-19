@@ -1,0 +1,6 @@
+plugin dev.zerotermux.shell
+region terminal.menu@1 may modify-result
+  terminalActions.shell modify-result
+facility plugin-interface
+  panels.shell script
+capability modify-files

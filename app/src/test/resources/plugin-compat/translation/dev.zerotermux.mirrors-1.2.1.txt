@@ -1,0 +1,11 @@
+plugin dev.zerotermux.mirrors
+region environment.details@1 may modify-result
+  environmentActions.mirrors modify-result
+  infoRows.mirror modify-result script
+facility plugin-interface
+  pages.mirrors script
+  pages.unreachable script
+  pages.confirm-fastest script
+capability network
+capability modify-files
+capability background
