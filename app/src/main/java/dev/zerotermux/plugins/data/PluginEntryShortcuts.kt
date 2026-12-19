@@ -97,8 +97,9 @@ internal object PluginEntryShortcuts {
                 PluginEntrySupport.environmentFlow(app),
                 PluginEntrySupport.profilesFlow(app),
                 PluginEntryStore.pins,
-            ) { plugins, environments, profiles, pins ->
-                ReconcileInput(plugins, environments, profiles, pins)
+                PluginEntrySupport.repairingFlow(app),
+            ) { plugins, environments, profiles, pins, repairing ->
+                ReconcileInput(plugins, environments, profiles, pins, repairing)
             }.collect { input -> reconcile(app, input) }
         }
     }
@@ -152,6 +153,7 @@ internal object PluginEntryShortcuts {
         val environments: List<LinuxEnvironment>,
         val profiles: List<RuntimeProfile>,
         val pins: Map<String, PluginEntryPin>,
+        val repairMode: Boolean,
     )
 
     private fun reconcile(context: Context, input: ReconcileInput) {
@@ -173,8 +175,8 @@ internal object PluginEntryShortcuts {
         input.pins.values.forEach { pin ->
             if (pin.shortcutId !in pinnedIds) return@forEach
             when (
-                val resolution = PluginEntryPlan.resolve(
-                    pin.target, input.plugins, input.environments,
+                val resolution = PluginEntryPlan.stored(
+                    pin.target, input.plugins, input.environments, input.repairMode,
                     canHostScripts = { PluginEntrySupport.canHostScripts(context, it) },
                     profileFor = { input.profiles.profileFor(it) },
                 )

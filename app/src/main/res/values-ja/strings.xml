@@ -908,6 +908,7 @@
     <string name="plugin_entry_environment_missing">環境は削除されました</string>
     <string name="plugin_entry_target_missing">プラグインはこの項目を提供しなくなりました</string>
     <string name="plugin_entry_environment_unsupported">プラグインはこの環境では実行できません</string>
+    <string name="plugin_entry_repair_mode">修復モードでは使用できません</string>
     <string name="plugin_entry_pin_refused">ランチャーがショートカットを受け付けませんでした。</string>
     <string name="plugin_entry_env_failed">環境を起動できなかったため、エントリーは実行されませんでした。</string>
     <string name="plugin_entry_env_exporting">環境をエクスポート中です。エクスポートが終わってからもう一度お試しください。</string>

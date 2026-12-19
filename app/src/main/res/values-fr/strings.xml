@@ -908,6 +908,7 @@
     <string name="plugin_entry_environment_missing">Environnement supprimé</string>
     <string name="plugin_entry_target_missing">Le plugin ne propose plus cette entrée</string>
     <string name="plugin_entry_environment_unsupported">Le plugin ne peut pas s\'exécuter dans cet environnement</string>
+    <string name="plugin_entry_repair_mode">Indisponible en mode réparation</string>
     <string name="plugin_entry_pin_refused">Le lanceur n\'a pas accepté le raccourci.</string>
     <string name="plugin_entry_env_failed">L\'environnement n\'a pas pu démarrer ; l\'entrée n\'a pas été exécutée.</string>
     <string name="plugin_entry_env_exporting">L\'environnement est en cours d\'exportation. Réessayez une fois l\'exportation terminée.</string>

@@ -1002,6 +1002,7 @@ plugin_entry_plugin_disabled,,Plugin turned off,插件已停用,Plugin désactiv
 plugin_entry_environment_missing,,Environment deleted,环境已删除,Environnement supprimé,
 plugin_entry_target_missing,,The plugin no longer offers this entry,插件已不再提供此入口,Le plugin ne propose plus cette entrée,
 plugin_entry_environment_unsupported,,The plugin cannot run in this environment,插件不能在此环境中运行,Le plugin ne peut pas s'exécuter dans cet environnement,
+plugin_entry_repair_mode,,Unavailable in repair mode,修复模式下暂不可用,Indisponible en mode réparation,
 plugin_entry_pin_refused,,The launcher did not accept the shortcut.,桌面没有接受这个快捷方式。,Le lanceur n'a pas accepté le raccourci.,
 plugin_entry_env_failed,,"The environment could not start, so the entry did not run.",环境未能启动，插件入口没有运行。,L'environnement n'a pas pu démarrer ; l'entrée n'a pas été exécutée.,
 plugin_entry_env_exporting,,The environment is being exported. Try again when the export is done.,环境正在导出，导出完成后再试。,L'environnement est en cours d'exportation. Réessayez une fois l'exportation terminée.,

@@ -1060,6 +1060,7 @@
     <string name="plugin_entry_environment_missing">Environment deleted</string>
     <string name="plugin_entry_target_missing">The plugin no longer offers this entry</string>
     <string name="plugin_entry_environment_unsupported">The plugin cannot run in this environment</string>
+    <string name="plugin_entry_repair_mode">Unavailable in repair mode</string>
     <string name="plugin_entry_pin_refused">The launcher did not accept the shortcut.</string>
     <string name="plugin_entry_env_failed">The environment could not start, so the entry did not run.</string>
     <string name="plugin_entry_env_exporting">The environment is being exported. Try again when the export is done.</string>

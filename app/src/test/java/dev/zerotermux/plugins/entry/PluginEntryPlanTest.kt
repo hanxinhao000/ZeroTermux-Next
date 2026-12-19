@@ -521,7 +521,7 @@ class PluginEntryPlanTest {
             "not a key",
         )
         val entries = PluginEntryPlan.homeEntries(
-            keys, listOf(pluginWithAction), listOf(env()), canHost, noProfile,
+            keys, listOf(pluginWithAction), listOf(env()), repairMode = false, canHost, noProfile,
         )
         assertEquals(2, entries.size)
         assertTrue(entries[0].resolution is PluginEntryResolution.Ready)
@@ -529,6 +529,28 @@ class PluginEntryPlanTest {
             PluginEntryInvalidReason.PluginMissing,
             (entries[1].resolution as PluginEntryResolution.Invalid).reason,
         )
+    }
+
+    @Test
+    fun `homeEntries in repair mode holds every row instead of calling its plugin missing`() {
+        val keys = listOf(actionTarget.key, PluginEntryTarget.Panel("gone.dev", 10L, "x").key)
+        // The dormant store publishes no plugins; the rows must still say why they wait.
+        val entries = PluginEntryPlan.homeEntries(
+            keys, emptyList(), listOf(env()), repairMode = true, canHost, noProfile,
+        )
+        assertEquals(
+            listOf(PluginEntryInvalidReason.RepairMode, PluginEntryInvalidReason.RepairMode),
+            entries.map { (it.resolution as PluginEntryResolution.Invalid).reason },
+        )
+        assertEquals(keys, entries.map { it.target.key })
+    }
+
+    @Test
+    fun `stored resolves as usual outside repair mode`() {
+        val resolution = PluginEntryPlan.stored(
+            actionTarget, listOf(pluginWithAction), listOf(env()), repairMode = false, canHost, noProfile,
+        )
+        assertTrue(resolution is PluginEntryResolution.Ready)
     }
 
     // -- bootOffers ------------------------------------------------------------

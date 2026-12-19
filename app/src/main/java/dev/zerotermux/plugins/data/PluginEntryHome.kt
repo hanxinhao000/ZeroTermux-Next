@@ -43,11 +43,13 @@ internal object PluginEntryHome {
                 PluginEntrySupport.pluginsFlow(app),
                 PluginEntrySupport.environmentFlow(app),
                 PluginEntrySupport.profilesFlow(app),
-            ) { keys, plugins, environments, profiles ->
+                PluginEntrySupport.repairingFlow(app),
+            ) { keys, plugins, environments, profiles, repairing ->
                 PluginEntryPlan.homeEntries(
                     keys = keys,
                     plugins = plugins,
                     environments = environments,
+                    repairMode = repairing,
                     canHostScripts = { PluginEntrySupport.canHostScripts(app, it) },
                     profileFor = { profiles.profileFor(it) },
                 )

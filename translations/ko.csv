@@ -938,6 +938,7 @@ plugin_entry_plugin_disabled,,Plugin turned off,插件已停用,플러그인이 
 plugin_entry_environment_missing,,Environment deleted,环境已删除,환경이 삭제됨,
 plugin_entry_target_missing,,The plugin no longer offers this entry,插件已不再提供此入口,플러그인이 더 이상 이 항목을 제공하지 않음,
 plugin_entry_environment_unsupported,,The plugin cannot run in this environment,插件不能在此环境中运行,플러그인을 이 환경에서 실행할 수 없음,
+plugin_entry_repair_mode,,Unavailable in repair mode,修复模式下暂不可用,복구 모드에서는 사용할 수 없음,
 plugin_entry_pin_refused,,The launcher did not accept the shortcut.,桌面没有接受这个快捷方式。,런처가 바로가기를 받아들이지 않았습니다.,
 plugin_entry_env_failed,,"The environment could not start, so the entry did not run.",环境未能启动，插件入口没有运行。,환경을 시작할 수 없어 항목이 실행되지 않았습니다.,
 plugin_entry_env_exporting,,The environment is being exported. Try again when the export is done.,环境正在导出，导出完成后再试。,환경을 내보내는 중입니다. 내보내기가 끝난 후 다시 시도하세요.,

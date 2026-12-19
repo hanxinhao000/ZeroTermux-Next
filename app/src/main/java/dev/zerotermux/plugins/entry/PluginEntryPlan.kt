@@ -34,6 +34,12 @@ internal enum class PluginEntryInvalidReason {
      * `requires` no longer covers it, or its runtime cannot host scripts.
      */
     EnvironmentUnsupported,
+
+    /**
+     * Repair mode is on: no plugin runs until it ends, when the target resolves again as it
+     * did. The dormant plugin list would otherwise make every target read [PluginMissing].
+     */
+    RepairMode,
 }
 
 /** Which contribution list an [PluginEntryLaunch.Action] came from; the interface picks its page from it. */
@@ -132,7 +138,8 @@ internal object PluginEntryPlan {
      * Resolves [target] against [plugins] and [environments]. The first failing check
      * wins, in this order: plugin present → plugin enabled → environment present →
      * contribution present → plugin scope/requires → script-hosting runtime. Repair mode
-     * is not a resolution concern — callers skip entry points entirely while it is on.
+     * is not a resolution concern here: launches wait for it to end, and what the person
+     * sees of a stored target goes through [stored].
      */
     fun resolve(
         target: PluginEntryTarget,
@@ -169,6 +176,24 @@ internal object PluginEntryPlan {
     }
 
     /**
+     * What a stored target (a home row, a pinned shortcut) reads as for the person: held by
+     * repair mode while it is on, else [resolve]'s answer.
+     */
+    fun stored(
+        target: PluginEntryTarget,
+        plugins: List<InstalledPlugin>,
+        environments: List<LinuxEnvironment>,
+        repairMode: Boolean,
+        canHostScripts: (LinuxEnvironment) -> Boolean,
+        profileFor: (LinuxEnvironment) -> RuntimeProfile?,
+    ): PluginEntryResolution =
+        if (repairMode) {
+            PluginEntryResolution.Invalid(PluginEntryInvalidReason.RepairMode)
+        } else {
+            resolve(target, plugins, environments, canHostScripts, profileFor)
+        }
+
+    /**
      * Every currently runnable entry target the plugins marked as pinnable: one offer
      * per `contributes.shortcuts` declaration whose `target` resolves, per environment.
      * Boot scripts are not offered: they are enabled through their own toggle, not
@@ -194,18 +219,20 @@ internal object PluginEntryPlan {
     /**
      * The stored home entries in the user's order. Keys that no longer decode are
      * dropped; ones that decode but fail resolution stay, carrying their
-     * [PluginEntryResolution.Invalid] so the interface can show why.
+     * [PluginEntryResolution.Invalid] so the interface can show why; in repair mode, that
+     * every row waits for it to end.
      */
     fun homeEntries(
         keys: List<String>,
         plugins: List<InstalledPlugin>,
         environments: List<LinuxEnvironment>,
+        repairMode: Boolean,
         canHostScripts: (LinuxEnvironment) -> Boolean,
         profileFor: (LinuxEnvironment) -> RuntimeProfile?,
     ): List<PluginHomeEntry> =
         keys.mapNotNull { key ->
             val target = PluginEntryTarget.parse(key) ?: return@mapNotNull null
-            PluginHomeEntry(target, resolve(target, plugins, environments, canHostScripts, profileFor))
+            PluginHomeEntry(target, stored(target, plugins, environments, repairMode, canHostScripts, profileFor))
         }
 
     /**

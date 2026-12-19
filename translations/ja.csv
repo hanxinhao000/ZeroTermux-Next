@@ -938,6 +938,7 @@ plugin_entry_plugin_disabled,,Plugin turned off,插件已停用,プラグイン�
 plugin_entry_environment_missing,,Environment deleted,环境已删除,環境は削除されました,
 plugin_entry_target_missing,,The plugin no longer offers this entry,插件已不再提供此入口,プラグインはこの項目を提供しなくなりました,
 plugin_entry_environment_unsupported,,The plugin cannot run in this environment,插件不能在此环境中运行,プラグインはこの環境では実行できません,
+plugin_entry_repair_mode,,Unavailable in repair mode,修复模式下暂不可用,修復モードでは使用できません,
 plugin_entry_pin_refused,,The launcher did not accept the shortcut.,桌面没有接受这个快捷方式。,ランチャーがショートカットを受け付けませんでした。,
 plugin_entry_env_failed,,"The environment could not start, so the entry did not run.",环境未能启动，插件入口没有运行。,環境を起動できなかったため、エントリーは実行されませんでした。,
 plugin_entry_env_exporting,,The environment is being exported. Try again when the export is done.,环境正在导出，导出完成后再试。,環境をエクスポート中です。エクスポートが終わってからもう一度お試しください。,
