@@ -30,6 +30,7 @@ import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginExtraKey
 import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.PluginUiTarget
+import dev.zerotermux.plugins.PushedItem
 import dev.zerotermux.plugins.TerminalPluginAction
 import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.plugins.TerminalPluginStatus
@@ -52,12 +53,14 @@ internal data class PluginActionRequest(
     val script: String?,
     val run: PluginRunMode?,
     val target: PluginUiTarget?,
+    /** Set for an entry a program pushed: a tap that opens no page goes back to that program. */
+    val pushed: PushedItem? = null,
 ) {
     val key: String get() = "${plugin.id}/$actionId"
 }
 
 internal fun TerminalPluginAction.request(environment: LinuxEnvironment) = PluginActionRequest(
-    plugin, environment, action.id, action.title, action.script, action.run, target,
+    plugin, environment, action.id, action.title, action.script, action.run, target, pushed,
 )
 
 /** A script or page key as the same request a menu entry makes; text keys have none. */
@@ -89,7 +92,7 @@ internal fun TerminalPluginStatus.request(
 }
 
 internal fun EnvironmentPluginAction.request(environment: LinuxEnvironment) = PluginActionRequest(
-    plugin, environment, action.id, action.title, action.script, action.run, target,
+    plugin, environment, action.id, action.title, action.script, action.run, target, pushed,
 )
 
 /**
@@ -143,6 +146,12 @@ internal fun PluginActionHostState.start(request: PluginActionRequest, model: Pr
     val script = request.script
     when {
         request.target != null -> open = request
+        request.pushed != null -> {
+            if (running != null) return
+            running = request.key
+            last = request
+            model.activateSurface(request.plugin, request.environment.id, request.pushed, request.actionId, null)
+        }
         script != null -> {
             if (running != null) return
             running = request.key

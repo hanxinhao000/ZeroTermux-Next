@@ -6,6 +6,10 @@ import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.plugins.deps.PluginDependencyIssue
+import dev.zerotermux.plugins.region.RegionContracts
+import dev.zerotermux.plugins.region.Schema2Translation
+import dev.zerotermux.plugins.region.Schema2Use
+import dev.zerotermux.plugins.region.translateSchema2
 
 /**
  * A plugin installed from a `.ztplugin` file: the manifest of its current version plus the
@@ -31,6 +35,9 @@ internal data class InstalledPlugin(
     val icon: ImageVector? = null,
 ) {
     val id: String get() = manifest.id
+
+    /** What the schema 2 keys of the manifest became in the region system; kept, as it only depends on the manifest. */
+    val translation: Schema2Translation by lazy { translateSchema2(manifest) }
     val dependencyBlocked: Boolean get() = dependencyIssues.isNotEmpty()
     val install: PluginInstall get() = PluginInstall(manifest.version, enabled, environments)
 
@@ -53,6 +60,8 @@ internal data class TerminalPluginAction(
     val action: TerminalActionContribution,
     /** The page or panel this action opens, resolved from the same plugin's contributions; null for script-only actions. */
     val target: PluginUiTarget?,
+    /** Set when a program pushed the entry: a tap without a page goes back to that program. */
+    val pushed: PushedItem? = null,
 )
 
 /** An environment-details plugin row backed by a plugin script, panel or page. */
@@ -61,6 +70,8 @@ internal data class EnvironmentPluginAction(
     val action: EnvironmentActionContribution,
     /** The page or panel this action opens, resolved from the same plugin's contributions; null for script-only actions. */
     val target: PluginUiTarget?,
+    /** Set when a program pushed the row: a tap without a page goes back to that program. */
+    val pushed: PushedItem? = null,
 )
 
 /** One info row on the environment details page, backed by a plugin script. */
@@ -113,7 +124,7 @@ internal fun List<InstalledPlugin>.terminalActionsFor(
     environment: LinuxEnvironment,
     profile: RuntimeProfile?,
 ): List<TerminalPluginAction> =
-    filter { it.scriptsApplyTo(environment, profile) }
+    filter { it.scriptsApplyTo(environment, profile) && it.translation.suppliesRegion(RegionContracts.TerminalMenu.id) }
         .flatMap { plugin ->
             plugin.manifest.contributions.terminalActions.mapNotNull { action ->
                 if (action.script == null && action.panel == null) {
@@ -148,7 +159,9 @@ internal fun List<InstalledPlugin>.extraKeysFor(
     profile: RuntimeProfile?,
     scripts: Boolean,
 ): List<PluginExtraKey> =
-    filter { it.enabled && it.appliesTo(environment) }
+    filter {
+        it.enabled && it.appliesTo(environment) && it.translation.suppliesRegion(RegionContracts.TerminalKeys.id)
+    }
         .flatMap { plugin ->
             val scriptsOk = scripts && plugin.scriptsApplyTo(environment, profile)
             plugin.manifest.contributions.extraKeyAdditions.flatMap { addition ->
@@ -171,7 +184,7 @@ internal fun List<InstalledPlugin>.environmentActionsFor(
     environment: LinuxEnvironment,
     profile: RuntimeProfile?,
 ): List<EnvironmentPluginAction> =
-    filter { it.scriptsApplyTo(environment, profile) }
+    filter { it.scriptsApplyTo(environment, profile) && it.translation.suppliesRegion(RegionContracts.EnvironmentDetails.id) }
         .flatMap { plugin ->
             plugin.manifest.contributions.environmentActions.mapNotNull { action ->
                 if (action.script == null && action.panel == null) {
@@ -191,7 +204,7 @@ internal fun List<InstalledPlugin>.infoRowsFor(
     environment: LinuxEnvironment,
     profile: RuntimeProfile?,
 ): List<InfoRowSpec> =
-    filter { it.scriptsApplyTo(environment, profile) }
+    filter { it.scriptsApplyTo(environment, profile) && it.translation.suppliesRegion(RegionContracts.EnvironmentDetails.id) }
         .flatMap { plugin ->
             plugin.manifest.contributions.infoRows.map { InfoRowSpec(plugin, it) }
         }
@@ -215,16 +228,58 @@ private val PluginManifest.settingsTarget: PluginUiTarget?
 internal fun InstalledPlugin.settings(
     environments: List<LinuxEnvironment>,
     profileFor: (LinuxEnvironment) -> RuntimeProfile?,
+    /** A page or panel a program pushed to `plugin.settings@1`; it replaces the manifest's. */
+    pushedOpens: String? = null,
     supportsScripts: (LinuxEnvironment) -> Boolean,
 ): PluginSettings? {
-    val target = manifest.settingsTarget ?: return null
-    val environment = environments
-        .filter {
-            scriptsApplyTo(it, profileFor(it)) && it.lastUsedAt != null && supportsScripts(it)
-        }
-        .maxByOrNull { it.lastUsedAt ?: 0L }
+    val target = pushedOpens?.let(manifest::uiTarget)
+        ?: manifest.settingsTarget?.takeIf { translation.suppliesRegion(RegionContracts.PluginSettings.id) }
         ?: return null
+    val environment = settingsEnvironment(environments, profileFor, supportsScripts) ?: return null
     return PluginSettings(target, environment)
+}
+
+/** The applicable environment that can host scripts and was used most recently; null when none qualifies. */
+internal fun InstalledPlugin.settingsEnvironment(
+    environments: List<LinuxEnvironment>,
+    profileFor: (LinuxEnvironment) -> RuntimeProfile?,
+    supportsScripts: (LinuxEnvironment) -> Boolean,
+): LinuxEnvironment? = environments
+    .filter { scriptsApplyTo(it, profileFor(it)) && it.lastUsedAt != null && supportsScripts(it) }
+    .maxByOrNull { it.lastUsedAt ?: 0L }
+
+/**
+ * The rows the settings page lists last for the enabled plugins, before programs' pushed rows:
+ * a schema 2 `settings` entry opens the plugin's own page (plan E1, no new key), and a schema 3
+ * plugin's `settingsEntries` add their own. A plugin with no environment to run in shows none.
+ */
+internal fun List<InstalledPlugin>.settingsRowsFor(
+    environments: List<LinuxEnvironment>,
+    profileFor: (LinuxEnvironment) -> RuntimeProfile?,
+    supportsScripts: (LinuxEnvironment) -> Boolean,
+): List<PluginSettingsRow> = filter { it.enabled }.flatMap { plugin ->
+    val own = plugin.takeIf { it.translation.suppliesRegion(RegionContracts.SettingsEntries.id) }
+        ?.settings(environments, profileFor, supportsScripts = supportsScripts)?.let { PluginSettingsRow.OwnPage(plugin) }
+    val entries = if (plugin.manifest.contributions.settingsEntries.isNotEmpty()) {
+        val environment = plugin.settingsEnvironment(environments, profileFor, supportsScripts)
+        plugin.manifest.contributions.settingsEntries.mapNotNull { entry ->
+            if (environment == null) return@mapNotNull null
+            val action = if (entry.program) {
+                SettingsRowAction.Program(null, environment.id)
+            } else {
+                SettingsRowAction.Script(entry.script ?: return@mapNotNull null, entry.run, environment.id)
+            }
+            when (entry.kind) {
+                SettingsEntryKind.Page ->
+                    PluginSettingsRow.Page(plugin, entry.id, entry.title, entry.page ?: return@mapNotNull null, environment.id)
+                SettingsEntryKind.Toggle -> PluginSettingsRow.Toggle(plugin, entry.id, entry.title, null, action)
+                SettingsEntryKind.Action -> PluginSettingsRow.Action(plugin, entry.id, entry.title, action)
+            }
+        }
+    } else {
+        emptyList()
+    }
+    listOfNotNull(own) + entries
 }
 
 /** A runtime a plugin provides, before its names are resolved for the current language. */
@@ -248,3 +303,7 @@ internal fun List<InstalledPlugin>.runtimeContributions(enabledOnly: Boolean): L
             )
         }
     }
+
+/** Whether a contribution of this plugin's manifest supplies [region] after translation (schema 2 keys and schema 3 `settingsEntries` alike). */
+internal fun Schema2Translation.suppliesRegion(region: dev.zerotermux.plugins.region.RegionId): Boolean =
+    parts.any { (it.use as? Schema2Use.Region)?.region == region }

@@ -65,6 +65,9 @@ import dev.zerotermux.common.appearanceColorScheme
 import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.common.supportsSystemColors
+import dev.zerotermux.plugins.PluginSettingsRow
+import dev.zerotermux.plugins.ui.resolve
+import androidx.compose.runtime.key
 import dev.zerotermux.settings.AppLanguage
 import dev.zerotermux.settings.AppearanceSettings
 import dev.zerotermux.settings.Destination
@@ -107,6 +110,9 @@ internal fun SettingsPage(
     onDebug: (() -> Unit)?,
     /** Opens the app again in repair mode; asked first, since plugins stop for the session. */
     onRepairMode: () -> Unit,
+    /** The last group: rows plugins provide (`settings.entries@1`); the group is absent while there are none. */
+    pluginRows: List<PluginSettingsRow> = emptyList(),
+    onPluginRow: (PluginSettingsRow) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var confirmRepair by rememberSaveable { mutableStateOf(false) }
@@ -198,6 +204,33 @@ internal fun SettingsPage(
                     valueColor = if (newVersion != null) MaterialTheme.colorScheme.primary else null,
                     onClick = onAbout,
                 )
+            }
+        }
+        item(key = "plugin-rows") {
+            Reveal(visible = pluginRows.isNotEmpty(), modifier = Modifier.padding(top = 16.dp)) {
+                RowGroup(title = stringResource(R.string.plugins)) {
+                    pluginRows.forEach { row ->
+                        key(row.key) {
+                            val name = row.plugin.manifest.name.resolve()
+                            val title = row.title.resolve()
+                            if (row is PluginSettingsRow.Toggle) {
+                                SwitchRow(
+                                    label = title,
+                                    checked = row.checked == true,
+                                    supporting = name,
+                                    enabled = row.checked != null,
+                                    onChecked = { onPluginRow(row) },
+                                )
+                            } else {
+                                AppActionRow(
+                                    label = title,
+                                    value = name.takeIf { row !is PluginSettingsRow.OwnPage },
+                                    onClick = { onPluginRow(row) },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

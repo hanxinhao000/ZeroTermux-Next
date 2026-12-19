@@ -290,6 +290,10 @@ internal class PluginPrograms(
     val states: StateFlow<Map<ProgramKey, ProgramState>> get() = instances.states
 
     /** A person's restart of one program; forgets a pause and starts it again. */
+    /** Hands a tap on an item the program pushed back to it (`surface/activate`), starting the program when it is idle. */
+    suspend fun activate(key: ProgramKey, params: JSONObject): ProgramCall =
+        instances.instance(key).call("surface/activate", params, null)
+
     suspend fun restart(key: ProgramKey) {
         instances.instance(key).restart()
     }

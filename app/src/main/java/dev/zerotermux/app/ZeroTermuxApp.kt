@@ -121,7 +121,17 @@ import dev.zerotermux.plugins.extraKeysFor
 import dev.zerotermux.plugins.terminalActionsFor
 import dev.zerotermux.plugins.uiTarget
 import dev.zerotermux.plugins.data.PluginEntryRequests
+import dev.zerotermux.plugins.PluginSettingsRow
+import dev.zerotermux.plugins.PushedItem
+import dev.zerotermux.plugins.SettingsRowAction
+import dev.zerotermux.plugins.settingsRowsFor
+import dev.zerotermux.plugins.data.program.pushedSettingsOpens
+import dev.zerotermux.plugins.data.program.pushedSettingsRows
+import dev.zerotermux.plugins.data.program.environmentActionsOf
 import dev.zerotermux.plugins.data.program.environmentRowsOf
+import dev.zerotermux.plugins.data.program.extraKeysOf
+import dev.zerotermux.plugins.data.program.menuActionsOf
+import dev.zerotermux.plugins.region.RegionContracts
 import dev.zerotermux.plugins.entry.PluginEntryInvalidReason
 import dev.zerotermux.plugins.entry.PluginEntryTarget
 import dev.zerotermux.plugins.data.PluginEntryPinResult
@@ -231,8 +241,8 @@ internal fun ZeroTermuxApp(
     val pluginHomeEntries by model.pluginHomeEntries.collectAsStateWithLifecycle()
     val pluginDepsProgress by model.pluginDepsProgress.collectAsStateWithLifecycle()
     val pluginDownloadStates by model.pluginDownloads.states.collectAsStateWithLifecycle()
-    val colorSchemes by model.plugins.colorSchemes.collectAsStateWithLifecycle()
-    val keyLayouts by model.plugins.keyLayouts.collectAsStateWithLifecycle()
+    val colorSchemes by model.colorSchemes.collectAsStateWithLifecycle()
+    val keyLayouts by model.keyLayouts.collectAsStateWithLifecycle()
     val colorSelection by model.plugins.colorSelection.collectAsStateWithLifecycle()
     val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -901,8 +911,20 @@ internal fun ZeroTermuxApp(
     // An installed plugin with a settings interface opens on its own page; one without, or one
     // that is only offered, opens on its details, which then carry "installed in" and "enabled".
     fun hasPluginPage(id: String) = realPlugins.find { it.id == id }
-        ?.settings(snapshot.environments, profiles::profileFor, model.pluginRuntime::supportsScripts) != null
+        ?.settings(
+            snapshot.environments, profiles::profileFor,
+            pushedOpens = pushedSettingsOpens(pushedSurfaces, id),
+            supportsScripts = model.pluginRuntime::supportsScripts,
+        ) != null
     fun pluginPageFor(id: String) = if (hasPluginPage(id)) Page.PluginHome else Page.PluginDetail
+    val pluginSettingsRows = rememberPluginSettingsRows(
+        rows = realPlugins.settingsRowsFor(snapshot.environments, profiles::profileFor, model.pluginRuntime::supportsScripts) +
+            pushedSettingsRows(pushedSurfaces, model.surfaceOrdered(RegionContracts.SettingsEntries.id, realPlugins)),
+        environments = snapshot.environments,
+        profiles = profiles,
+        runtime = model.pluginRuntime,
+        revision = pluginHost.revision,
+    )
     val pluginImportResult by model.pluginImportResult.collectAsStateWithLifecycle()
     LaunchedEffect(pluginImportResult) {
         val result = pluginImportResult ?: return@LaunchedEffect
@@ -1097,18 +1119,25 @@ internal fun ZeroTermuxApp(
                 val scriptCapable = remember(terminalEnvironment.id) {
                     model.pluginRuntime.supportsScripts(terminalEnvironment)
                 }
-                val pluginActions = if (scriptCapable) {
+                // Schema 2 contributions first, then what programs pushed, in the regions' order.
+                val pluginActions = (if (scriptCapable) {
                     realPlugins.terminalActionsFor(
                         terminalEnvironment,
                         profiles.profileFor(terminalEnvironment),
                     )
                 } else {
                     emptyList()
-                }
+                }) + menuActionsOf(
+                    pushedSurfaces, terminalEnvironment, terminalSession.id,
+                    model.surfaceOrdered(RegionContracts.TerminalMenu.id, realPlugins),
+                )
                 val pluginKeys = realPlugins.extraKeysFor(
                     terminalEnvironment,
                     profiles.profileFor(terminalEnvironment),
                     scripts = scriptCapable,
+                ) + extraKeysOf(
+                    pushedSurfaces, terminalEnvironment,
+                    model.surfaceOrdered(RegionContracts.TerminalKeys.id, realPlugins),
                 )
                 val pluginStatuses = terminalStatuses[terminalSession.id].orEmpty()
                 TerminalPageTheme(barDark, appearance.color) {
@@ -1536,6 +1565,22 @@ internal fun ZeroTermuxApp(
                         keyActions = keyActions,
                         permissionStates = permissionStates,
                         onGrantPermission = requestPermission,
+                        pluginRows = pluginSettingsRows,
+                        onPluginRow = { row ->
+                            when {
+                                row is PluginSettingsRow.OwnPage -> {
+                                    nav.pluginId = row.plugin.id
+                                    nav.pluginFromDetails = false
+                                    nav.page = Page.PluginHome
+                                }
+                                row is PluginSettingsRow.Toggle && row.action is SettingsRowAction.Program ->
+                                    (row.action as SettingsRowAction.Program).let { program ->
+                                        val pushed = program.pushed ?: PushedItem(RegionContracts.SettingsEntries.id, null)
+                                        program.environmentId?.let { model.activateSurface(row.plugin, it, pushed, row.id, row.checked != true) }
+                                    }
+                                else -> row.request(snapshot.environments)?.let { pluginHost.start(it, model, profiles) }
+                            }
+                        },
                         onClose = ::closePage,
                         onProfileSaved = { saved, isNew ->
                             if (isNew) {
@@ -1589,15 +1634,21 @@ internal fun ZeroTermuxApp(
                             plugins = pluginsInstalledFor(pluginEntries, installedPlugins, environment),
                             infoRows = rememberPluginInfoRows(
                                 environment, realPlugins, model.pluginRuntime, profiles, pluginHost.revision,
-                            ) + environmentRowsOf(pushedSurfaces, environment, realPlugins),
+                            ) + environmentRowsOf(
+                                pushedSurfaces, environment,
+                                model.surfaceOrdered(RegionContracts.EnvironmentDetails.id, realPlugins),
+                            ),
                             // Only an environment that can host scripts offers actions that run there.
-                            pluginActions = remember(environment.id, realPlugins, profiles) {
+                            pluginActions = (
                                 if (model.pluginRuntime.supportsScripts(environment)) {
                                     realPlugins.environmentActionsFor(environment, profiles.profileFor(environment))
                                 } else {
                                     emptyList()
                                 }
-                            },
+                                ) + environmentActionsOf(
+                                pushedSurfaces, environment,
+                                model.surfaceOrdered(RegionContracts.EnvironmentDetails.id, realPlugins),
+                            ),
                             onPluginAction = { pluginHost.start(it.request(environment), model, profiles) },
                             pluginActionRunning = { it.request(environment).key == pluginHost.running },
                             onPrimary = { primaryAction(environment) },
@@ -1700,7 +1751,11 @@ internal fun ZeroTermuxApp(
                         val plugin = realPlugins.find { it.id == entry.id } ?: return@let
                         val install = installedPlugins[entry.id] ?: return@let
                         val settings = remember(plugin, snapshot.environments, profiles) {
-                            plugin.settings(snapshot.environments, profiles::profileFor, model.pluginRuntime::supportsScripts)
+                            plugin.settings(
+                                snapshot.environments, profiles::profileFor,
+                                pushedOpens = pushedSettingsOpens(pushedSurfaces, plugin.id),
+                                supportsScripts = model.pluginRuntime::supportsScripts,
+                            )
                         }
                         val pendingChanges = remember(entry.id) { PluginPendingChanges() }
                         // Closing the interface's first entry reopens it: the page has nothing else to show.
