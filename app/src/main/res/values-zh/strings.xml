@@ -1347,4 +1347,5 @@
     <string name="plugin_behavior_terminal_keyboard_modify_result">改变终端显示键盘的方式</string>
     <string name="plugin_behavior_terminal_toolbar_modify_result">向终端工具栏加入项目</string>
     <string name="plugin_behavior_terminal_decorations_modify_result">为终端里匹配的文字加上标记</string>
+    <string name="plugin_behavior_terminal_render_modify_result">提供终端显示设置，如字号、光标形状与边距</string>
 </resources>

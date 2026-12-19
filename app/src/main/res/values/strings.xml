@@ -1416,4 +1416,5 @@
     <string name="plugin_behavior_terminal_keyboard_modify_result">Change how the terminal shows the keyboard</string>
     <string name="plugin_behavior_terminal_toolbar_modify_result">Add items to the terminal toolbar</string>
     <string name="plugin_behavior_terminal_decorations_modify_result">Highlight matching text in the terminal</string>
+    <string name="plugin_behavior_terminal_render_modify_result">Offer terminal display settings such as font size, cursor shape and padding</string>
 </resources>

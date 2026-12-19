@@ -134,6 +134,9 @@ private val BEHAVIOR_TEXT: Map<RegionId, Map<RegionBehavior, Int>> = mapOf(
         RegionContracts.TerminalDecorations.id to mapOf(
             RegionBehavior.ModifyResult to R.string.plugin_behavior_terminal_decorations_modify_result,
         ),
+        RegionContracts.TerminalRender.id to mapOf(
+            RegionBehavior.ModifyResult to R.string.plugin_behavior_terminal_render_modify_result,
+        ),
 )
 
 /** The sentence for [behavior] in [region], or null when the catalog has no such pair. */
