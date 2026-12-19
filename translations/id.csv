@@ -95,6 +95,8 @@ failure_install_space,,Not enough storage space.,存储空间不足。,Ruang pen
 failure_install_files,,The files could not be extracted or set up.,文件解压或配置没有完成。,Berkas tidak dapat diekstrak atau disiapkan.,
 failure_install_app_update,,This version of the app cannot install Termux any more. Update the app.,当前版本的应用已无法安装 Termux，请更新应用。,Versi aplikasi ini tidak dapat lagi memasang Termux. Perbarui aplikasi.,
 failure_plugin_unavailable,,The plugin that provides this runtime is disabled or uninstalled.,提供此运行方式的插件已停用或卸载。,Plugin yang menyediakan lingkungan ini dinonaktifkan atau dihapus.,
+failure_blocked_by_plugin,,Blocked by the plugin %1$s.,已被插件“%1$s”阻止。,Diblokir oleh plugin %1$s.,
+failure_blocked_by_plugin_reason,,Blocked by the plugin %1$s. Reason: %2$s,已被插件“%1$s”阻止，原因：%2$s,Diblokir oleh plugin %1$s. Alasan: %2$s,
 failure_plugin_script,,The runtime could not start.,运行方式无法启动。,Lingkungan tidak dapat dimulai.,
 failure_ownership_restore,,File ownership could not be restored.,文件属主还原没有完成。,Kepemilikan berkas tidak dapat dipulihkan.,
 failure_storage,,The device could not save the environment state.,设备无法保存环境状态。,Perangkat tidak dapat menyimpan status lingkungan.,

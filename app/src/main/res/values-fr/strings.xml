@@ -97,6 +97,8 @@
     <string name="failure_install_files">Les fichiers n\'ont pas pu être extraits ou configurés.</string>
     <string name="failure_install_app_update">Cette version de l’application ne peut plus installer Termux. Mettez l’application à jour.</string>
     <string name="failure_plugin_unavailable">Le plugin qui fournit cet environnement est désactivé ou désinstallé.</string>
+    <string name="failure_blocked_by_plugin">Bloqué par le plugin %1$s.</string>
+    <string name="failure_blocked_by_plugin_reason">Bloqué par le plugin %1$s. Raison : %2$s</string>
     <string name="failure_plugin_script">L\'environnement n\'a pas pu démarrer.</string>
     <string name="failure_ownership_restore">La propriété des fichiers n\'a pas pu être restaurée.</string>
     <string name="failure_storage">L\'appareil n\'a pas pu enregistrer l\'état de l\'environnement.</string>

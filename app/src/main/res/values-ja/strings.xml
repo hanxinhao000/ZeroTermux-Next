@@ -97,6 +97,8 @@
     <string name="failure_install_files">ファイルの展開または設定を完了できませんでした。</string>
     <string name="failure_install_app_update">このバージョンのアプリでは Termux をインストールできなくなりました。アプリを更新してください。</string>
     <string name="failure_plugin_unavailable">この環境を提供するプラグインは無効またはアンインストールされています。</string>
+    <string name="failure_blocked_by_plugin">プラグイン %1$s によりブロックされました。</string>
+    <string name="failure_blocked_by_plugin_reason">プラグイン %1$s によりブロックされました。理由：%2$s</string>
     <string name="failure_plugin_script">環境を開始できませんでした。</string>
     <string name="failure_ownership_restore">ファイルの所有権を復元できませんでした。</string>
     <string name="failure_storage">デバイスが環境の状態を保存できませんでした。</string>

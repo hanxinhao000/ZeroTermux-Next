@@ -95,6 +95,8 @@ failure_install_space,,Not enough storage space.,存储空间不足。,ストレ
 failure_install_files,,The files could not be extracted or set up.,文件解压或配置没有完成。,ファイルの展開または設定を完了できませんでした。,
 failure_install_app_update,,This version of the app cannot install Termux any more. Update the app.,当前版本的应用已无法安装 Termux，请更新应用。,このバージョンのアプリでは Termux をインストールできなくなりました。アプリを更新してください。,
 failure_plugin_unavailable,,The plugin that provides this runtime is disabled or uninstalled.,提供此运行方式的插件已停用或卸载。,この環境を提供するプラグインは無効またはアンインストールされています。,
+failure_blocked_by_plugin,,Blocked by the plugin %1$s.,已被插件“%1$s”阻止。,プラグイン %1$s によりブロックされました。,
+failure_blocked_by_plugin_reason,,Blocked by the plugin %1$s. Reason: %2$s,已被插件“%1$s”阻止，原因：%2$s,プラグイン %1$s によりブロックされました。理由：%2$s,
 failure_plugin_script,,The runtime could not start.,运行方式无法启动。,環境を開始できませんでした。,
 failure_ownership_restore,,File ownership could not be restored.,文件属主还原没有完成。,ファイルの所有権を復元できませんでした。,
 failure_storage,,The device could not save the environment state.,设备无法保存环境状态。,デバイスが環境の状態を保存できませんでした。,

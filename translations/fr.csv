@@ -95,6 +95,8 @@ failure_install_space,,Not enough storage space.,存储空间不足。,Espace de
 failure_install_files,,The files could not be extracted or set up.,文件解压或配置没有完成。,Les fichiers n'ont pas pu être extraits ou configurés.,
 failure_install_app_update,,This version of the app cannot install Termux any more. Update the app.,当前版本的应用已无法安装 Termux，请更新应用。,Cette version de l’application ne peut plus installer Termux. Mettez l’application à jour.,
 failure_plugin_unavailable,,The plugin that provides this runtime is disabled or uninstalled.,提供此运行方式的插件已停用或卸载。,Le plugin qui fournit cet environnement est désactivé ou désinstallé.,
+failure_blocked_by_plugin,,Blocked by the plugin %1$s.,已被插件“%1$s”阻止。,Bloqué par le plugin %1$s.,
+failure_blocked_by_plugin_reason,,Blocked by the plugin %1$s. Reason: %2$s,已被插件“%1$s”阻止，原因：%2$s,Bloqué par le plugin %1$s. Raison : %2$s,
 failure_plugin_script,,The runtime could not start.,运行方式无法启动。,L'environnement n'a pas pu démarrer.,
 failure_ownership_restore,,File ownership could not be restored.,文件属主还原没有完成。,La propriété des fichiers n'a pas pu être restaurée.,
 failure_storage,,The device could not save the environment state.,设备无法保存环境状态。,L'appareil n'a pas pu enregistrer l'état de l'environnement.,
