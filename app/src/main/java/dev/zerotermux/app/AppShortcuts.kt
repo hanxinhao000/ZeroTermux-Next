@@ -13,6 +13,8 @@ import dev.zerotermux.environment.label
 import dev.zerotermux.ssh.SshHost
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** What a launcher shortcut (long press on the app icon) asks the app to do. */
 internal enum class ShortcutAction(val action: String) {
@@ -99,73 +101,79 @@ internal fun appShortcutContent(
  * Publishes the dynamic shortcuts from [content], so each one names what it opens:
  * the last session, a new session in that environment, the last SSH host and the plugin market.
  * Repair is a static shortcut in res/xml/shortcuts.xml.
+ *
+ * Runs on the IO dispatcher: setting the shortcuts is a blocking call into the system, which
+ * stores them on disk, and the composition that starts it is on the main thread during the
+ * first frames of a cold start.
  */
-internal fun publishAppShortcuts(context: Context, content: AppShortcutContent) {
-    val environmentName = content.environmentDistribution?.let { distribution ->
-        content.environmentCustomName ?: context.getString(distribution.label)
-    }
-    val hostName = content.hostName
-    val hostId = content.hostId
+internal suspend fun publishAppShortcuts(context: Context, content: AppShortcutContent) {
+    withContext(Dispatchers.IO) {
+        val environmentName = content.environmentDistribution?.let { distribution ->
+            content.environmentCustomName ?: context.getString(distribution.label)
+        }
+        val hostName = content.hostName
+        val hostId = content.hostId
 
-    fun shortcut(
-        action: ShortcutAction,
-        short: String,
-        long: String,
-        icon: Int,
-        configure: Intent.() -> Unit = {},
-    ) =
-        ShortcutInfoCompat.Builder(context, action.name)
-            .setShortLabel(short)
-            .setLongLabel(long)
-            .setIcon(IconCompat.createWithResource(context, icon))
-            .setIntent(
-                Intent().setClass(context, ShortcutActivity::class.java)
-                    .setAction(action.action)
-                    .apply(configure),
-            )
-            .build()
+        fun shortcut(
+            action: ShortcutAction,
+            short: String,
+            long: String,
+            icon: Int,
+            configure: Intent.() -> Unit = {},
+        ) =
+            ShortcutInfoCompat.Builder(context, action.name)
+                .setShortLabel(short)
+                .setLongLabel(long)
+                .setIcon(IconCompat.createWithResource(context, icon))
+                .setIntent(
+                    Intent().setClass(context, ShortcutActivity::class.java)
+                        .setAction(action.action)
+                        .apply(configure),
+                )
+                .build()
 
-    val shortcuts = buildList {
-        if (environmentName != null && content.environmentId != null) {
-            val bindEnvironment: Intent.() -> Unit = {
-                putExtra(ShortcutRequest.EXTRA_ENVIRONMENT_ID, content.environmentId)
+        val shortcuts = buildList {
+            if (environmentName != null && content.environmentId != null) {
+                val bindEnvironment: Intent.() -> Unit = {
+                    putExtra(ShortcutRequest.EXTRA_ENVIRONMENT_ID, content.environmentId)
+                }
+                add(shortcut(
+                    ShortcutAction.Continue,
+                    context.getString(R.string.shortcut_continue),
+                    context.getString(R.string.continue_using, environmentName).plainText(),
+                    R.drawable.shortcut_history,
+                    bindEnvironment,
+                ))
+                add(shortcut(
+                    ShortcutAction.NewSession,
+                    context.getString(R.string.new_session),
+                    context.getString(R.string.shortcut_new_session_in, environmentName),
+                    R.drawable.shortcut_terminal,
+                    bindEnvironment,
+                ))
+            }
+            if (hostId != null && hostName != null) {
+                add(shortcut(
+                    ShortcutAction.Ssh,
+                    context.getString(R.string.shortcut_ssh),
+                    context.getString(R.string.shortcut_connect_to, hostName),
+                    R.drawable.shortcut_server,
+                ) { putExtra(ShortcutRequest.EXTRA_HOST_ID, hostId) })
+            } else {
+                add(shortcut(
+                    ShortcutAction.Ssh,
+                    context.getString(R.string.shortcut_ssh),
+                    context.getString(R.string.add_ssh_host),
+                    R.drawable.shortcut_add,
+                ))
             }
             add(shortcut(
-                ShortcutAction.Continue,
-                context.getString(R.string.shortcut_continue),
-                context.getString(R.string.continue_using, environmentName).plainText(),
-                R.drawable.shortcut_history,
-                bindEnvironment,
-            ))
-            add(shortcut(
-                ShortcutAction.NewSession,
-                context.getString(R.string.new_session),
-                context.getString(R.string.shortcut_new_session_in, environmentName),
-                R.drawable.shortcut_terminal,
-                bindEnvironment,
+                ShortcutAction.Plugins,
+                context.getString(R.string.plugins),
+                context.getString(R.string.plugins),
+                R.drawable.shortcut_plugins,
             ))
         }
-        if (hostId != null && hostName != null) {
-            add(shortcut(
-                ShortcutAction.Ssh,
-                context.getString(R.string.shortcut_ssh),
-                context.getString(R.string.shortcut_connect_to, hostName),
-                R.drawable.shortcut_server,
-            ) { putExtra(ShortcutRequest.EXTRA_HOST_ID, hostId) })
-        } else {
-            add(shortcut(
-                ShortcutAction.Ssh,
-                context.getString(R.string.shortcut_ssh),
-                context.getString(R.string.add_ssh_host),
-                R.drawable.shortcut_add,
-            ))
-        }
-        add(shortcut(
-            ShortcutAction.Plugins,
-            context.getString(R.string.plugins),
-            context.getString(R.string.plugins),
-            R.drawable.shortcut_plugins,
-        ))
+        ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
     }
-    ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
 }

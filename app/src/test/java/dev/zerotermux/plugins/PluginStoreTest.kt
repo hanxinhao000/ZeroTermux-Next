@@ -196,6 +196,20 @@ class PluginStoreTest {
     }
 
     @Test
+    fun awaitLoadedReturnsOnceAColdStartHasListedTheInstalledPlugins() = runBlocking {
+        val first = newStore()
+        first.refresh()
+        assertTrue(first.importPackage(pluginZip("1.0.0")) is PluginImportResult.Installed)
+
+        // A new process: the plugin is on disk, but only the first scan can say so. A job
+        // reading the list before awaitLoaded saw none and cancelled or skipped the task.
+        val coldStart = PluginStore(pluginsRoot, dataRoot, states)
+        withTimeout(10_000) { coldStart.awaitLoaded() }
+
+        assertEquals("dev.example.test", coldStart.plugins.value.single().id)
+    }
+
+    @Test
     fun importPackageParsesStyleFilesAndSelectionsPersist() = runBlocking {
         val store = newStore()
         store.refresh()

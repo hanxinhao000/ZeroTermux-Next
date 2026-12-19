@@ -99,6 +99,10 @@ internal object PluginBoot {
         try {
             val app = context.applicationContext
             PluginEntryStore.init(app)
+            // At boot the receiver starts the process and this job follows within moments,
+            // while the plugin list is still empty: planning before the store's first scan
+            // finished ran no target at all.
+            PluginHosts.store(app).awaitLoaded()
             val entries = PluginEntryPlan.bootDue(
                 bootKeys = PluginEntryStore.bootEnabled.value,
                 plugins = PluginEntrySupport.plugins(app),
