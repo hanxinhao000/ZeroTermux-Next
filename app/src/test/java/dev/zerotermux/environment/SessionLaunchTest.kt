@@ -113,6 +113,34 @@ class SessionLaunchTest {
         assertEquals("$TERMUX_PREFIX/opt/zerotermux/lib/zt.sh", env["ZT_PLUGIN_LIB"])
     }
 
+    @Test
+    fun termuxSessionPutsTheSuWrapperFirstOnPath() {
+        val spec = launch(RuntimeKind.Termux, profile = null, shell = "$TERMUX_PREFIX/bin/bash")
+        val binds = bindSpecs(spec.arguments)
+        assertTrue(binds.contains("$filesDir/zerotermux/bin:$TERMUX_PREFIX/opt/zerotermux/bin"))
+        val env = envMap(spec.arguments)
+        assertEquals("$TERMUX_PREFIX/opt/zerotermux/bin:$TERMUX_PREFIX/bin", env["PATH"])
+        assertEquals("$filesDir/environments/7", env["ZT_TERMUX_ENV_DIR"])
+        assertEquals("$filesDir/zerotermux/bin/termux-root.sh", env["ZT_TERMUX_ROOT"])
+        // The wrapper picks su from the same list PRoot passes through.
+        assertEquals(spec.environment["PROOT_PASSTHROUGH_EXEC"], env["ZT_ANDROID_SU_PATHS"])
+        assertNull(env["ZT_ANDROID_SU_PTY"])
+    }
+
+    @Test
+    fun termuxSessionUnderMagiskAsksSuForAPseudoTerminal() {
+        val spec = sessionLaunch(
+            environment(RuntimeKind.Termux), null, paths(), "", "/", "$TERMUX_PREFIX/bin/bash",
+            rootManager = "Magisk",
+        )
+        assertEquals("-i", envMap(spec.arguments)["ZT_ANDROID_SU_PTY"])
+        val kernelSu = sessionLaunch(
+            environment(RuntimeKind.Termux), null, paths(), "", "/", "$TERMUX_PREFIX/bin/bash",
+            rootManager = "KernelSU",
+        )
+        assertNull(envMap(kernelSu.arguments)["ZT_ANDROID_SU_PTY"])
+    }
+
     // endregion
 
     // region PRoot

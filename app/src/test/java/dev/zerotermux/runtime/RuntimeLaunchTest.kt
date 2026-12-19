@@ -4,6 +4,7 @@ import dev.zerotermux.runtime.data.BUILTIN_SU_PASSTHROUGH_PATHS
 import dev.zerotermux.runtime.data.ChrootNgLaunch
 import dev.zerotermux.runtime.data.FakeProcFiles
 import dev.zerotermux.runtime.data.ProotLaunch
+import dev.zerotermux.runtime.data.TermuxSu
 import dev.zerotermux.runtime.data.suPassthroughPaths
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,6 +12,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.io.File
 
 class RuntimeLaunchTest {
 
@@ -139,6 +141,49 @@ class RuntimeLaunchTest {
         for (bad in listOf("relative/su", "/", "/bad path/su", "/a:b/su", "/tab\tsu", "/line\nsu")) {
             assertEquals(bad, BUILTIN_SU_PASSTHROUGH_PATHS, suPassthroughPaths(bad))
         }
+    }
+
+    // endregion
+
+    // region TermuxSu
+
+    @Test
+    fun termuxSuBindsItsScriptsInsideThePrefix() {
+        val bind = TermuxSu.bind(File(filesDir))
+        assertEquals("$filesDir/zerotermux/bin", bind.hostPath)
+        assertEquals("/data/data/com.termux/files/usr/opt/zerotermux/bin", bind.guestPath)
+    }
+
+    @Test
+    fun termuxSuPutsTheWrapperFirstOnPathAndNamesTheHostPaths() {
+        val env = TermuxSu.env(
+            File(filesDir), File(termuxDir), BUILTIN_SU_PASSTHROUGH_PATHS, magiskSu = false,
+        )
+        assertEquals(
+            mapOf(
+                "PATH" to "/data/data/com.termux/files/usr/opt/zerotermux/bin:/data/data/com.termux/files/usr/bin",
+                "ZT_TERMUX_ENV_DIR" to termuxDir,
+                "ZT_TERMUX_ROOT" to "$filesDir/zerotermux/bin/termux-root.sh",
+                "ZT_ANDROID_SU_PATHS" to BUILTIN_SU_PASSTHROUGH_PATHS.joinToString(":"),
+            ),
+            env,
+        )
+    }
+
+    @Test
+    fun termuxSuAsksMagiskSuForAPseudoTerminalOnly() {
+        val magisk = TermuxSu.env(File(filesDir), File(termuxDir), emptyList(), magiskSu = true)
+        assertEquals("-i", magisk["ZT_ANDROID_SU_PTY"])
+        val other = TermuxSu.env(File(filesDir), File(termuxDir), emptyList(), magiskSu = false)
+        assertFalse(other.containsKey("ZT_ANDROID_SU_PTY"))
+    }
+
+    @Test
+    fun termuxSuLauncherWritesTheMarkerTheBackendChecks() {
+        val launcher = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { File(it, "src/main/assets/termux-su/termux-root.sh") }
+            .first { it.isFile }
+        assertTrue(launcher.readText().contains(": > \"\$ENV/${TermuxSu.ROOT_USED_NAME}\""))
     }
 
     // endregion
