@@ -559,6 +559,13 @@
     <string name="plugin_exec_network">Accéder au réseau</string>
     <string name="plugin_exec_modify_files">Modifier les fichiers de l\'environnement</string>
     <string name="plugin_exec_background">S\'exécuter en arrière-plan</string>
+    <string name="plugin_host_notify">Afficher les notifications</string>
+    <string name="plugin_host_clipboard">Lire et écrire le presse-papiers</string>
+    <string name="plugin_host_share">Partager du texte et des fichiers</string>
+    <string name="plugin_host_open">Ouvrir des adresses</string>
+    <string name="plugin_host_pick_file">Choisir des fichiers avec le sélecteur du système</string>
+    <string name="plugin_host_save_file">Enregistrer des fichiers avec la boîte de dialogue du système</string>
+    <string name="plugin_host_vibrate">Faire vibrer le téléphone</string>
     <string name="plugin_exec_scripts">Exécuter des scripts dans l\'environnement</string>
     <string name="close_session_confirm">Fermer la session %1$d ?</string>
     <string name="close_session_running">%1$s est toujours en cours. Fermer la session y mettra fin.</string>
@@ -934,6 +941,16 @@
     <string name="plugin_apply_colors">Couleurs : celles du plugin, qui remplacent vos couleurs personnalisées</string>
     <string name="plugin_apply_font_size">Taille de police : %1$d</string>
     <string name="plugin_apply_confirm">Modifier</string>
+    <string name="plugin_notify_off_title">Les notifications sont désactivées</string>
+    <string name="plugin_notify_off_body">%1$s a tenté d’afficher une notification, mais les notifications sont désactivées pour ZeroTermux.</string>
+    <string name="plugin_environment_title">Modifier les réglages de l’environnement</string>
+    <string name="plugin_environment_body">%1$s va modifier les réglages suivants de %2$s :</string>
+    <string name="plugin_environment_name">Nom : de %1$s à %2$s</string>
+    <string name="plugin_environment_profile">Configuration : de %1$s à %2$s</string>
+    <string name="plugin_environment_profile_new">Configuration : de %1$s à la nouvelle configuration %2$s</string>
+    <string name="plugin_environment_shell">Shell de connexion : de %1$s à %2$s</string>
+    <string name="plugin_environment_shell_set">Shell de connexion : défini sur %1$s</string>
+    <string name="plugin_environment_failed">Les modifications n’ont pas pu être enregistrées.</string>
     <string name="plugin_page_confirm">Continuer</string>
     <string name="plugin_page_failed">Impossible d’ouvrir cette page.</string>
     <string name="plugin_page_number_invalid">Saisissez un nombre</string>
@@ -1393,6 +1410,11 @@
         <item quantity="one">%d ligne de sortie</item>
         <item quantity="many">%d de lignes de sortie</item>
         <item quantity="other">%d lignes de sortie</item>
+    </plurals>
+    <plurals name="plugin_environment_profile_settings">
+        <item quantity="one">La nouvelle configuration définit %1$d option.</item>
+        <item quantity="many">La nouvelle configuration définit %1$d options.</item>
+        <item quantity="other">La nouvelle configuration définit %1$d options.</item>
     </plurals>
     <plurals name="plugin_apply_keys">
         <item quantity="one">Touches supplémentaires : disposition du plugin, %d ligne</item>
