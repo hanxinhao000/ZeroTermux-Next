@@ -1,0 +1,40 @@
+{
+  "constants": {
+    "BOOT_SCRIPT_TIMEOUT_MS": 300000,
+    "CANCEL_GRACE_MS": 10000,
+    "DEFAULT_MAX_OUTPUT": 262144,
+    "HOOK_TIMEOUT_MS": 10000,
+    "INTER_PLUGIN_CALL_TIMEOUT_MS": 60000,
+    "KILL_GRACE_MS": 2000,
+    "ROOT_KILL_TIMEOUT_MS": 10000,
+    "SERVICE_START_RESPONSE_TIMEOUT_MS": 120000,
+    "SERVICE_STOP_TIMEOUT_MS": 30000,
+    "STDERR_TAIL_BYTES": 65536,
+    "TASK_TIMEOUT_MS": 300000
+  },
+  "defaultTimeoutMsByKind": {
+    "action": null,
+    "call": null,
+    "data.load": 30000,
+    "hook.environment.beforeStart": 10000,
+    "hook.environment.beforeStop": 10000,
+    "hook.environment.created": 10000,
+    "hook.environment.started": 10000,
+    "hook.session.opened": 10000,
+    "info": 10000,
+    "mcp.call": null,
+    "panel.load": 30000,
+    "panel.submit": null,
+    "runtime.create": null,
+    "runtime.start": null,
+    "runtime.status": null,
+    "runtime.stop": null,
+    "service.start": null,
+    "service.stop": null,
+    "task.run": null,
+    "terminalStatus": null,
+    "ui.event": null,
+    "ui.load": 30000
+  },
+  "protocolVersion": 2
+}

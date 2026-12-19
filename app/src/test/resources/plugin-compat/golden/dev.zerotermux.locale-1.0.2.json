@@ -1,0 +1,269 @@
+{
+  "declaredChanges": {
+    "dataOnly": false,
+    "exec": ["AccessNetwork", "ModifyFiles", "RunInBackground", "RunScripts"],
+    "hasScriptContributions": true,
+    "hostCapabilities": [],
+    "ui": ["EnvironmentAction", "Panel", "InfoRow"]
+  },
+  "limits": {
+    "defaultTimeoutMsByKind": {
+      "info": 10000,
+      "panel.load": 30000,
+      "panel.submit": null
+    },
+    "maxOutputBytes": 262144,
+    "protocolVersion": 2,
+    "stderrTailBytes": 65536
+  },
+  "manifest": {
+    "capabilities": ["Background", "ModifyFiles", "Network"],
+    "contributions": {
+      "backgroundTasks": [],
+      "colorSchemes": [],
+      "environmentActions": [
+        {
+          "id": "language",
+          "panel": "language",
+          "run": null,
+          "script": null,
+          "title": {
+            "texts": {
+              "en": "System language",
+              "fr": "Langue du système",
+              "id": "Bahasa sistem",
+              "ja": "システム言語",
+              "ko": "시스템 언어",
+              "zh": "系统语言"
+            }
+          }
+        }
+      ],
+      "extraKeyAdditions": [],
+      "extraKeys": [],
+      "hooks": {},
+      "infoRows": [
+        {
+          "id": "language",
+          "label": {
+            "texts": {
+              "en": "Language",
+              "fr": "Langue",
+              "id": "Bahasa",
+              "ja": "言語",
+              "ko": "언어",
+              "zh": "语言"
+            }
+          },
+          "script": "scripts/language-info.sh"
+        }
+      ],
+      "mcpTools": [],
+      "onBoot": [],
+      "pages": [],
+      "panels": [
+        {
+          "id": "language",
+          "info": null,
+          "run": "Background",
+          "schema": "panels/language.json",
+          "script": "scripts/language.sh",
+          "title": {
+            "texts": {
+              "en": "System language",
+              "fr": "Langue du système",
+              "id": "Bahasa sistem",
+              "ja": "システム言語",
+              "ko": "시스템 언어",
+              "zh": "系统语言"
+            }
+          }
+        }
+      ],
+      "runtimes": [],
+      "secrets": [],
+      "services": [],
+      "shortcuts": [],
+      "terminalActions": [],
+      "terminalStatus": null
+    },
+    "dependencies": [],
+    "description": {
+      "texts": {
+        "en": "Installs the locale data for the language you pick and makes it the default for new terminals in that environment. Works on Debian, Ubuntu, Kali, Arch, Fedora, Rocky Linux, openEuler, openSUSE and Void Linux. It does not appear in the Termux environment or in chroot-ng environments, which cannot change the system language.",
+        "fr": "Installe les données de locale pour la langue choisie et en fait la langue par défaut des nouveaux terminaux de cet environnement. Fonctionne sur Debian, Ubuntu, Kali, Arch, Fedora, Rocky Linux, openEuler, openSUSE et Void Linux. Le plugin n\u2019apparaît pas dans l\u2019environnement Termux ni dans les environnements chroot-ng, qui ne peuvent pas changer la langue du système.",
+        "id": "Memasang data lokal untuk bahasa yang dipilih dan menjadikannya bawaan untuk terminal baru di lingkungan tersebut. Berfungsi di Debian, Ubuntu, Kali, Arch, Fedora, Rocky Linux, openEuler, openSUSE, dan Void Linux. Plugin tidak muncul di lingkungan Termux maupun lingkungan chroot-ng, yang tidak dapat mengubah bahasa sistem.",
+        "ja": "選択した言語のロケールデータをインストールし、その環境で新しく開くターミナルの既定言語にします。Debian、Ubuntu、Kali、Arch、Fedora、Rocky Linux、openEuler、openSUSE、Void Linux で動作します。Termux 環境と chroot-ng 環境ではシステム言語を変更できないため表示されません。",
+        "ko": "선택한 언어의 로케일 데이터를 설치하고 해당 환경에서 새로 여는 터미널의 기본 언어로 설정합니다. Debian, Ubuntu, Kali, Arch, Fedora, Rocky Linux, openEuler, openSUSE, Void Linux에서 작동합니다. Termux 환경과 chroot-ng 환경에서는 시스템 언어를 변경할 수 없어 표시되지 않습니다.",
+        "zh": "为所选语言安装语言环境数据，并将其设为该环境中新终端的默认语言。适用于 Debian、Ubuntu、Kali、Arch、Fedora、Rocky Linux、openEuler、openSUSE 和 Void Linux。在 Termux 环境和 chroot-ng 环境中不显示，这两类环境无法更改系统语言。"
+      }
+    },
+    "developer": "ZeroTermux",
+    "environments": ["alpine", "arch", "debian", "fedora", "openeuler", "opensuse", "rocky", "void"],
+    "exports": [],
+    "feedbackUrl": null,
+    "hostCapabilities": [],
+    "icon": null,
+    "id": "dev.zerotermux.locale",
+    "license": "Apache-2.0",
+    "minAppVersion": 1,
+    "modifyEnvironment": false,
+    "name": {
+      "texts": {
+        "en": "System language",
+        "fr": "Langue du système",
+        "id": "Bahasa sistem",
+        "ja": "システム言語",
+        "ko": "시스템 언어",
+        "zh": "系统语言"
+      }
+    },
+    "requires": {
+      "commands": [],
+      "root": true
+    },
+    "settings": null,
+    "sourceUrl": "https://github.com/ixcmstudio/ZeroTermux-Plugin/tree/main/plugins/dev.zerotermux.locale",
+    "summary": {
+      "texts": {
+        "en": "Choose the language used inside a Linux environment.",
+        "fr": "Choisir la langue utilisée dans un environnement Linux.",
+        "id": "Pilih bahasa yang digunakan di dalam lingkungan Linux.",
+        "ja": "Linux 環境内で使う言語を選択します。",
+        "ko": "Linux 환경 안에서 사용할 언어를 선택합니다.",
+        "zh": "选择 Linux 环境内使用的语言。"
+      }
+    },
+    "version": "1.0.2"
+  },
+  "requests": {
+    "info": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "info",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "alpine",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "alpine",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "info",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "panel.load": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "panel.load",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "alpine",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "alpine",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "panel.load",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "panel.submit": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "panel.submit",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "alpine",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": "",
+        "ZT_VALUE_count": "3",
+        "ZT_VALUE_enabled": "true",
+        "ZT_VALUE_name": "demo",
+        "ZT_VALUE_ratio": "1.5"
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "alpine",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "panel.submit",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {
+          "bad-key": "ignored by ZT_VALUE",
+          "count": 3,
+          "empty": null,
+          "enabled": true,
+          "name": "demo",
+          "nested": {
+            "a": [1, 2]
+          },
+          "ratio": 1.5
+        }
+      }
+    }
+  }
+}

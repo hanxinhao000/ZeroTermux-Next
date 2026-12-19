@@ -1,0 +1,1506 @@
+{
+  "declaredChanges": {
+    "dataOnly": false,
+    "exec": ["AccessNetwork", "ModifyFiles", "ModifyEnvironment", "RunInBackground", "RunScripts"],
+    "hasScriptContributions": true,
+    "hostCapabilities": ["Notify", "Clipboard", "Share", "Open", "PickFile", "SaveFile", "Vibrate"],
+    "ui": ["ColorScheme", "ExtraKeys", "TerminalAction", "EnvironmentAction", "Panel", "Page", "InfoRow", "Runtime", "BackgroundTask", "Service", "McpTool", "Shortcut", "OnBoot", "Hook", "TerminalStatus", "Secret"]
+  },
+  "limits": {
+    "defaultTimeoutMsByKind": {
+      "action": null,
+      "action@environment": null,
+      "call": null,
+      "data.load": 30000,
+      "hook.environment.beforeStart": 10000,
+      "hook.environment.beforeStop": 10000,
+      "hook.environment.created": 10000,
+      "hook.environment.started": 10000,
+      "hook.session.opened": 10000,
+      "info": 10000,
+      "mcp.call": null,
+      "panel.load": 30000,
+      "panel.submit": null,
+      "runtime.create": null,
+      "runtime.start": null,
+      "runtime.status": null,
+      "runtime.stop": null,
+      "service.start": null,
+      "service.stop": null,
+      "task.run": null,
+      "terminalStatus": null,
+      "ui.event": null,
+      "ui.load": 30000
+    },
+    "maxOutputBytes": 262144,
+    "protocolVersion": 2,
+    "stderrTailBytes": 65536
+  },
+  "manifest": {
+    "capabilities": ["Background", "ModifyFiles", "Network"],
+    "contributions": {
+      "backgroundTasks": [
+        {
+          "everyMinutes": 15,
+          "id": "tick",
+          "script": "scripts/task.sh",
+          "title": {
+            "texts": {
+              "en": "Everything tick",
+              "zh": "全量定时任务"
+            }
+          }
+        }
+      ],
+      "colorSchemes": [
+        {
+          "file": "colors/scheme.json",
+          "id": "static-scheme",
+          "name": {
+            "texts": {
+              "en": "Everything static",
+              "zh": "全量静态配色"
+            }
+          },
+          "script": null
+        },
+        {
+          "file": null,
+          "id": "script-scheme",
+          "name": {
+            "texts": {
+              "en": "Everything generated",
+              "zh": "全量脚本配色"
+            }
+          },
+          "script": "scripts/scheme.sh"
+        }
+      ],
+      "environmentActions": [
+        {
+          "id": "rename-env",
+          "panel": null,
+          "run": "Background",
+          "script": "scripts/rename.sh",
+          "title": {
+            "texts": {
+              "en": "Rename environment",
+              "zh": "改环境名"
+            }
+          }
+        },
+        {
+          "id": "env-session",
+          "panel": null,
+          "run": "Session",
+          "script": "scripts/action.sh",
+          "title": {
+            "texts": {
+              "en": "Run in environment session",
+              "zh": "在环境会话运行"
+            }
+          }
+        },
+        {
+          "id": "host-files",
+          "panel": null,
+          "run": "Background",
+          "script": "scripts/host_files.sh",
+          "title": {
+            "texts": {
+              "en": "Host file tour",
+              "zh": "宿主文件巡检"
+            }
+          }
+        },
+        {
+          "id": "open-form",
+          "panel": "form-panel",
+          "run": null,
+          "script": null,
+          "title": {
+            "texts": {
+              "en": "Open form",
+              "zh": "打开表单"
+            }
+          }
+        },
+        {
+          "id": "open-list",
+          "panel": "list-panel",
+          "run": null,
+          "script": null,
+          "title": {
+            "texts": {
+              "en": "Open list",
+              "zh": "打开列表"
+            }
+          }
+        }
+      ],
+      "extraKeyAdditions": [
+        {
+          "id": "ops",
+          "keys": [
+            {
+              "@type": "Text",
+              "text": "echo zt-everything"
+            },
+            {
+              "@type": "Script",
+              "icon": "Play",
+              "label": {
+                "texts": {
+                  "en": "Key op",
+                  "zh": "按键操作"
+                }
+              },
+              "run": "Session",
+              "script": "scripts/key.sh"
+            },
+            {
+              "@type": "Page",
+              "icon": null,
+              "label": {
+                "texts": {
+                  "en": "Dashboard",
+                  "zh": "面板"
+                }
+              },
+              "page": "dashboard"
+            }
+          ],
+          "name": {
+            "texts": {
+              "en": "Everything keys",
+              "zh": "全量追加键"
+            }
+          }
+        }
+      ],
+      "extraKeys": [
+        {
+          "file": "keys/layout.json",
+          "id": "static-keys",
+          "name": {
+            "texts": {
+              "en": "Everything static keys",
+              "zh": "全量静态按键"
+            }
+          },
+          "script": null
+        },
+        {
+          "file": null,
+          "id": "script-keys",
+          "name": {
+            "texts": {
+              "en": "Everything generated keys",
+              "zh": "全量脚本按键"
+            }
+          },
+          "script": "scripts/keys.sh"
+        }
+      ],
+      "hooks": {
+        "EnvironmentBeforeStart": "scripts/hook.sh",
+        "EnvironmentBeforeStop": "scripts/hook.sh",
+        "EnvironmentCreated": "scripts/hook.sh",
+        "EnvironmentStarted": "scripts/hook.sh",
+        "SessionOpened": "scripts/hook.sh"
+      },
+      "infoRows": [
+        {
+          "id": "state",
+          "label": {
+            "texts": {
+              "en": "Everything state",
+              "zh": "全量状态"
+            }
+          },
+          "script": "scripts/info.sh"
+        }
+      ],
+      "mcpTools": [
+        {
+          "description": {
+            "texts": {
+              "en": "Echoes the text argument (read tier).",
+              "zh": "回显 text 参数（只读档）。"
+            }
+          },
+          "id": "echo-read",
+          "inputSchema": "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}",
+          "name": "everything_read",
+          "permission": "Read",
+          "script": "scripts/mcp_read.sh"
+        },
+        {
+          "description": {
+            "texts": {
+              "en": "Echoes the text argument as an object (operate tier).",
+              "zh": "以对象回显 text 参数（操作档）。"
+            }
+          },
+          "id": "echo-operate",
+          "inputSchema": "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}",
+          "name": "everything_operate",
+          "permission": "Operate",
+          "script": "scripts/mcp_operate.sh"
+        },
+        {
+          "description": {
+            "texts": {
+              "en": "Echoes the text argument (delete tier).",
+              "zh": "回显 text 参数（删除档）。"
+            }
+          },
+          "id": "echo-delete",
+          "inputSchema": "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}",
+          "name": "everything_delete",
+          "permission": "Delete",
+          "script": "scripts/mcp_delete.sh"
+        }
+      ],
+      "onBoot": [
+        {
+          "id": "boot-mark",
+          "script": "scripts/boot.sh",
+          "title": {
+            "texts": {
+              "en": "Mark boot",
+              "zh": "记录开机"
+            }
+          }
+        }
+      ],
+      "pages": [
+        {
+          "file": "pages/dashboard.json",
+          "id": "dashboard",
+          "info": {
+            "texts": {
+              "en": "Uses every component.",
+              "zh": "用到全部组件。"
+            }
+          },
+          "run": "Background",
+          "script": "scripts/dashboard.sh",
+          "title": {
+            "texts": {
+              "en": "Everything dashboard",
+              "zh": "全量页面"
+            }
+          }
+        },
+        {
+          "file": "pages/detail.json",
+          "id": "detail",
+          "info": null,
+          "run": "Session",
+          "script": "scripts/detail.sh",
+          "title": {
+            "texts": {
+              "en": "Everything detail",
+              "zh": "全量详情页"
+            }
+          }
+        }
+      ],
+      "panels": [
+        {
+          "id": "form-panel",
+          "info": {
+            "texts": {
+              "en": "Values come from the script.",
+              "zh": "取值来自脚本。"
+            }
+          },
+          "run": "Background",
+          "schema": "panels/form.json",
+          "script": "scripts/form.sh",
+          "title": {
+            "texts": {
+              "en": "Everything form",
+              "zh": "全量表单"
+            }
+          }
+        },
+        {
+          "id": "list-panel",
+          "info": null,
+          "run": "Background",
+          "schema": "panels/list.json",
+          "script": "scripts/list.sh",
+          "title": {
+            "texts": {
+              "en": "Everything list",
+              "zh": "全量列表"
+            }
+          }
+        }
+      ],
+      "runtimes": [
+        {
+          "create": "rt/create.sh",
+          "id": "fake",
+          "name": {
+            "texts": {
+              "en": "Everything runtime",
+              "zh": "全量运行方式"
+            }
+          },
+          "start": "rt/start.sh",
+          "status": "rt/status.sh",
+          "stop": "rt/stop.sh"
+        }
+      ],
+      "secrets": [
+        {
+          "description": {
+            "texts": {
+              "en": "Token read by the host tour",
+              "zh": "宿主能力巡检读取的令牌"
+            }
+          },
+          "name": "test-token"
+        }
+      ],
+      "services": [
+        {
+          "id": "echo-service",
+          "name": {
+            "texts": {
+              "en": "Everything service",
+              "zh": "全量服务"
+            }
+          },
+          "script": "scripts/service.sh"
+        }
+      ],
+      "shortcuts": [
+        {
+          "icon": "Check",
+          "id": "flag-shortcut",
+          "target": "toggle-flag",
+          "title": {
+            "texts": {
+              "en": "Flag",
+              "zh": "标记"
+            }
+          }
+        },
+        {
+          "icon": "Monitor",
+          "id": "dashboard-shortcut",
+          "target": "dashboard",
+          "title": {
+            "texts": {
+              "en": "Dashboard",
+              "zh": "面板页"
+            }
+          }
+        }
+      ],
+      "terminalActions": [
+        {
+          "icon": "Check",
+          "id": "toggle-flag",
+          "kind": "Toggle",
+          "panel": null,
+          "run": "Background",
+          "script": "scripts/toggle.sh",
+          "title": {
+            "texts": {
+              "en": "Flag",
+              "zh": "标记"
+            }
+          }
+        },
+        {
+          "icon": "Build",
+          "id": "run-background",
+          "kind": "Action",
+          "panel": null,
+          "run": "Background",
+          "script": "scripts/action.sh",
+          "title": {
+            "texts": {
+              "en": "Run in background",
+              "zh": "后台运行"
+            }
+          }
+        },
+        {
+          "icon": "Terminal",
+          "id": "run-session",
+          "kind": "Action",
+          "panel": null,
+          "run": "Session",
+          "script": "scripts/action.sh",
+          "title": {
+            "texts": {
+              "en": "Run in session",
+              "zh": "会话运行"
+            }
+          }
+        },
+        {
+          "icon": "Monitor",
+          "id": "open-dashboard",
+          "kind": "Action",
+          "panel": "dashboard",
+          "run": "Background",
+          "script": null,
+          "title": {
+            "texts": {
+              "en": "Open dashboard",
+              "zh": "打开面板页"
+            }
+          }
+        },
+        {
+          "icon": "Settings",
+          "id": "apply-settings",
+          "kind": "Action",
+          "panel": null,
+          "run": "Background",
+          "script": "scripts/apply.sh",
+          "title": {
+            "texts": {
+              "en": "Apply terminal settings",
+              "zh": "修改终端设置"
+            }
+          }
+        },
+        {
+          "icon": "Plugins",
+          "id": "host-tour",
+          "kind": "Action",
+          "panel": null,
+          "run": "Background",
+          "script": "scripts/host.sh",
+          "title": {
+            "texts": {
+              "en": "Host tour",
+              "zh": "宿主能力巡检"
+            }
+          }
+        }
+      ],
+      "terminalStatus": {
+        "script": "scripts/status.sh"
+      }
+    },
+    "dependencies": [
+      {
+        "minVersion": "1.0.0",
+        "pluginId": "dev.zerotermux.test.dependency"
+      }
+    ],
+    "description": {
+      "texts": {
+        "en": "Declares one or more of every contribution kind, every execution capability and every host capability, so that the parser, the package check and the script protocol can be pinned against a single package. Its scripts are deterministic and never touch the network.",
+        "zh": "每类贡献至少声明一项，并声明全部执行能力与宿主能力，用一个包同时固定解析、包检查与脚本协议的行为。脚本行为确定，不访问网络。"
+      }
+    },
+    "developer": "ZeroTermux",
+    "environments": null,
+    "exports": [
+      {
+        "id": "ping",
+        "script": "scripts/export_ping.sh"
+      }
+    ],
+    "feedbackUrl": "https://github.com/ixcmstudio/ZeroTermux-Next/issues",
+    "hostCapabilities": ["Clipboard", "Notify", "Open", "PickFile", "SaveFile", "Share", "Vibrate"],
+    "icon": "icon.svg",
+    "id": "dev.zerotermux.test.everything",
+    "license": "Apache-2.0",
+    "minAppVersion": 1,
+    "modifyEnvironment": true,
+    "name": {
+      "texts": {
+        "en": "Everything test plugin",
+        "zh": "全扩展点测试插件"
+      }
+    },
+    "requires": {
+      "commands": [
+        {
+          "name": "sh",
+          "packages": {
+            "apk": "busybox",
+            "apt": "dash",
+            "dnf": "dash",
+            "pacman": "dash",
+            "pkg": "dash",
+            "xbps": "dash",
+            "zypper": "dash"
+          }
+        }
+      ],
+      "root": false
+    },
+    "settings": "dashboard",
+    "sourceUrl": "https://github.com/ixcmstudio/ZeroTermux-Next",
+    "summary": {
+      "texts": {
+        "en": "Regression fixture that uses every extension point. Not for release.",
+        "zh": "用到全部扩展点的回归测试夹具，不发布。"
+      }
+    },
+    "version": "1.0.0"
+  },
+  "requests": {
+    "action": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "action",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "1",
+        "ZT_SESSION_ENV_ID": "7",
+        "ZT_SESSION_TITLE": "Fake session",
+        "ZT_TERMINAL_BELL_VIBRATE": "0",
+        "ZT_TERMINAL_CURSOR_BLINK": "1",
+        "ZT_TERMINAL_FONT_SIZE": "14",
+        "ZT_TERMINAL_SCROLLBACK_LINES": "2000"
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "action",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": {
+          "environmentId": 7,
+          "title": "Fake session"
+        },
+        "terminal": {
+          "bellVibrate": false,
+          "colorScheme": {
+            "ansi": ["#80102030", "#101010", "#202020", "#303030", "#404040", "#505050", "#606060", "#707070", "#808080", "#909090", "#A0A0A0", "#B0B0B0", "#C0C0C0", "#D0D0D0", "#E0E0E0", "#F0F0F0"],
+            "background": "#101010",
+            "cursor": "#FFFFFF",
+            "foreground": "#D0D0D0"
+          },
+          "cursorBlink": true,
+          "extraKeys": [
+            ["ESC", "TAB", "CTRL", "ALT"],
+            ["UP", "DOWN"]
+          ],
+          "fontSize": 14,
+          "scrollbackLines": 2000
+        },
+        "values": {}
+      }
+    },
+    "action@environment": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "action",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "action",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "call": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "call",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": "",
+        "ZT_VALUE_text": "hello"
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "call",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {
+          "text": "hello"
+        }
+      }
+    },
+    "data.load": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "data.load",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "1",
+        "ZT_SESSION_ENV_ID": "7",
+        "ZT_SESSION_TITLE": "Fake session",
+        "ZT_TERMINAL_BELL_VIBRATE": "0",
+        "ZT_TERMINAL_CURSOR_BLINK": "1",
+        "ZT_TERMINAL_FONT_SIZE": "14",
+        "ZT_TERMINAL_SCROLLBACK_LINES": "2000"
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "data.load",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": {
+          "environmentId": 7,
+          "title": "Fake session"
+        },
+        "terminal": {
+          "bellVibrate": false,
+          "colorScheme": {
+            "ansi": ["#80102030", "#101010", "#202020", "#303030", "#404040", "#505050", "#606060", "#707070", "#808080", "#909090", "#A0A0A0", "#B0B0B0", "#C0C0C0", "#D0D0D0", "#E0E0E0", "#F0F0F0"],
+            "background": "#101010",
+            "cursor": "#FFFFFF",
+            "foreground": "#D0D0D0"
+          },
+          "cursorBlink": true,
+          "extraKeys": [
+            ["ESC", "TAB", "CTRL", "ALT"],
+            ["UP", "DOWN"]
+          ],
+          "fontSize": 14,
+          "scrollbackLines": 2000
+        },
+        "values": {}
+      }
+    },
+    "hook.environment.beforeStart": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "hook.environment.beforeStart",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "hook.environment.beforeStart",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "hook.environment.beforeStop": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "hook.environment.beforeStop",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "hook.environment.beforeStop",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "hook.environment.created": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "hook.environment.created",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "hook.environment.created",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "hook.environment.started": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "hook.environment.started",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "hook.environment.started",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "hook.session.opened": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "hook.session.opened",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "1",
+        "ZT_SESSION_ENV_ID": "7",
+        "ZT_SESSION_TITLE": "Fake session",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "hook.session.opened",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": {
+          "environmentId": 7,
+          "title": "Fake session"
+        },
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "info": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "info",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "info",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "mcp.call": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "mcp.call",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": "",
+        "ZT_VALUE_limit": "5",
+        "ZT_VALUE_query": "demo"
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "mcp.call",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {
+          "limit": 5,
+          "query": "demo"
+        }
+      }
+    },
+    "panel.load": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "panel.load",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "panel.load",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "panel.submit": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "panel.submit",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": "",
+        "ZT_VALUE_count": "3",
+        "ZT_VALUE_enabled": "true",
+        "ZT_VALUE_name": "demo",
+        "ZT_VALUE_ratio": "1.5"
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "panel.submit",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {
+          "bad-key": "ignored by ZT_VALUE",
+          "count": 3,
+          "empty": null,
+          "enabled": true,
+          "name": "demo",
+          "nested": {
+            "a": [1, 2]
+          },
+          "ratio": 1.5
+        }
+      }
+    },
+    "runtime.create": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "runtime.create",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "runtime.create",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "runtime.start": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "runtime.start",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "runtime.start",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "runtime.status": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "runtime.status",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "runtime.status",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "runtime.stop": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "runtime.stop",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "runtime.stop",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "service.start": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "service.start",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "service.start",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "service.stop": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "service.stop",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "service.stop",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "task.run": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "task.run",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "task.run",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "terminalStatus": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "terminalStatus",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "1",
+        "ZT_SESSION_ENV_ID": "7",
+        "ZT_SESSION_TITLE": "Fake session",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "terminalStatus",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": {
+          "environmentId": 7,
+          "title": "Fake session"
+        },
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "ui.event": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "ui.event",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": "",
+        "ZT_VALUE_component": "save",
+        "ZT_VALUE_event": "submit",
+        "ZT_VALUE_item": "row-1"
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "ui.event",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {
+          "component": "save",
+          "event": "submit",
+          "item": "row-1",
+          "values": {
+            "enabled": false,
+            "name": "demo"
+          }
+        }
+      }
+    },
+    "ui.load": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "ui.load",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "ui.load",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    }
+  }
+}

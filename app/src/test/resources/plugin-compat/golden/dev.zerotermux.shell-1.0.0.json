@@ -1,0 +1,217 @@
+{
+  "declaredChanges": {
+    "dataOnly": false,
+    "exec": ["ModifyFiles", "RunScripts"],
+    "hasScriptContributions": true,
+    "hostCapabilities": [],
+    "ui": ["TerminalAction", "Panel"]
+  },
+  "limits": {
+    "defaultTimeoutMsByKind": {
+      "panel.load": 30000,
+      "panel.submit": null
+    },
+    "maxOutputBytes": 262144,
+    "protocolVersion": 2,
+    "stderrTailBytes": 65536
+  },
+  "manifest": {
+    "capabilities": ["ModifyFiles"],
+    "contributions": {
+      "backgroundTasks": [],
+      "colorSchemes": [],
+      "environmentActions": [],
+      "extraKeyAdditions": [],
+      "extraKeys": [],
+      "hooks": {},
+      "infoRows": [],
+      "mcpTools": [],
+      "onBoot": [],
+      "pages": [],
+      "panels": [
+        {
+          "id": "shell",
+          "info": null,
+          "run": "Background",
+          "schema": "panels/shell.json",
+          "script": "scripts/shell.sh",
+          "title": {
+            "texts": {
+              "en": "Default shell",
+              "fr": "Shell par défaut",
+              "id": "Shell bawaan",
+              "ja": "既定のシェル",
+              "ko": "기본 셸",
+              "zh": "默认 shell"
+            }
+          }
+        }
+      ],
+      "runtimes": [],
+      "secrets": [],
+      "services": [],
+      "shortcuts": [],
+      "terminalActions": [
+        {
+          "icon": null,
+          "id": "shell",
+          "kind": "Action",
+          "panel": "shell",
+          "run": "Background",
+          "script": null,
+          "title": {
+            "texts": {
+              "en": "Default shell",
+              "fr": "Shell par défaut",
+              "id": "Shell bawaan",
+              "ja": "既定のシェル",
+              "ko": "기본 셸",
+              "zh": "默认 shell"
+            }
+          }
+        }
+      ],
+      "terminalStatus": null
+    },
+    "dependencies": [],
+    "description": {
+      "texts": {
+        "en": "Lists the shells installed in the environment and makes the one you pick the shell new sessions start with, like chsh. Rootfs environments store the choice in the session user's /etc/passwd entry; the Termux environment stores it in ~/.termux/shell. Open sessions keep their shell; the change applies to sessions opened afterwards.",
+        "fr": "Liste les shells installés dans l\u2019environnement et fait de celui choisi le shell des nouvelles sessions, comme chsh. Les environnements rootfs enregistrent le choix dans l\u2019entrée /etc/passwd de l\u2019utilisateur de session ; l\u2019environnement Termux l\u2019enregistre dans ~/.termux/shell. Les sessions ouvertes gardent leur shell ; la modification s\u2019applique aux sessions ouvertes ensuite.",
+        "id": "Mendaftar shell yang terpasang di lingkungan dan menjadikan pilihan Anda shell untuk sesi baru, seperti chsh. Lingkungan rootfs menyimpan pilihan di entri /etc/passwd pengguna sesi; lingkungan Termux menyimpannya di ~/.termux/shell. Sesi yang terbuka tetap memakai shell semula; perubahan berlaku untuk sesi yang dibuka setelahnya.",
+        "ja": "環境にインストールされているシェルを一覧表示し、選択したものを新しいセッションのログインシェルにします。chsh と同じです。rootfs 環境ではセッションユーザーの /etc/passwd エントリに、Termux 環境では ~/.termux/shell に記録します。開いているセッションは変わらず、変更はその後に開くセッションに適用されます。",
+        "ko": "환경에 설치된 셸을 나열하고 선택한 셸을 새 세션의 로그인 셸로 설정합니다. chsh와 같습니다. rootfs 환경은 세션 사용자의 /etc/passwd 항목에, Termux 환경은 ~/.termux/shell에 기록합니다. 열려 있는 세션은 영향을 받지 않으며 변경은 이후에 여는 세션에 적용됩니다.",
+        "zh": "列出环境中已安装的 shell，并将所选 shell 设为新会话的登录 shell，效果与 chsh 相同。rootfs 环境写入会话用户在 /etc/passwd 中的登录 shell，Termux 环境写入 ~/.termux/shell。已打开的会话不受影响，改动从之后打开的会话生效。"
+      }
+    },
+    "developer": "ZeroTermux",
+    "environments": null,
+    "exports": [],
+    "feedbackUrl": null,
+    "hostCapabilities": [],
+    "icon": null,
+    "id": "dev.zerotermux.shell",
+    "license": "Apache-2.0",
+    "minAppVersion": 3,
+    "modifyEnvironment": false,
+    "name": {
+      "texts": {
+        "en": "Default shell",
+        "fr": "Shell par défaut",
+        "id": "Shell bawaan",
+        "ja": "既定のシェル",
+        "ko": "기본 셸",
+        "zh": "默认 shell"
+      }
+    },
+    "requires": {
+      "commands": [],
+      "root": false
+    },
+    "settings": null,
+    "sourceUrl": "https://github.com/ixcmstudio/ZeroTermux-Plugin/tree/main/plugins/dev.zerotermux.shell",
+    "summary": {
+      "texts": {
+        "en": "Choose the shell new terminal sessions start with.",
+        "fr": "Choisir le shell des nouvelles sessions de terminal.",
+        "id": "Pilih shell untuk sesi terminal baru.",
+        "ja": "新しいターミナルセッションで使うシェルを選択します。",
+        "ko": "새 터미널 세션에서 사용할 셸을 선택합니다.",
+        "zh": "选择新终端会话使用的 shell。"
+      }
+    },
+    "version": "1.0.0"
+  },
+  "requests": {
+    "panel.load": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "panel.load",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": ""
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "panel.load",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {}
+      }
+    },
+    "panel.submit": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "panel.submit",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "0",
+        "ZT_SESSION_ENV_ID": "",
+        "ZT_SESSION_TITLE": "",
+        "ZT_TERMINAL_BELL_VIBRATE": "",
+        "ZT_TERMINAL_CURSOR_BLINK": "",
+        "ZT_TERMINAL_FONT_SIZE": "",
+        "ZT_TERMINAL_SCROLLBACK_LINES": "",
+        "ZT_VALUE_count": "3",
+        "ZT_VALUE_enabled": "true",
+        "ZT_VALUE_name": "demo",
+        "ZT_VALUE_ratio": "1.5"
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "panel.submit",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": null,
+        "terminal": null,
+        "values": {
+          "bad-key": "ignored by ZT_VALUE",
+          "count": 3,
+          "empty": null,
+          "enabled": true,
+          "name": "demo",
+          "nested": {
+            "a": [1, 2]
+          },
+          "ratio": 1.5
+        }
+      }
+    }
+  }
+}

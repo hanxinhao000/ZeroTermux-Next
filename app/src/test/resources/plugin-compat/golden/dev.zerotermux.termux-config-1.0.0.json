@@ -1,0 +1,164 @@
+{
+  "declaredChanges": {
+    "dataOnly": false,
+    "exec": ["RunScripts"],
+    "hasScriptContributions": true,
+    "hostCapabilities": [],
+    "ui": ["TerminalAction"]
+  },
+  "limits": {
+    "defaultTimeoutMsByKind": {
+      "action": null
+    },
+    "maxOutputBytes": 262144,
+    "protocolVersion": 2,
+    "stderrTailBytes": 65536
+  },
+  "manifest": {
+    "capabilities": [],
+    "contributions": {
+      "backgroundTasks": [],
+      "colorSchemes": [],
+      "environmentActions": [],
+      "extraKeyAdditions": [],
+      "extraKeys": [],
+      "hooks": {},
+      "infoRows": [],
+      "mcpTools": [],
+      "onBoot": [],
+      "pages": [],
+      "panels": [],
+      "runtimes": [],
+      "secrets": [],
+      "services": [],
+      "shortcuts": [],
+      "terminalActions": [
+        {
+          "icon": null,
+          "id": "load",
+          "kind": "Action",
+          "panel": null,
+          "run": "Background",
+          "script": "scripts/termux-config.sh",
+          "title": {
+            "texts": {
+              "en": "Load terminal config",
+              "fr": "Charger la configuration du terminal",
+              "id": "Muat konfigurasi terminal",
+              "ja": "端末設定ファイルを読み込む",
+              "ko": "터미널 설정 파일 불러오기",
+              "zh": "加载终端配置文件"
+            }
+          }
+        }
+      ],
+      "terminalStatus": null
+    },
+    "dependencies": [],
+    "description": {
+      "texts": {
+        "en": "Reads extra-keys from ~/.termux/termux.properties and terminal colors from ~/.termux/colors.properties, then applies the supported settings after you confirm. Shows which files were applied, which items have no matching setting in the app, and any format errors with their line numbers.",
+        "fr": "Lit extra-keys dans ~/.termux/termux.properties et les couleurs dans ~/.termux/colors.properties, puis applique les réglages pris en charge après confirmation. Indique les fichiers appliqués, les éléments ignorés sans équivalent et les erreurs de format avec leur numéro de ligne.",
+        "id": "Membaca extra-keys dari ~/.termux/termux.properties dan warna terminal dari ~/.termux/colors.properties, lalu menerapkan pengaturan yang didukung setelah konfirmasi. Menampilkan berkas yang diterapkan, item yang dilewati tanpa padanan, dan kesalahan format beserta nomor barisnya.",
+        "ja": "~/.termux/termux.properties の extra-keys と ~/.termux/colors.properties の配色を読み取り、確認後にアプリが対応する設定を適用します。読み込んだファイル、対応設定がなく読み飛ばした項目、形式エラーのファイルと行番号を表示します。",
+        "ko": "~/.termux/termux.properties의 extra-keys와 ~/.termux/colors.properties의 터미널 색상을 읽어 확인 후 앱에서 지원하는 설정을 적용합니다. 적용된 파일, 앱에 해당 설정이 없어 건너뛴 항목, 형식 오류 파일과 줄 번호를 표시합니다.",
+        "zh": "读取 ~/.termux/termux.properties 中的扩展按键布局和 ~/.termux/colors.properties 中的终端配色，经确认后应用支持的设置，并显示各项来源、因无对应设置而跳过的项以及格式有误的文件和行号。"
+      }
+    },
+    "developer": "ZeroTermux",
+    "environments": null,
+    "exports": [],
+    "feedbackUrl": null,
+    "hostCapabilities": [],
+    "icon": null,
+    "id": "dev.zerotermux.termux-config",
+    "license": "Apache-2.0",
+    "minAppVersion": 3,
+    "modifyEnvironment": false,
+    "name": {
+      "texts": {
+        "en": "Terminal config",
+        "fr": "Configuration du terminal",
+        "id": "Konfigurasi terminal",
+        "ja": "端末設定ファイル",
+        "ko": "터미널 설정 파일",
+        "zh": "终端配置文件"
+      }
+    },
+    "requires": {
+      "commands": [],
+      "root": false
+    },
+    "settings": null,
+    "sourceUrl": "https://github.com/ixcmstudio/ZeroTermux-Plugin/tree/main/plugins/dev.zerotermux.termux-config",
+    "summary": {
+      "texts": {
+        "en": "Load extra keys and colors from ~/.termux into the app.",
+        "fr": "Charger les touches supplémentaires et les couleurs depuis ~/.termux dans l\u2019application.",
+        "id": "Muat tombol tambahan dan warna dari ~/.termux ke aplikasi.",
+        "ja": "~/.termux の追加キーと配色を読み込んで端末に適用します。",
+        "ko": "~/.termux의 추가 키와 색상을 불러와 터미널에 적용합니다.",
+        "zh": "读取 ~/.termux 中的扩展按键和配色并应用到终端。"
+      }
+    },
+    "version": "1.0.0"
+  },
+  "requests": {
+    "action": {
+      "env": {
+        "ZT_ENV_ID": "7",
+        "ZT_KIND": "action",
+        "ZT_LOCALE": "en-US",
+        "ZT_OS_ID": "debian",
+        "ZT_OS_ID_LIKE": "fake-like",
+        "ZT_OS_VERSION_ID": "1.0",
+        "ZT_PROTOCOL": "2",
+        "ZT_ROOT": "1",
+        "ZT_RUNTIME": "proot",
+        "ZT_SESSION": "1",
+        "ZT_SESSION_ENV_ID": "7",
+        "ZT_SESSION_TITLE": "Fake session",
+        "ZT_TERMINAL_BELL_VIBRATE": "0",
+        "ZT_TERMINAL_CURSOR_BLINK": "1",
+        "ZT_TERMINAL_FONT_SIZE": "14",
+        "ZT_TERMINAL_SCROLLBACK_LINES": "2000"
+      },
+      "json": {
+        "environment": {
+          "id": 7,
+          "os": {
+            "id": "debian",
+            "idLike": ["fake-like"],
+            "versionId": "1.0"
+          },
+          "root": true,
+          "runtime": "proot"
+        },
+        "kind": "action",
+        "locale": "en-US",
+        "protocol": 2,
+        "session": {
+          "environmentId": 7,
+          "title": "Fake session"
+        },
+        "terminal": {
+          "bellVibrate": false,
+          "colorScheme": {
+            "ansi": ["#80102030", "#101010", "#202020", "#303030", "#404040", "#505050", "#606060", "#707070", "#808080", "#909090", "#A0A0A0", "#B0B0B0", "#C0C0C0", "#D0D0D0", "#E0E0E0", "#F0F0F0"],
+            "background": "#101010",
+            "cursor": "#FFFFFF",
+            "foreground": "#D0D0D0"
+          },
+          "cursorBlink": true,
+          "extraKeys": [
+            ["ESC", "TAB", "CTRL", "ALT"],
+            ["UP", "DOWN"]
+          ],
+          "fontSize": 14,
+          "scrollbackLines": 2000
+        },
+        "values": {}
+      }
+    }
+  }
+}
