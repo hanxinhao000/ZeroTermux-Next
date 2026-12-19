@@ -63,6 +63,7 @@ import dev.zerotermux.environment.data.safUriInsideEnvironment
 import dev.zerotermux.environment.label
 import dev.zerotermux.environment.profileFor
 import dev.zerotermux.plugins.InstalledPlugin
+import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginSecretRow
 import dev.zerotermux.plugins.PluginSecretState
 import dev.zerotermux.plugins.LocalizedText
@@ -144,6 +145,10 @@ import dev.zerotermux.common.RepairMode
 import dev.zerotermux.common.RepairSession
 import dev.zerotermux.plugins.RepairPlugin
 import dev.zerotermux.plugins.region.RegionId
+import dev.zerotermux.plugins.RegionPlan
+import dev.zerotermux.plugins.ReplacerContest
+import dev.zerotermux.plugins.buildRegionPlan
+import dev.zerotermux.plugins.data.regionDeclarations
 import dev.zerotermux.plugins.region.RegionSuspension
 import dev.zerotermux.report.ProblemKind
 import dev.zerotermux.report.ReportDetail
@@ -358,6 +363,28 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     fun resumePluginRegion(pluginId: String, region: RegionId) {
         pluginRegionBreaker.resume(pluginId, region)
     }
+
+    private val pluginRegionRegistry = PluginHosts.regionRegistry(application.filesDir)
+
+    /** Region orders and replacer contests among the enabled plugins, rebuilt when plugins or the person's choices change. */
+    val pluginRegionPlan: StateFlow<RegionPlan> = combine(plugins.plugins, pluginRegionRegistry.choicesFlow) { installed, choices ->
+        buildRegionPlan(enabledRegionDeclarations(installed), choices)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, RegionPlan())
+
+    private fun enabledRegionDeclarations(installed: List<InstalledPlugin>) =
+        installed.filter { it.enabled }.associate { it.id to it.manifest.regionDeclarations() }
+
+    /** The replacer contests [manifest] would join if it were installed or enabled now; empty when it replaces nothing that another plugin replaces. */
+    fun pluginReplacerContests(manifest: PluginManifest): List<ReplacerContest> =
+        buildRegionPlan(
+            enabledRegionDeclarations(plugins.plugins.value) + (manifest.id to manifest.regionDeclarations()),
+            pluginRegionRegistry.choices(),
+        ).contestsOf(manifest.id)
+
+    fun setPluginRegionOrder(region: RegionId, pluginIds: List<String>) = pluginRegionRegistry.setOrder(region, pluginIds)
+
+    fun choosePluginReplacer(region: RegionId, chosen: String, rivals: Collection<String>) =
+        pluginRegionRegistry.chooseReplacer(region, chosen, rivals)
     val pluginHostUi = PluginHostUiBridge()
     /** Plugin background-task states by plugin id, for the detail page's task section. */
     val pluginTasks = PluginTasks.states

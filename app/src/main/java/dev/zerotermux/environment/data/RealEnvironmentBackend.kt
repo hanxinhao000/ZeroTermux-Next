@@ -51,10 +51,8 @@ import dev.zerotermux.plugins.data.PluginEntryStore
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginLifecycleHooks
 import dev.zerotermux.plugins.data.PluginRegionChains
-import dev.zerotermux.plugins.data.FileRegionChoiceStore
 import dev.zerotermux.plugins.data.PLUGIN_HOOK_TRACES_DIR
 import dev.zerotermux.plugins.data.PluginHookTraces
-import dev.zerotermux.plugins.data.PluginRegionRegistry
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.plugins.data.program.PluginPrograms
 import dev.zerotermux.plugins.data.PluginRuntimeCall
@@ -1950,9 +1948,7 @@ internal class RealEnvironmentBackend(
             val programs = PluginPrograms(
                 app, CoroutineScope(SupervisorJob() + Dispatchers.Default), PluginHosts.store(app),
                 pluginRuntime, profiles.profiles,
-                PluginRegionRegistry(
-                    choiceStore = FileRegionChoiceStore(File(app.filesDir, FileRegionChoiceStore.FILE_NAME)),
-                ),
+                PluginHosts.regionRegistry(app.filesDir),
             )
             return RealEnvironmentBackend(
                 preferences = preferences,

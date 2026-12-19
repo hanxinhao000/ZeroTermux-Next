@@ -24,6 +24,11 @@ internal object PluginHosts {
 
     @Volatile
     private var traces: PluginHookTraces? = null
+
+    @Volatile
+    private var regions: PluginRegionRegistry? = null
+
+    @Volatile
     private var breaker: PluginRegionBreaker? = null
 
     /** App-wired secret storage shared by all [PluginRuntime] instances and [PluginStore]. */
@@ -71,5 +76,12 @@ internal object PluginHosts {
             file = File(filesDir, PluginRegionBreaker.FILE_NAME),
             traces = PluginHookTraces(File(filesDir, PLUGIN_HOOK_TRACES_DIR))::record,
         ).also { breaker = it }
+    }
+
+    /** The one registry the call chains read and the order and replacer pages write, so a choice takes effect at once. */
+    fun regionRegistry(filesDir: File): PluginRegionRegistry = regions ?: synchronized(this) {
+        regions ?: PluginRegionRegistry(
+            choiceStore = FileRegionChoiceStore(File(filesDir, FileRegionChoiceStore.FILE_NAME)),
+        ).also { regions = it }
     }
 }
