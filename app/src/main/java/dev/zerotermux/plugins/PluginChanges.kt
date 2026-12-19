@@ -104,6 +104,8 @@ internal data class CapabilityChanges(
     val addedHostCapabilities: List<HostCapability> = emptyList(),
     /** Dependencies newly added or whose minimum version increased in the update. */
     val addedDependencies: List<PluginDependency> = emptyList(),
+    /** Region behaviors a schema 3 update newly asks for ([addedBehaviorLines]); empty for schema 2. */
+    val addedBehaviors: List<BehaviorLine> = emptyList(),
 )
 
 /** The "What it changes" text for one contribution kind. */
