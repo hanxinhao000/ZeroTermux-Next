@@ -123,17 +123,7 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
         val dataDir = File(dataRoot, plugin.id).apply { mkdirs() }
         val guestDataDir = PluginScriptLaunch.guestDataDir(environment.runtime, plugin.id)
         val fifos = PluginHostFifo.create(dataDir, guestDataDir)
-        val secretProvider = secrets?.let { store ->
-            PluginSecretProvider { name ->
-                try {
-                    store.read(plugin.id, name)
-                } catch (e: PluginSecretUnreadable) {
-                    throw HostCallException("secret '$name' cannot be opened; enter it again")
-                } catch (e: IllegalArgumentException) {
-                    throw HostCallException("invalid secret name")
-                }
-            }
-        }
+        val secretProvider = secretProviderFor(plugin.id)
         val config = PluginHostChannelConfig(
             pluginId = plugin.id,
             allowed = plugin.manifest.hostCapabilities,
@@ -157,12 +147,41 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
         return channel to fifos.env
     }
 
+    /** Reads [pluginId]'s secrets for a script or program; null when the app has no secret storage wired. */
+    internal fun secretProviderFor(pluginId: String): PluginSecretProvider? = secrets?.let { store ->
+        PluginSecretProvider { name ->
+            try {
+                store.read(pluginId, name)
+            } catch (e: PluginSecretUnreadable) {
+                throw HostCallException("secret '$name' cannot be opened; enter it again", "secret-unreadable")
+            } catch (e: IllegalArgumentException) {
+                throw HostCallException("invalid secret name")
+            }
+        }
+    }
+
     private fun interPluginForwarder(
         caller: InstalledPlugin,
         environment: LinuxEnvironment,
     ): PluginCallForwarder = PluginCallForwarder { targetId, operationId, args ->
-        val installed = installedPluginsProvider()
-        val callee = installed.firstOrNull { it.id == targetId }
+        callExport(caller, environment, targetId, operationId, args)
+    }
+
+    /**
+     * Runs [operationId], an export of [targetId], for [caller] in [environment], whichever
+     * protocol each side speaks: a program-served export goes to the target's resident
+     * program, anything else runs the target's script as a protocol 2 call. Both host call
+     * channels (the FIFO for schema 2 callers, the host API for programs) come through here,
+     * so the dependency rules exist once. Refusals and failures are [ExportCallException]s.
+     */
+    internal suspend fun callExport(
+        caller: InstalledPlugin,
+        environment: LinuxEnvironment,
+        targetId: String,
+        operationId: String,
+        args: Map<String, Any?>,
+    ): Any? {
+        val callee = installedPluginsProvider().firstOrNull { it.id == targetId }
         val verdict = pluginCallPermitted(
             callerId = caller.id,
             callerDependencies = caller.manifest.dependencies,
@@ -170,8 +189,9 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
             calleeOperations = callee?.manifest?.exports?.mapTo(HashSet()) { it.id }.orEmpty(),
             operation = operationId,
         )
-        when (verdict) {
-            is PluginCallVerdict.Denied -> throw HostCallException(
+        if (verdict is PluginCallVerdict.Denied) {
+            throw ExportCallException.Denied(
+                verdict.reason,
                 when (verdict.reason) {
                     PluginCallDenyReason.UnknownPlugin -> "unknown plugin: $targetId"
                     PluginCallDenyReason.NotDeclared -> "dependency not declared: $targetId"
@@ -179,14 +199,20 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
                     PluginCallDenyReason.NotExported -> "operation not exported: $operationId"
                 },
             )
-            PluginCallVerdict.Allowed -> Unit
         }
         val activeCallee = callee!!
-        if (!activeCallee.enabled) {
-            throw HostCallException("target plugin is disabled: $targetId")
-        }
+        if (!activeCallee.enabled) throw ExportCallException.Disabled("target plugin is disabled: $targetId")
         val operation = activeCallee.manifest.exports.first { it.id == operationId }
-        when (
+        if (operation.program) {
+            val programs = PluginHosts.programExports
+                ?: throw ExportCallException.Failed("programs are not available")
+            return programs.call(caller, activeCallee, environment, operation, args)
+        }
+        if (activeCallee.manifest.schema >= 3) {
+            // A schema 3 script speaks protocol 3 once-runs, which the runtime does not start yet.
+            throw ExportCallException.Failed("one-shot exports of schema 3 plugins are not supported")
+        }
+        return when (
             val result = call(
                 plugin = activeCallee,
                 environment = environment,
@@ -200,13 +226,12 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
         ) {
             is PluginCallResult.Responded -> {
                 val response = result.response
-                if (!response.ok) {
-                    throw HostCallException(response.error ?: "operation failed")
-                }
+                if (!response.ok) throw ExportCallException.Failed(response.error ?: "operation failed")
                 response.content ?: response.values ?: response.text
             }
-            is PluginCallResult.Failed -> throw HostCallException(result.message ?: "operation failed")
-            PluginCallResult.Unsupported -> throw HostCallException("environment does not support plugins")
+            is PluginCallResult.Failed ->
+                throw ExportCallException.Failed(result.message ?: "operation failed")
+            PluginCallResult.Unsupported -> throw ExportCallException.Failed("environment does not support plugins")
         }
     }
 

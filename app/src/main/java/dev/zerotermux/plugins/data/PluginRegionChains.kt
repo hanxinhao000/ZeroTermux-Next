@@ -119,6 +119,20 @@ internal class PluginRegionChains(
     private val frames = ConcurrentHashMap<FrameKey, Frame>()
 
     /**
+     * Brings the registry in line with the plugin list now and returns that list. Calls do it
+     * themselves; the program host does it when a plugin changes, because a program registers
+     * at its handshake, before any call has looked at the list.
+     */
+    fun refresh(): List<InstalledPlugin> = synchronized(lock) {
+        val now = plugins.value
+        if (now !== loaded) {
+            load(now)
+            loaded = now
+        }
+        now
+    }
+
+    /**
      * Runs one call of [call]'s region through its chain and [implementation], the host's own
      * work, which receives the arguments the links settled on and returns the contract's
      * result. Writes the call's trace whatever the outcome. A [RegionImplementationException]
@@ -220,14 +234,7 @@ internal class PluginRegionChains(
         sessionId: Long?,
         origin: RegionCallOrigin?,
     ): Pair<RegionChain, Map<String, InstalledPlugin>> {
-        val current = synchronized(lock) {
-            val now = plugins.value
-            if (now !== loaded) {
-                load(now)
-                loaded = now
-            }
-            now
-        }
+        val current = refresh()
         val byId = current.associateBy { it.id }
         val profile = profiles.value.profileFor(environment)
         val ownRuntimeOnly = catalog.find(region)?.invariants?.contains(RegionInvariant.ReplaceOwnRuntimeOnly) == true

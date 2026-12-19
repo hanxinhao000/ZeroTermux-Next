@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
@@ -374,7 +375,7 @@ class AppMcpSessionOpsTest {
             calls += "repair:$id"
         }
         override fun openSession(id: Long): Long? = null
-        override fun newSession(id: Long, title: String?): Long? {
+        override fun newSession(id: Long, title: String?, origin: RegionCallOrigin): Long? {
             if (refuseSession) return null
             calls += "newSession:$id:${title.orEmpty()}"
             val session = TerminalSession(

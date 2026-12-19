@@ -16,6 +16,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -42,13 +46,25 @@ internal class ProgramInstances(
     private var foreground = true
     private var backgroundJob: Job? = null
 
-    fun instance(key: ProgramKey): ProgramInstance =
-        instances.getOrPut(key) {
-            ProgramInstance(key, scope, launcher, registry, api, limits, catalog, ::blocker, listener, clock)
-        }
+    private val tracked = ConcurrentHashMap<ProgramKey, Job>()
+    private val stateMap = MutableStateFlow<Map<ProgramKey, ProgramState>>(emptyMap())
 
     /** The state of every instance created so far, for the detail page. */
-    fun states(): Map<ProgramKey, ProgramState> = instances.mapValues { it.value.state.value }
+    val states: StateFlow<Map<ProgramKey, ProgramState>> = stateMap.asStateFlow()
+
+    fun instance(key: ProgramKey): ProgramInstance =
+        instances.getOrPut(key) {
+            ProgramInstance(key, scope, launcher, registry, api, limits, catalog, ::blocker, ::scriptRegion, listener, clock)
+                .also { created -> track(created) }
+        }
+
+    private fun track(instance: ProgramInstance) {
+        tracked.computeIfAbsent(instance.key) {
+            scope.launch { instance.state.collect { state -> stateMap.update { it + (instance.key to state) } } }
+        }
+    }
+
+    private fun scriptRegion(key: ProgramKey, region: RegionId) = conditions.isScriptRegion(key.pluginId, region)
 
     private fun blocker(key: ProgramKey): ProgramUnavailableReason? =
         conditions.blocker(key) ?: if (!foreground && !conditions.declaresBackground(key.pluginId)) {
@@ -94,10 +110,17 @@ internal class ProgramInstances(
         refreshAvailability()
     }
 
+    /** The export ended: instances held back by it may run again. */
+    fun onExportEnded() = refreshAvailability()
+
     /** The environment was deleted; its instances end and are forgotten. */
     suspend fun onEnvironmentDeleted(environmentId: Long) {
         stopAll { it.environmentId == environmentId }
-        instances.keys.removeAll { it.environmentId == environmentId }
+        for (key in instances.keys.filter { it.environmentId == environmentId }) {
+            instances.remove(key)
+            tracked.remove(key)?.cancel()
+            stateMap.update { it - key }
+        }
     }
 
     /** The plugin was disabled, uninstalled, updated or lost an environment: stop and clear pauses. */

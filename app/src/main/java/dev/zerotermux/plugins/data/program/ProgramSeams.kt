@@ -9,6 +9,7 @@ import dev.zerotermux.plugins.data.rpc.RpcCodes
 import dev.zerotermux.plugins.data.rpc.RpcError
 import dev.zerotermux.plugins.data.rpc.RpcReply
 import dev.zerotermux.plugins.data.rpc.RpcTransport
+import dev.zerotermux.plugins.region.RegionId
 import java.io.IOException
 import org.json.JSONObject
 
@@ -47,6 +48,9 @@ internal interface ProgramConditions {
     fun programs(environmentId: Long): List<ProgramSpec>
 
     fun declaresBackground(pluginId: String): Boolean
+
+    /** [region] is declared by [pluginId] with a `script`; the program may not register for it. */
+    fun isScriptRegion(pluginId: String, region: RegionId): Boolean
 }
 
 /** One answer to a subscription request. */
@@ -62,7 +66,7 @@ internal interface ProgramApi {
 
     fun onNotification(key: ProgramKey, method: String, params: JSONObject) {}
 
-    fun subscribe(key: ProgramKey, events: List<String>): List<SubscriptionStatus> =
+    suspend fun subscribe(key: ProgramKey, events: List<String>): List<SubscriptionStatus> =
         events.map { SubscriptionStatus(it, "unknown-event") }
 
     /** The instance's process is gone: drop subscriptions and anything held for it. */

@@ -212,6 +212,10 @@ internal class PluginStore(
     @Volatile
     var entryCleanup: (String) -> Unit = {}
 
+    /** App-wired program host cleanup: ends the plugin's programs and deletes its stored state on uninstall. */
+    @Volatile
+    var programCleanup: suspend (String) -> Unit = {}
+
     /** Whether plugins are dormant for repair mode; the app layer's exit path checks it
      *  before running the work repair deferred, which a plain [exitRepair] cannot see. */
     val inRepair: Boolean get() = repairSession
@@ -382,6 +386,7 @@ internal class PluginStore(
                     secrets?.deletePlugin(id)
                     runRecords?.clear(id)
                     entryCleanup(id)
+                    programCleanup(id)
                 }
                 rescan()
             }

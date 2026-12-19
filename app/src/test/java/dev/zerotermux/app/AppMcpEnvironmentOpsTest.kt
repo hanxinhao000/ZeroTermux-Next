@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.access.AccessPermission
 import dev.zerotermux.catalog.Catalog
 import dev.zerotermux.catalog.CatalogOrigin
@@ -892,7 +893,7 @@ class AppMcpEnvironmentOpsTest {
             calls += "repair:$id"
         }
         override fun openSession(id: Long): Long? = null
-        override fun newSession(id: Long, title: String?): Long? = null
+        override fun newSession(id: Long, title: String?, origin: RegionCallOrigin): Long? = null
         override fun closeSession(sessionId: Long) = Unit
         override fun touchSession(sessionId: Long) = Unit
         override suspend fun sessionRunningProgram(sessionId: Long): String? = null

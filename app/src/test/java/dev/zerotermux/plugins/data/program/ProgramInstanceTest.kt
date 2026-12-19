@@ -113,6 +113,7 @@ class ProgramInstanceTest {
     private fun instance(
         limits: ProgramLimits = this.limits,
         api: ProgramApi = object : ProgramApi {},
+        scriptRegion: (ProgramKey, RegionId) -> Boolean = { _, _ -> false },
     ): ProgramInstance {
         registry.declare(
             key.pluginId, 1L,
@@ -124,7 +125,7 @@ class ProgramInstanceTest {
         }
         return ProgramInstance(
             key, scope, launcher, registry, api, limits, dev.zerotermux.plugins.region.RegionContracts.catalog,
-            blocker = { blocked }, listener = { runs += it },
+            blocker = { blocked }, scriptRegion = scriptRegion, listener = { runs += it },
         )
     }
 
@@ -318,6 +319,17 @@ class ProgramInstanceTest {
             .getJSONArray("registrations").getJSONObject(0)
         assertEquals("refused", entry.getString("status"))
         assertEquals("beyond-declaration", entry.getString("reason"))
+        assertTrue(registered().isEmpty())
+    }
+
+    @Test
+    fun `a program cannot register for a region declared with a script`() {
+        val p = instance(scriptRegion = { _, region -> region == open })
+        runBlocking { p.ensureRunning(ProgramStartReason.Call) }
+        val entry = (processes.single().received[1] as RpcMessage.Notification).params
+            .getJSONArray("registrations").getJSONObject(0)
+        assertEquals("refused", entry.getString("status"))
+        assertEquals("not-declared", entry.getString("reason"))
         assertTrue(registered().isEmpty())
     }
 }

@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.plugins.data.PluginHosts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,5 +15,6 @@ internal object AppForeground {
 
     fun set(visible: Boolean) {
         state.value = visible
+        PluginHosts.programs?.setForeground(visible)
     }
 }

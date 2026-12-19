@@ -126,6 +126,9 @@ import dev.zerotermux.plugins.entry.PluginEntryTarget
 import dev.zerotermux.plugins.data.PluginEntryPinResult
 import dev.zerotermux.plugins.ui.PluginControls
 import dev.zerotermux.plugins.ui.PluginDetail
+import dev.zerotermux.plugins.ui.PluginProgramRow
+import dev.zerotermux.plugins.ProgramState
+import dev.zerotermux.plugins.ProgramKey
 import dev.zerotermux.plugins.ui.PluginImportConfirm
 import dev.zerotermux.plugins.ui.PluginImportErrorDialog
 import dev.zerotermux.plugins.ui.PluginMarket
@@ -1734,8 +1737,23 @@ internal fun ZeroTermuxApp(
                         val secretRows = remember(entry.installed, secretsRevision) {
                             entry.installed?.let(model::pluginSecretRows).orEmpty()
                         }
-                        val callHistory by produceState(emptyList<PluginHookTrace>(), entry.id) {
+                        val traceRevision by model.pluginTraceRevision.collectAsStateWithLifecycle()
+                        val callHistory by produceState(emptyList<PluginHookTrace>(), entry.id, traceRevision) {
                             value = model.pluginCallHistory(entry.id)
+                        }
+                        val programStates by model.programStates.collectAsStateWithLifecycle()
+                        val programEnvironmentNames = snapshot.environments.associate { it.id to it.displayName() }
+                        val programRows = remember(realPlugins, snapshot.environments, programStates, entry.id, programEnvironmentNames) {
+                            realPlugins.firstOrNull { it.id == entry.id && it.manifest.contributions.program != null }
+                                ?.let { plugin ->
+                                    snapshot.environments.filter(plugin::appliesTo).map { environment ->
+                                        PluginProgramRow(
+                                            environment.id,
+                                            programEnvironmentNames.getValue(environment.id),
+                                            programStates[ProgramKey(plugin.id, environment.id)] ?: ProgramState.Stopped,
+                                        )
+                                    }
+                                }.orEmpty()
                         }
                         PluginDetail(
                             entry = entry,
@@ -1777,6 +1795,8 @@ internal fun ZeroTermuxApp(
                                 model.plugins.affectedByUninstall(entry.id).map { it.pluginId }
                             }.map { pluginNames[it]?.resolve() ?: it },
                             traces = callHistory,
+                            programs = programRows,
+                            onProgramRestart = { environmentId -> model.restartProgram(entry.id, environmentId) },
                             controls = if (!nav.pluginDetailFromHome && realPlugins.any { it.id == entry.id }) {
                                 PluginControls(
                                     onEnabled = { model.plugins.setEnabled(entry.id, it) },

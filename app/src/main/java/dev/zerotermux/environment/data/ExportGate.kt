@@ -1,5 +1,10 @@
 package dev.zerotermux.environment.data
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
 /**
  * Environment ids whose backup export is running. A session or plugin script
  * launch for one of them would write into the tree tar is reading — for chroot
@@ -10,18 +15,18 @@ package dev.zerotermux.environment.data
  * exportable runtime registers, so a hit always means a pack is in flight.
  */
 internal object ExportGate {
-    private val ids = mutableSetOf<Long>()
+    private val ids = MutableStateFlow<Set<Long>>(emptySet())
 
-    @Synchronized
+    /** The environments being packed right now; the program host stops and holds their programs. */
+    val exportingIds: StateFlow<Set<Long>> = ids.asStateFlow()
+
     fun begin(id: Long) {
-        ids += id
+        ids.update { it + id }
     }
 
-    @Synchronized
     fun end(id: Long) {
-        ids -= id
+        ids.update { it - id }
     }
 
-    @Synchronized
-    fun exporting(id: Long): Boolean = id in ids
+    fun exporting(id: Long): Boolean = id in ids.value
 }

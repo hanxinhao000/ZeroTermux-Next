@@ -60,6 +60,8 @@ internal class ProgramInstance(
     private val catalog: RegionCatalog,
     /** Why the instance cannot start now, from conditions and the background rule; null when it can. */
     private val blocker: (ProgramKey) -> ProgramUnavailableReason?,
+    /** Whether [RegionId] is declared with a `script` for this plugin: a one-shot script handles it, never the program. */
+    private val scriptRegion: (ProgramKey, RegionId) -> Boolean = { _, _ -> false },
     private val listener: ProgramRunListener = ProgramRunListener {},
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -289,7 +291,7 @@ internal class ProgramInstance(
         return out
     }
 
-    private fun subscribeFromHandshake(run: Run, result: JSONObject): JSONArray {
+    private suspend fun subscribeFromHandshake(run: Run, result: JSONObject): JSONArray {
         val out = JSONArray()
         val items = result.optJSONArray("subscriptions") ?: return out
         val events = (0 until items.length()).mapNotNull { items.optString(it).ifEmpty { null } }
@@ -318,6 +320,7 @@ internal class ProgramInstance(
 
     private fun registerRegion(run: Run, params: JSONObject): RegionRegisterResult {
         val region = RegionId.parse(params.optString("region")) ?: return RegionRegisterResult.NotDeclared
+        if (scriptRegion(key, region)) return RegionRegisterResult.NotDeclared
         val names = params.optJSONArray("behaviors")
         val behaviors = names?.let { array ->
             (0 until array.length()).mapNotNull { RegionBehavior.parse(array.optString(it)) }.toSet()

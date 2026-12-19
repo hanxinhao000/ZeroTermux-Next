@@ -657,7 +657,10 @@ internal object PluginPackages {
             contributions.onBoot.forEach { add(it.script) }
             contributions.terminalStatus?.let { add(it.script) }
             manifest.exports.forEach { add(it.script) }
-        }
+            contributions.program?.let { add(it.script) }
+            manifest.intercepts.forEach { it.script?.let { script -> add(script) } }
+            // A handler the program serves (schema 3 `program: true`) has no script file.
+        }.filter { it.isNotEmpty() }
     }
 
     /**
