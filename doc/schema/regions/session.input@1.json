@@ -18,10 +18,6 @@
     "cancel" : {
       "sensitivity" : "high-risk",
       "experimental" : false
-    },
-    "replace" : {
-      "sensitivity" : "high-risk",
-      "experimental" : false
     }
   },
   "args" : [

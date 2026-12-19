@@ -259,7 +259,18 @@ internal object RegionContracts {
             RegionField("title", Text, "The session's title.", required = false, access = Modifiable),
         ),
         result = listOf(
-            RegionField("session", SESSION, "The session the host opened."),
+            RegionField(
+                "session",
+                SESSION,
+                "The session the host opened; a replacement leaves it out and the host fills it in.",
+                required = false,
+            ),
+            RegionField(
+                "command",
+                ListOf(Text),
+                "The program and its arguments a replacement supplies; the host opens the session with it.",
+                required = false,
+            ),
         ),
         invariants = listOf(
             RegionInvariant.PersonOpenedSessionsOnly,
@@ -316,8 +327,9 @@ internal object RegionContracts {
         behaviors = mapOf(
             Observe to RegionBehaviorTerms(HighRisk),
             ModifyArgs to RegionBehaviorTerms(HighRisk),
+            // No replace: the result is empty, so taking a chunk over and dropping it would
+            // come out the same and only the words shown to the person would differ.
             Cancel to RegionBehaviorTerms(HighRisk),
-            Replace to RegionBehaviorTerms(HighRisk),
         ),
         args = listOf(
             SESSION_ARG,

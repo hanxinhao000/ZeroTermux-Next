@@ -83,7 +83,7 @@ class RegionContractsTest {
             "session.open@1" to setOf(Observe, ModifyArgs, Cancel, Replace),
             "session.close@1" to setOf(Observe),
             "session.output@1" to setOf(Observe, ModifyArgs),
-            "session.input@1" to setOf(Observe, ModifyArgs, Cancel, Replace),
+            "session.input@1" to setOf(Observe, ModifyArgs, Cancel),
         )
         expected.forEach { (id, behaviors) ->
             assertEquals(id, behaviors, contract(id).behaviors.keys)

@@ -195,8 +195,20 @@
           }
         ]
       },
-      "description" : "The session the host opened.",
-      "required" : true,
+      "description" : "The session the host opened; a replacement leaves it out and the host fills it in.",
+      "required" : false,
+      "access" : "read-only"
+    },
+    {
+      "name" : "command",
+      "type" : {
+        "kind" : "list",
+        "item" : {
+          "kind" : "text"
+        }
+      },
+      "description" : "The program and its arguments a replacement supplies; the host opens the session with it.",
+      "required" : false,
       "access" : "read-only"
     }
   ],
