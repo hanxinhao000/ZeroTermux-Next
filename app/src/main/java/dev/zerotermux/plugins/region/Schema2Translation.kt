@@ -17,9 +17,7 @@ import dev.zerotermux.plugins.host.HostCapability
 internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
     ColorSchemes("colorSchemes", ContributionKind.ColorScheme),
     ExtraKeys("extraKeys", ContributionKind.ExtraKeys),
-
-    // Keys added after the selected layout change the same row a layout does.
-    ExtraKeyAdditions("extraKeyAdditions", ContributionKind.ExtraKeys),
+    ExtraKeyAdditions("extraKeyAdditions", ContributionKind.ExtraKeyAddition),
     TerminalActions("terminalActions", ContributionKind.TerminalAction),
     EnvironmentActions("environmentActions", ContributionKind.EnvironmentAction),
     Panels("panels", ContributionKind.Panel),
