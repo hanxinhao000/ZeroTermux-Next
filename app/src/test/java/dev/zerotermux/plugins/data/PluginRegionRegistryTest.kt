@@ -315,4 +315,35 @@ class PluginRegionRegistryTest {
         assertEquals(expected, registry.chain(open).links.map { it.pluginId })
         assertEquals(expected, registry.registrations(start).map { it.pluginId })
     }
+
+    @Test
+    fun `links of different environments coexist and one environment can be dropped`() {
+        val registry = PluginRegionRegistry()
+        registry.declare("p", 1L, listOf(declaration(open, Observe)))
+        registry.register("p", open, setOf(Observe), environmentId = 1L)
+        registry.register("p", open, setOf(Observe), environmentId = 2L, sessions = setOf(9L))
+        val links = registry.registrations(open)
+        assertEquals(setOf(1L, 2L), links.mapNotNull { it.environmentId }.toSet())
+        assertTrue(links.single { it.environmentId == 1L }.reaches(1L, session = 5L))
+        assertTrue(!links.single { it.environmentId == 1L }.reaches(2L))
+        assertTrue(links.single { it.environmentId == 2L }.reaches(2L, session = 9L))
+        assertTrue(!links.single { it.environmentId == 2L }.reaches(2L, session = 5L))
+
+        registry.unregisterEnvironment("p", 1L)
+        assertEquals(listOf<Long?>(2L), registry.registrations(open).map { it.environmentId })
+        assertTrue(registry.unregister("p", open, environmentId = 2L))
+        assertTrue(registry.registrations(open).isEmpty())
+    }
+
+    @Test
+    fun `an unscoped link still reaches every environment and replaces by region`() {
+        val registry = PluginRegionRegistry()
+        registry.declare("p", 1L, listOf(declaration(open, Observe)))
+        registry.register("p", open, setOf(Observe))
+        registry.register("p", open, setOf(Observe))
+        val link = registry.registrations(open).single()
+        assertEquals(null, link.environmentId)
+        assertTrue(link.reaches(42L, session = 7L))
+        assertTrue(registry.unregister("p", open))
+    }
 }

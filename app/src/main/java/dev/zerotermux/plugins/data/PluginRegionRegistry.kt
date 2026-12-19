@@ -34,8 +34,11 @@ internal class PluginRegionRegistry(
     private data class PluginRegions(
         val installedAt: Long,
         val declarations: Map<RegionId, RegionDeclaration>,
-        val registrations: Map<RegionId, RegionRegistration>,
+        val registrations: Map<RegistrationKey, RegionRegistration>,
     )
+
+    /** A link is one per plugin, region and environment; null means every environment. */
+    private data class RegistrationKey(val region: RegionId, val environmentId: Long?)
 
     private val lock = Any()
     private val plugins = HashMap<String, PluginRegions>()
@@ -60,12 +63,12 @@ internal class PluginRegionRegistry(
                 plugins.remove(pluginId)
                 return RegionDeclareResult.Accepted
             }
-            val kept = plugins[pluginId]?.registrations.orEmpty().mapNotNull { (region, registration) ->
-                val bound = bounds[region]
+            val kept = plugins[pluginId]?.registrations.orEmpty().mapNotNull { (key, registration) ->
+                val bound = bounds[key.region]
                 if (bound == null || !bound.may.containsAll(registration.behaviors)) {
                     null
                 } else {
-                    region to registration.copy(declaration = bound, installedAt = installedAt)
+                    key to registration.copy(declaration = bound, installedAt = installedAt)
                 }
             }.toMap()
             plugins[pluginId] = PluginRegions(installedAt, bounds, kept)
@@ -81,29 +84,58 @@ internal class PluginRegionRegistry(
     /**
      * Makes [pluginId] a link in [region] using [behaviors], replacing its earlier link
      * there. Refused when the plugin declared nothing for the region or asks for more than
-     * it declared.
+     * it declared. [environmentId] limits the link to one environment (a program instance's
+     * registrations) and [sessions] to some of that environment's sessions; the default
+     * reaches everything, as links always did. Links of different environments coexist.
      */
-    fun register(pluginId: String, region: RegionId, behaviors: Set<RegionBehavior>): RegionRegisterResult {
+    fun register(
+        pluginId: String,
+        region: RegionId,
+        behaviors: Set<RegionBehavior>,
+        environmentId: Long? = null,
+        sessions: Set<Long>? = null,
+    ): RegionRegisterResult {
         if (behaviors.isEmpty()) return RegionRegisterResult.NoBehaviors
         synchronized(lock) {
             val entry = plugins[pluginId] ?: return RegionRegisterResult.NotDeclared
             val bound = entry.declarations[region] ?: return RegionRegisterResult.NotDeclared
             val beyond = behaviors - bound.may
             if (beyond.isNotEmpty()) return RegionRegisterResult.BeyondDeclaration(beyond)
-            val registration = RegionRegistration(pluginId, bound, behaviors.toSet(), entry.installedAt)
-            plugins[pluginId] = entry.copy(registrations = entry.registrations + (region to registration))
+            val registration = RegionRegistration(
+                pluginId, bound, behaviors.toSet(), entry.installedAt, environmentId, sessions?.toSet(),
+            )
+            plugins[pluginId] = entry.copy(
+                registrations = entry.registrations + (RegistrationKey(region, environmentId) to registration),
+            )
             return RegionRegisterResult.Registered(registration)
         }
     }
 
-    /** Removes [pluginId]'s link in [region]; its declaration stays. False when there was none. */
-    fun unregister(pluginId: String, region: RegionId): Boolean = synchronized(lock) {
+    /**
+     * Removes [pluginId]'s link in [region] for [environmentId] (null: the all-environment
+     * link); its declaration stays. False when there was none.
+     */
+    fun unregister(pluginId: String, region: RegionId, environmentId: Long? = null): Boolean = synchronized(lock) {
         val entry = plugins[pluginId]
-        if (entry == null || region !in entry.registrations) {
+        val key = RegistrationKey(region, environmentId)
+        if (entry == null || key !in entry.registrations) {
             false
         } else {
-            plugins[pluginId] = entry.copy(registrations = entry.registrations - region)
+            plugins[pluginId] = entry.copy(registrations = entry.registrations - key)
             true
+        }
+    }
+
+    /**
+     * Removes every link [pluginId] made for [environmentId]: a program instance stopped, so
+     * what it registered is gone with it. Declarations and links of other environments stay.
+     */
+    fun unregisterEnvironment(pluginId: String, environmentId: Long) {
+        synchronized(lock) {
+            val entry = plugins[pluginId] ?: return
+            plugins[pluginId] = entry.copy(
+                registrations = entry.registrations.filterKeys { it.environmentId != environmentId },
+            )
         }
     }
 
@@ -153,6 +185,6 @@ internal class PluginRegionRegistry(
 
     private fun snapshot(region: RegionId): Pair<List<RegionRegistration>, RegionChoices> =
         synchronized(lock) {
-            plugins.values.mapNotNull { it.registrations[region] } to current
+            plugins.values.flatMap { entry -> entry.registrations.filterKeys { it.region == region }.values } to current
         }
 }
