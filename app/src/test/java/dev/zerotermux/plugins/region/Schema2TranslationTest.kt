@@ -5,6 +5,7 @@ import dev.zerotermux.plugins.EnvironmentActionContribution
 import dev.zerotermux.plugins.ExtraKeyAdditionContribution
 import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.ExtraKeysContribution
+import dev.zerotermux.plugins.InfoRowContribution
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PageContribution
 import dev.zerotermux.plugins.PanelContribution
@@ -311,5 +312,37 @@ class Schema2TranslationTest {
             translation.parts,
         )
         assertEquals(emptyList<RegionDeclaration>(), translation.declarations)
+    }
+
+
+    @Test
+    fun `info rows supply the environment details surface after the actions`() {
+        val translation = translate(
+            PluginContributions(
+                environmentActions = listOf(
+                    EnvironmentActionContribution("rename", text("Rename"), script = "scripts/rename.sh", panel = null),
+                ),
+                infoRows = listOf(InfoRowContribution("state", text("State"), "scripts/info.sh")),
+            ),
+        )
+        val supply = region(RegionContracts.EnvironmentDetails, ModifyResult)
+        assertEquals(
+            listOf(
+                Schema2Part(Schema2Key.EnvironmentActions, "rename", supply, runsScript = true),
+                Schema2Part(Schema2Key.InfoRows, "state", supply, runsScript = true),
+            ),
+            translation.parts,
+        )
+        assertEquals(
+            listOf(
+                declaration(
+                    RegionContracts.EnvironmentDetails,
+                    setOf(ModifyResult),
+                    "environmentActions.rename",
+                    "infoRows.state",
+                ),
+            ),
+            translation.declarations,
+        )
     }
 }
