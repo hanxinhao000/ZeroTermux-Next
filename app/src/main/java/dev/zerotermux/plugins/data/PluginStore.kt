@@ -478,6 +478,29 @@ internal class PluginStore(
         }
     }
 
+    /**
+     * Debug builds only: installs the plugin folder [dir] without packaging it by hand. The
+     * folder is zipped into [scratch] and then goes through [importPackage], so it meets the
+     * same checks as a picked `.ztplugin`. Release builds never reach this; the check keeps a
+     * wiring mistake from shipping the path.
+     */
+    suspend fun importDirectory(
+        dir: File,
+        scratch: File,
+        catalog: List<PluginDepNode> = emptyList(),
+    ): PluginImportResult = withContext(Dispatchers.IO) {
+        check(BuildConfig.DEBUG) { "importing a plugin folder is available in debug builds only" }
+        val zip = File(scratch, DIRECTORY_IMPORT_FILE)
+        try {
+            PluginPackages.packDirectory(dir, zip)?.let { failure ->
+                return@withContext PluginImportResult.Rejected(failure.rejectReason, failure.rejectDetail)
+            }
+            importPackage(zip, catalog)
+        } finally {
+            zip.delete()
+        }
+    }
+
     fun selectColorScheme(key: String?) {
         _colorSelection.value = key
         state.writeSelection(KEY_COLOR_SCHEME, key)
@@ -904,6 +927,7 @@ internal class PluginStore(
     private companion object {
         const val TAG = "PluginStore"
         const val PREFERENCES = "plugins"
+        const val DIRECTORY_IMPORT_FILE = "debug-folder-import.ztplugin"
         const val MANIFEST_FILE = "plugin.json"
         const val CURRENT_FILE = "current"
         const val PREVIOUS_FILE = "previous"
