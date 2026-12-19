@@ -1,0 +1,261 @@
+package dev.zerotermux.plugins.data
+
+import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.plugins.InstalledPlugin
+import dev.zerotermux.plugins.LocalizedText
+import dev.zerotermux.plugins.PluginContributions
+import dev.zerotermux.plugins.PluginManifest
+import dev.zerotermux.plugins.PluginRequires
+import dev.zerotermux.plugins.data.rpc.RpcCodes
+import dev.zerotermux.plugins.data.rpc.RpcError
+import dev.zerotermux.plugins.data.rpc.RpcResult
+import dev.zerotermux.plugins.region.RegionBehavior
+import dev.zerotermux.plugins.region.RegionBehavior.Cancel
+import dev.zerotermux.plugins.region.RegionBehavior.ModifyArgs
+import dev.zerotermux.plugins.region.RegionBehavior.Observe
+import dev.zerotermux.plugins.region.RegionCallOrigin
+import dev.zerotermux.plugins.region.RegionDeclaration
+import dev.zerotermux.plugins.region.RegionId
+import dev.zerotermux.plugins.region.RegionLinkForm
+import dev.zerotermux.plugins.region.RegionOrder
+import dev.zerotermux.plugins.region.RegionSource
+import dev.zerotermux.plugins.region.SessionStreamDirection
+import dev.zerotermux.plugins.region.SessionStreamDirection.Input
+import dev.zerotermux.plugins.region.SessionStreamDirection.Output
+import dev.zerotermux.plugins.region.StreamBudgets
+import dev.zerotermux.plugins.region.StreamRewrite
+import dev.zerotermux.plugins.runs.HookSkipReason
+import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The synchronous stream links (protocol 3, 6.9): who takes part, what each answer does to a
+ * chunk, and that every fault lets the chunk through as it was.
+ */
+class PluginSessionStreamsTest {
+
+    private val input = SessionStreamDirection.Input.region
+    private val output = SessionStreamDirection.Output.region
+    private val session = JSONObject().put("id", 12).put("environmentId", 7).put("title", JSONObject.NULL)
+
+    private fun plugin(id: String, enabled: Boolean = true) = InstalledPlugin(
+        manifest = PluginManifest(
+            id = id,
+            version = "1.0.0",
+            minAppVersion = 5,
+            name = LocalizedText(mapOf("en" to id)),
+            summary = LocalizedText(mapOf("en" to "Summary")),
+            description = LocalizedText(mapOf("en" to "Description")),
+            developer = "Example",
+            license = "Apache-2.0",
+            sourceUrl = "https://example.com/source",
+            environments = null,
+            capabilities = emptySet(),
+            requires = PluginRequires(),
+            contributions = PluginContributions(),
+            schema = 3,
+        ),
+        previousVersion = null,
+        enabled = enabled,
+        environments = null,
+    )
+
+    private class Runner : RegionLinkRunner {
+        val answers = mutableMapOf<String, suspend (JSONObject) -> RpcResult>()
+        val calls = CopyOnWriteArrayList<Pair<String, JSONObject>>()
+
+        override suspend fun prepare(pluginId: String, environmentId: Long, region: RegionId, budgetMs: Long): HookSkipReason? = null
+
+        override suspend fun invoke(pluginId: String, environmentId: Long, params: JSONObject): RpcResult {
+            calls += pluginId to params
+            return answers.getValue(pluginId)(params)
+        }
+
+        override suspend fun runScript(
+            plugin: InstalledPlugin,
+            environment: LinuxEnvironment,
+            script: String,
+            method: String,
+            params: JSONObject,
+        ): RpcResult = error("streams never run scripts")
+    }
+
+    private inner class Setup(vararg plugins: InstalledPlugin, budgets: StreamBudgets = StreamBudgets()) {
+        val registry = PluginRegionRegistry()
+        val runner = Runner()
+        var list = plugins.toList()
+        val streams = PluginSessionStreams(registry, { runner }, { list }, budgets, repairMode = { false })
+
+        fun declare(pluginId: String, vararg declarations: Pair<RegionId, Set<RegionBehavior>>) {
+            val result = registry.declare(
+                pluginId, 0L,
+                declarations.map { (region, may) -> RegionDeclaration(region, may, RegionOrder.Normal, RegionSource.Schema3, experimental = true) },
+            )
+            assertEquals(dev.zerotermux.plugins.region.RegionDeclareResult.Accepted, result)
+        }
+
+        fun register(pluginId: String, region: RegionId, vararg behaviors: RegionBehavior, sessions: Set<Long>? = null) {
+            registry.register(pluginId, region, behaviors.toSet(), environmentId = 7, sessions = sessions)
+        }
+
+        fun rewrite(direction: SessionStreamDirection, text: String, origin: RegionCallOrigin = RegionCallOrigin.Person) =
+            runBlocking { streams.rewrite(direction, 7, session, origin, 0, text.toByteArray()) }
+    }
+
+    private fun b64(text: String) = Base64.getEncoder().encodeToString(text.toByteArray())
+
+    private fun proceed(args: JSONObject? = null) =
+        RpcResult.Ok(JSONObject().put("outcome", "proceed").apply { args?.let { put("args", it) } })
+
+    private fun rewritten(params: JSONObject, text: String) =
+        proceed(JSONObject(params.getJSONObject("args").toString()).put("bytes", b64(text)))
+
+    private fun StreamRewrite.text(): String = String((this as StreamRewrite.Bytes).bytes)
+
+    @Test
+    fun `no link means no chain and the bytes as they were`() {
+        val setup = Setup(plugin("a"))
+        setup.declare("a", input to setOf(Observe, ModifyArgs))
+        assertFalse(setup.streams.linked(Input, 7, 12))
+        assertEquals("ls\r", setup.rewrite(Input, "ls\r").text())
+        assertTrue(setup.runner.calls.isEmpty())
+    }
+
+    @Test
+    fun `a rewriting link changes input and the next link sees its bytes`() {
+        val setup = Setup(plugin("a"), plugin("b"))
+        setup.declare("a", input to setOf(ModifyArgs))
+        setup.declare("b", input to setOf(ModifyArgs))
+        setup.register("a", input, ModifyArgs)
+        setup.register("b", input, ModifyArgs)
+        setup.runner.answers["a"] = { rewritten(it, "pwd\r") }
+        setup.runner.answers["b"] = { params ->
+            val seen = String(Base64.getDecoder().decode(params.getJSONObject("args").getString("bytes")))
+            rewritten(params, seen.uppercase())
+        }
+        assertTrue(setup.streams.linked(Input, 7, 12))
+        val outcome = setup.rewrite(Input, "ls\r")
+        assertEquals("PWD\r", outcome.text())
+        assertEquals(listOf("a", "b"), (outcome as StreamRewrite.Bytes).changedBy)
+        val params = setup.runner.calls.first().second
+        assertEquals("session.input@1", params.getString("region"))
+        assertEquals("person", params.getJSONObject("context").getString("origin"))
+        assertEquals(12, params.getJSONObject("context").getLong("sessionId"))
+        assertEquals(StreamBudgets().linkMs, params.getLong("deadlineMs"))
+        assertEquals(1, setup.streams.counts(12).getValue("a").inputRewritten)
+    }
+
+    @Test
+    fun `input can be dropped, output cannot`() {
+        val setup = Setup(plugin("a"))
+        setup.declare("a", input to setOf(Cancel), output to setOf(ModifyArgs))
+        setup.register("a", input, Cancel)
+        setup.register("a", output, ModifyArgs)
+        setup.runner.answers["a"] = { RpcResult.Ok(JSONObject().put("outcome", "cancel").put("reason", "no")) }
+        assertEquals(StreamRewrite.Cancelled("a"), setup.rewrite(Input, "rm -rf /\r"))
+        assertEquals("text", setup.rewrite(Output, "text").text())
+        assertEquals(1, setup.streams.counts(12).getValue("a").failed)
+    }
+
+    @Test
+    fun `answers outside the registration or the contract let the chunk through`() {
+        val setup = Setup(plugin("a"))
+        setup.declare("a", input to setOf(Observe, ModifyArgs, Cancel))
+        // Registered to cancel only: a rewrite is beyond it.
+        setup.register("a", input, Cancel)
+        setup.runner.answers["a"] = { rewritten(it, "other") }
+        assertEquals("ls", setup.rewrite(Input, "ls").text())
+        // Replacing a chunk is not offered at all.
+        setup.runner.answers["a"] = { RpcResult.Ok(JSONObject().put("outcome", "return").put("value", JSONObject())) }
+        assertEquals("ls", setup.rewrite(Input, "ls").text())
+        // The session record is read-only.
+        setup.register("a", input, ModifyArgs)
+        setup.runner.answers["a"] = { params ->
+            proceed(JSONObject(params.getJSONObject("args").toString()).put("session", JSONObject().put("id", 1).put("environmentId", 7)))
+        }
+        assertEquals("ls", setup.rewrite(Input, "ls").text())
+        setup.runner.answers["a"] = { proceed(JSONObject(it.getJSONObject("args").toString()).put("bytes", "not base64!")) }
+        assertEquals("ls", setup.rewrite(Input, "ls").text())
+        setup.runner.answers["a"] = { RpcResult.Error(RpcError(RpcCodes.INTERNAL_ERROR, "boom")) }
+        assertEquals("ls", setup.rewrite(Input, "ls").text())
+        setup.runner.answers["a"] = { RpcResult.Closed }
+        assertEquals("ls", setup.rewrite(Input, "ls").text())
+        assertEquals(6, setup.streams.counts(12).getValue("a").failed)
+    }
+
+    @Test
+    fun `a late link is let through and the next one still runs`() {
+        val setup = Setup(plugin("a"), plugin("b"), budgets = StreamBudgets(linkMs = 50))
+        setup.declare("a", output to setOf(ModifyArgs))
+        setup.declare("b", output to setOf(ModifyArgs))
+        setup.register("a", output, ModifyArgs)
+        setup.register("b", output, ModifyArgs)
+        setup.runner.answers["a"] = { awaitCancellation() }
+        setup.runner.answers["b"] = { rewritten(it, "seen by b") }
+        assertEquals("seen by b", setup.rewrite(Output, "raw").text())
+        assertEquals(1, setup.streams.counts(12).getValue("a").timedOut)
+        assertEquals(1L, setup.streams.latency(Output).chunks)
+    }
+
+    @Test
+    fun `only program links of this environment and session that rewrite take part`() {
+        val setup = Setup(plugin("a"), plugin("off", enabled = false), plugin("watch"), plugin("other"))
+        setup.declare("a", input to setOf(ModifyArgs))
+        setup.declare("off", input to setOf(ModifyArgs))
+        setup.declare("watch", input to setOf(Observe, ModifyArgs))
+        setup.declare("other", input to setOf(ModifyArgs))
+        setup.register("a", input, ModifyArgs, sessions = setOf(99))
+        setup.register("off", input, ModifyArgs)
+        setup.register("watch", input, Observe)
+        setup.registry.register("other", input, setOf(ModifyArgs), environmentId = 8)
+        assertFalse(setup.streams.linked(Input, 7, 12))
+        assertTrue(setup.streams.linked(Input, 7, 99))
+        // A translated or static link never joins a stream: only running programs do.
+        setup.registry.register("watch", input, setOf(ModifyArgs), environmentId = 7, form = RegionLinkForm.Translated)
+        assertFalse(setup.streams.linked(Input, 7, 12))
+    }
+
+    @Test
+    fun `a session that fell behind is bypassed until the links change`() {
+        val setup = Setup(plugin("a"))
+        setup.declare("a", output to setOf(ModifyArgs))
+        setup.register("a", output, ModifyArgs)
+        assertTrue(setup.streams.linked(Output, 7, 12))
+        setup.streams.fellBehind(Output, 7, 12)
+        assertFalse(setup.streams.linked(Output, 7, 12))
+        assertTrue(setup.streams.linked(Output, 7, 13))
+        setup.register("a", output, ModifyArgs)
+        assertTrue(setup.streams.linked(Output, 7, 12))
+    }
+
+    @Test
+    fun `observers are the programs observing output in the session`() {
+        val setup = Setup(plugin("a"), plugin("b"), plugin("off", enabled = false))
+        setup.declare("a", output to setOf(Observe))
+        setup.declare("b", output to setOf(Observe, ModifyArgs))
+        setup.declare("off", output to setOf(Observe))
+        setup.register("a", output, Observe)
+        setup.register("b", output, ModifyArgs)
+        setup.register("off", output, Observe)
+        assertEquals(setOf("a"), setup.streams.observers(7, 12))
+        assertEquals(emptySet<String>(), setup.streams.observers(8, 12))
+    }
+
+    @Test
+    fun `repair mode joins no stream`() {
+        val registry = PluginRegionRegistry()
+        val streams = PluginSessionStreams(registry, { Runner() }, { listOf(plugin("a")) }, repairMode = { true })
+        registry.declare("a", 0L, listOf(RegionDeclaration(input, setOf(ModifyArgs), RegionOrder.Normal, RegionSource.Schema3, true)))
+        registry.register("a", input, setOf(ModifyArgs), environmentId = 7)
+        assertFalse(streams.linked(Input, 7, 12))
+        assertArrayEquals(byteArrayOf(1), runBlocking { (streams.rewrite(Input, 7, session, RegionCallOrigin.Person, 0, byteArrayOf(1)) as StreamRewrite.Bytes).bytes })
+    }
+}
