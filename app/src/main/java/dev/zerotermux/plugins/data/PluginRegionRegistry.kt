@@ -8,6 +8,7 @@ import dev.zerotermux.plugins.region.RegionContracts
 import dev.zerotermux.plugins.region.RegionDeclaration
 import dev.zerotermux.plugins.region.RegionDeclareResult
 import dev.zerotermux.plugins.region.RegionId
+import dev.zerotermux.plugins.region.RegionLinkForm
 import dev.zerotermux.plugins.region.RegionRegisterResult
 import dev.zerotermux.plugins.region.RegionRegistration
 import dev.zerotermux.plugins.region.chainOrder
@@ -37,8 +38,14 @@ internal class PluginRegionRegistry(
         val registrations: Map<RegistrationKey, RegionRegistration>,
     )
 
-    /** A link is one per plugin, region and environment; null means every environment. */
-    private data class RegistrationKey(val region: RegionId, val environmentId: Long?)
+    /**
+     * A link is one per plugin, region and environment (null: every environment) and slot:
+     * translated contributions keep their replacing and their other link apart, and both
+     * apart from links the plugin's schema 3 entries or program make.
+     */
+    private data class RegistrationKey(val region: RegionId, val environmentId: Long?, val slot: Slot)
+
+    private enum class Slot { Link, Translated, TranslatedReplacer }
 
     private val lock = Any()
     private val plugins = HashMap<String, PluginRegions>()
@@ -87,6 +94,11 @@ internal class PluginRegionRegistry(
      * it declared. [environmentId] limits the link to one environment (a program instance's
      * registrations) and [sessions] to some of that environment's sessions; the default
      * reaches everything, as links always did. Links of different environments coexist.
+     *
+     * A [RegionLinkForm.Translated] link that replaces has its own slot: one schema 2 style
+     * declaration can stand for unrelated contributions, such as a runtime that replaces the
+     * start and a hook that watches it, and only the replacing one may compete with other
+     * replacers. Translations register those two parts as two links.
      */
     fun register(
         pluginId: String,
@@ -94,6 +106,7 @@ internal class PluginRegionRegistry(
         behaviors: Set<RegionBehavior>,
         environmentId: Long? = null,
         sessions: Set<Long>? = null,
+        form: RegionLinkForm = RegionLinkForm.Program,
     ): RegionRegisterResult {
         if (behaviors.isEmpty()) return RegionRegisterResult.NoBehaviors
         synchronized(lock) {
@@ -102,26 +115,30 @@ internal class PluginRegionRegistry(
             val beyond = behaviors - bound.may
             if (beyond.isNotEmpty()) return RegionRegisterResult.BeyondDeclaration(beyond)
             val registration = RegionRegistration(
-                pluginId, bound, behaviors.toSet(), entry.installedAt, environmentId, sessions?.toSet(),
+                pluginId, bound, behaviors.toSet(), entry.installedAt, environmentId, sessions?.toSet(), form,
             )
-            plugins[pluginId] = entry.copy(
-                registrations = entry.registrations + (RegistrationKey(region, environmentId) to registration),
-            )
+            val slot = when {
+                form != RegionLinkForm.Translated -> Slot.Link
+                registration.replaces -> Slot.TranslatedReplacer
+                else -> Slot.Translated
+            }
+            val key = RegistrationKey(region, environmentId, slot)
+            plugins[pluginId] = entry.copy(registrations = entry.registrations + (key to registration))
             return RegionRegisterResult.Registered(registration)
         }
     }
 
     /**
-     * Removes [pluginId]'s link in [region] for [environmentId] (null: the all-environment
-     * link); its declaration stays. False when there was none.
+     * Removes [pluginId]'s links in [region] for [environmentId] (null: the all-environment
+     * links); its declaration stays. False when there were none.
      */
     fun unregister(pluginId: String, region: RegionId, environmentId: Long? = null): Boolean = synchronized(lock) {
-        val entry = plugins[pluginId]
-        val key = RegistrationKey(region, environmentId)
-        if (entry == null || key !in entry.registrations) {
+        val entry = plugins[pluginId] ?: return false
+        val kept = entry.registrations.filterKeys { it.region != region || it.environmentId != environmentId }
+        if (kept.size == entry.registrations.size) {
             false
         } else {
-            plugins[pluginId] = entry.copy(registrations = entry.registrations - key)
+            plugins[pluginId] = entry.copy(registrations = kept)
             true
         }
     }

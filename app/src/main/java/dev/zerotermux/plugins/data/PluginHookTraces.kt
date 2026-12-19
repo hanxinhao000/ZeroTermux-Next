@@ -274,7 +274,7 @@ internal class PluginHookTraces(
 
     private companion object {
         const val TAG = "PluginHookTraces"
-        const val DIR_NAME = "plugin-hook-traces"
+        const val DIR_NAME = PLUGIN_HOOK_TRACES_DIR
         const val FORMAT_VERSION = 1
 
         /**
@@ -285,6 +285,9 @@ internal class PluginHookTraces(
         val ioScope = CoroutineScope(SupervisorJob() + serializedIo)
     }
 }
+
+/** The directory under the app's files directory that holds [PluginHookTraces]. */
+internal const val PLUGIN_HOOK_TRACES_DIR = "plugin-hook-traces"
 
 /** The production log for [PluginHookTraces]: a warning to logcat. */
 private fun logcatWarningTrace(tag: String, message: String, error: Throwable?) {

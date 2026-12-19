@@ -43,6 +43,10 @@ import dev.zerotermux.plugins.data.PluginEntryStore
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginLifecycleHooks
 import dev.zerotermux.plugins.data.PluginRegionChains
+import dev.zerotermux.plugins.data.FileRegionChoiceStore
+import dev.zerotermux.plugins.data.PLUGIN_HOOK_TRACES_DIR
+import dev.zerotermux.plugins.data.PluginHookTraces
+import dev.zerotermux.plugins.data.PluginRegionRegistry
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.plugins.data.PluginRuntimeCall
 import dev.zerotermux.plugins.data.PluginScriptRunner
@@ -199,6 +203,10 @@ internal class RealEnvironmentBackend(
         profiles = profiles.profiles,
         hooks = PluginLifecycleHooks(pluginRuntime),
         scope = scope,
+        registry = PluginRegionRegistry(
+            choiceStore = FileRegionChoiceStore(File(filesDir, FileRegionChoiceStore.FILE_NAME)),
+        ),
+        traces = PluginHookTraces(File(filesDir, PLUGIN_HOOK_TRACES_DIR))::record,
     )
 
     init {

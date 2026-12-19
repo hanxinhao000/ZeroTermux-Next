@@ -106,6 +106,7 @@ internal enum class HookForm(val wireName: String) {
 }
 
 internal enum class HookOrder(val wireName: String) {
+    Early("early"),
     Normal("normal"),
     Late("late"),
     ;
