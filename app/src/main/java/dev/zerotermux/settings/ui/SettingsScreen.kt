@@ -26,7 +26,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,6 +52,7 @@ import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.Reveal
+import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.INLINE_ICON_SIZE
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
@@ -99,8 +105,29 @@ internal fun SettingsPage(
     /** The version a found update would install; the About row then says so instead of the version. */
     newVersion: String? = null,
     onDebug: (() -> Unit)?,
+    /** Opens the app again in repair mode; asked first, since plugins stop for the session. */
+    onRepairMode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var confirmRepair by rememberSaveable { mutableStateOf(false) }
+    if (confirmRepair) {
+        AlertDialog(
+            onDismissRequest = { confirmRepair = false },
+            title = { Text(stringResource(R.string.repair_reopen_confirm)) },
+            text = { Text(stringResource(R.string.repair_reopen_body)) },
+            dismissButton = {
+                ActionTextButton(onClick = { confirmRepair = false }) { Text(stringResource(R.string.cancel)) }
+            },
+            confirmButton = {
+                ActionTextButton(
+                    onClick = {
+                        confirmRepair = false
+                        onRepairMode()
+                    },
+                ) { Text(stringResource(R.string.repair_reopen_action)) }
+            },
+        )
+    }
     CenteredList(modifier) {
         item {
             Column {
@@ -163,6 +190,7 @@ internal fun SettingsPage(
                     onClick = onAccessTemplates,
                 )
                 if (onDebug != null) AppActionRow(label = stringResource(R.string.debug_tools), onClick = onDebug)
+                AppActionRow(label = stringResource(R.string.repair_reopen), onClick = { confirmRepair = true })
                 AppActionRow(
                     label = stringResource(R.string.about),
                     value = newVersion?.let { stringResource(R.string.update_available, it) }

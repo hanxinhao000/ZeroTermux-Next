@@ -21,7 +21,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import dev.zerotermux.R
+import dev.zerotermux.common.AppActionRow
+import dev.zerotermux.common.AppInfoRow
+import dev.zerotermux.common.RepairSession
+import dev.zerotermux.common.Reveal
+import dev.zerotermux.common.facts
+import dev.zerotermux.common.relativeTime
+import dev.zerotermux.common.rememberNow
+import dev.zerotermux.plugins.LocalizedText
+import dev.zerotermux.plugins.RepairPlugin
+import dev.zerotermux.plugins.runs.PluginRunOutcome
+import dev.zerotermux.plugins.ui.resolve
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.RowGroup
@@ -44,19 +64,57 @@ internal fun RepairPage(
     environments: List<LinuxEnvironment>,
     repaired: Set<Long>,
     pluginsDisabled: Boolean,
+    session: RepairSession?,
+    /** The plugin an automatic session named, kept after it is uninstalled so the reason still reads. */
+    reasonPlugin: LocalizedText?,
+    suspects: List<RepairPlugin>,
     onRepair: (Long) -> Unit,
     onDisablePlugins: () -> Unit,
+    onDisableSuspect: (String) -> Unit,
+    onRollbackSuspect: (String) -> Unit,
+    onUninstallSuspect: (String) -> Unit,
+    onResetTerminal: () -> Unit,
+    onOpenRuns: () -> Unit,
+    onReport: (() -> Unit)?,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var terminalReset by rememberSaveable { mutableStateOf(false) }
+    var confirmReset by rememberSaveable { mutableStateOf(false) }
+    var uninstalling by rememberSaveable { mutableStateOf<String?>(null) }
     CenteredList(modifier) {
         item {
-            Text(
-                stringResource(R.string.repair_notice),
-                modifier = Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (session is RepairSession.Automatic) {
+                    val ids = session.repair.pluginIds
+                    Text(
+                        when {
+                            ids.isEmpty() -> stringResource(R.string.repair_auto_reason_startup)
+                            ids.size == 1 && reasonPlugin != null ->
+                                stringResource(R.string.repair_auto_reason_plugin, reasonPlugin.resolve())
+                            else -> stringResource(R.string.repair_auto_reason_plugins)
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+                Text(
+                    stringResource(R.string.repair_notice),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (suspects.isNotEmpty()) item(key = "suspects") {
+            RowGroup(stringResource(R.string.repair_auto_suspects), Modifier.animateItem()) {
+                suspects.forEach { plugin ->
+                    SuspectRow(
+                        plugin = plugin,
+                        onDisable = { onDisableSuspect(plugin.id) },
+                        onRollback = { onRollbackSuspect(plugin.id) },
+                        onUninstall = { uninstalling = plugin.id },
+                    )
+                }
+            }
         }
         if (environments.isNotEmpty()) item(key = "environments") {
             RowGroup(stringResource(R.string.repair_environments)) {
@@ -112,12 +170,155 @@ internal fun RepairPage(
                 )
             }
         }
+        item(key = "terminal") {
+            RowGroup(stringResource(R.string.repair_terminal)) {
+                RepairRow(
+                    leading = null,
+                    title = stringResource(R.string.repair_terminal_settings),
+                    detail = stringResource(
+                        if (terminalReset) R.string.repair_terminal_done else R.string.repair_terminal_detail,
+                    ),
+                    detailColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    action = if (terminalReset) null else R.string.repair_terminal_action,
+                    onAction = { confirmReset = true },
+                )
+            }
+        }
+        item(key = "records") {
+            RowGroup(stringResource(R.string.repair_records)) {
+                AppActionRow(label = stringResource(R.string.repair_run_records), onClick = onOpenRuns)
+                if (onReport != null) {
+                    AppActionRow(label = stringResource(R.string.repair_report), onClick = onReport)
+                }
+            }
+        }
         item(key = "exit") {
             Row(Modifier.fillMaxWidth().padding(top = 16.dp, end = 16.dp), horizontalArrangement = Arrangement.End) {
                 Button(onClick = onExit, elevation = null) { Text(stringResource(R.string.repair_exit)) }
             }
         }
     }
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text(stringResource(R.string.repair_terminal_confirm)) },
+            text = { Text(stringResource(R.string.repair_terminal_confirm_body)) },
+            dismissButton = {
+                ActionTextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.cancel)) }
+            },
+            confirmButton = {
+                ActionTextButton(
+                    onClick = {
+                        confirmReset = false
+                        terminalReset = true
+                        onResetTerminal()
+                    },
+                ) { Text(stringResource(R.string.repair_terminal_action)) }
+            },
+        )
+    }
+    // The name is read from the suspect still listed; the dialog closes if it is gone.
+    val target = suspects.firstOrNull { it.id == uninstalling }
+    if (uninstalling != null && target == null) uninstalling = null
+    if (target != null) {
+        val name = target.name.resolve()
+        AlertDialog(
+            onDismissRequest = { uninstalling = null },
+            title = { Text(stringResource(R.string.uninstall_confirm, name)) },
+            text = { Text(stringResource(R.string.uninstall_body)) },
+            dismissButton = {
+                ActionTextButton(onClick = { uninstalling = null }) { Text(stringResource(R.string.cancel)) }
+            },
+            confirmButton = {
+                ActionTextButton(
+                    onClick = {
+                        uninstalling = null
+                        onUninstallSuspect(target.id)
+                    },
+                    contentColor = MaterialTheme.colorScheme.error,
+                ) { Text(stringResource(R.string.uninstall)) }
+            },
+        )
+    }
+}
+
+/** One plugin an automatic session names: what it is, and the three ways to stop it from running. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SuspectRow(
+    plugin: RepairPlugin,
+    onDisable: () -> Unit,
+    onRollback: () -> Unit,
+    onUninstall: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
+        Text(plugin.name.resolve(), style = MaterialTheme.typography.bodyLarge)
+        StateSwap(targetState = plugin.enabled to plugin.version, label = "suspect detail") { (enabled, version) ->
+            Text(
+                facts(
+                    stringResource(R.string.plugin_version, version),
+                    if (enabled) null else stringResource(R.string.plugin_disabled),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Reveal(plugin.enabled, label = "suspect disable") {
+                ActionTextButton(onClick = onDisable) { Text(stringResource(R.string.plugin_disable)) }
+            }
+            // A previous version exists only after an update; without one there is nothing to go back to.
+            plugin.previousVersion?.let { previous ->
+                ActionTextButton(onClick = onRollback) {
+                    Text(stringResource(R.string.repair_suspect_rollback, previous))
+                }
+            }
+            ActionTextButton(onClick = onUninstall, contentColor = MaterialTheme.colorScheme.error) {
+                Text(stringResource(R.string.uninstall))
+            }
+        }
+    }
+}
+
+/** The plugin script calls of the last while, newest first, read from the run records. */
+@Composable
+internal fun RepairRunsPage(runs: List<RepairRun>?, modifier: Modifier = Modifier) {
+    val now = rememberNow()
+    StateSwap(targetState = runs?.isEmpty(), modifier = modifier.fillMaxWidth(), label = "repair runs") { empty ->
+        when (empty) {
+            null -> Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.TopCenter) {
+                CircularProgressIndicator()
+            }
+            true -> Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.TopCenter) {
+                Text(
+                    stringResource(R.string.repair_runs_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            false -> CenteredList(Modifier) {
+                item {
+                    RowGroup(null) {
+                        runs.orEmpty().forEach { run ->
+                            val record = run.record
+                            AppInfoRow(
+                                label = run.plugin.resolve(),
+                                value = stringResource(outcomeLabel(record.outcome)),
+                                supporting = facts(relativeTime(record.startedAt, now), record.error?.lineSequence()?.firstOrNull()),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun outcomeLabel(outcome: PluginRunOutcome): Int = when (outcome) {
+    PluginRunOutcome.Succeeded -> R.string.repair_run_succeeded
+    PluginRunOutcome.Failed -> R.string.repair_run_failed
+    PluginRunOutcome.Cancelled -> R.string.repair_run_cancelled
+    PluginRunOutcome.Interrupted -> R.string.repair_run_interrupted
 }
 
 @Composable

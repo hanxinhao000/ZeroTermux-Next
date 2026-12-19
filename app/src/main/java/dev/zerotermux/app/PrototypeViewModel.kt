@@ -129,6 +129,14 @@ import dev.zerotermux.plugins.panelItems
 import dev.zerotermux.plugins.panelResponseOptions
 import dev.zerotermux.plugins.pluginPageEvent
 import dev.zerotermux.plugins.toPluginResponse
+import dev.zerotermux.common.RepairMode
+import dev.zerotermux.common.RepairSession
+import dev.zerotermux.plugins.RepairPlugin
+import dev.zerotermux.report.ProblemKind
+import dev.zerotermux.report.ReportDetail
+import dev.zerotermux.report.ReportPlugin
+import dev.zerotermux.report.pluginReportDraft
+import dev.zerotermux.repair.RepairRun
 import dev.zerotermux.report.ProblemReportDraft
 import dev.zerotermux.report.ProblemReportSession
 import dev.zerotermux.report.SendState
@@ -540,6 +548,110 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         if (!plugins.inRepair) return
         plugins.exitRepair()
         backend.resumeInstalls()
+        repairSuspectsState.value = emptyList()
+        repairReasonState.value = null
+        repairRunsState.value = null
+    }
+
+    /** How the running repair session began; null outside repair mode. */
+    val repairSession: StateFlow<RepairSession?> = RepairMode.session
+
+    private val repairSuspectsState = MutableStateFlow<List<RepairPlugin>>(emptyList())
+
+    /** The plugins an automatic repair session names that are still installed, latest suspect first. */
+    val repairSuspects: StateFlow<List<RepairPlugin>> = repairSuspectsState.asStateFlow()
+
+    private val repairReasonState = MutableStateFlow<LocalizedText?>(null)
+
+    /** The name of the one plugin an automatic session named, once read. */
+    val repairReasonPlugin: StateFlow<LocalizedText?> = repairReasonState.asStateFlow()
+
+    private val repairRunsState = MutableStateFlow<List<RepairRun>?>(null)
+
+    /** The latest plugin script calls of every installed plugin; null until read. */
+    val repairRuns: StateFlow<List<RepairRun>?> = repairRunsState.asStateFlow()
+
+    /** Reads the suspects from disk; repair mode publishes no plugin list to take them from. */
+    fun loadRepairSuspects() {
+        val ids = (RepairMode.session.value as? RepairSession.Automatic)?.repair?.pluginIds.orEmpty()
+        viewModelScope.launch {
+            val found = plugins.repairPlugins(ids)
+            // The reason names the plugin as it was found first, so uninstalling it later
+            // does not turn the sentence into a generic one.
+            if (ids.size == 1 && repairReasonState.value == null) repairReasonState.value = found.firstOrNull()?.name
+            repairSuspectsState.value = found
+        }
+    }
+
+    fun disableRepairSuspect(id: String) {
+        plugins.setEnabled(id, false)
+        loadRepairSuspects()
+    }
+
+    fun rollbackRepairSuspect(id: String) {
+        viewModelScope.launch {
+            plugins.rollback(id)
+            loadRepairSuspects()
+        }
+    }
+
+    fun uninstallRepairSuspect(id: String) {
+        viewModelScope.launch {
+            plugins.uninstall(id).join()
+            loadRepairSuspects()
+        }
+    }
+
+    fun resetTerminalSettings() = plugins.resetTerminalSettings()
+
+    fun loadRepairRuns() {
+        viewModelScope.launch {
+            repairRunsState.value = plugins.repairPlugins(null)
+                .flatMap { plugin ->
+                    pluginRunRecords.list(plugin.id).map { RepairRun(plugin.name, it) }
+                }
+                .sortedByDescending { it.record.startedAt }
+                .take(REPAIR_RUN_LIMIT)
+        }
+    }
+
+    fun clearRepairRuns() {
+        repairRunsState.value = null
+    }
+
+    /**
+     * The report of a repair session, handed to [onReady]: the plugin first named as a
+     * suspect with its version, and the outcome words of its latest calls. Only ids, kinds
+     * and outcomes go in; what a script printed never does.
+     */
+    fun prepareRepairReport(onReady: (ProblemReportDraft) -> Unit) {
+        viewModelScope.launch {
+            val automatic = (RepairMode.session.value as? RepairSession.Automatic)?.repair
+            val suspect = repairSuspectsState.value.firstOrNull()
+            val summary = suspect?.let { plugin ->
+                pluginRunRecords.list(plugin.id).take(REPAIR_REPORT_RECORDS).joinToString("\n") { record ->
+                    listOfNotNull(
+                        record.kind.wireName,
+                        record.outcome.wireName,
+                        record.failureKind?.name?.lowercase(),
+                        record.exitCode?.let { "exit $it" },
+                    ).joinToString(" ")
+                }
+            }.orEmpty()
+            val draft = if (suspect != null) {
+                pluginReportDraft("repair_mode", ReportPlugin(suspect.id, suspect.version), null)
+            } else {
+                ProblemReportDraft(
+                    kind = ProblemKind.Crash,
+                    code = if (automatic != null) "crash.repair_automatic" else "crash.repair_manual",
+                )
+            }
+            onReady(
+                if (summary.isEmpty()) draft else draft.copy(
+                    detail = ReportDetail(step = "records", su = null, exit = null, output = summary),
+                ),
+            )
+        }
     }
 
     /**
@@ -1662,6 +1774,8 @@ internal sealed interface SshConnectResult {
     data class EditHost(val hostId: String) : SshConnectResult
 }
 
+private const val REPAIR_RUN_LIMIT = 100
+private const val REPAIR_REPORT_RECORDS = 5
 private const val COPY_BUFFER_BYTES = 64 * 1024
 
 private const val BACKUP_IO_TAG = "BackupIO"

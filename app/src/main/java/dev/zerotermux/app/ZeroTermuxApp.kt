@@ -134,6 +134,7 @@ import dev.zerotermux.plugins.ui.pluginResultText
 import dev.zerotermux.plugins.ui.resolve
 import dev.zerotermux.plugins.ui.toEntry
 import dev.zerotermux.repair.RepairPage
+import dev.zerotermux.repair.RepairRunsPage
 import dev.zerotermux.report.ProblemReportDraft
 import dev.zerotermux.report.aiReportDraft
 import dev.zerotermux.report.environmentRecordsReportDraft
@@ -633,6 +634,10 @@ internal fun ZeroTermuxApp(
     val shortcutRequest by model.shortcutRequest.collectAsStateWithLifecycle()
     val pluginOpenRequest by model.pluginOpenRequest.collectAsStateWithLifecycle()
     val pluginsRepairing by model.plugins.repairing.collectAsStateWithLifecycle()
+    val repairSession by model.repairSession.collectAsStateWithLifecycle()
+    val repairSuspects by model.repairSuspects.collectAsStateWithLifecycle()
+    val repairReasonPlugin by model.repairReasonPlugin.collectAsStateWithLifecycle()
+    val repairRuns by model.repairRuns.collectAsStateWithLifecycle()
     LaunchedEffect(shortcutRequest) {
         val request = shortcutRequest ?: return@LaunchedEffect
         model.shortcutRequest.value = null
@@ -691,6 +696,7 @@ internal fun ZeroTermuxApp(
                 // this unloads every plugin for the session without touching saved choices.
                 // The store is process-wide, so the backend and task scheduler go dormant too.
                 model.plugins.enterRepair()
+                model.loadRepairSuspects()
                 nav.page = Page.Repair
             }
         }
@@ -1014,6 +1020,7 @@ internal fun ZeroTermuxApp(
                 Page.RuntimeProfileDetail, Page.TerminalSettings, Page.Community, Page.Appearance, Page.TerminalColors, Page.AccessTemplates, Page.AccessTemplateDetail,
                 Page.Mcp, Page.McpService, Page.McpServicePermission, Page.RemoteAccess, Page.RemoteAccessPermission -> settingsTitle(key.page)
                 Page.Repair -> stringResource(R.string.repair_mode)
+                Page.RepairRuns -> stringResource(R.string.repair_run_records)
                 Page.Creation -> stringResource(R.string.create_environment_title)
                 Page.Details -> stringResource(R.string.environment_details)
                 Page.PluginDetail -> stringResource(R.string.plugin_details)
@@ -1487,10 +1494,25 @@ internal fun ZeroTermuxApp(
                         },
                         modifier = modifier,
                     )
+                    Page.RepairRuns -> RepairRunsPage(runs = repairRuns, modifier = modifier)
                     Page.Repair -> RepairPage(
                         environments = snapshot.environments,
                         repaired = repairedIds.toSet(),
                         pluginsDisabled = pluginsDisabled,
+                        session = repairSession,
+                        reasonPlugin = repairReasonPlugin,
+                        suspects = repairSuspects,
+                        onDisableSuspect = model::disableRepairSuspect,
+                        onRollbackSuspect = model::rollbackRepairSuspect,
+                        onUninstallSuspect = model::uninstallRepairSuspect,
+                        onResetTerminal = model::resetTerminalSettings,
+                        onOpenRuns = {
+                            model.loadRepairRuns()
+                            nav.open(Page.RepairRuns)
+                        },
+                        onReport = if (reportConfigured) {
+                            { model.prepareRepairReport(::openReport) }
+                        } else null,
                         onRepair = {
                             model.backend.repair(it)
                             repairedIds = repairedIds + it

@@ -220,6 +220,7 @@ internal fun SettingsRoute(
             onAbout = { nav.page = Page.About },
             newVersion = (model.appUpdate.collectAsStateWithLifecycle().value as? AppUpdate.Available)?.release?.versionName,
             onDebug = { nav.page = Page.Debug }.takeIf { isDebugBuild },
+            onRepairMode = { model.shortcutRequest.value = ShortcutRequest(ShortcutAction.Repair) },
             modifier = modifier,
         )
         Page.RuntimeProfiles -> RuntimeProfilesPage(
