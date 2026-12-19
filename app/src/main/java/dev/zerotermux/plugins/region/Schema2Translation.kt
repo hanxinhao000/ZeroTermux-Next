@@ -17,17 +17,30 @@ internal enum class Schema2Key(val key: String, val kind: ContributionKind?) {
     ExtraKeyAdditions("extraKeyAdditions", ContributionKind.ExtraKeys),
     TerminalActions("terminalActions", ContributionKind.TerminalAction),
     EnvironmentActions("environmentActions", ContributionKind.EnvironmentAction),
+    Panels("panels", ContributionKind.Panel),
+}
+
+/**
+ * A host facility a schema 2 key reaches outside the regions (research 3.2): what the new
+ * architecture keeps as a host API rather than a flow point plugins take part in.
+ */
+internal enum class Schema2Facility(val wireName: String) {
+    /** The plugin's own pages and panels, which the app draws with its own components. */
+    PluginInterface("plugin-interface"),
 }
 
 /** What one translated contribution becomes. */
 internal sealed interface Schema2Use {
     /** A link in [region] that uses [behavior]. */
     data class Region(val region: RegionId, val behavior: RegionBehavior) : Schema2Use
+
+    data class Facility(val facility: Schema2Facility) : Schema2Use
 }
 
 /**
  * One translated contribution: [key] and [entry] name it in the manifest, [use] is what it
- * became. A contribution that reaches two regions yields one part for each.
+ * became. A contribution that reaches two regions, or a region and a facility, yields one
+ * part for each.
  */
 internal data class Schema2Part(
     val key: Schema2Key,
@@ -93,6 +106,9 @@ internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
         contributions.environmentActions.forEach {
             add(supplying(Schema2Key.EnvironmentActions, it.id, RegionContracts.EnvironmentDetails, it.script != null))
         }
+        contributions.panels.forEach {
+            add(using(Schema2Key.Panels, it.id, Schema2Facility.PluginInterface, runsScript = true))
+        }
     }
     return Schema2Translation(manifest.id, parts)
 }
@@ -101,10 +117,13 @@ internal fun translateSchema2(manifest: PluginManifest): Schema2Translation {
 private fun supplying(key: Schema2Key, entry: String?, surface: RegionContract, runsScript: Boolean) =
     Schema2Part(key, entry, Schema2Use.Region(surface.id, RegionBehavior.ModifyResult), runsScript)
 
+private fun using(key: Schema2Key, entry: String?, facility: Schema2Facility, runsScript: Boolean) =
+    Schema2Part(key, entry, Schema2Use.Facility(facility), runsScript)
+
 /**
  * The translation as stable text for golden files, one item per line: each region with the
- * behaviors its declaration allows, then the parts behind it in translation order. A part
- * line ends in `script` when the part runs one.
+ * behaviors its declaration allows, then the parts behind it in translation order; then each
+ * facility with its parts. A part line ends in `script` when the part runs one.
  */
 internal fun Schema2Translation.describe(): String = buildString {
     append("plugin ").append(pluginId).append('\n')
@@ -116,6 +135,16 @@ internal fun Schema2Translation.describe(): String = buildString {
             val use = part.use as? Schema2Use.Region ?: continue
             if (use.region != declaration.region) continue
             append("  ").append(part.path).append(' ').append(use.behavior.wireName)
+            if (part.runsScript) append(" script")
+            append('\n')
+        }
+    }
+    for (facility in Schema2Facility.entries) {
+        val users = parts.filter { (it.use as? Schema2Use.Facility)?.facility == facility }
+        if (users.isEmpty()) continue
+        append("facility ").append(facility.wireName).append('\n')
+        for (part in users) {
+            append("  ").append(part.path)
             if (part.runsScript) append(" script")
             append('\n')
         }

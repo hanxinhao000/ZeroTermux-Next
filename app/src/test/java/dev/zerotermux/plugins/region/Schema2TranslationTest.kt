@@ -6,6 +6,7 @@ import dev.zerotermux.plugins.ExtraKeyAdditionContribution
 import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.ExtraKeysContribution
 import dev.zerotermux.plugins.LocalizedText
+import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PluginContributions
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginRequires
@@ -253,6 +254,37 @@ class Schema2TranslationTest {
                 ),
             ),
             translation.declarations,
+        )
+    }
+
+    @Test
+    fun `panels are the plugin's own interface`() {
+        val translation = translate(
+            PluginContributions(
+                panels = listOf(
+                    PanelContribution("form-panel", text("Form"), schema = "panels/form.json", script = "scripts/form.sh"),
+                    PanelContribution("list-panel", text("List"), schema = "panels/list.json", script = "scripts/list.sh"),
+                ),
+            ),
+        )
+        val own = Schema2Use.Facility(Schema2Facility.PluginInterface)
+        assertEquals(
+            listOf(
+                Schema2Part(Schema2Key.Panels, "form-panel", own, runsScript = true),
+                Schema2Part(Schema2Key.Panels, "list-panel", own, runsScript = true),
+            ),
+            translation.parts,
+        )
+        assertEquals(emptyList<RegionDeclaration>(), translation.declarations)
+        assertEquals(
+            """
+            plugin dev.example.translated
+            facility plugin-interface
+              panels.form-panel script
+              panels.list-panel script
+
+            """.trimIndent(),
+            translation.describe(),
         )
     }
 }
