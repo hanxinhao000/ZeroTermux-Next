@@ -41,7 +41,13 @@ internal data class AccessListenerStatus(
     val lastConnectedAt: Long?,
     /** Why an enabled listener is not running; null while running or disabled. */
     val error: AccessListenerError?,
-)
+) {
+    /**
+     * Whether the listener keeps the foreground service up: switched on and not held by
+     * repair mode, which ends with the session and needs no process kept alive meanwhile.
+     */
+    val serving: Boolean get() = enabled && error != AccessListenerError.RepairMode
+}
 
 /** Why an enabled listener cannot run; the settings page maps each to its own wording. */
 internal enum class AccessListenerError {
@@ -59,4 +65,7 @@ internal enum class AccessListenerError {
 
     /** The sockets bound but an accept loop died; the listener is half-dead until rebound. */
     AcceptFailed,
+
+    /** Repair mode is on; the listener binds again when the session ends. */
+    RepairMode,
 }

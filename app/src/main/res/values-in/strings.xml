@@ -1066,6 +1066,7 @@
     <string name="access_no_network">Tidak ada jaringan yang bisa dipakai. Sambungkan ke Wi-Fi atau nyalakan hotspot, layanan akan mulai sendiri.</string>
     <string name="access_bind_failed">Port %1$d sedang dipakai, layanan tidak dapat dimulai.</string>
     <string name="access_accept_failed">Layanan berhenti tanpa diduga. Matikan lalu nyalakan lagi.</string>
+    <string name="access_repair_mode">Dijeda dalam mode perbaikan. Layanan mulai lagi saat Anda keluar dari mode perbaikan.</string>
     <string name="remote_access_certificate_regenerate">Buat ulang sertifikat</string>
     <string name="remote_access_certificate_regenerate_body">Browser yang sudah dipasangkan tetap terpasang, tetapi saat membuka halaman berikutnya harus memeriksa dan memercayai sidik jari sertifikat yang baru.</string>
     <string name="remote_access_certificate_regenerate_confirm">Buat ulang</string>

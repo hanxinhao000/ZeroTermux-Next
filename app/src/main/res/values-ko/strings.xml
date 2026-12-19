@@ -1066,6 +1066,7 @@
     <string name="access_no_network">사용할 수 있는 네트워크가 없습니다. Wi-Fi에 연결하거나 핫스팟을 켜면 자동으로 시작됩니다.</string>
     <string name="access_bind_failed">포트 %1$d이(가) 사용 중이어서 서비스를 시작할 수 없습니다.</string>
     <string name="access_accept_failed">서비스가 예기치 않게 중지되었습니다. 껐다가 다시 켜 주세요.</string>
+    <string name="access_repair_mode">복구 모드에서는 일시 중지됩니다. 복구 모드를 종료하면 자동으로 시작됩니다.</string>
     <string name="remote_access_certificate_regenerate">인증서 다시 생성</string>
     <string name="remote_access_certificate_regenerate_body">이미 페어링된 브라우저는 페어링이 유지되지만, 다음에 페이지를 열 때 새 인증서 지문을 확인하고 신뢰해야 합니다.</string>
     <string name="remote_access_certificate_regenerate_confirm">다시 생성</string>

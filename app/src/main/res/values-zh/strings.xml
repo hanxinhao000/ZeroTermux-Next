@@ -1176,6 +1176,7 @@
     <string name="access_no_network">没有可用的网络。连接 Wi-Fi 或打开热点后会自动启动。</string>
     <string name="access_bind_failed">端口 %1$d 已被占用，服务无法启动。</string>
     <string name="access_accept_failed">服务意外停止。关闭后重新打开即可恢复。</string>
+    <string name="access_repair_mode">修复模式下暂停，退出修复模式后会自动启动。</string>
     <string name="remote_access_certificate_regenerate">重新生成证书</string>
     <string name="remote_access_certificate_regenerate_body">已配对的浏览器仍保持配对，下次打开网页时需要核对并信任新的证书指纹。</string>
     <string name="remote_access_certificate_regenerate_confirm">重新生成</string>

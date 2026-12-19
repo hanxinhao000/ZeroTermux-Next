@@ -1066,6 +1066,7 @@
     <string name="access_no_network">使用できるネットワークがありません。Wi-Fi に接続するかテザリングをオンにすると自動で起動します。</string>
     <string name="access_bind_failed">ポート %1$d は使用中のため、サービスを起動できません。</string>
     <string name="access_accept_failed">サービスが予期せず停止しました。オフにしてから再度オンにしてください。</string>
+    <string name="access_repair_mode">修復モードでは一時停止しています。修復モードを終了すると自動で起動します。</string>
     <string name="remote_access_certificate_regenerate">証明書を再生成</string>
     <string name="remote_access_certificate_regenerate_body">ペアリング済みのブラウザーはそのまま使えますが、次にページを開くときに新しい証明書のフィンガープリントを確認して信頼する必要があります。</string>
     <string name="remote_access_certificate_regenerate_confirm">再生成</string>

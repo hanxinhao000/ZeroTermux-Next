@@ -1239,6 +1239,7 @@
     <string name="access_no_network">No usable network. Connect to Wi-Fi or turn on the hotspot, and it starts by itself.</string>
     <string name="access_bind_failed">Port %1$d is in use, so the service cannot start.</string>
     <string name="access_accept_failed">The service stopped unexpectedly. Turn it off and on again.</string>
+    <string name="access_repair_mode">Paused in repair mode. It starts again when you leave repair mode.</string>
     <string name="remote_access_certificate_regenerate">Regenerate certificate</string>
     <string name="remote_access_certificate_regenerate_body">Browsers already paired stay paired, but the next time they open the page they have to check and trust the new certificate fingerprint.</string>
     <string name="remote_access_certificate_regenerate_confirm">Regenerate</string>

@@ -1066,6 +1066,7 @@
     <string name="access_no_network">Aucun réseau utilisable. Connectez-vous au Wi-Fi ou activez le point d\'accès, et le service démarre de lui-même.</string>
     <string name="access_bind_failed">Le port %1$d est déjà utilisé, le service ne peut pas démarrer.</string>
     <string name="access_accept_failed">Le service s\'est arrêté de façon inattendue. Désactivez-le puis réactivez-le.</string>
+    <string name="access_repair_mode">En pause en mode réparation. Le service redémarre quand vous quittez le mode réparation.</string>
     <string name="remote_access_certificate_regenerate">Régénérer le certificat</string>
     <string name="remote_access_certificate_regenerate_body">Les navigateurs déjà associés le restent, mais à la prochaine ouverture de la page ils doivent vérifier et approuver la nouvelle empreinte du certificat.</string>
     <string name="remote_access_certificate_regenerate_confirm">Régénérer</string>

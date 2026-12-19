@@ -67,7 +67,7 @@ internal object AccessServers {
         scope.launch {
             access.status.collect { status ->
                 val intent = Intent(app, AccessServerService::class.java)
-                if (status.mcp.enabled || status.remoteAccess.enabled) {
+                if (status.mcp.serving || status.remoteAccess.serving) {
                     ContextCompat.startForegroundService(app, intent)
                 } else {
                     app.stopService(intent)
