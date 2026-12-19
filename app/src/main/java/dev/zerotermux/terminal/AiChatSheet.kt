@@ -72,6 +72,7 @@ import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
 import java.text.NumberFormat
 import kotlinx.coroutines.launch
+import dev.zerotermux.common.appBottomSheetInsets
 
 /**
  * The session's AI conversation, opened from the AI button or by tapping the agent bar: what
@@ -123,6 +124,7 @@ internal fun AiChatSheet(
         onDismissRequest = onDismiss,
         // Always fully open: a half-open sheet would push the message field off screen.
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        contentWindowInsets = appBottomSheetInsets,
     ) {
         Column(
             Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)

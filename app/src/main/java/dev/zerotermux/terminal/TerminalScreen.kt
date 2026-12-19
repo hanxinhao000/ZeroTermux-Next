@@ -50,7 +50,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -136,6 +135,8 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.zerotermux.ai.AiFailure
 import androidx.compose.foundation.layout.PaddingValues
+import dev.zerotermux.common.appSystemBars
+import dev.zerotermux.common.appBottomSheetInsets
 
 /** Terminal colors stay dark in both themes, as in Termux, so output reads the same everywhere. */
 internal val TerminalBackground = Color(0xFF15161B)
@@ -339,7 +340,7 @@ internal fun TerminalScreen(
     //   terminal underneath like a curtain without leaving TUI footers stranded mid-screen.
     val imeInsets = WindowInsets.ime
     val imeTargetInsets = WindowInsets.imeAnimationTarget
-    val navInsets = WindowInsets.navigationBars
+    val navInsets = WindowInsets.appSystemBars
     var terminalImeBottomPx by remember { mutableIntStateOf(imeTargetInsets.getBottom(density)) }
     var imeShowing by remember { mutableStateOf(false) }
     var imeHiding by remember { mutableStateOf(false) }
@@ -875,7 +876,11 @@ internal fun TerminalScreen(
     if (showSessions) {
         val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val now = rememberNow()
-        ModalBottomSheet(onDismissRequest = { showSessions = false }, sheetState = state) {
+        ModalBottomSheet(
+            onDismissRequest = { showSessions = false },
+            sheetState = state,
+            contentWindowInsets = appBottomSheetInsets,
+        ) {
             Column(
                 Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
                     .animateContentSize(tween(SHORT_UI_TRANSITION_MS)),

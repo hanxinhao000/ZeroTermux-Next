@@ -111,6 +111,7 @@ import dev.zerotermux.plugins.pluginPageRowsAndOptions
 import dev.zerotermux.plugins.submittedPluginPageValues
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import dev.zerotermux.common.appBottomSheetInsets
 
 /**
  * A plugin's interface as one bottom sheet (doc/plugins.md, "插件界面"): component-model pages
@@ -309,6 +310,7 @@ internal fun PluginPageSheet(
         ModalBottomSheet(
             onDismissRequest = onDismiss,
             sheetState = state,
+            contentWindowInsets = appBottomSheetInsets,
             // Back steps through the stack like any page stack; leaving the last entry closes the sheet.
             properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
         ) {

@@ -166,6 +166,8 @@ import dev.zerotermux.plugins.PluginTerminalApply
 import androidx.compose.runtime.key
 import dev.zerotermux.access.ui.McpConfirmationDialog
 import dev.zerotermux.common.facts
+import androidx.compose.foundation.layout.WindowInsets
+import dev.zerotermux.common.appSystemBars
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1260,6 +1262,7 @@ internal fun ZeroTermuxApp(
                 val showSideRail = useSideRail && key.page == null
                 val layoutDirection = LocalLayoutDirection.current
                 Scaffold(
+                contentWindowInsets = WindowInsets.appSystemBars,
                 topBar = {
                     AppTopBar(
                         title = if (selectionVisible) {

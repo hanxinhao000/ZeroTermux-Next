@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,7 +28,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,6 +60,8 @@ import dev.zerotermux.common.actionSelection
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.settings.Destination
 import androidx.compose.ui.geometry.Rect
+import dev.zerotermux.common.appBottomBar
+import dev.zerotermux.common.appSystemBars
 
 @Composable
 internal fun EnvironmentNavigation(selected: Destination, onSelect: (Destination) -> Unit) {
@@ -74,7 +74,7 @@ internal fun EnvironmentNavigation(selected: Destination, onSelect: (Destination
 
     Surface(color = colors.surfaceContainer) {
         BoxWithConstraints(
-            Modifier.fillMaxWidth().windowInsetsPadding(NavigationBarDefaults.windowInsets),
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.appBottomBar),
         ) {
             val tabWidth = maxWidth / Destination.entries.size
             val labelWidths = labels.map { measurer.measure(it, widestStyle, softWrap = false).size.width }
@@ -232,7 +232,7 @@ internal fun NavigationRailSlot(
     content: @Composable () -> Unit,
 ) {
     val railWidth = rememberRailWidth()
-    val railInsets = WindowInsets.navigationBars
+    val railInsets = WindowInsets.appSystemBars
         .only(WindowInsetsSides.Start + WindowInsetsSides.Bottom)
         .union(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
     Surface(
