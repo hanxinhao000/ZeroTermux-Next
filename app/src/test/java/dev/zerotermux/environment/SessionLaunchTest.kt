@@ -848,4 +848,51 @@ class SessionLaunchTest {
     }
 
     // endregion
+
+    // region session.open@1 starts
+
+    @Test
+    fun aChangedStartRunsItsCommandDirectoryAndVariablesInPRoot() {
+        val start = SessionStart(listOf("/bin/sh", "-c", "exec tmux"), "/srv/app", mapOf("HOME" to home, "WORKSPACE" to "/srv/app"))
+        val args = sessionLaunch(
+            environment(RuntimeKind.PRoot), profile(RuntimeKind.PRoot), paths(), rootfs, home, bash, start = start,
+        ).arguments
+        assertEquals(listOf("/bin/sh", "-c", "exec tmux"), args.takeLast(3))
+        assertEquals("/srv/app", args[args.indexOf("-w") + 1])
+        assertTrue("WORKSPACE=/srv/app" in args)
+    }
+
+    @Test
+    fun anUnchangedStartIsTheUsualLaunch() {
+        val usual = launch(RuntimeKind.ChrootNg)
+        val start = SessionStart(listOf(bash, "-l"), null, mapOf("HOME" to home, "SHELL" to bash) + dev.zerotermux.runtime.data.ZtLib.env(termux = false))
+        val same = sessionLaunch(
+            environment(RuntimeKind.ChrootNg), profile(RuntimeKind.ChrootNg), paths(), rootfs, home, bash, start = start,
+        )
+        assertEquals(usual, same)
+    }
+
+    @Test
+    fun aChangedStartMovesTheTermuxWorkingDirectory() {
+        val shell = "$TERMUX_PREFIX/bin/bash"
+        val start = SessionStart(listOf(shell), "/data/data/com.termux/files/home/project", mapOf("SHELL" to shell))
+        val args = sessionLaunch(
+            environment(RuntimeKind.Termux), null, paths(), "", "/", shell, start = start,
+        ).arguments
+        assertEquals("/data/data/com.termux/files/home/project", args[args.indexOf("-w") + 1])
+        assertEquals(shell, args.last())
+    }
+
+    @Test
+    fun startsTheHostCannotLaunchSayWhy() {
+        assertNull(SessionStart(listOf("/bin/sh"), "/root", mapOf("A" to "b")).problem())
+        assertTrue(SessionStart(emptyList(), null, emptyMap()).problem() != null)
+        assertTrue(SessionStart(listOf(" "), null, emptyMap()).problem() != null)
+        assertTrue(SessionStart(listOf("/bin/sh"), "relative", emptyMap()).problem() != null)
+        assertTrue(SessionStart(listOf("/bin/sh"), null, mapOf("A=B" to "c")).problem() != null)
+        assertTrue(SessionStart(listOf("/bin/sh"), null, mapOf("" to "c")).problem() != null)
+        assertTrue(SessionStart(listOf("/bin/sh"), null, mapOf("A" to "c\u0000")).problem() != null)
+    }
+
+    // endregion
 }

@@ -34,10 +34,13 @@ internal object ProotLaunch {
         extraEnv: Map<String, String> = emptyMap(),
         binds: List<ChrootBind> = emptyList(),
         suPath: String? = findSuPath(),
+        /** The guest directory the program starts in. */
+        workDir: String = TERMUX_HOME,
     ): LaunchSpec {
         require(termuxDir.startsWith("/")) {
             "termuxDir must be an absolute host path: $termuxDir"
         }
+        require(workDir.startsWith("/")) { "workDir must be an absolute guest path: $workDir" }
         val guestEnv = linkedMapOf(
             "HOME" to TERMUX_HOME,
             "PREFIX" to TERMUX_PREFIX,
@@ -67,7 +70,7 @@ internal object ProotLaunch {
             argv += "${bind.hostPath}:${bind.guestPath}"
         }
         argv += "-w"
-        argv += TERMUX_HOME
+        argv += workDir
         argv += "$TERMUX_PREFIX/bin/env"
         argv += "-i"
         argv += guestEnv.map { "${it.key}=${it.value}" }
