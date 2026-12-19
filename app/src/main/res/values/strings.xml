@@ -531,6 +531,15 @@
     <string name="terminal">Terminal</string>
     <string name="terminal_color_scheme">Color scheme</string>
     <string name="terminal_key_layout">Extra keys</string>
+    <string name="terminal_layout">Terminal layout</string>
+    <string name="terminal_layout_removed">Layout of a removed plugin</string>
+    <string name="terminal_layout_invalid">Not in effect because this layout cannot be drawn. The terminal uses the default layout.</string>
+    <string name="terminal_layout_unavailable">Not in effect because its plugin is disabled, removed or not installed in this environment. The terminal uses the default layout.</string>
+    <string name="terminal_layout_paused">Not in effect because the plugin\'s pages in this layout failed several times in a row. The terminal uses the default layout. Choose the layout again to retry.</string>
+    <string name="terminal_layout_paused_by_person">Not in effect because the plugin is paused in terminal layouts. The terminal uses the default layout. Choose the layout again to resume it.</string>
+    <string name="terminal_layout_draw_failed">Not in effect because the app could not draw this layout. The terminal uses the default layout. Choose the layout again to retry.</string>
+    <string name="terminal_layout_repair_mode">Repair mode always uses the default layout.</string>
+    <string name="terminal_layout_restore_default">Restore default terminal</string>
     <string name="option_default">Default</string>
     <string name="plugin_done">Done</string>
     <string name="plugin_panel_loading">Loading</string>

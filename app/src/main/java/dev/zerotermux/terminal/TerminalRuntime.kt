@@ -324,6 +324,9 @@ internal class TerminalRuntime(
     /** Paging keys write their escape to the session through the same gated path as typed input. */
     fun sendPaging(bytes: ByteArray) = send(bytes)
 
+    /** Text a plugin's key, gesture or toolbar item types for the person, on the same gated path. */
+    fun sendTyped(text: String) = send(text.toByteArray())
+
     /**
      * RIS: a terminal-side reset, fed as output so the emulator and the text model clear
      * together. It never reaches the transport — a shell has no use for it.

@@ -70,6 +70,7 @@ import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SearchField
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.CheckRow
+import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.facts
@@ -471,6 +472,12 @@ internal fun PluginDetail(
     traces: List<PluginHookTrace> = emptyList(),
     /** The plugin's replacer contests, paused regions and the plugin that took its place; null for plugins with none. */
     regions: PluginRegionDetail? = null,
+    /**
+     * Puts the default terminal back while the person's terminal layout is this plugin's; null
+     * otherwise. It sits here, outside the terminal, because a layout may leave out every way
+     * back inside it.
+     */
+    onRestoreDefaultTerminal: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val name = entry.name.resolve()
@@ -836,6 +843,13 @@ internal fun PluginDetail(
             item(key = "actions") {
                 Column(Modifier.animateItem()) {
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    Reveal(visible = onRestoreDefaultTerminal != null) {
+                        AppActionRow(
+                            stringResource(R.string.terminal_layout_restore_default),
+                            onClick = { onRestoreDefaultTerminal?.invoke() },
+                            icon = R.drawable.ic_terminal,
+                        )
+                    }
                     entry.installed?.previousVersion?.let { previous ->
                         AppActionRow(
                             stringResource(R.string.plugin_rollback),

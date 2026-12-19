@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.plugins.layout.TerminalLayoutState
 import android.content.res.Configuration
 import android.os.Build
 import android.util.Log
@@ -250,6 +251,10 @@ internal fun ZeroTermuxApp(
     val keyLayouts by model.keyLayouts.collectAsStateWithLifecycle()
     val colorSelection by model.plugins.colorSelection.collectAsStateWithLifecycle()
     val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
+    val terminalLayouts by model.plugins.terminalLayouts.collectAsStateWithLifecycle()
+    val layoutSelection by model.plugins.layoutSelection.collectAsStateWithLifecycle()
+    val terminalLayoutFailure by model.terminalLayoutFailure.collectAsStateWithLifecycle()
+    val regionSuspensions by model.pluginRegionSuspensions.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val licenseCatalog = remember { LicenseAssets.load(context.assets) }
     val keyActions = model.keyActions
@@ -1148,8 +1153,30 @@ internal fun ZeroTermuxApp(
                     model.surfaceOrdered(RegionContracts.TerminalKeys.id, realPlugins),
                 )
                 val pluginStatuses = terminalStatuses[terminalSession.id].orEmpty()
+                val layoutState = terminalLayoutFor(
+                    layoutSelection, terminalLayouts, realPlugins, terminalEnvironment,
+                    regionSuspensions, terminalLayoutFailure, pluginsRepairing,
+                )
+                val interaction = remember(realPlugins, terminalEnvironment) {
+                    terminalInteractionFor(realPlugins, terminalEnvironment)
+                }
                 TerminalPageTheme(barDark, appearance.color) {
                     TerminalScreen(
+                        pluginLayout = layoutState as? TerminalLayoutState.Applied,
+                        onLayoutDrawFailed = model::terminalLayoutDrawFailed,
+                        pluginPage = { pluginId, page, sessionKey, slot ->
+                            realPlugins.find { it.id == pluginId }?.let { plugin ->
+                                TerminalLayoutPage(
+                                    model, plugin, page, terminalEnvironment,
+                                    profiles.profileFor(terminalEnvironment), sessionKey, slot,
+                                )
+                            }
+                        },
+                        interaction = interaction,
+                        onPluginTerminalAction = { pluginId, action ->
+                            action.request(pluginId, realPlugins, pluginActions, terminalEnvironment)
+                                ?.let { pluginHost.start(it, model, profiles) }
+                        },
                         onOpenMcp = { nav.page = Page.Mcp },
                         aiModel = ai.connection?.model?.takeIf { ai.ready },
                         aiLoadModels = ai.connection?.takeIf { ai.ready }?.let { connection ->
@@ -1886,6 +1913,11 @@ internal fun ZeroTermuxApp(
                                 model.plugins.affectedByUninstall(entry.id).map { it.pluginId }
                             }.map { pluginNames[it]?.resolve() ?: it },
                             traces = callHistory,
+                            onRestoreDefaultTerminal = if (parseTerminalLayoutKey(layoutSelection)?.pluginId == entry.id) {
+                                { model.selectTerminalLayout(null) }
+                            } else {
+                                null
+                            },
                             programs = programRows,
                             onProgramRestart = { environmentId -> model.restartProgram(entry.id, environmentId) },
                             regions = PluginRegionDetail(

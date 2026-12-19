@@ -149,6 +149,12 @@ internal fun SettingsRoute(
     val cursorBlink by model.plugins.cursorBlink.collectAsStateWithLifecycle()
     val accessibilityControls by model.plugins.accessibilityControls.collectAsStateWithLifecycle()
     val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
+    val terminalLayouts by model.plugins.terminalLayouts.collectAsStateWithLifecycle()
+    val layoutSelection by model.plugins.layoutSelection.collectAsStateWithLifecycle()
+    val layoutFailure by model.terminalLayoutFailure.collectAsStateWithLifecycle()
+    val regionSuspensions by model.pluginRegionSuspensions.collectAsStateWithLifecycle()
+    val installedPluginList by model.plugins.plugins.collectAsStateWithLifecycle()
+    val pluginsRepairing by model.plugins.repairing.collectAsStateWithLifecycle()
     val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
     val motionScale by model.motionScale.collectAsStateWithLifecycle()
     val bellVibrate by model.bellVibrate.collectAsStateWithLifecycle()
@@ -323,6 +329,11 @@ internal fun SettingsRoute(
             onGestureMode = model::setGestureMode,
             doubleTapChrome = doubleTapChrome,
             onDoubleTapChrome = model::setDoubleTapChrome,
+            layoutOptions = terminalLayoutOptions(
+                layoutSelection, terminalLayouts, installedPluginList, regionSuspensions, layoutFailure, pluginsRepairing,
+            ),
+            layoutSelection = layoutSelection,
+            onTerminalLayout = { model.selectTerminalLayout(parseTerminalLayoutKey(it)) },
             modifier = modifier,
         )
         Page.AccessTemplates -> {

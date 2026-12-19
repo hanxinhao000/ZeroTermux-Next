@@ -2,7 +2,17 @@ package dev.zerotermux.terminal
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +42,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import androidx.compose.material3.Text
+import dev.zerotermux.plugins.ui.resolve
 import dev.zerotermux.common.appSystemBars
 
 /** What the keyboard dock needs from the page to hold its content and carry the extra keys. */
@@ -43,6 +55,17 @@ internal class TerminalDock(
     /** The extra keys' height; zero while they are not shown. */
     val keysHeight: Dp,
     val keysBackground: Color,
+    /**
+     * The session the page shows; a tab set remembers its tab per session. Empty for a page
+     * that shows no session.
+     */
+    val sessionKey: String = "",
+    /**
+     * Whether the top bar paints behind the status bar, as in the default terminal. A plugin
+     * layout keeps the status bar clear itself, wherever it puts the bar, so a folded bar
+     * leaves no strip behind.
+     */
+    val topBarUnderStatusBar: Boolean = true,
 )
 
 /** Tracks folds in progress, so the terminal resizes once when a fold settles instead of on every frame. */
@@ -89,21 +112,67 @@ private fun LayoutNode(
     motion: TerminalLayoutMotion,
     leaf: @Composable (TerminalLayoutNode.Leaf, Modifier, Modifier) -> Unit,
 ) {
-    val fold = foldModifier(node, vertical, motion)
+    val fold = foldModifier(node, vertical, motion, dock.topBarUnderStatusBar)
     val placed = modifier.then(fold)
     when (node) {
         is TerminalLayoutNode.Column -> Column(placed) {
             node.children.forEach { child ->
-                LayoutNode(child, vertical = true, if (child.fills) Modifier.weight(1f).fillMaxWidth() else Modifier, dock, motion, leaf)
+                val share = child.share
+                LayoutNode(child, vertical = true, if (share != null) Modifier.weight(share).fillMaxWidth() else Modifier, dock, motion, leaf)
             }
         }
         is TerminalLayoutNode.Row -> Row(placed) {
             node.children.forEach { child ->
-                LayoutNode(child, vertical = false, if (child.fills) Modifier.weight(1f).fillMaxHeight() else Modifier, dock, motion, leaf)
+                val share = child.share
+                LayoutNode(child, vertical = false, if (share != null) Modifier.weight(share).fillMaxHeight() else Modifier, dock, motion, leaf)
             }
         }
+        is TerminalLayoutNode.Tabs -> LayoutTabs(node, placed, dock, motion, leaf)
         is TerminalLayoutNode.KeyboardDock -> KeyboardDock(node, placed, dock, motion, leaf)
         is TerminalLayoutNode.Leaf -> leaf(node, modifier, fold)
+    }
+}
+
+/** A node's share along its container's axis: its own weight, else 1 when it fills. */
+private val TerminalLayoutNode.share: Float?
+    get() = weight ?: if (fills) 1f else null
+
+/**
+ * A plugin layout's tab set: the strip names the tabs and marks the chosen one for the screen
+ * reader; the chosen tab's content fades in. Each session remembers its own tab.
+ */
+@Composable
+private fun LayoutTabs(
+    node: TerminalLayoutNode.Tabs,
+    modifier: Modifier,
+    dock: TerminalDock,
+    motion: TerminalLayoutMotion,
+    leaf: @Composable (TerminalLayoutNode.Leaf, Modifier, Modifier) -> Unit,
+) {
+    var chosen by rememberSaveable(dock.sessionKey, node.id) { mutableIntStateOf(0) }
+    val shown = chosen.coerceIn(0, node.tabs.lastIndex)
+    Column(modifier) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            node.tabs.forEachIndexed { index, tab ->
+                FilterChip(
+                    selected = index == shown,
+                    onClick = { chosen = index },
+                    label = { Text(tab.label.resolve()) },
+                    modifier = Modifier.semantics { role = Role.Tab },
+                )
+            }
+        }
+        Crossfade(
+            targetState = shown,
+            animationSpec = tween(SHORT_UI_TRANSITION_MS),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            label = "terminal layout tab",
+        ) { index ->
+            LayoutNode(node.tabs[index].node, vertical = true, Modifier.fillMaxSize(), dock, motion, leaf)
+        }
     }
 }
 
@@ -164,14 +233,19 @@ private fun KeyboardDock(
  * its row inside the bar's background, which then still covers the strip.
  */
 @Composable
-private fun foldModifier(node: TerminalLayoutNode, vertical: Boolean, motion: TerminalLayoutMotion): Modifier {
+private fun foldModifier(
+    node: TerminalLayoutNode,
+    vertical: Boolean,
+    motion: TerminalLayoutMotion,
+    topBarUnderStatusBar: Boolean,
+): Modifier {
     val target = if (node.visible) 1f else 0f
     val fraction = remember { Animatable(target) }
     LaunchedEffect(target) {
         if (fraction.value != target) motion.fold(fraction, target)
     }
     if (target == 1f && !fraction.isRunning && fraction.value == 1f) return Modifier
-    val reservedTop = if (node is TerminalLayoutNode.TopBar) WindowInsets.statusBars.getTop(LocalDensity.current) else 0
+    val reservedTop = if (node is TerminalLayoutNode.TopBar && topBarUnderStatusBar) WindowInsets.statusBars.getTop(LocalDensity.current) else 0
     return Modifier.clipToBounds().layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
         val shown = fraction.value

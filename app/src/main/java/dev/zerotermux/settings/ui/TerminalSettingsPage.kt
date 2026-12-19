@@ -17,6 +17,9 @@ import dev.zerotermux.common.FieldLabel
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.plugins.PluginKeyLayoutEntry
+import dev.zerotermux.plugins.layout.TerminalLayoutFallback
+import dev.zerotermux.plugins.layout.TerminalLayoutPause
+import dev.zerotermux.settings.TerminalLayoutOption
 import dev.zerotermux.plugins.ui.resolve
 import dev.zerotermux.plugins.SCROLLBACK_CHOICES
 import dev.zerotermux.common.pluralStringResource
@@ -48,6 +51,11 @@ internal fun TerminalSettingsPage(
     onGestureMode: (Boolean) -> Unit,
     doubleTapChrome: Boolean,
     onDoubleTapChrome: (Boolean) -> Unit,
+    /** The plugins' terminal layouts; the group shows only when there is one or one is picked. */
+    layoutOptions: List<TerminalLayoutOption> = emptyList(),
+    /** The picked layout's key; null is the default terminal. */
+    layoutSelection: String? = null,
+    onTerminalLayout: (String?) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     CenteredList(modifier) {
@@ -130,5 +138,44 @@ internal fun TerminalSettingsPage(
                 }
             }
         }
+        // Installing a plugin never changes the terminal: its layouts only appear here, and the
+        // default one is always the first choice, which is also the way back from any layout.
+        if (layoutOptions.isNotEmpty()) {
+            item {
+                RowGroup(
+                    title = stringResource(R.string.terminal_layout),
+                    modifier = Modifier.selectableGroup(),
+                ) {
+                    ChoiceRow(
+                        label = stringResource(R.string.option_default),
+                        selected = layoutSelection == null,
+                        onClick = { onTerminalLayout(null) },
+                    )
+                    layoutOptions.forEach { option ->
+                        ChoiceRow(
+                            label = option.name ?: stringResource(R.string.terminal_layout_removed),
+                            selected = layoutSelection == option.key,
+                            supporting = option.fallback?.let { fallbackText(it) },
+                            onClick = { onTerminalLayout(option.key) },
+                        )
+                    }
+                }
+            }
+        }
     }
 }
+
+/** Why the default terminal stands in for the picked layout, in the person's words. */
+@Composable
+private fun fallbackText(fallback: TerminalLayoutFallback): String = stringResource(
+    when (fallback) {
+        is TerminalLayoutFallback.Invalid -> R.string.terminal_layout_invalid
+        TerminalLayoutFallback.Unavailable -> R.string.terminal_layout_unavailable
+        is TerminalLayoutFallback.Paused -> when (fallback.by) {
+            TerminalLayoutPause.Breaker -> R.string.terminal_layout_paused
+            TerminalLayoutPause.Person -> R.string.terminal_layout_paused_by_person
+        }
+        is TerminalLayoutFallback.DrawFailed -> R.string.terminal_layout_draw_failed
+        TerminalLayoutFallback.RepairMode -> R.string.terminal_layout_repair_mode
+    },
+)
