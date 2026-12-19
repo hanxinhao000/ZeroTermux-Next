@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -33,6 +32,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.appSystemBars
 
 /** What the keyboard dock needs from the page to hold its content and carry the extra keys. */
 internal class TerminalDock(
@@ -121,7 +121,7 @@ private fun KeyboardDock(
 ) {
     val density = LocalDensity.current
     val imeInsets = WindowInsets.ime
-    val navInsets = WindowInsets.navigationBars
+    val navInsets = WindowInsets.appSystemBars
     val keys = node.keys
     val contentBottom = with(density) {
         maxOf(dock.heldImeBottomPx, navInsets.getBottom(density)).toDp()

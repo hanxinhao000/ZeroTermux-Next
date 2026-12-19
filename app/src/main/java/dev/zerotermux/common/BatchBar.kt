@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.animation.core.animateFloatAsState
@@ -27,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.WindowInsets
 
 /** One action of a [BatchActionBar]; [destructive] actions take the error color. */
 internal class BatchBarAction(
@@ -53,7 +53,7 @@ internal fun BatchActionBar(actions: List<BatchBarAction>) {
     val density = LocalDensity.current
     Surface(color = colors.surfaceContainer) {
         BoxWithConstraints(
-            Modifier.fillMaxWidth().windowInsetsPadding(NavigationBarDefaults.windowInsets)
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.appBottomBar)
                 .height(BOTTOM_BAR_HEIGHT).padding(horizontal = 8.dp, vertical = 4.dp),
         ) {
             val slot = maxWidth / actions.size

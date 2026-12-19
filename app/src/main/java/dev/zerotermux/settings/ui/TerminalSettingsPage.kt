@@ -46,6 +46,8 @@ internal fun TerminalSettingsPage(
     onAccessibilityControls: (Boolean) -> Unit,
     gestureMode: Boolean,
     onGestureMode: (Boolean) -> Unit,
+    doubleTapChrome: Boolean,
+    onDoubleTapChrome: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     CenteredList(modifier) {
@@ -68,6 +70,12 @@ internal fun TerminalSettingsPage(
                     checked = gestureMode,
                     supporting = stringResource(R.string.terminal_gesture_mode_body),
                     onChecked = onGestureMode,
+                )
+                SwitchRow(
+                    stringResource(R.string.terminal_double_tap_chrome),
+                    checked = doubleTapChrome,
+                    supporting = stringResource(R.string.terminal_double_tap_chrome_body),
+                    onChecked = onDoubleTapChrome,
                 )
                 val label = stringResource(R.string.terminal_scrollback)
                 val value = pluralStringResource(R.plurals.terminal_scrollback_value, scrollbackLines, scrollbackLines)

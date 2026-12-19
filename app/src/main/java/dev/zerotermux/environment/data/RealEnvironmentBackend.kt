@@ -67,6 +67,7 @@ import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.OutputBuffer
 import dev.zerotermux.runtime.data.ProcessOutputDrain
+import dev.zerotermux.runtime.data.TermuxSu
 import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.feedStdinScript
@@ -902,8 +903,9 @@ internal class RealEnvironmentBackend(
 
     /**
      * Removes one environment's directory, answering why it could not when it cannot. A
-     * chroot environment — or one that ran the ownership restore before switching runtimes —
-     * can hold root-owned files the app cannot remove, so those go through su's `rm -rf`;
+     * chroot environment — or one that ran the ownership restore before switching runtimes,
+     * or a Termux environment root entered through `su` — can hold root-owned files the app
+     * cannot remove, so those go through su's `rm -rf`;
      * everything else uses the shared link-safe delete, which restores owner bits on the
      * way down so read-only distro directories do not block it. The su delete's own guard
      * proves in the mount-master namespace that nothing is mounted under the whole
@@ -922,7 +924,8 @@ internal class RealEnvironmentBackend(
         val dir = environmentDir(env)
         if (!dir.exists()) return null
         val mayHoldRootFiles = env.runtime == RuntimeKind.Chroot ||
-            File(dir, ChrootOwnership.RESTORED_NAME).exists()
+            File(dir, ChrootOwnership.RESTORED_NAME).exists() ||
+            File(dir, TermuxSu.ROOT_USED_NAME).exists()
         if (!mayHoldRootFiles) {
             markDeleting(env, dir)
             return if (deleteTree(dir.toPath())) null else EnvironmentFailure.Delete.Files

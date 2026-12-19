@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +58,8 @@ import dev.zerotermux.ssh.ui.endpoint
 import dev.zerotermux.terminal.SessionRow
 import dev.zerotermux.terminal.rememberSessionCloser
 import kotlinx.coroutines.flow.StateFlow
+import androidx.compose.foundation.layout.WindowInsets
+import dev.zerotermux.common.appBottomBar
 
 /** The selection key of a local session; local and SSH sessions share one selection. */
 internal fun localSessionKey(session: TerminalSession): String = "local:${session.id}"
@@ -218,7 +219,7 @@ private fun Modifier.sessionRowAction(
 internal fun SessionBatchBar(canClose: Boolean, onClose: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(
-            Modifier.fillMaxWidth().windowInsetsPadding(NavigationBarDefaults.windowInsets)
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.appBottomBar)
                 .heightIn(min = BOTTOM_BAR_HEIGHT).padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,

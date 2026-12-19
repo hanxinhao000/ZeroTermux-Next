@@ -913,6 +913,14 @@ terminal_bell_vibrate,,Bell vibration,响铃震动,Getaran bel,
 terminal_key_vibrate,,Key press vibration,按键震动,Getaran tombol,ok
 terminal_gesture_mode,,Gesture mode,手势模式,Mode gestur,ok
 terminal_gesture_mode_body,,"Swipe up for Up arrow, swipe down for Down arrow, and double-tap for Tab.",上滑输入上方向键，下滑输入下方向键，双击输入 Tab。,"Geser ke atas untuk panah Atas, ke bawah untuk panah Bawah, dan ketuk dua kali untuk Tab.",ok
+terminal_double_tap_chrome,,Double-tap to hide the top bar,双击收起顶栏,Ketuk dua kali untuk menyembunyikan bilah atas,
+terminal_double_tap_chrome_body,,"Double-tap the terminal to hide or show the top bar; select text with a long press. In gesture mode, use a two-finger double-tap.",双击终端收起或恢复顶栏，选择文字改用长按。手势模式下用两指双击。,"Ketuk dua kali terminal untuk menyembunyikan atau menampilkan bilah atas; pilih teks dengan menekan lama. Dalam mode gestur, gunakan ketukan dua kali dengan dua jari.",
+terminal_hide_bar,,Hide top bar,收起顶栏,Sembunyikan bilah atas,
+terminal_show_bar,,Show top bar,显示顶栏,Tampilkan bilah atas,
+terminal_tip_hide_bar,,Double-tap the terminal to hide the top bar,双击终端可以收起顶栏,Ketuk dua kali terminal untuk menyembunyikan bilah atas,
+terminal_tip_show_bar,,Double-tap again to show the top bar,再次双击恢复顶栏,Ketuk dua kali lagi untuk menampilkan bilah atas,
+terminal_tip_hide_bar_gesture,,Double-tap with two fingers to hide the top bar,两指双击终端可以收起顶栏,Ketuk dua kali dengan dua jari untuk menyembunyikan bilah atas,
+terminal_tip_show_bar_gesture,,Double-tap again with two fingers to show the top bar,再次两指双击恢复顶栏,Ketuk dua kali lagi dengan dua jari untuk menampilkan bilah atas,
 advanced_options,,Advanced options,高级选项,Opsi lanjutan,
 expanded,,Expanded,已展开,Dibuka,
 collapsed,,Collapsed,已收起,Ditutup,

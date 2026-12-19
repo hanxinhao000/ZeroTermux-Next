@@ -150,6 +150,7 @@ internal fun SettingsRoute(
     val bellVibrate by model.bellVibrate.collectAsStateWithLifecycle()
     val keyVibrate by model.keyVibrate.collectAsStateWithLifecycle()
     val gestureMode by model.gestureMode.collectAsStateWithLifecycle()
+    val doubleTapChrome by model.doubleTapChrome.collectAsStateWithLifecycle()
     val customColors by model.plugins.customColors.collectAsStateWithLifecycle()
     // Custom colors start from what the terminal shows now, so the first edit changes one color only.
     fun startCustomColors() {
@@ -314,6 +315,8 @@ internal fun SettingsRoute(
             onAccessibilityControls = model.plugins::setAccessibilityControls,
             gestureMode = gestureMode,
             onGestureMode = model::setGestureMode,
+            doubleTapChrome = doubleTapChrome,
+            onDoubleTapChrome = model::setDoubleTapChrome,
             modifier = modifier,
         )
         Page.AccessTemplates -> {

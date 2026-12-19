@@ -10,6 +10,7 @@ import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.data.ExportGate
 import dev.zerotermux.environment.data.ImportSessionGuard
 import dev.zerotermux.environment.data.canReadSharedStorage
+import dev.zerotermux.environment.data.detectRootManager
 import dev.zerotermux.environment.data.environmentFilesPresent
 import dev.zerotermux.environment.data.environmentLaunchSpec
 import dev.zerotermux.runtime.data.findSuPath
@@ -299,6 +300,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
         environment,
         profile,
         sharedStorageReadable = canReadSharedStorage(appContext),
+        rootManager = detectRootManager(appContext),
     )
 
     private companion object {

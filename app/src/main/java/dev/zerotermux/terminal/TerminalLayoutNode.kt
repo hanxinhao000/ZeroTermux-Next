@@ -121,3 +121,16 @@ internal fun TerminalLayoutNode.leaves(): List<TerminalLayoutNode.Leaf> = when (
     is TerminalLayoutNode.Row -> children.flatMap { it.leaves() }
     is TerminalLayoutNode.KeyboardDock -> content.leaves() + listOfNotNull(keys)
 }
+
+/**
+ * The tree with the top bar and the session tabs folded away, the double tap's hidden state. It
+ * uses the same fold as any hidden node, so the terminal resizes once when it settles.
+ */
+internal fun TerminalLayoutNode.withChromeHidden(): TerminalLayoutNode = when (this) {
+    is TerminalLayoutNode.TopBar -> copy(visible = false)
+    is TerminalLayoutNode.SessionTabs -> copy(visible = false)
+    is TerminalLayoutNode.Column -> copy(children = children.map { it.withChromeHidden() })
+    is TerminalLayoutNode.Row -> copy(children = children.map { it.withChromeHidden() })
+    is TerminalLayoutNode.KeyboardDock -> copy(content = content.withChromeHidden())
+    is TerminalLayoutNode.Leaf -> this
+}

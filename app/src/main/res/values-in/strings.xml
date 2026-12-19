@@ -887,6 +887,14 @@
     <string name="terminal_key_vibrate">Getaran tombol</string>
     <string name="terminal_gesture_mode">Mode gestur</string>
     <string name="terminal_gesture_mode_body">Geser ke atas untuk panah Atas, ke bawah untuk panah Bawah, dan ketuk dua kali untuk Tab.</string>
+    <string name="terminal_double_tap_chrome">Ketuk dua kali untuk menyembunyikan bilah atas</string>
+    <string name="terminal_double_tap_chrome_body">Ketuk dua kali terminal untuk menyembunyikan atau menampilkan bilah atas; pilih teks dengan menekan lama. Dalam mode gestur, gunakan ketukan dua kali dengan dua jari.</string>
+    <string name="terminal_hide_bar">Sembunyikan bilah atas</string>
+    <string name="terminal_show_bar">Tampilkan bilah atas</string>
+    <string name="terminal_tip_hide_bar">Ketuk dua kali terminal untuk menyembunyikan bilah atas</string>
+    <string name="terminal_tip_show_bar">Ketuk dua kali lagi untuk menampilkan bilah atas</string>
+    <string name="terminal_tip_hide_bar_gesture">Ketuk dua kali dengan dua jari untuk menyembunyikan bilah atas</string>
+    <string name="terminal_tip_show_bar_gesture">Ketuk dua kali lagi dengan dua jari untuk menampilkan bilah atas</string>
     <string name="advanced_options">Opsi lanjutan</string>
     <string name="expanded">Dibuka</string>
     <string name="collapsed">Ditutup</string>

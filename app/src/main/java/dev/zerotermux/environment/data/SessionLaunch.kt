@@ -21,7 +21,9 @@ import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.ChrootNgLaunch
 import dev.zerotermux.runtime.data.FakeProcFiles
 import dev.zerotermux.runtime.data.ProotLaunch
+import dev.zerotermux.runtime.data.TermuxSu
 import dev.zerotermux.runtime.data.ZtLib
+import dev.zerotermux.runtime.data.suPassthroughPaths
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -131,6 +133,9 @@ internal fun rootfsShell(rootfsDir: File): String =
  * [ChrootLaunch.resolvConfPath] before launch: every engine binds that file
  * over /etc/resolv.conf (PRoot and chroot-ng through a -b entry, chroot
  * through ruri's own resolv.conf bind).
+ *
+ * [rootManager] is what [detectRootManager] found; a Termux session tells its `su` wrapper
+ * whether the Android su is MagiskSU from it (see [TermuxSu.env]).
  */
 internal fun sessionLaunch(
     environment: LinuxEnvironment,
@@ -140,18 +145,30 @@ internal fun sessionLaunch(
     homeDir: String,
     shell: String,
     sharedStorageReadable: Boolean = true,
+    rootManager: String? = null,
 ): LaunchSpec {
     require(shell.startsWith("/")) { "shell must be an absolute guest path: $shell" }
     require(homeDir.startsWith("/")) { "homeDir must be an absolute guest path: $homeDir" }
     return when (environment.runtime) {
-        RuntimeKind.Termux -> ProotLaunch.termuxLaunch(
-            paths,
-            termuxEnvDir(File(paths.filesDir), environment.id).path,
-            shell, loginShellArgs(shell),
-            SessionAdditions.get(environment.id).variables + mapOf("SHELL" to shell) + ZtLib.env(termux = true),
-            binds = listOf(ZtLib.bind(File(paths.filesDir), termux = true)) +
-                SessionAdditions.get(environment.id).binds.map { ChrootBind(it.host, it.guest, it.readOnly) },
-        )
+        RuntimeKind.Termux -> {
+            val filesDir = File(paths.filesDir)
+            val envDir = termuxEnvDir(filesDir, environment.id)
+            // The wrapper looks su up among the paths PRoot passes through, so both come
+            // from the same lookup.
+            val suEnv = TermuxSu.env(
+                filesDir, envDir, suPassthroughPaths(paths.suPath),
+                magiskSu = rootManager == MAGISK_ROOT_MANAGER,
+            )
+            ProotLaunch.termuxLaunch(
+                paths,
+                envDir.path,
+                shell, loginShellArgs(shell),
+                SessionAdditions.get(environment.id).variables + mapOf("SHELL" to shell) + ZtLib.env(termux = true) + suEnv,
+                binds = listOf(ZtLib.bind(filesDir, termux = true), TermuxSu.bind(filesDir)) +
+                    SessionAdditions.get(environment.id).binds.map { ChrootBind(it.host, it.guest, it.readOnly) },
+                suPath = paths.suPath,
+            )
+        }
         RuntimeKind.Avf -> error("AVF environments have no session launch yet")
         RuntimeKind.Plugin -> error("plugin runtimes build their launch in environmentLaunchSpec")
         RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot ->
@@ -180,12 +197,14 @@ internal fun environmentLaunchSpec(
     environment: LinuxEnvironment,
     profile: RuntimeProfile?,
     sharedStorageReadable: Boolean = true,
+    rootManager: String? = null,
 ): LaunchSpec? = when (environment.runtime) {
     RuntimeKind.Termux -> sessionLaunch(
         environment, null, paths,
         rootfsDir = "", homeDir = "/",
         shell = termuxLoginShell(filesDir, environment.id),
         sharedStorageReadable = sharedStorageReadable,
+        rootManager = rootManager,
     )
     RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> {
         val rootfs = environmentRootfsDir(filesDir, environment)
