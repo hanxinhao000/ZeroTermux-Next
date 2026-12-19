@@ -5,8 +5,10 @@
 
 ## 为什么 / Why
 
-<!-- 要解决的问题或需求。改变设计文档里的规则时，在同一个 PR 里修改文档。
-     The problem or need being solved. When changing a rule in the design documents, update the document in the same PR. -->
+<!-- 要解决的问题或需求，以及为什么非改不可。请给出证据：修问题附复现步骤、设备与系统版本、应用版本和日志；
+     加功能写明在源码里查过哪些地方（文件位置）、已有的实现、扩展点或插件为什么做不到。改变设计文档里的规则时，在同一个 PR 里修改文档。
+     The problem or need being solved, and why the change is necessary. Give evidence: for a fix, reproduction steps, device and OS version, app version, and logs;
+     for a feature, which parts of the source were checked (file locations) and why the existing implementation, extension points, or plugins cannot do it. When changing a rule in the design documents, update the document in the same PR. -->
 
 ## 验证方式 / How it was verified
 

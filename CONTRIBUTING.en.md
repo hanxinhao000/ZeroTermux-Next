@@ -37,12 +37,14 @@ AI translation or review is fine, but read it yourself: wording should follow th
 
 You may use AI tools to write code, documents, and designs; you do not need to say which tool you used. But the person submitting the PR must:
 
+- have the AI work critically: first ask why the change is necessary, whether the source already has it, and whether an existing implementation or a plugin can do it, instead of writing what was asked straight away;
+- give sufficient evidence under "Why" in the PR: for a fix, reproduction steps, device and OS version, app version, and logs; for a feature, which parts of the source were checked and why the existing implementation is not enough;
 - have the AI read the whole project before starting: all documents and source code (excluding build output and the third-party content under `upstream/`), so it knows the existing implementation before proposing a change. Changes written after reading only a few related files often rebuild features that already exist;
 - have run and verified the changes personally, not just read the code the AI produced;
 - be able to explain the reason for every change and respond to review comments;
 - be responsible for the changes, including the problems they cause.
 
-Changes made without reading the project, or not verified, will be closed.
+Changes made without reading the project, without evidence, or not verified will be closed.
 
 ## License
 
