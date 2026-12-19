@@ -965,6 +965,326 @@ printf '%s' '{"protocol":2,"kind":"info","locale":"en","environment":{"id":0,"os
 
 脚本只在真实文件已就位、且运行方式支持脚本宿主（Termux、PRoot、chroot-ng、chroot，以及插件提供的运行方式：它们的会话和脚本经同一 PRoot 启动）的环境里运行；示例环境和 SSH 会话不执行插件脚本。排查脚本问题时，先按上一节手动执行一遍协议测试，再看界面里显示的失败原因（超时、输出过多、退出码、应答无法解析各有对应提示）。
 
+## schema 3 与程序运行时
+
+schema 3 是插件的新格式。它允许插件常驻一个程序，参与应用的若干区域（拦截点），并用协议 3 与应用通信。schema 2 的插件不需要任何改动；本节不改变前面各节的规则，只补充新格式。
+
+### 与 schema 2 的关系
+
+schema 2 冻结，永久支持（见“schema 2 已冻结”）。schema 3 继承 schema 2 的全部字段、必填规则、校验方式和错误报告，只在下面几处不同：
+
+- 新增顶层键 `intercepts`，`contributes` 里新增 `program` 与 `settingsEntries`。
+- 多数脚本项可以写 `"program": true`，改由常驻程序处理，代替 `script`。
+- `hooks` 不再接受，改用 `intercepts`。schema 2 插件的 `hooks` 仍按原规则运行。
+- 清单任何一层出现本版本不认识的键，整份清单被拒绝，错误中写明路径（`UnknownKey`）。schema 2 忽略未知键；schema 3 不忽略，避免旧版应用静默缺少功能。
+- 能力词多出五个（见“能力”一节）。
+- 页面文件与面板结构文件的组件、事件和校验规则与 schema 2 相同。
+
+同一插件 id 的不同版本可以分别是 schema 2 与 schema 3。从 schema 2 更新到 schema 3 时，安装页把新版本用到的全部区域与行为列为新增项，因为插件换了一套模型，用户应当重新确认；不同意则留在旧版本。回退到 schema 2 的旧版本时，schema 3 的声明、程序和推送的界面数据一并清除；数据目录、密钥、首页入口、开机设置和作用环境选择保留。
+
+### 清单新增的键
+
+`minAppVersion` 不得低于第一个支持 schema 3 的应用版本，否则报 `MinAppVersionTooLow`。旧版应用读到 schema 3 的清单时显示“需要更新应用”，不报错。
+
+`intercepts` 是对象数组，每项声明插件在一个区域里最多会做什么：
+
+| 字段 | 必填 | 规则 |
+| --- | --- | --- |
+| `region` | 是 | `名称@主版本`，例如 `session.open@1`。区域与主版本必须是本版应用提供的。 |
+| `may` | 是 | 非空、无重复，取 `observe`、`modify-args`、`modify-result`、`cancel`、`replace` 中的值，且区域提供该行为。 |
+| `order` | 否 | `early`、`normal`、`late` 之一，缺省 `normal`。 |
+| `experimental` | 否 | 试验区域或试验行为必须为 `true`。对稳定区域写 `true` 不报错，也不改变什么。 |
+| `script` | 否 | 包内路径。由一次性脚本处理，只能用于阻塞型与通知型区域。 |
+| `phases` | 有 `script` 时必填 | `before`、`after` 的非空子集。`may` 含 `modify-args`、`cancel` 或 `replace` 时必须含 `before`；含 `modify-result` 时必须含 `after`；通知型区域只能是 `["after"]`。 |
+
+同一区域在 `intercepts` 里只能出现一次。没有 `script` 的项由程序处理，或是界面区域的静态键；两者都不满足时报 `NoHandler`。流式区域（`session.output@1`、`session.input@1`）只能由程序参与。
+
+`contributes.program` 是插件的常驻程序，一个插件最多一个：
+
+```json
+"program": {"script": "bin/main.sh", "activation": ["environment.started", "region:session.open@1"]}
+```
+
+`activation` 最多 16 项，每项是 `environment.started`，或 `region:<区域>`（该区域必须已在 `intercepts` 中声明，且该项没有 `script`）。两种写法的含义见“程序的生命周期”。
+
+`contributes.settingsEntries` 在设置页最后一组中为插件添加行。每项的 `kind` 取 `page`（打开本插件的页面或面板，需要 `page` 字段）、`toggle`（开关）或 `action`（运行操作），最多 16 项。使用它需要在 `intercepts` 中声明 `settings.entries@1`，且 `may` 含 `modify-result`。
+
+规则：
+
+- 同一项中 `script` 与 `program: true` 必须恰好给一个；`program: true` 需要清单有 `contributes.program`，且不能与 `run: "session"` 同用。
+- `runtimes`、`backgroundTasks`、`services`、`onBoot`、`terminalStatus` 只能是脚本，因为它们表示进程的寿命，由常驻程序代替没有意义。
+- `exports` 的每项可以写 `"program": true`。`inputSchema` 与 `outputSchema` 是 JSON Schema，应用原样保留，不做校验；SDK 与宿主模拟器用它生成类型和做检查。
+
+一个最小的 schema 3 清单（取自 SDK 的 hello 示例）：
+
+```json
+{
+  "schema": 3,
+  "id": "dev.example.hello-python",
+  "version": "1.0.0",
+  "minAppVersion": 5,
+  "name": {"en": "Hello (python SDK)"},
+  "summary": {"en": "Smallest protocol 3 example: a counter action and two interceptions."},
+  "developer": "Example",
+  "license": "Apache-2.0",
+  "source": "https://github.com/ixcmstudio/ZeroTermux-Plugin",
+  "capabilities": ["storage"],
+  "intercepts": [
+    {"region": "session.open@1", "may": ["observe", "modify-args"]},
+    {"region": "environment.start@1", "may": ["modify-args", "modify-result"], "script": "once.py", "phases": ["before", "after"]}
+  ],
+  "contributes": {
+    "program": {"script": "main.py"},
+    "terminalActions": [{"id": "count", "title": {"en": "Count"}, "program": true}]
+  }
+}
+```
+
+### 能力
+
+schema 3 新增五个能力词，只在 schema 3 中有效。安装和更新页按现有方式列出它们：
+
+| 词 | 用途 | 敏感度 |
+| --- | --- | --- |
+| `read-environments` | 读取本插件适用环境的名称、系统与运行状态，对应 `environment/get`、`environment/list` 与 `environment.state` 事件 | 普通 |
+| `read-sessions` | 读取终端会话列表与标题，对应 `session/get`、`session/list` 与 `session.list` 事件 | 敏感，会话标题可能含路径与主机名 |
+| `storage` | 在应用内保存少量数据，对应 `storage/*` | 普通 |
+| `secrets` | 读取你为插件保存的密钥，对应 `secret/get`，只能读本插件声明的密钥 | 普通 |
+| `plugin-calls` | 调用依赖的插件提供的操作，对应 `plugin/call` | 普通 |
+
+已有的执行能力与宿主能力保持原名原义。`background` 同时是程序在应用退到后台后继续运行的前提。
+
+### 协议 3 的传输与消息
+
+每个 schema 3 进程（常驻程序、一次性脚本、会话脚本）都说协议 3：标准输入输出上的 JSON-RPC 2.0，每条消息独占一行，以换行结束，编码为 UTF-8 且无 BOM。
+
+- 宿主用环境变量 `ZT_MODE` 告诉进程模式：`program`（常驻程序）、`once`（一次性脚本，每次调用启动一个进程）、`session`（会话脚本，标准输入输出就是终端，宿主 API 走一对 FIFO，即 `ZT_RPC_OUT` 与 `ZT_RPC_IN`）。`once` 与 `session` 另有 `ZT_METHOD`，给出本次调用的方法名，shell 脚本可以先据此分支。`ZT_PROTOCOL` 为 `3`。
+- 一行最多 1 MiB（不含换行）。嵌套不超过 100 层。整数限于正负 2^53 之内。超出这些限制的行按协议违规处理。
+- 标准输出只写协议消息。日志写到标准错误，或用 `log/write` 通知发给宿主。
+- 不支持批量请求。`params` 必须是对象。宿主发出的请求 `id` 是从 1 递增的正整数；插件发出的 `id` 是字符串或整数，同一时刻未完成的请求之间不重复。
+- 消息在每个方向上按行的顺序处理。每个方向同时未完成的请求都有上限（宿主对一个实例为 16 个，插件同时未完成的宿主 API 请求为 16 个，多出的回 `-32006`）。
+- 取消用通知 `$/cancel`，`params` 为 `{"id": <请求 id>}`，两个方向都可以发。插件对 `hook/next` 发出的取消会被忽略：链的内侧不能被外侧中途撤回。
+
+### 握手、关闭与错误
+
+程序启动后，宿主发出请求 `initialize`。它的 `params` 包含协议版本、进程模式、启动原因、应用与环境的信息、插件的目录和数据目录、已声明的能力、此刻接受的声明（`declarations`）以及限制（`limits`）。插件回应 `protocol: 3`，并给出它的 `registrations`（区域注册）与 `subscriptions`（事件订阅），两者可以省略。宿主处理后发出通知 `initialized`，告诉插件每项注册与订阅的结果：`registered`、`subscribed`、`refused`（附原因）或 `suspended`。握手期限为 10 秒，从进程启动算起。`protocol` 不是 3 时宿主不再发请求，并按握手失败处理。
+
+一次性脚本不等待 `initialize` 的结果：宿主连续发出 `initialize` 与本次调用，整个过程计入该调用的期限。
+
+应用在运行中改变的信息（目前只有界面语言）通过通知 `host/changed` 告知，它只含变化的部分。
+
+关闭分三步：宿主发请求 `shutdown`，插件停止接受新工作，收尾后回应 `null`，期限为 5 秒；然后发通知 `exit`，插件应以退出码 0 结束；2 秒后进程仍在，宿主结束整个进程树。
+
+错误对象为 `{code, message, data?}`。`message` 是给开发者看的英文短句，不显示给用户；`data.reason` 是机器可读的原因。
+
+| 码 | 名称 | 含义 |
+| --- | --- | --- |
+| -32700 | ParseError | 行不是 JSON |
+| -32600 | InvalidRequest | 不是合法的 JSON-RPC 消息，包括批量请求 |
+| -32601 | MethodNotFound | 不认识的方法。插件以它回应宿主请求，表示不支持该方法 |
+| -32602 | InvalidParams | 参数缺失、类型不对、有未知成员或不合契约；`data.problems` 列出位置 |
+| -32603 | InternalError | 接收方内部出错 |
+| -32800 | RequestCancelled | 因 `$/cancel` 而终止 |
+| -32001 | CapabilityNotGranted | 方法所需的能力不在清单中 |
+| -32002 | NotDeclared | 区域或行为超出清单的声明 |
+| -32003 | NotAvailable | 此刻不可用，`data.reason` 给出原因，如 `foreground`、`permission` |
+| -32004 | NotFound | 对象不存在 |
+| -32005 | Denied | 规则不允许，`data.reason` 给出原因 |
+| -32006 | Busy | 并发请求超过上限 |
+| -32007 | TooLarge | 超出大小上限 |
+| -32008 | InvalidState | 时序不对，例如 `hook/next` 被重复调用 |
+| -32009 | Timeout | 宿主替插件等待的对象超时 |
+| -32010 | Suspended | 插件在该区域已暂停 |
+| -32011 | ChainCancelled | 内侧的某一环取消了调用 |
+| -32012 | ChainFailed | 内侧的宿主实现失败 |
+| -32050 | PluginFailed | 插件判定本次调用失败；`message` 是给用户看的一句话，按当前语言返回，纯文本，最多 500 个字符 |
+
+插件回其他错误码时，宿主按失败处理，界面显示宿主按失败种类写的文案。
+
+协议违规（非 JSON、超长、非法 UTF-8、嵌套过深、不合法的 JSON-RPC 消息）时，宿主丢弃该行，并在能确定 `id` 时回相应错误。程序在 60 秒内协议违规超过 16 次，或连续 3 个宿主请求超时，宿主判为协议错误或卡死，结束进程并按崩溃处理。一次性脚本的协议违规只影响本次调用，本次按“输出无效”失败。
+
+### 程序的生命周期
+
+- 实例：每个“插件 × 环境”最多一个程序进程。实例只在插件启用、适用于该环境、且该环境能运行插件进程时存在。chroot（ruri）只在运行中可以；导出期间，以及示例环境、AVF 和 SSH 会话，一律不可以。
+- 启动方式有两种。显式的由清单的 `activation` 决定：`environment.started` 在环境进入运行状态时启动，应用启动时已在运行的环境也算；`region:<区域>` 在该区域即将被调用且实例未运行时启动，这次调用等待握手，但只在该环的预算内等，来不及就放行并记为未就绪。隐式的包括：程序供数的贡献被调用（页面、菜单项、MCP 工具、数据加载等）、其他插件调用它的导出、用户点按程序推送的界面项。
+- 状态：`stopped`（未运行）、`starting`（等待握手）、`running`（握手完成）、`stopping`（已发出 `shutdown`）、`backoff`（崩溃后等待重启）、`paused`（暂停）、`unavailable`（不满足条件，附原因）。
+- 空闲停止：没有未完成的请求，没有它供数的页面开着，也没有覆盖仍开着会话的 `streaming` 注册，持续 5 分钟后发出 `shutdown`。程序推送的界面数据在停止后保留，点按时再启动程序。注册与事件订阅随实例停止而失效，需要的插件应当用 `region:` 启动方式或 `environment.started` 重新建立。
+- 崩溃包括：未收到 `exit` 就退出、握手失败或超时、协议错误或卡死。实例仍在使用时自动重启，间隔依次为 1 秒、5 秒、30 秒，之后都是 30 秒；连续运行满 5 分钟后计数清零。5 分钟内崩溃 3 次则进入 `paused`，直到用户点“重新启动”、插件更新或重新启用。
+- 后台：应用退到后台 60 秒后，没有声明 `background` 的实例全部停止，回到前台后按需启动。声明了的实例继续运行，直到空闲停止或应用进程结束。
+- 修复模式下不启动任何实例。环境开始导出时，它的实例全部停止，导出完成前不启动。环境停止时，实例在环境真正停止之前结束。插件停用、卸载或更新，或环境从作用范围中去掉，相关实例停止，注册撤销。
+- 常驻形态：`runtime/start`、`service/start`、`status/start`，以及页面打开期间的 `ui/load`，回应之后程序继续运行，直到宿主叫停。其余调用回应之后立即关闭。
+
+### 宿主 API
+
+宿主 API 指触及插件自身以外的数据（环境、会话、其他插件）或手机能力的方法。每个方法挂在一个能力下，清单没有声明该能力就回 `-32001`，且不触及任何后端。宿主 API 不经过拦截链：程序调用它，不会触发其他插件的区域。
+
+协议方法只作用于插件自己声明的东西，不另设能力，它们的上限就是清单本身：`ui/update`（自己打开的页面）、`surface/update` 与 `region/register`、`region/unregister`（自己声明的区域）、`event/subscribe`、`event/unsubscribe`（订阅的事件各自要求能力）、`log/write`，以及 `hook/next`。
+
+| 能力 | 方法 |
+| --- | --- |
+| `read-environments` | `environment/get`、`environment/list`，事件 `environment.state` |
+| `read-sessions` | `session/get`、`session/list`，事件 `session.list` |
+| `notify` | `phone/notify` |
+| `clipboard` | `phone/readClipboard`、`phone/writeClipboard` |
+| `share` | `phone/share` |
+| `open` | `phone/open` |
+| `pick-file` | `phone/pickFile` |
+| `save-file` | `phone/saveFile` |
+| `vibrate` | `phone/vibrate` |
+| `secrets` | `secret/get` |
+| `storage` | `storage/get`、`storage/set`、`storage/delete`、`storage/list` |
+| `plugin-calls` | `plugin/call` |
+
+几点约定：
+
+- 会话只返回本实例环境里的本机会话，只含元数据，不含内容。读取终端内容只有 `session.output@1` 区域这一条途径，安装时单独确认。SSH 会话不在其中。
+- 事件是通知。每个实例的事件队列最多 256 条，满了丢弃最旧的，并发出 `event/dropped` 报告丢了多少条。
+- 存储的键为 1 到 128 个字符，只含字母、数字、`.`、`_`、`:`、`-`。范围 `plugin`（各环境共用，缺省）或 `environment`（环境删除时删除）。单个值编码后不超过 64 KiB，一个插件合计不超过 1 MiB。写入是原子的。
+- `secret/get` 只能读清单 `contributes.secrets` 中声明的名称。值不写日志，也不进入运行记录。
+- `plugin/call` 的前提是清单声明了依赖、目标导出了该操作且目标已启用，否则回 `-32005`。目标 60 秒未回应回 `-32009`。
+- `surface/update` 推送界面区域的数据，编码后不超过 64 KiB（终端布局不超过 256 KiB），列表最多 32 项。宿主缓存通过校验的值，绘制时不等插件。推送的项不得带 `run`；点按由程序处理，宿主通过 `surface/activate` 通知程序。
+- 一个插件的日志每秒最多 50 条，超出的丢弃，并在下一条记录中说明丢了多少条。
+
+以下内容不向插件开放：写入终端会话，读取其他插件的数据与密钥，AI、MCP 与远程访问的设置和令牌，安装与更新的确认页，备份的内容，修复模式与熔断状态的修改。以后要开放其中任何一项，需要单独说明理由。
+
+### 拦截
+
+区域按类别决定由谁参与：
+
+| 区域类别 | 程序 | 一次性脚本 |
+| --- | --- | --- |
+| 阻塞型（用户在等待的流程，如启动环境、新建会话） | `hook/invoke`，可调用 `hook/next` | `intercept/before` 与 `intercept/after` 两段 |
+| 通知型（事情发生之后） | `region/notify`，不回应 | `intercept/after` |
+| 流式（终端输入输出） | 观察用 `stream/chunk`，改写用 `hook/invoke` | 不支持 |
+| 界面（设置行、菜单、状态行等） | `surface/update` 推送数据 | 不支持，用静态键 |
+
+一次调用中，schema 3 的环在外层，按 `order`（`early`、`normal`、`late`）、用户排序、安装时间和插件 id 排列；schema 2 的旧钩子固定在最内层。同一调用中只有一个替换者生效。用户没有选择时，竞争的替换者都不生效。
+
+程序收到 `hook/invoke`，参数包括 `invocation`（本次调用的编号，全局唯一）、`region`、`args`（按区域契约编码的参数）、`context`（谁触发，取 `person`、`remote`、`ai`、`mcp`、`plugin` 或 `system`）与 `deadlineMs`（本环剩余的时间）。它的回应是 `outcome`：
+
+| `result` | 含义 | 行为 |
+| --- | --- | --- |
+| `{"outcome": "proceed"}` | 原样交给其余部分；若调用过 `hook/next`，结果原样返回 | `observe` |
+| `{"outcome": "proceed", "args": {…}}` | 只在没有调用 `hook/next` 时有效，改参数后交给其余部分 | `modify-args` |
+| `{"outcome": "return", "value": {…}}` | 调用过 `hook/next` 时改结果；没有调用时不执行其余部分，直接以它为结果 | `modify-result` 或 `replace` |
+| `{"outcome": "cancel", "reason": "…"}` | 不执行其余部分，取消调用 | `cancel` |
+
+`hook/next` 让宿主执行链的其余部分，并把结果返回给程序。每个调用最多一次。`args` 省略表示原样；给出时必须是完整的参数对象，宿主按契约校验。校验不过时回 `-32602`，该环放行，宿主用原参数继续。
+
+一次性脚本的写法与程序相同。SDK 把它拆成两段：`before` 段在 `next` 之前结束，宿主执行其余部分后再以 `after` 段启动脚本，此时 `next` 返回真实的结果。下面节选 SDK 的 hello 示例中的 `main.py`（常驻程序）：
+
+```python
+from zerotermux import Plugin, PluginFailed, proceed
+
+zt = Plugin()
+
+@zt.intercept("session.open@1")
+def tag_session(args, next):
+    args["variables"]["HELLO"] = "1"
+    return proceed(args)
+```
+
+同一示例的 `once.py` 是一次性脚本（节选）。它在 `before` 段改参数，在 `after` 段改结果。由于 `after` 段会从头再运行一次，`before` 中的操作必须可以重复执行：
+
+```python
+from zerotermux import Plugin, return_value
+
+zt = Plugin()
+
+@zt.intercept("environment.start@1")
+def tag_start(args, next):
+    args["variables"]["ONCE"] = "1"      # repeated in the after stage, so keep it idempotent
+    result = next(args)
+    result["tagged"] = True
+    return return_value(result)
+```
+
+`region/notify` 与 `intercept/after` 的通知型区域不能改变任何东西，回应只能是 `proceed`。
+
+取消原因（`reason`）是给用户看的纯文本，去掉首尾空白后为 1 到 200 个字符，不含控制字符。不合规则时，宿主只显示不带原因的那一句。宿主把它放进自己的句子中显示，原因原样作为文本，不解释其中的任何标记。
+
+拦截不提供安全保证。超时或崩溃时宿主放行，插件可以看到并修改它收到的参数；插件以用户身份运行，权限与用户在终端中执行命令相同。不要依赖拦截来阻止某个操作，也不要把密钥放进参数。
+
+每次调用都会记录一条轨迹，包括每一环的结果、耗时、跳过原因，以及被改动的顶层字段的改前改后值（编码后超过 4 KiB 的截断）。轨迹保存在运行记录中，每个区域每个插件保留最近 100 次。问题报告只附摘要，不含改动的值。
+
+### 预算、超时与熔断
+
+| 名称 | 数值 | 含义 |
+| --- | --- | --- |
+| 程序每环 | 2 秒 | 阻塞型区域里一环的自身时间上限 |
+| 一次性脚本每环 | 5 秒 | 两段各自从启动进程到回应的时间之和，冷启动计入 |
+| 整链 | 10 秒 | 一次调用中全部 schema 3 环自身时间之和的上限 |
+| 旧钩子 | 每个 10 秒 | 不计入以上预算 |
+
+自身时间不含宿主执行其余部分的时间，也不含宿主真实实现的耗时。具体数值由握手时 `initialize` 的 `limits` 告知插件，以它为准。
+
+- 一环超时：宿主发出取消，该环放行并保持参数不变，记一次超时。尚未调用 `hook/next` 时，宿主用原参数执行其余部分；已调用时，结果原样返回。
+- 整链预算用尽：尚未调用的环跳过，记为 `chain-budget`；正在执行的环按超时处理。
+- 跳过不计入熔断，原因包括 `not-ready`（冷启动未在本环预算内完成）、`unavailable`、`paused`、`background`（应用在后台而插件没有声明 `background`）、`person-paused`（用户在本会话暂停了该插件）、`suspended`、`chain-budget`、`superseded`（被替换者取代）、`undecided`（替换者尚未选定）和 `inside-replacer`（位于生效的替换者内侧）。
+- 熔断：同一插件在同一区域连续 3 次，或 10 分钟内 5 次，发生失败或超时，宿主暂停它在该区域的全部注册，其他区域不受影响。插件收到 `region/suspended`，详情页可以恢复。
+
+### 终端区域
+
+终端布局与装饰的接口以后开放，本节暂不写。
+
+### 兼容与版本
+
+- schema 2 插件完全不变：清单、页面文件、协议 2、`zt.sh` 的现有函数、宿主通道、已安装的状态、下载站清单条目，以及五个生命周期钩子（每个 10 秒，固定在链的最内层）都照旧。
+- 协议的选择只看清单的 `schema`，不根据输出猜测。
+- 跨 schema 的调用：schema 3 调用 schema 2 的导出时，目标照旧以协议 2 运行；schema 2 调用 schema 3 的导出时，目标以协议 3 运行，返回值放进通道回应的 `result`。
+- 区域有主版本，写在清单里，如 `session.open@1`。同一主版本内只增加可选参数字段和结果字段，插件必须忽略不认识的字段。删除字段或改变语义就升主版本。稳定区域同时支持当前与上一个主版本；新主版本发布后，旧主版本至少保留到其后两个应用次版本。声明旧主版本的插件，详情页会提示。
+- 协议 3 之内只做增量：新方法、新的可选参数、新的结果字段和新通知。插件判断宿主是否支持某方法，可以看 `host.versionCode`，或看是否收到 `-32601`。插件应忽略不认识的通知与字段，不认识的请求回 `-32601`。宿主 API 的参数与区域数据则严格校验，未知成员回 `-32602`，拼错的字段会报错，而不是静默无效。插件使用新版本才有的参数时，应先检查 `host.versionCode`。
+- 试验：试验区域和稳定区域里的试验行为，清单中必须写 `"experimental": true`。试验接口可能在任何版本改变，不保证旧版本。安装页与详情页会标明“使用试验接口”。试验接口稳定后去掉标记，原有清单继续有效。
+- 应用升级后，如果某区域或主版本已不再提供，或试验行为已改变，该声明被丢弃，依赖它的静态键和 `activation` 项一并丢弃，插件其余部分照常运行。详情页写明哪项功能因接口变化不可用。安装或更新时出现同样的问题则直接拒绝。
+
+### SDK 与宿主模拟器
+
+SDK 有两个，都是单文件、只用标准库，可以直接复制进插件包，或放进 `PYTHONPATH`：`sdk/python/zerotermux.py` 与 `sdk/node/zerotermux.js`。SDK 把常驻程序与一次性脚本写成同一套代码，它们位于插件仓库 [ZeroTermux-Plugin](https://github.com/ixcmstudio/ZeroTermux-Plugin) 的 `sdk/` 目录下，`examples/hello` 是最小示例。
+
+SDK 在开发期检查：调用清单未声明的能力时直接报错。宿主仍然是最终的判定。hello 示例中的计数操作（节选，计满时的提示省略了语言分支）如下：
+
+```python
+from zerotermux import Plugin, PluginFailed
+
+zt = Plugin()
+
+@zt.method("action/run")
+def count(params, ctx):
+    runs = ctx.host.storage_get("runs", 0) + 1
+    if runs > 100:
+        raise PluginFailed("The counter is full.")
+    ctx.host.storage_set("runs", runs)
+    ctx.status("Counting")
+    return {"message": "Run %d" % runs}
+```
+
+宿主模拟器是插件仓库的 `tools/hostsim.py`，只用标准库。它在电脑上按应用的方式运行 schema 3 插件：启动程序或一次性脚本，完成握手，回放调用与区域调用，应答宿主 API（含能力检查），执行拦截规则（结果、预算、跳过与轨迹），并能注入协议违规、卡死和崩溃三类故障。它不需要 Android：
+
+```sh
+python3 tools/hostsim.py plugins/dev.example.hello-python --steps steps.json
+```
+
+`steps.json` 是步骤数组，每一步是下面三种之一：
+
+```json
+[
+  {"call": "action/run", "params": {}, "mode": "program"},
+  {"region": "session.open@1", "args": {"command": ["/bin/bash", "-l"], "variables": {}}, "context": {"origin": "person"}},
+  {"event": "session.list", "data": {"change": "opened"}},
+  {"sleep": 0.5}
+]
+```
+
+模拟器用一张小表近似区域的契约，权威的定义以应用为准，区域的 JSON 文件在 [`doc/schema/regions/`](schema/regions/)。模拟器输出每一步的结果或错误，以及模拟的宿主状态（存储、界面数据、日志、调用与轨迹）。
+
+### 调试
+
+- 先用宿主模拟器跑一遍主要路径，再安装到开发版应用中试用。
+- 日志用 SDK 的 `zt.host.log(level, message)` 或写入标准错误。`log/write` 的内容进入实例的运行记录，并以标签 `PluginProgram` 写入应用日志。标准错误只保留最后 64 KB。
+- 每次程序运行写一条运行记录，内容包括握手耗时、退出原因和标准错误末尾。崩溃时，进行中的调用按失败处理（拦截环放行，其余调用失败）。
+- 在开发版应用中用“从文件安装”试用。清单有问题时，界面给出拒绝原因，完整的问题清单写入应用日志（标签 `PluginStore`）。
+- 协议每个方法的参数与结果都有 JSON Schema，在 [`doc/schema/protocol3/`](schema/protocol3/)，是机器可读的定义。
+
 ## 发布
 
 插件的源码提交到插件仓库 [ZeroTermux-Plugin](https://github.com/ixcmstudio/ZeroTermux-Plugin)：官方插件和社区插件都在那里提交、审核，流程与规则见该仓库的 `CONTRIBUTING.md` 和 `AGENTS.md`（制作插件的 AI 编程工具先读后者）。不要向本仓库提交插件。审核通过后，维护者打包并收录进下载站的 `catalog.json` 清单，条目标为 `origin: "community"` 并写明分享者 `sharedBy` 和发布时间 `publishedAt`（Unix 秒）。审核看清单是否完整、能力声明是否属实、脚本是否有明显的安全或隐私问题。
