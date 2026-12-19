@@ -75,6 +75,7 @@ adb shell am start -n dev.zerotermux/.MainActivity
 | 远程访问“证书无法使用” | 删掉 Keystore 里的证书密钥后重开：debug 包里清除应用数据中的 `remote_access` 偏好的证书项，或换一台没有该密钥的设备恢复同一份配置。 |
 | 配对码过期、重新生成 | 打开“配对新设备”后等 5 分钟；或点“重新生成”，旧码在浏览器里会显示不可用。 |
 | 在线客户端数 | 用 `curl -H "Authorization: Bearer <令牌>" http://<地址>:8080/mcp/<服务>` 发一个 keep-alive 请求，设置首页 MCP 行显示“1 个客户端在线”。 |
+| 终端装饰（链接、高亮、提示符标记）、固定光标形状、内边距、滚动位置条 | 区域开放前只有调试版的内部测试入口：把 JSON 写到应用私有目录的 `files/terminal-rendering.json`（`adb shell run-as dev.zerotermux sh -c 'cat > files/terminal-rendering.json' < 文件`），停止并重开应用后对全部会话生效，格式见 `terminal/data/TerminalRenderingFile.kt`；文件不合格时不生效，原因写在 logcat 的 `AppAiHost`。提示符标记需要 shell 发出 OSC 133，例如 bash 里 `PS1='\[\e]133;A\a\]\u@\h:\w\$ \[\e]133;B\a\]'`。删掉文件再重开即恢复默认。 |
 | 空状态（无环境、无主机、无插件、无密钥） | 全新安装或清空数据后各列表天然为空。 |
 
 以下状态随模拟数据整体删除，不再有对应界面：示例环境与会话、示例 SSH 主机与示例密钥、示例插件安装状态、示例配置方案、示例权限模板与 MCP 服务、示例 AI 应答，以及安全密钥的全部界面（注册、PIN、触碰等待）。
