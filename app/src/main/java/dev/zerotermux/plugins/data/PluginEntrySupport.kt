@@ -71,15 +71,21 @@ internal object PluginEntrySupport {
     fun profileFor(context: Context, environment: LinuxEnvironment): RuntimeProfile? =
         RuntimeProfiles.store(context).profiles.value.profileFor(environment)
 
-    /** Resolves [target] against the current plugin, environment and profile state. */
-    fun resolve(context: Context, target: PluginEntryTarget): PluginEntryResolution =
-        PluginEntryPlan.resolve(
+    /**
+     * Resolves [target] against the current plugin, environment and profile state. Waits for
+     * the store's first scan: a process a launcher shortcut or boot job started lists no
+     * plugin until then, and resolving against that empty list calls a valid target missing.
+     */
+    suspend fun resolve(context: Context, target: PluginEntryTarget): PluginEntryResolution {
+        PluginHosts.store(context).awaitLoaded()
+        return PluginEntryPlan.resolve(
             target = target,
             plugins = plugins(context),
             environments = environments(context),
             canHostScripts = { canHostScripts(context, it) },
             profileFor = { profileFor(context, it) },
         )
+    }
 
     /**
      * Every currently runnable entry target — what the "add to desktop" and home pickers

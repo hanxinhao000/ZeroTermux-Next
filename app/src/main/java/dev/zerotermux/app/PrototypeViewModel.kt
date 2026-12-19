@@ -896,18 +896,19 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
      * session runs hand their presentation back through the flow.
      */
     fun dispatchPluginEntry(target: PluginEntryTarget) {
-        when (val resolution = PluginEntrySupport.resolve(getApplication(), target)) {
-            is PluginEntryResolution.Invalid ->
-                pluginEntryPresentation.value = PluginEntryPresentation.Invalid(resolution.reason)
-            is PluginEntryResolution.Ready -> when (val launch = resolution.launch) {
-                is PluginEntryLaunch.Action -> runPluginEntryAction(launch)
-                is PluginEntryLaunch.Panel ->
-                    pluginEntryPresentation.value = PluginEntryPresentation.Panel(launch)
-                is PluginEntryLaunch.Page ->
-                    pluginEntryPresentation.value = PluginEntryPresentation.Page(launch)
-                is PluginEntryLaunch.Boot -> viewModelScope.launch {
-                    (target as? PluginEntryTarget.Boot)
-                        ?.let { PluginBoot.runEntry(getApplication(), it) }
+        viewModelScope.launch {
+            when (val resolution = PluginEntrySupport.resolve(getApplication(), target)) {
+                is PluginEntryResolution.Invalid ->
+                    pluginEntryPresentation.value = PluginEntryPresentation.Invalid(resolution.reason)
+                is PluginEntryResolution.Ready -> when (val launch = resolution.launch) {
+                    is PluginEntryLaunch.Action -> runPluginEntryAction(launch)
+                    is PluginEntryLaunch.Panel ->
+                        pluginEntryPresentation.value = PluginEntryPresentation.Panel(launch)
+                    is PluginEntryLaunch.Page ->
+                        pluginEntryPresentation.value = PluginEntryPresentation.Page(launch)
+                    is PluginEntryLaunch.Boot ->
+                        (target as? PluginEntryTarget.Boot)
+                            ?.let { PluginBoot.runEntry(getApplication(), it) }
                 }
             }
         }

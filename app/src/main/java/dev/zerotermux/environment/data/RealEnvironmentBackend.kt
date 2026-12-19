@@ -104,6 +104,8 @@ internal class RealEnvironmentBackend(
     private val probe: RuntimeProbe,
     private val pluginRuntime: PluginRuntime,
     private val plugins: StateFlow<List<InstalledPlugin>>,
+    /** Returns once the plugin store's first scan has published [plugins]. */
+    private val pluginsLoaded: suspend () -> Unit,
     private val totalMemoryBytes: Long,
     /** The name a new Termux environment starts with before numbering; resolved once by the caller. */
     private val termuxBaseName: String = "Termux",
@@ -194,6 +196,7 @@ internal class RealEnvironmentBackend(
         environments = snapshot,
         profiles = profiles.profiles,
         scope = scope,
+        pluginsLoaded = pluginsLoaded,
     )
     override val pluginServices: PluginServices get() = serviceManager
 
@@ -1852,6 +1855,7 @@ internal class RealEnvironmentBackend(
                 probe = RuntimeProbes.probe(app),
                 pluginRuntime = PluginRuntime(app),
                 plugins = PluginHosts.store(app).plugins,
+                pluginsLoaded = PluginHosts.store(app)::awaitLoaded,
                 totalMemoryBytes = deviceTotalMemory(app),
                 termuxBaseName = termuxBaseName,
                 chrootCanLeave = chrootLeave.enabled,

@@ -92,6 +92,9 @@ internal object PluginEntryShortcuts {
         val app = context.applicationContext
         PluginEntryStore.init(app)
         scope.launch {
+            // Reconciling before the first scan would read no plugin and disable every pin
+            // the launcher kept across the restart.
+            PluginHosts.store(app).awaitLoaded()
             combine(
                 PluginEntrySupport.pluginsFlow(app),
                 PluginEntrySupport.environmentFlow(app),
