@@ -181,13 +181,11 @@ internal class PluginStore(
     /** Completed once the first disk scan finished; mutations wait for it so they never race it. */
     private val ready = CompletableDeferred<Unit>()
 
-    /** Returns once the first scan has published, at once in repair mode, which scans nothing. */
-    suspend fun awaitLoaded() = ready.await()
-
     /**
-     * Returns once the first disk scan has published [plugins]. Before that the list is empty
-     * because nothing has been read yet, not because nothing is installed, so code that acts
-     * on a plugin's absence (cancelling its jobs, skipping its run) waits here first.
+     * Returns once the first disk scan has published [plugins], or at once in repair mode,
+     * which scans nothing. Before that the list is empty because nothing has been read yet,
+     * not because nothing is installed, so code that acts on a plugin's absence (cancelling
+     * its jobs, skipping its run) waits here first.
      */
     suspend fun awaitLoaded() {
         ready.await()
