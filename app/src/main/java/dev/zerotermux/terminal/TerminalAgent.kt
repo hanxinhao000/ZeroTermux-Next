@@ -172,19 +172,26 @@ internal class TerminalAgent(
         // as skipped now, so every tool call in the entries has its result before the next
         // request goes out.
         abandonPendingStep()
-        entries += AgentTurn.Human(task)
-        publishChat()
+        // The working state goes out with the task entry: an observer that sees the new entry
+        // while state and status still read idle would take the task for finished.
         // The session must prove it sits at a shell prompt before the AI's first command
         // goes out.
         state = AgentState.Working(task, null)
+        chatStatus = AiChatStatus.Thinking
+        entries += AgentTurn.Human(task)
+        publishChat()
         when (probePrompt()) {
             PromptProbe.AtPrompt -> Unit
             PromptProbe.Busy -> {
                 state = AgentState.NotAtPrompt
+                chatStatus = AiChatStatus.Idle
+                publishChat()
                 return
             }
             PromptProbe.Gone -> {
                 state = AgentState.Ended
+                chatStatus = AiChatStatus.Idle
+                publishChat()
                 return
             }
         }
