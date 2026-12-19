@@ -28,12 +28,19 @@
       "onBoot": [],
       "pages": [],
       "panels": [],
+      "program": null,
       "runtimes": [],
       "secrets": [],
       "services": [],
+      "settingsEntries": [],
       "shortcuts": [],
       "terminalActions": [],
-      "terminalStatus": null
+      "terminalDecorations": [],
+      "terminalGestures": null,
+      "terminalKeyboard": null,
+      "terminalLayouts": [],
+      "terminalStatus": null,
+      "terminalToolbar": null
     },
     "dependencies": [],
     "description": {
@@ -46,7 +53,11 @@
     "environments": null,
     "exports": [
       {
+        "description": null,
         "id": "echo",
+        "inputSchema": null,
+        "outputSchema": null,
+        "program": false,
         "script": "scripts/echo.sh"
       }
     ],
@@ -54,6 +65,7 @@
     "hostCapabilities": [],
     "icon": null,
     "id": "dev.zerotermux.test.dependency",
+    "intercepts": [],
     "license": "Apache-2.0",
     "minAppVersion": 1,
     "modifyEnvironment": false,
@@ -67,6 +79,8 @@
       "commands": [],
       "root": false
     },
+    "schema": 2,
+    "schema3Capabilities": [],
     "settings": null,
     "sourceUrl": "https://github.com/ixcmstudio/ZeroTermux-Next",
     "summary": {

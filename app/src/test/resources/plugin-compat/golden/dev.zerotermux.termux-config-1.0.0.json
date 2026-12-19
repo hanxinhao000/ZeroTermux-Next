@@ -28,9 +28,11 @@
       "onBoot": [],
       "pages": [],
       "panels": [],
+      "program": null,
       "runtimes": [],
       "secrets": [],
       "services": [],
+      "settingsEntries": [],
       "shortcuts": [],
       "terminalActions": [
         {
@@ -38,6 +40,7 @@
           "id": "load",
           "kind": "Action",
           "panel": null,
+          "program": false,
           "run": "Background",
           "script": "scripts/termux-config.sh",
           "title": {
@@ -52,7 +55,12 @@
           }
         }
       ],
-      "terminalStatus": null
+      "terminalDecorations": [],
+      "terminalGestures": null,
+      "terminalKeyboard": null,
+      "terminalLayouts": [],
+      "terminalStatus": null,
+      "terminalToolbar": null
     },
     "dependencies": [],
     "description": {
@@ -72,6 +80,7 @@
     "hostCapabilities": [],
     "icon": null,
     "id": "dev.zerotermux.termux-config",
+    "intercepts": [],
     "license": "Apache-2.0",
     "minAppVersion": 3,
     "modifyEnvironment": false,
@@ -89,6 +98,8 @@
       "commands": [],
       "root": false
     },
+    "schema": 2,
+    "schema3Capabilities": [],
     "settings": null,
     "sourceUrl": "https://github.com/ixcmstudio/ZeroTermux-Plugin/tree/main/plugins/dev.zerotermux.termux-config",
     "summary": {

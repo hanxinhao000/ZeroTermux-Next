@@ -4,7 +4,7 @@
     "exec": ["AccessNetwork", "ModifyFiles", "ModifyEnvironment", "RunInBackground", "RunScripts"],
     "hasScriptContributions": true,
     "hostCapabilities": ["Notify", "Clipboard", "Share", "Open", "PickFile", "SaveFile", "Vibrate"],
-    "ui": ["ColorScheme", "ExtraKeys", "TerminalAction", "EnvironmentAction", "Panel", "Page", "InfoRow", "Runtime", "BackgroundTask", "Service", "McpTool", "Shortcut", "OnBoot", "Hook", "TerminalStatus", "Secret"]
+    "ui": ["ColorScheme", "ExtraKeys", "ExtraKeyAddition", "TerminalAction", "EnvironmentAction", "Panel", "Page", "InfoRow", "Runtime", "BackgroundTask", "Service", "McpTool", "Shortcut", "OnBoot", "Hook", "TerminalStatus", "Secret"]
   },
   "limits": {
     "defaultTimeoutMsByKind": {
@@ -62,6 +62,7 @@
               "zh": "全量静态配色"
             }
           },
+          "program": false,
           "script": null
         },
         {
@@ -73,6 +74,7 @@
               "zh": "全量脚本配色"
             }
           },
+          "program": false,
           "script": "scripts/scheme.sh"
         }
       ],
@@ -80,6 +82,7 @@
         {
           "id": "rename-env",
           "panel": null,
+          "program": false,
           "run": "Background",
           "script": "scripts/rename.sh",
           "title": {
@@ -92,6 +95,7 @@
         {
           "id": "env-session",
           "panel": null,
+          "program": false,
           "run": "Session",
           "script": "scripts/action.sh",
           "title": {
@@ -104,6 +108,7 @@
         {
           "id": "host-files",
           "panel": null,
+          "program": false,
           "run": "Background",
           "script": "scripts/host_files.sh",
           "title": {
@@ -116,6 +121,7 @@
         {
           "id": "open-form",
           "panel": "form-panel",
+          "program": false,
           "run": null,
           "script": null,
           "title": {
@@ -128,6 +134,7 @@
         {
           "id": "open-list",
           "panel": "list-panel",
+          "program": false,
           "run": null,
           "script": null,
           "title": {
@@ -155,6 +162,7 @@
                   "zh": "按键操作"
                 }
               },
+              "program": false,
               "run": "Session",
               "script": "scripts/key.sh"
             },
@@ -188,6 +196,7 @@
               "zh": "全量静态按键"
             }
           },
+          "program": false,
           "script": null
         },
         {
@@ -199,6 +208,7 @@
               "zh": "全量脚本按键"
             }
           },
+          "program": false,
           "script": "scripts/keys.sh"
         }
       ],
@@ -218,6 +228,7 @@
               "zh": "全量状态"
             }
           },
+          "program": false,
           "script": "scripts/info.sh"
         }
       ],
@@ -233,6 +244,7 @@
           "inputSchema": "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}",
           "name": "everything_read",
           "permission": "Read",
+          "program": false,
           "script": "scripts/mcp_read.sh"
         },
         {
@@ -246,6 +258,7 @@
           "inputSchema": "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}",
           "name": "everything_operate",
           "permission": "Operate",
+          "program": false,
           "script": "scripts/mcp_operate.sh"
         },
         {
@@ -259,6 +272,7 @@
           "inputSchema": "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}",
           "name": "everything_delete",
           "permission": "Delete",
+          "program": false,
           "script": "scripts/mcp_delete.sh"
         }
       ],
@@ -284,6 +298,7 @@
               "zh": "用到全部组件。"
             }
           },
+          "program": false,
           "run": "Background",
           "script": "scripts/dashboard.sh",
           "title": {
@@ -297,6 +312,7 @@
           "file": "pages/detail.json",
           "id": "detail",
           "info": null,
+          "program": false,
           "run": "Session",
           "script": "scripts/detail.sh",
           "title": {
@@ -316,6 +332,7 @@
               "zh": "取值来自脚本。"
             }
           },
+          "program": false,
           "run": "Background",
           "schema": "panels/form.json",
           "script": "scripts/form.sh",
@@ -329,6 +346,7 @@
         {
           "id": "list-panel",
           "info": null,
+          "program": false,
           "run": "Background",
           "schema": "panels/list.json",
           "script": "scripts/list.sh",
@@ -340,6 +358,7 @@
           }
         }
       ],
+      "program": null,
       "runtimes": [
         {
           "create": "rt/create.sh",
@@ -378,6 +397,7 @@
           "script": "scripts/service.sh"
         }
       ],
+      "settingsEntries": [],
       "shortcuts": [
         {
           "icon": "Check",
@@ -408,6 +428,7 @@
           "id": "toggle-flag",
           "kind": "Toggle",
           "panel": null,
+          "program": false,
           "run": "Background",
           "script": "scripts/toggle.sh",
           "title": {
@@ -422,6 +443,7 @@
           "id": "run-background",
           "kind": "Action",
           "panel": null,
+          "program": false,
           "run": "Background",
           "script": "scripts/action.sh",
           "title": {
@@ -436,6 +458,7 @@
           "id": "run-session",
           "kind": "Action",
           "panel": null,
+          "program": false,
           "run": "Session",
           "script": "scripts/action.sh",
           "title": {
@@ -450,6 +473,7 @@
           "id": "open-dashboard",
           "kind": "Action",
           "panel": "dashboard",
+          "program": false,
           "run": "Background",
           "script": null,
           "title": {
@@ -464,6 +488,7 @@
           "id": "apply-settings",
           "kind": "Action",
           "panel": null,
+          "program": false,
           "run": "Background",
           "script": "scripts/apply.sh",
           "title": {
@@ -478,6 +503,7 @@
           "id": "host-tour",
           "kind": "Action",
           "panel": null,
+          "program": false,
           "run": "Background",
           "script": "scripts/host.sh",
           "title": {
@@ -488,9 +514,14 @@
           }
         }
       ],
+      "terminalDecorations": [],
+      "terminalGestures": null,
+      "terminalKeyboard": null,
+      "terminalLayouts": [],
       "terminalStatus": {
         "script": "scripts/status.sh"
-      }
+      },
+      "terminalToolbar": null
     },
     "dependencies": [
       {
@@ -508,7 +539,11 @@
     "environments": null,
     "exports": [
       {
+        "description": null,
         "id": "ping",
+        "inputSchema": null,
+        "outputSchema": null,
+        "program": false,
         "script": "scripts/export_ping.sh"
       }
     ],
@@ -516,6 +551,7 @@
     "hostCapabilities": ["Clipboard", "Notify", "Open", "PickFile", "SaveFile", "Share", "Vibrate"],
     "icon": "icon.svg",
     "id": "dev.zerotermux.test.everything",
+    "intercepts": [],
     "license": "Apache-2.0",
     "minAppVersion": 1,
     "modifyEnvironment": true,
@@ -542,6 +578,8 @@
       ],
       "root": false
     },
+    "schema": 2,
+    "schema3Capabilities": [],
     "settings": "dashboard",
     "sourceUrl": "https://github.com/ixcmstudio/ZeroTermux-Next",
     "summary": {

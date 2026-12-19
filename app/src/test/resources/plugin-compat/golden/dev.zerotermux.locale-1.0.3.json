@@ -25,6 +25,7 @@
         {
           "id": "language",
           "panel": "language",
+          "program": false,
           "run": null,
           "script": null,
           "title": {
@@ -55,6 +56,7 @@
               "zh": "语言"
             }
           },
+          "program": false,
           "script": "scripts/language-info.sh"
         }
       ],
@@ -65,6 +67,7 @@
         {
           "id": "language",
           "info": null,
+          "program": false,
           "run": "Background",
           "schema": "panels/language.json",
           "script": "scripts/language.sh",
@@ -80,12 +83,19 @@
           }
         }
       ],
+      "program": null,
       "runtimes": [],
       "secrets": [],
       "services": [],
+      "settingsEntries": [],
       "shortcuts": [],
       "terminalActions": [],
-      "terminalStatus": null
+      "terminalDecorations": [],
+      "terminalGestures": null,
+      "terminalKeyboard": null,
+      "terminalLayouts": [],
+      "terminalStatus": null,
+      "terminalToolbar": null
     },
     "dependencies": [],
     "description": {
@@ -105,6 +115,7 @@
     "hostCapabilities": [],
     "icon": "icon.svg",
     "id": "dev.zerotermux.locale",
+    "intercepts": [],
     "license": "Apache-2.0",
     "minAppVersion": 1,
     "modifyEnvironment": false,
@@ -122,6 +133,8 @@
       "commands": [],
       "root": true
     },
+    "schema": 2,
+    "schema3Capabilities": [],
     "settings": null,
     "sourceUrl": "https://github.com/ixcmstudio/ZeroTermux-Plugin/tree/main/plugins/dev.zerotermux.locale",
     "summary": {

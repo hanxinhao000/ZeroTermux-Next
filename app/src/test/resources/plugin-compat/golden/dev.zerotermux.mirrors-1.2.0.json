@@ -25,6 +25,7 @@
         {
           "id": "mirrors",
           "panel": "mirrors",
+          "program": false,
           "run": null,
           "script": null,
           "title": {
@@ -55,6 +56,7 @@
               "zh": "镜像源"
             }
           },
+          "program": false,
           "script": "scripts/mirrors-info.sh"
         }
       ],
@@ -74,6 +76,7 @@
               "zh": "软件源镜像、名称由各服务提供商提供。"
             }
           },
+          "program": false,
           "run": "Background",
           "script": "scripts/mirrors.sh",
           "title": {
@@ -91,6 +94,7 @@
           "file": "pages/unreachable.json",
           "id": "unreachable",
           "info": null,
+          "program": false,
           "run": "Background",
           "script": "scripts/unreachable.sh",
           "title": {
@@ -108,6 +112,7 @@
           "file": "pages/confirm-fastest.json",
           "id": "confirm-fastest",
           "info": null,
+          "program": false,
           "run": "Background",
           "script": "scripts/confirm-fastest.sh",
           "title": {
@@ -123,12 +128,19 @@
         }
       ],
       "panels": [],
+      "program": null,
       "runtimes": [],
       "secrets": [],
       "services": [],
+      "settingsEntries": [],
       "shortcuts": [],
       "terminalActions": [],
-      "terminalStatus": null
+      "terminalDecorations": [],
+      "terminalGestures": null,
+      "terminalKeyboard": null,
+      "terminalLayouts": [],
+      "terminalStatus": null,
+      "terminalToolbar": null
     },
     "dependencies": [],
     "description": {
@@ -148,6 +160,7 @@
     "hostCapabilities": [],
     "icon": null,
     "id": "dev.zerotermux.mirrors",
+    "intercepts": [],
     "license": "Apache-2.0",
     "minAppVersion": 3,
     "modifyEnvironment": false,
@@ -178,6 +191,8 @@
       ],
       "root": false
     },
+    "schema": 2,
+    "schema3Capabilities": [],
     "settings": null,
     "sourceUrl": "https://github.com/ixcmstudio/ZeroTermux-Plugin/tree/main/plugins/dev.zerotermux.mirrors",
     "summary": {
