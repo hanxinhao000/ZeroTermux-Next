@@ -281,5 +281,6 @@ Every upstream the project depends on is registered with one file in `upstream/`
 
 - A sync must pass the build, the architecture check, the unit tests, and the upstream's registered verification; upstreams of the runtime core also go through the on-device test list.
 - Upstreams delete old versions (the Termux repository usually keeps only the latest), so the sync process archives the pinned artifacts on this project's release page and the build prefers the archive; this also gives the corresponding source required by the GPL a fixed place.
+- The official Termux plugins (API, Boot, Widget, Float, Tasker, Styling) are not merged into the app and stay separate APKs: `prepare` fetches the pinned source, applies `upstream/patches/termux-<name>/` (application id `dev.zerotermux.*`, our name and icon), builds an unsigned APK with their own Gradle build and lets it live next to the official `com.termux.*`; the release flow signs it. Details in [upstreams.en.md](upstreams.en.md).
 - A new upstream is added together with its registry file in the same commit.
 - Not adopted: separate scripts per upstream (scattered entry points); Renovate or Dependabot alone (they cannot cover Termux packages, the bootstrap, or rootfs images; they may later run alongside this process for standard dependencies).
