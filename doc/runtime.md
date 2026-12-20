@@ -251,6 +251,14 @@ Termux 环境的 `~/.termux/termux.properties` 与官方 Termux 一致：文件�
 - `explicitKeys` 记录文件里真正写了的键：应用设置里同名的项只在这些键上让位于文件，没写的键仍用应用设置。解析器本身只给出文件的有效值，不读写应用设置。
 - 示例文件由初始文件包的 profile.d 脚本在首次登录时复制到 `~/.termux/termux.properties`，应用不复制。
 
+## Termux 存储链接
+
+`termux-setup-storage` 在 Termux 环境里重建 `~/storage`，行为照官方 `TermuxInstaller.setupStorageSymlinks`（termux-app 固定提交 `e61a5be`）：先清空 `~/storage`，再建 `shared`（共享存储根）、`documents`、`downloads`、`dcim`、`pictures`、`music`、`movies`、`podcasts`、`audiobooks`（Android 10 起）以及每个应用专属目录的 `external-N`（`Android/data/<包名>/files`）与 `media-N`（`Android/media/<包名>`）；没有挂载的卷不建链接但保留编号。链接目标是手机上的真实路径，Termux 环境不换根，在会话里直接可读写。
+
+- 清空时不跟随符号链接：旧的 `shared` 指向手机的真实存储，递归删除顺着它走会清掉用户的文件；`~/storage` 本身是文件或链接时先替换成目录。逻辑在 `environment/data/TermuxStorage.kt`，纯函数 `termuxStorageLinks` 给出链接表，`setupTermuxStorage` 执行并返回成败，失败只写日志，不弹文字，脚本自己打印结果。
+- 权限与文件管理、权限页共用同一个入口：没有“所有文件访问权限”（Android 11 起）时，前台应用把用户带到同一个系统授权页（`requestPermission(AppPermission.Storage)`），回到应用后已授权就建链接，没授权就放弃本次请求，与官方一致。请求经 `TermuxStorageRequests.request(环境 id)` 提交，由 `app/TermuxStorageHost.kt` 处理；`reload_style` 接收器（`storage` extra）只需调用它。已授权时不打开系统页，直接建链接。
+- 已存在 `~/storage` 时的 y/n 提问由 termux-tools 的脚本自己处理，应用不重复提问。
+
 ## 终端会话观察者
 
 会话输出不只给应用界面一个消费者：实现 `ObservableTransport` 的传输（本地 `PtyProcess`、SSH 会话）把每个输出块交给 `SessionFanout`，由它同时分发给各路观察者，代码在 `terminal/SessionFanout.kt`。这是以后网页与 MCP 远程访问的底层能力，本单不含任何服务端。

@@ -251,6 +251,14 @@ A Termux environment's `~/.termux/termux.properties` behaves like official Termu
 - `explicitKeys` lists the keys the file really set: a matching app setting yields to the file only for those keys, the others keep using the app setting. The parser only produces the file's effective values and never reads or writes app settings.
 - The sample file is copied to `~/.termux/termux.properties` by the bootstrap's profile.d script on first login; the app does not copy it.
 
+## Termux storage links
+
+`termux-setup-storage` rebuilds `~/storage` in a Termux environment the way official `TermuxInstaller.setupStorageSymlinks` does (termux-app pinned commit `e61a5be`): it empties `~/storage`, then creates `shared` (the shared storage root), `documents`, `downloads`, `dcim`, `pictures`, `music`, `movies`, `podcasts`, `audiobooks` (Android 10 and later), and for each app-specific directory `external-N` (`Android/data/<package>/files`) and `media-N` (`Android/media/<package>`); an unmounted volume gets no link but keeps its number. Link targets are the phone's real paths; a Termux environment does not change root, so they read and write directly in a session.
+
+- Clearing never follows symlinks: the old `shared` points at the phone's real storage and a recursive delete through it would erase the user's files; if `~/storage` itself is a file or a link it is replaced by a directory first. The logic is in `environment/data/TermuxStorage.kt`: the pure function `termuxStorageLinks` yields the link table, `setupTermuxStorage` applies it and reports success or failure; a failure only goes to the log, with no text of ours, since the script prints its own result.
+- The permission shares one entry with the Files page and the Permissions page: without "all files access" (Android 11 and later) the foreground app sends the user to the same system grant screen (`requestPermission(AppPermission.Storage)`), and on return builds the links if it was granted or drops the request if not, as the official app does. A request is submitted with `TermuxStorageRequests.request(environmentId)` and handled by `app/TermuxStorageHost.kt`; the `reload_style` receiver (with the `storage` extra) only has to call it. When access is already granted the system screen is not opened and the links are built at once.
+- The y/n question when `~/storage` already exists is the termux-tools script's own; the app does not ask again.
+
 ## Terminal session observers
 
 Session output has more than the app surface as its consumer: transports implementing `ObservableTransport` (the local `PtyProcess`, SSH sessions) hand every output chunk to `SessionFanout`, which mirrors it to each attached observer; the code is in `terminal/SessionFanout.kt`. This is the bottom layer for the future web and MCP remote access; this change ships no server.
