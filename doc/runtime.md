@@ -263,6 +263,10 @@ Termux 环境的会话与官方 Termux 一致，发行版环境的会话保持 l
 
 `TermlibResponseParityTest` 把这些查询同时发给官方模拟器与 termlib（Termux 会话变体）并逐字节比较应答、窗口标题与剪贴板，同一组中与开关无关的查询也对发行版变体比较；另有测试核对发行版变体仍保持原来的应答，以及 Kitty 图形只在发行版变体中到达宿主。官方一侧的 OSC 52 解码用到 `android.util.Base64`，单元测试的 android.jar 里它不能运行，测试类路径上有一份只供测试的同名实现（`app/src/test/java/android/util/Base64.java`）。不能逐字节比较、因而不在测试里的：OSC 4 改变的调色板（官方从不应答，只在屏幕上看得到），以及官方遇到过长 OSC 串后把余下字符当文本打印的行为。官方对 DCS `+q`（termcap 查询）的应答尚未对齐。
 
+## Sixel 图片
+
+termlib 在所有环境的会话里显示 Sixel 图片（`DCS P1;P2;P3 q 数据 ST`，`upstream/patches/termlib/14-sixel.patch`）。解码照官方 `TerminalSixel` 与 `TerminalEmulator.processSixelDcs`（固定提交见 `upstream/termux-app.json`）：只取 RGB 颜色定义，HLS 丢弃整张图；寄存器 0 起始为黑色，16 至 255 起始为透明；重复数超过 8192 丢弃；出现不是 Sixel 命令的字符时整串无效（空格、制表、回车、换行与换页算空白；Sixel 串里除 ESC 外的字符都是数据，不会移动光标）；图片大小是写入的数据范围向上取整到整格，在屏幕右边缘截断；数据恰好占满整格时，图片是已长大的整块后备缓冲，与官方相同。图片占格后光标回到起始列、在图片之下。解码由纯 Kotlin 的 `SixelDecoder` 完成，经现有的内联图片路径（`InlineImageProtocol.acceptSixel`）存入内联图片库，所以大小限制与同意流程与 Kitty、iTerm2 图片相同。`TermlibSixelParityTest` 把同一批 Sixel 串发给官方模拟器与 termlib，逐像素比较图片的大小与像素，并比较光标位置；官方一侧用测试类路径上只供测试的 `android.graphics.Bitmap`。
+
 ## 终端会话观察者
 
 会话输出不只给应用界面一个消费者：实现 `ObservableTransport` 的传输（本地 `PtyProcess`、SSH 会话）把每个输出块交给 `SessionFanout`，由它同时分发给各路观察者，代码在 `terminal/SessionFanout.kt`。这是以后网页与 MCP 远程访问的底层能力，本单不含任何服务端。

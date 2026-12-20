@@ -4,6 +4,8 @@ import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalOutput
 import com.termux.terminal.TerminalSessionClient
 import org.connectbot.terminal.CursorPosition
+import org.connectbot.terminal.SixelDecoder
+import org.connectbot.terminal.SixelImage
 import org.connectbot.terminal.TermRect
 import org.connectbot.terminal.TerminalCallbacks
 import org.connectbot.terminal.TerminalNative
@@ -80,6 +82,13 @@ internal class TermlibTerminal(private val columns: Int, rows: Int, termux: Bool
     var imageFragments = 0
         private set
 
+    /** The last Sixel picture the host decoded, and the cell it began in (row and column from 0). */
+    var sixel: SixelImage? = null
+        private set
+    var sixelCell: Pair<Int, Int>? = null
+        private set
+    private var sixelData = ByteArrayOutputStream()
+    private var sixelStart = 0 to 0
     private var cursor = CursorPosition(0, 0)
     private val scratch = ByteBuffer.allocateDirect(64 * 1024)
     private val native: TerminalNative
@@ -100,6 +109,21 @@ internal class TermlibTerminal(private val columns: Int, rows: Int, termux: Bool
             ): Long {
                 imageFragments++
                 return -1
+            }
+            override fun onSixelFragment(data: ByteArray, initial: Boolean, final: Boolean, row: Int, col: Int): Long {
+                if (initial) {
+                    sixelData = ByteArrayOutputStream()
+                    sixelStart = row to col
+                }
+                sixelData.write(data)
+                if (!final) return 0
+                val image = SixelDecoder.decode(
+                    sixelData.toByteArray(), sixelData.size(), CELL_WIDTH, CELL_HEIGHT,
+                    (columns - sixelStart.second).coerceAtLeast(1), 16L * 1024 * 1024,
+                ) ?: return 0
+                sixel = image
+                sixelCell = sixelStart
+                return image.movement
             }
             override fun bell(): Int = 0
             override fun pushScrollbackLine(
@@ -214,6 +238,25 @@ internal class OfficialTerminal(columns: Int, rows: Int) : ParityTerminal {
 
     override fun mouse(button: Int, column: Int, row: Int, pressed: Boolean) =
         emulator.sendMouseEvent(button, column, row, pressed)
+
+    /**
+     * The first Sixel picture anywhere on the screen or in its history: width, height and ARGB pixels.
+     * A picture that made the screen scroll is no longer where it began.
+     */
+    fun sixelAnywhere(): Triple<Int, Int, IntArray>? {
+        val screen = emulator.screen
+        var bitmap: android.graphics.Bitmap? = null
+        search@ for (row in -screen.activeTranscriptRows until emulator.rows) {
+            for (column in 0 until emulator.columns) {
+                bitmap = screen.getSixelBitmap(screen.getStyleAt(row, column))
+                if (bitmap != null) break@search
+            }
+        }
+        val found = bitmap ?: return null
+        val pixels = IntArray(found.width * found.height)
+        found.getPixels(pixels, 0, found.width, 0, 0, found.width, found.height)
+        return Triple(found.width, found.height, pixels)
+    }
 
     override fun close() = Unit
 }
