@@ -31,8 +31,8 @@ class TermuxFileAccessTest {
         val files = temp.newFolder("files")
         val storage = temp.newFolder("storage")
         val environment = env(7, 1)
-        File(files, "environments/7/usr").mkdirs()
-        File(files, "environments/7/home").mkdirs()
+        File(files, "environments/7/files/usr").mkdirs()
+        File(files, "environments/7/files/home").mkdirs()
         return Fixture(files, storage, TermuxFileAccess(files, environment, storage))
     }
 
@@ -40,8 +40,8 @@ class TermuxFileAccessTest {
     fun `guest paths in home, usr and phone storage map to host files`() {
         val f = fixture()
         File(f.home, "a.txt").writeText("a")
-        File(f.files, "environments/7/usr/bin").mkdirs()
-        File(f.files, "environments/7/usr/bin/sh").writeText("#")
+        File(f.files, "environments/7/files/usr/bin").mkdirs()
+        File(f.files, "environments/7/files/usr/bin/sh").writeText("#")
         File(f.storage, "Pic.jpg").writeText("p")
         val base = "/data/data/com.termux/files"
         assertEquals(File(f.home, "a.txt").canonicalFile, f.access.hostFile("$base/home/a.txt")?.canonicalFile)
@@ -64,8 +64,8 @@ class TermuxFileAccessTest {
     @Test
     fun `a guest link to the prefix resolves, and a link out of the mounts does not`() {
         val f = fixture()
-        File(f.files, "environments/7/usr/etc").mkdirs()
-        File(f.files, "environments/7/usr/etc/motd").writeText("m")
+        File(f.files, "environments/7/files/usr/etc").mkdirs()
+        File(f.files, "environments/7/files/usr/etc/motd").writeText("m")
         Files.createSymbolicLink(File(f.home, "motd").toPath(), File("/data/data/com.termux/files/usr/etc/motd").toPath())
         val outside = temp.newFile("outside.txt")
         Files.createSymbolicLink(File(f.home, "leak").toPath(), outside.toPath())

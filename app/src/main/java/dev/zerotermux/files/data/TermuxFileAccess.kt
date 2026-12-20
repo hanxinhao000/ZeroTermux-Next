@@ -6,7 +6,7 @@ import android.content.Context
 import android.os.Environment
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.data.defaultTermuxEnvironment
-import dev.zerotermux.environment.data.termuxEnvDir
+import dev.zerotermux.environment.data.termuxAppsDir
 import dev.zerotermux.environment.data.termuxHomeDir
 import dev.zerotermux.environment.data.termuxPrefixDir
 import dev.zerotermux.files.TERMUX_FILE_EDITOR
@@ -33,7 +33,7 @@ internal class TermuxFileAccess(
         mounts = buildMap {
             put("$TERMUX_GUEST_FILES_ROOT/home", home)
             put("$TERMUX_GUEST_FILES_ROOT/usr", termuxPrefixDir(filesDir, environment.id))
-            put("$TERMUX_GUEST_FILES_ROOT/apps", File(termuxEnvDir(filesDir, environment.id), "apps"))
+            put("$TERMUX_GUEST_FILES_ROOT/apps", termuxAppsDir(filesDir, environment.id))
             if (storageDir != null) {
                 put(GUEST_STORAGE_ROOT, storageDir)
                 put(LocalFileSystem.PHONE_STORAGE_ROOT, storageDir)

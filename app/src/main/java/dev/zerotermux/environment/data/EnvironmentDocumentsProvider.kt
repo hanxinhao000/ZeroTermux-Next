@@ -74,7 +74,7 @@ internal object EnvironmentListing {
  * Exposes each environment's home directory to the system file picker (the Files app, Material
  * Files, open and save dialogs). Every environment is one root named after it; document IDs are
  * "<environment id>:<path inside the home>", so IDs stay stable when environments are renamed and
- * cannot collide between environments. The home is filesDir/environments/<id>/home and is created
+ * cannot collide between environments. The home is filesDir/environments/<id>/files/home and is created
  * on demand. Paths resolve lexically and are rejected when their canonical target leaves the home,
  * so a symlink can never point outside it; copy and move stay inside one environment.
  */

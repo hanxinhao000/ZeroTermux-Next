@@ -1025,9 +1025,9 @@ class SessionLaunchTest {
     fun defaultWorkingDirectoryDecidesWhereANewTermuxSessionStarts() {
         val shell = "$TERMUX_PREFIX/bin/bash"
         val files = temporaryFolder.newFolder("files")
-        File(files, "environments/7/home/work").mkdirs()
-        File(files, "environments/7/home/.termux").mkdirs()
-        val properties = File(files, "environments/7/home/.termux/termux.properties")
+        File(files, "environments/7/files/home/work").mkdirs()
+        File(files, "environments/7/files/home/.termux").mkdirs()
+        val properties = File(files, "environments/7/files/home/.termux/termux.properties")
         val onDisk = paths().copy(filesDir = files.path)
         fun workDir(): String {
             val args = sessionLaunch(environment(RuntimeKind.Termux), null, onDisk, "", "/", shell).arguments
@@ -1046,9 +1046,9 @@ class SessionLaunchTest {
     fun aLinkChosenWorkingDirectoryBeatsTheProperty() {
         val shell = "$TERMUX_PREFIX/bin/bash"
         val files = temporaryFolder.newFolder("files2")
-        File(files, "environments/7/home/work").mkdirs()
-        File(files, "environments/7/home/.termux").mkdirs()
-        File(files, "environments/7/home/.termux/termux.properties")
+        File(files, "environments/7/files/home/work").mkdirs()
+        File(files, "environments/7/files/home/.termux").mkdirs()
+        File(files, "environments/7/files/home/.termux/termux.properties")
             .writeText("default-working-directory=/data/data/com.termux/files/home/work\n")
         val start = SessionStart(listOf(shell), "/data/data/com.termux/files/home/other", mapOf("SHELL" to shell))
         val args = sessionLaunch(

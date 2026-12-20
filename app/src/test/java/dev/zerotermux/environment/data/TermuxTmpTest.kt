@@ -17,7 +17,7 @@ class TermuxTmpTest {
     @Before
     fun setUp() {
         filesDir = Files.createTempDirectory("termux-tmp").toFile()
-        tmp = File(filesDir, "environments/3/usr/tmp").apply { mkdirs() }
+        tmp = File(filesDir, "environments/3/files/usr/tmp").apply { mkdirs() }
         File(tmp, "a.txt").writeText("x")
         File(tmp, "dir/inner").mkdirs()
         File(tmp, "dir/inner/b.txt").writeText("y")
@@ -29,8 +29,8 @@ class TermuxTmpTest {
     }
 
     private fun setDays(value: String) {
-        File(filesDir, "environments/3/home/.termux").mkdirs()
-        File(filesDir, "environments/3/home/.termux/termux.properties")
+        File(filesDir, "environments/3/files/home/.termux").mkdirs()
+        File(filesDir, "environments/3/files/home/.termux/termux.properties")
             .writeText("delete-tmpdir-files-older-than-x-days-on-exit=$value\n")
     }
 

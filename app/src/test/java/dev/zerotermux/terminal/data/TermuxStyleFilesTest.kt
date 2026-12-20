@@ -23,7 +23,7 @@ class TermuxStyleFilesTest {
     @Before
     fun setUp() {
         filesDir = Files.createTempDirectory("termux-style").toFile()
-        home = File(filesDir, "environments/7/home").apply { mkdirs() }
+        home = File(filesDir, "environments/7/files/home").apply { mkdirs() }
     }
 
     @After
