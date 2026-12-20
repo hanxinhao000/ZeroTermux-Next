@@ -75,7 +75,7 @@ The official Termux plugins (Termux:API, Boot, Widget, Float, Tasker) stay separ
 
 | Plugin | Application id | Name | Source commit | Patch lines |
 | --- | --- | --- | --- | --- |
-| termux-api | `dev.zerotermux.api` | ZeroTermux:API | v0.54.1 (7d907a4) | 1629 |
+| termux-api | `dev.zerotermux.api` | ZeroTermux:API | v0.54.1 (7d907a4) | 1632 |
 | termux-boot | `dev.zerotermux.boot` | ZeroTermux:Boot | v0.8.1 (613dc98) | 431 |
 | termux-widget | `dev.zerotermux.widget` | ZeroTermux:Widget | v0.15.0 (289c629) | 900 |
 | termux-float | `dev.zerotermux.window` | ZeroTermux:Float | v0.17.0 (b435f4b) | 680 |

@@ -75,7 +75,7 @@ python3 tools/upstream.py verify <名称>      # 运行登记的验证，设备�
 
 | 插件 | 应用 ID | 名称 | 来源提交 | 补丁行数 |
 | --- | --- | --- | --- | --- |
-| termux-api | `dev.zerotermux.api` | ZeroTermux:API | v0.54.1（7d907a4） | 1629 |
+| termux-api | `dev.zerotermux.api` | ZeroTermux:API | v0.54.1（7d907a4） | 1632 |
 | termux-boot | `dev.zerotermux.boot` | ZeroTermux:Boot | v0.8.1（613dc98） | 431 |
 | termux-widget | `dev.zerotermux.widget` | ZeroTermux:Widget | v0.15.0（289c629） | 900 |
 | termux-float | `dev.zerotermux.window` | ZeroTermux:Float | v0.17.0（b435f4b） | 680 |
