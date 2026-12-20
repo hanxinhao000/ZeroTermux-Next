@@ -580,7 +580,7 @@ val runtimeJniLibsDir = File(projectDir, "src/main/jniLibs")
 // tools/upstream.py prepare generates all of them, arm64-v8a only.
 val runtimeLibPaths = listOf(
     "libproot.so", "libproot_loader.so", "libtalloc.so", "libandroid-shmem.so",
-    "libruri.so", "libchrootng.so", "libjni_cb_term.so", "libztjs.so",
+    "libruri.so", "libchrootng.so", "libjni_cb_term.so", "libztjs.so", "libztroot.so",
 ).map { "arm64-v8a/$it" }
 
 /** Repo-relative outputs declared by release-asset registries; empty while none declare any. */

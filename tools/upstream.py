@@ -1458,8 +1458,60 @@ def prepare_registries(registries):
     return failures
 
 
+# Native programs written in this repository, with no upstream source: compiled with the NDK
+# clang like the git-source recipes, into jniLibs where the app can execute them. "sources"
+# are repo-relative, "output" the installed file, "elf" the shape check of check_elf_kind.
+PROJECT_PROGRAMS = {
+    # The root side of `su` in a Termux session (doc/runtime.md, "Runtime engine"); static so
+    # that it runs under any su domain without depending on the app's libraries.
+    "libztroot.so": {
+        "arch": "aarch64",
+        "sources": ["app/src/main/cpp/ztroot/*.c"],
+        "output": "app/src/main/jniLibs/arm64-v8a/libztroot.so",
+        "elf": "static",
+    },
+}
+
+
+def prepare_project_programs():
+    """Build [PROJECT_PROGRAMS]; returns how many failed (0 or 1: a missing NDK fails all)."""
+    try:
+        clang = find_clang(find_ndk())
+        for name, spec in PROJECT_PROGRAMS.items():
+            arch = spec["arch"]
+            build_dir = ROOT / "build" / "project-programs" / arch
+            build_dir.mkdir(parents=True, exist_ok=True)
+            binary = build_dir / name
+            sources = glob_sources(ROOT, name, spec["sources"])
+            cmd = [
+                str(clang),
+                f"--target={ndk_target(arch)}",
+                "-O2", "-DNDEBUG", "-Wall", "-Werror",
+                "-fstack-protector-strong", "-fdata-sections", "-ffunction-sections",
+                "-D_FILE_OFFSET_BITS=64",
+                "-static",
+                "-Wl,--gc-sections", "-Wl,--build-id=sha1",
+                "-Wl,-z,noexecstack", "-Wl,--strip-all",
+                "-Wl,-z,max-page-size=16384",
+                "-o", str(binary),
+                *(str(source) for source in sources),
+            ]
+            print(f"building {name} for {arch}: {clang} --target={ndk_target(arch)}")
+            result = subprocess.run(cmd, cwd=ROOT)
+            if result.returncode != 0:
+                fail(f"clang exited with status {result.returncode} for {name}")
+            etype = check_elf_kind(binary, arch, spec["elf"])
+            print(f"ELF check: 64-bit {arch}, {name}: {etype}")
+            install_output_bytes(binary.read_bytes(), spec["output"])
+    except UpstreamError as error:
+        print(f"upstream: 项目自带的原生程序准备失败: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_prepare(args):
-    return 1 if prepare_registries(load_registries()) else 0
+    failures = prepare_registries(load_registries()) + prepare_project_programs()
+    return 1 if failures else 0
 
 
 # ---------------------------------------------------------------------------
