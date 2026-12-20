@@ -88,6 +88,17 @@ int ztroot_mount_matches(const char *root, const char *mount_point);
  */
 void ztroot_guard(const char *command, const char *directory);
 
+/* Helpers shared by the tree-walking subcommands (tree.c). */
+
+/* ztroot_clear_immutable() on an open file or directory. */
+int ztroot_clear_immutable_fd(int fd);
+
+/*
+ * The whole file [path] in newly allocated memory, NUL-terminated (one byte past [length]);
+ * fails like ztroot_fail() when it cannot be read.
+ */
+char *ztroot_read_file(const char *command, const char *path, size_t *length);
+
 int cmd_guard(int argc, char **argv);
 int cmd_rm_tree(int argc, char **argv);
 int cmd_recover(int argc, char **argv);
