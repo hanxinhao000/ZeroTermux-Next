@@ -467,6 +467,19 @@ internal object PluginScriptRunner {
         val treePids: Set<Long> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             pid?.let { descendantsOf(it) + it }.orEmpty()
         }
+
+        /** The engine's descendants as they are now; [treePids] is only the first scan. */
+        fun liveTree(): Set<Long> = pid?.let { descendantsOf(it) + it }.orEmpty()
+
+        /**
+         * The engine's pid as a group to signal, when it leads a session (so also a
+         * group) and is still the process spawned; empty otherwise. Signalling a group
+         * the engine does not lead could reach the app's own processes.
+         */
+        fun groupToSignal(): List<Long> {
+            if (pid == null || rootPidRecycled()) return emptyList()
+            return if (procInfoOf(pid)?.sid == pid) listOf(pid) else emptyList()
+        }
     }
 
     /**
@@ -777,13 +790,21 @@ internal object PluginScriptRunner {
      * uid cannot signal them and the kill goes through a fresh su instead.
      */
     private fun killTree(spawned: Spawned, force: Boolean) {
-        // The ancestry snapshot misses children reparented before the first kill;
-        // the session sweep picks them back up whenever the engine led a session.
-        // A recycled pid would make the snapshot point at an unrelated process's
-        // children, so it is dropped once the engine's identity is gone.
-        val pids = (if (spawned.rootPidRecycled()) emptySet() else spawned.treePids) +
+        val su = spawned.spec.stdinScript != null
+        // A script that loops (`while :; do sleep 5; done`) starts a new child between
+        // the scan and the kill, and that child, reparented, keeps the output pipe open.
+        // Freezing the engine first stops it spawning while the scan runs.
+        if (force && !su && spawned.pid != null && !spawned.rootPidRecycled()) freeze(spawned.pid)
+        // The ancestry snapshot misses children reparented before the first kill; the
+        // fresh scan and the session sweep pick up what started since. A recycled pid
+        // would make either point at an unrelated process's children, so all of them
+        // are dropped once the engine's identity is gone.
+        val pids = (if (spawned.rootPidRecycled()) emptySet() else spawned.treePids + spawned.liveTree()) +
             spawned.sessionMembers()
-        if (spawned.spec.stdinScript != null) {
+        // Where the engine leads its own group (setsid), one group signal reaches every
+        // member, including the ones no scan has seen yet.
+        val groups = spawned.groupToSignal()
+        if (su) {
             // A su spec's engine is root-owned and invisible to the app's /proc
             // scan, so the sweep always goes through a fresh su — even with an
             // empty pid set, where only the recorded engine pid can still reach it.
@@ -793,12 +814,23 @@ internal object PluginScriptRunner {
             destroyDirect(spawned.process, force)
             return
         }
-        if (pids.isEmpty()) {
+        if (pids.isEmpty() && groups.isEmpty()) {
             // The pid never arrived: all that is left is the direct child handle.
             destroyDirect(spawned.process, force)
             return
         }
-        signal(pids, if (force) SIGNAL_KILL else SIGNAL_TERM)
+        signal(pids, if (force) SIGNAL_KILL else SIGNAL_TERM, groups)
+    }
+
+    /** SIGSTOP for [pid]; a stopped process still takes SIGKILL, and cannot start another child. */
+    private fun freeze(pid: Long) {
+        try {
+            ProcessBuilder("kill", "-STOP", pid.toString()).redirectErrorStream(true).start().waitFor()
+        } catch (_: IOException) {
+            // The kill that follows still reaches what the scan finds.
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
     }
 
     /**
@@ -977,13 +1009,19 @@ internal object PluginScriptRunner {
         val info = procInfoOf(pid) ?: return
         if (startTime != null && info.startTime != startTime) return
         val pids = descendantsOf(pid) + membersOfSession(pid) + pid
-        signal(pids, SIGNAL_KILL)
+        signal(pids, SIGNAL_KILL, if (info.sid == pid) listOf(pid) else emptyList())
     }
 
-    /** Delivers [signal] to every pid in one `kill` invocation; missing pids are ignored. */
-    private fun signal(pids: Collection<Long>, signal: Int) {
+    /**
+     * Delivers [signal] to every pid in one `kill` invocation; missing pids are ignored.
+     * Each of [groups] is a process group id whose members all get the signal.
+     */
+    private fun signal(pids: Collection<Long>, signal: Int, groups: Collection<Long> = emptyList()) {
+        val targets = pids.map { it.toString() } + groups.map { "-$it" }
+        // "--" keeps the negative group ids from being read as options.
+        val separator = if (groups.isEmpty()) emptyList() else listOf("--")
         try {
-            ProcessBuilder(listOf("kill", "-$signal") + pids.map { it.toString() })
+            ProcessBuilder(listOf("kill", "-$signal") + separator + targets)
                 .redirectErrorStream(true)
                 .start()
                 .waitFor()

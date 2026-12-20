@@ -1964,6 +1964,22 @@ class PluginScriptTest {
     }
 
     @Test
+    fun forcedCancelEndsAChildStartedAfterTheFirstScan() = runBlocking {
+        assumeTrue("pgrep is required", File("/usr/bin/pgrep").canExecute() || File("/bin/pgrep").canExecute())
+        // The loop starts a fresh `sleep` after every SIGTERM; one still holding the pipe
+        // after the run ends is a child the kill missed.
+        val call = PluginScriptRunner.startBackground(
+            shSpec("trap '' TERM; while :; do sleep 7919; done"),
+            requestJson(PluginKind.Action),
+        )
+        delay(300)
+        call.cancel()
+        assertEquals(BackgroundScriptResult.Cancelled, kotlinx.coroutines.withTimeout(60_000) { call.await() })
+        val leftover = ProcessBuilder("pgrep", "-f", "sleep 7919").start().waitFor()
+        assertEquals("a sleep child survived the cancel", 1, leftover)
+    }
+
+    @Test
     fun backgroundRunKeepsAFailedOutcome() = runBlocking {
         val call = PluginScriptRunner.startBackground(
             shSpec("""cat >/dev/null; echo 'boom' >&2; exit 3"""),
