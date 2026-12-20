@@ -144,13 +144,16 @@ internal class AndroidSyncSecrets(
         broken.value = fails
     }
 
-    private fun key(name: String) = "secret_$name"
+    private fun key(name: String) = "$KEY_PREFIX$name"
 
     companion object {
-        private const val ALIAS = "dev.zerotermux.sync.secrets"
+        internal const val ALIAS = "dev.zerotermux.sync.secrets"
+
+        /** Every sealed secret in the file starts with this prefix. */
+        internal const val KEY_PREFIX = "secret_"
 
         /** The preferences file the sealed secrets persist to. */
-        private const val PREFERENCES = "sync_secrets"
+        internal const val PREFERENCES = "sync_secrets"
 
         @Volatile
         private var instance: AndroidSyncSecrets? = null

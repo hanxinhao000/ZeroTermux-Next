@@ -34,5 +34,5 @@ internal object AiStores {
         }
     }
 
-    private const val PREFS = "ai"
+    private const val PREFS = AiKeyStore.PREFERENCES_NAME
 }

@@ -240,7 +240,7 @@ internal class SshKeyStore(
                 .put("id", key.id).put("name", key.name).put("type", key.type.name)
                 .put("origin", key.origin.name).put("passphrase", key.passphrase)
                 .put("createdAt", key.createdAt).put("blob", key.blob)
-            sealedKeys[key.id]?.let { entry.put("sealed", Base64.getEncoder().encodeToString(it)) }
+            sealedKeys[key.id]?.let { entry.put(SEALED_FIELD, Base64.getEncoder().encodeToString(it)) }
             data.put(entry)
         }
         if (!unreadableFlag.value) {
@@ -276,7 +276,7 @@ internal class SshKeyStore(
             } catch (e: IllegalArgumentException) {
                 SshKeyOrigin.Generated
             }
-            entry.optString("sealed").takeIf { it.isNotEmpty() }?.let { encoded ->
+            entry.optString(SEALED_FIELD).takeIf { it.isNotEmpty() }?.let { encoded ->
                 val material = try {
                     Base64.getMimeDecoder().decode(encoded)
                 } catch (e: IllegalArgumentException) {
@@ -306,7 +306,9 @@ internal class SshKeyStore(
         /** The preferences file the key list persists to. */
         const val PREFERENCES_NAME = "ssh_keys"
 
-        private const val PREFS_KEY = "keys"
+        /** Internal so the full data package can find the sealed key material. */
+        internal const val PREFS_KEY = "keys"
+        internal const val SEALED_FIELD = "sealed"
 
         @Volatile
         private var instance: SshKeyStore? = null

@@ -241,7 +241,7 @@ internal class McpServiceStore(
         state.value.forEach { service ->
             val entry = AccessJson.encodeService(service)
             sealedTokens[service.id]?.let {
-                entry.put("token", Base64.getEncoder().encodeToString(it))
+                entry.put(TOKEN_FIELD, Base64.getEncoder().encodeToString(it))
             }
             data.put(entry)
         }
@@ -268,7 +268,7 @@ internal class McpServiceStore(
                 ?: return AccessStorageState.Damaged("services[$index] is not an object")
             val service = AccessJson.decodeService(entry)
                 ?: return AccessStorageState.Damaged("services[$index] misses id or pathSegment")
-            val encoded = entry.optString("token")
+            val encoded = entry.optString(TOKEN_FIELD)
             if (encoded.isNotEmpty()) {
                 val sealed = try {
                     Base64.getDecoder().decode(encoded)
@@ -304,9 +304,10 @@ internal class McpServiceStore(
         /** The preferences file services, settings and sealed tokens persist to. */
         const val PREFERENCES_NAME = "access_mcp"
 
-        private const val KEY_SERVICES = "services"
+        internal const val KEY_SERVICES = "services"
+        internal const val TOKEN_FIELD = "token"
         private const val KEY_SETTINGS = "settings"
-        private const val TOKEN_ALIAS = "dev.zerotermux.access.mcp-tokens"
+        internal const val TOKEN_ALIAS = "dev.zerotermux.access.mcp-tokens"
         private const val TOKEN_BYTES = 32
         private const val PATH_SEGMENT_BYTES = 16
     }
