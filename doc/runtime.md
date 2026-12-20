@@ -259,6 +259,16 @@ Termux 环境的 `~/.termux/termux.properties` 与官方 Termux 一致：文件�
 - 权限与文件管理、权限页共用同一个入口：没有“所有文件访问权限”（Android 11 起）时，前台应用把用户带到同一个系统授权页（`requestPermission(AppPermission.Storage)`），回到应用后已授权就建链接，没授权就放弃本次请求，与官方一致。请求经 `TermuxStorageRequests.request(环境 id)` 提交，由 `app/TermuxStorageHost.kt` 处理；`reload_style` 接收器（`storage` extra）只需调用它。已授权时不打开系统页，直接建链接。
 - 已存在 `~/storage` 时的 y/n 提问由 termux-tools 的脚本自己处理，应用不重复提问。
 
+## Termux 样式文件与重新加载
+
+`termux-reload-settings`、Termux:Styling 与 `termux-setup-storage` 都发 `dev.zerotermux.app.reload_style`（官方 `com.termux.app.reload_style` 把包名前缀换成我们的；extra 同名），`terminal/data/TermuxReloadReceiver.kt` 接收，对齐官方 `TermuxActivity` 的接收器（termux-app 固定提交 `e61a5be`）。
+
+- extra 为 `storage`（或动作 `dev.zerotermux.app.request_storage_permissions`）时请求建 `~/storage`，见“Termux 存储链接”；其他任何 extra（含 `colors`、`font`）与没有 extra 一样，都是重新读取样式文件。接收器不导出：发送方是环境里的进程（应用自己的 uid 或 root）和共用 uid 的配套插件，别的应用没有理由让本应用弹出授权页。
+- 外部广播没有环境信息，作用于“最近一次有终端活动的 Termux 环境”，都没有活动记录时取最早创建的 Termux 环境；没有 Termux 环境时不处理。
+- 样式文件以环境里的文件为准：`~/.termux/colors.properties`（只读这一处）、`~/.termux/font.ttf`（存在且不为空才用）和 `termux.properties`，由 `readTermuxStyle(filesDir, 环境 id)` 一次读出 `TermuxStyle`；每次重新加载递增 `TermuxStyleReloads.revision`，界面用 `rememberTermuxStyle`（`app/TermuxStyleState.kt`）重读并更新。
+- `colors.properties` 的键与取值照官方 `TerminalColorScheme.updateWith` 与 `TerminalColors.parse`：`foreground`、`background`、`cursor`、`color0` 至 `color255`，颜色写法 `#rgb`、`#rrggbb`、`#rrrgggbbb`、`#rrrrggggbbbb`、`rgb:r/g/b`（每段一到四位十六进制）；官方的数组下标也带出 `color256` 为前景、`color257` 为背景，`color258` 接受但无效果。任何未知键、越界下标或坏颜色值都使整个文件被拒绝（官方是按哈希顺序应用到出错处为止，结果不确定，这里取确定的行为），界面保持应用设置的配色。文件没有设置 `cursor` 却设置了 `background` 时，光标按官方规则取黑或白（感知亮度小于 130 取白）。
+- 文件写了的颜色覆盖应用设置的配色：前景、背景、光标与 `color0`–`color15`；没写的沿用应用设置，所以只改一行也行。`color16`–`color255` 在 `TermuxColors.palette` 里供终端视图绘制。`font.ttf` 的路径在 `TermuxStyle.fontPath`，没有时保持应用自带字体。
+
 ## 终端会话观察者
 
 会话输出不只给应用界面一个消费者：实现 `ObservableTransport` 的传输（本地 `PtyProcess`、SSH 会话）把每个输出块交给 `SessionFanout`，由它同时分发给各路观察者，代码在 `terminal/SessionFanout.kt`。这是以后网页与 MCP 远程访问的底层能力，本单不含任何服务端。
