@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import kotlinx.coroutines.launch
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.AppDialog
 import dev.zerotermux.common.FieldSupportingText
 import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
@@ -238,7 +239,7 @@ internal fun sectionLabel(section: SyncSection): String = stringResource(
 internal fun SyncPassphraseDialog(request: SyncPassphraseRequest, onAnswer: (String) -> Unit, onCancel: () -> Unit) {
     // The passphrase must not end up in saved instance state, so it uses remember rather than rememberSaveable.
     var passphrase by remember { mutableStateOf("") }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.sync_passphrase_title)) },
         text = {
@@ -297,13 +298,13 @@ internal fun SyncPassphraseSetupDialog(
     val mismatch = confirm.isNotEmpty() && passphrase != confirm
     val longEnough = syncPassphraseLongEnough(passphrase)
     val ready = longEnough && passphrase == confirm && (!changing || current.isNotEmpty())
-    AlertDialog(
+    AppDialog(
         onDismissRequest = { if (!working) onDismiss() },
         title = {
             Text(stringResource(if (changing) R.string.sync_passphrase_change_title else R.string.sync_passphrase_title))
         },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(if (changing) R.string.sync_passphrase_change_hint else R.string.sync_passphrase_hint))
                 if (changing) {
                     PassphraseField(current, R.string.sync_passphrase_current_label, enabled = !working) {
