@@ -253,15 +253,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
-    testOptions {
-        unitTests {
-            // The official Termux emulator (upstream/termux-app.json) reads SystemClock and
-            // android.util on paths the parity tests run; on the JVM those stubs would throw
-            // "not mocked", so they return defaults instead.
-            isReturnDefaultValues = true
-        }
-    }
 }
 
 kotlin {
