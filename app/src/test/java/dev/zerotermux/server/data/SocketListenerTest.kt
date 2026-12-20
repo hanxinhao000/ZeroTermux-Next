@@ -427,6 +427,53 @@ class SocketListenerTest {
         assertTrue("listener rejected post-reconnect request: ${ok.take(80)}", ok.startsWith("HTTP/1.1 200"))
     }
 
+    /**
+     * The rebind a listener makes when one of two addresses leaves: the connection on the
+     * address that stays keeps answering, the one on the address that left is closed. This
+     * is the shared rebind path of the MCP and remote listeners; the TLS accept branch
+     * needs Android's peek and is covered on device instead.
+     */
+    @Test
+    fun rebindKeepsConnectionsOnAddressesThatStayAndClosesTheRest() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also(scopes::add)
+        val listener = SocketListener(scope, { _, _ -> HttpReply.Fixed(200, body = OK_BODY) })
+            .also(listeners::add)
+        val port = ServerSocket(0).use { it.localPort }
+        val both = listOf("127.0.0.1", "127.0.0.2").map { InetAddress.getByName(it) }
+        assertEquals(2, listener.bind(both, port, null))
+
+        Socket().use { kept ->
+            kept.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2_000)
+            kept.soTimeout = 5_000
+            Socket().use { dropped ->
+                dropped.connect(InetSocketAddress(InetAddress.getByName("127.0.0.2"), port), 2_000)
+                dropped.soTimeout = 5_000
+
+                // The kernel completes a connect before accept() runs; wait for both to be
+                // accepted so the rebind sees them as live clients, not queued ones.
+                val deadline = System.currentTimeMillis() + 5_000
+                while (listener.runtime.value.connectedClients < 2) {
+                    if (System.currentTimeMillis() > deadline) fail("both connections were not accepted")
+                    Thread.sleep(10)
+                }
+
+                assertEquals(1, listener.bind(listOf(InetAddress.getByName("127.0.0.1")), port, null))
+
+                kept.getOutputStream().write("GET / HTTP/1.1\r\nHost: test\r\n\r\n".toByteArray())
+                kept.getOutputStream().flush()
+                val head = StringBuilder()
+                while (!head.endsWith("\r\n\r\n")) {
+                    val byte = kept.getInputStream().read()
+                    assertTrue(byte >= 0)
+                    head.append(byte.toChar())
+                }
+                assertTrue(head.startsWith("HTTP/1.1 200"))
+
+                assertEquals(-1, dropped.getInputStream().read())
+            }
+        }
+    }
+
     private fun awaitZeroClients(listener: SocketListener) {
         val settleBy = System.currentTimeMillis() + 3_000
         while (listener.runtime.value.connectedClients != 0 && System.currentTimeMillis() < settleBy) {

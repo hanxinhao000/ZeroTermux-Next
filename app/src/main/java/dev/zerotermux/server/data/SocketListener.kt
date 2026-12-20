@@ -37,9 +37,10 @@ internal data class ListenerRuntime(
  * One port on every current LAN address at once: [bind] opens a [ServerSocket] per
  * address — plain or TLS depending on the [SSLContext] — and each gets its own accept
  * loop, so a client reaching any of the device's addresses lands on the same route.
- * Rebinding closes the old sockets and every live client: the LAN address set only
- * changes when the network itself does, and a half-dead socket set is worse than a
- * clean reconnect.
+ * Rebinding keeps the sockets whose address stays in the set, with their accept loops
+ * and clients: a loopback client must not drop because a LAN address came or went.
+ * Sockets on addresses that left, and sockets whose accept loop died, are closed along
+ * with their clients. A different port or TLS context rebuilds everything.
  *
  * Connections are capped at [MAX_CLIENTS] globally and [MAX_CLIENTS_PER_ADDRESS] per
  * source address; past either cap new sockets are accepted and closed immediately so
@@ -69,16 +70,13 @@ internal class SocketListener(
     private val maxContentLength: (String) -> Long = { HttpLimits.MAX_BODY_BYTES },
 ) {
     private val lock = Any()
-    private var servers = emptyList<ServerSocket>()
-    private var acceptJobs = emptyList<Job>()
+    /** The open listeners by the address each one binds; guarded by [lock]. */
+    private val listening = HashMap<InetAddress, Listening>()
     private var clients = ConcurrentHashMap.newKeySet<Socket>()
     /** Live clients per remote address; guarded by [lock] like [clients]. */
     private val clientsPerAddress = HashMap<InetAddress, Int>()
     private var boundPort = -1
     private var boundTls: SSLContext? = null
-    private var bound = false
-    /** The address set the current bind was asked for; partial binds still count as bound. */
-    private var desiredAddresses = emptySet<String>()
 
     private val _runtime = MutableStateFlow(ListenerRuntime())
     val runtime: StateFlow<ListenerRuntime> = _runtime.asStateFlow()
@@ -86,8 +84,8 @@ internal class SocketListener(
     /**
      * (Re)binds [port] on every address in [addresses]. [sslContext] null means plain
      * HTTP; a non-null one wraps every accepted socket in TLS. Returns how many
-     * addresses accepted the bind — zero means nothing is listening and the caller
-     * should report the failure.
+     * addresses are listening afterwards — zero means nothing is listening and the caller
+     * should report the failure. Addresses refused now are retried on the next call.
      */
     fun bind(
         addresses: List<InetAddress>,
@@ -95,46 +93,44 @@ internal class SocketListener(
         sslContext: SSLContext?,
     ): Int {
         synchronized(lock) {
-            val wanted = addresses.mapTo(HashSet()) { it.hostAddress }
-            if (bound && boundPort == port && boundTls === sslContext &&
-                desiredAddresses == wanted
-            ) {
-                return servers.size
-            }
-            closeLocked()
-            val opened = mutableListOf<ServerSocket>()
+            if (boundPort != port || boundTls !== sslContext) closeLocked()
+            val wanted = addresses.toSet()
+            val stale = listening.filter { (address, listener) ->
+                address !in wanted || !listener.accept.isActive
+            }.keys.toList()
+            stale.forEach(::closeListening)
+            clients.filter { it.localAddress !in wanted }.forEach(::closeQuietly)
             for (address in addresses) {
+                if (address in listening) continue
                 try {
                     // TLS is added per connection, so a plain http:// visit can be redirected.
                     val server = ServerSocket()
                     server.reuseAddress = true
                     server.bind(InetSocketAddress(address, port), BACKLOG)
-                    opened += server
+                    listening[address] = Listening(server, acceptLoop(server, sslContext))
                 } catch (e: IOException) {
                     // One refused address does not sink the rest; the runtime reports
                     // which addresses actually bound.
                 }
             }
-            if (opened.isEmpty()) {
-                _runtime.value = _runtime.value.copy(boundAddresses = emptyList(), boundPort = -1)
+            if (listening.isEmpty()) {
+                boundPort = -1
+                boundTls = null
+                _runtime.update { it.copy(boundAddresses = emptyList(), boundPort = -1) }
                 return 0
             }
-            servers = opened
             // The requested port stays the rebind key — port 0 would otherwise compare
             // unequal to itself through the ephemeral port the OS picked.
             boundPort = port
             boundTls = sslContext
-            bound = true
-            desiredAddresses = wanted
-            acceptJobs = opened.map { server -> acceptLoop(server, sslContext) }
             _runtime.update {
                 it.copy(
-                    boundAddresses = opened.mapNotNull { s -> s.inetAddress.hostAddress }.sorted(),
-                    boundPort = boundPort,
+                    boundAddresses = listening.values.map { l -> l.server.inetAddress.hostAddress }.sorted(),
+                    boundPort = port,
                     acceptFailed = false,
                 )
             }
-            return opened.size
+            return listening.size
         }
     }
 
@@ -142,21 +138,26 @@ internal class SocketListener(
     fun close() = synchronized(lock) { closeLocked() }
 
     private fun closeLocked() {
-        acceptJobs.forEach { it.cancel() }
-        acceptJobs = emptyList()
-        servers.forEach(::closeQuietly)
-        servers = emptyList()
+        listening.keys.toList().forEach(::closeListening)
         clients.forEach(::closeQuietly)
         clients.clear()
         clientsPerAddress.clear()
-        bound = false
         boundPort = -1
         boundTls = null
-        desiredAddresses = emptySet()
         _runtime.update {
             it.copy(boundAddresses = emptyList(), boundPort = -1, connectedClients = 0, acceptFailed = false)
         }
     }
+
+    /** Stops one address's listener. Its clients close too: they were accepted there. */
+    private fun closeListening(address: InetAddress) {
+        val listener = listening.remove(address) ?: return
+        listener.accept.cancel()
+        closeQuietly(listener.server)
+    }
+
+    /** One bound address: its socket and the accept loop serving it. */
+    private class Listening(val server: ServerSocket, val accept: Job)
 
     private fun acceptLoop(server: ServerSocket, tls: SSLContext?): Job = scope.launch(Dispatchers.IO) {
         while (true) {
@@ -165,7 +166,7 @@ internal class SocketListener(
             } catch (e: SocketException) {
                 // Our own close() is the expected SocketException; anything else means
                 // the accept loop itself died and the listener is half-dead.
-                val ours = synchronized(lock) { !bound || server !in servers }
+                val ours = synchronized(lock) { listening.values.none { it.server === server } }
                 if (!ours) _runtime.update { it.copy(acceptFailed = true) }
                 return@launch
             } catch (e: IOException) {

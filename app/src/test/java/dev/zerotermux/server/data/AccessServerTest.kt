@@ -1,5 +1,7 @@
 package dev.zerotermux.server.data
 
+import dev.zerotermux.access.AccessPermission
+import dev.zerotermux.access.ServicePermission
 import dev.zerotermux.access.data.AccessSealer
 import dev.zerotermux.access.data.AccessTemplateStore
 import dev.zerotermux.access.data.McpServiceStore
@@ -19,6 +21,7 @@ import dev.zerotermux.server.AccessServerStatus
 import dev.zerotermux.server.McpEndpointReply
 import dev.zerotermux.ssh.data.KeyValueStorage
 import dev.zerotermux.ssh.data.PrivateKeySealer
+import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -41,11 +44,12 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * `AccessServer` reconcile over fake stores and a scripted [LanAddressSource]: the
- * listeners bind only the addresses the source reports, a network change rebinds them,
- * an empty set keeps an enabled listener down with `NoNetwork`, and the status flow
- * reports each outcome. Sockets are real — the tests bind loopback addresses the fake
- * source hands out, so `SocketListener`'s accept loops and HTTP phase run for real.
+ * `AccessServer` reconcile over fake stores and a scripted [LanAddressSource]: MCP binds
+ * the LAN addresses the source reports plus loopback, so it runs with no network; remote
+ * access binds the LAN addresses only and reports `NoNetwork` without one. A network
+ * change rebinds the LAN address and keeps loopback connections open. Sockets are real —
+ * the tests bind loopback addresses the fake source hands out, so `SocketListener`'s
+ * accept loops and HTTP phase run for real.
  */
 class AccessServerTest {
 
@@ -162,6 +166,47 @@ class AccessServerTest {
         }
     }
 
+    /** The same probe `SocketListener.bind` makes implicitly: can this host bind ::1? */
+    private fun ipv6LoopbackBindable(): Boolean = try {
+        ServerSocket().use { it.bind(InetSocketAddress(InetAddress.getByName("::1"), 0)) }
+        true
+    } catch (_: IOException) {
+        false
+    }
+
+    private fun loopbackSocket(port: Int): Socket = Socket().apply {
+        connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2_000)
+        soTimeout = 5_000
+    }
+
+    /** Sends [request] on a fresh connection and returns only its status line. */
+    private fun statusLineOf(port: Int, request: String): String = loopbackSocket(port).use { socket ->
+        socket.getOutputStream().write(request.toByteArray())
+        socket.getOutputStream().flush()
+        readHead(socket.getInputStream()).lineSequence().first()
+    }
+
+    /** Sends a GET on an open [socket] and consumes the whole reply, so the socket can be reused. */
+    private fun getOn(socket: Socket): String {
+        socket.getOutputStream().write("GET / HTTP/1.1\r\nHost: test\r\n\r\n".toByteArray())
+        socket.getOutputStream().flush()
+        val input = socket.getInputStream()
+        val head = readHead(input)
+        val length = Regex("(?im)^content-length: *(\\d+)").find(head)?.groupValues?.get(1)?.toInt() ?: 0
+        repeat(length) { input.read() }
+        return head.lineSequence().first()
+    }
+
+    private fun readHead(input: java.io.InputStream): String {
+        val head = StringBuilder()
+        while (!head.endsWith("\r\n\r\n")) {
+            val byte = input.read()
+            if (byte < 0) break
+            head.append(byte.toChar())
+        }
+        return head.toString()
+    }
+
     @Test
     fun disabledListenersBindNothing() {
         val server = newServer(FakeLanSource("127.0.0.1"))
@@ -178,47 +223,129 @@ class AccessServerTest {
     }
 
     @Test
-    fun enabledMcpBindsEveryLanAddress() {
+    fun enabledMcpBindsEveryLanAddressAndLoopback() {
         val port = freePort()
-        val server = newServer(FakeLanSource("127.0.0.1", "127.0.0.2"), mcpPort = port)
+        val server = newServer(FakeLanSource("127.0.0.2"), mcpPort = port)
         val mcpStore = server.mcpStore
         mcpStore.setEnabled(true)
 
         server.awaitStatus { it.mcp.running }
         val mcp = server.status.value.mcp
-        assertEquals(setOf("127.0.0.1", "127.0.0.2"), mcp.addresses.toSet())
+        val expected = mutableSetOf("127.0.0.1", "127.0.0.2")
+        if (ipv6LoopbackBindable()) expected += InetAddress.getByName("::1").hostAddress
+        assertEquals(expected, mcp.addresses.toSet())
         assertEquals(port, mcp.port)
         assertNull(mcp.error)
     }
 
     @Test
-    fun networkChangeRebindsTheListeners() {
+    fun networkChangeRebindsTheLanAddressAndKeepsLoopback() {
         val port = freePort()
-        val lan = FakeLanSource("127.0.0.1")
+        val lan = FakeLanSource("127.0.0.2")
         val server = newServer(lan, mcpPort = port)
         server.mcpStore.setEnabled(true)
-        server.awaitStatus { it.mcp.running }
-        assertEquals(listOf("127.0.0.1"), server.status.value.mcp.addresses)
+        server.awaitStatus { it.mcp.addresses.contains("127.0.0.2") }
 
-        // The old address is gone: the listener must drop its socket and bind the new one.
-        lan.changeTo("127.0.0.2")
-        server.awaitStatus { it.mcp.running && it.mcp.addresses == listOf("127.0.0.2") }
-        assertEquals(listOf("127.0.0.2"), server.status.value.mcp.addresses)
+        // The LAN address is gone: its socket closes, and loopback stays bound.
+        lan.changeTo()
+        server.awaitStatus { !it.mcp.addresses.contains("127.0.0.2") }
+        assertTrue(server.status.value.mcp.running)
+        assertTrue(server.status.value.mcp.addresses.contains("127.0.0.1"))
 
-        // A client still on the old address is refused — the socket was closed, not leaked.
+        // A client still on the old LAN address is refused: the socket was closed, not leaked.
         val stale = Socket()
         try {
-            stale.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 1_000)
-            fail("old address still accepts connections")
+            stale.connect(InetSocketAddress(InetAddress.getByName("127.0.0.2"), port), 1_000)
+            fail("old LAN address still accepts connections")
         } catch (expected: java.net.ConnectException) {
         } finally {
             stale.close()
         }
+    }
 
-        // Losing the network entirely unbinds and reports why.
-        lan.changeTo()
-        server.awaitStatus { !it.mcp.running && it.mcp.error == AccessListenerError.NoNetwork }
-        assertTrue(server.status.value.mcp.addresses.isEmpty())
+    @Test
+    fun loopbackConnectionSurvivesLanChange() {
+        val port = freePort()
+        val lan = FakeLanSource("127.0.0.2")
+        val server = newServer(lan, mcpPort = port)
+        server.mcpStore.setEnabled(true)
+        server.awaitStatus { it.mcp.running }
+
+        // A client on this device keeps its connection while the LAN address moves.
+        loopbackSocket(port).use { socket ->
+            assertTrue(getOn(socket).startsWith("HTTP/1.1 404"))
+            lan.changeTo()
+            server.awaitStatus { !it.mcp.addresses.contains("127.0.0.2") }
+            assertTrue(getOn(socket).startsWith("HTTP/1.1 404"))
+        }
+    }
+
+    @Test
+    fun loopbackRequestWithoutTokenIsRejected() {
+        val port = freePort()
+        val server = newServer(FakeLanSource(), mcpPort = port)
+        val service = server.mcpStore.addService(
+            "claude",
+            ServicePermission.Custom(AccessPermission(fullAccess = true)),
+        )
+        server.mcpStore.setEnabled(true)
+        server.awaitStatus { it.mcp.running }
+
+        val path = "/mcp/${service.pathSegment}"
+        val body = "{}"
+        val anonymous = "POST $path HTTP/1.1\r\nHost: test\r\nContent-Type: application/json\r\n" +
+            "Content-Length: ${body.length}\r\n\r\n$body"
+        assertTrue(statusLineOf(port, anonymous).startsWith("HTTP/1.1 401"))
+
+        val token = server.mcpStore.accessToken(service.id)
+        assertNotNull(token)
+        val authorized = anonymous.replace(
+            "Host: test\r\n",
+            "Host: test\r\nAuthorization: Bearer $token\r\n",
+        )
+        assertFalse(statusLineOf(port, authorized).startsWith("HTTP/1.1 401"))
+    }
+
+    @Test
+    fun noNetworkStillBindsLoopbackForMcp() {
+        val server = newServer(FakeLanSource(), mcpPort = freePort())
+        server.mcpStore.setEnabled(true)
+
+        server.awaitStatus { it.mcp.running }
+        val mcp = server.status.value.mcp
+        assertNull(mcp.error)
+        assertTrue(mcp.addresses.contains("127.0.0.1"))
+        assertTrue(mcp.addresses.all { InetAddress.getByName(it).isLoopbackAddress })
+    }
+
+    @Test
+    fun noNetworkKeepsRemoteAccessDown() {
+        val server = newServer(
+            FakeLanSource(),
+            remotePort = freePort(),
+            tlsProvider = { SSLContext.getDefault() },
+        )
+        server.remoteStore.setEnabled(true)
+
+        server.awaitStatus { it.remoteAccess.error == AccessListenerError.NoNetwork }
+        val remote = server.status.value.remoteAccess
+        assertFalse(remote.running)
+        assertTrue(remote.addresses.isEmpty())
+    }
+
+    @Test
+    fun lanReturnAddsTheLanAddressToTheRunningLoopback() {
+        val port = freePort()
+        val lan = FakeLanSource()
+        val server = newServer(lan, mcpPort = port)
+        server.mcpStore.setEnabled(true)
+        server.awaitStatus { it.mcp.running }
+
+        lan.changeTo("127.0.0.2")
+        server.awaitStatus { it.mcp.addresses.contains("127.0.0.2") }
+        assertTrue(server.status.value.mcp.running)
+        assertTrue(server.status.value.mcp.addresses.contains("127.0.0.1"))
+        assertNull(server.status.value.mcp.error)
     }
 
     @Test
@@ -242,35 +369,10 @@ class AccessServerTest {
     }
 
     @Test
-    fun noNetworkKeepsEnabledListenerDown() {
-        val server = newServer(FakeLanSource(), mcpPort = freePort())
-        server.mcpStore.setEnabled(true)
-
-        server.awaitStatus { it.mcp.error == AccessListenerError.NoNetwork }
-        val mcp = server.status.value.mcp
-        assertTrue(mcp.enabled)
-        assertFalse(mcp.running)
-        assertTrue(mcp.addresses.isEmpty())
-    }
-
-    @Test
-    fun networkReturnBindsAgain() {
-        val port = freePort()
-        val lan = FakeLanSource()
-        val server = newServer(lan, mcpPort = port)
-        server.mcpStore.setEnabled(true)
-        server.awaitStatus { it.mcp.error == AccessListenerError.NoNetwork }
-
-        lan.changeTo("127.0.0.1")
-        server.awaitStatus { it.mcp.running }
-        assertEquals(listOf("127.0.0.1"), server.status.value.mcp.addresses)
-        assertNull(server.status.value.mcp.error)
-    }
-
-    @Test
     fun occupiedPortReportsBindFailed() {
         val port = freePort()
         holdPort("127.0.0.1", port)
+        if (ipv6LoopbackBindable()) holdPort("::1", port)
         val server = newServer(FakeLanSource("127.0.0.1"), mcpPort = port)
         server.mcpStore.setEnabled(true)
 
