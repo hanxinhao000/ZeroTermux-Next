@@ -70,6 +70,7 @@ import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.feedStdinScript
 import dev.zerotermux.terminal.data.RealSessions
+import dev.zerotermux.terminal.data.newSessionDirectory
 import dev.zerotermux.terminal.termuxClosesOnExit
 import dev.zerotermux.terminal.termuxMaySpawnSession
 import dev.zerotermux.terminal.data.SessionHost
@@ -576,7 +577,7 @@ internal class RealEnvironmentBackend(
         return existing.id
     }
 
-    override fun newSession(id: Long, title: String?, origin: RegionCallOrigin): Long? {
+    override fun newSession(id: Long, title: String?, origin: RegionCallOrigin, fromSession: Long?): Long? {
         if (synchronized(lock) { id in deletingIds }) return null
         // Same export gate as start(): a session record on a Ready environment
         // spawns through SessionHost.transport without ever passing start().
@@ -588,6 +589,9 @@ internal class RealEnvironmentBackend(
         // spawns ruri straight from the record and never passes through start().
         if (chrootRestorePending(environmentDir(env), env.runtime)) return null
         val now = System.currentTimeMillis()
+        // Official termux-app starts a new session where the current one's shell works. Only
+        // a Termux session of this environment that the caller names counts as current.
+        val source = fromSession?.takeIf { env.runtime == RuntimeKind.Termux && terminalsOf(id).any { s -> s.id == it } }
         val session = TerminalSession(
             id = nextSessionId(),
             environmentId = id,
@@ -596,6 +600,7 @@ internal class RealEnvironmentBackend(
             lastCommand = null,
             lastActiveAt = now,
             title = title,
+            workingDirectory = newSessionDirectory(source) { sessions.startDirectoryFrom(it) },
         )
         terminals += session
         markUsed(id, now)

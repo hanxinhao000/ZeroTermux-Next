@@ -37,7 +37,13 @@ internal interface EnvironmentBackend {
     fun openSession(id: Long): Long?
 
     /** Opens a new session; [title] labels it (a plugin run's contribution title), null for plain sessions. */
-    fun newSession(id: Long, title: String? = null, origin: RegionCallOrigin = RegionCallOrigin.Person): Long?
+    fun newSession(
+        id: Long,
+        title: String? = null,
+        origin: RegionCallOrigin = RegionCallOrigin.Person,
+        /** The session the person is on when they ask for a new one; a Termux session starts where it works. */
+        fromSession: Long? = null,
+    ): Long?
     fun closeSession(sessionId: Long)
     fun touchSession(sessionId: Long)
 

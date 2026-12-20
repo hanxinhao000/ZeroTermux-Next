@@ -148,6 +148,14 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     fun isStopped(sessionId: Long): Boolean =
         sessionId in sessions && (sessionId !in live || exitCode(sessionId) != null)
 
+    /**
+     * The guest directory a new Termux session opened from [sessionId] starts in: where that
+     * session's foreground work is. Null when the session has no live process or its
+     * directory is outside the environment's binds.
+     */
+    @Synchronized
+    fun startDirectoryFrom(sessionId: Long): String? = live[sessionId]?.guestWorkingDirectory()
+
     /** Pins [override]'s spec to [sessionId]; it applies to the session's first launch. */
     @Synchronized
     fun setOverride(sessionId: Long, override: SessionOverride) {
@@ -549,6 +557,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
         sharedStorageReadable = canReadSharedStorage(appContext),
         rootManager = detectRootManager(appContext),
         start = start,
+        startDirectory = session.workingDirectory,
     )
 
     private companion object {

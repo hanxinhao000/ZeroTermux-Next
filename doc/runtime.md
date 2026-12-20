@@ -276,7 +276,7 @@ Termux 环境的会话结束、工作目录、数量上限与退出清理照官�
 - 结束文案：shell 结束时在终端里打印 `[Process completed - press Enter]`，非零退出码为 `(code N)`，被信号终止为 `(signal N)`；`terminal/TermuxExit.kt` 的 `termuxExitBanner` 生成，`PtyProcess` 在 pty 里已有的输出读完之后写入：取得退出状态时唤醒读线程，pty 先挂断时最多等 2 秒的退出状态；被后台子进程占着 pty 时同样会打印。信号终止与 `exit 130` 用 waitpid 的原始状态区分，`PtyProcess.exitSignal` 给出信号。
 - 自动关闭：退出码 0 或 130 的正常退出，会话随即关闭（`termuxClosesOnExit`，页面在没有会话时随之关闭）；其他退出与被信号终止的会话保留标签并显示上面那一行，在这个标签上按 Enter 关闭它，其余输入不发送。用户自己关闭会话或停止环境不触发。
 - 数量上限：一个 Termux 环境最多 8 个会话（`TERMUX_MAX_SESSIONS`）。达到上限时终端页的新建会话入口不显示，后端 `newSession` 对应用外来源（AI、MCP、插件）同样拒绝；官方弹出的对话框不照搬，不能执行的操作不出现。
-- 默认工作目录：新会话从 `termux.properties` 的 `default-working-directory` 启动，每次启动重新读取；路径必须是环境内存在且可读的目录，否则取 Termux 的 home。链接（`session.open@1`）指定了工作目录时以链接为准。官方在已有当前会话时让新会话沿用该会话的当前目录，这里新会话一律从默认工作目录开始：PRoot 下读取壳进程的真实当前目录要经 `/proc` 与绑定映射反推，本版不做。
+- 默认工作目录：新会话从 `termux.properties` 的 `default-working-directory` 启动，每次启动重新读取；路径必须是环境内存在且可读的目录，否则取 Termux 的 home。链接（`session.open@1`）指定了工作目录时以链接为准。在终端页上从一个正在运行的会话新建时，新会话沿用该会话前台进程的工作目录：官方读取壳进程的 `/proc/<pid>/cwd`，这里壳在 PRoot 下，改读 pty 前台进程组的 `/proc/<pid>/cwd`，宿主路径再按 PRoot 的绑定表反推为环境内路径。反推不了（目录不在任何绑定下）、该会话已没有运行中的进程，或没有当前会话（AI、MCP、插件与环境页的新建）时，用默认工作目录。发行版环境不变。
 - 退出清理：一个 Termux 环境的最后一个会话记录消失后，按 `delete-tmpdir-files-older-than-x-days-on-exit` 清理它的 `$PREFIX/tmp`：小于 0 不清理；0 清空；大于 0 的值官方“暂时禁用按天数过滤”，同样清空。目录必须已经是真实目录，不存在不创建，是符号链接则不动（官方把它当作用户关闭清理的方法）；清空时不跟随符号链接。官方是服务销毁时清理，这里按环境的最后一个会话判断，一个环境的清理不碰别的环境。
 
 ## 终端会话观察者

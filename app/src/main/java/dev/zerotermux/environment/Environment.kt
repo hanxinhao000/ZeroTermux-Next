@@ -301,6 +301,11 @@ internal data class TerminalSession(
     val title: String? = null,
     /** The exit status the session's process reported; null while it runs. */
     val exitCode: Int? = null,
+    /**
+     * The guest directory a Termux session starts in, when it was opened from a running one
+     * (official termux-app starts it where the current shell works); null for the default.
+     */
+    val workingDirectory: String? = null,
 )
 
 internal data class EnvironmentSnapshot(

@@ -149,6 +149,7 @@ internal fun sessionLaunch(
     sharedStorageReadable: Boolean = true,
     rootManager: String? = null,
     start: SessionStart? = null,
+    startDirectory: String? = null,
 ): LaunchSpec {
     require(shell.startsWith("/")) { "shell must be an absolute guest path: $shell" }
     require(homeDir.startsWith("/")) { "homeDir must be an absolute guest path: $homeDir" }
@@ -167,7 +168,8 @@ internal fun sessionLaunch(
                 binds = listOf(ZtLib.bind(filesDir, termux = true), TermuxSu.bind(filesDir)) +
                     SessionAdditions.get(environment.id).binds.map { ChrootBind(it.host, it.guest, it.readOnly) },
                 suPath = paths.suPath,
-                workDir = start?.workingDirectory ?: readTermuxProperties(filesDir, environment.id).defaultWorkingDirectory,
+                workDir = start?.workingDirectory ?: startDirectory
+                    ?: readTermuxProperties(filesDir, environment.id).defaultWorkingDirectory,
             )
         }
         RuntimeKind.Avf -> error("AVF environments have no session launch yet")
@@ -201,6 +203,8 @@ internal fun environmentLaunchSpec(
     rootManager: String? = null,
     /** How the session's program starts when a `session.open@1` link changed it; null for the usual login shell. */
     start: SessionStart? = null,
+    /** The guest directory a Termux session starts in when no link chose one; null for the environment default. */
+    startDirectory: String? = null,
 ): LaunchSpec? = when (environment.runtime) {
     RuntimeKind.Termux -> sessionLaunch(
         environment, null, paths,
@@ -209,6 +213,7 @@ internal fun environmentLaunchSpec(
         sharedStorageReadable = sharedStorageReadable,
         rootManager = rootManager,
         start = start,
+        startDirectory = startDirectory,
     )
     RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> {
         val rootfs = environmentRootfsDir(filesDir, environment)

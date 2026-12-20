@@ -38,6 +38,12 @@ internal data class LaunchSpec(
      * the last command usually `exec`s so the child's exit status is the command's.
      */
     val stdinScript: String? = null,
+    /**
+     * Host directories the guest sees under other paths, from the engine's bind arguments.
+     * A Termux session uses them to turn the host directory of its process back into the
+     * guest path a new session starts in; engines that report none leave it empty.
+     */
+    val directoryBinds: List<ChrootBind> = emptyList(),
 )
 
 /** Paths and host facts the launch builders need, all supplied by the caller. */

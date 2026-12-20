@@ -1269,7 +1269,10 @@ internal fun ZeroTermuxApp(
                             model.backend.touchSession(key.toLong())
                             nav.terminalSessionId = key.toLong()
                         },
-                        onNew = { model.backend.newSession(terminalEnvironment.id)?.let { nav.terminalSessionId = it } },
+                        onNew = {
+                            model.backend.newSession(terminalEnvironment.id, fromSession = nav.terminalSessionId)
+                                ?.let { nav.terminalSessionId = it }
+                        },
                         canNew = terminalEnvironment.runtime != RuntimeKind.Termux ||
                             termuxMaySpawnSession(snapshot.terminalsOf(terminalEnvironment.id).size),
                         closeOnEnterWhenEnded = terminalEnvironment.runtime == RuntimeKind.Termux,

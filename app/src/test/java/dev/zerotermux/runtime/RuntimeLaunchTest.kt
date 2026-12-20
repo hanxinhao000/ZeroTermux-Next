@@ -64,6 +64,28 @@ class RuntimeLaunchTest {
     }
 
     @Test
+    fun termuxLaunchReportsEveryBindItPassedToPRoot() {
+        val extra = ChrootBind("$filesDir/zt-lib", "/data/data/com.termux/files/home/.zt", readOnly = true)
+        val spec = ProotLaunch.termuxLaunch(
+            paths(), termuxDir, "/bin/sh", emptyList(), binds = listOf(extra),
+        )
+        assertEquals(
+            listOf(
+                ChrootBind("$termuxDir/usr", "/data/data/com.termux/files/usr"),
+                ChrootBind("$termuxDir/home", "/data/data/com.termux/files/home"),
+                ChrootBind("$termuxDir/tcache", "/data/data/com.termux/cache"),
+                extra,
+            ),
+            spec.directoryBinds,
+        )
+        // The table and the -b arguments are the same list, so a mapped path is one PRoot can see.
+        assertEquals(
+            spec.directoryBinds.map { "${it.hostPath}:${it.guestPath}" },
+            bindSpecs(spec.arguments),
+        )
+    }
+
+    @Test
     fun termuxLaunchSetsTheTermuxEnvironment() {
         val spec = ProotLaunch.termuxLaunch(paths(), termuxDir, "/data/data/com.termux/files/usr/bin/true", emptyList())
         val envIndex = spec.arguments.indexOf("-i")
