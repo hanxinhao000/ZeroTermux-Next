@@ -9,6 +9,9 @@ internal enum class TermuxScriptDirectory(val key: String, val homeRelative: Str
     /** Home-screen shortcuts that run in the foreground session (Termux:Widget). */
     Shortcuts("shortcuts", ".shortcuts"),
 
+    /** The pictures shortcuts use as icons, one `<script name>.png` each (Termux:Widget). */
+    ShortcutIcons("shortcut-icons", ".shortcuts/icons"),
+
     /** Shortcuts that run in the background (Termux:Widget). */
     ShortcutTasks("shortcut-tasks", ".shortcuts/tasks"),
 

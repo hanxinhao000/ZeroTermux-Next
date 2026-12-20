@@ -90,4 +90,33 @@ class TermuxScriptFilesTest {
             bootScriptGuestPath("a.sh"),
         )
     }
+
+    @Test
+    fun theIconDirectoryListsAndOpensOnlyItsOwnRegularFiles() {
+        val icons = File(env, "home/.shortcuts/icons").apply { mkdirs() }
+        File(icons, "build.sh.png").writeText("png")
+        File(env, "outside.png").writeText("secret")
+        Files.createSymbolicLink(File(icons, "escape.png").toPath(), Paths.get("../../../outside.png"))
+
+        assertEquals(listOf("build.sh.png"), listTermuxScripts(env, TermuxScriptDirectory.ShortcutIcons).map { it.name })
+        assertEquals(
+            File(icons, "build.sh.png").canonicalPath,
+            resolveTermuxScript(env, TermuxScriptDirectory.ShortcutIcons, "build.sh.png")?.canonicalPath,
+        )
+        assertNull(resolveTermuxScript(env, TermuxScriptDirectory.ShortcutIcons, "escape.png"))
+        assertNull(resolveTermuxScript(env, TermuxScriptDirectory.ShortcutIcons, "../outside.png"))
+    }
+
+    @Test
+    fun theShortcutListingDoesNotOfferTheIconDirectoryAsAScript() {
+        File(env, "home/.shortcuts/icons").mkdirs()
+        File(env, "home/.shortcuts/run.sh").writeText("echo")
+
+        assertEquals(listOf("run.sh"), listTermuxScripts(env, TermuxScriptDirectory.Shortcuts).map { it.name })
+    }
+
+    @Test
+    fun theIconKeyIsTheOneThePluginRequests() {
+        assertEquals(TermuxScriptDirectory.ShortcutIcons, TermuxScriptDirectory.byKey("shortcut-icons"))
+    }
 }
