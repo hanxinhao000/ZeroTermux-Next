@@ -982,35 +982,82 @@ class PluginStoreTest {
     }
 
     @Test
-    fun fileKeyLayoutJoinsSelectableLayoutsAndPersists() = runBlocking {
+    fun appliedKeyLayoutLiesOverTheSelectionAndPersists() = runBlocking {
         val rows = listOf(listOf("ESC", "CTRL"), listOf("/"))
         val store = newStore()
         store.refresh()
+        assertNull(store.appliedKeyLayout.value)
+
+        store.applyKeyLayout(rows)
+
+        // It is not a selectable layout: the list holds plugin contributions only.
         assertTrue(store.keyLayouts.value.isEmpty())
+        assertEquals(rows, store.appliedKeyLayout.value)
+        assertNull(store.keySelection.value)
+        assertEquals(encodeKeyLayout(rows), states.selections["applied_key_layout"])
 
-        store.applyFileKeyLayout(rows)
-
-        val entry = store.keyLayouts.value.single()
-        assertEquals("builtin/termux-config", entry.key)
-        assertEquals("termux.properties", entry.name.texts["en"])
-        assertEquals(rows, entry.rows)
-        assertEquals("builtin/termux-config", store.keySelection.value)
-        assertEquals("builtin/termux-config", states.selections["extra_keys_layout"])
-        assertEquals(encodeKeyLayout(rows), states.selections["terminal_config_key_layout"])
-
-        // The stored layout survives a restart and a rescan, like custom colors do.
+        // The applied rows survive a restart and a rescan, like custom colors do.
         val restarted = PluginStore(pluginsRoot, dataRoot, states)
         restarted.refresh()
-        assertEquals(rows, restarted.keyLayouts.value.single().rows)
-        assertEquals("builtin/termux-config", restarted.keySelection.value)
+        assertEquals(rows, restarted.appliedKeyLayout.value)
+        assertTrue(restarted.keyLayouts.value.isEmpty())
 
-        // Plugin layouts still come first; the file layout appends after them.
+        // Applying again replaces them, and a plugin layout installed later is still listed alone.
+        val other = listOf(listOf("TAB"))
+        store.applyKeyLayout(other)
+        assertEquals(other, store.appliedKeyLayout.value)
         store.importPackage(pluginZip("1.0.0", styleContributes, styleFiles))
         store.refresh()
-        assertEquals(
-            listOf("dev.example.test/dev", "builtin/termux-config"),
-            store.keyLayouts.value.map { it.key },
-        )
+        assertEquals(listOf("dev.example.test/dev"), store.keyLayouts.value.map { it.key })
+    }
+
+    @Test
+    fun choosingALayoutOrTheDefaultEndsWhatWasApplied() = runBlocking {
+        val store = newStore()
+        store.refresh()
+        store.applyKeyLayout(listOf(listOf("ESC")))
+
+        store.selectKeyLayout("dev.example.test/dev")
+        assertNull(store.appliedKeyLayout.value)
+        assertNull(states.selections["applied_key_layout"])
+        assertEquals("dev.example.test/dev", store.keySelection.value)
+
+        store.applyKeyLayout(listOf(listOf("ESC")))
+        assertNull(store.keySelection.value)
+        assertNull(states.selections["extra_keys_layout"])
+
+        store.applyKeyLayout(listOf(listOf("TAB")))
+        store.resetTerminalSettings()
+        assertNull(store.appliedKeyLayout.value)
+        assertNull(states.selections["applied_key_layout"])
+    }
+
+    @Test
+    fun theRemovedTermuxConfigLayoutIsDeletedOnStart() = runBlocking {
+        newStore()
+        // What the removed `.termux` import left behind: its rows and the selection naming them.
+        states.selections["terminal_config_key_layout"] = encodeKeyLayout(listOf(listOf("ESC")))
+        states.selections["extra_keys_layout"] = "builtin/termux-config"
+        states.selections["terminal_color_scheme"] = "builtin/dark"
+
+        val store = PluginStore(pluginsRoot, dataRoot, states)
+        store.refresh()
+
+        assertNull(states.selections["terminal_config_key_layout"])
+        assertNull(states.selections["extra_keys_layout"])
+        assertNull(store.keySelection.value)
+        assertNull(store.appliedKeyLayout.value)
+        // Everything else the person chose stays.
+        assertEquals("builtin/dark", states.selections["terminal_color_scheme"])
+    }
+
+    @Test
+    fun aPluginLayoutSelectionSurvivesTheCleanup() = runBlocking {
+        newStore()
+        states.selections["extra_keys_layout"] = "dev.example.test/dev"
+        val store = PluginStore(pluginsRoot, dataRoot, states)
+        store.refresh()
+        assertEquals("dev.example.test/dev", store.keySelection.value)
     }
 
     @Test

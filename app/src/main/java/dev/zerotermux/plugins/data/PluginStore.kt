@@ -35,7 +35,6 @@ import dev.zerotermux.plugins.deps.resolvePluginDependencies
 import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.RepairPlugin
-import dev.zerotermux.plugins.TERMUX_CONFIG_LAYOUT_KEY
 import dev.zerotermux.plugins.TERMINAL_FONT_SIZES
 import dev.zerotermux.plugins.layout.PluginTerminalLayoutEntry
 import dev.zerotermux.plugins.layout.TerminalLayoutCheck
@@ -140,13 +139,20 @@ internal class PluginStore(
     /** Terminal color schemes contributed by enabled plugins. */
     val colorSchemes = _colorSchemes.asStateFlow()
 
-    /** Selectable extra-keys layouts: enabled plugins' contributions, then the `.termux`-loaded one when present. */
+    /** Selectable extra-keys layouts: enabled plugins' contributions. */
     val keyLayouts = _keyLayouts.asStateFlow()
 
     private val _terminalLayouts = MutableStateFlow<List<PluginTerminalLayoutEntry>>(emptyList())
 
     /** The enabled plugins' terminal layouts, each with the check its file got (spec 6.2). */
     val terminalLayouts = _terminalLayouts.asStateFlow()
+
+    // The `.termux` import is gone: termux.properties is read live now. What it stored is deleted
+    // once here, before the selection below reads its stored value, and is never read.
+    init {
+        state.writeSelection(RETIRED_FILE_KEY_LAYOUT, null)
+        if (state.readSelection(KEY_KEY_LAYOUT) == RETIRED_FILE_KEY_SELECTION) state.writeSelection(KEY_KEY_LAYOUT, null)
+    }
 
     /** The selected color scheme's key ("pluginId/contributionId"); null is the default scheme. */
     private val _colorSelection = MutableStateFlow(state.readSelection(KEY_COLOR_SCHEME))
@@ -172,8 +178,9 @@ internal class PluginStore(
     private val _customColors = MutableStateFlow(state.readSelection(KEY_CUSTOM_COLORS)?.let(::decodeTerminalColors))
     val customColors = _customColors.asStateFlow()
 
-    /** The extra-keys layout last loaded from an environment's `.termux` config; null until one is applied. */
-    private val _fileKeyLayout = MutableStateFlow(state.readSelection(KEY_FILE_KEY_LAYOUT)?.let(::decodeKeyLayout))
+    /** The rows a plugin applied over the `extra-keys` property; null until one does, and after any other choice. */
+    private val _appliedKeyLayout = MutableStateFlow(state.readSelection(KEY_APPLIED_KEY_LAYOUT)?.let(::decodeKeyLayout))
+    val appliedKeyLayout = _appliedKeyLayout.asStateFlow()
 
     /** The terminal font size in sp; kept on this device, since it depends on the screen. */
     private val _fontSize = MutableStateFlow(
@@ -379,8 +386,7 @@ internal class PluginStore(
         state.writeSelection(KEY_COLOR_SCHEME, null)
         _customColors.value = null
         state.writeSelection(KEY_CUSTOM_COLORS, null)
-        _keySelection.value = null
-        state.writeSelection(KEY_KEY_LAYOUT, null)
+        selectKeyLayout(null)
         _layoutSelection.value = null
         state.writeSelection(KEY_TERMINAL_LAYOUT, null)
         _cursorBlink.value = true
@@ -593,6 +599,9 @@ internal class PluginStore(
     fun selectKeyLayout(key: String?) {
         _keySelection.value = key
         state.writeSelection(KEY_KEY_LAYOUT, key)
+        // A choice replaces what a plugin applied.
+        _appliedKeyLayout.value = null
+        state.writeSelection(KEY_APPLIED_KEY_LAYOUT, null)
     }
 
     fun selectTerminalLayout(key: String?) {
@@ -625,15 +634,14 @@ internal class PluginStore(
     }
 
     /**
-     * Stores a key layout read from an environment's `.termux` config and selects it.
-     * Like [setCustomColors] it stays on this device; the selection key uses the
-     * `builtin/` prefix like the built-in color schemes' keys.
+     * Stores the rows a plugin's `apply.extraKeys` asked for, after the person confirmed them. They
+     * lie over the `extra-keys` property of termux.properties as a plugin's chosen layout does, and
+     * stay on this device until another layout is chosen or the default is picked.
      */
-    fun applyFileKeyLayout(rows: List<List<String>>) {
-        _fileKeyLayout.value = rows
-        state.writeSelection(KEY_FILE_KEY_LAYOUT, encodeKeyLayout(rows))
-        selectKeyLayout(TERMUX_CONFIG_LAYOUT_KEY)
-        publish()
+    fun applyKeyLayout(rows: List<List<String>>) {
+        selectKeyLayout(null)
+        _appliedKeyLayout.value = rows
+        state.writeSelection(KEY_APPLIED_KEY_LAYOUT, encodeKeyLayout(rows))
     }
 
     fun setFontSize(size: Int) {
@@ -745,24 +753,8 @@ internal class PluginStore(
         _installed.value = plugins.associate { it.id to it.install }
         val enabledIds = plugins.filter { it.enabled }.mapTo(HashSet()) { it.id }
         _colorSchemes.value = diskPlugins.filter { it.manifest.id in enabledIds }.flatMap { it.colorSchemes }
-        // The .termux-loaded layout rides the same list after the plugin layouts, so every
-        // consumer — the terminal's rows and the settings page's choices — sees it uniformly.
-        _keyLayouts.value = diskPlugins.filter { it.manifest.id in enabledIds }.flatMap { it.keyLayouts } +
-            listOfNotNull(fileKeyLayoutEntry())
+        _keyLayouts.value = diskPlugins.filter { it.manifest.id in enabledIds }.flatMap { it.keyLayouts }
         _terminalLayouts.value = diskPlugins.filter { it.manifest.id in enabledIds }.flatMap { it.terminalLayouts }
-    }
-
-    /**
-     * The stored `.termux` layout as a selectable entry; its key is
-     * [TERMUX_CONFIG_LAYOUT_KEY], derived from the same halves so they cannot drift.
-     */
-    private fun fileKeyLayoutEntry(): PluginKeyLayoutEntry? = _fileKeyLayout.value?.let { rows ->
-        PluginKeyLayoutEntry(
-            pluginId = TERMUX_CONFIG_LAYOUT_KEY.substringBefore('/'),
-            contributionId = TERMUX_CONFIG_LAYOUT_KEY.substringAfter('/'),
-            name = LocalizedText(mapOf("en" to "termux.properties")),
-            rows = rows,
-        )
     }
 
     /** Applies [transform] to the saved states and persists the result, atomically. */
@@ -1077,7 +1069,11 @@ internal class PluginStore(
         const val KEY_A11Y_CONTROLS = "terminal_accessibility_controls"
         const val KEY_BAR_DARK = "terminal_bar_dark"
         const val KEY_CUSTOM_COLORS = "terminal_custom_colors"
-        const val KEY_FILE_KEY_LAYOUT = "terminal_config_key_layout"
+        const val KEY_APPLIED_KEY_LAYOUT = "applied_key_layout"
+
+        // What the removed `.termux` import stored: the rows and the selection of "builtin/termux-config".
+        const val RETIRED_FILE_KEY_LAYOUT = "terminal_config_key_layout"
+        const val RETIRED_FILE_KEY_SELECTION = "builtin/termux-config"
         const val KEY_FONT_SIZE = "terminal_font_size"
         const val KEY_SCROLLBACK = "terminal_scrollback"
         val SAFE_ID = Regex("[A-Za-z0-9._+-]+")
@@ -1106,8 +1102,8 @@ internal fun decodeTerminalColors(stored: String): PluginTerminalColors? {
 private const val OPAQUE = 0xFF000000.toInt()
 
 /**
- * A key layout loaded from an environment's `.termux` config is stored like custom
- * colors: the rows as a JSON array of arrays of key labels, local to this device.
+ * A key layout a plugin applied is stored like custom colors: the rows as a JSON array of
+ * arrays of key labels, local to this device.
  */
 internal fun encodeKeyLayout(rows: List<List<String>>): String =
     JSONArray(rows.map { JSONArray(it) }).toString()

@@ -407,8 +407,10 @@ internal fun ZeroTermuxApp(
         environment?.let { readTermuxProperties(context.filesDir, it.id) } ?: TermuxProperties()
     }
     val officialExtraKeyRows = remember(termuxProperties) { termuxExtraKeyRows(termuxProperties) }
-    val extraKeyRows = keyLayouts.firstOrNull { it.key == keySelection }
-        ?.rows?.map { row -> row.map { TermuxExtraKey.plain(it) } }
+    // What a plugin applied or chose lies over termux.properties: the applied rows, else the chosen layout.
+    val appliedKeyLayout by model.plugins.appliedKeyLayout.collectAsStateWithLifecycle()
+    val extraKeyRows = (appliedKeyLayout ?: keyLayouts.firstOrNull { it.key == keySelection }?.rows)
+        ?.map { row -> row.map { TermuxExtraKey.plain(it) } }
         ?: officialExtraKeyRows
     var pluginImportError by remember { mutableStateOf<PluginImportResult?>(null) }
     val sshConnect by model.sshConnectResult.collectAsStateWithLifecycle()
