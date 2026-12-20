@@ -246,9 +246,22 @@ Not adopted:
 
 termlib's character width matches the official Termux `WcWidth.width` code point by code point: both use the same table (`upstream/patches/termlib/13-termux-wcwidth.patch` copies it into libvterm), zero-width characters join the cell before them, and control characters take no cell. `TermlibWidthParityTest` checks every printable code point against the official source pinned in `upstream/termux-app.json`. Which code points the JVM counts as unassigned depends on the JDK's Unicode data; the official emulator substitutes U+FFFD for those, so the test compares the rest.
 
-## Terminal responses
+## Terminal responses and the Termux session switch
 
-Of termlib's replies to program queries, these match the official Termux emulator byte for byte: DA1 (`ESC[c`, `ESC[0c`), DA2 (`ESC[>c`), DECXCPR, the DECRQM answers for modes 12, 47 and 1049, and DECRQSS DECSCL. `TermlibResponseParityTest` sends the same queries to the official emulator and to termlib and compares the raw bytes. The rest (DECSET 1003, 1005 and 1015 as modes and in their behaviour, DECRQSS SGR, CSI t window reports, the title stack, OSC colour queries, focus and motion events) depend on the Termux session switch, which is not in place yet; distribution environments keep their current behaviour.
+A Termux environment's sessions behave like the official Termux; a distribution environment's sessions keep libvterm's own behaviour (decision D6). One option on the termlib terminal makes the difference: `TerminalEmulatorFactory.create(termux = true)`, `TerminalNative.setTermux` at the JNI layer, `vterm_state_set_termux` in libvterm, all from `upstream/patches/termlib/12-termux-responses.patch`. The app passes it when it creates a session's terminal, from the runtime of the environment the session belongs to (`SessionHost.isTermux`, through `TerminalWorkspace` to `TerminalRuntime`), and it never changes afterwards.
+
+With it set, these match the official `TerminalEmulator` byte for byte:
+
+- DA1, DA2 and DECXCPR; of the DEC-specific DSR only `CSI ? 6 n` is answered; `CSI > q` (XTVERSION) is not.
+- DECRQM: mode 12 is not a known mode, 47, 1047 and 1049 report the alternate screen, 66 (DECNKM) is the same flag as `ESC =` and `ESC >`, 1003, 1005 and 1015 are not modes (answered 0, DECSET is a no-op), 1000 and 1002 are two independent flags (setting one clears the other, each resets alone), and 1004 is remembered but sends no events.
+- DECRQSS: only DECSCL (`64;1"p`) is answered; every other request gets no reply.
+- CSI t: the reports for 11, 13, 14, 16, 18, 19, 20 and 21, the title stack for 22 and 23 (twenty deep), everything else ignored. The pixel sizes come from `TerminalNative.setPixelMetrics`: the cell size, plus the text area the UI measured (used when known, otherwise rows and columns times the cell size).
+- Window title: OSC 0, 1 and 2 all set the title; a string longer than 16384 UTF-16 units is dropped whole.
+- OSC 10, 11 and 12 set and query (the reply ends with the same terminator as the query, BEL or ST), OSC 104, 110, 111 and 112 reset, 119 does nothing, and OSC 4 sets the palette (0 to 255, a `?` is not answered); a reset goes back to the colours the host set, and so does RIS. Colours are written as `TerminalColors.parse` reads them.
+- OSC 52: a string longer than 100 KiB plus 10 units (`52;` counted) is dropped whole; a last group without padding yields its bytes as the official decoder does.
+- Kitty graphics APC is parsed and ignored, and a query is not answered; OSC 1337 inline images are unaffected.
+
+`TermlibResponseParityTest` sends the same queries to the official emulator and to termlib (the Termux variant) and compares replies, window title and clipboard byte for byte; the queries of that set that do not depend on the switch are also compared against the distribution variant. Other tests check that the distribution variant keeps its previous answers and that Kitty graphics reach the host only in the distribution variant. The official side decodes OSC 52 with `android.util.Base64`, which cannot run in the unit tests' android.jar, so the test classpath carries a test-only implementation (`app/src/test/java/android/util/Base64.java`). Not byte-comparable and so not in the tests: the palette OSC 4 changes (the official emulator never answers it; it shows on the screen only), and what the official emulator does with the rest of an over-long OSC string, which it prints as text. The official answer to DCS `+q` (termcap queries) is not matched yet.
 
 ## Terminal session observers
 

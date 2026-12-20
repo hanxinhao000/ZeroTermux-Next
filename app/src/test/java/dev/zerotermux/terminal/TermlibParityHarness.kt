@@ -8,6 +8,7 @@ import org.connectbot.terminal.TermRect
 import org.connectbot.terminal.TerminalCallbacks
 import org.connectbot.terminal.TerminalNative
 import org.connectbot.terminal.TerminalProperty
+import org.connectbot.terminal.TerminalTextDecoder
 import java.io.ByteArrayOutputStream
 import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
@@ -26,6 +27,18 @@ internal interface ParityTerminal : AutoCloseable {
 
     /** Everything the terminal has sent back to the program since the last [takeReplies]. */
     fun takeReplies(): ByteArray
+
+    /** The window title the program set; empty before any title. */
+    fun title(): String
+
+    /** The texts the program put on the clipboard with OSC 52 since the last call. */
+    fun takeClipboard(): List<String>
+
+    /**
+     * A mouse event the way the official emulator takes it: [button] 0 left, 1 middle, 2 right,
+     * 32 for left button motion, [column] and [row] from 1.
+     */
+    fun mouse(button: Int, column: Int, row: Int, pressed: Boolean)
 }
 
 /**
@@ -48,9 +61,25 @@ internal object TermlibHostLibrary {
     }
 }
 
-/** termlib's libvterm, driven through the same JNI wrapper the app uses. */
-internal class TermlibTerminal(columns: Int, rows: Int) : ParityTerminal {
+/**
+ * termlib's libvterm, driven through the same JNI wrapper the app uses. With [termux] set it
+ * is the Termux session variant, the one that has to match the official emulator; without it,
+ * the distribution variant, whose own answers stay as they were. The host's colours and cell
+ * size are the official emulator's defaults, so that both sides start from the same state.
+ */
+internal const val CELL_WIDTH = 10
+internal const val CELL_HEIGHT = 20
+
+internal class TermlibTerminal(private val columns: Int, rows: Int, termux: Boolean = false) : ParityTerminal {
     private val replies = ByteArrayOutputStream()
+    private val decoder = TerminalTextDecoder()
+    private var title = ""
+    private val clipboard = ArrayList<String>()
+
+    /** How many pieces of an image command (Kitty graphics or OSC 1337) reached the host. */
+    var imageFragments = 0
+        private set
+
     private var cursor = CursorPosition(0, 0)
     private val scratch = ByteBuffer.allocateDirect(64 * 1024)
     private val native: TerminalNative
@@ -66,6 +95,12 @@ internal class TermlibTerminal(columns: Int, rows: Int) : ParityTerminal {
                 return 0
             }
             override fun setTermProp(prop: Int, value: TerminalProperty): Int = 0
+            override fun onImageFragment(
+                kitty: Boolean, data: ByteArray, initial: Boolean, final: Boolean, row: Int, col: Int,
+            ): Long {
+                imageFragments++
+                return -1
+            }
             override fun bell(): Int = 0
             override fun pushScrollbackLine(
                 cols: Int, start: Int, count: Int, wordCount: Int, cells: ByteBuffer, continuesPrevious: Boolean,
@@ -79,9 +114,22 @@ internal class TermlibTerminal(columns: Int, rows: Int) : ParityTerminal {
             override fun onTextFragment(
                 kind: Int, command: Int, data: ByteArray, initial: Boolean, final: Boolean,
                 cursorRow: Int, cursorCol: Int,
-            ): Int = 0
+            ): Int {
+                val text = decoder.accept(kind, command, data, initial, final) ?: return 1
+                when {
+                    kind == TerminalTextDecoder.PROPERTY && command == TITLE_PROPERTY -> title = text
+                    // The app ignores an empty clipboard text as well.
+                    kind == TerminalTextDecoder.CLIPBOARD && text.isNotEmpty() -> clipboard += text
+                }
+                return 1
+            }
         })
         native.resize(rows, columns)
+        native.setDefaultColors(0xFFFFFFFF.toInt(), 0xFF000000.toInt())
+        if (termux) {
+            native.setTermux(true)
+            native.setPixelMetrics(CELL_WIDTH, CELL_HEIGHT, 0, 0)
+        }
     }
 
     override fun feed(bytes: ByteArray) {
@@ -94,12 +142,28 @@ internal class TermlibTerminal(columns: Int, rows: Int) : ParityTerminal {
 
     override fun takeReplies(): ByteArray = replies.toByteArray().also { replies.reset() }
 
+    override fun title(): String = title
+
+    override fun takeClipboard(): List<String> = clipboard.toList().also { clipboard.clear() }
+
+    override fun mouse(button: Int, column: Int, row: Int, pressed: Boolean) {
+        native.dispatchMouseMove(row - 1, column - 1, 0)
+        if (button != MOTION) native.dispatchMouseButton(button + 1, pressed, 0)
+    }
+
     override fun close() = native.close()
+
+    private companion object {
+        const val TITLE_PROPERTY = 4
+        const val MOTION = 32
+    }
 }
 
 /** The official Termux emulator from the pinned source tree, unmodified. */
 internal class OfficialTerminal(columns: Int, rows: Int) : ParityTerminal {
     private val replies = ByteArrayOutputStream()
+    private var title = ""
+    private val clipboard = ArrayList<String>()
     private val emulator: TerminalEmulator
 
     init {
@@ -108,8 +172,13 @@ internal class OfficialTerminal(columns: Int, rows: Int) : ParityTerminal {
                 replies.write(data, offset, count)
             }
 
-            override fun titleChanged(oldTitle: String?, newTitle: String?) = Unit
-            override fun onCopyTextToClipboard(text: String?) = Unit
+            override fun titleChanged(oldTitle: String?, newTitle: String?) {
+                title = newTitle.orEmpty()
+            }
+
+            override fun onCopyTextToClipboard(text: String?) {
+                if (!text.isNullOrEmpty()) clipboard += text
+            }
             override fun onPasteTextFromClipboard() = Unit
             override fun onBell() = Unit
             override fun onColorsChanged() = Unit
@@ -126,7 +195,7 @@ internal class OfficialTerminal(columns: Int, rows: Int) : ParityTerminal {
                 else -> null
             }
         } as TerminalSessionClient
-        emulator = TerminalEmulator(output, columns, rows, 10, 20, 2000, client)
+        emulator = TerminalEmulator(output, columns, rows, CELL_WIDTH, CELL_HEIGHT, 2000, client)
     }
 
     override fun feed(bytes: ByteArray) {
@@ -138,6 +207,13 @@ internal class OfficialTerminal(columns: Int, rows: Int) : ParityTerminal {
     override fun cursorRow(): Int = emulator.cursorRow
 
     override fun takeReplies(): ByteArray = replies.toByteArray().also { replies.reset() }
+
+    override fun title(): String = title
+
+    override fun takeClipboard(): List<String> = clipboard.toList().also { clipboard.clear() }
+
+    override fun mouse(button: Int, column: Int, row: Int, pressed: Boolean) =
+        emulator.sendMouseEvent(button, column, row, pressed)
 
     override fun close() = Unit
 }

@@ -246,9 +246,22 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 
 termlib 的字符宽度与官方 Termux 的 `WcWidth.width` 逐码位一致：两者用同一张表（`upstream/patches/termlib/13-termux-wcwidth.patch` 把它复制进 libvterm），零宽字符并入前一格，控制字符不占格。`TermlibWidthParityTest` 对全部可打印码位逐一核对，对照基准是 `upstream/termux-app.json` 锁定的官方提交。JVM 把哪些码位判为未分配取决于 JDK 的 Unicode 数据，那部分码位在官方一侧会被换成 U+FFFD，测试只比较其余码位。
 
-## 终端应答
+## 终端应答与 Termux 会话开关
 
-termlib 对程序查询的应答与官方 Termux 逐字节一致的部分：DA1（`ESC[c`、`ESC[0c`）、DA2（`ESC[>c`）、DECXCPR、模式 12、47、1049 的 DECRQM，以及 DECRQSS 的 DECSCL。`TermlibResponseParityTest` 把这些查询同时发给官方模拟器与 termlib 并比较原始字节。其余应答（DECSET 1003、1005、1015 的 DECRQM 与行为、DECRQSS SGR、CSI t 的窗口报告、标题栈、OSC 颜色查询、焦点与移动事件）依赖 Termux 会话开关，尚未对齐，发行版环境的行为保持不变。
+Termux 环境的会话与官方 Termux 一致，发行版环境的会话保持 libvterm 自己的行为（决定 D6）。区别由 termlib 终端上的一个选项决定：`TerminalEmulatorFactory.create(termux = true)`，在 JNI 层是 `TerminalNative.setTermux`，在 libvterm 里是 `vterm_state_set_termux`，由 `upstream/patches/termlib/12-termux-responses.patch` 提供。应用在创建会话的终端时按会话所属环境的运行方式传入（`SessionHost.isTermux`，经 `TerminalWorkspace` 到 `TerminalRuntime`），创建后不再改变。
+
+开启后，下列行为与官方 `TerminalEmulator` 逐字节一致：
+
+- DA1、DA2、DECXCPR；DSR 的 `CSI ? n` 只回答 6；`CSI > q`（XTVERSION）不回答。
+- DECRQM：模式 12 不是已知模式，47、1047、1049 报告备用屏幕，66（DECNKM）与 `ESC =`、`ESC >` 是同一个标志，1003、1005、1015 不是模式（回答 0，DECSET 为空操作），1000 与 1002 是两个独立标志（设置一个会清除另一个，各自复位），1004 只记住不发事件。
+- DECRQSS：只回答 DECSCL（`64;1"p`），其余请求不回答。
+- CSI t：11、13、14、16、18、19、20、21 的报告，22 与 23 的标题栈（最深 20 层），其余忽略。像素尺寸来自 `TerminalNative.setPixelMetrics`：单元格尺寸，加上界面测得的文本区（有则用，没有则按行列数乘单元格）。
+- 窗口标题：OSC 0、1、2 都设置标题；整串超过 16384 个 UTF-16 单元时整串丢弃。
+- OSC 10、11、12 的设置与 `?` 查询（应答用与查询相同的结束符，BEL 或 ST），OSC 104、110、111、112 的复位，119 空操作，OSC 4 设置调色板（0 至 255，不应答 `?`）；复位回到宿主设置的颜色，RIS 同样。颜色写法照 `TerminalColors.parse`。
+- OSC 52：整串（含 `52;`）超过 100 KiB 加 10 个单元时整串丢弃；最后一组没有填充符时按官方解码器取出剩余的字节。
+- Kitty 图形的 APC 解析后忽略，不回答查询；OSC 1337 内联图片不受影响。
+
+`TermlibResponseParityTest` 把这些查询同时发给官方模拟器与 termlib（Termux 会话变体）并逐字节比较应答、窗口标题与剪贴板，同一组中与开关无关的查询也对发行版变体比较；另有测试核对发行版变体仍保持原来的应答，以及 Kitty 图形只在发行版变体中到达宿主。官方一侧的 OSC 52 解码用到 `android.util.Base64`，单元测试的 android.jar 里它不能运行，测试类路径上有一份只供测试的同名实现（`app/src/test/java/android/util/Base64.java`）。不能逐字节比较、因而不在测试里的：OSC 4 改变的调色板（官方从不应答，只在屏幕上看得到），以及官方遇到过长 OSC 串后把余下字符当文本打印的行为。官方对 DCS `+q`（termcap 查询）的应答尚未对齐。
 
 ## 终端会话观察者
 

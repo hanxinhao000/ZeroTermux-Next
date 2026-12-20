@@ -80,6 +80,7 @@ internal object AppAiHost {
                     chatOps = client(app),
                     // Local session keys are their ids; SSH keys are not numbers and get none.
                     streams = { key -> key.toLongOrNull()?.let { RealSessions.host(app).streams(it) } },
+                    termux = { key -> key.toLongOrNull()?.let { RealSessions.host(app).isTermux(it) } == true },
                 ).also { ws ->
                     ws.linkAlive = { key ->
                         val session = sshSessions.records.value.find { it.id == key }

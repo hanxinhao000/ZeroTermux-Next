@@ -5,6 +5,7 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.data.ExportGate
@@ -354,6 +355,10 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
             SessionStreams(LocalStreamLinks(programs.streams, environment, sessionId) { sessionTitle(sessionId) }, scope)
         }
     }
+
+    /** Whether [sessionId] is a live session of a Termux environment. */
+    @Synchronized
+    fun isTermux(sessionId: Long): Boolean = liveRecords[sessionId]?.runtime == RuntimeKind.Termux
 
     private fun sessionTitle(sessionId: Long): String? = synchronized(this) { personOpened[sessionId]?.title }
 
