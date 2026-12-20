@@ -229,9 +229,10 @@ internal fun TerminalSurface(
             }
         }.padding(rendering.padding),
     ) {
-        key(runtime) {
+        val shown = runtime.shownEmulator
+        key(runtime, shown) {
             Terminal(
-                terminalEmulator = runtime.emulator,
+                terminalEmulator = shown,
                 modifier = Modifier.fillMaxSize().graphicsLayer {
                     scaleX = pinchScale
                     scaleY = pinchScale

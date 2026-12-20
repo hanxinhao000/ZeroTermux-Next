@@ -1561,4 +1561,49 @@
     <string name="plugin_region_terminal_toolbar">Terminal toolbar</string>
     <string name="plugin_region_terminal_decorations">Terminal decorations</string>
     <string name="plugin_region_terminal_render">Terminal rendering</string>
+    <string name="plugin_paused_person">Paused by you</string>
+    <string name="plugin_pause">Pause</string>
+    <string name="plugin_pause_in">Pause %1$s in %2$s</string>
+    <string name="plugin_resume_in">Resume %1$s in %2$s</string>
+    <string name="plugin_replacer_undecided_short">Not chosen yet</string>
+    <string name="plugin_behaviors_title">Behavior changes</string>
+    <string name="plugin_behaviors_entry_summary">See where plugins change what the app does</string>
+    <string name="plugin_behaviors_note">These plugins can change what the app does. Pausing one holds it back in that place only.</string>
+    <string name="plugin_behaviors_provides">Provides it now</string>
+    <string name="plugin_behaviors_passed_over">Another plugin is chosen</string>
+    <string name="plugin_behaviors_position">Acts %1$d of %2$d</string>
+    <string name="plugin_mark_adjusted">Adjusted by plugin “%1$s”</string>
+    <string name="plugin_mark_adjusted_many">Adjusted by %1$d plugins</string>
+    <string name="plugin_mark_open">See before and after</string>
+    <string name="plugin_mark_gone">The record of this call is no longer kept.</string>
+    <string name="details_plugin_changes">Changed by plugins</string>
+    <string name="terminal_plugins_one">Plugin “%1$s” acts on this session</string>
+    <string name="terminal_plugins_many">%1$d plugins act on this session</string>
+    <string name="terminal_plugins_open">See what the plugins do</string>
+    <string name="terminal_plugins_reading">A plugin is reading what this terminal shows</string>
+    <string name="terminal_plugins_title">Plugins in this session</string>
+    <string name="terminal_plugin_paused">Paused in this session</string>
+    <string name="terminal_plugin_pause">Pause in this session</string>
+    <string name="terminal_plugin_pause_in">Pause %1$s in this session</string>
+    <string name="terminal_plugin_resume_in">Resume %1$s in this session</string>
+    <string name="terminal_plugin_opened_adjusted">Adjusted how this session opened</string>
+    <string name="terminal_plugin_opened_provided">Provided how this session opened</string>
+    <string name="terminal_plugin_changes">Changes: %1$s</string>
+    <string name="terminal_plugin_reads">Reads what the terminal shows</string>
+    <plurals name="terminal_plugin_input_rewritten">
+        <item quantity="one">Rewrote %d typed input</item>
+        <item quantity="other">Rewrote %d typed inputs</item>
+    </plurals>
+    <plurals name="terminal_plugin_input_cancelled">
+        <item quantity="one">Blocked %d typed input</item>
+        <item quantity="other">Blocked %d typed inputs</item>
+    </plurals>
+    <plurals name="terminal_plugin_output_rewritten">
+        <item quantity="one">Rewrote %d piece of output</item>
+        <item quantity="other">Rewrote %d pieces of output</item>
+    </plurals>
+    <string name="terminal_show_original">Show original output</string>
+    <string name="terminal_show_original_hint">What the program wrote, before plugins changed it. Typing is off meanwhile.</string>
+    <string name="terminal_original_shown">Showing the original output. Typing is off.</string>
+    <string name="terminal_original_back">Show changed output</string>
 </resources>

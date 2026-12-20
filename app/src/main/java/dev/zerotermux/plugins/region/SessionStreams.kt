@@ -67,3 +67,6 @@ internal data class StreamLatency(
         return sorted[index]
     }
 }
+
+/** The person paused [pluginId] in one session from the terminal's plugin mark. */
+internal data class SessionPause(val pluginId: String, val sessionId: Long)

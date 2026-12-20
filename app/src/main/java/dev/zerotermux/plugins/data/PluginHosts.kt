@@ -31,6 +31,12 @@ internal object PluginHosts {
     @Volatile
     private var breaker: PluginRegionBreaker? = null
 
+    /**
+     * The marks of the latest region calls, shared by the chains that write them and the
+     * pages that label results with them.
+     */
+    val callMarks: PluginCallMarks = PluginCallMarks()
+
     /** App-wired secret storage shared by all [PluginRuntime] instances and [PluginStore]. */
     @Volatile
     var secrets: PluginSecrets? = null

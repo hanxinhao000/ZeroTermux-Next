@@ -272,6 +272,26 @@ class PluginSessionStreamsTest {
     }
 
     @Test
+    fun `a plugin paused in one session is left out of that session only`() {
+        val setup = Setup(plugin("a"), plugin("b"))
+        setup.declare("a", output to setOf(Observe, ModifyArgs))
+        setup.declare("b", output to setOf(Observe))
+        setup.register("a", output, ModifyArgs)
+        setup.register("b", output, Observe)
+        assertTrue(setup.streams.pauseInSession("a", 12))
+        assertFalse(setup.streams.pauseInSession("a", 12))
+        assertFalse(setup.streams.linked(Output, 7, 12))
+        assertTrue(setup.streams.linked(Output, 7, 13))
+        assertEquals(setOf("b"), setup.streams.observers(7, 12))
+        assertTrue(setup.streams.pauseInSession("b", 12))
+        assertEquals(emptySet<String>(), setup.streams.observers(7, 12))
+        assertTrue(setup.streams.resumeInSession("a", 12))
+        assertTrue(setup.streams.linked(Output, 7, 12))
+        setup.streams.forget(12)
+        assertTrue(setup.streams.sessionPauses.value.isEmpty())
+    }
+
+    @Test
     fun `repair mode joins no stream`() {
         val registry = PluginRegionRegistry()
         val streams = PluginSessionStreams(registry, { Runner() }, { listOf(plugin("a")) }, repairMode = { true })

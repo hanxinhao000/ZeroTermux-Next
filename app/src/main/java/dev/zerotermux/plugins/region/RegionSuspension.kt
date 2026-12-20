@@ -1,9 +1,15 @@
 package dev.zerotermux.plugins.region
 
-/** What tripped a region's breaker: the failure that was the last of the run. */
+import dev.zerotermux.plugins.runs.HookSkipReason
+
+/**
+ * What held a plugin back in a region: the failure that was the last of the breaker's run, or
+ * the person's own pause from the behavior overview (protocol 3, section 5.10).
+ */
 internal enum class SuspensionCause(val wireName: String) {
     Timeout("timeout"),
     Failure("failure"),
+    Person("person"),
     ;
 
     companion object {
@@ -22,3 +28,11 @@ internal data class RegionSuspension(
     val cause: SuspensionCause,
     val since: Long,
 )
+
+/** The skip reason a call's trace gives for a link this suspension holds back. */
+internal val RegionSuspension.skipReason: HookSkipReason
+    get() = if (cause == SuspensionCause.Person) {
+        HookSkipReason.PersonPaused
+    } else {
+        HookSkipReason.Suspended
+    }

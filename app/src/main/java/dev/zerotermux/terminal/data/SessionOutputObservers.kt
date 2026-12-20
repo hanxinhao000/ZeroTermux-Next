@@ -40,7 +40,8 @@ internal class SessionOutputObservers(private val host: SessionHost, private val
             this.programs = programs
         }
         scope.launch {
-            combine(programs.registry.revision, sessionsChanged) { _, _ -> }.collect { reconcile(programs) }
+            combine(programs.registry.revision, sessionsChanged, programs.streams.sessionPauses, programs.streams.suspensions) { _, _, _, _ -> }
+                .collect { reconcile(programs) }
         }
     }
 

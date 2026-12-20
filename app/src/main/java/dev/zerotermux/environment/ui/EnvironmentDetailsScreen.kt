@@ -97,6 +97,8 @@ import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.PluginInfoRow
 import dev.zerotermux.plugins.PluginInstall
+import dev.zerotermux.plugins.region.CallMark
+import dev.zerotermux.plugins.ui.PluginMarkRow
 import dev.zerotermux.plugins.ui.PluginIcon
 import dev.zerotermux.plugins.ui.PluginSourceLine
 import dev.zerotermux.plugins.ui.pluginCallError
@@ -164,6 +166,10 @@ internal fun EnvironmentDetails(
     /** The plugin runtime's resolved name; null for environments on built-in runtimes. */
     pluginRuntimeName: String? = null,
     onEditProfile: ((id: String, runtime: RuntimeKind?) -> Unit)? = null,
+    /** What plugins changed in this environment's latest start, stop or creation, labeled where the result shows. */
+    pluginMarks: List<CallMark> = emptyList(),
+    pluginNames: Map<String, LocalizedText> = emptyMap(),
+    onOpenPluginMark: (CallMark) -> Unit = {},
     /** Opens the Files page on this environment's tree; null when its files are not on this device. */
     onOpenFiles: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -350,6 +356,20 @@ internal fun EnvironmentDetails(
                         icon = R.drawable.ic_folder,
                         trailing = { AppIcon(R.drawable.ic_chevron, modifier = Modifier.size(TRAILING_ICON_SIZE)) },
                     )
+                }
+            }
+        }
+        if (pluginMarks.isNotEmpty()) {
+            item(key = "plugin-marks") {
+                RowGroup(
+                    title = stringResource(R.string.details_plugin_changes),
+                    modifier = Modifier.animateItem().animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
+                ) {
+                    pluginMarks.forEach { mark ->
+                        key(mark.region, mark.invocation) {
+                            PluginMarkRow(mark, pluginNames, onOpen = { onOpenPluginMark(mark) })
+                        }
+                    }
                 }
             }
         }

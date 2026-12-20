@@ -433,6 +433,15 @@
     <string name="terminal">ターミナル</string>
     <string name="terminal_color_scheme">配色</string>
     <string name="terminal_key_layout">追加キー</string>
+    <string name="terminal_layout">ターミナルのレイアウト</string>
+    <string name="terminal_layout_removed">削除されたプラグインのレイアウト</string>
+    <string name="terminal_layout_invalid">このレイアウトを描画できないため、適用されていません。ターミナルは既定のレイアウトを使います。</string>
+    <string name="terminal_layout_unavailable">プラグインが無効、削除済み、またはこの環境にインストールされていないため、適用されていません。ターミナルは既定のレイアウトを使います。</string>
+    <string name="terminal_layout_paused">このレイアウトでのプラグインのページが続けて失敗したため、適用されていません。ターミナルは既定のレイアウトを使います。もう一度レイアウトを選ぶと再試行します。</string>
+    <string name="terminal_layout_paused_by_person">プラグインがターミナルのレイアウトで一時停止されているため、適用されていません。ターミナルは既定のレイアウトを使います。もう一度レイアウトを選ぶと再開します。</string>
+    <string name="terminal_layout_draw_failed">アプリがこのレイアウトを描画できなかったため、適用されていません。ターミナルは既定のレイアウトを使います。もう一度レイアウトを選ぶと再試行します。</string>
+    <string name="terminal_layout_repair_mode">修復モードでは常に既定のレイアウトを使います。</string>
+    <string name="terminal_layout_restore_default">既定のターミナルに戻す</string>
     <string name="option_default">デフォルト</string>
     <string name="plugin_done">完了</string>
     <string name="plugin_panel_loading">読み込み中</string>
@@ -1317,6 +1326,8 @@
     <string name="plugin_behavior_high_risk">高リスク</string>
     <string name="plugin_behavior_risk_title">これらの動作を許可しますか？</string>
     <string name="plugin_behavior_risk_body">警告マークの付いた動作は、ターミナルで入力した内容や表示される内容の読み取りや変更、アプリの操作の肩代わりができます。プラグインはサンドボックスで動作しません。インストールすると、このプラグインはあなたの権限でこれらの動作を使用できます。信頼できる開発者のプラグインのみをインストールしてください。</string>
+    <string name="plugin_behavior_risk_body_js">警告マークの付いた動作は、ターミナルで入力した内容や表示される内容を読み取ったり変更したり、アプリの操作を引き継いだりできます。割り込みスクリプトは分離されたプロセスで動作し、通過するターミナルの入力または出力だけを扱えます。ファイルの読み書きやネットワークへのアクセスはできません。信頼できる開発者のプラグインだけをインストールしてください。</string>
+    <string name="plugin_behavior_risk_body_both">警告マークの付いた動作は、ターミナルで入力した内容や表示される内容を読み取ったり変更したり、アプリの操作を引き継いだりできます。プラグインはサンドボックスで動作しません。インストールすると、このプラグインはあなたの権限でこれらの動作を使えます。割り込みスクリプトは分離されたプロセスで動作し、通過するターミナルの入力または出力だけを扱えます。ファイルの読み書きやネットワークへのアクセスはできません。信頼できる開発者のプラグインだけをインストールしてください。</string>
     <string name="plugin_behavior_risk_accept">了解しました</string>
     <string name="plugin_order_title">動作の順序</string>
     <string name="plugin_order_entry_summary">複数のプラグインが関わる場合に、どれを先に動作させるかを設定します</string>
@@ -1352,6 +1363,39 @@
     <string name="plugin_region_terminal_toolbar">ターミナルのツールバー</string>
     <string name="plugin_region_terminal_decorations">ターミナルの装飾</string>
     <string name="plugin_region_terminal_render">ターミナルの描画</string>
+    <string name="plugin_paused_person">あなたが一時停止しました</string>
+    <string name="plugin_pause">一時停止</string>
+    <string name="plugin_pause_in">%2$sで%1$sを一時停止</string>
+    <string name="plugin_resume_in">%2$sで%1$sを再開</string>
+    <string name="plugin_replacer_undecided_short">未選択</string>
+    <string name="plugin_behaviors_title">動作の変更</string>
+    <string name="plugin_behaviors_entry_summary">プラグインがアプリの動作を変更している場所を確認します</string>
+    <string name="plugin_behaviors_note">これらのプラグインはアプリの動作を変更できます。一時停止は、その場所だけに効きます。</string>
+    <string name="plugin_behaviors_provides">現在これが提供</string>
+    <string name="plugin_behaviors_passed_over">別のプラグインが選択済み</string>
+    <string name="plugin_behaviors_position">%2$d 件中 %1$d 番目に実行</string>
+    <string name="plugin_mark_adjusted">プラグイン「%1$s」が調整しました</string>
+    <string name="plugin_mark_adjusted_many">%1$d 個のプラグインが調整しました</string>
+    <string name="plugin_mark_open">変更前と変更後を見る</string>
+    <string name="plugin_mark_gone">この呼び出しの記録は保持されていません。</string>
+    <string name="details_plugin_changes">プラグインによる変更</string>
+    <string name="terminal_plugins_one">プラグイン「%1$s」がこのセッションに作用しています</string>
+    <string name="terminal_plugins_many">%1$d 個のプラグインがこのセッションに作用しています</string>
+    <string name="terminal_plugins_open">プラグインの動作を見る</string>
+    <string name="terminal_plugins_reading">プラグインがこのターミナルの表示内容を読み取っています</string>
+    <string name="terminal_plugins_title">このセッションのプラグイン</string>
+    <string name="terminal_plugin_paused">このセッションで一時停止中</string>
+    <string name="terminal_plugin_pause">このセッションで一時停止</string>
+    <string name="terminal_plugin_pause_in">このセッションで%1$sを一時停止</string>
+    <string name="terminal_plugin_resume_in">このセッションで%1$sを再開</string>
+    <string name="terminal_plugin_opened_adjusted">このセッションの開き方を調整しました</string>
+    <string name="terminal_plugin_opened_provided">このセッションの開き方を提供しました</string>
+    <string name="terminal_plugin_changes">変更：%1$s</string>
+    <string name="terminal_plugin_reads">ターミナルの表示内容を読み取る</string>
+    <string name="terminal_show_original">元の出力を表示</string>
+    <string name="terminal_show_original_hint">プラグインが変更する前の、プログラムが書き出した内容です。この間は入力できません。</string>
+    <string name="terminal_original_shown">元の出力を表示中です。入力はできません。</string>
+    <string name="terminal_original_back">変更後の出力を表示</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>
@@ -1480,5 +1524,14 @@
     </plurals>
     <plurals name="share_sent_body">
         <item quantity="other">%1$d 個のファイルを %2$s に送信しました。</item>
+    </plurals>
+    <plurals name="terminal_plugin_input_rewritten">
+        <item quantity="other">入力を %d 回書き換えました</item>
+    </plurals>
+    <plurals name="terminal_plugin_input_cancelled">
+        <item quantity="other">入力を %d 回ブロックしました</item>
+    </plurals>
+    <plurals name="terminal_plugin_output_rewritten">
+        <item quantity="other">出力を %d 回書き換えました</item>
     </plurals>
 </resources>

@@ -7,7 +7,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.key
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
@@ -38,16 +44,23 @@ import dev.zerotermux.common.FullAccessRiskDialog
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.InlineTag
 import dev.zerotermux.common.LineMark
+import dev.zerotermux.common.SectionHeading
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.rememberNow
 import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.plugins.BehaviorLine
+import dev.zerotermux.plugins.OverviewGroup
+import dev.zerotermux.plugins.OverviewPlugin
+import dev.zerotermux.plugins.OverviewRegion
+import dev.zerotermux.plugins.ReplaceStanding
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.RegionPlan
 import dev.zerotermux.plugins.ReplacerContest
 import dev.zerotermux.plugins.behaviorGroups
+import dev.zerotermux.plugins.behaviorTextRes
 import dev.zerotermux.plugins.labelRes
 import dev.zerotermux.plugins.region.RegionId
 import dev.zerotermux.plugins.region.RegionSuspension
@@ -254,6 +267,7 @@ internal fun PausedBehaviorRow(suspension: RegionSuspension, onResume: () -> Uni
                         when (suspension.cause) {
                             SuspensionCause.Timeout -> R.string.plugin_paused_timeout
                             SuspensionCause.Failure -> R.string.plugin_paused_failure
+                            SuspensionCause.Person -> R.string.plugin_paused_person
                         },
                     ),
                     relativeTime(suspension.since, now),
@@ -339,6 +353,137 @@ private fun OrderPluginRow(
                     )
                 }
             }
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
+}
+
+/**
+ * "Behavior changes": every place where an enabled plugin may change what the app does, by
+ * area, with the plugins that act there in the order they act and a pause for each. A pause
+ * holds one plugin back in one place only; the plugin's other places and the plugin itself
+ * stay as they are.
+ */
+@Composable
+internal fun PluginBehaviorOverviewPage(
+    groups: List<OverviewGroup>,
+    names: Map<String, LocalizedText>,
+    onPause: (String, RegionId) -> Unit,
+    onResume: (String, RegionId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    CenteredList(modifier) {
+        item(key = "note") {
+            Text(
+                stringResource(R.string.plugin_behaviors_note),
+                modifier = Modifier.animateItem().padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        groups.forEach { group ->
+            item(key = "group-${group.group}") {
+                Column(Modifier.animateItem()) { HomeGroupHeading(stringResource(group.group.labelRes)) }
+            }
+            items(group.regions, key = { "region-${it.region}" }) { region ->
+                OverviewRegionCard(region, names, onPause, onResume, Modifier.animateItem())
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverviewRegionCard(
+    region: OverviewRegion,
+    names: Map<String, LocalizedText>,
+    onPause: (String, RegionId) -> Unit,
+    onResume: (String, RegionId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val regionName = stringResource(regionLabelRes(region.region))
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.padding(vertical = 8.dp)) {
+            SectionHeading(
+                regionName,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            region.plugins.forEach { row ->
+                key(row.pluginId) {
+                    val name = names[row.pluginId]?.resolve() ?: row.pluginId
+                    OverviewPluginRow(
+                        name = name,
+                        region = region.region,
+                        regionName = regionName,
+                        row = row,
+                        count = region.plugins.size,
+                        ordered = region.ordered,
+                        onPause = { onPause(row.pluginId, region.region) },
+                        onResume = { onResume(row.pluginId, region.region) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverviewPluginRow(
+    name: String,
+    region: RegionId,
+    regionName: String,
+    row: OverviewPlugin,
+    count: Int,
+    ordered: Boolean,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+) {
+    val paused = row.pause
+    // The catalog's own sentence for each behavior says what it does in this very region.
+    val sentences = row.behaviors.mapNotNull { behaviorTextRes(region, it) }.map { stringResource(it) }
+    val standing = when (row.replace) {
+        ReplaceStanding.Provides -> stringResource(R.string.plugin_behaviors_provides)
+        ReplaceStanding.PassedOver -> stringResource(R.string.plugin_behaviors_passed_over)
+        ReplaceStanding.Undecided -> stringResource(R.string.plugin_replacer_undecided_short)
+        null -> null
+    }
+    ListItem(
+        headlineContent = { Text(name) },
+        supportingContent = {
+            StateSwap(targetState = paused?.cause, label = "behavior pause") { cause ->
+                Column {
+                    sentences.forEach { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    val status = facts(
+                        standing,
+                        if (ordered) stringResource(R.string.plugin_behaviors_position, row.position, count) else null,
+                    )
+                    if (status.isNotEmpty()) Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (cause != null) {
+                        Text(
+                            stringResource(
+                                when (cause) {
+                                    SuspensionCause.Person -> R.string.plugin_paused_person
+                                    SuspensionCause.Timeout -> R.string.plugin_paused_timeout
+                                    SuspensionCause.Failure -> R.string.plugin_paused_failure
+                                },
+                            ),
+                            color = if (cause == SuspensionCause.Person) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        },
+        trailingContent = {
+            val label = stringResource(if (paused == null) R.string.plugin_pause else R.string.plugin_resume)
+            val description = stringResource(
+                if (paused == null) R.string.plugin_pause_in else R.string.plugin_resume_in,
+                keepTogether(name),
+                keepTogether(regionName),
+            )
+            ActionTextButton(
+                onClick = if (paused == null) onPause else onResume,
+                modifier = Modifier.semantics { contentDescription = description },
+            ) { Text(label) }
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )

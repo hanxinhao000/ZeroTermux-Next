@@ -24,6 +24,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
@@ -81,7 +82,10 @@ internal class SpawnedProgram(
     override fun start(onBytes: (ByteArray, Int, Int) -> Unit, onEnded: (Int?) -> Unit) {
         outDrain = ProcessOutputDrain(spawned.process.inputStream, onBytes).also { it.start() }
         errDrain = ProcessOutputDrain(spawned.process.errorStream, stderr::accept).also { it.start() }
-        scope.launch {
+        // A program waits for its exit for as long as it lives, so the wait gets a thread of the
+        // blocking-friendly pool: on the default one, as many live programs as cores starve every
+        // other coroutine of the app, and the next session open never returns.
+        scope.launch(Dispatchers.IO) {
             val code = runInterruptible { spawned.process.waitFor() }
             outDrain?.finish()
             errDrain?.finish()

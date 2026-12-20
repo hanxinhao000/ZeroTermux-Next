@@ -231,6 +231,7 @@ internal class RealEnvironmentBackend(
         traces = PluginHookTraces(File(filesDir, PLUGIN_HOOK_TRACES_DIR))::record,
         awaitLoaded = awaitPluginsLoaded,
         breaker = PluginHosts.regionBreaker(filesDir),
+        marks = PluginHosts.callMarks,
         argRules = EnvironmentRegionRules(
             directories = pluginDirectories,
             profileKnown = { runtime, id -> profiles.profiles.value.any { it.id == id && it.runtime == runtime } },
@@ -590,14 +591,18 @@ internal class RealEnvironmentBackend(
         terminals += session
         markUsed(id, now)
         refresh()
-        scope.launch { observeSessionOpen(env, session, origin) }
+        // The person's and the remote page's sessions go through the chain when they attach
+        // (SessionHost.open); a second call here would run every link twice for one session.
+        if (origin != RegionCallOrigin.Person && origin != RegionCallOrigin.Remote) {
+            scope.launch { observeSessionOpen(env, session, origin) }
+        }
         return session.id
     }
 
     /**
-     * Runs `session.open@1` for a session whose record already exists: links observe it and
-     * the call is traced. The arguments cannot change what opened yet, since the session
-     * process starts from its record when the terminal attaches.
+     * Runs `session.open@1` for a session the AI, an MCP client or a plugin opened: only the
+     * translated schema 2 links take part, and the call is traced. The arguments cannot change
+     * what opened, since the session process starts from its record when it attaches.
      */
     private suspend fun observeSessionOpen(env: LinuxEnvironment, session: TerminalSession, origin: RegionCallOrigin) {
         val os = env.osRelease ?: OsReleaseInfo.EMPTY

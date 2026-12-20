@@ -44,6 +44,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -148,7 +150,10 @@ import dev.zerotermux.plugins.layout.TerminalInteraction
 import dev.zerotermux.plugins.layout.TerminalLayoutKey
 import dev.zerotermux.plugins.layout.TerminalLayoutState
 import dev.zerotermux.plugins.layout.ToolbarEntry
+import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginTerminalColors
+import dev.zerotermux.plugins.region.RegionId
+import dev.zerotermux.plugins.region.SessionPluginMarks
 import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.PluginExtraKey
 import dev.zerotermux.plugins.TerminalPluginAction
@@ -271,6 +276,18 @@ internal fun TerminalScreen(
     /** Whether a status names something to open; only such rows react to a tap. */
     pluginStatusOpens: (TerminalPluginStatus) -> Boolean = { false },
     onPluginStatus: (TerminalPluginStatus) -> Unit = {},
+    /** The plugins that change or read this session; the mark on top shows while any does. */
+    sessionMarks: SessionPluginMarks = SessionPluginMarks(),
+    pluginNames: Map<String, LocalizedText> = emptyMap(),
+    /** Pauses or resumes one plugin in this session only. */
+    onPauseInSession: (String) -> Unit = {},
+    onResumeInSession: (String) -> Unit = {},
+    /** Opens the record of a call a plugin changed, with its before and after. */
+    onOpenPluginCall: (RegionId, String) -> Unit = { _, _ -> },
+    /** What stopped this session from opening, when a plugin did; replaces "Session ended". */
+    blockedOpen: String? = null,
+    /** Opens the session again after a plugin blocked it; null when nothing can be retried. */
+    onRetryOpen: (() -> Unit)? = null,
     /** Opens a problem report for an AI failure on the app's side; null hides the entry. */
     onReportAi: ((AiFailure) -> Unit)? = null,
     /** Shows the screen reader's review and input controls under the terminal. */
@@ -306,6 +323,9 @@ internal fun TerminalScreen(
     }
     var showSessions by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var showPlugins by rememberSaveable { mutableStateOf(false) }
+    // The sheet follows the mark: it cannot stay open for a session no plugin acts on any more.
+    LaunchedEffect(sessionMarks.visible) { if (!sessionMarks.visible) showPlugins = false }
     var keepScreenOn by rememberSaveable { mutableStateOf(false) }
     var confirmClose by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmCloseAi by rememberSaveable { mutableStateOf(false) }
@@ -658,7 +678,7 @@ internal fun TerminalScreen(
         keysHeight = extraKeysHeightDp,
         keysBackground = extraKeysBg,
         sessionKey = current.key,
-        topBarUnderStatusBar = layoutPlugin == null,
+        topBarUnderStatusBar = layoutPlugin == null && !sessionMarks.visible,
     )
     // The tabs under the top bar replace its sessions button only when the layout has them, so a
     // layout without them keeps switching sessions reachable.
@@ -669,13 +689,27 @@ internal fun TerminalScreen(
     val shownLayout = if (chromeHidden) baseLayout.withChromeHidden() else baseLayout
     // A plugin layout keeps the status bar clear wherever it puts the top bar; the strip takes
     // the bars' color, which the status bar icons are drawn for.
-    val layoutModifier = Modifier.fillMaxSize().then(
+    val layoutModifier = Modifier.then(
         if (layoutPlugin != null) Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding() else Modifier,
     ).background(terminalBg)
+    // Under the mark, which covers the status bar, no layout reserves it again.
+    val markedModifier = Modifier
+        .then(if (sessionMarks.visible) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)
+        .then(layoutModifier)
 
     Box(Modifier.fillMaxSize()) {
+    // The plugin mark sits above the layout, drawn by the app, so no layout can leave it out. It
+    // covers the status bar, so the layout below keeps no strip of it.
+    Column(Modifier.fillMaxSize()) {
+    SessionPluginMarkBar(
+        marks = sessionMarks,
+        names = pluginNames,
+        showingOriginal = runtime?.showingOriginal == true,
+        onOpen = { showPlugins = true },
+        onShowChanged = { runtime?.showingOriginal = false },
+    )
     GuardedLayout(layoutPlugin, shownLayout) {
-    TerminalLayout(shownLayout, dock, layoutMotion, layoutModifier) { leaf, placement, fold ->
+    TerminalLayout(shownLayout, dock, layoutMotion, Modifier.weight(1f).fillMaxWidth().then(markedModifier)) { leaf, placement, fold ->
         val modifier = placement.then(fold)
         when (leaf) {
             is TerminalLayoutNode.TopBar -> TerminalTopBar(
@@ -775,11 +809,14 @@ internal fun TerminalScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                stringResource(R.string.session_ended),
+                                blockedOpen ?: stringResource(R.string.session_ended),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                             )
+                            if (blockedOpen != null && onRetryOpen != null) {
+                                ActionTextButton(onClick = onRetryOpen) { Text(stringResource(R.string.retry)) }
+                            }
                             ActionTextButton(onClick = { onClose(current.key) }) {
                                 Text(stringResource(R.string.close_session))
                             }
@@ -823,6 +860,7 @@ internal fun TerminalScreen(
             }
             is TerminalLayoutNode.Spacer -> Box(modifier)
         }
+    }
     }
     }
     TerminalTip(
@@ -879,6 +917,22 @@ internal fun TerminalScreen(
                 onOpenMcp()
             },
             onDismiss = { showAi = false },
+        )
+    }
+
+    if (showPlugins && sessionMarks.visible) {
+        SessionPluginSheet(
+            marks = sessionMarks,
+            names = pluginNames,
+            canShowOriginal = sessionMarks.outputRewritten && runtime?.realEmulator != null,
+            onShowOriginal = {
+                runtime?.showingOriginal = true
+                showPlugins = false
+            },
+            onPause = onPauseInSession,
+            onResume = onResumeInSession,
+            onOpenCall = onOpenPluginCall,
+            onDismiss = { showPlugins = false },
         )
     }
 
@@ -1252,8 +1306,8 @@ private fun SessionViews(
             }
             TerminalSurface(
                 runtime = shownRuntime,
-                inputEnabled = sessionConnected && !shownAgentActive,
-                showSoftKeyboard = sessionConnected && !shownAgentActive && !hardwareKeyboard && !keyboardHeld,
+                inputEnabled = sessionConnected && !shownAgentActive && !shownRuntime.showingOriginal,
+                showSoftKeyboard = sessionConnected && !shownAgentActive && !shownRuntime.showingOriginal && !hardwareKeyboard && !keyboardHeld,
                 focusRequester = requester,
                 // A tap is the terminal's own request for input: the keyboard comes back
                 // even after it was dismissed, as long as the session can take input. A

@@ -46,7 +46,7 @@ internal data class BehaviorGroupLines(val group: BehaviorGroup, val lines: List
  * The area a region belongs to. Written out per domain rather than guessed so a new region
  * domain fails its test until someone decides where users find it.
  */
-private fun groupOf(region: RegionId): BehaviorGroup = when (region.domain) {
+internal fun groupOf(region: RegionId): BehaviorGroup = when (region.domain) {
     "environment" -> BehaviorGroup.Environment
     "session", "terminal" -> BehaviorGroup.SessionTerminal
     "files" -> BehaviorGroup.Files

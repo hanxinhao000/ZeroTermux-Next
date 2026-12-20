@@ -21,6 +21,7 @@ import dev.zerotermux.environment.SessionStart
 import dev.zerotermux.environment.data.sessionStartDefaults
 import dev.zerotermux.plugins.PluginSessionContext
 import dev.zerotermux.plugins.data.program.PluginPrograms
+import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginRegionChains
 import dev.zerotermux.plugins.data.RegionCall
 import dev.zerotermux.plugins.data.RegionCallResult
@@ -92,9 +93,6 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
      * `session.close@1` tells about them: only these go through the session regions.
      */
     private val personOpened = mutableMapOf<Long, OpenedSession>()
-
-    /** The trace of the `session.open@1` call each session's process came from, for the session's marks. */
-    private val openInvocations = mutableMapOf<Long, String>()
 
     /** Opens in progress, so a second attach of the same session waits for the first instead of running the chain twice. */
     private val opening = mutableMapOf<Long, Deferred<TerminalTransport?>>()
@@ -294,7 +292,6 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
             }
             return when (result) {
                 is RegionCallResult.Completed -> {
-                    synchronized(this) { openInvocations[session.id] = result.invocation }
                     if (result.replacedBy == null) {
                         opened
                     } else {
@@ -306,10 +303,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
                     }
                 }
                 is RegionCallResult.Cancelled -> {
-                    synchronized(this) {
-                        openInvocations[session.id] = result.invocation
-                        stop(session.id)
-                    }
+                    synchronized(this) { stop(session.id) }
                     FailedTransport
                 }
             }
@@ -339,10 +333,6 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
             transport
         }
     }
-
-    /** The trace of the `session.open@1` call [sessionId] came from; null for sessions that did not go through it. */
-    @Synchronized
-    fun openInvocation(sessionId: Long): String? = openInvocations[sessionId]
 
     /** Hands the host the session region chains and the programs whose links join sessions. */
     fun attachPlugins(chains: PluginRegionChains, programs: PluginPrograms?) {
@@ -403,6 +393,19 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
         outputObservers.refresh()
     }
 
+    /**
+     * Lets a session whose open a link cancelled open again: the stopped transport that kept
+     * later attaches from starting it behind the link's back goes, so the next attach runs
+     * `session.open@1` afresh. False when the session has no such stopped transport.
+     */
+    @Synchronized
+    fun reopen(sessionId: Long): Boolean {
+        if (sessions[sessionId] !== FailedTransport) return false
+        sessions.remove(sessionId)
+        PluginHosts.callMarks.forgetSession(sessionId)
+        return true
+    }
+
     /** Ends the shell and keeps its transport so opening the old tab cannot spawn a shell. */
     @Synchronized
     fun stop(sessionId: Long) {
@@ -414,8 +417,8 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     @Synchronized
     fun close(sessionId: Long) {
         detach(sessionId)?.close()
+        PluginHosts.callMarks.forgetSession(sessionId)
         onSessionClosed?.invoke(sessionId)
-        openInvocations.remove(sessionId)
         val opened = personOpened.remove(sessionId) ?: return
         // Closing always happens; the links are only told afterwards (CloseAlwaysHappens).
         regionChains?.notify(

@@ -18,6 +18,8 @@ import dev.zerotermux.plugins.region.RegionContract
 import dev.zerotermux.plugins.region.RegionContracts
 import dev.zerotermux.plugins.region.RegionLinkForm
 import dev.zerotermux.plugins.region.RegionRegistration
+import dev.zerotermux.plugins.region.RegionSuspension
+import dev.zerotermux.plugins.region.SessionPause
 import dev.zerotermux.plugins.region.SessionStreamDirection
 import dev.zerotermux.plugins.region.StreamBudgets
 import dev.zerotermux.plugins.region.StreamCounts
@@ -27,6 +29,9 @@ import dev.zerotermux.plugins.region.argsProblems
 import dev.zerotermux.plugins.runs.HookTraceOutcome
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
@@ -81,6 +86,35 @@ internal class PluginSessionStreams(
     private val counts = ConcurrentHashMap<Long, ConcurrentHashMap<String, StreamCounts>>()
 
     private val latencies = SessionStreamDirection.entries.associateWith { LatencyRecorder() }
+
+    private val pausedHere = MutableStateFlow<Set<SessionPause>>(emptySet())
+
+    /**
+     * The (plugin, session) pairs the person paused from the terminal's plugin mark (plan E7).
+     * Only that session is affected; the plugin's registrations stay as they are, and the
+     * pause ends with the session or when the person resumes it.
+     */
+    val sessionPauses: StateFlow<Set<SessionPause>> get() = pausedHere
+
+    /** Holds [pluginId] back in [sessionId]'s stream links and observation; false when it already was. */
+    fun pauseInSession(pluginId: String, sessionId: Long): Boolean {
+        val pause = SessionPause(pluginId, sessionId)
+        var added = false
+        pausedHere.update { before -> (before + pause).also { added = it.size != before.size } }
+        return added
+    }
+
+    fun resumeInSession(pluginId: String, sessionId: Long): Boolean {
+        val pause = SessionPause(pluginId, sessionId)
+        var removed = false
+        pausedHere.update { before -> (before - pause).also { removed = it.size != before.size } }
+        return removed
+    }
+
+    /** The breaker's holds, which end observation of the held region as they do its rewriting. */
+    val suspensions: StateFlow<List<RegionSuspension>> get() = breaker.suspensions
+
+    fun isPausedInSession(pluginId: String, sessionId: Long): Boolean = SessionPause(pluginId, sessionId) in pausedHere.value
 
     /** Whether any link rewrites [direction] of [sessionId] in [environmentId] now. */
     fun linked(direction: SessionStreamDirection, environmentId: Long, sessionId: Long): Boolean {
@@ -218,6 +252,7 @@ internal class PluginSessionStreams(
     /** The session ended: its counts and bypasses go. */
     fun forget(sessionId: Long) {
         counts.remove(sessionId)
+        pausedHere.update { before -> before.filterNotTo(HashSet()) { it.sessionId == sessionId } }
         behind.keys.removeAll { it.sessionId == sessionId }
         chains.keys.removeAll { it.sessionId == sessionId }
     }
@@ -239,13 +274,17 @@ internal class PluginSessionStreams(
                 RegionBehavior.Observe in link.behaviors &&
                 link.environmentId == environmentId &&
                 link.reaches(environmentId, sessionId) &&
-                link.pluginId in enabled
+                link.pluginId in enabled &&
+                !breaker.isSuspended(link.pluginId, region) &&
+                !isPausedInSession(link.pluginId, sessionId)
         }.mapTo(LinkedHashSet()) { it.pluginId }
     }
 
     /** The chain's links the breaker has not suspended; suspensions change apart from the registry. */
     private fun active(key: ChainKey): List<RegionRegistration> =
-        rewriters(key).filterNot { breaker.isSuspended(it.pluginId, key.direction.region) }
+        rewriters(key).filterNot {
+            breaker.isSuspended(it.pluginId, key.direction.region) || isPausedInSession(it.pluginId, key.sessionId)
+        }
 
     private fun rewriters(key: ChainKey): List<RegionRegistration> {
         val revision = registry.revision.value

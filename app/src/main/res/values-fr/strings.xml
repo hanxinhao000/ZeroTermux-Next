@@ -433,6 +433,15 @@
     <string name="terminal">Terminal</string>
     <string name="terminal_color_scheme">Palette de couleurs</string>
     <string name="terminal_key_layout">Touches supplémentaires</string>
+    <string name="terminal_layout">Disposition du terminal</string>
+    <string name="terminal_layout_removed">Disposition d’un plugin supprimé</string>
+    <string name="terminal_layout_invalid">Sans effet : cette disposition ne peut pas être dessinée. Le terminal utilise la disposition par défaut.</string>
+    <string name="terminal_layout_unavailable">Sans effet : son plugin est désactivé, supprimé ou non installé dans cet environnement. Le terminal utilise la disposition par défaut.</string>
+    <string name="terminal_layout_paused">Sans effet : les pages du plugin dans cette disposition ont échoué plusieurs fois de suite. Le terminal utilise la disposition par défaut. Choisissez de nouveau la disposition pour réessayer.</string>
+    <string name="terminal_layout_paused_by_person">Sans effet : le plugin est en pause pour les dispositions du terminal. Le terminal utilise la disposition par défaut. Choisissez de nouveau la disposition pour la reprendre.</string>
+    <string name="terminal_layout_draw_failed">Sans effet : l’application n’a pas pu dessiner cette disposition. Le terminal utilise la disposition par défaut. Choisissez de nouveau la disposition pour réessayer.</string>
+    <string name="terminal_layout_repair_mode">Le mode de réparation utilise toujours la disposition par défaut.</string>
+    <string name="terminal_layout_restore_default">Rétablir le terminal par défaut</string>
     <string name="option_default">Par défaut</string>
     <string name="plugin_done">Terminé</string>
     <string name="plugin_panel_loading">Chargement</string>
@@ -1317,6 +1326,8 @@
     <string name="plugin_behavior_high_risk">Risque élevé</string>
     <string name="plugin_behavior_risk_title">Autoriser ces comportements ?</string>
     <string name="plugin_behavior_risk_body">Les comportements marqués d’un avertissement peuvent lire ou modifier ce que vous saisissez et voyez dans le terminal, ou prendre en charge des actions de l’application. Les plugins ne s’exécutent pas dans un bac à sable : une fois installé, ce plugin peut utiliser ces comportements avec vos autorisations. N’installez que des plugins de développeurs de confiance.</string>
+    <string name="plugin_behavior_risk_body_js">Les comportements marqués d’un avertissement peuvent lire ou modifier ce que vous saisissez et voyez dans le terminal, ou prendre le relais d’actions de l’application. Les scripts d’interception s’exécutent dans un processus isolé et ne traitent que les entrées ou sorties du terminal qui passent par eux ; ils ne peuvent ni lire ni écrire de fichiers, ni accéder au réseau. N’installez que des plugins de développeurs de confiance.</string>
+    <string name="plugin_behavior_risk_body_both">Les comportements marqués d’un avertissement peuvent lire ou modifier ce que vous saisissez et voyez dans le terminal, ou prendre le relais d’actions de l’application. Les plugins ne sont pas isolés : une fois installé, ce plugin peut utiliser ces comportements avec vos droits. Les scripts d’interception s’exécutent dans un processus isolé et ne traitent que les entrées ou sorties du terminal qui passent par eux ; ils ne peuvent ni lire ni écrire de fichiers, ni accéder au réseau. N’installez que des plugins de développeurs de confiance.</string>
     <string name="plugin_behavior_risk_accept">Je comprends</string>
     <string name="plugin_order_title">Ordre des comportements</string>
     <string name="plugin_order_entry_summary">Définir quel plugin agit en premier lorsque plusieurs interviennent</string>
@@ -1352,6 +1363,39 @@
     <string name="plugin_region_terminal_toolbar">Barre d’outils du terminal</string>
     <string name="plugin_region_terminal_decorations">Décorations du terminal</string>
     <string name="plugin_region_terminal_render">Affichage du terminal</string>
+    <string name="plugin_paused_person">Mis en pause par vous</string>
+    <string name="plugin_pause">Mettre en pause</string>
+    <string name="plugin_pause_in">Mettre %1$s en pause dans %2$s</string>
+    <string name="plugin_resume_in">Reprendre %1$s dans %2$s</string>
+    <string name="plugin_replacer_undecided_short">Pas encore choisi</string>
+    <string name="plugin_behaviors_title">Modifications de comportement</string>
+    <string name="plugin_behaviors_entry_summary">Voir où les plugins modifient ce que fait l’application</string>
+    <string name="plugin_behaviors_note">Ces plugins peuvent modifier ce que fait l’application. La mise en pause ne vaut que pour l’endroit concerné.</string>
+    <string name="plugin_behaviors_provides">Le fournit actuellement</string>
+    <string name="plugin_behaviors_passed_over">Un autre plugin est choisi</string>
+    <string name="plugin_behaviors_position">Agit en position %1$d sur %2$d</string>
+    <string name="plugin_mark_adjusted">Ajusté par le plugin « %1$s »</string>
+    <string name="plugin_mark_adjusted_many">Ajusté par %1$d plugins</string>
+    <string name="plugin_mark_open">Voir avant et après</string>
+    <string name="plugin_mark_gone">L’enregistrement de cet appel n’est plus conservé.</string>
+    <string name="details_plugin_changes">Modifié par des plugins</string>
+    <string name="terminal_plugins_one">Le plugin « %1$s » agit sur cette session</string>
+    <string name="terminal_plugins_many">%1$d plugins agissent sur cette session</string>
+    <string name="terminal_plugins_open">Voir ce que font les plugins</string>
+    <string name="terminal_plugins_reading">Un plugin lit ce qu’affiche ce terminal</string>
+    <string name="terminal_plugins_title">Plugins de cette session</string>
+    <string name="terminal_plugin_paused">En pause dans cette session</string>
+    <string name="terminal_plugin_pause">Mettre en pause dans cette session</string>
+    <string name="terminal_plugin_pause_in">Mettre %1$s en pause dans cette session</string>
+    <string name="terminal_plugin_resume_in">Reprendre %1$s dans cette session</string>
+    <string name="terminal_plugin_opened_adjusted">A ajusté l’ouverture de cette session</string>
+    <string name="terminal_plugin_opened_provided">A fourni l’ouverture de cette session</string>
+    <string name="terminal_plugin_changes">Modifie : %1$s</string>
+    <string name="terminal_plugin_reads">Lit ce qu’affiche le terminal</string>
+    <string name="terminal_show_original">Afficher la sortie d’origine</string>
+    <string name="terminal_show_original_hint">Ce que le programme a écrit, avant les modifications des plugins. La saisie est désactivée pendant ce temps.</string>
+    <string name="terminal_original_shown">Sortie d’origine affichée. La saisie est désactivée.</string>
+    <string name="terminal_original_back">Afficher la sortie modifiée</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>
@@ -1566,5 +1610,20 @@
         <item quantity="one">%1$d fichier a été envoyé vers %2$s.</item>
         <item quantity="many">%1$d fichiers ont été envoyés vers %2$s.</item>
         <item quantity="other">%1$d fichiers ont été envoyés vers %2$s.</item>
+    </plurals>
+    <plurals name="terminal_plugin_input_rewritten">
+        <item quantity="one">A réécrit %d saisie</item>
+        <item quantity="many">A réécrit %d de saisies</item>
+        <item quantity="other">A réécrit %d saisies</item>
+    </plurals>
+    <plurals name="terminal_plugin_input_cancelled">
+        <item quantity="one">A bloqué %d saisie</item>
+        <item quantity="many">A bloqué %d de saisies</item>
+        <item quantity="other">A bloqué %d saisies</item>
+    </plurals>
+    <plurals name="terminal_plugin_output_rewritten">
+        <item quantity="one">A réécrit %d morceau de sortie</item>
+        <item quantity="many">A réécrit %d de morceaux de sortie</item>
+        <item quantity="other">A réécrit %d morceaux de sortie</item>
     </plurals>
 </resources>

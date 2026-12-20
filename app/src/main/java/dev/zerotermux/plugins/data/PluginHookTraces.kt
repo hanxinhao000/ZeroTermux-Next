@@ -65,6 +65,10 @@ internal class PluginHookTraces(
     suspend fun listByRegion(region: RegionId): List<PluginHookTrace> =
         withContext(Dispatchers.IO) { readTraces(region).asReversed() }
 
+    /** The trace of call [invocation] in [region], or null once it aged out of the region's file. */
+    suspend fun find(region: RegionId, invocation: String): PluginHookTrace? =
+        withContext(Dispatchers.IO) { readTraces(region).lastOrNull { it.invocation == invocation } }
+
     /**
      * The traces in which [pluginId] took part in any region, newest first. Each region keeps
      * its own cap, so this is a filter over the region files rather than a separate store.

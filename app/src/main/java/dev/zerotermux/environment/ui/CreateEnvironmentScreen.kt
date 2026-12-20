@@ -52,6 +52,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.environment.BackupInspection
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import dev.zerotermux.environment.EnvironmentCreation
 import dev.zerotermux.environment.ProbedBackup
 import dev.zerotermux.environment.toSource
 import kotlinx.coroutines.launch
@@ -112,8 +116,9 @@ internal fun CreateEnvironmentScreen(
     chrootCanLeave: Boolean,
     /** Distribution, name, runtime, the runtimes the package declared (null for all), the profile,
      *  the catalog entry or inspected backup to install — null only for Termux environments —
-     *  and the plugin runtime when [RuntimeKind.Plugin] was picked. */
-    onCreate: (Distribution, String, RuntimeKind, Set<RuntimeKind>?, String?, RootfsSource?, PluginRuntimeRef?) -> Long,
+     *  and the plugin runtime when [RuntimeKind.Plugin] was picked. It answers once the plugins'
+     *  `environment.create` links had their say: the new id, or the plugin that stopped it. */
+    onCreate: suspend (Distribution, String, RuntimeKind, Set<RuntimeKind>?, String?, RootfsSource?, PluginRuntimeRef?) -> EnvironmentCreation,
     onAddTermux: () -> Unit,
     onStart: (Long) -> Unit,
     /** Resumes a catalog install that failed; the environment card's Start does the same. */
@@ -214,6 +219,9 @@ internal fun CreateEnvironmentScreen(
     var reading by remember { mutableStateOf(false) }
     var probeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var createdId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // A plugin stopped the creation; the review says which and why, and the person may change the name or retry.
+    var blocked by remember { mutableStateOf<EnvironmentCreation.Blocked?>(null) }
+    var creating by remember { mutableStateOf(false) }
     // Sizes are remembered for the same reason: chosenPackage can be null while the catalog
     // reloads after a restore.
     var packageSizeMb by rememberSaveable { mutableIntStateOf(initialPackage?.let { sizeMb(it.sizeBytes) } ?: 0) }
@@ -344,16 +352,30 @@ internal fun CreateEnvironmentScreen(
         val pluginRuntime = pickedPluginRuntime
         val effectiveRuntime = if (pluginRuntime != null) RuntimeKind.Plugin else runtime
         // The environment exists before its install does; the progress below is the install's.
-        createdId = onCreate(
-            distribution, name, effectiveRuntime, declaredRuntimes, profileId, packageSource, pluginRuntime,
-        )
-        // The same archive still holds the Termux tree; its restore runs alongside the
-        // distro install and reports on the Termux environment's own card.
-        // That Termux environment has no name field of its own, so it takes the default.
-        if (alsoTermux) probedDistro?.let {
-            onImportTermux(it, uniqueName(localizedContext.getString(Distribution.Termux.label)))
+        if (creating) return
+        creating = true
+        blocked = null
+        scope.launch {
+            try {
+                when (val made = onCreate(
+                    distribution, name, effectiveRuntime, declaredRuntimes, profileId, packageSource, pluginRuntime,
+                )) {
+                    is EnvironmentCreation.Blocked -> blocked = made
+                    is EnvironmentCreation.Created -> {
+                        createdId = made.id
+                        // The same archive still holds the Termux tree; its restore runs alongside the
+                        // distro install and reports on the Termux environment's own card.
+                        // That Termux environment has no name field of its own, so it takes the default.
+                        if (alsoTermux) probedDistro?.let {
+                            onImportTermux(it, uniqueName(localizedContext.getString(Distribution.Termux.label)))
+                        }
+                        stage = CreationStage.Transfer
+                    }
+                }
+            } finally {
+                creating = false
+            }
         }
-        stage = CreationStage.Transfer
     }
 
     BackHandler(onBack = ::goBack)
@@ -574,11 +596,25 @@ internal fun CreateEnvironmentScreen(
                         }
                         OutlinedTextField(
                             value = name,
-                            onValueChange = { name = it },
+                            onValueChange = {
+                                name = it
+                                blocked = null
+                            },
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text(stringResource(R.string.environment_name)) },
                             singleLine = true,
                         )
+                        Reveal(visible = blocked != null, label = "creation blocked") {
+                            blocked?.let { by ->
+                                Text(
+                                    by.reason?.let { stringResource(R.string.failure_blocked_by_plugin_reason, keepTogether(by.pluginName), it) }
+                                        ?: stringResource(R.string.failure_blocked_by_plugin, keepTogether(by.pluginName)),
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                            }
+                        }
                         // A Termux backup or bootstrap always installs as Native Termux:
                         // runtime and configuration choices would change nothing.
                         if (probedTermux == null && probedBootstrap == null) {
@@ -672,7 +708,7 @@ internal fun CreateEnvironmentScreen(
                             }
                         }
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                            Button(onClick = ::startTransfer, enabled = name.isNotBlank(), elevation = null) {
+                            Button(onClick = ::startTransfer, enabled = name.isNotBlank() && !creating, elevation = null) {
                                 Text(stringResource(if (source == CreationSource.Cloud) R.string.start_download
                                 else R.string.start_import))
                             }
