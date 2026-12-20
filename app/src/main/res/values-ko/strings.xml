@@ -1397,7 +1397,7 @@
     <string name="terminal_original_shown">원본 출력을 표시하는 중입니다. 입력할 수 없습니다.</string>
     <string name="terminal_original_back">변경된 출력 표시</string>
     <string name="termux_share_label">Termux</string>
-    <string name="termux_share_title">받은 파일</string>
+    <string name="termux_share_title">~/downloads에 저장</string>
     <string name="termux_share_name">파일 이름</string>
     <string name="termux_share_edit">편집</string>
     <string name="termux_share_open_folder">폴더 열기</string>

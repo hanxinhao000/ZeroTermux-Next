@@ -1441,7 +1441,7 @@ terminal_show_original_hint,,"What the program wrote, before plugins changed it.
 terminal_original_shown,,Showing the original output. Typing is off.,正在显示原始输出，无法输入。,Menampilkan keluaran asli. Pengetikan dimatikan.,
 terminal_original_back,,Show changed output,显示改写后的输出,Tampilkan keluaran yang diubah,
 termux_share_label,,Termux,Termux,Termux,
-termux_share_title,,Received file,收到的文件,File diterima,
+termux_share_title,,Save to ~/downloads,保存到 ~/downloads,Simpan ke ~/downloads,
 termux_share_name,,File name,文件名,Nama file,
 termux_share_edit,,Edit,编辑,Edit,
 termux_share_open_folder,,Open folder,打开文件夹,Buka folder,

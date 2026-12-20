@@ -1535,7 +1535,7 @@
     <string name="terminal_original_shown">正在显示原始输出，无法输入。</string>
     <string name="terminal_original_back">显示改写后的输出</string>
     <string name="termux_share_label">Termux</string>
-    <string name="termux_share_title">收到的文件</string>
+    <string name="termux_share_title">保存到 ~/downloads</string>
     <string name="termux_share_name">文件名</string>
     <string name="termux_share_edit">编辑</string>
     <string name="termux_share_open_folder">打开文件夹</string>

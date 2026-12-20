@@ -1607,7 +1607,7 @@
     <string name="terminal_original_shown">Showing the original output. Typing is off.</string>
     <string name="terminal_original_back">Show changed output</string>
     <string name="termux_share_label">Termux</string>
-    <string name="termux_share_title">Received file</string>
+    <string name="termux_share_title">Save to ~/downloads</string>
     <string name="termux_share_name">File name</string>
     <string name="termux_share_edit">Edit</string>
     <string name="termux_share_open_folder">Open folder</string>

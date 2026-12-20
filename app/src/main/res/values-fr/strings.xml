@@ -1397,7 +1397,7 @@
     <string name="terminal_original_shown">Sortie d’origine affichée. La saisie est désactivée.</string>
     <string name="terminal_original_back">Afficher la sortie modifiée</string>
     <string name="termux_share_label">Termux</string>
-    <string name="termux_share_title">Fichier reçu</string>
+    <string name="termux_share_title">Enregistrer dans ~/downloads</string>
     <string name="termux_share_name">Nom du fichier</string>
     <string name="termux_share_edit">Modifier</string>
     <string name="termux_share_open_folder">Ouvrir le dossier</string>
