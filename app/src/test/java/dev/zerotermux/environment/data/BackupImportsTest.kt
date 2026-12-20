@@ -161,6 +161,39 @@ class BackupImportsTest {
     }
 
     @Test
+    fun aUsrOnlyPackageImportsWithAnEmptyHome() = runBlocking {
+        // termux-backup archives usr/ alone; the unpacker leaves no home/ behind.
+        val usrOnly: suspend (File, File, File, RootfsSource, String, File?, (Long) -> Unit) -> RootfsUnpack.Result =
+            { _, staging, _, _, _, _, _ ->
+                File(staging, "usr/bin").mkdirs()
+                RootfsUnpack.Result.Success(files = 1)
+            }
+        val imports = imports(usrOnly)
+        val file = picked()
+        imports.importTermux(9, file, "gz", "")
+        awaitState(imports, 9) { it is RootfsInstall.Installed }
+        assertTrue(File(termuxPrefixDir(filesDir, 9), "bin").isDirectory)
+        assertTrue(termuxHomeDir(filesDir, 9).isDirectory)
+        assertEquals(0, termuxHomeDir(filesDir, 9).list()!!.size)
+    }
+
+    @Test
+    fun theDetectedLayoutPrefixReachesTheUnpacker() = runBlocking {
+        val seen = java.util.concurrent.CopyOnWriteArrayList<String?>()
+        val recording: suspend (File, File, File, RootfsSource, String, File?, (Long) -> Unit) -> RootfsUnpack.Result =
+            { a, s, e, source, g, o, p ->
+                seen += source.entryPrefix
+                goodUnpack(a, s, e, source, g, o, p)
+            }
+        val imports = imports(recording)
+        imports.importTermux(9, picked("a.tar"), "none")
+        awaitState(imports, 9) { it is RootfsInstall.Installed }
+        imports.importTermux(10, picked("b.tar"), "gz", "files/")
+        awaitState(imports, 10) { it is RootfsInstall.Installed }
+        assertEquals(listOf<String?>("data/data/com.termux/files/", "files/"), seen.sortedBy { it!!.length }.reversed())
+    }
+
+    @Test
     fun aDistroClaimKeepsTheCopyPastTheImport() = runBlocking {
         val imports = imports(goodUnpack)
         val file = picked()

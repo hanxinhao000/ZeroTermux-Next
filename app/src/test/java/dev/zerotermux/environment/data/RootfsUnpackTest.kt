@@ -214,6 +214,21 @@ class RootfsUnpackTest {
     }
 
     @Test
+    fun termuxBackupWithMembersAtTheRootUnpacksWithAnEmptyPrefix() {
+        // termux-backup writes "./usr/..." with nothing around it.
+        val archive = tar(
+            listOf(
+                Entry("./usr/", dir = true),
+                Entry("./usr/bin/", dir = true),
+                Entry("./usr/bin/tool", "tool".toByteArray()),
+            ),
+        )
+        val (result, staging) = unpack(archive, source("zerotermux-backup", entryPrefix = ""))
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+        assertTrue(File(staging, "usr/bin/tool").isFile)
+    }
+
+    @Test
     fun backupWithoutTheDistroPrefixIsUnsupported() {
         val archive = tar(
             listOf(
