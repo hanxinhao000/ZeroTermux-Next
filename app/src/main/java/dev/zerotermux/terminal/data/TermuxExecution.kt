@@ -1,5 +1,10 @@
 package dev.zerotermux.terminal.data
 
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
 import android.util.Log
 import dev.zerotermux.runtime.LaunchSpec
 import java.io.ByteArrayOutputStream
@@ -81,6 +86,46 @@ internal fun runBackgroundCommand(spec: LaunchSpec, outputLimit: Int = TERMUX_OU
         stderr = stderr.text(),
         stderrLength = stderr.totalBytes(),
     )
+}
+
+/** The PendingIntent a caller put in [extra] to receive the result of its request; null when it sent none. */
+internal fun termuxPendingResult(intent: Intent, extra: String): PendingIntent? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        intent.getParcelableExtra(extra, PendingIntent::class.java)
+    } else {
+        @Suppress("DEPRECATION")
+        intent.getParcelableExtra(extra)
+    }
+
+/** Sends [result] to the caller through its PendingIntent, in the `result` extra the official service uses. */
+internal fun sendTermuxResult(context: Context, pending: PendingIntent, result: Bundle) {
+    val intent = Intent().putExtra(TermuxServiceActions.RESULT_EXTRA, result)
+    try {
+        pending.send(context, 0, intent)
+    } catch (e: PendingIntent.CanceledException) {
+        Log.w(TAG, "the caller cancelled its result", e)
+    }
+}
+
+/** The result of a background command in the official bundle form. */
+internal fun termuxResultBundle(result: TermuxCommandResult): Bundle = Bundle().apply {
+    putString("stdout", result.stdout)
+    putLong("stdout_original_length", result.stdoutLength)
+    putString("stderr", result.stderr)
+    putLong("stderr_original_length", result.stderrLength)
+    putInt("exitCode", result.exitCode)
+    putInt("err", 0)
+}
+
+/** A request that did not run: the official `err` and `errmsg` fields carry the reason. */
+internal fun termuxFailureBundle(reason: String): Bundle = Bundle().apply {
+    putString("stdout", "")
+    putLong("stdout_original_length", 0)
+    putString("stderr", "")
+    putLong("stderr_original_length", 0)
+    putInt("exitCode", -1)
+    putInt("err", 1)
+    putString("errmsg", reason)
 }
 
 /**

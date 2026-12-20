@@ -43,6 +43,11 @@ Not adopted:
 - The command's app names are first mapped by `TermuxPackageMapping.amArguments`, from `com.termux` to this app's package, and then run. The commands `start`, `start-activity`, `startservice`, `start-service`, `start-foreground-service` and `broadcast` are understood, with the options `-a -d -t -c -n -p -f`, `--es --ez --ei --el --ef --eu --ecn` and `--user`. Any other command or option is refused with exit code 1 and nothing is run in part.
 - A successful command prints `Starting: Intent { … }`; a broadcast prints `Broadcasting: …` and a service start prints `Starting service: …`.
 
+### RUN_COMMAND
+
+- `RunCommandService` answers the official RUN_COMMAND: the intent `dev.zerotermux.RUN_COMMAND`, guarded by the dangerous permission `dev.zerotermux.permission.RUN_COMMAND`, which the person grants to other apps. A request is checked in order for its action, its runner (`dev.zerotermux.RUN_COMMAND_RUNNER`, only `terminal-session` and `app-shell` are known) and its mandatory `dev.zerotermux.RUN_COMMAND_PATH`. Then the `termux.properties` in the home of the environment the program lives in (`.termux/termux.properties`, or `.config/termux/termux.properties`, symbolic links not followed) must set `allow-external-apps` to `true`; otherwise the official message comes back through the result (`err` 1, `errmsg` the reason). A request that passes is handed to the terminal service's execute, with the same arguments, working directory, background flag and result return.
+- Only host paths inside an environment directory are accepted, which is the form the companion plugins use. A path that another app passes as `/data/data/com.termux/files/...` does not name an environment directory and is refused for now.
+
 ## Runtime for distributions
 
 - Distribution environments can use PRoot or [chroot-ng](https://github.com/sylirre/fake-chroot-ng), with PRoot by default. Both use the same rootfs and handle hard links compatibly, so switching only needs a restart. Termux environments have no such choice: under chroot-ng clang crashed and git and dpkg failed in tests.

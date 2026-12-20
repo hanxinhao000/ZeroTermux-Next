@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
-import android.os.Bundle
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
@@ -148,7 +147,7 @@ internal class TerminalSessionService : Service() {
      * asked for a result, and logged otherwise; nothing starts.
      */
     private fun execute(intent: Intent) {
-        val pending = pendingResult(intent)
+        val pending = termuxPendingResult(intent, TermuxServiceActions.EXTRA_PENDING_INTENT)
         val dataPath = intent.data?.takeIf { it.scheme == TermuxServiceActions.DATA_SCHEME }?.path
         val parsed = parseTermuxExecute(
             dataPath = dataPath,
@@ -161,7 +160,7 @@ internal class TerminalSessionService : Service() {
             is TermuxExecuteParse.Accepted -> parsed.request
             is TermuxExecuteParse.Refused -> {
                 Log.w(TAG, "execute refused: ${parsed.reason}")
-                pending?.let { sendResult(it, failure(parsed.reason)) }
+                pending?.let { sendTermuxResult(this, it, termuxFailureBundle(parsed.reason)) }
                 return
             }
         }
@@ -170,7 +169,7 @@ internal class TerminalSessionService : Service() {
         val place = environmentFor(request.executable)
         if (place == null) {
             Log.w(TAG, "execute refused: the executable is not inside a Termux environment")
-            pending?.let { sendResult(it, failure(NOT_IN_ENVIRONMENT)) }
+            pending?.let { sendTermuxResult(this, it, termuxFailureBundle(NOT_IN_ENVIRONMENT)) }
             return
         }
         when (request.runner) {
@@ -204,17 +203,17 @@ internal class TerminalSessionService : Service() {
             val result = withContext(Dispatchers.IO) {
                 try {
                     val environment = environmentOf(place.environmentId)
-                        ?: return@withContext failure(NOT_IN_ENVIRONMENT)
+                        ?: return@withContext termuxFailureBundle(NOT_IN_ENVIRONMENT)
                     val spec = launchFor(environment, request, place)
-                        ?: return@withContext failure("the environment cannot run programs")
-                    commandResult(runBackgroundCommand(spec))
+                        ?: return@withContext termuxFailureBundle("the environment cannot run programs")
+                    termuxResultBundle(runBackgroundCommand(spec))
                 } catch (e: IOException) {
                     Log.w(TAG, "background command ${request.executable} could not run", e)
-                    failure(e.message ?: "the command could not run")
+                    termuxFailureBundle(e.message ?: "the command could not run")
                 }
             }
             backgroundTasks.value -= 1
-            pending?.let { sendResult(it, result) }
+            pending?.let { sendTermuxResult(this@TerminalSessionService, it, result) }
         }
     }
 
@@ -290,43 +289,6 @@ internal class TerminalSessionService : Service() {
         wakeLock = null
         wifiLock?.let { if (it.isHeld) it.release() }
         wifiLock = null
-    }
-
-    /** The PendingIntent the caller asked the result to go to; null when it asked for none. */
-    private fun pendingResult(intent: Intent): PendingIntent? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableExtra(TermuxServiceActions.EXTRA_PENDING_INTENT, PendingIntent::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            intent.getParcelableExtra(TermuxServiceActions.EXTRA_PENDING_INTENT)
-        }
-
-    private fun sendResult(pending: PendingIntent, result: Bundle) {
-        val intent = Intent().putExtra(TermuxServiceActions.RESULT_EXTRA, result)
-        try {
-            pending.send(this, 0, intent)
-        } catch (e: PendingIntent.CanceledException) {
-            Log.w(TAG, "the caller cancelled its result", e)
-        }
-    }
-
-    private fun commandResult(result: TermuxCommandResult): Bundle = Bundle().apply {
-        putString("stdout", result.stdout)
-        putLong("stdout_original_length", result.stdoutLength)
-        putString("stderr", result.stderr)
-        putLong("stderr_original_length", result.stderrLength)
-        putInt("exitCode", result.exitCode)
-        putInt("err", 0)
-    }
-
-    private fun failure(reason: String): Bundle = Bundle().apply {
-        putString("stdout", "")
-        putLong("stdout_original_length", 0)
-        putString("stderr", "")
-        putLong("stderr_original_length", 0)
-        putInt("exitCode", -1)
-        putInt("err", 1)
-        putString("errmsg", reason)
     }
 
     private fun notification(count: Int): Notification {

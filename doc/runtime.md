@@ -43,6 +43,11 @@
 - 命令先经 `TermuxPackageMapping.amArguments` 把 `com.termux` 名字换成本应用的包名，再执行。认识 `start`、`start-activity`、`startservice`、`start-service`、`start-foreground-service`、`broadcast`，以及 `-a -d -t -c -n -p -f`、`--es --ez --ei --el --ef --eu --ecn`、`--user` 选项；其余命令与选项直接以退出码 1 拒绝，不做部分执行。
 - 成功时输出 `Starting: Intent { … }`，广播为 `Broadcasting: …`，服务为 `Starting service: …`。
 
+### RUN_COMMAND
+
+- `RunCommandService` 应答官方的 RUN_COMMAND：意图 `dev.zerotermux.RUN_COMMAND`，权限 `dev.zerotermux.permission.RUN_COMMAND`（危险级，由用户授予其他应用）。请求依次检查动作、`dev.zerotermux.RUN_COMMAND_RUNNER`（只认 `terminal-session` 与 `app-shell`）和必填的 `dev.zerotermux.RUN_COMMAND_PATH`；然后读取程序所在 Termux 环境 home 下的 `.termux/termux.properties`（或 `.config/termux/termux.properties`，不跟随链接），`allow-external-apps` 为 `true` 才执行。不满足时按官方的文字经结果回送（`err` 为 1，`errmsg` 为原因）。通过后转交终端服务的 execute，参数、工作目录、后台与结果回送与之相同。
+- 路径只接受环境目录内的宿主路径（配套插件使用的路径）。第三方应用传入的 `/data/data/com.termux/files/...` 指向的不是环境目录，当前被拒绝。
+
 ## 发行版的运行方式
 
 - 发行版环境可用 PRoot 或 [chroot-ng](https://github.com/sylirre/fake-chroot-ng)，默认 PRoot。两者使用同一份 rootfs，硬链接的处理方式兼容，切换只需重启环境。Termux 环境不提供这个选择：实测 chroot-ng 下 clang 崩溃、git 和 dpkg 出错。

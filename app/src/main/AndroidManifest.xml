@@ -20,6 +20,10 @@
     <permission
         android:name="dev.zerotermux.permission.TERMINAL_SERVICE"
         android:protectionLevel="signature" />
+    <!-- Lets another app run programs in a Termux environment (RUN_COMMAND); the person grants it. -->
+    <permission
+        android:name="dev.zerotermux.permission.RUN_COMMAND"
+        android:protectionLevel="dangerous" />
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
@@ -179,6 +183,16 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Running terminal sessions the person started in local Linux environments and SSH sessions the person opened" />
+        </service>
+        <!-- Runs a program in a Termux environment for an app that holds RUN_COMMAND; off until the
+             environment's allow-external-apps is true. -->
+        <service
+            android:name=".terminal.data.RunCommandService"
+            android:exported="true"
+            android:permission="dev.zerotermux.permission.RUN_COMMAND">
+            <intent-filter>
+                <action android:name="dev.zerotermux.RUN_COMMAND" />
+            </intent-filter>
         </service>
         <service
             android:name=".terminal.data.TerminalSessionAccessService"
