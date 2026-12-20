@@ -56,7 +56,8 @@ internal fun dialogPanelMaxHeight(available: Dp, margin: Dp = DIALOG_VERTICAL_MA
 internal fun Modifier.bringIntoViewOnFocus(): Modifier = composed {
     val requester = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
-    this.bringIntoViewRequester(requester).onFocusEvent { focus ->
+    // The label floats above the top border; the room above keeps it inside the area brought into view.
+    this.padding(top = 8.dp).bringIntoViewRequester(requester).onFocusEvent { focus ->
         if (focus.isFocused) scope.launch { requester.bringIntoView() }
     }
 }
