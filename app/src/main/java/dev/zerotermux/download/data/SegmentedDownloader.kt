@@ -18,6 +18,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
@@ -287,7 +288,10 @@ internal class SegmentedDownloader(
             // coroutineScope: the collector never returns on its own and the watchdog
             // also guards the single-stream phase, so both hang off the outer scope.
             val networkJob: Job? = networkState?.let { flow ->
-                scope.launch { collectNetwork(control, flow) }
+                // Undispatched: the collector reads the network's current state before the
+                // workers start. Launched normally, a switch made while it was still waiting
+                // for a thread arrived as its first value and was taken for the starting network.
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { collectNetwork(control, flow) }
             }
             val watchdogJob = scope.launch { stallWatchdog(control, ctx) }
             try {
