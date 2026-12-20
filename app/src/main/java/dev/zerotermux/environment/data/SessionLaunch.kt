@@ -25,6 +25,7 @@ import dev.zerotermux.runtime.data.ProotLaunch
 import dev.zerotermux.runtime.data.TERMUX_HOME
 import dev.zerotermux.runtime.data.TermuxSu
 import dev.zerotermux.runtime.data.ZtLib
+import dev.zerotermux.terminal.data.readTermuxProperties
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -166,7 +167,7 @@ internal fun sessionLaunch(
                 binds = listOf(ZtLib.bind(filesDir, termux = true), TermuxSu.bind(filesDir)) +
                     SessionAdditions.get(environment.id).binds.map { ChrootBind(it.host, it.guest, it.readOnly) },
                 suPath = paths.suPath,
-                workDir = start?.workingDirectory ?: TERMUX_HOME,
+                workDir = start?.workingDirectory ?: readTermuxProperties(filesDir, environment.id).defaultWorkingDirectory,
             )
         }
         RuntimeKind.Avf -> error("AVF environments have no session launch yet")

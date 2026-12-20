@@ -269,6 +269,16 @@ Termux 环境的 `~/.termux/termux.properties` 与官方 Termux 一致：文件�
 - `colors.properties` 的键与取值照官方 `TerminalColorScheme.updateWith` 与 `TerminalColors.parse`：`foreground`、`background`、`cursor`、`color0` 至 `color255`，颜色写法 `#rgb`、`#rrggbb`、`#rrrgggbbb`、`#rrrrggggbbbb`、`rgb:r/g/b`（每段一到四位十六进制）；官方的数组下标也带出 `color256` 为前景、`color257` 为背景，`color258` 接受但无效果。任何未知键、越界下标或坏颜色值都使整个文件被拒绝（官方是按哈希顺序应用到出错处为止，结果不确定，这里取确定的行为），界面保持应用设置的配色。文件没有设置 `cursor` 却设置了 `background` 时，光标按官方规则取黑或白（感知亮度小于 130 取白）。
 - 文件写了的颜色覆盖应用设置的配色：前景、背景、光标与 `color0`–`color15`；没写的沿用应用设置，所以只改一行也行。`color16`–`color255` 在 `TermuxColors.palette` 里供终端视图绘制。`font.ttf` 的路径在 `TermuxStyle.fontPath`，没有时保持应用自带字体。
 
+## Termux 会话结束与上限
+
+Termux 环境的会话结束、工作目录、数量上限与退出清理照官方 termux-app 固定提交 `e61a5be` 的 `TerminalSession`、`TermuxTerminalSessionActivityClient` 与 `TermuxService`；发行版环境不变。
+
+- 结束文案：shell 结束时在终端里打印 `[Process completed - press Enter]`，非零退出码为 `(code N)`，被信号终止为 `(signal N)`；`terminal/TermuxExit.kt` 的 `termuxExitBanner` 生成，`PtyProcess` 在 pty 里已有的输出读完之后写入：取得退出状态时唤醒读线程，pty 先挂断时最多等 2 秒的退出状态；被后台子进程占着 pty 时同样会打印。信号终止与 `exit 130` 用 waitpid 的原始状态区分，`PtyProcess.exitSignal` 给出信号。
+- 自动关闭：退出码 0 或 130 的正常退出，会话随即关闭（`termuxClosesOnExit`，页面在没有会话时随之关闭）；其他退出与被信号终止的会话保留标签并显示上面那一行，在这个标签上按 Enter 关闭它，其余输入不发送。用户自己关闭会话或停止环境不触发。
+- 数量上限：一个 Termux 环境最多 8 个会话（`TERMUX_MAX_SESSIONS`）。达到上限时终端页的新建会话入口不显示，后端 `newSession` 对应用外来源（AI、MCP、插件）同样拒绝；官方弹出的对话框不照搬，不能执行的操作不出现。
+- 默认工作目录：新会话从 `termux.properties` 的 `default-working-directory` 启动，每次启动重新读取；路径必须是环境内存在且可读的目录，否则取 Termux 的 home。链接（`session.open@1`）指定了工作目录时以链接为准。官方在已有当前会话时让新会话沿用该会话的当前目录，这里新会话一律从默认工作目录开始：PRoot 下读取壳进程的真实当前目录要经 `/proc` 与绑定映射反推，本版不做。
+- 退出清理：一个 Termux 环境的最后一个会话记录消失后，按 `delete-tmpdir-files-older-than-x-days-on-exit` 清理它的 `$PREFIX/tmp`：小于 0 不清理；0 清空；大于 0 的值官方“暂时禁用按天数过滤”，同样清空。目录必须已经是真实目录，不存在不创建，是符号链接则不动（官方把它当作用户关闭清理的方法）；清空时不跟随符号链接。官方是服务销毁时清理，这里按环境的最后一个会话判断，一个环境的清理不碰别的环境。
+
 ## 终端会话观察者
 
 会话输出不只给应用界面一个消费者：实现 `ObservableTransport` 的传输（本地 `PtyProcess`、SSH 会话）把每个输出块交给 `SessionFanout`，由它同时分发给各路观察者，代码在 `terminal/SessionFanout.kt`。这是以后网页与 MCP 远程访问的底层能力，本单不含任何服务端。

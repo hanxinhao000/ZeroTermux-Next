@@ -103,7 +103,7 @@ private fun clearDirectory(dir: File) {
         ?: throw IOException("Cannot list ${dir.path}")
 }
 
-private fun deleteWithoutFollowing(file: File) {
+internal fun deleteWithoutFollowing(file: File) {
     val path = file.toPath()
     if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
         file.listFiles()?.forEach { deleteWithoutFollowing(it) }

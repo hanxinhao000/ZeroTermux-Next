@@ -5,6 +5,7 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.data.ExportGate
@@ -32,6 +33,7 @@ import dev.zerotermux.terminal.ObservableTransport
 import dev.zerotermux.terminal.SessionStreams
 import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
+import dev.zerotermux.terminal.termuxExitBanner
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -119,6 +121,13 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     /** Bumped whenever a process starts or exits; the environment backend re-reads run stats on it. */
     private val _changes = MutableStateFlow(0L)
 
+    /**
+     * Runs when a Termux session's shell ends on its own, with the exit code and the signal
+     * that killed it, if any; the backend closes the session when official would (0 or 130).
+     */
+    @Volatile
+    var onTermuxSessionEnded: ((sessionId: Long, code: Int, signal: Int?) -> Unit)? = null
+
     /** Live pty count; the service turns it into the foreground notification and its lifetime. */
     val runningCount: StateFlow<Int> = _runningCount
 
@@ -179,7 +188,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
             return false
         } ?: return false
         val process = try {
-            PtyProcess.start(spec, TerminalSize(INITIAL_COLUMNS, INITIAL_ROWS))
+            startProcess(spec, environment)
         } catch (e: IOException) {
             onLaunchFailure(spec.executable, e)
             return false
@@ -207,6 +216,21 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
         return spawnLocked(session, environment, profile, start = null)
     }
 
+    /**
+     * Spawns [spec] on a pty. A Termux session prints official's "[Process completed ...]" line
+     * when its shell ends; other environments end silently, as before.
+     */
+    private fun startProcess(spec: LaunchSpec, environment: LinuxEnvironment): PtyProcess =
+        PtyProcess.start(
+            spec,
+            TerminalSize(INITIAL_COLUMNS, INITIAL_ROWS),
+            exitNotice = if (environment.runtime == RuntimeKind.Termux) {
+                { code, signal -> termuxExitBanner(code, signal).toByteArray() }
+            } else {
+                null
+            },
+        )
+
     /** Starts the session's process with [start] in place of the usual login shell; the caller holds the lock. */
     private fun spawnLocked(
         session: TerminalSession,
@@ -218,7 +242,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
         // Building the spec writes the session's DNS and /proc stand-ins, so it fails like a spawn.
         val process = try {
             val spec = launchSpec(session, environment, profile, start) ?: return null
-            PtyProcess.start(spec, TerminalSize(INITIAL_COLUMNS, INITIAL_ROWS))
+            startProcess(spec, environment)
         } catch (e: Exception) {
             Log.w(TAG, "session ${session.id} could not start its process", e)
             return FailedTransport
@@ -384,9 +408,13 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
             Intent(appContext, TerminalSessionService::class.java),
         )
         scope.launch {
-            process.exitStatus.first { it != null }
-            synchronized(this@SessionHost) {
-                if (live[sessionId] === process) markStopped(sessionId)
+            val code = process.exitStatus.first { it != null } ?: return@launch
+            val ended = synchronized(this@SessionHost) {
+                (live[sessionId] === process).also { if (it) markStopped(sessionId) }
+            }
+            // Only an exit nobody asked for: close() and stop() drop the process from [live] first.
+            if (ended && environment.runtime == RuntimeKind.Termux) {
+                onTermuxSessionEnded?.invoke(sessionId, code, process.exitSignal)
             }
         }
         onSessionOpened?.invoke(sessionId, environmentId)
