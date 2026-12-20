@@ -4,23 +4,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.Alignment
-import androidx.compose.material3.Surface
-import androidx.compose.material3.AlertDialogDefaults
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -43,9 +31,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.AppDialog
 import dev.zerotermux.common.FieldLabel
 import dev.zerotermux.common.FieldSupportingText
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
@@ -101,7 +89,6 @@ private class Typed {
     var confirm by mutableStateOf("")
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FullBackupDialog(
     shown: FullBackupState?,
@@ -119,55 +106,38 @@ private fun FullBackupDialog(
         is FullBackupState.ImportPassphrase, is FullBackupState.ImportConfirm -> actions.onCancel
         else -> actions.onDismiss
     }
-    // A custom panel instead of AlertDialog: there the buttons are pinned below the body, and with the
-    // keyboard up in landscape at a large font that leaves a strip too small to reach a field. Here the
-    // title, fields and buttons scroll as one and the panel gives way to the keyboard.
-    Dialog(
+    AppDialog(
         onDismissRequest = { if (closable) onClose() },
-        properties = DialogProperties(
-            dismissOnBackPress = closable,
-            dismissOnClickOutside = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
-        Surface(
-            modifier = Modifier.imePadding().widthIn(min = 280.dp, max = 560.dp),
-            shape = AlertDialogDefaults.shape,
-            color = AlertDialogDefaults.containerColor,
-            tonalElevation = AlertDialogDefaults.TonalElevation,
-        ) {
-            StateSwap(
-                targetState = shown,
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                contentKey = ::panelKey,
-                label = "full backup panel",
-            ) { panel ->
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        titleText(panel),
-                        modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Body(panel, typed, actions, onSubmitExport = onExportAsked)
-                    }
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    ) {
-                        when (panel) {
-                            null -> ActionTextButton(onClick = onExportCanceled) { Text(stringResource(R.string.cancel)) }
-                            is FullBackupState.ImportPassphrase, is FullBackupState.ImportConfirm ->
-                                ActionTextButton(onClick = actions.onCancel) { Text(stringResource(R.string.cancel)) }
-                            else -> Unit
-                        }
-                        ConfirmButton(panel, typed, actions, onSubmitExport = onExportAsked)
-                    }
+        dismissOnBackPress = closable,
+        dismissOnClickOutside = false,
+        title = {
+            StateSwap(targetState = shown, contentKey = ::panelKey, label = "full backup title") { panel ->
+                Text(titleText(panel))
+            }
+        },
+        text = {
+            StateSwap(targetState = shown, contentKey = ::panelKey, label = "full backup body") { panel ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Body(panel, typed, actions, onSubmitExport = onExportAsked)
                 }
             }
-        }
-    }
+        },
+        dismissButton = {
+            StateSwap(targetState = shown, contentKey = ::panelKey, label = "full backup dismiss") { panel ->
+                when (panel) {
+                    null -> ActionTextButton(onClick = onExportCanceled) { Text(stringResource(R.string.cancel)) }
+                    is FullBackupState.ImportPassphrase, is FullBackupState.ImportConfirm ->
+                        ActionTextButton(onClick = actions.onCancel) { Text(stringResource(R.string.cancel)) }
+                    else -> Unit
+                }
+            }
+        },
+        confirmButton = {
+            StateSwap(targetState = shown, contentKey = ::panelKey, label = "full backup confirm") { panel ->
+                ConfirmButton(panel, typed, actions, onSubmitExport = onExportAsked)
+            }
+        },
+    )
 }
 
 @Composable
