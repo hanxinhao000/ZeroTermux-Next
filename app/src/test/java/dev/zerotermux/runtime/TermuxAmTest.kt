@@ -39,7 +39,7 @@ class TermuxAmTest {
     private fun appProcess(vararg args: String): List<String> {
         val real = fakeProgram(File(temporaryFolder.root, "real-app-process.sh"), "real")
         val text = asset("app_process").readText()
-        val pointed = text.replace("real=/system/bin/app_process64", "real=${real.absolutePath}")
+        val pointed = text.replace("real=/system/bin/zt-app-process-real", "real=${real.absolutePath}")
         assertTrue("the script names the real program", pointed != text)
         val script = File(temporaryFolder.root, "app_process").apply { writeText(pointed) }
         val result = runTestProcess(
@@ -321,10 +321,20 @@ class TermuxAmTest {
     // region Installation
 
     @Test
-    fun theBindLaysTheWrapperOverTheRealProgram() {
-        val bind = TermuxAm.bind(File("/data/user/0/dev.zerotermux/files"))
-        assertEquals("/data/user/0/dev.zerotermux/files/zerotermux/bin/zt-app-process", bind.hostPath)
-        assertEquals("/system/bin/app_process", bind.guestPath)
+    fun theBindLaysTheWrapperWhereTheLinkLeads() {
+        // /system/bin/app_process is a link to app_process64: the bind goes on the file.
+        val system = temporaryFolder.newFolder()
+        val target = File(system, "app_process64").apply { writeText("elf") }
+        val link = File(system, "app_process")
+        java.nio.file.Files.createSymbolicLink(link.toPath(), File("app_process64").toPath())
+        val binds = TermuxAm.binds(File("/data/user/0/dev.zerotermux/files"), link)
+        assertEquals(
+            listOf(
+                "/data/user/0/dev.zerotermux/files/zerotermux/bin/zt-app-process" to target.canonicalPath,
+                target.canonicalPath to "/system/bin/zt-app-process-real",
+            ),
+            binds.map { it.hostPath to it.guestPath },
+        )
     }
 
     // endregion

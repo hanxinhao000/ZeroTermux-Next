@@ -1,5 +1,6 @@
 #!/system/bin/sh
-# Bound over /system/bin/app_process in a ZeroTermux-Next Termux session (doc/runtime.md,
+# Bound over the real app_process (/system/bin/app_process is a link to app_process64, and the
+# bind lands on the file the link leads to) in a ZeroTermux-Next Termux session (doc/runtime.md,
 # "Runtime engine"). Every am command of the official termux-am package, and so every termux-api
 # command and termux-open, ends in
 #   /system/bin/app_process -Xnoimage-dex2oat / com.termux.termuxam.Am ARGS
@@ -8,8 +9,9 @@
 # and dev.zerotermux.*. Nothing the user installed is changed, so package upgrades cannot undo
 # it, and the original app_process is run unchanged for every other caller.
 # The rules are those of TermuxPackageMapping.kt, which the tests hold this script to.
-real=/system/bin/app_process64
-[ -x "$real" ] || real=/system/bin/app_process32
+# The original program, bound a second time under another name: the bind over its own path
+# hides it from the guest.
+real=/system/bin/zt-app-process-real
 
 # app_process [VM options] DIR CLASS [ARGS]: find CLASS before the arguments are touched.
 found=

@@ -12,9 +12,9 @@ import java.io.File
  *
  * Every command of termux-api, termux-tools and termux-am reaches an app through the official
  * `am`, which ends in `/system/bin/app_process ... com.termux.termuxam.Am ARGS`. The wrapper
- * script bound over `/system/bin/app_process` renames the app in those arguments and runs the
- * original program, so nothing in the user's packages is changed and an upgrade cannot undo
- * it. `termux-am` is a PATH wrapper because its official form needs the Termux app's socket
+ * script bound over that program renames the app in those arguments and runs the original,
+ * which is bound a second time under another name because the bind hides it. Nothing in the
+ * user's packages is changed, so an upgrade cannot undo it. `termux-am` is a PATH wrapper because its official form needs the Termux app's socket
  * server, which this app does not run.
  *
  * The scripts are staged next to the `su` wrapper: that directory is already bound into every
@@ -29,15 +29,24 @@ internal object TermuxAm {
     /** The wrapper's name in [TermuxSu.hostDir]; the bind gives it the real program's path. */
     private const val APP_PROCESS_HOST_NAME = "zt-app-process"
 
-    /** The program every am command is run by, and the path the wrapper takes over. */
-    const val APP_PROCESS_GUEST_PATH = "/system/bin/app_process"
+    /** The program every am command is run by. */
+    const val APP_PROCESS_PATH = "/system/bin/app_process"
 
-    /** The bind laying the wrapper over the real app_process; PRoot mounts it read-write. */
-    fun bind(filesDir: File): ChrootBind = ChrootBind(
-        File(TermuxSu.hostDir(filesDir), APP_PROCESS_HOST_NAME).path,
-        APP_PROCESS_GUEST_PATH,
-        readOnly = true,
-    )
+    /** Where the wrapper finds the original program; the script names the same path. */
+    const val REAL_APP_PROCESS_GUEST_PATH = "/system/bin/zt-app-process-real"
+
+    /**
+     * The binds that lay the wrapper over the real program and keep the real one reachable;
+     * PRoot mounts them read-write. [appProcess] is a link to app_process64 or app_process32,
+     * and PRoot puts a bind where the link leads, so that file is what is replaced.
+     */
+    fun binds(filesDir: File, appProcess: File = File(APP_PROCESS_PATH)): List<ChrootBind> {
+        val real = appProcess.canonicalFile
+        return listOf(
+            ChrootBind(File(TermuxSu.hostDir(filesDir), APP_PROCESS_HOST_NAME).path, real.path, readOnly = true),
+            ChrootBind(real.path, REAL_APP_PROCESS_GUEST_PATH, readOnly = true),
+        )
+    }
 
     /** Writes the bundled scripts for Termux sessions to bind; failures propagate like [TermuxSu.install]'s. */
     fun install(context: Context) {

@@ -170,9 +170,9 @@ internal fun sessionLaunch(
                 start?.command?.drop(1) ?: loginShellArgs(shell),
                 // The root wrapper's variables are the host's own and stay whatever a link chose.
                 (start?.variables ?: termuxSessionEnv(environment.id, shell)) + suEnv,
-                binds = listOf(
-                    ZtLib.bind(filesDir, termux = true), TermuxSu.bind(filesDir), TermuxAm.bind(filesDir),
-                ) + SessionAdditions.get(environment.id).binds.map { ChrootBind(it.host, it.guest, it.readOnly) },
+                binds = listOf(ZtLib.bind(filesDir, termux = true), TermuxSu.bind(filesDir)) +
+                    TermuxAm.binds(filesDir) +
+                    SessionAdditions.get(environment.id).binds.map { ChrootBind(it.host, it.guest, it.readOnly) },
                 suPath = paths.suPath,
                 workDir = start?.workingDirectory ?: TERMUX_HOME,
             )
