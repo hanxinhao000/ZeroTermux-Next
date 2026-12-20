@@ -207,6 +207,13 @@ internal object TermuxAmSockets {
     private val listening = mutableSetOf<Long>()
 
     /**
+     * The sockets the listeners were bound with. A local socket that is collected closes its file
+     * descriptor, and the listener behind it would stop accepting; keeping them here keeps the
+     * listeners alive for the life of the process.
+     */
+    private val bound = mutableListOf<LocalSocket>()
+
+    /**
      * Starts the listener of [environmentId] once. [mapArguments] names the apps of the commands;
      * it comes from the app layer, because the terminal package cannot depend on the Termux
      * package mapping.
@@ -237,6 +244,7 @@ internal object TermuxAmSockets {
         val socket = LocalSocket()
         socket.bind(LocalSocketAddress(file.path, LocalSocketAddress.Namespace.FILESYSTEM))
         Os.listen(socket.fileDescriptor, LISTEN_BACKLOG)
+        bound += socket
         return LocalServerSocket(socket.fileDescriptor)
     }
 
