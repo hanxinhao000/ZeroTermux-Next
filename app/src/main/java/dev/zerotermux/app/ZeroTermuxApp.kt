@@ -388,7 +388,9 @@ internal fun ZeroTermuxApp(
         CatalogState.Unconfigured -> PluginCatalogState.Unconfigured
     }
     val customColors by model.plugins.customColors.collectAsStateWithLifecycle()
+    val termuxStyle by rememberTermuxStyle(environment?.id, environment?.runtime == RuntimeKind.Termux)
     val terminalColors = BuiltInSchemes.resolve(colorSelection, colorSchemes, customColors)
+        .withTermuxColors(termuxStyle?.colors)
     val terminalFontSize by model.plugins.fontSize.collectAsStateWithLifecycle()
     val terminalA11yControls by model.plugins.accessibilityControls.collectAsStateWithLifecycle()
     val terminalBellVibrate by model.bellVibrate.collectAsStateWithLifecycle()
