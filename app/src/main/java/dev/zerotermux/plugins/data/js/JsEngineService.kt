@@ -10,6 +10,7 @@ import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
 import android.util.Log
+import dev.zerotermux.BuildConfig
 
 /**
  * Runs plugins' JS intercept scripts (`engine: "js"`) in an isolated process
@@ -89,8 +90,11 @@ internal class JsEngineService : Service() {
                 putString(JsEngineWire.ERROR, "the script is not loaded")
             }
         }
+        val begun = System.nanoTime()
         val result = JsNative.invoke(handle, call, bytes, data.getLong(JsEngineWire.DEADLINE_MS))
         val status = result[0] as String
+        // The engine's own share of a link's round trip, for the latency measurement of plan E6.
+        if (BuildConfig.DEBUG_TOOLS) Log.d(TAG, "invoke bytes=${bytes.size} us=${(System.nanoTime() - begun) / 1_000} $status")
         answer.putString(JsEngineWire.STATUS, status)
         (result[1] as ByteArray?)?.let { answer.putString(JsEngineWire.OUTCOME, String(it, Charsets.UTF_8)) }
         (result[2] as ByteArray?)?.let { answer.putByteArray(JsEngineWire.BYTES, it) }

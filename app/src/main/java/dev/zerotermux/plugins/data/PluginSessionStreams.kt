@@ -144,12 +144,13 @@ internal class PluginSessionStreams(
                 val programs = runner ?: continue
                 withTimeoutOrNull(budgets.linkMs) { programs.invoke(link.pluginId, environmentId, params) }
             }
-            val ms = (System.nanoTime() - linkBegun) / 1_000_000
+            val us = (System.nanoTime() - linkBegun) / 1_000
+            val ms = us / 1_000
             val end = judge(direction, link, answer, args, contract)
             count(sessionId, link.pluginId, direction, end)
             breaker.observe(link.pluginId, direction.region, end.outcome)
             val shape = if (form is RegionLinkForm.Js) " form=js" else ""
-            log?.invoke("${direction.region} session=$sessionId seq=$seq plugin=${link.pluginId}$shape bytes=${current.size} ms=$ms ${end.word}")
+            log?.invoke("${direction.region} session=$sessionId seq=$seq plugin=${link.pluginId}$shape bytes=${current.size} ms=$ms us=$us ${end.word}")
             when (end) {
                 is LinkEnd.Rewritten -> {
                     current = end.bytes
