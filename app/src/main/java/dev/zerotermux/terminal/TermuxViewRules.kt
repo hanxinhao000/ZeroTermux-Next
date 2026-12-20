@@ -1,5 +1,10 @@
 package dev.zerotermux.terminal
 
+import dev.zerotermux.runtime.TermuxBell
+import dev.zerotermux.runtime.TermuxCursorStyle
+import dev.zerotermux.runtime.TermuxNightMode
+import dev.zerotermux.runtime.TermuxProperties
+import dev.zerotermux.runtime.TermuxPropertyKeys
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 

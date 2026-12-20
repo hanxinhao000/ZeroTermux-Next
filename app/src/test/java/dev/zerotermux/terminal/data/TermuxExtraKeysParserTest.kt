@@ -1,8 +1,8 @@
 package dev.zerotermux.terminal.data
 
-import dev.zerotermux.terminal.DEFAULT_EXTRA_KEYS
+import dev.zerotermux.runtime.DEFAULT_EXTRA_KEYS
+import dev.zerotermux.runtime.TermuxProperties
 import dev.zerotermux.terminal.TermuxExtraKeysStyle
-import dev.zerotermux.terminal.TermuxProperties
 import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

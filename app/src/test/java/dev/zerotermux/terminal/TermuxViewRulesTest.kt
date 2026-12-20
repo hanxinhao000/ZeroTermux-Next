@@ -1,5 +1,9 @@
 package dev.zerotermux.terminal
 
+import dev.zerotermux.runtime.TermuxBell
+import dev.zerotermux.runtime.TermuxCursorStyle
+import dev.zerotermux.runtime.TermuxNightMode
+import dev.zerotermux.runtime.TermuxProperties
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

@@ -1,8 +1,5 @@
-package dev.zerotermux.terminal.data
+package dev.zerotermux.runtime.data
 
-import dev.zerotermux.terminal.TERMUX_PROPERTIES_HOME
-import dev.zerotermux.terminal.TermuxBell
-import dev.zerotermux.terminal.TermuxProperties
 import java.io.File
 import java.nio.file.Files
 import org.junit.After

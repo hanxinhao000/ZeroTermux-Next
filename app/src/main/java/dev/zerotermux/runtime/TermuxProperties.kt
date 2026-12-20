@@ -1,4 +1,4 @@
-package dev.zerotermux.terminal
+package dev.zerotermux.runtime
 
 /**
  * The 32 keys of Termux's `termux.properties`, as the official `TermuxPropertyConstants`
@@ -9,8 +9,9 @@ package dev.zerotermux.terminal
  * which keys the file really set, because the terminal settings only yield to the file for
  * those (doc/runtime.md, "Termux properties").
  *
- * This type is pure data on purpose: the screens that consume it sit in the terminal package
- * root and may not reach into `data/`; reading the file is `terminal/data/TermuxPropertiesFile`.
+ * This type is pure data on purpose: the screens that consume it may not reach into `data/`;
+ * reading the file is `runtime/data/TermuxPropertiesFile`. It lives in `runtime`, the lowest package
+ * that `terminal`, `files` and `environment` may all depend on.
  */
 data class TermuxProperties(
     val allowExternalApps: Boolean = false,

@@ -1,6 +1,5 @@
 package dev.zerotermux.environment.data
 
-import dev.zerotermux.terminal.data.readTermuxProperties
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files

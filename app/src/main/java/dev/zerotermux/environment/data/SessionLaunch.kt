@@ -26,7 +26,6 @@ import dev.zerotermux.runtime.data.TERMUX_HOME
 import dev.zerotermux.runtime.data.TermuxAm
 import dev.zerotermux.runtime.data.TermuxSu
 import dev.zerotermux.runtime.data.ZtLib
-import dev.zerotermux.terminal.data.readTermuxProperties
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files

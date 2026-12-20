@@ -1,5 +1,7 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.environment.data.readTermuxProperties
+import dev.zerotermux.runtime.TermuxProperties
 import dev.zerotermux.plugins.layout.TerminalLayoutState
 import android.content.res.Configuration
 import android.os.Build
@@ -194,8 +196,6 @@ import dev.zerotermux.ssh.ui.SshHostIcon
 import dev.zerotermux.ssh.ui.SshKeyAddButton
 import dev.zerotermux.sync.SyncConfiguration
 import dev.zerotermux.terminal.TermuxExtraKey
-import dev.zerotermux.terminal.TermuxProperties
-import dev.zerotermux.terminal.data.readTermuxProperties
 import dev.zerotermux.terminal.data.termuxExtraKeyRows
 import dev.zerotermux.terminal.ExtraKeyRows
 import dev.zerotermux.terminal.TerminalScreen

@@ -1,10 +1,11 @@
 package dev.zerotermux.terminal.data
 
+import dev.zerotermux.runtime.TermuxBell
+import dev.zerotermux.runtime.TermuxProperties
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeKind
-import dev.zerotermux.terminal.TermuxBell
 import dev.zerotermux.terminal.TermuxColorsResult
 import java.io.File
 import java.nio.file.Files

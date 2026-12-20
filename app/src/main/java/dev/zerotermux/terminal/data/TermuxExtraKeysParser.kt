@@ -1,10 +1,10 @@
 package dev.zerotermux.terminal.data
 
-import dev.zerotermux.terminal.TermuxPropertyKeys
+import dev.zerotermux.runtime.TermuxProperties
+import dev.zerotermux.runtime.TermuxPropertyKeys
 import dev.zerotermux.terminal.TermuxExtraKey
 import dev.zerotermux.terminal.TermuxExtraKeyDisplays
 import dev.zerotermux.terminal.TermuxExtraKeysStyle
-import dev.zerotermux.terminal.TermuxProperties
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject

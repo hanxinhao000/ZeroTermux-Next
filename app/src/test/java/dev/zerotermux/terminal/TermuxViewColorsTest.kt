@@ -1,5 +1,6 @@
 package dev.zerotermux.terminal
 
+import dev.zerotermux.runtime.TermuxProperties
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test

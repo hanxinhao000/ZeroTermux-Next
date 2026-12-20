@@ -1,5 +1,6 @@
 package dev.zerotermux.terminal.data
 
+import dev.zerotermux.environment.data.readTermuxProperties
 import dev.zerotermux.environment.data.termuxHomeDir
 import dev.zerotermux.terminal.TermuxColorsResult
 import dev.zerotermux.terminal.TermuxStyle

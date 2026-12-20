@@ -1,5 +1,8 @@
 package dev.zerotermux.terminal
 
+import dev.zerotermux.runtime.TermuxBackKey
+import dev.zerotermux.runtime.TermuxProperties
+import dev.zerotermux.runtime.TermuxVolumeKeys
 import dev.zerotermux.plugins.DEFAULT_TERMINAL_FONT_SIZE
 import androidx.compose.ui.semantics.selected
 import dev.zerotermux.ai.AgentReply

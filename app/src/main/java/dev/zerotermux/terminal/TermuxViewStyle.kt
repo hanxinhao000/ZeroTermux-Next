@@ -1,5 +1,6 @@
 package dev.zerotermux.terminal
 
+import dev.zerotermux.runtime.TermuxProperties
 import java.io.File
 
 /**

@@ -1,5 +1,7 @@
 package dev.zerotermux.files.data
 
+import dev.zerotermux.runtime.TermuxProperties
+import dev.zerotermux.runtime.data.readTermuxProperties
 import android.content.Context
 import android.os.Environment
 import dev.zerotermux.environment.LinuxEnvironment
@@ -10,8 +12,6 @@ import dev.zerotermux.environment.data.termuxPrefixDir
 import dev.zerotermux.files.TERMUX_FILE_EDITOR
 import dev.zerotermux.files.TERMUX_GUEST_FILES_ROOT
 import dev.zerotermux.files.TERMUX_URL_OPENER
-import dev.zerotermux.terminal.TermuxProperties
-import dev.zerotermux.terminal.data.readTermuxProperties
 import java.io.File
 
 private const val GUEST_STORAGE_ROOT = "/storage/emulated/0"

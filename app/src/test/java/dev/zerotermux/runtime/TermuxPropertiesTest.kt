@@ -1,4 +1,4 @@
-package dev.zerotermux.terminal
+package dev.zerotermux.runtime
 
 import java.io.StringReader
 import java.util.Properties

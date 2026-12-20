@@ -1,5 +1,7 @@
 package dev.zerotermux.terminal
 
+import dev.zerotermux.runtime.TermuxProperties
+
 /**
  * Everything a Termux environment's files say about how its terminal looks and behaves, read
  * together so one reload gives screens a consistent picture: `termux.properties`,
