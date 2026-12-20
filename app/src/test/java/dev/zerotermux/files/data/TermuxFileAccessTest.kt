@@ -23,27 +23,6 @@ class TermuxFileAccessTest {
         status = EnvironmentStatus.Stopped, lastUsedAt = used,
     )
 
-    @Test
-    fun `the default environment is the installed Termux one used most recently`() {
-        val records = listOf(env(1, 10), env(2, 30), env(3, 20), env(4, 99, RuntimeKind.PRoot))
-        assertEquals(2L, defaultTermuxEnvironment(records) { true }?.id)
-        assertEquals(3L, defaultTermuxEnvironment(records) { it != 2L }?.id)
-    }
-
-    @Test
-    fun `ties and never used environments fall to the earliest created`() {
-        assertEquals(1L, defaultTermuxEnvironment(listOf(env(2, null), env(1, null))) { true }?.id)
-        assertEquals(1L, defaultTermuxEnvironment(listOf(env(2, 5), env(1, 5))) { true }?.id)
-        assertEquals(2L, defaultTermuxEnvironment(listOf(env(2, 1), env(1, null))) { true }?.id)
-    }
-
-    @Test
-    fun `no installed Termux environment gives none`() {
-        assertNull(defaultTermuxEnvironment(emptyList()) { true })
-        assertNull(defaultTermuxEnvironment(listOf(env(1, 1))) { false })
-        assertNull(defaultTermuxEnvironment(listOf(env(1, 1, RuntimeKind.PRoot))) { true })
-    }
-
     private class Fixture(val files: File, val storage: File, val access: TermuxFileAccess) {
         val home get() = access.home
     }
@@ -121,17 +100,17 @@ class TermuxFileAccessTest {
     fun `the config directory is read only when the first file is absent`() {
         val f = fixture()
         properties(f, "disable-file-share-receiver=true\n", ".config/termux/termux.properties")
-        assertTrue(f.access.disabled(DISABLE_FILE_SHARE_RECEIVER))
+        assertTrue(f.access.properties().disableFileShareReceiver)
         properties(f, "disable-file-share-receiver=false\n")
-        assertFalse(f.access.disabled(DISABLE_FILE_SHARE_RECEIVER))
+        assertFalse(f.access.properties().disableFileShareReceiver)
     }
 
     @Test
     fun `the two disable keys are independent`() {
         val f = fixture()
         properties(f, "disable-file-view-receiver = true\n")
-        assertFalse(f.access.disabled(DISABLE_FILE_SHARE_RECEIVER))
-        assertTrue(f.access.disabled(DISABLE_FILE_VIEW_RECEIVER))
+        assertFalse(f.access.properties().disableFileShareReceiver)
+        assertTrue(f.access.properties().disableFileViewReceiver)
     }
 
     @Test

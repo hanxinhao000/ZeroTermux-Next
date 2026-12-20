@@ -15,10 +15,8 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.Log
 import dev.zerotermux.environment.TerminalSession
-import dev.zerotermux.environment.data.EnvironmentRecords
 import dev.zerotermux.environment.data.RuntimeProfiles
 import dev.zerotermux.environment.data.defaultTermuxEnvironment
-import dev.zerotermux.environment.data.readEnvironmentRecords
 import dev.zerotermux.environment.profileFor
 import dev.zerotermux.terminal.ObservableTransport
 import dev.zerotermux.terminal.TerminalSize
@@ -99,8 +97,7 @@ internal class TerminalSessionAccessService : Service() {
     }
 
     private fun start(client: Client, size: TerminalSize) {
-        val records = readEnvironmentRecords(getSharedPreferences("environments", MODE_PRIVATE)) as? EnvironmentRecords.Loaded
-        val environment = records?.let { defaultTermuxEnvironment(it.environments) }
+        val environment = defaultTermuxEnvironment(this)
         if (environment == null) {
             fail(client, SessionAccessProtocol.FAILED_NO_ENVIRONMENT)
             return
