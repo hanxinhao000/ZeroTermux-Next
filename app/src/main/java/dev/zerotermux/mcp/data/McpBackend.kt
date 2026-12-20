@@ -24,4 +24,9 @@ internal class McpBackend(
     val pluginTools: McpPluginToolProvider,
     /** The person-facing confirmation rendezvous for gated commands. */
     val confirmations: McpConfirmationGate,
+    /**
+     * Why every changing tool must wait, or null when none must: the app is writing or restoring
+     * its whole data (a full data package), which nothing may change meanwhile.
+     */
+    val maintenance: () -> String? = { null },
 )

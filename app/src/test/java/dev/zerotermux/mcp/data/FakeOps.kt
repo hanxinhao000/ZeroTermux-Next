@@ -172,7 +172,8 @@ internal fun fakeBackend(
     ai: FakeAiOps = FakeAiOps(),
     pluginTools: FakePluginToolProvider = FakePluginToolProvider(),
     gate: McpConfirmationGate = McpConfirmationGate(),
-): McpBackend = McpBackend(environments, sessions, files, ssh, plugins, sync, profiles, settings, access, ai, pluginTools, gate)
+    maintenance: () -> String? = { null },
+): McpBackend = McpBackend(environments, sessions, files, ssh, plugins, sync, profiles, settings, access, ai, pluginTools, gate, maintenance)
 
 internal fun fakeHandler(
     backend: McpBackend,

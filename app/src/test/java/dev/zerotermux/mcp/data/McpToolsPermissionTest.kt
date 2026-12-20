@@ -59,6 +59,32 @@ class McpToolsPermissionTest {
     private fun structuredError(result: JSONObject): JSONObject =
         result.getJSONObject("structuredContent").getJSONObject("error")
 
+    // -- maintenance -------------------------------------------------------------------
+
+    @Test
+    fun changingToolsAnswerBusyWhileTheAppRestoresItsData() {
+        var reason: String? = "All data is being exported or imported."
+        val envOps = FakeEnvironmentOps(environments = listOf(FakeData.environment(1)))
+        val handler = fakeHandler(fakeBackend(environments = envOps, maintenance = { reason }))
+
+        val start = callTool(handler, fullAccess, "environments/start", JSONObject().put("environmentId", 1))
+        assertTrue(start.getBoolean("isError"))
+        val error = structuredError(start)
+        assertEquals("busy", error.optString("reason", error.optString("kind")))
+        assertFalse(envOps.calls.any { it.startsWith("environments.start") })
+
+        val create = callTool(handler, fullAccess, "environments/create", JSONObject().put("distribution", "debian"))
+        assertTrue(create.getBoolean("isError"))
+
+        // Reading stays possible, so a client can see why it waits.
+        val list = callTool(handler, fullAccess, "environments/list")
+        assertFalse(list.getBoolean("isError"))
+
+        reason = null
+        val after = callTool(handler, fullAccess, "environments/start", JSONObject().put("environmentId", 1))
+        assertFalse(after.getBoolean("isError"))
+    }
+
     // -- zone levels and object scopes ------------------------------------------------
 
     @Test

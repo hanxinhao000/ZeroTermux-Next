@@ -214,8 +214,8 @@ internal class RemoteAccessStore(
     private fun persist() {
         val json = AccessJson.encodeRemoteAccess(state.value)
         sealedKey?.let { key ->
-            (json.opt("certificate") as? JSONObject)
-                ?.put("key", Base64.getEncoder().encodeToString(key))
+            (json.opt(CERTIFICATE_FIELD) as? JSONObject)
+                ?.put(CERTIFICATE_KEY_FIELD, Base64.getEncoder().encodeToString(key))
         }
         storage.putString(KEY_CONFIG, json.toString())
     }
@@ -239,8 +239,8 @@ internal class RemoteAccessStore(
         } catch (e: JSONException) {
             return AccessStorageState.Damaged("config: ${e.message ?: "undecodable entry"}")
         }
-        (json.opt("certificate") as? JSONObject)
-            ?.optString("key")
+        (json.opt(CERTIFICATE_FIELD) as? JSONObject)
+            ?.optString(CERTIFICATE_KEY_FIELD)
             ?.takeIf { it.isNotEmpty() }
             ?.let { encoded ->
                 val sealed = try {
@@ -266,7 +266,9 @@ internal class RemoteAccessStore(
         /** The preferences file the remote access configuration persists to. */
         const val PREFERENCES_NAME = "access_remote"
 
-        private const val KEY_CONFIG = "config"
-        private const val KEY_ALIAS = "dev.zerotermux.access.remote-key"
+        internal const val KEY_CONFIG = "config"
+        internal const val CERTIFICATE_FIELD = "certificate"
+        internal const val CERTIFICATE_KEY_FIELD = "key"
+        internal const val KEY_ALIAS = "dev.zerotermux.access.remote-key"
     }
 }

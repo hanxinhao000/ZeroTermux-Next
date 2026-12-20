@@ -52,6 +52,36 @@ internal object ChrootLaunch {
         return suSpec(paths, command, mountMaster = true)
     }
 
+    /** The hand-back lines of [handBackAfter], run only when [directory] exists. */
+    fun handBackIfPresent(directory: String, reference: String): String {
+        val dir = shellQuote(directory)
+        val ref = shellQuote(reference)
+        return "if [ -d $dir ]; then\n" +
+            "chown -hR \"\$(stat -c %u:%g $ref)\" -- $dir\n" +
+            "chcon -hR \"\$(ls -dZ -- $ref | awk '{print \$1}')\" -- $dir\n" +
+            "fi\n"
+    }
+
+    /**
+     * Runs [script] (an `exec ...` line) and then gives everything under [directory] back to the
+     * owner and SELinux context of [reference], the app's own directory. The script's exit status
+     * stays the result: the hand-back is bookkeeping and never changes how the run is judged.
+     */
+    fun handBackAfter(script: String, directory: String, reference: String): String {
+        val body = script.trimEnd('\n').removePrefix("exec ")
+        val dir = shellQuote(directory)
+        val ref = shellQuote(reference)
+        // The braces make the shell parse the whole block before it runs anything, so the command's
+        // standard input starts right after the block: without them the shell would read these
+        // lines one at a time and the command would swallow them, along with the plugin's request.
+        return "{\n" + body + "\n" +
+            "s=\$?\n" +
+            "chown -hR \"\$(stat -c %u:%g $ref)\" -- $dir\n" +
+            "chcon -hR \"\$(ls -dZ -- $ref | awk '{print \$1}')\" -- $dir\n" +
+            "exit \$s\n" +
+            "}\n"
+    }
+
     /**
      * su running `libruri.so -U <rootfs>` on stdin — kills the container's
      * processes and unmounts its mounts — then removing the `.ruri_umounted`
@@ -67,7 +97,14 @@ internal object ChrootLaunch {
             ZtRoot.Command("rm-tree", listOf("$normalized/$RURI_UMOUNTED_FILE")),
         )
         // Shell builtins only: the exit status of ruri is the one to report.
-        return suScriptSpec(paths, "$command\ns=\$?\n$removal\nexit \$s\n", mountMaster = true)
+        val script = "$command\n" +
+            "s=\$?\n" +
+            "$removal\n" +
+            // Programs that ran as root in the container wrote into the app's directories bound into it
+            // (a plugin's data directory); with the container gone those files go back to the app.
+            handBackIfPresent("${paths.filesDir}/plugin-data", paths.filesDir) +
+            "exit \$s\n"
+        return suScriptSpec(paths, script, mountMaster = true)
     }
 
     /**

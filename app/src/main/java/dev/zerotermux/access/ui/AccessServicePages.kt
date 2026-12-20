@@ -45,6 +45,7 @@ import dev.zerotermux.access.PairingCode
 import dev.zerotermux.access.RemoteAccessConfig
 import dev.zerotermux.access.ServicePermission
 import dev.zerotermux.access.resolve
+import dev.zerotermux.common.AppDialog
 import dev.zerotermux.common.FullAccessMark
 import dev.zerotermux.common.FullAccessRiskDialog
 import dev.zerotermux.common.ActionIconButton
@@ -381,7 +382,7 @@ internal fun NewMcpServiceDialog(
     var name by rememberSaveable { mutableStateOf("") }
     var templateId by rememberSaveable { mutableStateOf(defaultTemplateId) }
     var riskFor by rememberSaveable { mutableStateOf<String?>(null) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.mcp_service_new)) },
         text = {
@@ -430,7 +431,7 @@ private fun ServiceNameDialog(
     onDismiss: () -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf(initial) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

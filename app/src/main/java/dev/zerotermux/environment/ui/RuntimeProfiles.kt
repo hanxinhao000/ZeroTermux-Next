@@ -31,6 +31,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionIconButton
+import dev.zerotermux.common.AppDialog
 import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
@@ -484,7 +485,7 @@ private fun BindDialog(storageUsable: Boolean, onDismiss: () -> Unit, onAdd: (Di
     // A directory in the phone's storage would be bound but unreadable without the grant.
     val hostUnreadable = !storageUsable && isSharedStoragePath(host.trim())
     val valid = host.trim().startsWith("/") && guestValid && !hostUnreadable
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.profile_bind_add)) },
         text = {

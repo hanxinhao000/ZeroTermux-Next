@@ -61,7 +61,8 @@ internal class AiKeyStore(
         storage.remove(PREF_KEY)
     }
 
-    private companion object {
+    companion object {
+        const val PREFERENCES_NAME = "ai"
         const val PREF_KEY = "api_key"
         const val AI_KEY_ALIAS = "dev.zerotermux.ai.api-key"
     }

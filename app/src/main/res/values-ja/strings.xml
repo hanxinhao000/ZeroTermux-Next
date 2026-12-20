@@ -166,7 +166,7 @@
     <string name="local_first">ローカル環境を先に表示</string>
     <string name="ssh_first">SSH ホストを先に表示</string>
     <string name="start_page">起動時に開くページ</string>
-    <string name="sync">同期</string>
+    <string name="sync">データと同期</string>
     <string name="sync_group_method">同期方法</string>
     <string name="sync_group_connection">接続</string>
     <string name="sync_group_status">同期の状態</string>
@@ -347,6 +347,8 @@
     <string name="session_ended">セッションは終了しました</string>
     <string name="notification_channel_sessions">ターミナルセッション</string>
     <string name="notification_channel_installs">環境のダウンロード</string>
+    <string name="notification_channel_full_backup">完全データパッケージ</string>
+    <string name="full_backup_notification">完全データパッケージを処理中</string>
     <string name="paste">貼り付け</string>
     <string name="more_options">その他のオプション</string>
     <string name="show_keyboard">キーボードを表示</string>
@@ -1396,6 +1398,57 @@
     <string name="terminal_show_original_hint">プラグインが変更する前の、プログラムが書き出した内容です。この間は入力できません。</string>
     <string name="terminal_original_shown">元の出力を表示中です。入力はできません。</string>
     <string name="terminal_original_back">変更後の出力を表示</string>
+    <string name="full_backup_group">完全なデータパッケージ</string>
+    <string name="full_backup_export">すべてのデータをエクスポート</string>
+    <string name="full_backup_export_hint">環境、プラグイン、設定、SSH ホスト、SSH 鍵を 1 つの暗号化ファイルにまとめます。</string>
+    <string name="full_backup_import">完全なデータパッケージをインポート</string>
+    <string name="full_backup_import_hint">現在のすべてのデータを置き換え、アプリを再起動します。</string>
+    <string name="full_backup_passphrase_title">パッケージのパスフレーズを設定</string>
+    <string name="full_backup_passphrase_hint">パッケージはこのパスフレーズで暗号化されます。アプリはパスフレーズを保存せず、忘れると復元できません。</string>
+    <string name="full_backup_passphrase_label">パスフレーズ</string>
+    <string name="full_backup_passphrase_confirm_label">パスフレーズの確認</string>
+    <string name="full_backup_passphrase_mismatch">2 つのパスフレーズが一致しません。</string>
+    <string name="full_backup_exporting">すべてのデータをエクスポート中</string>
+    <string name="full_backup_exporting_hint">エクスポートが終わるまでアプリを開いたままにしてください。</string>
+    <string name="full_backup_cancelling">キャンセル中</string>
+    <string name="full_backup_exported">エクスポートが完了しました</string>
+    <string name="full_backup_package_size">パッケージのサイズ：%1$s</string>
+    <string name="full_backup_keep_passphrase">パスフレーズを保管してください。パスフレーズがないとパッケージを復元できません。</string>
+    <string name="full_backup_done">完了</string>
+    <string name="full_backup_export_failed">エクスポートに失敗しました</string>
+    <string name="full_backup_import_passphrase_title">パッケージのパスフレーズを入力</string>
+    <string name="full_backup_import_passphrase_hint">パッケージをエクスポートしたときに設定したパスフレーズを入力してください。</string>
+    <string name="full_backup_passphrase_wrong">パスフレーズが違うか、パッケージが破損しています。</string>
+    <string name="full_backup_open_package">パッケージを開く</string>
+    <string name="full_backup_reading">パッケージを読み込み中</string>
+    <string name="full_backup_reading_hint">パッケージを開いて内容を確認しています。</string>
+    <string name="full_backup_confirm_title">すべてのデータを置き換えますか？</string>
+    <string name="full_backup_confirm_body">この端末のすべてのデータがパッケージの内容に置き換えられます。現在のデータは復元できません。置き換え後にアプリが再起動します。</string>
+    <string name="full_backup_confirm_current">現在のデータ</string>
+    <string name="full_backup_confirm_package">パッケージの内容</string>
+    <string name="full_backup_created">作成日時 %1$s</string>
+    <string name="full_backup_app_version">アプリのバージョン %1$s</string>
+    <string name="full_backup_data_size">データ %1$s</string>
+    <string name="full_backup_replace">置き換えて再起動</string>
+    <string name="full_backup_importing">データをインポート中</string>
+    <string name="full_backup_stage_unpacking">パッケージを展開中</string>
+    <string name="full_backup_stage_verifying">データを検証中</string>
+    <string name="full_backup_stage_switching">インポートしたデータに切り替え中</string>
+    <string name="full_backup_import_done">データを置き換えました</string>
+    <string name="full_backup_import_done_hint">アプリを再起動しています。</string>
+    <string name="full_backup_import_failed">インポートに失敗しました</string>
+    <string name="full_backup_unchanged">現在のデータは変更されていません。</string>
+    <string name="full_backup_error_not_package">このファイルは完全なデータパッケージではありません。「%1$s」で作成したファイルを選んでください。</string>
+    <string name="full_backup_error_newer">パッケージは新しいバージョンのアプリで作成されました。アプリを更新してからもう一度お試しください。</string>
+    <string name="full_backup_error_newer_version">パッケージは新しいバージョンのアプリで作成され、バージョン %1$s 以降が必要です。アプリを更新してからもう一度お試しください。</string>
+    <string name="full_backup_error_passphrase">パスフレーズが違うか、パッケージが破損しています。</string>
+    <string name="full_backup_error_truncated">パッケージが不完全です。ファイルのコピーが完了していない可能性があります。</string>
+    <string name="full_backup_error_damaged">パッケージが破損していて読み込めません。</string>
+    <string name="full_backup_error_checksum">パッケージの内容がチェックサムと一致しません。ファイルが変更されたか、破損しています。</string>
+    <string name="full_backup_error_unsafe">パッケージに許可されていないファイルパスが含まれているため、開きませんでした。</string>
+    <string name="full_backup_error_space">空き容量が足りません。%1$s が必要ですが、使用できるのは %2$s です。</string>
+    <string name="full_backup_error_root">一部のデータは root でしか読み書きできず、root 権限を使用できません。root 権限を許可してからもう一度お試しください。</string>
+    <string name="full_backup_error_storage">ファイルを読み書きできませんでした。ストレージを確認してからもう一度お試しください。</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>
@@ -1533,5 +1586,20 @@
     </plurals>
     <plurals name="terminal_plugin_output_rewritten">
         <item quantity="other">出力を %d 回書き換えました</item>
+    </plurals>
+    <plurals name="full_backup_error_running">
+        <item quantity="other">%1$d 個の環境がまだ実行中です。先に停止してから、もう一度お試しください。</item>
+    </plurals>
+    <plurals name="full_backup_environments">
+        <item quantity="other">環境 %1$d 個</item>
+    </plurals>
+    <plurals name="full_backup_plugins">
+        <item quantity="other">プラグイン %1$d 個</item>
+    </plurals>
+    <plurals name="full_backup_ssh_hosts">
+        <item quantity="other">SSH ホスト %1$d 件</item>
+    </plurals>
+    <plurals name="full_backup_ssh_keys">
+        <item quantity="other">SSH 鍵 %1$d 個</item>
     </plurals>
 </resources>

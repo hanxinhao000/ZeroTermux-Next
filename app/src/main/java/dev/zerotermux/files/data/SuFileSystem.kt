@@ -602,7 +602,7 @@ internal object ProcessSuCommandRunner : SuCommandRunner {
     private fun frameHeader(length: Int): ByteArray =
         byteArrayOf((length ushr 24).toByte(), (length ushr 16).toByte(), (length ushr 8).toByte(), length.toByte())
 
-    private fun startProcess(spec: LaunchSpec): Process? = try {
+    internal fun startProcess(spec: LaunchSpec): Process? = try {
         ProcessBuilder(listOf(spec.executable) + spec.arguments).apply {
             environment().clear()
             environment().putAll(spec.environment)

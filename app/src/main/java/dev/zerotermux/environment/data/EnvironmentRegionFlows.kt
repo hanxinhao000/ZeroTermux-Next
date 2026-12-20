@@ -68,6 +68,10 @@ internal class EnvironmentRegionFlows(
         request: EnvironmentCreateRequest,
         work: suspend (EnvironmentCreateRequest) -> Long,
     ): EnvironmentCreation {
+        // A full data package is being written or restored; the answer names the reason instead of failing inside the backend.
+        if (ExportGate.exclusive) {
+            return EnvironmentCreation.Blocked("", "", "All data is being exported or imported. Try again when it has finished.")
+        }
         val args = JSONObject()
             .put("name", request.name)
             .put("distribution", distributionWord(request.distribution))

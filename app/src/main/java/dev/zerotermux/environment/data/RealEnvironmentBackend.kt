@@ -343,6 +343,7 @@ internal class RealEnvironmentBackend(
     }
 
     override fun install(id: Long) {
+        if (ExportGate.exclusive) return
         // A clone is still writing this environment's files; installing over them
         // would interleave two writers on the same tree.
         if (EnvironmentClones.current?.cloningEnvironment(id) == true) return
@@ -535,6 +536,7 @@ internal class RealEnvironmentBackend(
     }
 
     override fun repair(id: Long) {
+        if (ExportGate.exclusive) return
         val env = currentEnvironment(id) ?: return
         if (env.status != EnvironmentStatus.Failed) return
         if (env.runtime == RuntimeKind.Plugin) {
@@ -699,6 +701,7 @@ internal class RealEnvironmentBackend(
         rootfs: RootfsSource?,
         pluginRuntime: PluginRuntimeRef?,
     ): Long {
+        ExportGate.requireIdle()
         val id = nextEnvironmentId()
         val environment = newEnvironmentRecord(id, distribution).copy(
             customName = normalizedName(name),
@@ -740,6 +743,7 @@ internal class RealEnvironmentBackend(
     }
 
     override fun cloneEnvironment(source: LinuxEnvironment, name: String): Long? {
+        if (ExportGate.exclusive) return null
         val record = records.find { it.id == source.id } ?: return null
         val id = nextEnvironmentId()
         records += newEnvironmentRecord(id, record.distribution).copy(
@@ -777,6 +781,7 @@ internal class RealEnvironmentBackend(
     }
 
     override fun setRuntime(id: Long, runtime: RuntimeKind): Boolean {
+        if (ExportGate.exclusive) return false
         val env = records.find { it.id == id } ?: return false
         if (!runtime.rootfs || !env.runtime.rootfs || env.runtime == runtime) return false
         // chroot moves back to the unprivileged runtimes only while the debug switch is
@@ -833,6 +838,7 @@ internal class RealEnvironmentBackend(
     override suspend fun delete(id: Long): Boolean = deleteAll(setOf(id))
 
     override suspend fun deleteAll(ids: Set<Long>): Boolean {
+        if (ExportGate.exclusive) return false
         val eligible = records.filter { it.id in ids && it.canDelete }
         if (ids.isEmpty() || eligible.size != ids.size) return false
         // A clone touching any of these — as source or as the new environment — stops

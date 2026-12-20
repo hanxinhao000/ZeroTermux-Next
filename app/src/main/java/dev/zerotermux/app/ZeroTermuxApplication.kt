@@ -1,6 +1,7 @@
 package dev.zerotermux.app
 
 import android.app.Application
+import android.content.Context
 import android.os.Build
 import android.os.Process
 import dev.zerotermux.common.CrashGuard
@@ -13,11 +14,18 @@ import java.io.File
  * any backend reads [dev.zerotermux.common.RepairMode].
  */
 internal class ZeroTermuxApplication : Application() {
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        // A verified full data package waits to be switched in; nothing may open the data first.
+        if (!isolatedProcess()) FullBackupStartup.switchData(base)
+    }
+
     override fun onCreate() {
         super.onCreate()
         // The plugin JS engine's isolated process can read none of the app's files and runs
         // nothing the crash guard watches; its exits are not the app's.
         if (isolatedProcess()) return
+        FullBackupStartup.finish(this)
         CrashGuard.install(File(filesDir, CrashGuard.DIRECTORY))
         // A Termux environment's am socket has to come up whatever started the process: a
         // RUN_COMMAND, a boot script or a widget task runs commands that talk to it (termux-api's

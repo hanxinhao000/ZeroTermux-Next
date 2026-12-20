@@ -53,11 +53,12 @@ internal class AndroidKeyStoreSealer(private val alias: String = DEFAULT_ALIAS) 
         }.generateKey()
     }
 
-    private companion object {
-        const val DEFAULT_ALIAS = "dev.zerotermux.ssh.key-material"
-        const val ANDROID_KEY_STORE = "AndroidKeyStore"
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
-        const val GCM_IV_LENGTH = 12
-        const val GCM_TAG_BITS = 128
+    companion object {
+        /** Internal so the full data package can name the alias its sealed key material lives under. */
+        internal const val DEFAULT_ALIAS = "dev.zerotermux.ssh.key-material"
+        private const val ANDROID_KEY_STORE = "AndroidKeyStore"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val GCM_IV_LENGTH = 12
+        private const val GCM_TAG_BITS = 128
     }
 }

@@ -12,12 +12,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -46,6 +43,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.AppDialog
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.terminal.terminalColor
 import android.graphics.Color as AndroidColor
@@ -66,11 +64,11 @@ internal fun ColorPickerDialog(title: String, initial: Int, onDismiss: () -> Uni
     val picked = AndroidColor.HSVToColor(floatArrayOf(hue, saturation, value))
     var hex by rememberSaveable { mutableStateOf(hexOf(initial)) }
     fun fromMarks() { hex = hexOf(AndroidColor.HSVToColor(floatArrayOf(hue, saturation, value))) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 SaturationValueSquare(
                     hue, saturation, value,
                     label = stringResource(R.string.color_saturation_value),

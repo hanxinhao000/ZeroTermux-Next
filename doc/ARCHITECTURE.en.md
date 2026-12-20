@@ -68,6 +68,7 @@ The source root package is `dev.zerotermux`, which contains only `MainActivity`.
 | `repair` | Repair mode page |
 | `runtime` | Runtime engine launch descriptions (`RootfsEngine`, `LaunchSpec`, `RuntimePaths`, `ChrootOptions`); `data/` PRoot, chroot-ng and ruri launch arguments (ruri runs through su, with a stop command and a /proc/mounts umount check), /proc substitute file contents and bindings; recognition of original ZeroTermux backup packages and ELF architecture detection, verifying and unpacking the Termux bootstrap |
 | `update` | In-app update state model `AppUpdate`; `data/` compares catalog release versions, downloads the APK into the cache directory via the shared downloader, verifies size and SHA-256, and hands the package to the system installer through `FileProvider` or opens the unknown-app-sources settings page |
+| `fullbackup` | Full data package: the package format (`FullBackupFormat`, the header, the manifest `FullBackupManifest`, the trailer checks), the page states and actions (`FullBackupState`, `FullBackupActions`); `data/` holds chunked AES-GCM encryption, ustar reading and writing, the directory walker (`DataTreeWalker`, metadata through `StatSource`), export (`FullBackupExporter`), import and routing by manifest (`FullBackupImporter`), the tar conversion for su (`SuTar`), the data switch journal (`DataSwap`), export and re-sealing of Keystore secrets, and the adapters that use `android.system.Os` and `SharedPreferences`; `ui/` is the group and dialogs under the data and sync page. The format, encryption, tar and switch do not depend on Android and run in JVM tests; the package depends on no other feature package, so the parts that need environments, su or the Keystore sealers (`FullBackupController`, `FullBackupSu`, `FullBackupStartup`, `FullBackupSecrets`, `FullBackupService`) live in `app` |
 
 ## How the code fits together
 
@@ -121,6 +122,7 @@ Hosts that live as long as the process — longer than the ViewModel — are pro
    | `download` | — |
    | `environment` | `catalog`†, `download`, `plugins`†, `report`†, `runtime`, `settings`†, `ssh`†, `terminal`† |
    | `files` | `environment`, `runtime`, `ssh` |
+   | `fullbackup` | None |
    | `mcp` | `access` |
    | `plugins` | `download`, `environment`†, `runtime`, `sync`† |
    | `remote` | `access` |

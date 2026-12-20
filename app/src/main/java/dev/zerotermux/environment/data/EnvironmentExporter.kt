@@ -792,7 +792,7 @@ internal fun procMounts(): String? =
  * itself. Character comparisons only — toybox awk cannot compile a backslash regex,
  * and toybox sed cannot express the replacement portably.
  */
-private val SOCKET_XCL_AWK =
+internal val SOCKET_XCL_AWK =
     """{ out=""; for(i=1;i<=length(${ '$' }0);i++){c=substr(${ '$' }0,i,1);if(c=="*"||c=="?"||c=="["||c=="]"||c=="\\")out=out "\\" c;else out=out c}print out }"""
 
 /**

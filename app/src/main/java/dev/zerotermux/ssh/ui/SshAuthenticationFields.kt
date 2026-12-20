@@ -2,9 +2,7 @@ package dev.zerotermux.ssh.ui
 
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -22,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +36,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import dev.zerotermux.common.AppDialog
 import dev.zerotermux.common.keepTogether
 import dev.zerotermux.ssh.SshAuthFlow
 import dev.zerotermux.ssh.SshConnectException
@@ -234,7 +232,7 @@ internal fun SshAuthenticationDialog(
     }
 
     val colors = MaterialTheme.colorScheme
-    AlertDialog(
+    AppDialog(
         onDismissRequest = ::dismiss,
         title = {
             StateSwap(targetState = step, label = "ssh auth title") { shownStep ->
@@ -243,7 +241,6 @@ internal fun SshAuthenticationDialog(
         },
         text = {
             Column(
-                Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(host.endpoint(), color = colors.onSurfaceVariant)

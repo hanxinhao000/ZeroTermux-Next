@@ -40,6 +40,13 @@ internal object AppMcpBackend {
             ai = AppMcpAiOps.create(app),
             pluginTools = AppMcpPluginToolProvider.create(app),
             confirmations = confirmations,
+            maintenance = {
+                if (dev.zerotermux.environment.data.ExportGate.exclusive) {
+                    "All data is being exported or imported. Try again when it has finished."
+                } else {
+                    null
+                }
+            },
         )
     }
 }
