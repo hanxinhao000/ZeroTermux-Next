@@ -234,6 +234,18 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 - 用系统 WebView 的 JavaScriptSandbox 代替自带的 JS 引擎：不占体积，但能否使用取决于设备上 WebView 的版本与实现，调用只能异步，终端热路径要的是同步改写。
 - 只有脚本、没有面板：需要设置项的插件只能让用户改配置文件。
 
+## Termux 文件转交
+
+官方 Termux 插件（termux-api、Boot、Widget、Tasker、Styling）是独立 APK，用我们的签名，但与主程序不共用 uid（不加 `sharedUserId`），运行在环境之外，看不到环境里的文件。所有文件访问经主程序转交，代码在 `environment/data/TermuxFileBroker.kt`、`GuestPathLookup.kt`，插件一侧的契约见 `upstream/patches/termux-shared/ZeroTermuxFiles.java`。
+
+- 环境里 `termux-api` 的请求经 am socket（`TermuxAmSocketServer`）进入主程序，主程序按调用者所在环境（不是默认环境）解析请求中的路径参数：`/data/data/com.termux/files` 指向该环境目录，`/data/data/com.termux/cache` 指向它的 `tcache`；相对路径按工作目录（默认 `home`）；符号链接逐段解析，绝对目标须是上述伪根，否则按链接指向环境外拒绝；`..` 越过环境根拒绝。解析失败时按官方对应的 FileUtils 报错拒绝（`ERROR: ...`）：读取不到是“not found”，越界与不可读是“not readable”，写入的上级目录不存在是“file parent directory not found”。
+- 通过后，该 extra 换成 `FileProvider` 的 content URI，只授权给目标插件包（须与主程序签名一致，否则拒绝），读或写按表（`TermuxFileTable`）决定，并附一个租约令牌（`dev.zerotermux.FILE_LEASE`）。插件用 `ZeroTermuxFiles.openForRead/openForWrite` 打开文件后发送 `dev.zerotermux.action.FILE_RELEASE`，主程序收回授权；插件一直不报告时 60 秒后到期收回。
+- 转交的方法与 extra：写入 `CameraPhoto`、`StorageGet`、`MicRecorder` 的 `file`，`Download` 的 `path`；读取 `Share`、`Wallpaper`、`MediaPlayer` 的 `file`。`MediaScanner` 的 `paths` 不在表中：扫描器只接受路径，无法换成 content URI。`Download` 的系统下载管理器只写 file URI，插件要先下载到缓存再复制进授权的 URI。
+- 目录提供者 `content://dev.zerotermux.pluginfiles/<key>` 只读地列出与读取默认环境的脚本目录：`shortcuts`（`~/.shortcuts`）、`shortcut-tasks`（`~/.shortcuts/tasks`）、`tasker`（`~/.termux/tasker`）、`boot`（`~/.termux/boot`）。只列普通文件，名字不得含路径分隔符，符号链接指向环境外的不列出、不打开。权限为签名级 `dev.zerotermux.permission.PLUGIN_FILES`，未签名的调用者拿不到。
+- 默认 Termux 环境是最近一次打开过会话的 Termux 环境，没有设置项。没有这样的环境时，插件的目录请求得到空列表，开机脚本不运行。
+- 开机：Boot 插件在系统开机完成后显式发送 `dev.zerotermux.action.BOOT_SCRIPTS`，主程序在默认环境里按文件名排序，给 `~/.termux/boot/` 的每个普通文件补读与执行权限，再以后台 `service_execute`（数据为 `dev.zerotermux.file:<伪路径>`）交给终端服务执行，与官方 Termux:Boot 的做法一致。终端服务的执行接口由 TP-SERVICE 实现，名称写在 `plugins/data/PluginTermuxBoot.kt`。
+- 授权只在一次调用内有效，不写入任何持久设置。租约计时器在内存中：主程序进程若在租约到期前死亡，本代码不会收回这段授权，需要在真机上核实系统是否收回。
+
 ## 终端配置
 
 终端页“更多”菜单的“加载终端配置文件”读取当前环境 home 下的 `.termux/` 目录，把 Termux 的终端配置应用到应用设置；解析在 `terminal/data/TermuxConfig.kt`，界面把读到的结果分类展示。
