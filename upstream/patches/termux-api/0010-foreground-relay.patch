@@ -1,0 +1,138 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -92,6 +92,15 @@
+             android:theme="@style/Theme.BaseActivity.DayNight.NoActionBar">
+         </activity>
+ 
++        <!-- The main app starts it for the requests that need this app to be visible; see its class comment. -->
++        <activity android:name=".activities.ForegroundRelayActivity"
++            android:theme="@android:style/Theme.Translucent.NoTitleBar"
++            android:excludeFromRecents="true"
++            android:noHistory="true"
++            android:taskAffinity=""
++            android:exported="true"
++            android:permission="dev.zerotermux.permission.PLUGIN_FILES" />
++
+         <activity android:name=".activities.TermuxApiPermissionActivity"
+             android:theme="@android:style/Theme.NoDisplay"
+             android:noHistory="true"
+diff --git a/app/src/main/java/com/termux/api/activities/ForegroundRelayActivity.java b/app/src/main/java/com/termux/api/activities/ForegroundRelayActivity.java
+new file mode 100644
+index 0000000..18e2884
+--- /dev/null
++++ b/app/src/main/java/com/termux/api/activities/ForegroundRelayActivity.java
+@@ -0,0 +1,83 @@
++package com.termux.api.activities;
++
++import android.app.Activity;
++import android.content.Intent;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
++import android.view.WindowManager;
++
++import com.termux.api.TermuxApiReceiver;
++import com.termux.api.util.ResultReturner;
++
++import java.util.Map;
++import java.util.UUID;
++import java.util.concurrent.ConcurrentHashMap;
++
++/**
++ * Keeps this app visible while the main app's request runs. This app does not share the main
++ * app's uid, so it is a background app when a command arrives, and the system then refuses the
++ * camera, the microphone, the location, the clipboard and starting activities. The main app,
++ * which is in front, starts this transparent activity instead of sending the broadcast; once the
++ * activity has focus it sends the request to {@link TermuxApiReceiver} and stays until
++ * {@link ResultReturner} reports the request done.
++ *
++ * Only the main app reaches it: the manifest requires its signature permission.
++ */
++public class ForegroundRelayActivity extends Activity {
++
++    /** The extra that carries a relay's id through the request, so its end can find the activity. */
++    public static final String RELAY_EXTRA = "dev.zerotermux.API_RELAY";
++
++    /** A request that never reports done must not leave a transparent window over the screen. */
++    private static final long MAX_LIFETIME_MILLIS = 5 * 60 * 1000;
++
++    private static final Map<String, ForegroundRelayActivity> RELAYS = new ConcurrentHashMap<>();
++
++    private final String id = UUID.randomUUID().toString();
++    private final Handler handler = new Handler(Looper.getMainLooper());
++    private boolean dispatched = false;
++
++    /** Ends the relay with this id; a request that was not relayed has none. */
++    public static void finishRelay(String id) {
++        if (id == null) return;
++        ForegroundRelayActivity relay = RELAYS.remove(id);
++        if (relay != null) relay.runOnUiThread(relay::finish);
++    }
++
++    @Override
++    protected void onCreate(Bundle savedInstanceState) {
++        super.onCreate(savedInstanceState);
++        // Nothing to touch: the window only has to be visible and focused.
++        getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
++        overridePendingTransition(0, 0);
++        RELAYS.put(id, this);
++        handler.postDelayed(this::finish, MAX_LIFETIME_MILLIS);
++    }
++
++    @Override
++    public void onWindowFocusChanged(boolean hasFocus) {
++        super.onWindowFocusChanged(hasFocus);
++        // The clipboard can only be read by the app that has the focus.
++        if (hasFocus && !dispatched) {
++            dispatched = true;
++            Intent request = new Intent(this, TermuxApiReceiver.class);
++            request.putExtras(getIntent());
++            request.putExtra(RELAY_EXTRA, id);
++            sendBroadcast(request);
++        }
++    }
++
++    @Override
++    public void finish() {
++        super.finish();
++        overridePendingTransition(0, 0);
++    }
++
++    @Override
++    protected void onDestroy() {
++        RELAYS.remove(id);
++        handler.removeCallbacksAndMessages(null);
++        super.onDestroy();
++    }
++}
+diff --git a/app/src/main/java/com/termux/api/util/ResultReturner.java b/app/src/main/java/com/termux/api/util/ResultReturner.java
+index 3c4de40..a6c7be4 100644
+--- a/app/src/main/java/com/termux/api/util/ResultReturner.java
++++ b/app/src/main/java/com/termux/api/util/ResultReturner.java
+@@ -21,6 +21,7 @@ import android.util.JsonWriter;
+ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+ 
++import com.termux.api.activities.ForegroundRelayActivity;
+ import com.termux.shared.android.PackageUtils;
+ import com.termux.shared.data.IntentUtils;
+ import com.termux.shared.errors.Error;
+@@ -243,6 +244,7 @@ public abstract class ResultReturner {
+         newIntent.putExtra(SOCKET_OUTPUT_EXTRA, origIntent.getStringExtra(SOCKET_OUTPUT_EXTRA));
+         newIntent.putExtra(SOCKET_INPUT_EXTRA, origIntent.getStringExtra(SOCKET_INPUT_EXTRA));
+         newIntent.putExtra(SOCKET_LEASE_EXTRA, origIntent.getStringExtra(SOCKET_LEASE_EXTRA));
++        newIntent.putExtra(ForegroundRelayActivity.RELAY_EXTRA, origIntent.getStringExtra(ForegroundRelayActivity.RELAY_EXTRA));
+         newIntent.putExtra(API_SERVER_PID_EXTRA, origIntent.getIntExtra(API_SERVER_PID_EXTRA, -1));
+         newIntent.putExtra(API_SERVER_UID_EXTRA, origIntent.getIntExtra(API_SERVER_UID_EXTRA, -1));
+         newIntent.putExtra(API_SERVER_STARTTIME_EXTRA, origIntent.getLongExtra(API_SERVER_STARTTIME_EXTRA, -1));
+@@ -432,6 +434,9 @@ public abstract class ResultReturner {
+                     Logger.logStackTraceWithMessage(LOG_TAG, "Failed to close", e);
+                 }
+ 
++                // The request is done; the activity that kept this app visible for it can go.
++                ForegroundRelayActivity.finishRelay(intent.getStringExtra(ForegroundRelayActivity.RELAY_EXTRA));
++
+                 try {
+                     if (asyncResult != null) {
+                         asyncResult.finish();
