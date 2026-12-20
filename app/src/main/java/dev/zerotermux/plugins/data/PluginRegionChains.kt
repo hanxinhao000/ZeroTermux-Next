@@ -375,7 +375,7 @@ internal class PluginRegionChains(
                 val script = entry.script ?: continue
                 registry.register(
                     plugin.id, entry.region, entry.may,
-                    form = RegionLinkForm.Script(script, entry.phases.toSet()),
+                    form = if (entry.engine == null) RegionLinkForm.Script(script, entry.phases.toSet()) else RegionLinkForm.Js(script),
                 )
             }
         }
@@ -547,6 +547,7 @@ internal class PluginRegionChains(
                     runFrom(index + 1, args)
                 }
                 RegionLinkForm.Translated -> error("translated links sit innermost")
+                is RegionLinkForm.Js -> error("JS links only join the session streams, which never chain calls")
             }
         }
 

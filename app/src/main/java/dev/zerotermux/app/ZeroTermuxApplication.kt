@@ -1,6 +1,8 @@
 package dev.zerotermux.app
 
 import android.app.Application
+import android.os.Build
+import android.os.Process
 import dev.zerotermux.common.CrashGuard
 import java.io.File
 
@@ -13,6 +15,23 @@ import java.io.File
 internal class ZeroTermuxApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // The plugin JS engine's isolated process can read none of the app's files and runs
+        // nothing the crash guard watches; its exits are not the app's.
+        if (isolatedProcess()) return
         CrashGuard.install(File(filesDir, CrashGuard.DIRECTORY))
+    }
+
+    private fun isolatedProcess(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Process.isIsolated()
+        } else {
+            // Process.isIsolated() arrived in API 28; isolated processes get uids from this range.
+            Process.myUid() % PER_USER_UID_RANGE in FIRST_ISOLATED_UID..LAST_ISOLATED_UID
+        }
+
+    private companion object {
+        const val PER_USER_UID_RANGE = 100_000
+        const val FIRST_ISOLATED_UID = 99_000
+        const val LAST_ISOLATED_UID = 99_999
     }
 }

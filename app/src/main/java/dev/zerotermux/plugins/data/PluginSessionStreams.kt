@@ -1,7 +1,14 @@
 package dev.zerotermux.plugins.data
 
 import dev.zerotermux.common.RepairMode
+import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.plugins.InstalledPlugin
+import dev.zerotermux.plugins.data.js.JsAnswer
+import dev.zerotermux.plugins.data.js.JsCall
+import dev.zerotermux.plugins.data.js.JsLinkRunner
+import dev.zerotermux.plugins.data.js.JsScript
+import dev.zerotermux.plugins.data.rpc.RpcCodes
+import dev.zerotermux.plugins.data.rpc.RpcError
 import dev.zerotermux.plugins.data.rpc.RpcResult
 import dev.zerotermux.plugins.region.InterceptOutcome
 import dev.zerotermux.plugins.region.RegionBehavior
@@ -26,9 +33,11 @@ import org.json.JSONObject
 /**
  * The synchronous links of local sessions' byte streams (protocol 3, 6.9; plan E2, E3, E5):
  * `session.input@1` rewrites or drops what the person sends, `session.output@1` rewrites
- * what the person's screen shows. Only running programs take part, each through
- * `hook/invoke` without `hook/next`, one chunk at a time in chain order; a link that is
- * late, fails or answers outside its registration lets the chunk through as it received it.
+ * what the person's screen shows. Running programs take part through `hook/invoke` without
+ * `hook/next`, and `intercepts` entries with `engine: "js"` through the app's JS engine with
+ * the same call and outcome ([js]); either way one chunk at a time in chain order. A link
+ * that is late, fails or answers outside its registration lets the chunk through as it
+ * received it.
  *
  * Which chunks come here is the terminal's business: input the AI, an MCP client or a
  * plugin's session sends never does (`AgentInputUntouched`), and output rewriting only feeds
@@ -53,6 +62,12 @@ internal class PluginSessionStreams(
     private val breaker: PluginRegionBreaker = PluginRegionBreaker(),
     /** One line per chunk that met a link, for the E6 measurement; debug builds log it. */
     private val log: ((String) -> Unit)? = null,
+    /** Runs the links of `engine: "js"` entries; null where no engine exists. */
+    private val js: JsLinkRunner? = null,
+    /** The environment a session runs in, which decides whether a JS link applies to it. */
+    private val environmentOf: (Long) -> LinuxEnvironment? = { null },
+    /** A JS script's `zt.log` lines and failures, by plugin id, for its author. */
+    private val scriptLog: (String, String) -> Unit = { _, _ -> },
 ) {
     private data class ChainKey(val direction: SessionStreamDirection, val environmentId: Long, val sessionId: Long)
 
@@ -100,8 +115,8 @@ internal class PluginSessionStreams(
         if (repairMode()) return StreamRewrite.Bytes(bytes)
         val sessionId = session.getLong("id")
         val chain = active(ChainKey(direction, environmentId, sessionId))
+        if (chain.isEmpty()) return StreamRewrite.Bytes(bytes)
         val runner = links()
-        if (chain.isEmpty() || runner == null) return StreamRewrite.Bytes(bytes)
         val contract = checkNotNull(catalog.find(direction.region))
         val begun = System.nanoTime()
         var current = bytes
@@ -116,12 +131,25 @@ internal class PluginSessionStreams(
                 .put("context", JSONObject().put("origin", origin.wireName).put("sessionId", sessionId).put("seq", seq))
                 .put("deadlineMs", budgets.linkMs)
             val linkBegun = System.nanoTime()
-            val answer = withTimeoutOrNull(budgets.linkMs) { runner.invoke(link.pluginId, environmentId, params) }
+            val form = link.form
+            val answer = if (form is RegionLinkForm.Js) {
+                when (val call = invokeJs(link.pluginId, form, params, current)) {
+                    null -> {
+                        log?.invoke("${direction.region} session=$sessionId seq=$seq plugin=${link.pluginId} form=js skipped: not-ready")
+                        continue
+                    }
+                    else -> call
+                }
+            } else {
+                val programs = runner ?: continue
+                withTimeoutOrNull(budgets.linkMs) { programs.invoke(link.pluginId, environmentId, params) }
+            }
             val ms = (System.nanoTime() - linkBegun) / 1_000_000
             val end = judge(direction, link, answer, args, contract)
             count(sessionId, link.pluginId, direction, end)
             breaker.observe(link.pluginId, direction.region, end.outcome)
-            log?.invoke("${direction.region} session=$sessionId seq=$seq plugin=${link.pluginId} bytes=${current.size} ms=$ms ${end.word}")
+            val shape = if (form is RegionLinkForm.Js) " form=js" else ""
+            log?.invoke("${direction.region} session=$sessionId seq=$seq plugin=${link.pluginId}$shape bytes=${current.size} ms=$ms ${end.word}")
             when (end) {
                 is LinkEnd.Rewritten -> {
                     current = end.bytes
@@ -136,6 +164,51 @@ internal class PluginSessionStreams(
         }
         latencies.getValue(direction).add((System.nanoTime() - begun) / 1_000_000)
         return cancelledBy?.let(StreamRewrite::Cancelled) ?: StreamRewrite.Bytes(current, changedBy)
+    }
+
+    /**
+     * One JS link's answer for the chunk [bytes], in the shape a program's `hook/invoke`
+     * answer has so both are judged alike; null when the engine or the script is not ready,
+     * which skips the link without counting against it.
+     */
+    private suspend fun invokeJs(pluginId: String, form: RegionLinkForm.Js, params: JSONObject, bytes: ByteArray): RpcResult? {
+        val engine = js ?: return RpcResult.Closed
+        val plugin = plugins().firstOrNull { it.id == pluginId } ?: return RpcResult.Closed
+        // The chunk travels as raw bytes; the script finds it as a Uint8Array in args.bytes.
+        val args = params.getJSONObject("args")
+        val call = JSONObject()
+        for (name in params.keys()) call.put(name, params.get(name))
+        call.put("args", JSONObject().put("session", args.get("session")))
+        val answer = when (val outcome = engine.invoke(JsScript(pluginId, plugin.manifest.version, form.script), call, bytes, budgets.linkMs)) {
+            JsCall.NotReady -> return null
+            is JsCall.Answered -> outcome.answer
+        }
+        answer.logs.forEach { scriptLog(pluginId, it) }
+        return when (answer) {
+            is JsAnswer.Returned -> RpcResult.Ok(
+                JSONObject().apply {
+                    answer.outcome?.let { put("outcome", it) }
+                    answer.reason?.let { put("reason", it) }
+                    answer.bytes?.let { put("args", JSONObject().put("session", args.get("session")).put("bytes", BASE64.encodeToString(it))) }
+                },
+            )
+            is JsAnswer.Failed -> {
+                scriptLog(pluginId, "${form.script}: ${answer.message}")
+                RpcResult.Error(RpcError(RpcCodes.PLUGIN_FAILED, answer.message))
+            }
+            is JsAnswer.TimedOut -> RpcResult.TimedOut
+            JsAnswer.Crashed -> RpcResult.Closed
+        }
+    }
+
+    /** The JS scripts enabled plugins link into either stream now, for the engine to keep loaded. */
+    fun jsScripts(): Set<JsScript> {
+        val enabled = plugins().filter { it.enabled }.associateBy { it.id }
+        return SessionStreamDirection.entries.flatMap { registry.registrations(it.region) }.mapNotNullTo(HashSet()) { link ->
+            val form = link.form as? RegionLinkForm.Js ?: return@mapNotNullTo null
+            val plugin = enabled[link.pluginId] ?: return@mapNotNullTo null
+            JsScript(plugin.id, plugin.manifest.version, form.script)
+        }
     }
 
     /** What each plugin did to [sessionId]'s streams so far, by plugin id. */
@@ -179,18 +252,22 @@ internal class PluginSessionStreams(
         chains[key]?.let { cached ->
             if (cached.revision == revision && cached.plugins === current) return cached.links
         }
-        val enabled = current.filter { it.enabled }.mapTo(HashSet()) { it.id }
+        val enabled = current.filter { it.enabled }.associateBy { it.id }
+        val environment = environmentOf(key.environmentId)
         val rewriting = when (key.direction) {
             SessionStreamDirection.Input -> setOf(RegionBehavior.ModifyArgs, RegionBehavior.Cancel)
             SessionStreamDirection.Output -> setOf(RegionBehavior.ModifyArgs)
         }
         // Streams have no replacers, so the chain's order is all that resolving decides here.
         val links = registry.chain(key.direction.region) { link ->
-            link.form == RegionLinkForm.Program &&
-                link.environmentId == key.environmentId &&
-                link.reaches(key.environmentId, key.sessionId) &&
-                link.pluginId in enabled &&
-                link.behaviors.any { it in rewriting }
+            val plugin = enabled[link.pluginId]
+            val joins = when (link.form) {
+                RegionLinkForm.Program -> link.environmentId == key.environmentId && link.reaches(key.environmentId, key.sessionId)
+                // A JS link is one static entry for every environment the plugin applies to.
+                is RegionLinkForm.Js -> environment != null && plugin?.appliesTo(environment) == true
+                else -> false
+            }
+            joins && plugin != null && link.behaviors.any { it in rewriting }
         }.links
         chains[key] = CachedChain(revision, current, links)
         return links

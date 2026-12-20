@@ -1,6 +1,13 @@
 package dev.zerotermux.plugins.data
 
+import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.plugins.data.js.JsAnswer
+import dev.zerotermux.plugins.data.js.JsCall
+import dev.zerotermux.plugins.data.js.JsLinkRunner
+import dev.zerotermux.plugins.data.js.JsScript
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginContributions
@@ -272,5 +279,116 @@ class PluginSessionStreamsTest {
         registry.register("a", input, setOf(ModifyArgs), environmentId = 7)
         assertFalse(streams.linked(Input, 7, 12))
         assertArrayEquals(byteArrayOf(1), runBlocking { (streams.rewrite(Input, 7, session, RegionCallOrigin.Person, 0, byteArrayOf(1)) as StreamRewrite.Bytes).bytes })
+    }
+
+    // --- JS engine links ---
+
+    private class FakeJs : JsLinkRunner {
+        var answer: (JSONObject, ByteArray) -> JsCall = { _, _ -> JsCall.NotReady }
+        val calls = CopyOnWriteArrayList<Triple<JsScript, JSONObject, ByteArray>>()
+
+        override suspend fun invoke(script: JsScript, call: JSONObject, bytes: ByteArray, deadlineMs: Long): JsCall {
+            calls += Triple(script, call, bytes)
+            return answer(call, bytes)
+        }
+
+        override fun retain(scripts: Set<JsScript>) = Unit
+    }
+
+    private val environment7 = LinuxEnvironment(
+        id = 7,
+        distribution = Distribution.Debian,
+        runtime = RuntimeKind.PRoot,
+        storageBytes = 1_000_000_000L,
+        status = EnvironmentStatus.Running,
+    )
+
+    private inner class JsSetup(vararg plugins: InstalledPlugin) {
+        val registry = PluginRegionRegistry()
+        val js = FakeJs()
+        val logged = CopyOnWriteArrayList<String>()
+        val list = plugins.toList()
+        val streams = PluginSessionStreams(
+            registry, { null }, { list }, StreamBudgets(), repairMode = { false },
+            js = js,
+            environmentOf = { id -> environment7.takeIf { it.id == id } },
+            scriptLog = { plugin, line -> logged += "$plugin: $line" },
+        )
+
+        fun link(pluginId: String, region: RegionId, vararg behaviors: RegionBehavior) {
+            registry.declare(pluginId, 0L, listOf(RegionDeclaration(region, behaviors.toSet(), RegionOrder.Normal, RegionSource.Schema3, experimental = true)))
+            registry.register(pluginId, region, behaviors.toSet(), form = RegionLinkForm.Js("hooks/stream.js"))
+        }
+
+        fun rewrite(direction: SessionStreamDirection, text: String, environmentId: Long = 7) =
+            runBlocking { streams.rewrite(direction, environmentId, session, RegionCallOrigin.Person, 0, text.toByteArray()) }
+    }
+
+    @Test
+    fun `a JS link rewrites output with raw bytes in and out`() {
+        val setup = JsSetup(plugin("a"))
+        setup.link("a", output, ModifyArgs)
+        setup.js.answer = { _, bytes ->
+            JsCall.Answered(JsAnswer.Returned("proceed", String(bytes).replace("error", "ERROR").toByteArray(), null, listOf("seen")))
+        }
+        assertTrue(setup.streams.linked(Output, 7, 12))
+        val result = setup.rewrite(Output, "an error here") as StreamRewrite.Bytes
+        assertEquals("an ERROR here", String(result.bytes))
+        assertEquals(listOf("a"), result.changedBy)
+        val (script, call, bytes) = setup.js.calls.single()
+        assertEquals(JsScript("a", "1.0.0", "hooks/stream.js"), script)
+        // The chunk travels apart from the call; the session record is in it.
+        assertFalse(call.getJSONObject("args").has("bytes"))
+        assertEquals(12, call.getJSONObject("args").getJSONObject("session").getInt("id"))
+        assertEquals("an error here", String(bytes))
+        assertEquals(listOf("a: seen"), setup.logged)
+        assertEquals(1, setup.streams.counts(12).getValue("a").outputRewritten)
+        assertEquals(setOf(JsScript("a", "1.0.0", "hooks/stream.js")), setup.streams.jsScripts())
+    }
+
+    @Test
+    fun `a JS link can drop input and passes when not ready, failing or late`() {
+        val setup = JsSetup(plugin("a"))
+        setup.link("a", input, ModifyArgs, Cancel)
+        setup.js.answer = { _, _ -> JsCall.Answered(JsAnswer.Returned("cancel", null, "no", emptyList())) }
+        assertEquals(StreamRewrite.Cancelled("a"), setup.rewrite(Input, "rm -rf /"))
+
+        setup.js.answer = { _, _ -> JsCall.NotReady }
+        assertEquals("ls", setup.rewrite(Input, "ls").text())
+        setup.js.answer = { _, _ -> JsCall.Answered(JsAnswer.Failed("ReferenceError: x is not defined")) }
+        assertEquals("ls", setup.rewrite(Input, "ls").text())
+        setup.js.answer = { _, _ -> JsCall.Answered(JsAnswer.TimedOut()) }
+        assertEquals("ls", setup.rewrite(Input, "ls").text())
+        setup.js.answer = { _, _ -> JsCall.Answered(JsAnswer.Crashed) }
+        assertEquals("ls", setup.rewrite(Input, "ls").text())
+        val counts = setup.streams.counts(12).getValue("a")
+        assertEquals(1, counts.inputCancelled)
+        assertEquals(2, counts.failed)
+        assertEquals(1, counts.timedOut)
+        assertTrue(setup.logged.single().contains("ReferenceError"))
+    }
+
+    @Test
+    fun `a JS answer outside its registration or without an outcome is a failed link`() {
+        val setup = JsSetup(plugin("a"))
+        setup.link("a", output, ModifyArgs)
+        setup.js.answer = { _, _ -> JsCall.Answered(JsAnswer.Returned("cancel", null, null, emptyList())) }
+        assertEquals("out", setup.rewrite(Output, "out").text())
+        setup.js.answer = { _, _ -> JsCall.Answered(JsAnswer.Returned(null, "x".toByteArray(), null, emptyList())) }
+        assertEquals("out", setup.rewrite(Output, "out").text())
+        assertEquals(2, setup.streams.counts(12).getValue("a").failed)
+    }
+
+    @Test
+    fun `a JS link follows the plugin's environments and enabled state`() {
+        val scoped = plugin("a").copy(environments = setOf(8L))
+        val setup = JsSetup(scoped, plugin("b", enabled = false))
+        setup.link("a", output, ModifyArgs)
+        setup.link("b", output, ModifyArgs)
+        assertFalse(setup.streams.linked(Output, 7, 12))
+        // An environment the app does not know: nothing says the plugin applies there.
+        assertFalse(setup.streams.linked(Output, 9, 12))
+        // The engine keeps the scripts of enabled plugins, whichever environments they apply to.
+        assertEquals(setOf("a"), setup.streams.jsScripts().mapTo(HashSet()) { it.pluginId })
     }
 }

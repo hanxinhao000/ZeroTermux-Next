@@ -35,6 +35,7 @@ import dev.zerotermux.plugins.data.PluginStore
 import dev.zerotermux.plugins.data.ProgramExports
 import dev.zerotermux.plugins.data.rpc.RpcResult
 import dev.zerotermux.plugins.data.RegionLinkRunner
+import dev.zerotermux.plugins.data.js.JsEngines
 import dev.zerotermux.plugins.data.rpc.RpcCodes
 import dev.zerotermux.plugins.data.rpc.RpcError
 import dev.zerotermux.plugins.data.rpc.RpcHandler
@@ -72,6 +73,8 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -235,7 +238,14 @@ internal class PluginPrograms(
             instances.instance(ProgramKey(pluginId, environmentId)).notify(method, params)
     }
 
-    /** The synchronous links of local sessions' byte streams, run through [links]. */
+    /** The app's JS engine for `engine: "js"` stream links, in its isolated process. */
+    private val jsEngines = JsEngines(
+        context = app,
+        scope = scope,
+        source = { script -> store.readPackageFile(script.pluginId, script.version, script.path) },
+    )
+
+    /** The synchronous links of local sessions' byte streams, run through [links] and [jsEngines]. */
     val streams: PluginSessionStreams = PluginSessionStreams(
         registry = registry,
         links = { links },
@@ -243,6 +253,9 @@ internal class PluginPrograms(
         budgets = budgets,
         breaker = breaker,
         log = if (BuildConfig.DEBUG_TOOLS) { line -> Log.d(STREAM_TAG, line) } else null,
+        js = jsEngines,
+        environmentOf = ::environmentOf,
+        scriptLog = { pluginId, line -> Log.i(SCRIPT_LOG_TAG, "$pluginId: $line") },
     )
 
     /**
@@ -317,6 +330,12 @@ internal class PluginPrograms(
             withContext(Dispatchers.IO) { ledger.killLeftovers() }
             launch { store.plugins.collect { onPlugins(it) } }
             launch { environments.collect { onSnapshot(it) } }
+            // The engine runs while some enabled plugin links a JS script, loaded before the first chunk.
+            launch {
+                combine(registry.revision, store.plugins, RepairMode.session) { _, _, repair ->
+                    if (repair != null) emptySet() else streams.jsScripts()
+                }.distinctUntilChanged().collect(jsEngines::retain)
+            }
             launch {
                 RepairMode.session.collect { session ->
                     if (session != null) surfaces.clearAll()
@@ -593,6 +612,9 @@ internal class PluginPrograms(
         const val TAG = "PluginPrograms"
         const val PROGRAM_TAG = "PluginProgram"
         const val STREAM_TAG = "ZtStreamLinks"
+
+        /** What JS intercept scripts log with `zt.log`, and why they failed. */
+        const val SCRIPT_LOG_TAG = "ZtPluginJs"
         const val STATE_DIRECTORY = "plugin-state"
         const val LEDGER_FILE = "program-ledger.txt"
         const val EXPORT_TIMEOUT_MS = 60_000L
