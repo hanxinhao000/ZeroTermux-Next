@@ -68,17 +68,18 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 
 ## 备份的导入与导出
 
-原版 ZeroTermux 的备份包是对 `/data/data/com.termux/files` 打的 tar 包（`.tar.gz`、`.tar.bz2`、`.tar.xz`，更早还有 `.tar.Z`），文件名通常是时间（`2024_05_01_12_30_00.tar.gz`），放在共享存储的 `xinhao/data/`。包内是 `data/data/com.termux/files/usr` 与 `home`，根目录可能有记录系统名称的 `xinhao_system.infoJson`；发行版常常嵌在 `home` 里，由包里的 PRoot 启动脚本运行。
+原版 ZeroTermux 的备份包，就是原版应用在 Termux 里执行的这条命令的产物：`tar -zcvf <xinhao/data>/<yyyy_MM_dd_HH_mm_ss>.tar.gz /data/data/com.termux/files`（`.tar.bz2` 用 `-jcvf`，`.tar.xz` 用 `-Jcvf`；`.tar.Z` 在当前源码里已被注释掉）。它是对整个 files 目录打的一份普通 GNU tar，没有任何排除项；去掉了开头的斜杠，也没有 `./`，成员名是 `data/data/com.termux/files/…`（`usr`、`home`，以及应用在其中为当前系统保存的 `xinhao_system.infoJson`，它是 Gson 写的 `{"systemName","dir","time"}`，现行版本的 `time` 是 `yyyy-MM-dd HH:mm:ss`，2026-05 之前的版本没有这个字段）。文件放在共享存储的 `xinhao/data/`。恢复时只列出以 `tar.gz`、`tar.bz2`、`tar.xz` 结尾的文件，按对应的 `tar -xzvf`、`-xjf`、`-xvJf` 解到新建的容器目录，只留下 `home` 和 `usr`，其余的 `data/` 删掉；发行版常常嵌在 `home` 里，由包里的 PRoot 启动脚本运行。依据的源码：github.com/hanxinhao000/ZeroTermux，提交 85d84648（发布 ZeroTermux-0.118.3.64），文件 `BackViewModel.kt`、`XinhaoStoragePath.kt`（`getShellBackup`、`getShellRestore`）、`RestoreViewModel.kt`、`FileIOUtils.kt`（`isPacketFormat`）、`CreateSystemUtils.java`。
 
 - 导入识别五种格式：
-  - 本应用的 Termux 导出包：与原版布局相同，根目录多一个 `zerotermux-next.json`（`format` 为 `zerotermux-backup`），按记录导入为 Termux 环境，名称预填记录值。
-  - 原版备份包（`.tar.gz`、`.tar.bz2`、`.tar.xz`；更早的 `.tar.Z` 不支持）：取出 `usr` 和 `home`。识别出嵌入的发行版（启动脚本的 `-r` 参数，或 `home` 下含 os-release 的目录）时，默认只把发行版导入为独立的发行版环境，Termux 环境作为可选项；没有嵌入发行版时导入为 Termux 环境，名称预填为 `systemName`。
+  - Termux 包：上面的原版布局，不论是原版应用写的、本应用写的（现在写的就是它），还是本应用旧版本写的（同样的布局，根目录多一个 `zerotermux-next.json`，`format` 为 `zerotermux-backup`，压缩为 `.tar.zst`；仍然能导入，名称与时间取记录值）。同一种环境也接受官方 Termux 的产物：`termux-backup` 的 tar（`tar -C <files> ./usr`，只有 `usr`，成员以 `./usr` 开头，压缩由后缀经 `--auto-compress` 决定），以及整个 `files` 目录的 tar（常见的几种写法：`data/data/com.termux/files/…`、`files/…`，或直接 `./usr`、`./home`）。只有 `usr` 没有 `home` 的包，导入后 `home` 为空目录。格式按内容识别，不看文件名；根目录直接是 `usr` 时，只有其中有 `bin/` 且根目录没有 `etc/`、`bin/`、`rootfs/`（有就是发行版）才算 Termux 前缀。导入为 Termux 环境，有 `xinhao_system.infoJson`（或旧的说明文件）时名称预填为其中的名称。原版应用与本应用互相接受对方的包。
+  - 嵌有发行版的原版备份包（启动脚本的 `-r` 参数，或 `home` 下含 os-release 的目录）：默认只把发行版导入为独立的发行版环境，Termux 环境作为可选项；不支持更早的 `.tar.Z`。
   - 新版的发行版导出包：按包里的说明文件导入，名称、发行版、运行方式预填为记录的值。
   - 普通 rootfs 压缩包（根目录直接是 `etc`、`usr`，或整体放在 `rootfs/` 下）：作为发行版环境导入，发行版从 `etc/os-release` 读取。
   - Termux 初始文件包（zip，含 `SYMLINKS.txt` 与第二阶段脚本）：先按 `upstream/termux-bootstrap.json` 登记的 sha256 核对，匹配才按新建原生 Termux 环境处理，不匹配按不被本应用认可的引导包拒绝。
 - 包里程序的架构与本机不同时不导入，写明两者的架构。
-- 导出 Termux 环境时写出原版的结构，原版 ZeroTermux 也能恢复，用户可以在新旧应用之间来回迁移；新版需要的信息放在根目录的 `zerotermux-next.json`，原版恢复时忽略它。
-- 导出发行版环境时只含 rootfs：`.tar.zst`（导入还接受 `.tar.xz`、`.tar.gz`、`.tar.bz2` 与未压缩的 tar），根目录只有 `zerotermux-next.json`（`format` 为 `zerotermux-rootfs`，`schema`、名称、发行版、版本、架构、`runtime`、创建时间、应用版本）和 `rootfs/`。`runtime` 记导出时环境的运行方式，取值 `proot`、`chroot-ng`、`chroot`（Termux 包记 `termux`）；没有该字段的旧包导入时按设备默认运行方式处理。体积更小，也不依赖某个版本的 Termux 或 PRoot。
+- 导出 Termux 环境时与原版应用的包逐项一致：gzip 的 tar，文件名 `yyyy_MM_dd_HH_mm_ss.tar.gz`（原版恢复只列出 `tar.gz`、`tar.bz2`、`tar.xz`，所以这里不用 zstd），成员为 `data/data/com.termux/files/usr`、`…/home` 与 `…/xinhao_system.infoJson`（按原版 Gson 对象的写法，`systemName` 是环境名称）。不再放 `zerotermux-next.json`，名称由这个信息文件带着。原版能恢复它，官方 Termux 用 `tar -xf` 能解开，本应用也能导回。与原版自己跑命令相比去不掉的差别：tar 在 PRoot 里运行，成员的属主是 PRoot 报的值；`usr` 下应用的辅助库挂载点不打包。
+- 克隆 Termux 环境沿用同一条 tar 流，但用 zstd 压缩，因为克隆的解包端读的是它。
+- 导出发行版环境时只含 rootfs：`.tar.zst`（导入还接受 `.tar.xz`、`.tar.gz`、`.tar.bz2` 与未压缩的 tar），根目录只有 `zerotermux-next.json`（`format` 为 `zerotermux-rootfs`，`schema`、名称、发行版、版本、架构、`runtime`、创建时间、应用版本）和 `rootfs/`。`runtime` 记导出时环境的运行方式，取值 `proot`、`chroot-ng`、`chroot`（`termux` 只出现在旧版本导出的包里）；没有该字段的旧包导入时按设备默认运行方式处理。体积更小，也不依赖某个版本的 Termux 或 PRoot。
 - 打包在环境内部完成：通过运行引擎以假 root 运行环境里的 `tar`，属主、权限和硬链接都是发行版内部看到的样子，不含 PRoot 留在本机的辅助文件；`/proc`、`/sys`、`/dev`、`/tmp`、`/run` 不打包。PRoot 环境在设备支持 chroot-ng 时改经 chroot-ng 打包：两者读同一种 `.l2s` 磁盘格式，产出的归档一致，而 chroot-ng 的 seccomp 比 PRoot 的 ptrace 循环快数倍；不支持的设备仍走 PRoot。导入解包时缺哪个就在 rootfs 顶层建哪个空目录，已有的不动；`/tmp` 在属主清单里记为 1777，粘滞位由 chroot 首启的属主还原补上，PRoot 下为 0777。换引擎或换设备导入，解包出的内容与 rwx 权限位都一样；属主与特殊位是否生效取决于运行方式，见上文属主清单一段。导出从计划到写完 tar 的整个过程里，该环境的会话与插件脚本一律拒绝发起——它们的写入会落进 tar 正在遍历的目录树；chroot 下 ruri 的挂载还会被直接打进包。
 - chroot 环境的备份由宿主机的 tar 经 su 打包：rootfs 下的挂载检查在计划时做一次、在 tar 前的同一个 su 脚本里再做一次（与 tar 同一挂载命名空间、同一拼写规则），计划与打包之间落进来的挂载让导出如实失败而不是混进包里——tar 自身没有能挡住同设备绑定的选项，ruri 的挂载一旦落在遍历里就会被打进包。
 - 导出的 `.tar.zst` 是标准 zstd 帧（zstd-jni，级别 9，帧带校验和）：libzstd 把输入切成作业分给空闲核并行压缩，仍是单个标准帧，任何 zstd 解码器都能打开；帧校验和承担原来 xz CRC64 的完整性作用。单线程 xz 编码约 16 MB 内存且只能用一个核，约 1 GB 的 rootfs 要压几分钟；zstd 多 worker 在同等设备上是秒级，内存每 worker 数 MB。级别取 9：设备实测它是总耗时仍比级别 3 多不超过约 5% 的最高档，文件再小约一成；级别 12 只多省约 2 MB 却明显更慢。导入端对 `.tar.xz`、`.tar.gz`、`.tar.bz2` 与未压缩 tar 的兼容不变。

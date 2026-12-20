@@ -224,7 +224,7 @@ internal fun EnvironmentDetails(
             environment.status != EnvironmentStatus.Starting
         ) {
             exportAfterStop = false
-            exportPicker.launch(backupFilename(name))
+            exportPicker.launch(backupFilename(name, environment.runtime))
         }
     }
     val running = environment.status == EnvironmentStatus.Running || environment.status == EnvironmentStatus.Ready
@@ -235,7 +235,7 @@ internal fun EnvironmentDetails(
         if (exportBusy) {
             confirmStopExport = true
         } else {
-            exportPicker.launch(backupFilename(name))
+            exportPicker.launch(backupFilename(name, environment.runtime))
         }
     }
 

@@ -574,12 +574,13 @@ class EnvironmentExporterTest {
         val cIndex = tarArgs.indexOf("-C")
         assertEquals("/data/data/com.termux/files", tarArgs[cIndex + 1])
         assertEquals(
-            listOf("usr", "home", "zerotermux-next.json"),
+            listOf("usr", "home", "xinhao_system.infoJson"),
             tarArgs.drop(cIndex + 2),
         )
         // --transform restores the original backup layout's member prefix.
         assertTrue(tarArgs.contains("s,^usr,data/data/com.termux/files/usr,"))
         assertTrue(tarArgs.contains("s,^home,data/data/com.termux/files/home,"))
+        assertTrue(tarArgs.contains("s,^xinhao_system.infoJson,data/data/com.termux/files/xinhao_system.infoJson,"))
         // The bound helper library mountpoint is excluded from the archive.
         assertTrue(tarArgs.contains("--exclude=usr/opt/zerotermux/lib"))
         // envDir is bound at the com.termux files dir so the -C target resolves.
@@ -588,6 +589,33 @@ class EnvironmentExporterTest {
             binds.contains(
                 "${File(filesDir, "environments/98").path}:/data/data/com.termux/files",
             ),
+        )
+    }
+
+    @Test
+    fun termuxExportIsAGzipTarLikeTheOriginalsAndLeavesNoScratchBehind() = runBlocking {
+        termuxEnv()
+        val tar = tarBytes(listOf("data/data/com.termux/files/usr/bin/x" to byteArrayOf(1)))
+        val recording = exporter(launch = { FakeProcess(tar, eof = true) })
+        val target = File(filesDir, "termux.tar.gz")
+        val ok = recording.export(termuxEnvironment(), "Termux", { FileOutputStream(target) }, { true })
+        assertTrue("export state: ${recording.states.value}", ok)
+        // gzip, not zstd: the original app restores only tar.gz, tar.bz2 and tar.xz.
+        val magic = target.readBytes().take(2).map { it.toInt() and 0xFF }
+        assertEquals(listOf(0x1F, 0x8B), magic)
+        assertEquals(tar.toList(), java.util.zip.GZIPInputStream(target.inputStream()).readBytes().toList())
+        assertFalse(File(filesDir, "environments/98/xinhao_system.infoJson").exists())
+        assertFalse(File(filesDir, "environments/98/zerotermux-next.json").exists())
+    }
+
+    @Test
+    fun termuxInfoFileIsWrittenLikeGsonWritesTheOriginalsBean() {
+        // 2026-05-30 12:43:07 in the zone the formatter uses.
+        val created = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT)
+            .parse("2026-05-30 12:43:07")!!.time
+        assertEquals(
+            """{"systemName":"Old \u0027Phone\u0027 \"x\"","dir":"/data/data/com.termux/files","time":"2026-05-30 12:43:07"}""",
+            termuxInfoJson("Old 'Phone' \"x\"", created),
         )
     }
 
