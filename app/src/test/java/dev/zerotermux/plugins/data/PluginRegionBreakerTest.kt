@@ -140,7 +140,7 @@ class PluginRegionBreakerTest {
         val breaker = breaker()
         breaker.observe(failed, failed, failed)
         breaker.observe(failed, failed, id = "dev.example.b")
-        breaker.retain(setOf("dev.example.b"))
+        breaker.forget(plugin)
         assertTrue(breaker.suspensions.value.isEmpty())
         // Its counts went with it: a reinstall starts clean, while an installed plugin keeps its own.
         breaker.observe(failed, id = plugin)
