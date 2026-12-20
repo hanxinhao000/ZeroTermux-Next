@@ -6,7 +6,10 @@ import android.system.Os
 import android.system.OsConstants
 import android.system.StructPollfd
 import android.util.Log
+import dev.zerotermux.runtime.ChrootBind
 import dev.zerotermux.runtime.LaunchSpec
+import dev.zerotermux.runtime.guestDirectoryOf
+import dev.zerotermux.runtime.realDirectoryBinds
 import dev.zerotermux.terminal.ObservableTransport
 import dev.zerotermux.terminal.SessionFanout
 import dev.zerotermux.terminal.SessionObserver
@@ -134,6 +137,8 @@ internal class PtyProcess private constructor(
     /** The child's pid; the environment backend reads it for /proc run stats. */
     val pid: Int,
     private val startupScript: File?,
+    /** The engine's bind table, to map the foreground directory back to a guest path. */
+    private val directoryBinds: List<ChrootBind> = emptyList(),
 ) : ObservableTransport {
 
     private val masterFd: Int = fd
@@ -158,6 +163,20 @@ internal class PtyProcess private constructor(
     private val fanout = SessionFanout(this)
 
     override fun attachObserver(): SessionObserver = fanout.attach()
+
+    /**
+     * The guest directory this process's foreground work runs in; null once the process has
+     * exited or when the directory lies outside the engine's binds.
+     */
+    private val realBinds = realDirectoryBinds(directoryBinds)
+
+    fun guestWorkingDirectory(): String? =
+        foregroundHostDirectory(
+            exited = exitStatusFlow.value != null,
+            pid = pid,
+            readStat = ::readProcStat,
+            readCwd = ::readProcCwd,
+        )?.let { guestDirectoryOf(it, realBinds) }
     override val observers: List<SessionObserver> get() = fanout.observers
     override var orderedWriter: (suspend (ByteArray) -> Unit)?
         get() = fanout.orderedWriter
@@ -238,7 +257,7 @@ internal class PtyProcess private constructor(
                 )
                 if (fd < 0) throw IOException(Os.strerror(-fd))
                 return try {
-                    PtyProcess(fd, pidOut[0], startupScript)
+                    PtyProcess(fd, pidOut[0], startupScript, launch.directoryBinds)
                 } catch (t: Throwable) {
                     // The child is running but its master fd could not be wrapped.
                     nativeKill(pidOut[0], OsConstants.SIGKILL)

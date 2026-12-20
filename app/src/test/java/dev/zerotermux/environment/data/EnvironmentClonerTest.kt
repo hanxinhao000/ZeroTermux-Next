@@ -108,7 +108,7 @@ class EnvironmentClonerTest {
         override fun stop(id: Long) = Unit
         override fun repair(id: Long) = Unit
         override fun openSession(id: Long): Long? = null
-        override fun newSession(id: Long, title: String?, origin: RegionCallOrigin): Long? = null
+        override fun newSession(id: Long, title: String?, origin: RegionCallOrigin, fromSession: Long?): Long? = null
         override fun closeSession(sessionId: Long) = Unit
         override fun touchSession(sessionId: Long) = Unit
         override suspend fun sessionRunningProgram(sessionId: Long): String? = null

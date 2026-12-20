@@ -1,0 +1,163 @@
+chdir: make the kernel follow the guest working directory
+
+chdir(2) and fchdir(2) were emulated only in the tracee's virtual
+working directory (fs->cwd) and voided for the kernel, so the real one
+stayed where PRoot was launched and /proc/<pid>/cwd of a guest process
+told nothing about where the guest is.
+
+Let the kernel run a chdir(2) on the translated host path instead (an
+fchdir(2) becomes that chdir(2)), and move the virtual working directory
+only once the kernel agreed, in the sysexit stage: a refusal of the
+kernel is now the guest's result and leaves the working directory as
+is.  PRoot itself still resolves every relative path against the
+virtual one, so only what reads the real working directory sees the
+difference: the host path of a directory below a binding is now given
+by /proc/<pid>/cwd, which the app turns back into a guest path.
+
+diff --git a/src/syscall/enter.c b/src/syscall/enter.c
+index a117cb5..934d8df 100644
+--- a/src/syscall/enter.c
++++ b/src/syscall/enter.c
+@@ -2724,6 +2724,7 @@ int translate_syscall_enter(Tracee *tracee)
+ 	case PR_fchdir:
+ 	case PR_chdir: {
+ 		struct stat statl;
++		char host_path[PATH_MAX];
+ 		char *tmp;
+ 
+ 		/* The ending "." ensures an error will be reported if
+@@ -2783,6 +2784,11 @@ int translate_syscall_enter(Tracee *tracee)
+ 		 * just like it is done for cwd.
+ 		 */
+ 
++		/* detranslate_path() works in place: keep the host path
++		 * for the kernel.  */
++		strcpy(host_path, path);
++		chop_finality(host_path);
++
+ 		status = detranslate_path(tracee, path, NULL);
+ 		if (status < 0)
+ 			break;
+@@ -2790,20 +2796,23 @@ int translate_syscall_enter(Tracee *tracee)
+ 		/* Remove the trailing "/" or "/.".  */
+ 		chop_finality(path);
+ 
+-		tmp = talloc_strdup(tracee->fs, path);
++		tmp = talloc_strdup(tracee, path);
+ 		if (tmp == NULL) {
+ 			status = -ENOMEM;
+ 			break;
+ 		}
+-		TALLOC_FREE(tracee->fs->cwd);
+-		TALLOC_FREE(tracee->fs->covered_cwd);
+-
+-		tracee->fs->cwd = tmp;
+-		talloc_set_name_const(tracee->fs->cwd, "$cwd");
+-
+-		poke_reg(tracee, SYSARG_RESULT, 0);
+-		set_sysnum(tracee, PR_void);
+-		status = 0;
++		TALLOC_FREE(tracee->pending_cwd);
++		tracee->pending_cwd = tmp;
++
++		/* The kernel changes the real working directory too, to
++		 * the host path of the new one, so that /proc/<pid>/cwd
++		 * of the tracee tells where the guest is.  The guest
++		 * working directory is only updated once the kernel
++		 * agreed, see the sysexit stage.  */
++		if (syscall_number == PR_fchdir)
++			set_sysnum(tracee, PR_chdir);
++
++		status = set_sysarg_path(tracee, host_path, SYSARG_1);
+ 		break;
+ 	}
+ 
+diff --git a/src/syscall/exit.c b/src/syscall/exit.c
+index 3d16457..19f34c0 100644
+--- a/src/syscall/exit.c
++++ b/src/syscall/exit.c
+@@ -353,6 +353,21 @@ void translate_syscall_exit(Tracee *tracee)
+ 
+ 	case PR_fchdir:
+ 	case PR_chdir:
++		/* The kernel changed the real working directory, see
++		 * enter.c: the guest one follows when it succeeded.  */
++		if (tracee->pending_cwd != NULL) {
++			if ((int) syscall_result >= 0) {
++				TALLOC_FREE(tracee->fs->cwd);
++				TALLOC_FREE(tracee->fs->covered_cwd);
++				tracee->fs->cwd = talloc_steal(tracee->fs, tracee->pending_cwd);
++				talloc_set_name_const(tracee->fs->cwd, "$cwd");
++				tracee->pending_cwd = NULL;
++			}
++			else
++				TALLOC_FREE(tracee->pending_cwd);
++		}
++		goto end;
++
+ 	/* These syscalls are voided in enter.c; make sure the
+ 	 * tracee always sees a 0 return value even on kernels where
+ 	 * the SYSCALL_AVOIDER trick leaks -ENOSYS through.  */
+diff --git a/src/tracee/tracee.h b/src/tracee/tracee.h
+index 7cc0843..72ed936 100644
+--- a/src/tracee/tracee.h
++++ b/src/tracee/tracee.h
+@@ -384,6 +384,10 @@ typedef struct tracee {
+ 	 * (before that execve) when tracking @no_new_privs. */
+ 	bool seen_execve;
+ 
++	/* The guest working directory chdir(2) or fchdir(2) is about to
++	 * set, once the kernel has changed the real one.  */
++	char *pending_cwd;
++
+ 	/**********************************************************************
+ 	 * Shared or private resources, depending on the CLONE_FS/VM flags.   *
+ 	 **********************************************************************/
+diff --git a/tests/test-cd3d1ac5.sh b/tests/test-cd3d1ac5.sh
+new file mode 100644
+index 0000000..9b34853
+--- /dev/null
++++ b/tests/test-cd3d1ac5.sh
+@@ -0,0 +1,42 @@
++if [ -z `which sh` ] || [ -z `which mkfifo` ] || [ -z `which mktemp` ]; then
++    exit 125;
++fi
++
++# chdir(2) and fchdir(2) used to be emulated only in PRoot's own notion
++# of the working directory: the tracee's real one stayed where PRoot
++# was launched, so /proc/<pid>/cwd told nothing about where the guest
++# is.  It now follows, as the host path of the guest directory.
++
++D=$(cd $(mktemp -d) && pwd -P)
++mkdir ${D}/sub
++mkfifo ${D}/fifo
++GUEST=/zt-cwd-guest
++
++${PROOT} -b ${D}/sub:${GUEST} sh -c "cd ${GUEST} && echo \$\$ > ${D}/pid && read x < ${D}/fifo && cd .. && pwd > ${D}/up" &
++BACKGROUND=$!
++# A failed check must not leave the guest waiting for the fifo.
++trap "kill ${BACKGROUND} 2> /dev/null || true; rm -rf ${D}" EXIT
++
++# Wait for the guest shell to be in its directory.
++for i in 1 2 3 4 5 6 7 8 9 10; do
++    test -s ${D}/pid && break
++    sleep 1
++done
++test -s ${D}/pid
++
++# The real working directory of the guest process is the host directory.
++test "$(readlink /proc/$(cat ${D}/pid)/cwd)" = "${D}/sub"
++
++echo go > ${D}/fifo
++wait ${BACKGROUND}
++
++# Relative paths still resolve against the guest directory.
++test "$(cat ${D}/up)" = "/"
++
++# A directory that does not exist leaves the working directory alone.
++${PROOT} -b ${D}/sub:${GUEST} sh -c "cd ${GUEST}; cd ${GUEST}/missing 2> /dev/null; pwd" | grep -x ${GUEST}
++
++# A file is not a directory.
++touch ${D}/sub/file
++${PROOT} -b ${D}/sub:${GUEST} sh -c "cd ${GUEST}; cd ${GUEST}/file 2> /dev/null; pwd" | grep -x ${GUEST}
++

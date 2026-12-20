@@ -70,6 +70,7 @@ import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.feedStdinScript
 import dev.zerotermux.terminal.data.RealSessions
+import dev.zerotermux.terminal.data.newSessionDirectory
 import dev.zerotermux.terminal.data.SessionHost
 import java.io.File
 import java.io.IOException
@@ -265,6 +266,7 @@ internal class RealEnvironmentBackend(
                 refresh()
             }
         }
+        scope.launch { clearTermuxTmpWhenSessionsEnd() }
         sessions.onSessionOpened = { sessionId, envId ->
             currentEnvironment(envId)?.let { env ->
                 val session = terminals.firstOrNull { it.id == sessionId }
@@ -568,7 +570,7 @@ internal class RealEnvironmentBackend(
         return existing.id
     }
 
-    override fun newSession(id: Long, title: String?, origin: RegionCallOrigin): Long? {
+    override fun newSession(id: Long, title: String?, origin: RegionCallOrigin, fromSession: Long?): Long? {
         if (synchronized(lock) { id in deletingIds }) return null
         // Same export gate as start(): a session record on a Ready environment
         // spawns through SessionHost.transport without ever passing start().
@@ -579,6 +581,9 @@ internal class RealEnvironmentBackend(
         // spawns ruri straight from the record and never passes through start().
         if (chrootRestorePending(environmentDir(env), env.runtime)) return null
         val now = System.currentTimeMillis()
+        // Official termux-app starts a new session where the current one's shell works. Only
+        // a Termux session of this environment that the caller names counts as current.
+        val source = fromSession?.takeIf { env.runtime == RuntimeKind.Termux && terminalsOf(id).any { s -> s.id == it } }
         val session = TerminalSession(
             id = nextSessionId(),
             environmentId = id,
@@ -587,6 +592,7 @@ internal class RealEnvironmentBackend(
             lastCommand = null,
             lastActiveAt = now,
             title = title,
+            workingDirectory = newSessionDirectory(source) { sessions.startDirectoryFrom(it) },
         )
         terminals += session
         markUsed(id, now)
@@ -628,6 +634,24 @@ internal class RealEnvironmentBackend(
                 "session",
                 JSONObject().put("id", session.id).put("environmentId", env.id).apply { session.title?.let { put("title", it) } },
             )
+        }
+    }
+
+    /**
+     * Official clears `$PREFIX/tmp` when its service goes away, which is when the last session
+     * is gone; here that is each Termux environment losing its last session record, so one
+     * environment's cleanup never touches another's files.
+     */
+    private suspend fun clearTermuxTmpWhenSessionsEnd() {
+        var active = emptySet<Long>()
+        snapshot.collect { state ->
+            val termuxIds = state.environments.filter { it.runtime == RuntimeKind.Termux }.map { it.id }.toSet()
+            val now = state.terminals.map { it.environmentId }.filter { it in termuxIds }.toSet()
+            val idle = active - now
+            active = now
+            if (idle.isNotEmpty()) {
+                withContext(Dispatchers.IO) { idle.forEach { clearTermuxTmpDir(filesDir, it) } }
+            }
         }
     }
 

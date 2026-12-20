@@ -190,6 +190,15 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+        <!-- termux-reload-settings, Termux:Styling and termux-setup-storage; the senders share the app's uid. -->
+        <receiver
+            android:name=".terminal.data.TermuxReloadReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="dev.zerotermux.app.reload_style" />
+                <action android:name="dev.zerotermux.app.request_storage_permissions" />
+            </intent-filter>
+        </receiver>
         <!-- Only reachable through the PendingIntent a pin request hands the launcher. -->
         <receiver
             android:name=".plugins.data.PluginEntryPinReceiver"

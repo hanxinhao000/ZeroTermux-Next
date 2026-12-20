@@ -271,6 +271,7 @@ internal fun ZeroTermuxApp(
     val keyActions = model.keyActions
     val permissionStates = rememberPermissionStates()
     val requestPermission = rememberPermissionRequester()
+    TermuxStorageHost(requestPermission)
     val dismissedReminders by model.permissionReminders.dismissed.collectAsStateWithLifecycle()
     val missingPermissions = AppPermission.entries.filter { it.checkable && permissionStates[it] == false }
     val remindPermissions = missingPermissions.filter { it.remind && it.name !in dismissedReminders }
@@ -387,7 +388,9 @@ internal fun ZeroTermuxApp(
         CatalogState.Unconfigured -> PluginCatalogState.Unconfigured
     }
     val customColors by model.plugins.customColors.collectAsStateWithLifecycle()
+    val termuxStyle by rememberTermuxStyle(environment?.id, environment?.runtime == RuntimeKind.Termux)
     val terminalColors = BuiltInSchemes.resolve(colorSelection, colorSchemes, customColors)
+        .withTermuxColors(termuxStyle?.colors)
     val terminalFontSize by model.plugins.fontSize.collectAsStateWithLifecycle()
     val terminalA11yControls by model.plugins.accessibilityControls.collectAsStateWithLifecycle()
     val terminalBellVibrate by model.bellVibrate.collectAsStateWithLifecycle()
@@ -1265,7 +1268,10 @@ internal fun ZeroTermuxApp(
                             model.backend.touchSession(key.toLong())
                             nav.terminalSessionId = key.toLong()
                         },
-                        onNew = { model.backend.newSession(terminalEnvironment.id)?.let { nav.terminalSessionId = it } },
+                        onNew = {
+                            model.backend.newSession(terminalEnvironment.id, fromSession = nav.terminalSessionId)
+                                ?.let { nav.terminalSessionId = it }
+                        },
                         sessionRunningProgram = { key ->
                             key.toLongOrNull()?.let { model.backend.sessionRunningProgram(it) }
                         },

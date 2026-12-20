@@ -53,13 +53,13 @@ internal object ProotLaunch {
         )
         guestEnv.putAll(extraEnv)
 
-        val argv = mutableListOf(
-            "--kill-on-exit",
-            "-b", "$termuxDir/usr:$TERMUX_PREFIX",
-            "-b", "$termuxDir/home:$TERMUX_HOME",
-            "-b", "$termuxDir/tcache:$TERMUX_CACHE",
-        )
-        for (bind in binds) {
+        val allBinds = listOf(
+            ChrootBind("$termuxDir/usr", TERMUX_PREFIX),
+            ChrootBind("$termuxDir/home", TERMUX_HOME),
+            ChrootBind("$termuxDir/tcache", TERMUX_CACHE),
+        ) + binds
+        val argv = mutableListOf("--kill-on-exit")
+        for (bind in allBinds) {
             require(bind.hostPath.startsWith("/")) {
                 "bind host path must be absolute: ${bind.hostPath}"
             }
@@ -81,6 +81,7 @@ internal object ProotLaunch {
             argv,
             prootEnvironment(paths, suPassthroughPaths(suPath)),
             paths.filesDir,
+            directoryBinds = allBinds,
         )
     }
 

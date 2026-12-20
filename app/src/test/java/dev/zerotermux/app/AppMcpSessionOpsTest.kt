@@ -375,7 +375,7 @@ class AppMcpSessionOpsTest {
             calls += "repair:$id"
         }
         override fun openSession(id: Long): Long? = null
-        override fun newSession(id: Long, title: String?, origin: RegionCallOrigin): Long? {
+        override fun newSession(id: Long, title: String?, origin: RegionCallOrigin, fromSession: Long?): Long? {
             if (refuseSession) return null
             calls += "newSession:$id:${title.orEmpty()}"
             val session = TerminalSession(
