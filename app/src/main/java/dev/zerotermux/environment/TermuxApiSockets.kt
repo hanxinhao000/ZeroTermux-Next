@@ -45,3 +45,28 @@ internal object ApiSocketTransactions {
     const val SEND_DESCRIPTOR = 2
     const val RELEASE = 3
 }
+
+/**
+ * The termux-api methods that need the Termux:API plugin to be visible while they run. The
+ * plugin does not share this app's uid, so it is a background app when a command arrives, and the
+ * system then refuses it the camera, the microphone, the location, the clipboard and starting an
+ * activity. The main app is in front, so it starts the plugin's transparent relay activity
+ * instead of sending the broadcast, and the plugin runs the request while that activity is up.
+ *
+ * Taken from the methods of the official Termux:API's receiver that open the camera, record,
+ * locate, read the clipboard, start activities (dialogs, pickers, the share sheet, settings, the
+ * fingerprint prompt, NFC, calls) or ask for a runtime permission.
+ */
+internal object TermuxApiForeground {
+    /** The relay activity in the plugin, which sends the request to the plugin's own receiver. */
+    const val RELAY_CLASS = "com.termux.api.activities.ForegroundRelayActivity"
+
+    private val METHODS = setOf(
+        "Brightness", "CallLog", "CameraPhoto", "Clipboard", "ContactList", "Dialog", "Fingerprint",
+        "InfraredFrequencies", "InfraredTransmit", "Location", "MicRecorder", "Nfc", "NotificationList",
+        "SAF", "Share", "SmsInbox", "SmsSend", "SpeechToText", "StorageGet", "TelephonyCall",
+        "TelephonyCellInfo", "TelephonyDeviceInfo", "Torch", "Usb", "WifiScanInfo",
+    )
+
+    fun needsForeground(method: String?): Boolean = method in METHODS
+}

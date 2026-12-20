@@ -13,6 +13,8 @@ import android.system.ErrnoException
 import android.system.Os
 import android.util.Log
 import androidx.core.content.ContextCompat
+import dev.zerotermux.environment.TermuxApiForeground
+import dev.zerotermux.environment.TermuxApiSocketIntents
 import dev.zerotermux.environment.data.TermuxApiSocketBrokers
 import dev.zerotermux.environment.data.TermuxFileBroker
 import dev.zerotermux.environment.data.TermuxFileBrokers
@@ -114,7 +116,12 @@ private fun executeAm(context: Context, command: AmCommand): AmResult {
             AmVerb.START_SERVICE -> startService(context, intent, shown, foreground = false)
             AmVerb.START_FOREGROUND_SERVICE -> startService(context, intent, shown, foreground = true)
             AmVerb.BROADCAST -> {
-                context.sendBroadcast(intent)
+                val relay = relayIntent(command, intent)
+                if (relay != null) {
+                    context.startActivity(relay)
+                } else {
+                    context.sendBroadcast(intent)
+                }
                 AmResult(0, "Broadcasting: $shown\n", "")
             }
         }
@@ -145,6 +152,31 @@ private fun startService(context: Context, intent: Intent, shown: String, foregr
     } else {
         AmResult(0, "Starting service: $shown\n", "")
     }
+}
+
+/**
+ * The component of the plugin's relay activity for a termux-api call that needs the plugin to be
+ * visible (see [TermuxApiForeground]), or null for any other command. Only calls that carry a
+ * socket lease are relayed: those are the ones the main app brokered for its own plugin.
+ */
+internal fun relayComponent(command: AmCommand): String? {
+    if (command.verb != AmVerb.BROADCAST) return null
+    val method = command.extras.firstOrNull { it.key == "api_method" }?.value
+    if (!TermuxApiForeground.needsForeground(method)) return null
+    if (command.extras.none { it.key == TermuxApiSocketIntents.LEASE_EXTRA }) return null
+    val plugin = (command.component?.substringBefore('/') ?: command.packageName) ?: return null
+    return "$plugin/${TermuxApiForeground.RELAY_CLASS}"
+}
+
+/** The activity start that carries [intent]'s extras to the relay, or null when the call is not relayed. */
+private fun relayIntent(command: AmCommand, intent: Intent): Intent? {
+    val component = relayComponent(command) ?: return null
+    return Intent()
+        .setComponent(ComponentName.unflattenFromString(component))
+        .putExtras(intent)
+        .addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS,
+        )
 }
 
 /** The intent [command] describes. Throws [IllegalArgumentException] for a value the system cannot take. */
