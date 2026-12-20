@@ -251,6 +251,15 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 - `write()` 与界面、AI 的输入走同一条 `OrderedTransport` 写队列，不交错半条；`resize()` 只记录该观察者报告的尺寸（`reportedSize`），会话尺寸仍以应用界面为准，`sessionSize` 是当前实际尺寸。尺寸协商策略留给后面的服务端单。
 - `SessionHost.transport(sessionId)` 按会话 id 取 `ObservableTransport`，已结束的会话仍可取，晚到的观察者能读到最后一屏。
 
+## 插件的会话接入
+
+Termux:Float 的悬浮窗和终端视图在插件里，会话（pty 与 shell）在主程序里运行。主程序的 `TerminalSessionAccessService`（`terminal/data/`）是绑定服务（Messenger），受签名级权限 `dev.zerotermux.permission.PLUGIN_SESSIONS` 保护，只有同一把密钥签名的插件能绑定，清单里 `exported="true"` 但没有这把权限的应用绑不上。它只做 Binder 包装，会话本身与应用里其他会话一样是 `SessionHost` 的会话，输出与输入走上一节的会话观察者（`SessionAccessBridge` 接 `attachObserver()`）。
+
+- 消息（`SessionAccessProtocol`，数字只增不改）：插件发 `MSG_OPEN`（1，`arg1` 列数、`arg2` 行数，`replyTo` 为插件自己的 Messenger）、`MSG_RESIZE`（2）、`MSG_CLOSE`（3）；服务回 `MSG_OPENED`（101，数据里的 `stream` 是一对套接字的远端）、`MSG_FAILED`（102，`arg1` 为 1 没有默认的 Termux 环境、2 环境不能启动会话）、`MSG_EXITED`（103，`arg1` 为退出状态，最后一个输出字节写完之后才发）。尺寸夹在 4×2 到 1000×1000 之间。
+- 字节流：服务端先写保留的屏幕（观察者的快照），再写此后每个输出字节；插件写进去的字节经观察者的有序写入进到会话，与应用界面、AI 的输入同一条队列。流是阻塞的套接字，插件读得慢就推回到观察者的有界缓冲，缓冲溢出只切断这一个插件（服务发 `MSG_EXITED`，状态 1，并关闭这个会话），不阻塞会话。
+- 会话建在默认 Termux 环境（最近有会话的 Termux 环境，`defaultTermuxEnvironment`）里，登录 shell 与应用里新开的会话一致；它不出现在应用的会话列表里，id 取 2 的 52 次方以上的区间，不与应用的会话相撞。每个插件同时一个会话，再发 `MSG_OPEN` 会换掉前一个；插件关闭（`MSG_CLOSE`）、进程消失、流关闭或会话退出时，主程序关闭会话并收回观察者。
+- 插件侧：`MainAppSession`（Float 的补丁 0004）绑定服务、收发字节流；termux-shared 的 `TerminalSession` 在远程模式下（补丁 0005）不创建子进程，输入与尺寸交给 `RemoteLink`，输出经 `appendRemoteOutput` 喂进模拟器，屏幕尺寸出来之前收到的输出先缓存。悬浮窗的字体、颜色与 `termux.properties` 读不到环境里的文件，用插件自己的默认值。
+
 ## 问题报告
 
 不是用户造成的错误旁边提供“发送问题报告”，用户在预览页确认后才上传；网络不通、密码或密钥错误、地址或配置写错、存储空间不足这类用户能自己处理的错误不提供，提示本身写明怎么做。崩溃报告同样先存本机、下次打开询问，绝不自动发送，也没有统计和遥测。
@@ -281,6 +290,6 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 
 - 同步完成必须通过构建、架构检查、单元测试和该上游登记的验证；涉及运行核心的上游还要在设备上执行实测清单。
 - 上游会删除旧版本（Termux 源通常只保留最新版），同步流程把锁定版本的产物存到本项目的发布页，构建优先使用存档；GPL 要求的对应源码也因此有固定位置。
-- Termux 官方插件（API、Boot、Widget、Float、Tasker、Styling）不并入应用，保持独立 APK：`prepare` 取固定提交的源码、打 `upstream/patches/termux-<名称>/` 的补丁（应用 ID 改为 `dev.zerotermux.*`、名称与图标换成我们的）、用各自的 Gradle 构建未签名 APK，与官方 `com.termux.*` 共存；签名在发布流程里做。插件在环境外运行，不能直接读写终端环境的文件：文件经主程序转交，termux-api 的文件命令用 `ZeroTermuxFiles` 打开主程序授予的 content URI，Widget 与 Tasker 的脚本目录经 `listDirectory` 列出，Boot 开机后向主程序发 `dev.zerotermux.action.BOOT_SCRIPTS` 由主程序执行，Float 不自带终端而经主程序启动会话；错误通知的 PendingIntent 用插件自己的包名创建。细节见 [upstreams.md](upstreams.md)。
+- Termux 官方插件（API、Boot、Widget、Float、Tasker、Styling）不并入应用，保持独立 APK：`prepare` 取固定提交的源码、打 `upstream/patches/termux-<名称>/` 的补丁（应用 ID 改为 `dev.zerotermux.*`、名称与图标换成我们的）、用各自的 Gradle 构建未签名 APK，与官方 `com.termux.*` 共存；签名在发布流程里做。插件在环境外运行，不能直接读写终端环境的文件：文件经主程序转交，termux-api 的文件命令用 `ZeroTermuxFiles` 打开主程序授予的 content URI，Widget 与 Tasker 的脚本目录经 `listDirectory` 列出，Widget 的图标经 `shortcut-icons` 取，Tasker 不检查工作目录（由主程序在任务运行时解析），Boot 开机后向主程序发 `dev.zerotermux.action.BOOT_SCRIPTS` 由主程序执行，Float 的悬浮窗与终端视图留在插件里，会话在主程序里运行，插件经会话接入服务收发（见“插件的会话接入”）；错误通知的 PendingIntent 用插件自己的包名创建。细节见 [upstreams.md](upstreams.md)。
 - 新增上游时，同一个提交里加上登记文件。
 - 不采用：每个上游各写各的脚本（入口分散）；只用 Renovate、Dependabot（覆盖不了 Termux 包、初始文件包和 rootfs，可以以后与本流程并存，用于标准依赖）。
