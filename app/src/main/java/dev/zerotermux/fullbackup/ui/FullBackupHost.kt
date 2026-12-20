@@ -4,6 +4,15 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Surface
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -12,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -93,6 +101,7 @@ private class Typed {
     var confirm by mutableStateOf("")
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FullBackupDialog(
     shown: FullBackupState?,
@@ -110,51 +119,55 @@ private fun FullBackupDialog(
         is FullBackupState.ImportPassphrase, is FullBackupState.ImportConfirm -> actions.onCancel
         else -> actions.onDismiss
     }
-    AlertDialog(
+    // A custom panel instead of AlertDialog: there the buttons are pinned below the body, and with the
+    // keyboard up in landscape at a large font that leaves a strip too small to reach a field. Here the
+    // title, fields and buttons scroll as one and the panel gives way to the keyboard.
+    Dialog(
         onDismissRequest = { if (closable) onClose() },
-        // The window is edge to edge and does not resize for the keyboard by itself, so the dialog takes the
-        // keyboard's height off its own room; the body scrolls and the buttons stay in view above it.
-        modifier = Modifier.imePadding(),
         properties = DialogProperties(
             dismissOnBackPress = closable,
             dismissOnClickOutside = false,
             decorFitsSystemWindows = false,
         ),
-        title = {
-            StateSwap(targetState = shown, contentKey = ::panelKey, label = "full backup title") { panel ->
-                Text(titleText(panel))
-            }
-        },
-        text = {
-            // The scroll sits outside the swap: inside it the cross-fade lays the panel out without the
-            // dialog's height limit, so a tall panel pushed the buttons off a landscape or large-text screen.
+    ) {
+        Surface(
+            modifier = Modifier.imePadding().widthIn(min = 280.dp, max = 560.dp),
+            shape = AlertDialogDefaults.shape,
+            color = AlertDialogDefaults.containerColor,
+            tonalElevation = AlertDialogDefaults.TonalElevation,
+        ) {
             StateSwap(
                 targetState = shown,
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 contentKey = ::panelKey,
-                label = "full backup body",
+                label = "full backup panel",
             ) { panel ->
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Body(panel, typed, actions, onSubmitExport = onExportAsked)
+                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        titleText(panel),
+                        modifier = Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Body(panel, typed, actions, onSubmitExport = onExportAsked)
+                    }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    ) {
+                        when (panel) {
+                            null -> ActionTextButton(onClick = onExportCanceled) { Text(stringResource(R.string.cancel)) }
+                            is FullBackupState.ImportPassphrase, is FullBackupState.ImportConfirm ->
+                                ActionTextButton(onClick = actions.onCancel) { Text(stringResource(R.string.cancel)) }
+                            else -> Unit
+                        }
+                        ConfirmButton(panel, typed, actions, onSubmitExport = onExportAsked)
+                    }
                 }
             }
-        },
-        dismissButton = {
-            StateSwap(targetState = shown, contentKey = ::panelKey, label = "full backup dismiss") { panel ->
-                when (panel) {
-                    null -> ActionTextButton(onClick = onExportCanceled) { Text(stringResource(R.string.cancel)) }
-                    is FullBackupState.ImportPassphrase, is FullBackupState.ImportConfirm ->
-                        ActionTextButton(onClick = actions.onCancel) { Text(stringResource(R.string.cancel)) }
-                    else -> Unit
-                }
-            }
-        },
-        confirmButton = {
-            StateSwap(targetState = shown, contentKey = ::panelKey, label = "full backup confirm") { panel ->
-                ConfirmButton(panel, typed, actions, onSubmitExport = onExportAsked)
-            }
-        },
-    )
+        }
+    }
 }
 
 @Composable
