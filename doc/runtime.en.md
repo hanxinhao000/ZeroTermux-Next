@@ -94,6 +94,18 @@ Not adopted:
 
 To be verified: whether distributions installed with proot-distro by original users import correctly; whether the first `apt upgrade` succeeds after importing a very old backup.
 
+## Full data package
+
+A full data package is the app's own whole-data backup, separate from the environment backups above. Only this app's full packages are accepted here; original ZeroTermux and Termux backups go through environment import, and choosing the wrong file reports "This is not a full data package".
+
+- Layout: the 8-byte magic `ZTFULL01`, a 4-byte big-endian length and a UTF-8 JSON header, then encrypted chunks, the last of which is marked final.
+- The header JSON holds `format` (`zerotermux-full-backup`), `schema` (1 today), the writing app's `appVersion`, the oldest app that can read the package as `requiredAppVersion`, the creation time, the KDF (PBKDF2-HMAC-SHA256) and its iteration count, a 16-byte salt, an 8-byte random nonce prefix, and the chunk size. The raw header bytes are the additional authenticated data of every chunk, so an edited header fails the chunks.
+- The user sets the passphrase; nothing stores it. Each package derives its key from a fresh salt, with the same iteration count as the sync key file (210000).
+- The plaintext is a ustar archive with PAX extension records for paths longer than 100 bytes and files larger than 8 GiB, followed by a trailer: `format` (`zerotermux-full-backup-trailer`), the archive's SHA-256, its entry count and its byte count. On restore all three must match what was read, or the restore reports a checksum mismatch.
+- Chunks hold 1 MiB of plaintext and are encrypted with AES-GCM. The nonce is the prefix plus the chunk counter; the additional authenticated data is the header plus a final-chunk flag. A stream cut before the final chunk, cut inside a chunk, or followed by extra bytes is detected. A failed tag on the first chunk reports "the passphrase is wrong, or the package is damaged"; a failed tag on a later chunk reports damage.
+- Refused: a file that is not a full package; a schema newer than this app reads; a `requiredAppVersion` newer than this app (the message names the version needed); entry paths that are absolute or contain `..`; entries that would be written through a symbolic link. Restore writes into a staging directory and swaps it in only after every check passes, so a failure leaves the original data untouched.
+- The archive holds regular files, directories and symbolic links. Hard links, device files and sockets are not written. Only the nine permission bits are stored; owner and group are recorded in the archive, and restored files belong to this app.
+
 ## App sync
 
 App configuration and SSH private keys can sync to the user's own storage. Syncing is triggered manually from the interface; configuration can also be uploaded automatically under the "Automatic sync" rules below when the app returns to the foreground. What syncs:
