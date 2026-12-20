@@ -21,7 +21,7 @@ class TermuxAmSocketServerTest {
     @Test
     fun socketLivesInTheEnvironmentDirectoryUnderTheOfficialPackageName() {
         val file = amSocketFile(File("/data/app/files"), 7)
-        assertEquals("/data/app/files/environments/7/apps/com.termux/termux-am/am.sock", file.path.replace('\\', '/'))
+        assertEquals("/data/app/files/environments/7/files/apps/com.termux/termux-am/am.sock", file.path.replace('\\', '/'))
     }
 
     @Test

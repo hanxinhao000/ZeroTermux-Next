@@ -18,6 +18,7 @@ import dev.zerotermux.environment.TermuxApiSocketIntents
 import dev.zerotermux.environment.data.TermuxApiSocketBrokers
 import dev.zerotermux.environment.data.TermuxFileBroker
 import dev.zerotermux.environment.data.TermuxFileBrokers
+import dev.zerotermux.environment.data.termuxAppsDir
 import dev.zerotermux.environment.data.termuxEnvDir
 import java.io.File
 import java.io.IOException
@@ -29,12 +30,12 @@ import java.nio.charset.StandardCharsets
  * back `exit\0stdout\0stderr\0` (termux-am-socket and AmSocketServer in termux-app master).
  * Only the app's own processes and root may connect; that is the socket's whole access control.
  *
- * One listener per environment, on `apps/com.termux/termux-am/am.sock` in its directory, the
+ * One listener per environment, on `com.termux/termux-am/am.sock` in its files/apps directory, the
  * path the environment's guest sees under the official package name. The listener lives as
  * long as the process: a session's commands need it for as long as the session exists.
  */
 internal fun amSocketFile(filesDir: File, environmentId: Long): File =
-    File(termuxEnvDir(filesDir, environmentId), "apps/com.termux/termux-am/am.sock")
+    File(termuxAppsDir(filesDir, environmentId), "com.termux/termux-am/am.sock")
 
 /** One `am` command's outcome as the client receives it. */
 internal data class AmResult(val exitCode: Int, val stdout: String, val stderr: String)
