@@ -119,6 +119,15 @@ internal data class ManifestProblem(val kind: Kind, val path: String) {
         /** A script is declared on a streaming or surface region. */
         ScriptNotAllowed,
 
+        /**
+         * An `engine` is declared on a region other than the terminal's streams, or on an
+         * entry whose `may` cannot rewrite or drop a chunk.
+         */
+        EngineNotAllowed,
+
+        /** A plugin that runs in the app's engine does not name a GPL-compatible license. */
+        LicenseNotGplCompatible,
+
         /** A static key needs a region declaration that is missing or lacks `modify-result`. */
         RegionNotDeclared,
 

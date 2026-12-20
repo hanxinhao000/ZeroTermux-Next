@@ -3,6 +3,7 @@ package dev.zerotermux.plugins.data
 import dev.zerotermux.plugins.CONTRIBUTION_ID
 import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.InterceptDeclaration
+import dev.zerotermux.plugins.InterceptEngine
 import dev.zerotermux.plugins.InterceptPhase
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.ManifestProblem
@@ -214,6 +215,7 @@ private class V3Reader(private val document: JSONObject) {
         val toolbar = readToolbar(uiIds)
         val decorations = readDecorations(uiIds)
         checkSecretsCapability()
+        checkEngineLicense()
         if (!hasProgram) programUsePaths.forEach { add(Kind.ProgramRequired, it) }
         requireDeclared(settingsEntries.isNotEmpty(), "settingsEntries")
         requireDeclared(layouts.isNotEmpty(), "terminalLayouts")
@@ -536,7 +538,7 @@ private class V3Reader(private val document: JSONObject) {
                 add(Kind.WrongType, path)
                 continue
             }
-            unknown(item, setOf("region", "may", "order", "experimental", "script", "phases"), path)
+            unknown(item, setOf("region", "may", "order", "experimental", "script", "phases", "engine"), path)
             readIntercept(item, path, seen)?.let { result += it }
         }
         return result
@@ -563,6 +565,7 @@ private class V3Reader(private val document: JSONObject) {
             }
         }
         val script = optionalPath(item, "script", "$path.script")
+        val engine = readEngine(item, path, script)
         if (region == null) return null
 
         val declaration = RegionDeclaration(
@@ -578,9 +581,52 @@ private class V3Reader(private val document: JSONObject) {
             add(declarationKind(declarationProblem), path)
         }
         val contract = catalog.find(region)
+        if (engine != null) {
+            checkEngineEntry(item, path, may, contract?.category)
+            return InterceptDeclaration(region, may, order, experimental, script, engine = engine)
+        }
         val phases = readPhases(item, path, script, may, contract?.category)
         if (script == null) checkProgramHandled(region, contract?.category, path)
         return InterceptDeclaration(region, may, order, experimental, script, phases)
+    }
+
+    /** `engine` names how the entry's script runs; it needs the script it runs. */
+    private fun readEngine(item: JSONObject, path: String, script: String?): InterceptEngine? {
+        if (!present(item, "engine")) return null
+        val word = item.opt("engine") as? String
+        val engine = word?.let(InterceptEngine::parse)
+        if (engine == null) {
+            add(if (word == null) Kind.WrongType else Kind.UnknownValue, "$path.engine")
+            return null
+        }
+        if (script == null && !present(item, "script")) add(Kind.MissingField, "$path.script")
+        return engine
+    }
+
+    /**
+     * The engine runs only on the terminal's streams, where a program's round trip is too slow
+     * for typing (plan E6), and there only to rewrite or drop chunks: watching output is what
+     * `stream/chunk` is for. Its script runs for every chunk, so there are no phases.
+     */
+    private fun checkEngineEntry(item: JSONObject, path: String, may: Set<RegionBehavior>, category: RegionCategory?) {
+        if (present(item, "phases")) add(Kind.InvalidPhases, "$path.phases")
+        if (category == null) return
+        if (category != RegionCategory.Streaming) {
+            add(Kind.EngineNotAllowed, "$path.engine")
+        } else if (may.none { it == RegionBehavior.ModifyArgs || it == RegionBehavior.Cancel }) {
+            add(Kind.EngineNotAllowed, "$path.may")
+        }
+    }
+
+    /**
+     * Research D10: a script the app's engine runs calls the host through bindings inside the
+     * app, so the plugin and the app are one program under the GPL and the plugin's license
+     * must be compatible with GPL-3.0.
+     */
+    private fun checkEngineLicense() {
+        if (intercepts.none { it.engine != null }) return
+        val license = document.opt("license") as? String ?: return
+        if (!gplCompatibleLicense(license)) add(Kind.LicenseNotGplCompatible, "license")
     }
 
     private fun readMay(item: JSONObject, path: String): Pair<Set<RegionBehavior>, Int> {
@@ -1122,6 +1168,34 @@ private class V3Reader(private val document: JSONObject) {
     }
 
     // endregion
+}
+
+/**
+ * GPL-3.0 compatible SPDX licenses (the FSF's list of GPL-compatible free software licenses,
+ * as SPDX identifiers). GPL-2.0-only is not among them: it cannot be combined with GPL-3.0.
+ */
+private val GPL_COMPATIBLE_LICENSES = setOf(
+    "GPL-3.0-only", "GPL-3.0-or-later", "GPL-2.0-or-later",
+    "AGPL-3.0-only", "AGPL-3.0-or-later",
+    "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later",
+    "Apache-2.0", "MIT", "MIT-0", "X11", "ISC", "0BSD", "BSD-2-Clause", "BSD-3-Clause",
+    "Zlib", "BSL-1.0", "MPL-2.0", "Artistic-2.0", "Unlicense", "CC0-1.0",
+)
+
+private val LICENSE_WORD_GAP = Regex("\\s+")
+
+/**
+ * Whether the SPDX expression [license] lets the plugin be combined with GPL-3.0: a single
+ * identifier from the list, `A OR B` when any choice is, `A AND B` when every part is.
+ * Parentheses and `WITH` exceptions are not read; such expressions are refused.
+ */
+internal fun gplCompatibleLicense(license: String): Boolean {
+    val words = license.trim().split(LICENSE_WORD_GAP)
+    if (words.size % 2 == 0) return false
+    val ids = words.filterIndexed { i, _ -> i % 2 == 0 }
+    val operators = words.filterIndexed { i, _ -> i % 2 == 1 }.toSet()
+    if (operators.size > 1 || operators.any { it != "OR" && it != "AND" }) return false
+    return if ("OR" in operators) ids.any { it in GPL_COMPATIBLE_LICENSES } else ids.all { it in GPL_COMPATIBLE_LICENSES }
 }
 
 /**

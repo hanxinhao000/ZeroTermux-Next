@@ -37,10 +37,22 @@ internal enum class InterceptPhase(val wireName: String) {
     }
 }
 
+/** What runs an `intercepts` entry's script inside the app instead of a process in the environment. */
+internal enum class InterceptEngine(val wireName: String) {
+    /** The app's JavaScript engine, in an isolated process; only for the terminal's streams. */
+    Js("js"),
+    ;
+
+    companion object {
+        fun parse(value: String): InterceptEngine? = entries.firstOrNull { it.wireName == value }
+    }
+}
+
 /**
  * One `intercepts` entry: the most the plugin may do in [region]. A [script] makes it a static
- * registration handled by one-shot runs of that script in [phases]; without one a running
- * program takes part, or the app reads static data.
+ * registration handled by one-shot runs of that script in [phases], or, with an [engine], by
+ * the app's engine running it for every chunk; without one a running program takes part, or
+ * the app reads static data.
  */
 internal data class InterceptDeclaration(
     val region: RegionId,
@@ -49,6 +61,7 @@ internal data class InterceptDeclaration(
     val experimental: Boolean,
     val script: String? = null,
     val phases: List<InterceptPhase> = emptyList(),
+    val engine: InterceptEngine? = null,
 ) {
     /** The declaration the region registry checks and registers against. */
     fun toRegionDeclaration(): RegionDeclaration =

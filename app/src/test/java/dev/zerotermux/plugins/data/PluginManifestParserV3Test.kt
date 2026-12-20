@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins.data
 
+import dev.zerotermux.plugins.InterceptEngine
 import dev.zerotermux.plugins.ManifestProblem
 import dev.zerotermux.plugins.ManifestProblem.Kind
 import dev.zerotermux.plugins.PageRules
@@ -633,5 +634,97 @@ class PluginManifestParserV3Test {
         assertEquals(RegionOrder.Early, first.order)
         assertTrue(first.experimental)
         assertEquals(other, merged.first { it.region != id })
+    }
+
+    // --- JS engine intercepts ---
+
+    private fun jsEntry(region: String = "session.output@1", may: String = "\"modify-args\""): JSONObject =
+        JSONObject("""{"region":"$region","may":[$may],"experimental":true,"engine":"js","script":"hooks/output.js"}""")
+
+    private fun withJs(entry: JSONObject = jsEntry()): JSONObject = base().also { it.getJSONArray("intercepts").put(entry) }
+
+    @Test
+    fun jsEntryOnAStreamIsAStaticScriptWithoutPhases() {
+        val m = success(withJs())
+        val entry = m.intercepts.last()
+        assertEquals(InterceptEngine.Js, entry.engine)
+        assertEquals("hooks/output.js", entry.script)
+        assertTrue(entry.phases.isEmpty())
+        assertEquals(setOf(RegionBehavior.ModifyArgs), entry.may)
+    }
+
+    @Test
+    fun jsEntryNeedsNoProgram() {
+        val doc = JSONObject(
+            """
+            {
+              "schema": 3, "id": "dev.example.shout", "version": "1.0.0", "minAppVersion": 5,
+              "name": {"en": "Shout"}, "summary": {"en": "S"}, "description": {"en": "D"},
+              "developer": "Example", "license": "MIT", "source": "https://github.com/example/shout",
+              "intercepts": [
+                {"region": "session.input@1", "may": ["modify-args", "cancel"], "experimental": true,
+                 "engine": "js", "script": "hooks/input.js"}
+              ]
+            }
+            """.trimIndent(),
+        )
+        val m = success(doc)
+        assertNull(m.contributions.program)
+        assertEquals(InterceptEngine.Js, m.intercepts.single().engine)
+    }
+
+    @Test
+    fun engineOnlyOnStreamsAndOnlyToRewrite() {
+        assertProblem(Kind.EngineNotAllowed, "intercepts[5].engine") {
+            it.getJSONArray("intercepts").put(jsEntry(region = "session.close@1", may = "\"observe\""))
+        }
+        assertProblem(Kind.EngineNotAllowed, "intercepts[5].may") {
+            it.getJSONArray("intercepts").put(jsEntry(may = "\"observe\""))
+        }
+    }
+
+    @Test
+    fun engineWordScriptAndPhasesAreChecked() {
+        assertProblem(Kind.UnknownValue, "intercepts[5].engine") {
+            it.getJSONArray("intercepts").put(jsEntry().put("engine", "lua"))
+        }
+        assertProblem(Kind.WrongType, "intercepts[5].engine") {
+            it.getJSONArray("intercepts").put(jsEntry().put("engine", 1))
+        }
+        assertProblem(Kind.MissingField, "intercepts[5].script") {
+            it.getJSONArray("intercepts").put(jsEntry().apply { remove("script") })
+        }
+        assertProblem(Kind.InvalidPhases, "intercepts[5].phases") {
+            it.getJSONArray("intercepts").put(jsEntry().put("phases", JSONArray(listOf("before"))))
+        }
+        // Rewriting output is an experimental behavior, as for programs.
+        assertProblem(Kind.ExperimentalNotAccepted, "intercepts[5]") {
+            it.getJSONArray("intercepts").put(jsEntry().apply { remove("experimental") })
+        }
+    }
+
+    @Test
+    fun enginePluginsNeedAGplCompatibleLicense() {
+        val refused = ManifestProblem(Kind.LicenseNotGplCompatible, "license")
+        assertTrue(refused in failure(withJs().put("license", "GPL-2.0-only")))
+        assertTrue(refused in failure(withJs().put("license", "LicenseRef-Proprietary")))
+        success(withJs().put("license", "MIT OR GPL-2.0-only"))
+        success(withJs().put("license", "GPL-3.0-or-later"))
+        // Without the engine the license is the plugin's own business (research D10).
+        success(base().put("license", "LicenseRef-Proprietary"))
+    }
+
+    @Test
+    fun gplCompatibilityReadsSimpleSpdxExpressions() {
+        assertTrue(gplCompatibleLicense("Apache-2.0"))
+        assertTrue(gplCompatibleLicense(" MIT "))
+        assertTrue(gplCompatibleLicense("GPL-2.0-only OR MIT"))
+        assertTrue(gplCompatibleLicense("MIT AND BSD-3-Clause"))
+        assertFalse(gplCompatibleLicense("GPL-2.0-only"))
+        assertFalse(gplCompatibleLicense("MIT AND GPL-2.0-only"))
+        assertFalse(gplCompatibleLicense("MIT OR"))
+        assertFalse(gplCompatibleLicense("MIT OR Apache-2.0 AND BSD-3-Clause"))
+        assertFalse(gplCompatibleLicense("(MIT OR Apache-2.0)"))
+        assertFalse(gplCompatibleLicense("GPL-2.0-only WITH Classpath-exception-2.0"))
     }
 }
