@@ -14,8 +14,12 @@ class PluginFilesManifestTest {
 
     /** The whole element (opening tag through its end) that carries the attribute [marker]. */
     private fun element(tag: String, marker: String): String {
-        val at = manifest.indexOf(marker)
-        check(at >= 0) { "no element with $marker" }
+        // The same attribute also appears on other tags (a uses-permission names the permission too).
+        var at = manifest.indexOf(marker)
+        while (at >= 0 && manifest.lastIndexOf("<", at) != manifest.lastIndexOf("<$tag", at)) {
+            at = manifest.indexOf(marker, at + 1)
+        }
+        check(at >= 0) { "no $tag element with $marker" }
         val start = manifest.lastIndexOf("<$tag", at)
         val openEnd = manifest.indexOf('>', at)
         val end = if (manifest[openEnd - 1] == '/') {
@@ -30,6 +34,18 @@ class PluginFilesManifestTest {
     fun pluginFilesPermissionIsSignatureLevel() {
         val declaration = element("permission", "android:name=\"dev.zerotermux.permission.PLUGIN_FILES\"")
         assertTrue(declaration, declaration.contains("android:protectionLevel=\"signature\""))
+    }
+
+    @Test
+    fun apiSocketServiceRequiresTheSignaturePermission() {
+        val service = element("service", "android:name=\".plugins.data.PluginApiSocketService\"")
+        assertTrue(service, service.contains("android:permission=\"dev.zerotermux.permission.PLUGIN_FILES\""))
+    }
+
+    @Test
+    fun theMainAppHoldsThePermissionItsPluginsRequireOfSenders() {
+        val use = element("uses-permission", "android:name=\"dev.zerotermux.permission.PLUGIN_FILES\"")
+        assertTrue(use, use.startsWith("<uses-permission"))
     }
 
     @Test
