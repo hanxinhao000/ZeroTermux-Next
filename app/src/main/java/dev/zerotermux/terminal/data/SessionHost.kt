@@ -5,7 +5,6 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.zerotermux.environment.LinuxEnvironment
-import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.data.ExportGate
