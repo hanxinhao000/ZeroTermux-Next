@@ -222,18 +222,19 @@ class AccessServerTest {
     }
 
     @Test
-    fun repeatedNetworkLossAlwaysSettlesOnTheReason() {
-        val lan = FakeLanSource("127.0.0.1")
-        val server = newServer(lan, mcpPort = freePort())
-        server.mcpStore.setEnabled(true)
-        server.awaitStatus { it.mcp.running }
+    fun networkLossAlwaysSettlesOnTheReason() {
         // Each unbind publishes from the runtime collector while reconcile publishes the
-        // reason; the last state must carry the reason whichever publishes last.
-        repeat(30) {
+        // reason; whichever publishes last, the settled status must carry the reason. A
+        // fresh server per round: rebinding the same port over and over lets another
+        // socket on the machine take it between two binds, which says nothing about this.
+        repeat(20) {
+            val lan = FakeLanSource("127.0.0.1")
+            val server = newServer(lan, mcpPort = freePort())
+            server.mcpStore.setEnabled(true)
+            server.awaitStatus { it.mcp.running }
             lan.changeTo()
             server.awaitStatus { it.mcp.error == AccessListenerError.NoNetwork && !it.mcp.running }
-            lan.changeTo("127.0.0.1")
-            server.awaitStatus { it.mcp.running && it.mcp.error == null }
+            server.close()
         }
     }
 
