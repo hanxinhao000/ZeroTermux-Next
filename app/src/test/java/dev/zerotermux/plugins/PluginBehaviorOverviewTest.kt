@@ -75,6 +75,26 @@ class PluginBehaviorOverviewTest {
     }
 
     @Test
+    fun `plugins that watch, change and replace in the same regions list together`() {
+        val input = RegionId("session.input", 1)
+        val overview = buildBehaviorOverview(
+            mapOf(
+                "adjust" to listOf(declare(start, RegionBehavior.ModifyArgs), declare(open, RegionBehavior.ModifyArgs)),
+                "block" to listOf(declare(start, RegionBehavior.Cancel), declare(open, RegionBehavior.Cancel)),
+                "provide" to listOf(declare(open, RegionBehavior.Replace)),
+                "observe" to listOf(declare(output, RegionBehavior.Observe)),
+                "rewrite" to listOf(declare(input, RegionBehavior.ModifyArgs), declare(output, RegionBehavior.ModifyArgs)),
+            ),
+            RegionChoices(),
+            emptyList(),
+        )
+        assertEquals(listOf(BehaviorGroup.Environment, BehaviorGroup.SessionTerminal), overview.map { it.group })
+        assertEquals(listOf(input, open, output), overview.last().regions.map { it.region })
+        assertEquals(listOf("observe").size, 1)
+        assertEquals(listOf("rewrite"), overview.last().regions.last().plugins.map { it.pluginId })
+    }
+
+    @Test
     fun `replacers say who provides, who was passed over and when nobody is chosen`() {
         val declarations = mapOf(
             "a" to listOf(declare(start, RegionBehavior.Replace)),

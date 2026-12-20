@@ -59,9 +59,9 @@ class PluginCallMarksTest {
         val marks = PluginCallMarks()
         marks.record(call(start), 3, completed("i1", changedBy = listOf("a")))
         marks.record(call(open, 9), 3, completed("i2", changedBy = listOf("a")))
-        marks.forget(3, sessionId = 9)
+        marks.forgetSession(9)
         assertEquals("i1", marks.marks.value.single().invocation)
-        marks.forget(3)
+        marks.forgetEnvironment(3)
         assertNull(marks.marks.value.firstOrNull())
     }
 }

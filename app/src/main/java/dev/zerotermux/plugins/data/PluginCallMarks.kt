@@ -44,9 +44,15 @@ internal class PluginCallMarks {
         all.update { byKey.values.toList() }
     }
 
-    /** The environment is gone, or the session closed: its marks go with it. */
-    fun forget(environmentId: Long, sessionId: Long? = null) {
-        byKey.keys.removeAll { it.environmentId == environmentId && (sessionId == null || it.sessionId == sessionId) }
+    /** The environment is gone: its marks go with it. */
+    fun forgetEnvironment(environmentId: Long) {
+        byKey.keys.removeAll { it.environmentId == environmentId }
+        all.update { byKey.values.toList() }
+    }
+
+    /** The session closed: what labeled its opening goes with it. */
+    fun forgetSession(sessionId: Long) {
+        byKey.keys.removeAll { it.sessionId == sessionId }
         all.update { byKey.values.toList() }
     }
 }
