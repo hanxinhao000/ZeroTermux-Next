@@ -1,5 +1,7 @@
 package dev.zerotermux.terminal.data
 
+import dev.zerotermux.environment.data.TermuxFileBroker
+import dev.zerotermux.termux.TermuxPackageMapping
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -137,7 +139,61 @@ class TermuxAmCommandTest {
     }
 
     @Test
-    fun aBareArgumentWithoutASlashIsStillAnUnknownOption() {
-        assertEquals("Error: Unknown option: stray", refused(listOf("start", "stray")))
+    fun aBareLastArgumentWithoutASlashIsThePackage() {
+        val command = ok(listOf("broadcast", "-a", "x.reload", "dev.zerotermux"))
+        assertEquals("dev.zerotermux", command.packageName)
+        assertNull(command.component)
+        assertEquals("x.reload", command.action)
+    }
+
+    @Test
+    fun aCommandWithoutALastArgumentNamesNoPackageOrComponent() {
+        val command = ok(listOf("broadcast", "-a", "x.reload"))
+        assertNull(command.packageName)
+        assertNull(command.component)
+    }
+
+    @Test
+    fun aComponentAsTheLastArgumentIsNotAlsoThePackage() {
+        val command = ok(listOf("broadcast", "dev.zerotermux/.Receiver"))
+        assertEquals("dev.zerotermux/.Receiver", command.component)
+        assertNull(command.packageName)
+    }
+
+    @Test
+    fun aSecondBareLastArgumentIsRefusedNotOverwritingThePackage() {
+        assertEquals("Error: Unknown option: other", refused(listOf("start", "-p", "dev.zerotermux", "other")))
+    }
+
+    @Test
+    fun aDataUriLastArgumentIsStillRefused() {
+        assertEquals("Error: Unknown option: https://example.com", refused(listOf("start", "https://example.com")))
+    }
+
+    @Test
+    fun theOfficialPackageIsMappedBeforeTheCommandIsRead() {
+        // The socket maps the arguments before parsing: a trailing com.termux must arrive as the app's own name.
+        val run = planAmLine("broadcast -a foo.bar com.termux", TermuxPackageMapping::amArguments) {
+            TermuxFileBroker.Forwarded.Ready(it)
+        } as AmLinePlan.Run
+        assertEquals("dev.zerotermux", run.command.packageName)
+        assertEquals("foo.bar", run.command.action)
+    }
+
+    @Test
+    fun aTrailingOfficialComponentIsMappedBeforeTheCommandIsRead() {
+        val run = planAmLine("startservice com.termux.api/.KeepAliveService", TermuxPackageMapping::amArguments) {
+            TermuxFileBroker.Forwarded.Ready(it)
+        } as AmLinePlan.Run
+        assertEquals("dev.zerotermux.api/com.termux.api.KeepAliveService", run.command.component)
+        assertNull(run.command.packageName)
+    }
+
+    @Test
+    fun withoutTheMappingTheOfficialPackageIsReadAsItIs() {
+        val run = planAmLine("broadcast -a foo.bar com.termux", { it }) {
+            TermuxFileBroker.Forwarded.Ready(it)
+        } as AmLinePlan.Run
+        assertEquals("com.termux", run.command.packageName)
     }
 }

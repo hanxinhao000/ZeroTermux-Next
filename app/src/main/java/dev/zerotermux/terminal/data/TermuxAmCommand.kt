@@ -147,10 +147,14 @@ internal fun parseAmCommand(args: List<String>): AmParse {
             // The user is always the app's own; the option names one and changes nothing here.
             "--user" -> next() ?: return missing
             // The official termux scripts name the component as the last argument, not with -n.
-            else -> if (!option.startsWith("-") && option.contains('/') && component == null) {
-                component = option
-            } else {
-                return AmParse.Refused("Error: Unknown option: $option")
+            // Android's am reads a bare last argument with a `/` as a component and any other
+            // bare name as the package, which the intent is then limited to. A `:` is a data URI,
+            // not supported here, so it is still refused.
+            else -> when {
+                option.startsWith("-") || option.contains(':') -> return AmParse.Refused("Error: Unknown option: $option")
+                option.contains('/') && component == null -> component = option
+                !option.contains('/') && packageName == null -> packageName = option
+                else -> return AmParse.Refused("Error: Unknown option: $option")
             }
         }
     }
