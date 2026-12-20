@@ -393,6 +393,16 @@ internal class LocalFileSystem(
         return resolveSegment(parentHost, name)
     }
 
+    /**
+     * The host file [displayPath] names once links are followed by this tree's rules, or null when
+     * it leaves every mount or does not exist. For callers that must hand a real file to the system,
+     * such as a content provider.
+     */
+    fun hostFileOf(displayPath: String): File? {
+        val normalized = normalizeDisplayPath(displayPath) ?: return null
+        return resolveExisting(normalized, followLastSymlink = true)?.toFile()
+    }
+
     private fun resolveExisting(displayPath: String, followLastSymlink: Boolean): Path? {
         var currentDisplay = displayPath
         var depth = 0
