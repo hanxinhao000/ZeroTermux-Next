@@ -414,6 +414,9 @@ class RuriLaunchTest {
 
     // region stop
 
+    private val handBack: String
+        get() = ChrootLaunch.handBackIfPresent("$filesDir/plugin-data", filesDir)
+
     @Test
     fun stopBuildsRuriUmount() {
         val spec = ChrootLaunch.stop(paths(), rootfs)
@@ -426,6 +429,7 @@ class RuriLaunchTest {
             "'$nld/libruri.so' -U $rootfs\n" +
                 "s=\$?\n" +
                 "rm -f $rootfs/.ruri_umounted\n" +
+                handBack +
                 "exit \$s\n",
             spec.stdinScript,
         )
@@ -438,6 +442,7 @@ class RuriLaunchTest {
             "'$nld/libruri.so' -U '/data/my envs/debian/rootfs'\n" +
                 "s=\$?\n" +
                 "rm -f '/data/my envs/debian/rootfs/.ruri_umounted'\n" +
+                handBack +
                 "exit \$s\n",
             spec.stdinScript,
         )
