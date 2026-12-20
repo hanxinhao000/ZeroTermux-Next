@@ -11,6 +11,8 @@ import dev.zerotermux.plugins.dataOnly
 import dev.zerotermux.plugins.declaredChanges
 import dev.zerotermux.plugins.execLabels
 import dev.zerotermux.plugins.labelRes
+import dev.zerotermux.plugins.runsEnvironmentCode
+import dev.zerotermux.plugins.usesJsEngine
 import dev.zerotermux.plugins.ui.toEntry
 
 /**
@@ -47,6 +49,8 @@ internal fun PluginItem.toEntry(installed: InstalledPlugin?): PluginEntry {
         dataOnly = manifest.dataOnly,
         requires = manifest.requires,
         vectorIcon = installed?.icon ?: icon,
+        usesJsEngine = manifest.usesJsEngine,
+        runsEnvironmentCode = manifest.runsEnvironmentCode,
     )
 }
 

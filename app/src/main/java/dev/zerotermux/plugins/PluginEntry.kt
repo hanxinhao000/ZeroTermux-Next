@@ -53,6 +53,10 @@ internal data class PluginEntry(
     val vectorIcon: ImageVector? = null,
     /** The "Behavior" group of a schema 3 plugin's changes; empty for other entries. */
     val behaviors: List<BehaviorLine> = emptyList(),
+    /** Some intercept runs in the app's isolated JS engine; the pages say what that can reach. */
+    val usesJsEngine: Boolean = false,
+    /** A script or program runs inside an environment; false for data-only and JS-only plugins. */
+    val runsEnvironmentCode: Boolean = true,
 ) {
     fun appliesTo(environment: LinuxEnvironment): Boolean {
         val applies = (environments == null || environmentsMatch(environments, environment)) &&

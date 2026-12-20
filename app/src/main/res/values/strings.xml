@@ -1524,6 +1524,8 @@
     <string name="plugin_behavior_high_risk">High risk</string>
     <string name="plugin_behavior_risk_title">Allow these behaviors?</string>
     <string name="plugin_behavior_risk_body">Behaviors marked with a warning can read or change what you type and see in the terminal, or take over actions of the app. Plugins carry no sandbox: once installed, this plugin can use these behaviors with your permissions. Install plugins only from developers you trust.</string>
+    <string name="plugin_behavior_risk_body_js">Behaviors marked with a warning can read or change what you type and see in the terminal, or take over actions of the app. The interception scripts run in an isolated process and can only handle the terminal input or output passing through; they cannot read or write files or access the network. Install plugins only from developers you trust.</string>
+    <string name="plugin_behavior_risk_body_both">Behaviors marked with a warning can read or change what you type and see in the terminal, or take over actions of the app. Plugins carry no sandbox: once installed, this plugin can use these behaviors with your permissions. The interception scripts run in an isolated process and can only handle the terminal input or output passing through; they cannot read or write files or access the network. Install plugins only from developers you trust.</string>
     <string name="plugin_behavior_risk_accept">I understand</string>
     <string name="plugin_order_title">Behavior order</string>
     <string name="plugin_order_entry_summary">Set which plugin acts first where several take part</string>

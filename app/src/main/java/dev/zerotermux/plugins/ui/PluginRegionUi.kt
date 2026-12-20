@@ -96,14 +96,24 @@ private fun BehaviorLineRow(line: BehaviorLine) {
     }
 }
 
+/**
+ * The warning text for the code a plugin runs: the no-sandbox sentence applies to scripts and
+ * programs, the engine sentence to JS intercepts, and a plugin with both gets both.
+ */
+internal fun behaviorRiskBody(usesJsEngine: Boolean, runsEnvironmentCode: Boolean): Int = when {
+    usesJsEngine && runsEnvironmentCode -> R.string.plugin_behavior_risk_body_both
+    usesJsEngine -> R.string.plugin_behavior_risk_body_js
+    else -> R.string.plugin_behavior_risk_body
+}
+
 /** The same warning full access asks before it is granted, worded for a plugin's high-risk behaviors. */
 @Composable
-internal fun BehaviorRiskDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun BehaviorRiskDialog(body: Int, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     FullAccessRiskDialog(
         onConfirm = onConfirm,
         onDismiss = onDismiss,
         title = stringResource(R.string.plugin_behavior_risk_title),
-        body = stringResource(R.string.plugin_behavior_risk_body),
+        body = stringResource(body),
         accept = stringResource(R.string.plugin_behavior_risk_accept),
     )
 }
