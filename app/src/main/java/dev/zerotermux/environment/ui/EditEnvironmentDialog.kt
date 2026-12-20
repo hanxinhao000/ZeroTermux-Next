@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.AppDialog
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.plainText
@@ -38,7 +39,7 @@ internal fun EditEnvironmentDialog(
 ) {
     val previous = environment.displayName().plainText()
     var name by rememberSaveable(environment.id) { mutableStateOf(previous) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.edit_environment)) },
         text = {
