@@ -1,5 +1,6 @@
 package dev.zerotermux.common
 
+import android.view.WindowManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,13 +19,16 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 
 /**
  * The app's dialog for anything with a text field, and the same look as Material's AlertDialog.
@@ -59,6 +63,10 @@ internal fun AppDialog(
             usePlatformDefaultWidth = false,
         ),
     ) {
+        // Before Android 11 the keyboard's height reaches imePadding only when the dialog window is
+        // set to resize for it; newer systems report it either way.
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE) }
         Surface(
             modifier = modifier.padding(horizontal = 24.dp).imePadding()
                 .widthIn(min = 280.dp, max = 560.dp).fillMaxWidth(),
