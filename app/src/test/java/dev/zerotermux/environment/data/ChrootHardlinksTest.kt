@@ -11,14 +11,13 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import dev.zerotermux.runtime.data.ChrootLaunch
-import dev.zerotermux.verify.runTestProcess
+import dev.zerotermux.runtime.ZtRootHost
 
 /**
  * The chroot first-start hardlink restore: a link2symlink group on disk becomes real hard
- * links once the generated script runs — every name shares one inode with the right link
- * count and no `.l2s.` machinery is left. The script is what su executes on device, so the
- * test runs it with sh on the host, where link(2) is permitted.
+ * links once the planned operations run — every name shares one inode with the right link
+ * count and no `.l2s.` machinery is left. The operations go to the real `ztroot relink`
+ * built for the host, where link(2) is permitted.
  */
 class ChrootHardlinksTest {
 
@@ -54,12 +53,19 @@ class ChrootHardlinksTest {
         }
     }
 
-    private fun runScript(rootfs: File, script: String = ChrootHardlinks.plan(rootfs)) {
-        val file = File(temporaryFolder.root, "restore-${System.nanoTime()}.sh")
-        file.writeText(script)
-        val result = runTestProcess(listOf("sh", file.absolutePath), mergeStderr = true)
-            ?: error("sh did not start")
-        assertEquals("restore script failed: ${result.stdout}", 0, result.exitCode)
+    private fun runScript(rootfs: File, operations: List<ChrootHardlinks.Operation> = ChrootHardlinks.plan(rootfs)) {
+        val list = File(temporaryFolder.root, "relink-${System.nanoTime()}.list")
+        list.writeBytes(ChrootHardlinks.encode(operations))
+        val result = ZtRootHost.run(listOf("relink", list.absolutePath))
+        assertEquals("relink failed: ${result.stderr}", 0, result.exitCode)
+    }
+
+    /** The operations as text, for asserting which paths they name. */
+    private fun render(operations: List<ChrootHardlinks.Operation>): String = operations.joinToString("\n") {
+        when (it) {
+            is ChrootHardlinks.Operation.Link -> "link ${it.backing} ${it.member}"
+            is ChrootHardlinks.Operation.Remove -> "remove ${it.path}"
+        }
     }
 
     private fun nlink(path: File): Int =
@@ -150,12 +156,11 @@ class ChrootHardlinksTest {
         val rootfs = temporaryFolder.newFolder("rootfs")
         writeGroup(rootfs, "bin", "tool", listOf("tool", "tool2"), "elf")
 
-        // The script's last line removes the indirection; running everything before it
+        // The last operation removes the indirection; running everything before it
         // leaves exactly the crash state the rescan must repair: members already hard
-        // links, backing name gone, indirection dangling. plan() terminates every line
-        // with a newline and lines() reports that as a trailing empty element.
-        val commands = ChrootHardlinks.plan(rootfs).lines().dropLastWhile { it.isEmpty() }
-        runScript(rootfs, commands.dropLast(1).joinToString("\n") + "\n")
+        // links, backing name gone, indirection dangling.
+        val operations = ChrootHardlinks.plan(rootfs)
+        runScript(rootfs, operations.dropLast(1))
 
         val tool = File(rootfs, "bin/tool")
         assertTrue(Files.isRegularFile(tool.toPath(), LinkOption.NOFOLLOW_LINKS))
@@ -164,7 +169,7 @@ class ChrootHardlinksTest {
 
         // The rescan emits only the indirection's removal; running it finishes the job.
         val indirection = rootfs.toPath().toAbsolutePath().normalize().resolve("bin/.l2s.tool0001")
-        val second = "rm -f ${ChrootLaunch.shellQuote(indirection.toString())}\n"
+        val second = listOf<ChrootHardlinks.Operation>(ChrootHardlinks.Operation.Remove(indirection))
         assertEquals(second, ChrootHardlinks.plan(rootfs))
         runScript(rootfs, second)
         File(rootfs, "bin").listFiles { f -> f.name.startsWith(".l2s.") }!!.isEmpty()
@@ -209,9 +214,9 @@ class ChrootHardlinksTest {
         sealed.mkdirs()
         Files.setPosixFilePermissions(sealed.parentFile!!.toPath(), emptySet())
         try {
-            val script = ChrootHardlinks.plan(rootfs)
-            assertTrue(script.contains("bin/tool"))
-            runScript(rootfs, script)
+            val operations = ChrootHardlinks.plan(rootfs)
+            assertTrue(render(operations).contains("bin/tool"))
+            runScript(rootfs, operations)
             assertTrue(Files.isRegularFile(File(rootfs, "bin/tool").toPath(), LinkOption.NOFOLLOW_LINKS))
         } finally {
             Files.setPosixFilePermissions(
@@ -232,9 +237,11 @@ class ChrootHardlinksTest {
         val mounted = File(rootfs, "mnt/foreign")
         writeGroup(rootfs, "mnt/foreign", "alien", listOf("alien1", "alien2"), "not-ours")
 
-        val script = ChrootHardlinks.plan(
-            rootfs,
-            setOf(mounted.canonicalPath, File(rootfs, "mnt").canonicalPath),
+        val script = render(
+            ChrootHardlinks.plan(
+                rootfs,
+                setOf(mounted.canonicalPath, File(rootfs, "mnt").canonicalPath),
+            ),
         )
 
         assertTrue(script.contains("bin/tool"))
@@ -255,8 +262,7 @@ class ChrootHardlinksTest {
         File(rootfs, "usr/lib").mkdirs()
         File(rootfs, "plain").writeText("x")
 
-        val script = ChrootHardlinks.plan(rootfs)
-        assertTrue(script.isEmpty())
+        assertTrue(ChrootHardlinks.plan(rootfs).isEmpty())
         assertTrue(Files.isSymbolicLink(File(rootfs, "bin/sh").toPath()))
         assertEquals("busybox", Files.readSymbolicLink(File(rootfs, "bin/sh").toPath()).toString())
     }

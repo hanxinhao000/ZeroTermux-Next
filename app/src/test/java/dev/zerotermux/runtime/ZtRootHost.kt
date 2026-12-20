@@ -8,9 +8,9 @@ import java.nio.file.Files
 /**
  * `libztroot.so` built for the host with its C compiler (`-DZTROOT_HOST_TEST`, which lets
  * tests point the mount guard at a fixture table with `ZTROOT_MOUNTS_FILE`), so tests can
- * run the real subcommands against temporary directories. Built once per test JVM. Only
- * Linux hosts run these tests; elsewhere [program] skips the calling test, because the
- * program uses Linux file system interfaces.
+ * run the real subcommands against temporary directories. Built once per test JVM. Linux
+ * and macOS hosts run these tests (the mount handling that needs Linux is compiled out on
+ * macOS); elsewhere [program] skips the calling test.
  */
 internal object ZtRootHost {
 
@@ -22,13 +22,15 @@ internal object ZtRootHost {
 
     /** The built program, or skips the calling test when this host cannot build it. */
     fun program(): File {
-        assumeTrue("the program is built and run on Linux with a C compiler",
-            System.getProperty("os.name") == "Linux" && File("/usr/bin/cc").canExecute())
+        assumeTrue("the program is built and run on Linux or macOS with a C compiler", supported())
         return checkNotNull(built)
     }
 
+    private fun supported(): Boolean =
+        System.getProperty("os.name") in setOf("Linux", "Mac OS X") && File("/usr/bin/cc").canExecute()
+
     private fun build(): File? {
-        if (System.getProperty("os.name") != "Linux" || !File("/usr/bin/cc").canExecute()) return null
+        if (!supported()) return null
         val sources = generateSequence(File("").absoluteFile) { it.parentFile }
             .map { File(it, "src/main/cpp/ztroot") }
             .first { it.isDirectory }

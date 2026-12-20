@@ -14,7 +14,7 @@ class ChrootHardlinksPlanTest {
     val folder = TemporaryFolder()
 
     @Test
-    fun `plan restores link2symlink groups to hard link shell lines`() {
+    fun `plan restores link2symlink groups to hard link operations`() {
         val rootfs = folder.newFolder("rootfs")
         val dir = File(rootfs, "zt-l2s").apply { mkdirs() }
         // The on-disk shape RootfsUnpack writes: a backing data file, an indirection
@@ -31,9 +31,9 @@ class ChrootHardlinksPlanTest {
         val memberB = File(dir, "member-b")
         Files.createSymbolicLink(memberB.toPath(), canonicalDir.resolve(".l2s.data0001"))
 
-        val script = ChrootHardlinks.plan(rootfs)
-        println(script)
-        assertTrue(script.contains("ln -f"))
+        val operations = ChrootHardlinks.plan(rootfs)
+        val script = operations.joinToString("\n")
+        assertTrue(operations.any { it is ChrootHardlinks.Operation.Link })
         assertTrue(script.contains("member-a"))
         assertTrue(script.contains("member-b"))
         assertTrue(script.contains(".l2s.data0001.0002"))
@@ -72,9 +72,9 @@ class ChrootHardlinksPlanTest {
             java.nio.file.Paths.get(".l2s..l2s.hl-a0001.00020001.0003"),
         )
 
-        val script = ChrootHardlinks.plan(rootfs)
-        println(script)
-        assertTrue(script.contains("ln -f"))
+        val operations = ChrootHardlinks.plan(rootfs)
+        val script = operations.joinToString("\n")
+        assertTrue(operations.any { it is ChrootHardlinks.Operation.Link })
         assertTrue(script.contains("hl-a"))
         assertTrue(script.contains("hl-b"))
         assertTrue(script.contains(".l2s.hl-a0001.0002"))
