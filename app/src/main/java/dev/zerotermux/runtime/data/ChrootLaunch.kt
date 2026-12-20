@@ -322,6 +322,7 @@ internal object ChrootLaunch {
             paths.environment,
             paths.filesDir,
             stdinScript = script,
+            rootProgram = ZtRoot.programPath(paths),
         )
 
     /**

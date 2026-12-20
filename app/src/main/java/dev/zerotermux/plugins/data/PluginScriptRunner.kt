@@ -1,5 +1,8 @@
 package dev.zerotermux.plugins.data
 
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -31,9 +34,9 @@ import dev.zerotermux.plugins.PluginUiUpdate
 import dev.zerotermux.plugins.ScriptFailure
 import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.runtime.LaunchSpec
-import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.OutputBuffer
 import dev.zerotermux.runtime.data.ProcessOutputDrain
+import dev.zerotermux.runtime.data.ZtRoot
 import dev.zerotermux.runtime.feedStdinScript
 
 /**
@@ -655,11 +658,9 @@ internal object PluginScriptRunner {
         }
         try {
             val stdinSpec = if (readyFile != null) {
+                val program = requireNotNull(spec.rootProgram) { "a su spec names libztroot.so" }
                 spec.copy(
-                    stdinScript = markBeforeExec(
-                        enginePidPreamble(enginePidFile!!) + spec.stdinScript!!,
-                        "echo ready >${ChrootLaunch.shellQuote(readyFile.absolutePath)}",
-                    ),
+                    stdinScript = ZtRoot.recordExec(program, spec.stdinScript!!, enginePidFile!!, readyFile),
                 )
             } else {
                 spec
@@ -694,30 +695,10 @@ internal object PluginScriptRunner {
         }
     }
 
-    /**
-     * The first line of every su stdin script: the root shell records its own pid
-     * — the pid the script's trailing `exec` keeps — and that pid's /proc start
-     * time into [file], where the root kill sweep can find it later.
-     */
-    private fun enginePidPreamble(file: File): String =
-        "st=\$(awk '{sub(/.*\\) /,\"\"); print \$20}' /proc/\$\$/stat 2>/dev/null); " +
-            "echo \$\$ \$st >${ChrootLaunch.shellQuote(file.absolutePath)}\n"
-
     /** A temp path that does not exist yet, so a marker file's appearance means something. */
     private fun absentTempFile(): File? =
         File.createTempFile("zt-plugin-ready-", ".flag")
             .let { it.delete(); it.takeIf { f -> !f.exists() } }
-
-    /**
-     * Puts [marker] on its own line right before the script's last line, which is
-     * the `exec` every su spec ends with. Only that one line is left unread when
-     * the marker fires, so nothing the caller sends afterwards can be swallowed.
-     */
-    private fun markBeforeExec(script: String, marker: String): String {
-        val body = script.removeSuffix("\n")
-        val cut = body.lastIndexOf('\n').let { if (it < 0) 0 else it + 1 }
-        return body.substring(0, cut) + marker + "\n" + body.substring(cut) + "\n"
-    }
 
     /** Polls briefly for [file] to appear; gives up rather than failing the spawn. */
     private suspend fun awaitFile(file: File) {
@@ -804,8 +785,8 @@ internal object PluginScriptRunner {
     /**
      * Delivers the signal to [pids] through a root shell on the spec's own su
      * invocation: executable, arguments, environment and working directory are
-     * reused, only the stdin script differs — `kill` commands instead of the
-     * launch's. Feeding the script on stdin sidesteps the `-c` disagreement
+     * reused, only the stdin script differs — `libztroot.so kill-session` instead
+     * of the launch's. Feeding the script on stdin sidesteps the `-c` disagreement
      * between su implementations, exactly like the launch spec itself. A
      * SIGKILL is verified afterwards: the script itself re-checks the engine's
      * process group where /proc is visible to root, the app re-checks what it
@@ -815,23 +796,17 @@ internal object PluginScriptRunner {
     private fun signalSessionAsRoot(spawned: Spawned, pids: Set<Long>, force: Boolean) {
         val spec = spawned.spec
         val signal = if (force) SIGNAL_KILL else SIGNAL_TERM
-        // `2>/dev/null || :` keeps the script's exit status at zero when kill
-        // meets pids that already died or an empty list, so a non-zero exit
-        // below means su, the shell or the survivor check itself failed —
-        // liveness is then decided inside the script, not by kill's complaints.
-        val script = buildString {
-            if (pids.isNotEmpty()) {
-                append("kill -$signal ").append(pids.joinToString(" "))
-                    .append(" 2>/dev/null || :\n")
-            }
-            append(engineKillScript(spawned, signal, verify = force))
-        }
-        if (script.isEmpty()) {
+        // Which pids are gone is the program's business: it tolerates a process that already
+        // died, and with --verify fails when something of the engine's group is left.
+        val engine = spawned.enginePid?.let { pid -> spawned.engineStartTime?.let { pid to it } }
+        if (pids.isEmpty() && engine == null) {
             // Neither the pid set nor the engine identity named anything: all
             // that is left is the direct child handle.
             destroyDirect(spawned.process, force)
             return
         }
+        val program = requireNotNull(spec.rootProgram) { "a su spec names libztroot.so" }
+        val script = ZtRoot.killSessionScript(program, signal, pids, engine, verify = force)
         val su = try {
             ProcessBuilder(listOf(spec.executable) + spec.arguments)
                 .apply {
@@ -889,49 +864,6 @@ internal object PluginScriptRunner {
     }
 
     /**
-     * The root-side half of the sweep, empty for non-su specs and for engines
-     * whose identity never arrived. [Spawned.enginePid] and
-     * [Spawned.engineStartTime] are inlined so the script stands alone — the
-     * rendezvous file is already gone by kill time. The script signals the
-     * engine — by process group when it leads one (ruri setsids, so
-     * pgid == sid == pid and one kill reaches every member including reparented
-     * orphans), by plain pid otherwise. The recorded start time pins the pid
-     * against reuse, and a zombie counts as gone. With [verify] the script then
-     * re-scans /proc for surviving group members or the engine itself and exits
-     * non-zero — the only liveness check that can see magisk-domain processes,
-     * which the app's own /proc cannot.
-     */
-    private fun engineKillScript(spawned: Spawned, signal: Int, verify: Boolean): String {
-        val ep = spawned.enginePid ?: return ""
-        val es = spawned.engineStartTime ?: return ""
-        // awk strips through the comm's last ") " so $1=state $2=ppid $3=pgrp
-        // $4=session ... $20=starttime on every /proc stat it reads.
-        return buildString {
-            append("ep=$ep; es=$es\n")
-            append("if [ -r /proc/\$ep/stat ]; then\n")
-            append("  set -- \$(awk '{sub(/.*\\) /,\"\"); print \$1, \$3, \$4, \$20}' /proc/\$ep/stat 2>/dev/null)\n")
-            append("  if [ \"\$4\" = \"\$es\" ] && [ \"\$1\" != \"Z\" ] && [ \"\$1\" != \"X\" ]; then\n")
-            append("    if [ \"\$2\" = \"\$ep\" ] && [ \"\$3\" = \"\$ep\" ]; then\n")
-            append("      kill -$signal -- \"-\$ep\" 2>/dev/null || :\n")
-            append("    else\n")
-            append("      kill -$signal \"\$ep\" 2>/dev/null || :\n")
-            append("    fi\n")
-            append("  fi\n")
-            append("fi\n")
-            if (verify) {
-                append("sleep 2\n")
-                append("alive=\n")
-                append("if awk -v ep=\"\$ep\" '{sub(/.*\\) /,\"\"); if (\$3==ep && \$1!=\"Z\" && \$1!=\"X\") {f=1; exit}} END{exit(f?0:1)}' /proc/[0-9]*/stat 2>/dev/null; then alive=1; fi\n")
-                append("if [ -r /proc/\$ep/stat ]; then\n")
-                append("  set -- \$(awk '{sub(/.*\\) /,\"\"); print \$1, \$20}' /proc/\$ep/stat 2>/dev/null)\n")
-                append("  if [ \"\$2\" = \"\$es\" ] && [ \"\$1\" != \"Z\" ] && [ \"\$1\" != \"X\" ]; then alive=1; fi\n")
-                append("fi\n")
-                append("if [ -n \"\$alive\" ]; then echo 'processes survived the root kill' >&2; exit 1; fi\n")
-            }
-        }
-    }
-
-    /**
      * Whether every signalled pid and session member is gone, polled briefly so
      * the reaper can collect the SIGKILLed before the verdict lands. A zombie
      * counts as gone — what remains is its parent's reap, not live work.
@@ -980,17 +912,23 @@ internal object PluginScriptRunner {
         signal(pids, SIGNAL_KILL)
     }
 
-    /** Delivers [signal] to every pid in one `kill` invocation; missing pids are ignored. */
+    /**
+     * Sends a signal to a process; the device's own call, swapped by unit tests, which run on
+     * a JVM that has no android.system.Os.
+     */
+    internal var sendSignal: (pid: Int, signal: Int) -> Unit = { pid, signal -> Os.kill(pid, signal) }
+
+    /**
+     * Delivers [signal] to every pid. A pid that already exited (ESRCH) or that the app may
+     * not signal (EPERM) leaves nothing to stop, so neither is reported, as before.
+     */
     private fun signal(pids: Collection<Long>, signal: Int) {
-        try {
-            ProcessBuilder(listOf("kill", "-$signal") + pids.map { it.toString() })
-                .redirectErrorStream(true)
-                .start()
-                .waitFor()
-        } catch (_: IOException) {
-            // Best-effort cleanup signal; processes may have already exited.
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
+        for (pid in pids) {
+            try {
+                sendSignal(pid.toInt(), signal)
+            } catch (e: ErrnoException) {
+                if (e.errno != OsConstants.ESRCH && e.errno != OsConstants.EPERM) throw IOException(e)
+            }
         }
     }
 
@@ -1042,16 +980,12 @@ internal object PluginScriptRunner {
     private class ProcInfo(val ppid: Long, val sid: Long, val startTime: Long, val state: Char)
 
     /**
-     * pid -> (ppid, session id, start time, state) for every visible process:
-     * read straight out of /proc where it exists (Android and Linux), falling
-     * back to `ps` elsewhere (macOS). The ps fallback has no session or state
-     * columns, so sid stays -1 and state unknown there — session sweeps find
-     * nothing and liveness checks answer from /proc alone.
+     * pid -> (ppid, session id, start time, state) for every visible process, read out of
+     * /proc; null where /proc is absent (a host that is not Android or Linux).
      */
     private fun processTable(): Map<Long, ProcInfo>? {
         val proc = File("/proc")
-        if (proc.isDirectory) return readProcTable(proc) ?: readPsTable()
-        return readPsTable()
+        return if (proc.isDirectory) readProcTable(proc) else null
     }
 
     private fun readProcTable(proc: File): Map<Long, ProcInfo>? {
@@ -1086,28 +1020,6 @@ internal object PluginScriptRunner {
         val sid = fields.getOrNull(3)?.toLongOrNull() ?: return null
         val startTime = fields.getOrNull(19)?.toLongOrNull() ?: return null
         return ProcInfo(ppid, sid, startTime, state)
-    }
-
-    private fun readPsTable(): Map<Long, ProcInfo>? {
-        val output = try {
-            // The header line and blank lines fail the numeric parse and are skipped.
-            ProcessBuilder("ps", "-A", "-o", "pid,ppid")
-                .redirectErrorStream(true)
-                .start()
-                .inputStream.bufferedReader()
-                .readText()
-        } catch (_: IOException) {
-            return null
-        }
-        val table = HashMap<Long, ProcInfo>()
-        for (line in output.lineSequence()) {
-            val fields = line.trim().split(Regex("\\s+"))
-            if (fields.size < 2) continue
-            val pid = fields[0].toLongOrNull() ?: continue
-            val ppid = fields[1].toLongOrNull() ?: continue
-            table[pid] = ProcInfo(ppid, sid = -1, startTime = -1, state = '?')
-        }
-        return table
     }
 
     /** Writes the request and closes standard input so the script sees end of file. */

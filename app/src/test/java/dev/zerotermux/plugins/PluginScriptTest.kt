@@ -15,6 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -40,9 +41,14 @@ import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.data.ChrootNgLaunch
 import dev.zerotermux.runtime.data.ProotLaunch
 import dev.zerotermux.runtime.data.ZtLib
+import dev.zerotermux.runtime.ZtRootHost
+import dev.zerotermux.verify.HostSignals
 import dev.zerotermux.verify.runTestProcess
 
 class PluginScriptTest {
+
+    @get:Rule
+    val hostSignals = HostSignals()
 
     private val nld = "/data/app/~~abc==/dev.zerotermux-xyz==/lib/arm64"
     private val filesDir = "/data/user/0/dev.zerotermux/files"
@@ -1534,6 +1540,7 @@ class PluginScriptTest {
                 environment = mapOf("PATH" to "/usr/bin:/bin"),
                 workingDirectory = dir.absolutePath,
                 stdinScript = "exec '${responder.absolutePath}'\n",
+                rootProgram = ZtRootHost.program().path,
             )
             val result = PluginScriptRunner.run(spec, requestJson(), timeoutMs = 10_000)
             val responded = result as PluginScriptResult.Responded
@@ -1572,6 +1579,7 @@ class PluginScriptTest {
             environment = mapOf("PATH" to "/usr/bin:/bin"),
             workingDirectory = dir.absolutePath,
             stdinScript = "exec '${engineFile.absolutePath}'\n",
+            rootProgram = ZtRootHost.program().path,
         )
     }
 
@@ -1611,7 +1619,7 @@ class PluginScriptTest {
             val logged = suLog.readText()
             assertTrue(
                 "no kill script reached su:\n$logged",
-                logged.contains("kill -15") || logged.contains("kill -9"),
+                logged.contains("kill-session"),
             )
         } finally {
             killPids(
@@ -1624,7 +1632,7 @@ class PluginScriptTest {
 
     @Test
     fun suSpecKillFailureIsReportedWhenProcessesSurvive() = runBlocking {
-        // The fake su swallows every `kill` line, so SIGKILL changes nothing:
+        // The fake su swallows every kill-session line, so SIGKILL changes nothing:
         // the post-kill /proc verification must find the survivors and the
         // timeout result's stderr tail must carry the cleanup failure. The
         // verification reads /proc, so hosts without it cannot exercise it.
@@ -1636,7 +1644,7 @@ class PluginScriptTest {
         try {
             val spec = suKillFixture(
                 dir,
-                "grep -v '^kill ' | /bin/sh",
+                "grep -v ' kill-session ' | /bin/sh",
                 orphanFile,
                 dirFile(dir, "engine.sh"),
             )
@@ -1660,8 +1668,8 @@ class PluginScriptTest {
 
     @Test
     fun suSpecKillFailureIsReportedWhenSuRefuses() = runBlocking {
-        // The fake su passes the launch script through but refuses anything
-        // starting with `kill` — a revoked or broken su must surface the same
+        // The fake su passes the launch script through but refuses any
+        // kill-session line — a revoked or broken su must surface the same
         // way, and the refusal must land on the result's stderr tail.
         assumeTrue("/bin/sh is required", File("/bin/sh").canExecute())
         val dir = File(System.getProperty("java.io.tmpdir"), "zt-su-kill-${System.nanoTime()}")
@@ -1672,7 +1680,7 @@ class PluginScriptTest {
                 dir,
                 "IFS= read -r first || exit 1\n" +
                     "case \"\$first\" in\n" +
-                    "  kill*) echo refused >&2; exit 1 ;;\n" +
+                    "  *' kill-session '*) echo refused >&2; exit 1 ;;\n" +
                     "esac\n" +
                     "{ printf '%s\\n' \"\$first\"; cat; } | /bin/sh",
                 orphanFile,
@@ -1698,8 +1706,8 @@ class PluginScriptTest {
 
     @Test
     fun suSpecSpawnReportsTheEnginePidForTheRootKill() = runBlocking {
-        // The su shell's preamble records `<engine pid> <start time>` before its
-        // `exec`; Spawned latches them so the root kill sweep can name the engine
+        // exec-record writes `<engine pid> <start time>` right before it replaces itself
+        // with the engine; Spawned latches them so the root kill sweep can name the engine
         // even where the app's own /proc cannot see su-rooted processes. The
         // recorded pid must be the engine's own — engine.sh writes the same
         // number to engine.pid once it runs.
