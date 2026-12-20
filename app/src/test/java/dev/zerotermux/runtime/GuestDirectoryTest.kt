@@ -3,6 +3,8 @@ package dev.zerotermux.runtime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 
 class GuestDirectoryTest {
 
@@ -58,5 +60,32 @@ class GuestDirectoryTest {
     fun aRootBindHoldsEveryAbsoluteDirectory() {
         val binds = listOf(bind("/", "/g"))
         assertEquals("/g/x/y", guestDirectoryOf("/x/y", binds))
+    }
+
+    @Test
+    fun aBindGivenThroughASymlinkMapsThePathProcReports() {
+        val real = Files.createTempDirectory("zt-real").toFile()
+        val link = File(real.parentFile, "zt-link-${real.name}")
+        Files.createSymbolicLink(link.toPath(), real.toPath())
+        try {
+            val table = realDirectoryBinds(listOf(bind("${link.path}/home", "/g/home")))
+            assertEquals("/g/home/a", guestDirectoryOf("${real.canonicalPath}/home/a", table))
+        } finally {
+            link.delete()
+            real.delete()
+        }
+    }
+
+    @Test
+    fun aDirectoryUnderNoBindKeepsItsPathWhenThereAreBinds() {
+        val table = realDirectoryBinds(listOf(bind("/h/home", "/g/home")))
+        assertEquals("/", guestDirectoryOf("/", table))
+        assertEquals("/system/bin", guestDirectoryOf("/system/bin", table))
+        assertEquals("/g/home/x", guestDirectoryOf("/h/home/x", table))
+    }
+
+    @Test
+    fun anEngineWithoutBindsStaysUnmapped() {
+        assertNull(guestDirectoryOf("/system/bin", realDirectoryBinds(emptyList())))
     }
 }

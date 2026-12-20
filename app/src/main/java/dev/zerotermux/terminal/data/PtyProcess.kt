@@ -9,6 +9,7 @@ import android.util.Log
 import dev.zerotermux.runtime.ChrootBind
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.guestDirectoryOf
+import dev.zerotermux.runtime.realDirectoryBinds
 import dev.zerotermux.terminal.ObservableTransport
 import dev.zerotermux.terminal.SessionFanout
 import dev.zerotermux.terminal.SessionObserver
@@ -182,13 +183,15 @@ internal class PtyProcess private constructor(
      * The guest directory this process's foreground work runs in; null once the process has
      * exited or when the directory lies outside the engine's binds.
      */
+    private val realBinds = realDirectoryBinds(directoryBinds)
+
     fun guestWorkingDirectory(): String? =
         foregroundHostDirectory(
             exited = exitStatusFlow.value != null,
             pid = pid,
             readStat = ::readProcStat,
             readCwd = ::readProcCwd,
-        )?.let { guestDirectoryOf(it, directoryBinds) }
+        )?.let { guestDirectoryOf(it, realBinds) }
     override val observers: List<SessionObserver> get() = fanout.observers
     override var orderedWriter: (suspend (ByteArray) -> Unit)?
         get() = fanout.orderedWriter
