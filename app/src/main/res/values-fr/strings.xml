@@ -166,7 +166,7 @@
     <string name="local_first">Environnements locaux d\'abord</string>
     <string name="ssh_first">Hôtes SSH d\'abord</string>
     <string name="start_page">Page de démarrage</string>
-    <string name="sync">Synchronisation</string>
+    <string name="sync">Données et synchronisation</string>
     <string name="sync_group_method">Méthode de synchronisation</string>
     <string name="sync_group_connection">Connexion</string>
     <string name="sync_group_status">État de la synchronisation</string>

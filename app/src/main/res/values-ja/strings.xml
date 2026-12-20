@@ -166,7 +166,7 @@
     <string name="local_first">ローカル環境を先に表示</string>
     <string name="ssh_first">SSH ホストを先に表示</string>
     <string name="start_page">起動時に開くページ</string>
-    <string name="sync">同期</string>
+    <string name="sync">データと同期</string>
     <string name="sync_group_method">同期方法</string>
     <string name="sync_group_connection">接続</string>
     <string name="sync_group_status">同期の状態</string>

@@ -166,7 +166,7 @@
     <string name="local_first">Lingkungan lokal lebih dulu</string>
     <string name="ssh_first">Host SSH lebih dulu</string>
     <string name="start_page">Halaman awal</string>
-    <string name="sync">Sinkronisasi</string>
+    <string name="sync">Data dan sinkronisasi</string>
     <string name="sync_group_method">Metode sinkronisasi</string>
     <string name="sync_group_connection">Koneksi</string>
     <string name="sync_group_status">Status sinkronisasi</string>

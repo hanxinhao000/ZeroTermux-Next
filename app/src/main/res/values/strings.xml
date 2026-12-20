@@ -188,7 +188,7 @@
     <string name="sync_webdav" translatable="false">WebDAV</string>
     <string name="sync_workers" translatable="false">Cloudflare Workers</string>
     <string name="sync_sftp" translatable="false">SFTP</string>
-    <string name="sync">Sync</string>
+    <string name="sync">Data and sync</string>
     <string name="sync_group_method">Sync method</string>
     <string name="sync_group_connection">Connection</string>
     <string name="sync_group_status">Sync status</string>

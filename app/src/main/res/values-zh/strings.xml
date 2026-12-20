@@ -168,7 +168,7 @@
     <string name="local_first">本机环境优先</string>
     <string name="ssh_first">SSH 主机优先</string>
     <string name="start_page">默认打开页</string>
-    <string name="sync">同步</string>
+    <string name="sync">数据与同步</string>
     <string name="sync_group_method">同步方式</string>
     <string name="sync_group_connection">连接</string>
     <string name="sync_group_status">同步状态</string>
