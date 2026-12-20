@@ -58,9 +58,12 @@ internal object TermuxPackageMapping {
     }
 
     /**
-     * A component, `PACKAGE/CLASS`. A class written out in full follows its package when the
-     * package was renamed; `.Class` is relative to the package and follows it by itself. A
-     * value without the package/class form is not a component and stays.
+     * A component, `PACKAGE/CLASS`. The main app's classes live in the renamed Java package, so
+     * a class written out in full follows it and `.Class` follows by itself. A companion
+     * plugin has a new application id but keeps the official Java package (`com.termux.api`
+     * inside `dev.zerotermux.api`): its classes are named as the official one writes them, and
+     * `.Class` is relative to that Java package, not to the application id, which no class
+     * lives in. A value without the package/class form is not a component and stays.
      */
     fun component(value: String): String {
         val slash = value.indexOf('/')
@@ -69,7 +72,11 @@ internal object TermuxPackageMapping {
         val mapped = name(pkg)
         if (mapped == pkg) return value
         val cls = value.substring(slash + 1)
-        val mappedClass = if (cls.startsWith("$OFFICIAL_PACKAGE.")) name(cls) else cls
+        val mappedClass = when {
+            pkg == OFFICIAL_PACKAGE -> if (cls.startsWith("$OFFICIAL_PACKAGE.")) name(cls) else cls
+            cls.startsWith(".") -> pkg + cls
+            else -> cls
+        }
         return "$mapped/$mappedClass"
     }
 

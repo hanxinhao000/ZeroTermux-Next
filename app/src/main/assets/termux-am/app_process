@@ -33,8 +33,10 @@ map_package() {
 	esac
 }
 
-# $1 is a component, PACKAGE/CLASS. A class named in full moves with its package; a class
-# written .Name is relative to the package and moves by itself.
+# $1 is a component, PACKAGE/CLASS. The main app's classes live in the renamed Java package:
+# a class named in full moves with it, a class written .Name is relative to it and moves by
+# itself. A companion plugin has a new application id but keeps the official Java package, so
+# its classes stay as written and .Name is relative to that Java package, the official name.
 map_component() {
 	case $1 in
 		*/*)
@@ -42,9 +44,15 @@ map_component() {
 			class=${1#*/}
 			map_package "$package"
 			if [ "$mapped" != "$package" ]; then
-				case $class in
-					com.termux.*) class=dev.zerotermux.${class#com.termux.} ;;
-				esac
+				if [ "$package" = com.termux ]; then
+					case $class in
+						com.termux.*) class=dev.zerotermux.${class#com.termux.} ;;
+					esac
+				else
+					case $class in
+						.*) class=$package$class ;;
+					esac
+				fi
 			fi
 			mapped=$mapped/$class
 			;;

@@ -26,7 +26,16 @@ class TermuxPackageMappingTest {
 
     @Test
     fun componentsFollowTheirPackage() {
-        assertEquals("dev.zerotermux.api/.TermuxApiReceiver", TermuxPackageMapping.component("com.termux.api/.TermuxApiReceiver"))
+        // A plugin keeps the official Java package, so a relative class is relative to that one.
+        assertEquals(
+            "dev.zerotermux.api/com.termux.api.TermuxApiReceiver",
+            TermuxPackageMapping.component("com.termux.api/.TermuxApiReceiver"),
+        )
+        assertEquals(
+            "dev.zerotermux.api/com.termux.api.activities.Main",
+            TermuxPackageMapping.component("com.termux.api/com.termux.api.activities.Main"),
+        )
+        assertEquals("dev.zerotermux/.Main", TermuxPackageMapping.component("com.termux/.Main"))
         assertEquals(
             "dev.zerotermux/dev.zerotermux.app.TermuxOpenReceiver",
             TermuxPackageMapping.component("com.termux/com.termux.app.TermuxOpenReceiver"),
@@ -56,7 +65,7 @@ class TermuxPackageMappingTest {
     fun anAmCommandIsMappedByWhatEachArgumentNames() {
         assertEquals(
             listOf(
-                "broadcast", "--user", "0", "-a", "dev.zerotermux.app.reload_style", "-n", "dev.zerotermux.api/.R",
+                "broadcast", "--user", "0", "-a", "dev.zerotermux.app.reload_style", "-n", "dev.zerotermux.api/com.termux.api.R",
                 "--es", "dev.zerotermux.K", "/data/data/com.termux/files/home/f", "--es", "socket_input", "com.termux.api://listen", "dev.zerotermux",
             ),
             TermuxPackageMapping.amArguments(

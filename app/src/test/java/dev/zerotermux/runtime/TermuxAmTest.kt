@@ -87,7 +87,7 @@ class TermuxAmTest {
             "--es", "api_method", "BatteryStatus",
             "--ei", "api_server_pid", "42", "--el", "api_server_starttime", "7", "--ei", "api_server_uid", "10200",
         )
-        val expected = given.toMutableList().also { it[4] = "dev.zerotermux.api/.TermuxApiReceiver" }
+        val expected = given.toMutableList().also { it[4] = "dev.zerotermux.api/com.termux.api.TermuxApiReceiver" }
         // The socket names are the client's own and stay as they are.
         assertEquals(expected, amArgs(*given))
     }
@@ -121,11 +121,11 @@ class TermuxAmTest {
     @Test
     fun serviceCommandsAndLongOptionsAreMapped() {
         assertEquals(
-            listOf("startservice", "-n", "dev.zerotermux.api/.KeepAliveService"),
+            listOf("startservice", "-n", "dev.zerotermux.api/com.termux.api.KeepAliveService"),
             amArgs("startservice", "-n", "com.termux.api/.KeepAliveService"),
         )
         assertEquals(
-            listOf("stopservice", "--component", "dev.zerotermux.api/.KeepAliveService"),
+            listOf("stopservice", "--component", "dev.zerotermux.api/com.termux.api.KeepAliveService"),
             amArgs("stopservice", "--component", "com.termux.api/.KeepAliveService"),
         )
         assertEquals(
@@ -241,7 +241,7 @@ class TermuxAmTest {
             "--es", "text", "two  spaces", "--es", "empty", "", "--es", "glob", "*", "--es", "q", "it's \"q\" \$x `y`",
             "--es", "dash", "-n",
         )
-        val expected = given.toMutableList().also { it[2] = "dev.zerotermux.api/.TermuxApiReceiver" }
+        val expected = given.toMutableList().also { it[2] = "dev.zerotermux.api/com.termux.api.TermuxApiReceiver" }
         assertEquals(expected, amArgs(*given))
     }
 
