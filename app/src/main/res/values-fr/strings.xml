@@ -433,6 +433,15 @@
     <string name="terminal">Terminal</string>
     <string name="terminal_color_scheme">Palette de couleurs</string>
     <string name="terminal_key_layout">Touches supplémentaires</string>
+    <string name="terminal_layout">Disposition du terminal</string>
+    <string name="terminal_layout_removed">Disposition d’un plugin supprimé</string>
+    <string name="terminal_layout_invalid">Sans effet : cette disposition ne peut pas être dessinée. Le terminal utilise la disposition par défaut.</string>
+    <string name="terminal_layout_unavailable">Sans effet : son plugin est désactivé, supprimé ou non installé dans cet environnement. Le terminal utilise la disposition par défaut.</string>
+    <string name="terminal_layout_paused">Sans effet : les pages du plugin dans cette disposition ont échoué plusieurs fois de suite. Le terminal utilise la disposition par défaut. Choisissez de nouveau la disposition pour réessayer.</string>
+    <string name="terminal_layout_paused_by_person">Sans effet : le plugin est en pause pour les dispositions du terminal. Le terminal utilise la disposition par défaut. Choisissez de nouveau la disposition pour la reprendre.</string>
+    <string name="terminal_layout_draw_failed">Sans effet : l’application n’a pas pu dessiner cette disposition. Le terminal utilise la disposition par défaut. Choisissez de nouveau la disposition pour réessayer.</string>
+    <string name="terminal_layout_repair_mode">Le mode de réparation utilise toujours la disposition par défaut.</string>
+    <string name="terminal_layout_restore_default">Rétablir le terminal par défaut</string>
     <string name="option_default">Par défaut</string>
     <string name="plugin_done">Terminé</string>
     <string name="plugin_panel_loading">Chargement</string>
@@ -1317,6 +1326,8 @@
     <string name="plugin_behavior_high_risk">Risque élevé</string>
     <string name="plugin_behavior_risk_title">Autoriser ces comportements ?</string>
     <string name="plugin_behavior_risk_body">Les comportements marqués d’un avertissement peuvent lire ou modifier ce que vous saisissez et voyez dans le terminal, ou prendre en charge des actions de l’application. Les plugins ne s’exécutent pas dans un bac à sable : une fois installé, ce plugin peut utiliser ces comportements avec vos autorisations. N’installez que des plugins de développeurs de confiance.</string>
+    <string name="plugin_behavior_risk_body_js">Les comportements marqués d’un avertissement peuvent lire ou modifier ce que vous saisissez et voyez dans le terminal, ou prendre le relais d’actions de l’application. Les scripts d’interception s’exécutent dans un processus isolé et ne traitent que les entrées ou sorties du terminal qui passent par eux ; ils ne peuvent ni lire ni écrire de fichiers, ni accéder au réseau. N’installez que des plugins de développeurs de confiance.</string>
+    <string name="plugin_behavior_risk_body_both">Les comportements marqués d’un avertissement peuvent lire ou modifier ce que vous saisissez et voyez dans le terminal, ou prendre le relais d’actions de l’application. Les plugins ne sont pas isolés : une fois installé, ce plugin peut utiliser ces comportements avec vos droits. Les scripts d’interception s’exécutent dans un processus isolé et ne traitent que les entrées ou sorties du terminal qui passent par eux ; ils ne peuvent ni lire ni écrire de fichiers, ni accéder au réseau. N’installez que des plugins de développeurs de confiance.</string>
     <string name="plugin_behavior_risk_accept">Je comprends</string>
     <string name="plugin_order_title">Ordre des comportements</string>
     <string name="plugin_order_entry_summary">Définir quel plugin agit en premier lorsque plusieurs interviennent</string>

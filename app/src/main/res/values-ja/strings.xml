@@ -433,6 +433,15 @@
     <string name="terminal">ターミナル</string>
     <string name="terminal_color_scheme">配色</string>
     <string name="terminal_key_layout">追加キー</string>
+    <string name="terminal_layout">ターミナルのレイアウト</string>
+    <string name="terminal_layout_removed">削除されたプラグインのレイアウト</string>
+    <string name="terminal_layout_invalid">このレイアウトを描画できないため、適用されていません。ターミナルは既定のレイアウトを使います。</string>
+    <string name="terminal_layout_unavailable">プラグインが無効、削除済み、またはこの環境にインストールされていないため、適用されていません。ターミナルは既定のレイアウトを使います。</string>
+    <string name="terminal_layout_paused">このレイアウトでのプラグインのページが続けて失敗したため、適用されていません。ターミナルは既定のレイアウトを使います。もう一度レイアウトを選ぶと再試行します。</string>
+    <string name="terminal_layout_paused_by_person">プラグインがターミナルのレイアウトで一時停止されているため、適用されていません。ターミナルは既定のレイアウトを使います。もう一度レイアウトを選ぶと再開します。</string>
+    <string name="terminal_layout_draw_failed">アプリがこのレイアウトを描画できなかったため、適用されていません。ターミナルは既定のレイアウトを使います。もう一度レイアウトを選ぶと再試行します。</string>
+    <string name="terminal_layout_repair_mode">修復モードでは常に既定のレイアウトを使います。</string>
+    <string name="terminal_layout_restore_default">既定のターミナルに戻す</string>
     <string name="option_default">デフォルト</string>
     <string name="plugin_done">完了</string>
     <string name="plugin_panel_loading">読み込み中</string>
@@ -1317,6 +1326,8 @@
     <string name="plugin_behavior_high_risk">高リスク</string>
     <string name="plugin_behavior_risk_title">これらの動作を許可しますか？</string>
     <string name="plugin_behavior_risk_body">警告マークの付いた動作は、ターミナルで入力した内容や表示される内容の読み取りや変更、アプリの操作の肩代わりができます。プラグインはサンドボックスで動作しません。インストールすると、このプラグインはあなたの権限でこれらの動作を使用できます。信頼できる開発者のプラグインのみをインストールしてください。</string>
+    <string name="plugin_behavior_risk_body_js">警告マークの付いた動作は、ターミナルで入力した内容や表示される内容を読み取ったり変更したり、アプリの操作を引き継いだりできます。割り込みスクリプトは分離されたプロセスで動作し、通過するターミナルの入力または出力だけを扱えます。ファイルの読み書きやネットワークへのアクセスはできません。信頼できる開発者のプラグインだけをインストールしてください。</string>
+    <string name="plugin_behavior_risk_body_both">警告マークの付いた動作は、ターミナルで入力した内容や表示される内容を読み取ったり変更したり、アプリの操作を引き継いだりできます。プラグインはサンドボックスで動作しません。インストールすると、このプラグインはあなたの権限でこれらの動作を使えます。割り込みスクリプトは分離されたプロセスで動作し、通過するターミナルの入力または出力だけを扱えます。ファイルの読み書きやネットワークへのアクセスはできません。信頼できる開発者のプラグインだけをインストールしてください。</string>
     <string name="plugin_behavior_risk_accept">了解しました</string>
     <string name="plugin_order_title">動作の順序</string>
     <string name="plugin_order_entry_summary">複数のプラグインが関わる場合に、どれを先に動作させるかを設定します</string>

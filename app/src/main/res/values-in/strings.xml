@@ -433,6 +433,15 @@
     <string name="terminal">Terminal</string>
     <string name="terminal_color_scheme">Skema warna</string>
     <string name="terminal_key_layout">Tombol ekstra</string>
+    <string name="terminal_layout">Tata letak terminal</string>
+    <string name="terminal_layout_removed">Tata letak dari plugin yang dihapus</string>
+    <string name="terminal_layout_invalid">Tidak berlaku karena tata letak ini tidak dapat digambar. Terminal memakai tata letak bawaan.</string>
+    <string name="terminal_layout_unavailable">Tidak berlaku karena plugin-nya dinonaktifkan, dihapus, atau tidak terpasang di lingkungan ini. Terminal memakai tata letak bawaan.</string>
+    <string name="terminal_layout_paused">Tidak berlaku karena halaman plugin dalam tata letak ini gagal beberapa kali berturut-turut. Terminal memakai tata letak bawaan. Pilih tata letak lagi untuk mencoba kembali.</string>
+    <string name="terminal_layout_paused_by_person">Tidak berlaku karena plugin dijeda untuk tata letak terminal. Terminal memakai tata letak bawaan. Pilih tata letak lagi untuk melanjutkannya.</string>
+    <string name="terminal_layout_draw_failed">Tidak berlaku karena aplikasi tidak dapat menggambar tata letak ini. Terminal memakai tata letak bawaan. Pilih tata letak lagi untuk mencoba kembali.</string>
+    <string name="terminal_layout_repair_mode">Mode perbaikan selalu memakai tata letak bawaan.</string>
+    <string name="terminal_layout_restore_default">Pulihkan terminal bawaan</string>
     <string name="option_default">Default</string>
     <string name="plugin_done">Selesai</string>
     <string name="plugin_panel_loading">Memuat</string>
@@ -1317,6 +1326,8 @@
     <string name="plugin_behavior_high_risk">Risiko tinggi</string>
     <string name="plugin_behavior_risk_title">Izinkan perilaku ini?</string>
     <string name="plugin_behavior_risk_body">Perilaku yang ditandai peringatan dapat membaca atau mengubah yang Anda ketik dan lihat di terminal, atau mengambil alih tindakan aplikasi. Plugin tidak berjalan dalam sandbox: setelah dipasang, plugin ini dapat menggunakan perilaku tersebut dengan izin Anda. Pasang plugin hanya dari pengembang tepercaya.</string>
+    <string name="plugin_behavior_risk_body_js">Perilaku yang bertanda peringatan dapat membaca atau mengubah apa yang Anda ketik dan lihat di terminal, atau mengambil alih tindakan aplikasi. Skrip pencegat berjalan dalam proses terisolasi dan hanya menangani masukan atau keluaran terminal yang melewatinya; skrip itu tidak dapat membaca atau menulis berkas maupun mengakses jaringan. Pasang plugin hanya dari pengembang tepercaya.</string>
+    <string name="plugin_behavior_risk_body_both">Perilaku yang bertanda peringatan dapat membaca atau mengubah apa yang Anda ketik dan lihat di terminal, atau mengambil alih tindakan aplikasi. Plugin tidak berjalan dalam sandbox: setelah dipasang, plugin ini dapat memakai perilaku tersebut dengan izin Anda. Skrip pencegat berjalan dalam proses terisolasi dan hanya menangani masukan atau keluaran terminal yang melewatinya; skrip itu tidak dapat membaca atau menulis berkas maupun mengakses jaringan. Pasang plugin hanya dari pengembang tepercaya.</string>
     <string name="plugin_behavior_risk_accept">Saya mengerti</string>
     <string name="plugin_order_title">Urutan perilaku</string>
     <string name="plugin_order_entry_summary">Atur plugin mana yang bertindak lebih dulu saat beberapa plugin terlibat</string>
