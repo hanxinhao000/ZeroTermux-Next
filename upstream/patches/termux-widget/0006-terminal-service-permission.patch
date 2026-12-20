@@ -1,0 +1,13 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 6f1d02a..9039139 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -7,6 +7,8 @@
+         android:required="false" />
+ 
+     <uses-permission android:name="dev.zerotermux.permission.PLUGIN_FILES" />
++    <!-- Signature permission of ZeroTermux: running a script is a request to its terminal service. -->
++    <uses-permission android:name="dev.zerotermux.permission.TERMINAL_SERVICE" />
+     <application
+         android:name=".TermuxWidgetApplication"
+         android:allowBackup="false"
