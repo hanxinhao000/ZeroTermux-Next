@@ -42,6 +42,7 @@
 - 只接受与应用同一 uid 的进程和 root，其余连接收到退出码 1 的回包。
 - 命令先经 `TermuxPackageMapping.amArguments` 把 `com.termux` 名字换成本应用的包名，再执行。认识 `start`、`start-activity`、`startservice`、`start-service`、`start-foreground-service`、`broadcast`，以及 `-a -d -t -c -n -p -f`、`--es --ez --ei --el --ef --eu --ecn`、`--user` 选项；其余命令与选项直接以退出码 1 拒绝，不做部分执行。
 - 成功时输出 `Starting: Intent { … }`，广播为 `Broadcasting: …`，服务为 `Starting service: …`。
+- 命令的文件参数先经文件转交（`TermuxFileBrokers`）换成授权的 content URI，再执行；转交拒绝时不执行 `am`，原因写到标准输出、退出码为 1。
 
 ### RUN_COMMAND
 

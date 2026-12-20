@@ -42,6 +42,7 @@ Not adopted:
 - Only processes running as this app's uid and root may connect; any other connection gets exit code 1.
 - The command's app names are first mapped by `TermuxPackageMapping.amArguments`, from `com.termux` to this app's package, and then run. The commands `start`, `start-activity`, `startservice`, `start-service`, `start-foreground-service` and `broadcast` are understood, with the options `-a -d -t -c -n -p -f`, `--es --ez --ei --el --ef --eu --ecn` and `--user`. Any other command or option is refused with exit code 1 and nothing is run in part.
 - A successful command prints `Starting: Intent { … }`; a broadcast prints `Broadcasting: …` and a service start prints `Starting service: …`.
+- File arguments of a command go through the file broker (`TermuxFileBrokers`) first and are replaced by granted content URIs before it runs; when the broker refuses, `am` does not run, the reason goes to standard output and the exit code is 1.
 
 ### RUN_COMMAND
 

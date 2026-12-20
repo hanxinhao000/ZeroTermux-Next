@@ -13,6 +13,8 @@ import android.system.ErrnoException
 import android.system.Os
 import android.util.Log
 import androidx.core.content.ContextCompat
+import dev.zerotermux.environment.data.TermuxFileBroker
+import dev.zerotermux.environment.data.TermuxFileBrokers
 import dev.zerotermux.environment.data.termuxEnvDir
 import java.io.File
 import java.io.IOException
@@ -38,17 +40,55 @@ internal data class AmResult(val exitCode: Int, val stdout: String, val stderr: 
 internal fun encodeAmResult(result: AmResult): ByteArray =
     "${result.exitCode}\u0000${result.stdout}\u0000${result.stderr}\u0000".toByteArray(StandardCharsets.UTF_8)
 
+/** What a command line comes to before anything runs: a command to execute, or the reply already decided. */
+internal sealed interface AmLinePlan {
+    data class Run(val command: AmCommand) : AmLinePlan
+    data class Done(val result: AmResult) : AmLinePlan
+}
+
 /**
- * Runs one command line the client sent: tokenized like a shell, with the apps it names
- * mapped to this app's packages by [mapArguments] (the official package names come from the
- * Termux environment's scripts), then read and run. Every failure is an exit code 1 with the
- * message on stderr, the way `am` reports it.
+ * Reads one command line the client sent: tokenized like a shell, its apps mapped by
+ * [mapArguments], then handed to [forward], which may rewrite file arguments into grants the
+ * plugins can open (the file broker). A refusal from the broker is the reply; otherwise the
+ * arguments that come back are read as an `am` command.
  */
-internal fun runAmLine(context: Context, line: String, mapArguments: (List<String>) -> List<String>): AmResult {
-    val args = tokenizeAmCommand(line) ?: return AmResult(1, "", "Error: unterminated quote in the command\n")
-    return when (val parsed = parseAmCommand(mapArguments(args))) {
-        is AmParse.Refused -> AmResult(1, "", parsed.message + "\n")
-        is AmParse.Ok -> executeAm(context, parsed.command)
+internal fun planAmLine(
+    line: String,
+    mapArguments: (List<String>) -> List<String>,
+    forward: (List<String>) -> TermuxFileBroker.Forwarded,
+): AmLinePlan {
+    val tokens = tokenizeAmCommand(line)
+        ?: return AmLinePlan.Done(AmResult(1, "", "Error: unterminated quote in the command\n"))
+    val args = when (val forwarded = forward(mapArguments(tokens))) {
+        is TermuxFileBroker.Forwarded.Refused -> {
+            val output = forwarded.output
+            return AmLinePlan.Done(AmResult(1, if (output.endsWith("\n")) output else output + "\n", ""))
+        }
+        is TermuxFileBroker.Forwarded.Ready -> forwarded.args
+    }
+    return when (val parsed = parseAmCommand(args)) {
+        is AmParse.Refused -> AmLinePlan.Done(AmResult(1, "", parsed.message + "\n"))
+        is AmParse.Ok -> AmLinePlan.Run(parsed.command)
+    }
+}
+
+/**
+ * Runs one command line from the environment whose directory is [environmentDir]. File arguments
+ * go through the file broker first; the guest's home is the working directory the broker sees,
+ * since the socket does not carry the client's own.
+ */
+internal fun runAmLine(
+    context: Context,
+    line: String,
+    environmentDir: File,
+    mapArguments: (List<String>) -> List<String>,
+): AmResult {
+    val broker = TermuxFileBrokers.get(context)
+    return when (val plan = planAmLine(line, mapArguments) { args ->
+        broker.forward(args, environmentDir, "$GUEST_FILES_DIR/home")
+    }) {
+        is AmLinePlan.Done -> plan.result
+        is AmLinePlan.Run -> executeAm(context, plan.command)
     }
 }
 
@@ -174,6 +214,7 @@ internal object TermuxAmSockets {
     @Synchronized
     fun ensure(context: Context, filesDir: File, environmentId: Long, mapArguments: (List<String>) -> List<String>) {
         if (environmentId in listening) return
+        val environmentDir = termuxEnvDir(filesDir, environmentId)
         val file = amSocketFile(filesDir, environmentId)
         try {
             file.parentFile?.mkdirs()
@@ -181,7 +222,7 @@ internal object TermuxAmSockets {
             file.delete()
             val server = bind(file)
             listening += environmentId
-            Thread({ acceptLoop(server, context, mapArguments) }, "termux-am-$environmentId").apply {
+            Thread({ acceptLoop(server, context, environmentDir, mapArguments) }, "termux-am-$environmentId").apply {
                 isDaemon = true
                 start()
             }
@@ -199,7 +240,12 @@ internal object TermuxAmSockets {
         return LocalServerSocket(socket.fileDescriptor)
     }
 
-    private fun acceptLoop(server: LocalServerSocket, context: Context, mapArguments: (List<String>) -> List<String>) {
+    private fun acceptLoop(
+        server: LocalServerSocket,
+        context: Context,
+        environmentDir: File,
+        mapArguments: (List<String>) -> List<String>,
+    ) {
         while (true) {
             val client = try {
                 server.accept()
@@ -207,14 +253,19 @@ internal object TermuxAmSockets {
                 Log.w(TAG, "the am socket stopped accepting", e)
                 return
             }
-            Thread({ serve(client, context, mapArguments) }, "termux-am-client").apply {
+            Thread({ serve(client, context, environmentDir, mapArguments) }, "termux-am-client").apply {
                 isDaemon = true
                 start()
             }
         }
     }
 
-    private fun serve(client: LocalSocket, context: Context, mapArguments: (List<String>) -> List<String>) {
+    private fun serve(
+        client: LocalSocket,
+        context: Context,
+        environmentDir: File,
+        mapArguments: (List<String>) -> List<String>,
+    ) {
         client.use { socket ->
             val result = try {
                 val uid = socket.peerCredentials.uid
@@ -224,7 +275,7 @@ internal object TermuxAmSockets {
                 } else {
                     // The client shuts its write side after the command; reading to the end
                     // is how the command ends.
-                    runAmLine(context, socket.inputStream.readBytes().toString(StandardCharsets.UTF_8), mapArguments)
+                    runAmLine(context, socket.inputStream.readBytes().toString(StandardCharsets.UTF_8), environmentDir, mapArguments)
                 }
             } catch (e: IOException) {
                 Log.w(TAG, "an am client disconnected before the result", e)
