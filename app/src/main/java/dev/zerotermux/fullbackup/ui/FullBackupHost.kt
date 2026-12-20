@@ -118,8 +118,15 @@ private fun FullBackupDialog(
             }
         },
         text = {
-            StateSwap(targetState = shown, contentKey = ::panelKey, label = "full backup body") { panel ->
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The scroll sits outside the swap: inside it the cross-fade lays the panel out without the
+            // dialog's height limit, so a tall panel pushed the buttons off a landscape or large-text screen.
+            StateSwap(
+                targetState = shown,
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                contentKey = ::panelKey,
+                label = "full backup body",
+            ) { panel ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Body(panel, typed, actions, onSubmitExport = onExportAsked)
                 }
             }
