@@ -81,7 +81,7 @@ The official Termux plugins (Termux:API, Boot, Widget, Float, Tasker, Styling) s
 | termux-float | `dev.zerotermux.window` | ZeroTermux:Float | v0.17.0 (b435f4b) | 227 |
 | termux-tasker | `dev.zerotermux.tasker` | ZeroTermux:Tasker | v0.9.0 (f08f83b) | 237 |
 | termux-styling | `dev.zerotermux.styling` | ZeroTermux:Styling | v0.32.1 (82dcd32) | 207 |
-| termux-shared (with terminal-view, terminal-emulator) | library, no package of its own | | 8aca6dbb | 282 |
+| termux-shared (with terminal-view, terminal-emulator) | library, no package of its own | | 8aca6dbb | 291 |
 | termux-am-library | library, no package of its own | | v2.0.0 (d979ee3) | 40 |
 
 The patches change only these: the package and application names in `TermuxConstants` (`TERMUX_PACKAGE_NAME` becomes `dev.zerotermux`; the class-name constants of the plugins still point to their Java packages `com.termux.*`, because only the application id changed), each plugin's `applicationId`, manifest placeholders and strings that carry the package name, the shared user id removed from the manifest, the names, the launcher icon (replaced by the app icon, vector files only), and termux-shared coming from local modules (`settings.gradle` adds the sibling source trees such as `../termux-shared-src` to the build instead of JitPack, and the termux-am-library that termux-shared depends on is compiled from source too). termux-shared is pinned to commit 8aca6dbb, the one the plugins themselves resolve through JitPack, not to the earlier v0.118.3 release, which lacks changes the plugins already use.
