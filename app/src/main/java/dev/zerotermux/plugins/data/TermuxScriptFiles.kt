@@ -24,7 +24,7 @@ internal fun listTermuxScripts(environmentDir: File, directory: TermuxScriptDire
     val folder = lookup.lookup(guest) as? GuestLookup.Existing ?: return emptyList()
     if (!folder.file.isDirectory) return emptyList()
     return (folder.file.list()?.toList() ?: emptyList())
-        .filter(::isScriptName)
+        .filter { isScriptName(it) && directory.allows(it) }
         .sorted()
         .mapNotNull { name ->
             val found = lookup.lookup("$guest/$name") as? GuestLookup.Existing ?: return@mapNotNull null
@@ -34,7 +34,7 @@ internal fun listTermuxScripts(environmentDir: File, directory: TermuxScriptDire
 
 /** The file named [name] in [directory] of the environment, when it resolves to a regular file. */
 internal fun resolveTermuxScript(environmentDir: File, directory: TermuxScriptDirectory, name: String): File? {
-    if (!isScriptName(name)) return null
+    if (!isScriptName(name) || !directory.allows(name)) return null
     val found = GuestPathLookup(environmentDir).lookup("${guestDirectory(directory)}/$name")
     return (found as? GuestLookup.Existing)?.file?.takeIf { it.isFile }
 }

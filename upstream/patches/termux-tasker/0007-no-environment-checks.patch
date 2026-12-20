@@ -1,0 +1,94 @@
+diff --git a/app/src/main/java/com/termux/tasker/EditConfigurationActivity.java b/app/src/main/java/com/termux/tasker/EditConfigurationActivity.java
+index bae93de..d9388db 100644
+--- a/app/src/main/java/com/termux/tasker/EditConfigurationActivity.java
++++ b/app/src/main/java/com/termux/tasker/EditConfigurationActivity.java
+@@ -456,7 +456,8 @@ public final class EditConfigurationActivity extends AbstractPluginActivity {
+             workingDirectoryDefined = false;
+         }
+ 
+-        workingDirectory = TermuxFileUtils.getCanonicalPath(workingDirectory, null, true);
++        if (workingDirectoryDefined && !PluginUtils.isPluginHostAppVariableContainingString(workingDirectory))
++            workingDirectory = PluginUtils.getPseudoWorkingDirectoryPath(workingDirectory);
+ 
+         // If workingDirectory text contains a variable, then no need to set absolute path or validate the path
+         if (PluginUtils.isPluginHostAppVariableContainingString(workingDirectory)) {
+diff --git a/app/src/main/java/com/termux/tasker/FireReceiver.java b/app/src/main/java/com/termux/tasker/FireReceiver.java
+index 4e5c920..762a94b 100644
+--- a/app/src/main/java/com/termux/tasker/FireReceiver.java
++++ b/app/src/main/java/com/termux/tasker/FireReceiver.java
+@@ -120,34 +120,13 @@ public final class FireReceiver extends BroadcastReceiver {
+ 
+         // If workingDirectory is not null or empty
+         if (executionCommand.workingDirectory != null && !executionCommand.workingDirectory.isEmpty()) {
+-            // Get canonical path of workingDirectory
+-            executionCommand.workingDirectory = TermuxFileUtils.getCanonicalPath(executionCommand.workingDirectory, null, true);
+-
+-            // If workingDirectory is not a directory, or is not readable or writable, then just return
+-            // Creation of missing directory and setting of read, write and execute permissions are
+-            // only done if workingDirectory is under allowed termux working directory paths.
+-            // We try to set execute permissions, but ignore if they are missing, since only read and
+-            // write permissions are required for working directories.
+-            error = TermuxFileUtils.validateDirectoryFileExistenceAndPermissions("working", executionCommand.workingDirectory,
+-                    true, true, true,
+-                    false, true);
+-            if (error != null) {
+-                executionCommand.setStateFailed(error);
+-                PluginUtils.processPluginExecutionCommandError(context, this, intent, LOG_TAG, executionCommand, TaskerPlugin.Setting.RESULT_CODE_FAILED);
+-                return;
+-            }
++            // The directory is inside the environment, which this app cannot read: the main app
++            // resolves and checks it when the task runs.
++            executionCommand.workingDirectory = PluginUtils.getPseudoWorkingDirectoryPath(executionCommand.workingDirectory);
+         }
+ 
+ 
+-        // If the executable passed as the extra was an applet for coreutils/busybox, then we must
+-        // use it instead of the canonical path above since otherwise arguments would be passed to
+-        // coreutils/busybox instead and command would fail. Broken symlinks would already have been
+-        // validated so it should be fine to use it.
+-        executableExtra = TermuxFileUtils.getExpandedTermuxPath(executableExtra);
+-        if (FileUtils.getFileType(executableExtra, false) == FileType.SYMLINK) {
+-            Logger.logVerbose(LOG_TAG, "The executableExtra path \"" + executableExtra + "\" is a symlink so using it instead of the canonical path \"" + executionCommand.executable + "\"");
+-            executionCommand.executable = executableExtra;
+-        }
++        // The executable is not checked for being a link here: the path is inside the environment, which this app cannot read.
+ 
+         executionCommand.executableUri = new Uri.Builder().scheme(TERMUX_SERVICE.URI_SCHEME_SERVICE_EXECUTE).path(executionCommand.executable).build();
+ 
+diff --git a/app/src/main/java/com/termux/tasker/utils/PluginUtils.java b/app/src/main/java/com/termux/tasker/utils/PluginUtils.java
+index 1ef64ec..59677cf 100644
+--- a/app/src/main/java/com/termux/tasker/utils/PluginUtils.java
++++ b/app/src/main/java/com/termux/tasker/utils/PluginUtils.java
+@@ -519,6 +519,23 @@ public class PluginUtils {
+         return TASKER_SCRIPTS_PSEUDO_DIR_PATH + "/" + executable;
+     }
+ 
++    /**
++     * Returns the path inside the environment of a working directory typed by the user: "~/" and
++     * "$PREFIX/" are expanded and a relative path is taken from the home directory. The directory
++     * is not checked here, the main app resolves it when the task runs.
++     *
++     * @param workingDirectory The working directory as typed or as stored in the task.
++     * @return The path inside the environment.
++     */
++    public static String getPseudoWorkingDirectoryPath(final String workingDirectory) {
++        if (workingDirectory.equals("~")) return TERMUX_HOME_PSEUDO_DIR_PATH;
++        if (workingDirectory.startsWith("~/")) return TERMUX_HOME_PSEUDO_DIR_PATH + workingDirectory.substring(1);
++        if (workingDirectory.equals("$PREFIX")) return "/data/data/com.termux/files/usr";
++        if (workingDirectory.startsWith("$PREFIX/")) return "/data/data/com.termux/files/usr" + workingDirectory.substring(7);
++        if (workingDirectory.startsWith("/")) return workingDirectory;
++        return TERMUX_HOME_PSEUDO_DIR_PATH + "/" + workingDirectory;
++    }
++
+     /**
+      * Check if executable is not under {@link TermuxConstants#TERMUX_TASKER_SCRIPTS_DIR_PATH} and
+      * {@link TermuxConstants#PROP_ALLOW_EXTERNAL_APPS} property is not set to "true".
+@@ -534,7 +551,7 @@ public class PluginUtils {
+ 
+         if (!FileUtils.isPathInDirPath(executable, TASKER_SCRIPTS_PSEUDO_DIR_PATH, true) &&
+                 !SharedProperties.isPropertyValueTrue(context,
+-                        SharedProperties.getPropertiesFileFromList(TermuxConstants.TERMUX_PROPERTIES_FILE_PATHS_LIST, LOG_TAG),
++                        SharedProperties.getPropertiesFileFromList(context, TermuxConstants.TERMUX_PROPERTIES_FILE_PATHS_LIST, LOG_TAG),
+                         TermuxConstants.PROP_ALLOW_EXTERNAL_APPS, true)) {
+             errmsg = context.getString(R.string.error_allow_external_apps_ungranted_warning);
+         }

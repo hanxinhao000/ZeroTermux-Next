@@ -111,4 +111,43 @@ class TermuxScriptFilesTest {
     fun theIconKeyIsTheOneThePluginRequests() {
         assertEquals(TermuxScriptDirectory.ShortcutIcons, TermuxScriptDirectory.byKey("shortcut-icons"))
     }
+
+    @Test
+    fun theConfigDirectoryOffersOnlyTheFilesThePluginsRead() {
+        val config = File(env, "files/home/.termux").apply { mkdirs() }
+        File(config, "termux.float.properties").writeText("a=1")
+        File(config, "colors.properties").writeText("b=2")
+        File(config, "font.ttf").writeText("f")
+        File(config, "secret.key").writeText("k")
+
+        assertEquals(
+            listOf("colors.properties", "font.ttf", "termux.float.properties"),
+            listTermuxScripts(env, TermuxScriptDirectory.Config).map { it.name },
+        )
+        assertNull(resolveTermuxScript(env, TermuxScriptDirectory.Config, "secret.key"))
+        assertEquals(
+            File(config, "termux.float.properties").canonicalPath,
+            resolveTermuxScript(env, TermuxScriptDirectory.Config, "termux.float.properties")?.canonicalPath,
+        )
+    }
+
+    @Test
+    fun theSecondConfigPlaceIsLookedUpUnderDotConfig() {
+        val config = File(env, "files/home/.config/termux").apply { mkdirs() }
+        File(config, "termux.float.properties").writeText("a=1")
+
+        assertEquals(
+            listOf("termux.float.properties"),
+            listTermuxScripts(env, TermuxScriptDirectory.ConfigXdg).map { it.name },
+        )
+        assertEquals(TermuxScriptDirectory.ConfigXdg, TermuxScriptDirectory.byKey("config-xdg"))
+    }
+
+    @Test
+    fun theDynamicShortcutDirectoryListsItsScripts() {
+        val dynamic = File(env, "files/home/.termux/widget/dynamic_shortcuts").apply { mkdirs() }
+        File(dynamic, "go.sh").writeText("echo")
+
+        assertEquals(listOf("go.sh"), listTermuxScripts(env, TermuxScriptDirectory.DynamicShortcuts).map { it.name })
+    }
 }

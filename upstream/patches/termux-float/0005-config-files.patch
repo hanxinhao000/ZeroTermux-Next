@@ -1,0 +1,50 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index e3296ab..71142fa 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -10,6 +10,8 @@
+     <uses-permission android:name="android.permission.VIBRATE" />
+     <!-- Signature permission of ZeroTermux: the terminal session shown here runs in the main app. -->
+     <uses-permission android:name="dev.zerotermux.permission.PLUGIN_SESSIONS" />
++    <!-- Signature permission of ZeroTermux: its plugin files provider hands over the settings files of the environment. -->
++    <uses-permission android:name="dev.zerotermux.permission.PLUGIN_FILES" />
+ 
+     <queries>
+         <package android:name="dev.zerotermux" />
+diff --git a/app/src/main/java/com/termux/window/TermuxFloatSessionClient.java b/app/src/main/java/com/termux/window/TermuxFloatSessionClient.java
+index 135fc4f..7fb3cca 100644
+--- a/app/src/main/java/com/termux/window/TermuxFloatSessionClient.java
++++ b/app/src/main/java/com/termux/window/TermuxFloatSessionClient.java
+@@ -13,6 +13,7 @@ import com.termux.shared.termux.TermuxConstants;
+ import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
+ import com.termux.shared.termux.terminal.TermuxTerminalSessionClientBase;
+ import com.termux.shared.termux.terminal.io.BellHandler;
++import com.termux.shared.zerotermux.ZeroTermuxFiles;
+ import com.termux.terminal.TerminalColors;
+ import com.termux.terminal.TerminalSession;
+ import com.termux.terminal.TextStyle;
+@@ -154,11 +155,12 @@ public class TermuxFloatSessionClient extends TermuxTerminalSessionClientBase {
+ 
+     public void checkForFontAndColors() {
+         try {
+-            File colorsFile = TermuxConstants.TERMUX_COLOR_PROPERTIES_FILE;
+-            File fontFile = TermuxConstants.TERMUX_FONT_FILE;
++            // The files are in the Termux environment, which this app cannot read: the main app hands over copies
++            File colorsFile = ZeroTermuxFiles.fetchConfigFile(mService, "colors.properties");
++            File fontFile = ZeroTermuxFiles.fetchConfigFile(mService, "font.ttf");
+ 
+             final Properties props = new Properties();
+-            if (colorsFile.isFile()) {
++            if (colorsFile != null) {
+                 try (InputStream in = new FileInputStream(colorsFile)) {
+                     props.load(in);
+                 }
+@@ -172,7 +174,7 @@ public class TermuxFloatSessionClient extends TermuxTerminalSessionClientBase {
+ 
+             updateBackgroundColor();
+ 
+-            final Typeface newTypeface = (fontFile.exists() && fontFile.length() > 0) ? Typeface.createFromFile(fontFile) : Typeface.MONOSPACE;
++            final Typeface newTypeface = (fontFile != null && fontFile.length() > 0) ? Typeface.createFromFile(fontFile) : Typeface.MONOSPACE;
+             mView.getTerminalView().setTypeface(newTypeface);
+         } catch (Exception e) {
+             Logger.logStackTraceWithMessage(LOG_TAG, "Error in checkForFontAndColors()", e);
