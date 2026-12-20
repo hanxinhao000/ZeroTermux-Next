@@ -47,7 +47,7 @@
 ### RUN_COMMAND
 
 - `RunCommandService` 应答官方的 RUN_COMMAND：意图 `dev.zerotermux.RUN_COMMAND`，权限 `dev.zerotermux.permission.RUN_COMMAND`（危险级，由用户授予其他应用）。请求依次检查动作、`dev.zerotermux.RUN_COMMAND_RUNNER`（只认 `terminal-session` 与 `app-shell`）和必填的 `dev.zerotermux.RUN_COMMAND_PATH`；然后读取程序所在 Termux 环境 home 下的 `.termux/termux.properties`（或 `.config/termux/termux.properties`，不跟随链接），`allow-external-apps` 为 `true` 才执行。不满足时按官方的文字经结果回送（`err` 为 1，`errmsg` 为原因）。通过后转交终端服务的 execute，参数、工作目录、后台与结果回送与之相同。
-- 路径只接受环境目录内的宿主路径（配套插件使用的路径）。第三方应用传入的 `/data/data/com.termux/files/...` 指向的不是环境目录，当前被拒绝。
+- 路径可以是环境目录内的宿主路径（配套插件使用的路径），也可以是 guest 路径 `/data/data/com.termux/files/...`（第三方应用与官方包使用的写法）：guest 路径指向默认 Termux 环境，即最近一次打开会话的环境，没有时被拒绝。额外支持 `dev.zerotermux.RUN_COMMAND_STDIN`（作为后台命令的标准输入）与 `dev.zerotermux.RUN_COMMAND_COMMAND_LABEL`（新会话的标题）。`SESSION_ACTION`、`SHELL_NAME`、`SHELL_CREATE_MODE`、`COMMAND_DESCRIPTION`、`COMMAND_HELP`、`RESULT_*` 与后台日志级别尚未实现。
 
 ## 发行版的运行方式
 
