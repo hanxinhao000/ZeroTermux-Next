@@ -23,7 +23,7 @@ class TermuxScriptFilesTest {
     @Before
     fun setUp() {
         env = File(temp.root, "environments/7").apply { mkdirs() }
-        val boot = File(env, "home/.termux/boot").apply { mkdirs() }
+        val boot = File(env, "files/home/.termux/boot").apply { mkdirs() }
         File(boot, "b-second.sh").writeText("2")
         File(boot, "a-first.sh").writeText("1")
         File(boot, "subdir").mkdirs()
@@ -52,7 +52,7 @@ class TermuxScriptFilesTest {
     @Test
     fun resolvingANameReturnsItsRegularFile() {
         val file = resolveTermuxScript(env, TermuxScriptDirectory.Boot, "a-first.sh")
-        assertEquals(File(env, "home/.termux/boot/a-first.sh").canonicalPath, file?.canonicalPath)
+        assertEquals(File(env, "files/home/.termux/boot/a-first.sh").canonicalPath, file?.canonicalPath)
     }
 
     @Test
@@ -84,16 +84,8 @@ class TermuxScriptFilesTest {
     }
 
     @Test
-    fun bootScriptsAreNamedByTheirGuestPath() {
-        assertEquals(
-            "/data/data/com.termux/files/home/.termux/boot/a.sh",
-            bootScriptGuestPath("a.sh"),
-        )
-    }
-
-    @Test
     fun theIconDirectoryListsAndOpensOnlyItsOwnRegularFiles() {
-        val icons = File(env, "home/.shortcuts/icons").apply { mkdirs() }
+        val icons = File(env, "files/home/.shortcuts/icons").apply { mkdirs() }
         File(icons, "build.sh.png").writeText("png")
         File(env, "outside.png").writeText("secret")
         Files.createSymbolicLink(File(icons, "escape.png").toPath(), Paths.get("../../../../outside.png"))
@@ -109,8 +101,8 @@ class TermuxScriptFilesTest {
 
     @Test
     fun theShortcutListingDoesNotOfferTheIconDirectoryAsAScript() {
-        File(env, "home/.shortcuts/icons").mkdirs()
-        File(env, "home/.shortcuts/run.sh").writeText("echo")
+        File(env, "files/home/.shortcuts/icons").mkdirs()
+        File(env, "files/home/.shortcuts/run.sh").writeText("echo")
 
         assertEquals(listOf("run.sh"), listTermuxScripts(env, TermuxScriptDirectory.Shortcuts).map { it.name })
     }

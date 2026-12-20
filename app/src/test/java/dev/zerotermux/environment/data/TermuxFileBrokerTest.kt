@@ -61,10 +61,10 @@ class TermuxFileBrokerTest {
     @Before
     fun setUp() {
         env = File(temp.root, "environments/7").apply { mkdirs() }
-        File(env, "home").mkdirs()
-        File(env, "home/shot.jpg").writeText("old")
-        File(env, "home/dir").mkdirs()
-        File(env, "usr").mkdirs()
+        File(env, "files/home").mkdirs()
+        File(env, "files/home/shot.jpg").writeText("old")
+        File(env, "files/home/dir").mkdirs()
+        File(env, "files/usr").mkdirs()
         grants = FakeGrants(env)
         timer = FakeTimer()
         var token = 0

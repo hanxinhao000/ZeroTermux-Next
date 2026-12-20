@@ -24,7 +24,8 @@ internal sealed interface GuestLookup {
 }
 
 /**
- * Resolves a path as an environment sees it to the real file inside [environmentDir].
+ * Resolves a path as an environment sees it to the real file inside [environmentDir]: the
+ * guest's files directory is the environment's `files/`, its cache the environment's `tcache/`.
  *
  * Symbolic links are followed one component at a time, so a link can point inside the
  * environment (its absolute targets written with the guest prefix are mapped back) but never
@@ -37,7 +38,7 @@ internal class GuestPathLookup(private val environmentDir: File) {
     private class Root(val guest: String, val host: File)
 
     private val roots = listOf(
-        Root(TermuxGuestPaths.FILES, environmentDir),
+        Root(TermuxGuestPaths.FILES, File(environmentDir, "files")),
         Root(TermuxGuestPaths.CACHE, File(environmentDir, "tcache")),
     )
 

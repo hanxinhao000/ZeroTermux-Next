@@ -25,10 +25,10 @@ class GuestPathLookupTest {
     @Before
     fun setUp() {
         env = File(temp.root, "environments/7").apply { mkdirs() }
-        File(env, "usr/bin").mkdirs()
-        File(env, "usr/bin/bash").writeText("bash")
-        File(env, "home/dir").mkdirs()
-        File(env, "home/a.jpg").writeText("photo")
+        File(env, "files/usr/bin").mkdirs()
+        File(env, "files/usr/bin/bash").writeText("bash")
+        File(env, "files/home/dir").mkdirs()
+        File(env, "files/home/a.jpg").writeText("photo")
         File(env, "tcache").mkdirs()
         File(env, "tcache/x").writeText("cached")
         lookup = GuestPathLookup(env)
@@ -42,19 +42,19 @@ class GuestPathLookupTest {
 
     @Test
     fun absoluteGuestPathNamesTheFileInside() {
-        assertEquals(existing("home/a.jpg"), lookup.lookup("$home/a.jpg"))
+        assertEquals(existing("files/home/a.jpg"), lookup.lookup("$home/a.jpg"))
     }
 
     @Test
     fun relativePathResolvesAgainstTheWorkingDirectory() {
-        assertEquals(existing("home/a.jpg"), lookup.lookup("a.jpg", home))
-        assertEquals(existing("home/dir"), lookup.lookup("dir", home))
+        assertEquals(existing("files/home/a.jpg"), lookup.lookup("a.jpg", home))
+        assertEquals(existing("files/home/dir"), lookup.lookup("dir", home))
     }
 
     @Test
     fun missingLastComponentIsCreatableWhenItsParentExists() {
         val result = lookup.lookup("$home/new.txt")
-        assertEquals(GuestLookup.Creatable(File(env, "home/new.txt")), result)
+        assertEquals(GuestLookup.Creatable(File(env, "files/home/new.txt")), result)
     }
 
     @Test
@@ -69,7 +69,7 @@ class GuestPathLookupTest {
 
     @Test
     fun dotDotInsideTheEnvironmentIsFollowed() {
-        assertEquals(existing("usr/bin/bash"), lookup.lookup("$home/../usr/bin/bash"))
+        assertEquals(existing("files/usr/bin/bash"), lookup.lookup("$home/../usr/bin/bash"))
     }
 
     @Test
@@ -95,52 +95,52 @@ class GuestPathLookupTest {
 
     @Test
     fun relativeLinkInsideTheEnvironmentIsFollowed() {
-        link("home/sh", "../usr/bin/bash")
-        assertEquals(existing("usr/bin/bash"), lookup.lookup("$home/sh"))
+        link("files/home/sh", "../usr/bin/bash")
+        assertEquals(existing("files/usr/bin/bash"), lookup.lookup("$home/sh"))
     }
 
     @Test
     fun absoluteGuestLinkIsMappedBackIntoTheEnvironment() {
-        link("usr/bin/sh", "$files/usr/bin/bash")
-        assertEquals(existing("usr/bin/bash"), lookup.lookup("$files/usr/bin/sh"))
+        link("files/usr/bin/sh", "$files/usr/bin/bash")
+        assertEquals(existing("files/usr/bin/bash"), lookup.lookup("$files/usr/bin/sh"))
     }
 
     @Test
     fun linkToTheCacheRootIsFollowedIntoTheCache() {
-        link("home/c", "$cache/x")
+        link("files/home/c", "$cache/x")
         assertEquals(existing("tcache/x"), lookup.lookup("$home/c"))
     }
 
     @Test
     fun linkToAHostPathIsRefused() {
-        link("home/host", "/system/bin/sh")
+        link("files/home/host", "/system/bin/sh")
         assertEquals(GuestLookup.Refused, lookup.lookup("$home/host"))
     }
 
     @Test
     fun relativeLinkThatClimbsOutIsRefused() {
-        link("home/esc", "../../../outside")
+        link("files/home/esc", "../../../outside")
         assertEquals(GuestLookup.Refused, lookup.lookup("$home/esc"))
     }
 
     @Test
     fun linkCycleIsRefused() {
-        link("home/loop1", "loop2")
-        link("home/loop2", "loop1")
+        link("files/home/loop1", "loop2")
+        link("files/home/loop2", "loop1")
         assertEquals(GuestLookup.Refused, lookup.lookup("$home/loop1"))
     }
 
     @Test
     fun writeThroughALinkedDirectoryCreatesInsideIt() {
-        link("home/ulink", "$files/usr")
-        assertEquals(GuestLookup.Creatable(File(env, "usr/new")), lookup.lookup("$home/ulink/new"))
+        link("files/home/ulink", "$files/usr")
+        assertEquals(GuestLookup.Creatable(File(env, "files/usr/new")), lookup.lookup("$home/ulink/new"))
     }
 
     @Test
     fun danglingLinkInsideTheEnvironmentIsCreatableThere() {
-        link("home/dangle", "../missing")
+        link("files/home/dangle", "../missing")
         val result = lookup.lookup("$home/dangle")
         assertTrue(result is GuestLookup.Creatable)
-        assertEquals(File(env, "missing").canonicalPath, (result as GuestLookup.Creatable).file.canonicalPath)
+        assertEquals(File(env, "files/missing").canonicalPath, (result as GuestLookup.Creatable).file.canonicalPath)
     }
 }
