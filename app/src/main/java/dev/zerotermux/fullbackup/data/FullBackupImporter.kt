@@ -162,6 +162,7 @@ internal class FullBackupImporter(private val currentAppVersion: String) {
             writer?.finish()
             suSink?.finish()
             suSink = null
+            writer?.links?.takeIf { it.isNotEmpty() }?.let { suFactory?.setLinkTimes(dataBase, it) }
             dataTree.finish()
             externalTree?.finish()
         }

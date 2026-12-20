@@ -266,6 +266,48 @@ class FullBackupTreeTest {
     }
 
     @Test
+    fun `a symbolic link gets its own time back and its target keeps its time`() {
+        unixOnly()
+        val bytes = ByteArrayOutputStream()
+        writer.write(
+            sequenceOf(
+                fileEntry("it's a file", "x"),
+                FullBackupEntry("lnk", FullBackupEntryType.Symlink, 0x1FF, 0, 0, 1_600_000_000, linkTarget = "it's a file"),
+            ),
+            bytes, passphrase, iterations = 1000,
+        )
+        val out = temp.newFolder("linktime").toPath()
+        FullBackupReader("1.1.1").restore(ByteArrayInputStream(bytes.toByteArray()), passphrase, out)
+        val link = java.nio.file.attribute.FileTime.from(
+            Files.getFileAttributeView(out.resolve("lnk"), java.nio.file.attribute.BasicFileAttributeView::class.java, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                .readAttributes().lastModifiedTime().toInstant(),
+        )
+        assertEquals(1_600_000_000L, link.toMillis() / 1000)
+        assertEquals(1_700_000_000L, Files.getLastModifiedTime(out.resolve("it's a file")).toMillis() / 1000)
+    }
+
+    @Test
+    fun `the su writer collects the links whose times must be set after tar`() {
+        val sunk = ByteArrayOutputStream()
+        val su = SuTarWriter(sunk)
+        val bytes = ByteArrayOutputStream()
+        writer.write(
+            sequenceOf(FullBackupEntry("a/l", FullBackupEntryType.Symlink, 0x1FF, 0, 0, 1_650_000_000, linkTarget = "x")),
+            bytes, passphrase, iterations = 1000,
+        )
+        FullBackupReader("1.1.1").restore(
+            ByteArrayInputStream(bytes.toByteArray()), passphrase,
+            object : EntrySink {
+                override fun accept(header: TarHeader, tar: TarReader) = su.put(header, tar)
+                override fun finish() = su.finish()
+            },
+        )
+        assertEquals(listOf("a/l"), su.links.map { it.path })
+        assertEquals(1_650_000_000L, su.links.single().seconds)
+        assertEquals("touch -h -d @5 -- 'a'\\''b'\n", LinkTimes.script(listOf(LinkTime("a'b", 5))))
+    }
+
+    @Test
     fun `a hard link to a name that was never restored is refused`() {
         val bytes = ByteArrayOutputStream()
         writer.write(
@@ -809,6 +851,10 @@ class FullBackupTreeTest {
     }
 
     private class FakeSuSinkFactory(private val sink: FakeSuSink) : SuArchiveSinkFactory {
+        val linkTimes = ArrayList<LinkTime>()
         override fun openSink(base: Path, roots: List<String>): SuArchiveSink = sink
+        override fun setLinkTimes(base: Path, links: List<LinkTime>) {
+            linkTimes += links
+        }
     }
 }

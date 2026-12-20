@@ -131,6 +131,7 @@ private class DigestingInputStream(
  */
 internal class TreeRestorer(private val root: Path) {
     private val directories = ArrayList<Pair<Path, TarHeader>>()
+    private val links = ArrayList<LinkTime>()
 
     fun restore(header: TarHeader, tar: TarReader) {
         val isDirectory = header.type == TarFormat.TYPE_DIRECTORY
@@ -165,6 +166,7 @@ internal class TreeRestorer(private val root: Path) {
                     throw FullBackupException(FullBackupFailure.Damaged, "the symbolic link $path has no target")
                 }
                 Files.createSymbolicLink(target, Paths.get(link))
+                links += LinkTime(path, header.modifiedSeconds)
             }
             TarFormat.TYPE_HARDLINK -> {
                 val first = header.linkTarget
@@ -186,6 +188,7 @@ internal class TreeRestorer(private val root: Path) {
     }
 
     fun finish() {
+        LinkTimes.apply(root, links)
         for ((path, header) in directories.asReversed()) {
             Files.setLastModifiedTime(path, FileTime.from(Instant.ofEpochSecond(header.modifiedSeconds)))
             Files.setPosixFilePermissions(path, permissions(header.mode))

@@ -3,6 +3,8 @@ package dev.zerotermux.app
 import android.content.Context
 import dev.zerotermux.environment.data.SOCKET_XCL_AWK
 import dev.zerotermux.files.data.ProcessSuCommandRunner
+import dev.zerotermux.fullbackup.data.LinkTime
+import dev.zerotermux.fullbackup.data.LinkTimes
 import dev.zerotermux.fullbackup.data.SuArchive
 import dev.zerotermux.fullbackup.data.SuArchiveSink
 import dev.zerotermux.fullbackup.data.SuArchiveSinkFactory
@@ -151,6 +153,17 @@ internal class FullBackupSu(private val context: Context) : SuArchiveSource, SuA
         }
     }
 
+    override fun setLinkTimes(base: Path, links: List<LinkTime>) {
+        val paths = paths()
+        if (paths.suPath == null) throw FullBackupSuException("su is not available", mountsRemain = false)
+        links.chunked(LINK_BATCH).forEach { batch ->
+            val script = "cd ${ChrootLaunch.shellQuote(base.toString())} || exit 1\n" + LinkTimes.script(batch)
+            val spec = ChrootLaunch.suScriptSpec(paths, script)
+            val result = kotlinx.coroutines.runBlocking { ProcessSuCommandRunner.run(spec, LINK_TIMEOUT_MS) }
+            if (result.exitCode != 0) throw FullBackupSuException("link times failed: ${result.stderr.take(300)}", mountsRemain = false)
+        }
+    }
+
     /** The roots, one per line, in a file under the data directory's own scratch folder where su can read it. */
     private fun writeList(base: Path, roots: List<String>): File {
         roots.forEach { require('\n' !in it) { "a root-owned path holds a line break" } }
@@ -166,6 +179,11 @@ internal class FullBackupSu(private val context: Context) : SuArchiveSource, SuA
             if (b == '\n'.code) return out.toString(Charsets.UTF_8.name()).trimEnd('\r')
             out.write(b)
         }
+    }
+
+    private companion object {
+        const val LINK_BATCH = 2000
+        const val LINK_TIMEOUT_MS = 10 * 60 * 1000L
     }
 
     /** Reads tar's error output on its own thread, so a full pipe never stalls the data stream. */

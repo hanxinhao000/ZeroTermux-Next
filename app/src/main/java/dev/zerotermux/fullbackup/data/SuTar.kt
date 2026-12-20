@@ -47,6 +47,9 @@ internal interface SuArchiveSink {
 internal interface SuArchiveSinkFactory {
     /** [roots] are the extracted subtrees, relative to [base], whose SELinux labels are set again after tar. */
     fun openSink(base: Path, roots: List<String>): SuArchiveSink
+
+    /** Puts the modification times of the extracted symbolic links back; tar leaves them at the extraction time. */
+    fun setLinkTimes(base: Path, links: List<LinkTime>)
 }
 
 /**
@@ -111,6 +114,9 @@ private class NonClosing(private val source: InputStream) : InputStream() {
 
 /** Writes entries into a root `tar -x` in the form toybox tar reads: GNU long names. */
 internal class SuTarWriter(output: OutputStream) {
+    /** The symbolic links written so far, for [SuArchiveSinkFactory.setLinkTimes]. */
+    val links = ArrayList<LinkTime>()
+
     private val tar = TarArchiveOutputStream(output, "UTF-8").apply {
         setLongFileMode(TarArchiveOutputStream.LONGFILE_GNU)
         setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
@@ -134,6 +140,7 @@ internal class SuTarWriter(output: OutputStream) {
             TarFormat.TYPE_FIFO -> TarArchiveEntry(name, TarConstants.LF_FIFO)
             else -> TarArchiveEntry(name).also { it.size = header.size }
         }
+        if (type == TarFormat.TYPE_SYMLINK) links += LinkTime(name, header.modifiedSeconds)
         entry.userId = header.uid
         entry.groupId = header.gid
         entry.mode = header.mode
