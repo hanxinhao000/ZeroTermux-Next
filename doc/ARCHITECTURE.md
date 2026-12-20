@@ -68,6 +68,7 @@ gradle/, gradlew     Gradle Wrapper
 | `repair` | 修复模式页 |
 | `runtime` | 运行引擎的启动描述（`RootfsEngine`、`LaunchSpec`、`RuntimePaths`、`ChrootOptions`）；`data/` PRoot、chroot-ng 与 ruri 的启动参数（ruri 经 su 调用，另有停止命令与 /proc/mounts 卸载检查）、/proc 替代文件的内容与绑定；原版 ZeroTermux 备份包的识别与 ELF 架构判断、Termux 初始文件包的校验与解包 |
 | `update` | 应用内更新状态模型 `AppUpdate`；`data/` 比较清单中的版本、经下载器下载到缓存目录并核对大小与 SHA-256、通过 `FileProvider` 拉起系统安装或打开未知来源应用授权页 |
+| `fullbackup` | 完整数据包：打包与恢复的格式（`FullBackupFormat` 与头部、尾部校验）、分块 AES-GCM 加密、ustar 归档的读写、路径与符号链接的安全检查；`data/` 是打包、解包的实现。纯 JVM 代码，不依赖 Android，平台相关的数据目录遍历与密钥库处理放在它之外 |
 
 ## 代码如何配合
 
@@ -121,6 +122,7 @@ flowchart TD
    | `download` | 无 |
    | `environment` | `catalog`†、`download`、`plugins`†、`report`†、`runtime`、`settings`†、`ssh`†、`terminal`† |
    | `files` | `environment`、`runtime`、`ssh` |
+   | `fullbackup` | 无 |
    | `mcp` | `access` |
    | `plugins` | `download`、`environment`†、`runtime`、`sync`† |
    | `remote` | `access` |
