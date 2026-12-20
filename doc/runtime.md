@@ -38,7 +38,7 @@
 
 ### termux-am 套接字
 
-- 每个正在运行会话的 Termux 环境有一个 am 套接字，位于 `environments/<id>/apps/com.termux/termux-am/am.sock`。应用在会话启动时为正在运行会话所属的 Termux 环境保证监听（`AppTermuxAm`，经 `TermuxAmSockets`），监听随进程存在。协议照官方 termux-am-socket 与 AmSocketServer：客户端发送一整行 am 命令（不含 `am`，按 shell 规则分词），半关闭写端后读取回包，格式为 `退出码\0标准输出\0标准错误\0`。
+- 每个运行过命令的 Termux 环境有一个 am 套接字，位于 `environments/<id>/apps/com.termux/termux-am/am.sock`。应用在该环境的第一个会话或后台命令启动之前保证监听（会话宿主的 `onEnvironmentActive`，由 `AppTermuxAm` 经 `TermuxAmSockets` 接上，应用进程一启动就接上，不等界面），监听随进程存在：RUN_COMMAND、开机脚本与小组件任务由服务启动进程，没有界面，命令里的 `termux-api`、`termux-open` 照样要用这个套接字。协议照官方 termux-am-socket 与 AmSocketServer：客户端发送一整行 am 命令（不含 `am`，按 shell 规则分词），半关闭写端后读取回包，格式为 `退出码\0标准输出\0标准错误\0`。
 - 只接受与应用同一 uid 的进程和 root，其余连接收到退出码 1 的回包。
 - 命令先经 `TermuxPackageMapping.amArguments` 把 `com.termux` 名字换成本应用的包名，再执行。认识 `start`、`start-activity`、`startservice`、`start-service`、`start-foreground-service`、`broadcast`，以及 `-a -d -t -c -n -p -f`、`--es --ez --ei --el --ef --eu --ecn`、`--user` 选项；其余命令与选项直接以退出码 1 拒绝，不做部分执行。
 - 成功时输出 `Starting: Intent { … }`，广播为 `Broadcasting: …`，服务为 `Starting service: …`。

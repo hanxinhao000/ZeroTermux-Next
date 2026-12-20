@@ -74,6 +74,19 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     @Volatile
     var onSessionClosed: ((sessionId: Long) -> Unit)? = null
 
+    /**
+     * Called, before the first command of a session or background task starts in an environment,
+     * with that environment: whatever it needs from the app (the Termux environment's am socket)
+     * has to be up by then, because the command may use it at once.
+     */
+    @Volatile
+    var onEnvironmentActive: ((LinuxEnvironment) -> Unit)? = null
+
+    /** A background command is about to start in [environment]; see [onEnvironmentActive]. */
+    fun commandStarting(environment: LinuxEnvironment) {
+        onEnvironmentActive?.invoke(environment)
+    }
+
     /** A `session.open@1` link chose a new title for the session; the environment backend renames its record. */
     @Volatile
     var onTitleChosen: ((sessionId: Long, title: String?) -> Unit)? = null
@@ -186,6 +199,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
             onLaunchFailure(null, e)
             return false
         } ?: return false
+        onEnvironmentActive?.invoke(environment)
         val process = try {
             PtyProcess.start(spec, TerminalSize(INITIAL_COLUMNS, INITIAL_ROWS))
         } catch (e: IOException) {
@@ -226,6 +240,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
         // Building the spec writes the session's DNS and /proc stand-ins, so it fails like a spawn.
         val process = try {
             val spec = launchSpec(session, environment, profile, start) ?: return null
+            onEnvironmentActive?.invoke(environment)
             PtyProcess.start(spec, TerminalSize(INITIAL_COLUMNS, INITIAL_ROWS))
         } catch (e: Exception) {
             Log.w(TAG, "session ${session.id} could not start its process", e)

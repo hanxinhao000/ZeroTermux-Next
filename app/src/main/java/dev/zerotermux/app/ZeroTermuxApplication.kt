@@ -19,6 +19,10 @@ internal class ZeroTermuxApplication : Application() {
         // nothing the crash guard watches; its exits are not the app's.
         if (isolatedProcess()) return
         CrashGuard.install(File(filesDir, CrashGuard.DIRECTORY))
+        // A Termux environment's am socket has to come up whatever started the process: a
+        // RUN_COMMAND, a boot script or a widget task runs commands that talk to it (termux-api's
+        // clients, termux-open) without any activity ever having been created.
+        AppTermuxAm.ensureStarted(this)
     }
 
     private fun isolatedProcess(): Boolean =

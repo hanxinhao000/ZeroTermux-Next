@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import dev.zerotermux.common.PAGE_TRANSITION_MS
 import dev.zerotermux.app.AccessServers
-import dev.zerotermux.app.AppTermuxAm
 import dev.zerotermux.app.Onboarding
 import dev.zerotermux.app.PluginFileOpen
 import dev.zerotermux.app.entryInvalidReasonRes
@@ -149,8 +148,6 @@ class MainActivity : ComponentActivity() {
         // The access servers (MCP endpoint, remote web access) must also come back after
         // the process died while one of them was enabled.
         AccessServers.ensureStarted(applicationContext)
-        // Each Termux environment's am socket comes up with its first running session.
-        AppTermuxAm.ensureStarted(applicationContext)
         val isDebugBuild = BuildConfig.DEBUG_TOOLS
         setContent {
             LaunchedEffect(Unit) {

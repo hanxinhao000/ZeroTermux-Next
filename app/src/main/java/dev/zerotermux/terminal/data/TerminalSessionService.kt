@@ -341,6 +341,7 @@ internal class TerminalSessionService : Service() {
                         ?: return@withContext termuxFailure(NOT_IN_ENVIRONMENT)
                     val spec = launchFor(environment, request, place)
                         ?: return@withContext termuxFailure("the environment cannot run programs")
+                    RealSessions.host(this@TerminalSessionService).commandStarting(environment)
                     val log: ((String, String) -> Unit)? = request.logLevel?.takeIf { it > 0 }?.let {
                         { stream: String, line: String -> Log.v(OUTPUT_TAG, "[$stream] $line"); Unit }
                     }
