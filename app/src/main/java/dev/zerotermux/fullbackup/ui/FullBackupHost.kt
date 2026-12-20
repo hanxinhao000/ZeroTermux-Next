@@ -38,6 +38,7 @@ import dev.zerotermux.common.FieldLabel
 import dev.zerotermux.common.FieldSupportingText
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StateSwap
+import dev.zerotermux.common.bringIntoViewOnFocus
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.inactiveWhile
 import dev.zerotermux.common.stringResource
@@ -335,7 +336,7 @@ private fun PassphraseField(
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().bringIntoViewOnFocus(),
         label = { Text(stringResource(label)) },
         isError = error != null,
         supportingText = { FieldSupportingText(error) },
