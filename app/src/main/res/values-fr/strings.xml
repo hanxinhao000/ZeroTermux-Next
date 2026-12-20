@@ -1396,6 +1396,57 @@
     <string name="terminal_show_original_hint">Ce que le programme a écrit, avant les modifications des plugins. La saisie est désactivée pendant ce temps.</string>
     <string name="terminal_original_shown">Sortie d’origine affichée. La saisie est désactivée.</string>
     <string name="terminal_original_back">Afficher la sortie modifiée</string>
+    <string name="full_backup_group">Paquet de données complet</string>
+    <string name="full_backup_export">Exporter toutes les données</string>
+    <string name="full_backup_export_hint">Environnements, plugins, réglages, hôtes SSH et clés SSH dans un seul fichier chiffré.</string>
+    <string name="full_backup_import">Importer un paquet de données complet</string>
+    <string name="full_backup_import_hint">Remplace toutes les données actuelles et redémarre l\'application.</string>
+    <string name="full_backup_passphrase_title">Définir la phrase secrète du paquet</string>
+    <string name="full_backup_passphrase_hint">Le paquet est chiffré avec cette phrase secrète. L\'application ne l\'enregistre pas, et une phrase oubliée est irrécupérable.</string>
+    <string name="full_backup_passphrase_label">Phrase secrète</string>
+    <string name="full_backup_passphrase_confirm_label">Confirmer la phrase secrète</string>
+    <string name="full_backup_passphrase_mismatch">Les phrases secrètes ne correspondent pas.</string>
+    <string name="full_backup_exporting">Exportation de toutes les données</string>
+    <string name="full_backup_exporting_hint">Gardez l\'application ouverte jusqu\'à la fin de l\'exportation.</string>
+    <string name="full_backup_cancelling">Annulation en cours</string>
+    <string name="full_backup_exported">Exportation terminée</string>
+    <string name="full_backup_package_size">Taille du paquet : %1$s</string>
+    <string name="full_backup_keep_passphrase">Conservez la phrase secrète. Sans elle, le paquet ne peut pas être restauré.</string>
+    <string name="full_backup_done">Terminé</string>
+    <string name="full_backup_export_failed">Échec de l\'exportation</string>
+    <string name="full_backup_import_passphrase_title">Saisir la phrase secrète du paquet</string>
+    <string name="full_backup_import_passphrase_hint">Saisissez la phrase secrète définie lors de l\'exportation du paquet.</string>
+    <string name="full_backup_passphrase_wrong">Phrase secrète incorrecte ou paquet endommagé.</string>
+    <string name="full_backup_open_package">Ouvrir le paquet</string>
+    <string name="full_backup_reading">Lecture du paquet</string>
+    <string name="full_backup_reading_hint">Ouverture du paquet pour voir son contenu.</string>
+    <string name="full_backup_confirm_title">Remplacer toutes les données ?</string>
+    <string name="full_backup_confirm_body">Tout ce qui se trouve sur cet appareil est remplacé par le contenu du paquet. Les données actuelles sont irrécupérables. L\'application redémarre ensuite.</string>
+    <string name="full_backup_confirm_current">Données actuelles</string>
+    <string name="full_backup_confirm_package">Dans le paquet</string>
+    <string name="full_backup_created">Créé le %1$s</string>
+    <string name="full_backup_app_version">Version de l\'application %1$s</string>
+    <string name="full_backup_data_size">%1$s de données</string>
+    <string name="full_backup_replace">Remplacer et redémarrer</string>
+    <string name="full_backup_importing">Importation des données</string>
+    <string name="full_backup_stage_unpacking">Décompression du paquet</string>
+    <string name="full_backup_stage_verifying">Vérification des données</string>
+    <string name="full_backup_stage_switching">Passage aux données importées</string>
+    <string name="full_backup_import_done">Données remplacées</string>
+    <string name="full_backup_import_done_hint">Redémarrage de l\'application.</string>
+    <string name="full_backup_import_failed">Échec de l\'importation</string>
+    <string name="full_backup_unchanged">Vos données actuelles n\'ont pas été modifiées.</string>
+    <string name="full_backup_error_not_package">Ce fichier n\'est pas un paquet de données complet. Choisissez un fichier créé avec « %1$s ».</string>
+    <string name="full_backup_error_newer">Le paquet a été créé par une version plus récente de l\'application. Mettez l\'application à jour et réessayez.</string>
+    <string name="full_backup_error_newer_version">Le paquet a été créé par une version plus récente de l\'application et nécessite la version %1$s ou ultérieure. Mettez l\'application à jour et réessayez.</string>
+    <string name="full_backup_error_passphrase">Phrase secrète incorrecte, ou paquet endommagé.</string>
+    <string name="full_backup_error_truncated">Le paquet est incomplet. La copie du fichier n\'est peut-être pas terminée.</string>
+    <string name="full_backup_error_damaged">Le paquet est endommagé et illisible.</string>
+    <string name="full_backup_error_checksum">Le contenu du paquet ne correspond pas à sa somme de contrôle. Le fichier a été modifié ou endommagé.</string>
+    <string name="full_backup_error_unsafe">Le paquet contient un chemin de fichier interdit et n\'a donc pas été ouvert.</string>
+    <string name="full_backup_error_space">Espace libre insuffisant. %1$s sont nécessaires, %2$s sont disponibles.</string>
+    <string name="full_backup_error_root">Certaines données ne se lisent ou ne s\'écrivent qu\'avec root, et l\'accès root n\'est pas disponible. Accordez l\'accès root et réessayez.</string>
+    <string name="full_backup_error_storage">Impossible de lire ou d\'écrire un fichier. Vérifiez le stockage et réessayez.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>
@@ -1625,5 +1676,30 @@
         <item quantity="one">A réécrit %d morceau de sortie</item>
         <item quantity="many">A réécrit %d de morceaux de sortie</item>
         <item quantity="other">A réécrit %d morceaux de sortie</item>
+    </plurals>
+    <plurals name="full_backup_error_running">
+        <item quantity="one">%1$d environnement est encore en cours d\'exécution. Arrêtez-le d\'abord, puis réessayez.</item>
+        <item quantity="many">%1$d d\'environnements sont encore en cours d\'exécution. Arrêtez-les d\'abord, puis réessayez.</item>
+        <item quantity="other">%1$d environnements sont encore en cours d\'exécution. Arrêtez-les d\'abord, puis réessayez.</item>
+    </plurals>
+    <plurals name="full_backup_environments">
+        <item quantity="one">%1$d environnement</item>
+        <item quantity="many">%1$d d\'environnements</item>
+        <item quantity="other">%1$d environnements</item>
+    </plurals>
+    <plurals name="full_backup_plugins">
+        <item quantity="one">%1$d plugin</item>
+        <item quantity="many">%1$d de plugins</item>
+        <item quantity="other">%1$d plugins</item>
+    </plurals>
+    <plurals name="full_backup_ssh_hosts">
+        <item quantity="one">%1$d hôte SSH</item>
+        <item quantity="many">%1$d d\'hôtes SSH</item>
+        <item quantity="other">%1$d hôtes SSH</item>
+    </plurals>
+    <plurals name="full_backup_ssh_keys">
+        <item quantity="one">%1$d clé SSH</item>
+        <item quantity="many">%1$d de clés SSH</item>
+        <item quantity="other">%1$d clés SSH</item>
     </plurals>
 </resources>
