@@ -72,7 +72,8 @@ class TermuxAmTest {
 
     private fun am(vararg args: String): List<String> = appProcess(*amHead.toTypedArray(), *args)
 
-    private fun amArgs(vararg args: String): List<String> = am(*args).drop(amHead.size)
+    /** What the am socket receives: the command's own arguments, the VM options and class stay with the app_process wrapper. */
+    private fun amArgs(vararg args: String): List<String> = am(*args)
 
     // region Mapping
 
@@ -245,8 +246,8 @@ class TermuxAmTest {
     }
 
     @Test
-    fun theVmOptionsAndClassComeThroughUnchanged() {
-        assertEquals(amHead, am("--version").take(amHead.size))
+    fun theVmOptionsAndClassDoNotReachTheCommand() {
+        assertEquals(listOf("--version"), am("--version"))
     }
 
     @Test
