@@ -4,6 +4,7 @@ import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalOutput
 import com.termux.terminal.TerminalSessionClient
 import org.connectbot.terminal.CursorPosition
+import org.connectbot.terminal.SIXEL_PRINT
 import org.connectbot.terminal.SixelDecoder
 import org.connectbot.terminal.SixelImage
 import org.connectbot.terminal.TermRect
@@ -117,10 +118,12 @@ internal class TermlibTerminal(private val columns: Int, rows: Int, termux: Bool
                 }
                 sixelData.write(data)
                 if (!final) return 0
-                val image = SixelDecoder.decode(
+                val decoded = SixelDecoder.decode(
                     sixelData.toByteArray(), sixelData.size(), CELL_WIDTH, CELL_HEIGHT,
                     (columns - sixelStart.second).coerceAtLeast(1), 16L * 1024 * 1024,
-                ) ?: return 0
+                )
+                if (decoded.printFrom >= 0) return SIXEL_PRINT or decoded.printFrom.toLong()
+                val image = decoded.image ?: return 0
                 sixel = image
                 sixelCell = sixelStart
                 return image.movement

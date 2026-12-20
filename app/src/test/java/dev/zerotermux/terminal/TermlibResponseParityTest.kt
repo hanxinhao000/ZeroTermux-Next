@@ -230,11 +230,98 @@ class TermlibResponseParityTest {
         b.add("OSC 52 well under the limit", "\u001b]52;c;" + "QUJD".repeat(1000) + "\u0007")
         b.add("OSC 52 far over the limit", "\u001b]52;c;" + "QUJD".repeat(50000) + "\u0007")
         b.add("OSC 52 after an over-long one", "\u001b]52;cpq;$atLimit\u0007\u001b]52;c;SGVsbG8=\u0007")
+
+        // An OSC string over its limit ends at the character that overflowed, and the rest is text.
+        for (end in listOf("\u0007", "\u001b\\")) {
+            val shown = if (end == "\u0007") "BEL" else "ST"
+            b.add("title over the limit followed by text, $shown", "\u001b]2;" + "a".repeat(16384 - 2) + "XYZ tail" + end + "after")
+            b.add("title one over the limit, $shown", "\u001b]2;" + "a".repeat(16384 - 1) + "T" + end + "after")
+            b.add("title at the limit with a tail, $shown", "\u001b]2;" + "a".repeat(16384 - 2) + end + "after")
+            b.add("OSC 52 over the limit followed by text, $shown", "\u001b]52;cpq;$atLimit and some text" + end + "after")
+            b.add("an unknown OSC over the limit, $shown", "\u001b]777;" + "n".repeat(16384 - 4) + "text here" + end + "after")
+            b.add("OSC 8 over the limit, $shown", "\u001b]8;;" + "h".repeat(16384 - 4) + "link text" + end + "after")
+        }
+        b.add("OSC over the limit with line breaks in the tail", "\u001b]2;" + "a".repeat(16384 - 2) + "XY\r\none\r\ntwo" + "\u0007")
+        b.add("OSC over the limit with colour in the tail", "\u001b]2;" + "a".repeat(16384 - 2) + "XY\u001b[31mred\u001b[0m" + "\u0007")
+        b.add("OSC over the limit with an escape only in the tail", "\u001b]2;" + "a".repeat(16384 - 2) + "XY\u001b[31m" + "\u0007")
+        b.add("OSC over the limit with an escape and text in the tail", "\u001b]2;" + "a".repeat(16384 - 2) + "XY\u001b[31mred" + "\u0007")
+        b.add("OSC over the limit with a text before an escape in the tail", "\u001b]2;" + "a".repeat(16384 - 2) + "XYZ\u001b[Cred" + "\u0007")
+        b.add("OSC over the limit with wide text in the tail", "\u001b]2;" + "a".repeat(16384 - 2) + "X\u65e5\u672c\u8a9e" + "\u0007")
+        b.add("OSC over the limit by a character outside the plane", "\u001b]2;" + "a".repeat(16384 - 3) + "\ud83d\ude00tail" + "\u0007")
+        b.add("OSC over the limit by a pair at the end", "\u001b]2;" + "a".repeat(16384 - 2) + "\ud83d\ude00tail" + "\u0007")
+        b.add("OSC over the limit near the line end", "\u001b[1;70H\u001b]2;" + "a".repeat(16384 - 2) + "X" + "z".repeat(30) + "\u0007")
+        b.add("two OSC strings over the limit", "\u001b]2;" + "a".repeat(16384 - 2) + "XY\u0007\u001b]2;" + "b".repeat(16384 - 2) + "XYZ\u0007")
+
+        // DCS + q, XTGETTCAP.
+        fun hex(text: String) = text.map { "%02x".format(it.code) }.joinToString("")
+        fun tcap(vararg names: String) = "\u001bP+q" + names.joinToString(";") { hex(it) } + "\u001b\\"
+        val names = listOf(
+            "%i", "#2", "#4", "*7", "k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9", "k;", "F1", "F2", "F3", "F4", "F5",
+            "F6", "F7", "F8", "F9", "FA", "FB", "FC", "FD", "FE", "kb", "kd", "kh", "kl", "kr", "ku", "K1", "K3", "K4", "K5",
+            "kB", "kD", "kDN", "kF", "kI", "kP", "kN", "kR", "kUP", "@7", "@8", "Co", "colors", "TN", "name",
+            "%1", "&8", "kx", "xx", "TERM", "co", "tn", "",
+        )
+        for (name in names) {
+            b.add("XTGETTCAP ${name.ifEmpty { "(empty name)" }}", tcap(name))
+            b.add("XTGETTCAP ${name.ifEmpty { "(empty name)" }} in application cursor mode", dec("1h") + tcap(name))
+            b.add("XTGETTCAP ${name.ifEmpty { "(empty name)" }} in application keypad mode", "\u001b=" + tcap(name))
+        }
+        b.add("XTGETTCAP several names", tcap("kd", "ku", "xx", "TN", "Co"))
+        b.add("XTGETTCAP upper case hex", "\u001bP+q" + hex("kb").uppercase() + "\u001b\\")
+        b.add("XTGETTCAP a part of odd length", "\u001bP+q6b6\u001b\\")
+        b.add("XTGETTCAP odd and even parts", "\u001bP+q6b6;" + hex("kb") + "\u001b\\")
+        b.add("XTGETTCAP a pair that is not hex", "\u001bP+qzz" + hex("kb") + "\u001b\\")
+        b.add("XTGETTCAP a pair that is not hex in a name", "\u001bP+q6bzz\u001b\\")
+        b.add("XTGETTCAP no names", "\u001bP+q\u001b\\")
+        b.add("XTGETTCAP only a separator", "\u001bP+q;\u001b\\")
+        b.add("XTGETTCAP a trailing separator", "\u001bP+q" + hex("kb") + ";\u001b\\")
+        b.add("XTGETTCAP an empty part in the middle", "\u001bP+q" + hex("kb") + ";;" + hex("kd") + "\u001b\\")
+        b.add("XTGETTCAP a leading separator", "\u001bP+q;" + hex("kb") + "\u001b\\")
+        b.add("XTGETTCAP a NUL in a name", "\u001bP+q00\u001b\\")
+        b.add("XTGETTCAP followed by a CPR", tcap("kb") + "\u001b[6n")
+        b.add("XTGETTCAP over the limit with text after", "\u001bP+q" + "6b".repeat(8190) + "tail text\u001b\\after")
+        b.add("XTGETTCAP at the limit", "\u001bP+q" + "6b".repeat(8191) + "\u001b\\")
+        b.add("XTGETTCAP many names", "\u001bP+q" + (1..300).joinToString(";") { hex("kd") } + "\u001b\\")
+
+        // Emoji sequences are not joined: each character takes its own cells, and only zero-width ones join the cell before.
+        val emoji = listOf(
+            "family" to "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67",
+            "family with a boy" to "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66",
+            "heart with a selector" to "\u2764\ufe0f",
+            "heart with a text selector" to "\u2764\ufe0e",
+            "heart alone" to "\u2764",
+            "thumbs up with skin tone" to "\ud83d\udc4d\ud83c\udffd",
+            "flag" to "\ud83c\uddef\ud83c\uddf5",
+            "two flags" to "\ud83c\uddef\ud83c\uddf5\ud83c\uddfa\ud83c\uddf8",
+            "keycap" to "1\ufe0f\u20e3",
+            "keycap hash" to "#\ufe0f\u20e3",
+            "rainbow flag" to "\ud83c\udff3\ufe0f\u200d\ud83c\udf08",
+            "couple with heart" to "\ud83d\udc69\u200d\u2764\ufe0f\u200d\ud83d\udc68",
+            "woman technologist" to "\ud83d\udc69\ud83c\udffb\u200d\ud83d\udcbb",
+            "sun with a selector" to "\u2600\ufe0f",
+            "snowman with a selector" to "\u2603\ufe0f",
+            "camera" to "\ud83d\udcf7",
+            "joiner alone" to "a\u200db",
+            "joiner after a wide character" to "\u65e5\u200d\u672c",
+            "selector after a letter" to "a\ufe0f",
+            "combining accent" to "e\u0301",
+            "two combining accents" to "e\u0301\u0302",
+            "a joiner at the start of a line" to "\u200d",
+            "hand with a selector" to "\u270b\ufe0f",
+            "eye in speech bubble" to "\ud83d\udc41\ufe0f\u200d\ud83d\udde8\ufe0f",
+        )
+        for ((name, text) in emoji) {
+            b.add("emoji $name", text)
+            b.add("emoji $name and text after", "[" + text + "]x")
+            b.add("emoji $name at the line end", "\u001b[1;78H" + text + "tail")
+            b.add("emoji $name at the last column", "\u001b[1;80H" + text + "tail")
+            b.add("emoji $name repeated", text.repeat(12))
+        }
         return b.list
     }
 
     /** What both terminals gave after the steps of a case. */
-    private class Outcome(val replies: ByteArray, val title: String, val clipboard: List<String>)
+    private class Outcome(val replies: ByteArray, val title: String, val clipboard: List<String>, val cursor: Pair<Int, Int>)
 
     private fun run(terminal: ParityTerminal, case: Case): Outcome {
         for (step in case.steps) {
@@ -243,7 +330,7 @@ class TermlibResponseParityTest {
                 is Mouse -> terminal.mouse(step.button, step.column, step.row, step.pressed)
             }
         }
-        return Outcome(terminal.takeReplies(), terminal.title(), terminal.takeClipboard())
+        return Outcome(terminal.takeReplies(), terminal.title(), terminal.takeClipboard(), terminal.cursorRow() to terminal.cursorColumn())
     }
 
     private fun mismatches(termux: Boolean, list: List<Case>): List<String> {
@@ -259,6 +346,9 @@ class TermlibResponseParityTest {
                 }
                 if (expected.title != actual.title) {
                     found += "${case.name}: title official=${shorten(expected.title)} termlib=${shorten(actual.title)}"
+                }
+                if (expected.cursor != actual.cursor) {
+                    found += "${case.name}: cursor official=${expected.cursor} termlib=${actual.cursor}"
                 }
                 if (expected.clipboard != actual.clipboard) {
                     found += "${case.name}: clipboard official=${expected.clipboard.map { shorten(it) }} termlib=${actual.clipboard.map { shorten(it) }}"
@@ -309,6 +399,21 @@ class TermlibResponseParityTest {
         assertTrue(replies("\u001b[>q").startsWith("\"\\eP>|libvterm"))
         // No window report, no colour answer: those are the Termux variant's.
         assertEquals("\"\"", replies("\u001b[18t\u001b]10;?\u0007"))
+    }
+
+    /** A joined emoji sequence is one two-cell glyph in the distribution variant and separate glyphs in a Termux session. */
+    @Test
+    fun emojiSequencesAreJoinedOnlyOutsideATermuxSession() {
+        val family = "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67".toByteArray(Charsets.UTF_8)
+        for ((termux, columns) in listOf(false to 2, true to 6)) {
+            val terminal = TermlibTerminal(columns = 80, rows = 24, termux = termux)
+            try {
+                terminal.feed(family)
+                assertEquals("termux=$termux", columns, terminal.cursorColumn())
+            } finally {
+                terminal.close()
+            }
+        }
     }
 
     /** The Termux variant leaves Kitty graphics to nobody, like the official emulator; iTerm images stay. */

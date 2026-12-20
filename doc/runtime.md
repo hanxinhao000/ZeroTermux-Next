@@ -260,12 +260,15 @@ Termux 环境的会话与官方 Termux 一致，发行版环境的会话保持 l
 - OSC 10、11、12 的设置与 `?` 查询（应答用与查询相同的结束符，BEL 或 ST），OSC 104、110、111、112 的复位，119 空操作，OSC 4 设置调色板（0 至 255，不应答 `?`）；复位回到宿主设置的颜色，RIS 同样。颜色写法照 `TerminalColors.parse`。
 - OSC 52：整串（含 `52;`）超过 100 KiB 加 10 个单元时整串丢弃；最后一组没有填充符时按官方解码器取出剩余的字节。
 - Kitty 图形的 APC 解析后忽略，不回答查询；OSC 1337 内联图片不受影响。
+- DCS `+q`（XTGETTCAP）：按官方的 `KeyHandler` 表回答终端名、颜色数与各功能键，随光标键与小键盘的应用模式变化；每个名字一条应答，未知名字回答 `0+r`，奇数长度的名字不回答，十六进制不合法的字符对被略去。
+- 控制串超过官方上限（OSC 与 DCS 为 16384 个 UTF-16 单元，OSC 52 为 100 KiB 加 10，计入 `类型;`）时，让它溢出的那个字符被丢弃，串到此结束，后面的字符当文本打印（文本里的换行、颜色序列照常生效，结束用的 BEL 照常响铃）。
+- Emoji 序列不合并（ZWJ、VS16、肤色、国旗、keycap 都一样）：每个字符按官方宽度表占自己的格子，只有宽度为零的字符并入前一格，VS16 不改变宽度。发行版环境仍合并成一个字形。
 
-`TermlibResponseParityTest` 把这些查询同时发给官方模拟器与 termlib（Termux 会话变体）并逐字节比较应答、窗口标题与剪贴板，同一组中与开关无关的查询也对发行版变体比较；另有测试核对发行版变体仍保持原来的应答，以及 Kitty 图形只在发行版变体中到达宿主。官方一侧的 OSC 52 解码用到 `android.util.Base64`，单元测试的 android.jar 里它不能运行，测试类路径上有一份只供测试的同名实现（`app/src/test/java/android/util/Base64.java`）。不能逐字节比较、因而不在测试里的：OSC 4 改变的调色板（官方从不应答，只在屏幕上看得到），以及官方遇到过长 OSC 串后把余下字符当文本打印的行为。官方对 DCS `+q`（termcap 查询）的应答尚未对齐。
+`TermlibResponseParityTest` 把这些查询同时发给官方模拟器与 termlib（Termux 会话变体）并逐字节比较应答、窗口标题与剪贴板，同一组中与开关无关的查询也对发行版变体比较；另有测试核对发行版变体仍保持原来的应答，以及 Kitty 图形只在发行版变体中到达宿主。官方一侧的 OSC 52 解码用到 `android.util.Base64`，单元测试的 android.jar 里它不能运行，测试类路径上有一份只供测试的同名实现（`app/src/test/java/android/util/Base64.java`）。不能逐字节比较、因而不在测试里的：OSC 4 改变的调色板（官方从不应答，只在屏幕上看得到），
 
 ## Sixel 图片
 
-termlib 在所有环境的会话里显示 Sixel 图片（`DCS P1;P2;P3 q 数据 ST`，`upstream/patches/termlib/14-sixel.patch`）。解码照官方 `TerminalSixel` 与 `TerminalEmulator.processSixelDcs`（固定提交见 `upstream/termux-app.json`）：只取 RGB 颜色定义，HLS 丢弃整张图；寄存器 0 起始为黑色，16 至 255 起始为透明；重复数超过 8192 丢弃；出现不是 Sixel 命令的字符时整串无效（空格、制表、回车、换行与换页算空白；Sixel 串里除 ESC 外的字符都是数据，不会移动光标）；图片大小是写入的数据范围向上取整到整格，在屏幕右边缘截断；数据恰好占满整格时，图片是已长大的整块后备缓冲，与官方相同。图片占格后光标回到起始列、在图片之下。解码由纯 Kotlin 的 `SixelDecoder` 完成，经现有的内联图片路径（`InlineImageProtocol.acceptSixel`）存入内联图片库，所以大小限制与同意流程与 Kitty、iTerm2 图片相同。`TermlibSixelParityTest` 把同一批 Sixel 串发给官方模拟器与 termlib，逐像素比较图片的大小与像素，并比较光标位置；官方一侧用测试类路径上只供测试的 `android.graphics.Bitmap`。
+termlib 在所有环境的会话里显示 Sixel 图片（`DCS P1;P2;P3 q 数据 ST`，`upstream/patches/termlib/14-sixel.patch`）。解码照官方 `TerminalSixel` 与 `TerminalEmulator.processSixelDcs`（固定提交见 `upstream/termux-app.json`）：只取 RGB 颜色定义，HLS 丢弃整张图；寄存器 0 起始为黑色，16 至 255 起始为透明；重复数超过 8192 丢弃；出现不是 Sixel 命令的字符时整串无效（空格、制表、回车、换行与换页算空白；Sixel 串里除 ESC 外的字符都是数据，不会移动光标）；图片大小是写入的数据范围向上取整到整格，在屏幕右边缘截断；数据恰好占满整格时，图片是已长大的整块后备缓冲，与官方相同。图片占格后光标回到起始列、在图片之下。串无效时官方整串作废，并把出错那一段之后的字符当文本打印（官方按 8192 个字符分段读取：第一段在第一条命令写完后、下一条命令开头出现时读，之后每段在满 8192 个字符后的下一条命令开头读，出错时开头那个字符被丢弃；没有命令开头的 16384 个字符同样溢出；错误在最后一段则不打印），termlib 照此复现。解码由纯 Kotlin 的 `SixelDecoder` 完成，经现有的内联图片路径（`InlineImageProtocol.acceptSixel`）存入内联图片库，所以大小限制与同意流程与 Kitty、iTerm2 图片相同。`TermlibSixelParityTest` 把同一批 Sixel 串发给官方模拟器与 termlib，逐像素比较图片的大小与像素，并比较光标位置；官方一侧用测试类路径上只供测试的 `android.graphics.Bitmap`。
 
 ## 终端会话观察者
 

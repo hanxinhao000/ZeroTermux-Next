@@ -16,14 +16,6 @@ import org.junit.Test
  */
 class TermlibSixelParityTest {
 
-    /** The cases whose string the official emulator drops as invalid, and then prints the rest of as text. */
-    private val INVALID = setOf(
-        "raster attributes with three fields", "raster attributes with a trailing separator", "colour above 255",
-        "colour with an unknown type", "colour with a short definition", "colour with a trailing separator",
-        "colour component over 100", "hue over 360", "an invalid character", "a multi-byte character",
-        "a vertical tab is invalid", "a backspace is invalid",
-    )
-
     private class Case(val name: String, val input: String, val row: Int = 0, val column: Int = 0)
 
     private fun dcs(data: String, intro: String = "q") = "\u001bP$intro$data\u001b\\"
@@ -104,6 +96,18 @@ class TermlibSixelParityTest {
             big.append("-")
         }
         add("a long picture split into parts", dcs(big.toString()))
+        // An invalid string stops where the official emulator found out, and what follows is text.
+        add("an error in the first part is followed by text", dcs("#1;2;100;0!10~-!5~ and more text"))
+        add("an error in the first part, next command a raster", dcs("#1;9;1;2;3\"1;1;10;10#1;2;100;0;0!10~ tail"))
+        add("an error found at the end is silent", dcs("#1;2;100;0;0!10~%"))
+        add("an error in a later part is silent", dcs("#1;2;100;0;0" + "~".repeat(8200) + "#2;2;100;0!5~tail"))
+        add("a valid long first part and an error in the second", dcs("#1;2;100;0;0" + "~".repeat(8200) + "#2;2;100;0;0!5~%tail#3!2~more"))
+        add("an error and a line break in the text", dcs("#300!10~ one\r\ntwo\r\nthree"))
+        add("an error with wide text", dcs("#300!10~\u00c3\u00a9\u00c3\u00a9 abc"))
+        add("text after the error scrolls the screen", dcs("#300!10~" + "line\r\n".repeat(30)), row = 20)
+        add("a string without a command start overflows", dcs("~".repeat(20000)))
+        add("a string with a command start overflows", dcs("#1;2;100;0;0" + "~".repeat(17000)))
+        add("a string at the overflow limit", dcs("#1;2;100;0;0" + "~".repeat(16384 - 12)))
         val many = StringBuilder()
         for (i in 0 until 3000) many.append("#${i % 16}!${1 + i % 7}${(63 + i % 64).toChar()}")
         add("many short commands", dcs(many.toString()))
@@ -137,10 +141,7 @@ class TermlibSixelParityTest {
                     }
                     else -> Unit
                 }
-                // When the string is invalid the official emulator prints what follows the error as text, which
-                // is not reproduced; the cursor is compared where a picture was drawn or the string was valid.
-                val comparable = expected != null || case.name !in INVALID
-                if (comparable && (official.cursorRow() != termlib.cursorRow() || official.cursorColumn() != termlib.cursorColumn())) {
+                if (official.cursorRow() != termlib.cursorRow() || official.cursorColumn() != termlib.cursorColumn()) {
                     mismatches += "${case.name}: cursor official=${official.cursorRow()},${official.cursorColumn()} " +
                         "termlib=${termlib.cursorRow()},${termlib.cursorColumn()}"
                 }
@@ -157,7 +158,7 @@ class TermlibSixelParityTest {
     @Test
     fun theDecoderRejectsWhatItCannotDraw() {
         fun decode(data: String, maxPixels: Long = 16L * 1024 * 1024) =
-            data.toByteArray(Charsets.ISO_8859_1).let { SixelDecoder.decode(it, it.size, 10, 20, 80, maxPixels) }
+            data.toByteArray(Charsets.ISO_8859_1).let { SixelDecoder.decode(it, it.size, 10, 20, 80, maxPixels).image }
         assertNotNull(decode("#1;2;100;0;0!10~"))
         assertNull(decode("#1;1;120;50;100!10~"))
         assertNull(decode("!8193~"))
@@ -169,7 +170,7 @@ class TermlibSixelParityTest {
     @Test
     fun theDecodedPictureCoversWholeCells() {
         val data = "#1;2;100;0;0!13~-!13~".toByteArray()
-        val image = SixelDecoder.decode(data, data.size, 10, 20, 80, 16L * 1024 * 1024)
+        val image = SixelDecoder.decode(data, data.size, 10, 20, 80, 16L * 1024 * 1024).image
         assertNotNull(image)
         image!!
         assertEquals(20, image.width)

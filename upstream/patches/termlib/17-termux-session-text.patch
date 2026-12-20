@@ -1,0 +1,567 @@
+diff --git a/lib/src/main/cpp/Terminal.cpp b/lib/src/main/cpp/Terminal.cpp
+index dd8d337..9a7b4d0 100644
+--- a/lib/src/main/cpp/Terminal.cpp
++++ b/lib/src/main/cpp/Terminal.cpp
+@@ -764,6 +764,10 @@ jlong Terminal::imageFragment(bool kitty, VTermStringFragment frag, bool sixel)
+     vterm_state_get_cursorpos(vterm_obtain_state(mVt), &pos);
+     jlong result = 0;
+     size_t offset = 0;
++    if (sixel) {
++        if (frag.initial) mSixelBytes.clear();
++        mSixelBytes.append(frag.str, frag.len);
++    }
+     do {
+         const jsize count = static_cast<jsize>(std::min(size_t(4096), frag.len - offset));
+         ScopedLocalRef<jbyteArray> bytes(env, env->NewByteArray(count));
+@@ -785,6 +789,14 @@ jlong Terminal::imageFragment(bool kitty, VTermStringFragment frag, bool sixel)
+         mScreenCallbacks.clear_images = termImageClear;
+         mScreenCallbacks.image_resize = termImageResize;
+     }
++    if (sixel && result > 0 && (result & (1LL << 49))) {
++        // The picture was invalid at an offset of the string: the official emulator prints what follows it.
++        const size_t from = static_cast<size_t>(result & 0xffffffffLL);
++        if (from < mSixelBytes.size()) {
++            vterm_state_print_bytes(vterm_obtain_state(mVt), mSixelBytes.data() + from, mSixelBytes.size() - from);
++        }
++        return 0;
++    }
+     if (result > 0) {
+         int rows = (result >> 32) & 0xffff;
+         int cols = (result >> 1) & 0xffff;
+diff --git a/lib/src/main/cpp/Terminal.h b/lib/src/main/cpp/Terminal.h
+index 56524fb..6f363ba 100644
+--- a/lib/src/main/cpp/Terminal.h
++++ b/lib/src/main/cpp/Terminal.h
+@@ -21,6 +21,7 @@
+ #include <vterm.h>
+ #include <cassert>
+ #include <mutex>
++#include <string>
+ 
+ template<typename T>
+ class ScopedLocalRef {
+@@ -134,6 +135,8 @@ private:
+     int imageEdit(int kind, VTermRect rect, int downward = 0, int rightward = 0);
+     jlong imageFragment(bool kitty, VTermStringFragment frag, bool sixel = false);
+     bool mReservingImage = false;
++    // The Sixel string so far: when the decoder finds it invalid, what follows the error is printed as text.
++    std::string mSixelBytes;
+     bool mOsc1337Image = false;
+     jmethodID mImageFragmentMethod{};
+     jmethodID mImageEditMethod{};
+diff --git a/lib/src/main/cpp/libvterm/include/vterm.h b/lib/src/main/cpp/libvterm/include/vterm.h
+index d538e6c..ba085d9 100644
+--- a/lib/src/main/cpp/libvterm/include/vterm.h
++++ b/lib/src/main/cpp/libvterm/include/vterm.h
+@@ -487,6 +487,9 @@ void vterm_state_set_termux(VTermState *state, bool enabled);
+ /** Cell size and text area in pixels, for the CSI 14 t and CSI 16 t reports. The area may be 0. */
+ void vterm_state_set_pixel_metrics(VTermState *state, int cell_width, int cell_height, int area_width, int area_height);
+ 
++/** Prints [bytes] as if they had arrived outside any control string: text, and the C0 controls among it. */
++void vterm_state_print_bytes(VTermState *state, const char *bytes, size_t len);
++
+ void vterm_state_focus_in(VTermState *state);
+ void vterm_state_focus_out(VTermState *state);
+ const VTermLineInfo *vterm_state_get_lineinfo(const VTermState *state, int row);
+diff --git a/lib/src/main/cpp/libvterm/src/parser.c b/lib/src/main/cpp/libvterm/src/parser.c
+index 5a78245..0bf9de5 100644
+--- a/lib/src/main/cpp/libvterm/src/parser.c
++++ b/lib/src/main/cpp/libvterm/src/parser.c
+@@ -233,6 +233,19 @@ size_t vterm_input_write(VTerm *vt, const char *bytes, size_t len)
+         }
+       }
+       vt->parser.intermedlen = 0;
++      if(IS_STRING_STATE() && string_start && vt->state && vt->state->termux.on) {
++        // A string that overflowed is text for the official Termux emulator, so what came before this ESC must
++        // reach the counting before it, even if the ESC does not turn out to be the string terminator.
++        string_fragment(vt, string_start, bytes + pos - string_start, false);
++        string_start = bytes + pos + 1;
++        if(vt->state->termux.str_over) {
++          // The string is over there; this ESC starts an escape sequence like any other.
++          if(vt->parser.callbacks && vt->parser.callbacks->cancel)
++            vt->parser.callbacks->cancel(vt->parser.cbdata);
++          string_start = NULL;
++          vt->parser.state = NORMAL;
++        }
++      }
+       if(!IS_STRING_STATE())
+         vt->parser.state = NORMAL;
+       vt->parser.in_esc = true;
+diff --git a/lib/src/main/cpp/libvterm/src/state.c b/lib/src/main/cpp/libvterm/src/state.c
+index d2f7086..0032ea9 100644
+--- a/lib/src/main/cpp/libvterm/src/state.c
++++ b/lib/src/main/cpp/libvterm/src/state.c
+@@ -373,6 +373,9 @@ static int on_text(const char bytes[], size_t len, void *user)
+       extending = vterm_unicode_can_extend(state, state->combine_chars, count, cp);
+     }
+     if(!extending) count = 0;
++    // A zero-width character with no cell to join is nothing at all in the official emulator: the cursor stays.
++    if(!extending && state->termux.on && vterm_unicode_zero_width(state, cp))
++      continue;
+     state->combine_chars[count++] = cp;
+     state->combine_chars[count] = 0;
+     int width = cp >= 0x20 && cp < 0x7F ? 1 : vterm_unicode_cluster_width(state, state->combine_chars, count);
+@@ -1244,6 +1247,218 @@ static bool termux_request_dec_mode(VTermState *state, int num)
+   return true;
+ }
+ 
++/* What follows a control string that outgrew the official emulator's limit is text there. */
++
++void vterm_state_print_bytes(VTermState *state, const char *bytes, size_t len)
++{
++  size_t i = 0;
++  while(i < len) {
++    unsigned char c = (unsigned char)bytes[i];
++    if(c < 0x20 || c == 0x7f) {
++      if(c != 0x7f)
++        on_control(c, state);
++      i++;
++      continue;
++    }
++    size_t j = i;
++    while(j < len && (unsigned char)bytes[j] >= 0x20 && (unsigned char)bytes[j] != 0x7f)
++      j++;
++    // on_text takes as much as its buffer holds and says how much that was.
++    while(i < j) {
++      int eaten = on_text(bytes + i, j - i, state);
++      if(eaten <= 0)
++        break;
++      i += eaten;
++    }
++    i = j;
++  }
++}
++
++/*
++ * Counts a control string fragment against [limit] units (UTF-16 units, [prefix] of them already taken by
++ * the "type;" before it), as TerminalEmulator.collectTerminalControlArgs does. When the string overflows, the
++ * character that did is dropped and the string ends there: the rest is printed. Returns the offset in the
++ * fragment of the first byte to print, or -1 while the string is within the limit.
++ */
++static long termux_string_count(VTermState *state, VTermStringFragment frag, size_t prefix, size_t limit)
++{
++  if(frag.initial) {
++    state->termux.str_count = prefix;
++    state->termux.str_over = false;
++    state->termux.str_skip = false;
++  }
++
++  size_t i = 0;
++  if(state->termux.str_over) {
++    if(state->termux.str_skip) {
++      while(i < frag.len && ((unsigned char)frag.str[i] & 0xC0) == 0x80)
++        i++;
++      if(i < frag.len)
++        state->termux.str_skip = false;
++    }
++    return i;
++  }
++
++  for(; i < frag.len; i++) {
++    unsigned char c = (unsigned char)frag.str[i];
++    if((c & 0xC0) == 0x80)
++      continue;
++    if(state->termux.str_count < limit) {
++      state->termux.str_count += c >= 0xF0 ? 2 : 1;
++      continue;
++    }
++    state->termux.str_over = true;
++    state->termux.str_skip = true;
++    i++;
++    while(i < frag.len && ((unsigned char)frag.str[i] & 0xC0) == 0x80)
++      i++;
++    if(i < frag.len)
++      state->termux.str_skip = false;
++    return i;
++  }
++  return -1;
++}
++
++/* The tail of an overflowed string: printed, and the BEL that ended it rings as it would outside a string. */
++static void termux_string_tail(VTermState *state, VTermStringFragment frag, long offset)
++{
++  if(offset < (long)frag.len)
++    vterm_state_print_bytes(state, frag.str + offset, frag.len - offset);
++  if(frag.final && state->vt->parser.string_bel)
++    on_control(0x07, state);
++}
++
++/* DCS + q, XTGETTCAP: what TerminalEmulator answers for termcap and terminfo names. */
++static const char *termux_termcap(const char *name, bool cursor_app, bool keypad_app)
++{
++  static const struct { const char *name; const char *normal; const char *app; } keys[] = {
++    { "%i", "\x1b[1;2C", NULL }, { "#2", "\x1b[1;2H", NULL }, { "#4", "\x1b[1;2D", NULL }, { "*7", "\x1b[1;2F", NULL },
++    { "k1", "\x1bOP", NULL }, { "k2", "\x1bOQ", NULL }, { "k3", "\x1bOR", NULL }, { "k4", "\x1bOS", NULL },
++    { "k5", "\x1b[15~", NULL }, { "k6", "\x1b[17~", NULL }, { "k7", "\x1b[18~", NULL }, { "k8", "\x1b[19~", NULL },
++    { "k9", "\x1b[20~", NULL }, { "k;", "\x1b[21~", NULL }, { "F1", "\x1b[23~", NULL }, { "F2", "\x1b[24~", NULL },
++    { "F3", "\x1b[1;2P", NULL }, { "F4", "\x1b[1;2Q", NULL }, { "F5", "\x1b[1;2R", NULL }, { "F6", "\x1b[1;2S", NULL },
++    { "F7", "\x1b[15;2~", NULL }, { "F8", "\x1b[17;2~", NULL }, { "F9", "\x1b[18;2~", NULL }, { "FA", "\x1b[19;2~", NULL },
++    { "FB", "\x1b[20;2~", NULL }, { "FC", "\x1b[21;2~", NULL }, { "FD", "\x1b[23;2~", NULL }, { "FE", "\x1b[24;2~", NULL },
++    { "kb", "\x7f", NULL },
++    { "kd", "\x1b[B", "\x1bOB" }, { "kh", "\x1b[H", "\x1bOH" }, { "kl", "\x1b[D", "\x1bOD" },
++    { "kr", "\x1b[C", "\x1bOC" }, { "ku", "\x1b[A", "\x1bOA" },
++    { "K1", "\x1b[H", "\x1bOH" }, { "K3", "\x1b[5~", NULL }, { "K4", "\x1b[F", "\x1bOF" }, { "K5", "\x1b[6~", NULL },
++    { "kB", "\x1b[Z", NULL }, { "kD", "\x1b[3~", NULL }, { "kDN", "\x1b[1;2B", NULL }, { "kF", "\x1b[1;2B", NULL },
++    { "kI", "\x1b[2~", NULL }, { "kP", "\x1b[5~", NULL }, { "kN", "\x1b[6~", NULL },
++    { "kR", "\x1b[1;2A", NULL }, { "kUP", "\x1b[1;2A", NULL },
++    { "@7", "\x1b[F", "\x1bOF" },
++  };
++
++  if(strcmp(name, "Co") == 0 || strcmp(name, "colors") == 0)
++    return "256";
++  if(strcmp(name, "TN") == 0 || strcmp(name, "name") == 0)
++    return "xterm";
++  if(strcmp(name, "@8") == 0)
++    return keypad_app ? "\x1bOM" : "\n";
++  for(size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
++    if(strcmp(name, keys[i].name) == 0)
++      return cursor_app && keys[i].app ? keys[i].app : keys[i].normal;
++  }
++  return NULL;
++}
++
++static int termux_hex_digit(char c)
++{
++  return c >= '0' && c <= '9' ? c - '0' :
++         c >= 'a' && c <= 'f' ? c - 'a' + 10 :
++         c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
++}
++
++static void termux_xtgettcap_part(VTermState *state, const char *part, size_t len)
++{
++  if(len % 2 != 0)
++    return;
++
++  // Names are hex pairs; a pair that is not hex is left out, as there. A NUL cannot be in a name.
++  char name[64];
++  size_t n = 0;
++  bool usable = true;
++  for(size_t i = 0; i < len; i += 2) {
++    int hi = termux_hex_digit(part[i]), lo = termux_hex_digit(part[i + 1]);
++    if(hi < 0 || lo < 0)
++      continue;
++    int value = hi * 16 + lo;
++    if(value == 0 || n + 1 >= sizeof(name))
++      usable = false;
++    else
++      name[n++] = (char)value;
++  }
++  name[n] = 0;
++
++  const char *value = usable ? termux_termcap(name, state->mode.cursor, state->mode.keypad) : NULL;
++  size_t cap = 16 + len * 1 + (value ? strlen(value) * 2 : 0);
++  char *reply = vterm_allocator_malloc(state->vt, cap);
++  size_t at = 0;
++  memcpy(reply + at, value ? "\x1bP1+r" : "\x1bP0+r", 5), at += 5;
++  memcpy(reply + at, part, len), at += len;
++  if(value) {
++    reply[at++] = '=';
++    for(const char *p = value; *p; p++)
++      at += snprintf(reply + at, cap - at, "%02X", (unsigned char)*p);
++  }
++  reply[at++] = 0x1b;
++  reply[at++] = '\\';
++  vterm_push_output_bytes(state->vt, reply, at);
++  vterm_allocator_free(state->vt, reply);
++}
++
++static void termux_xtgettcap(VTermState *state, VTermStringFragment frag)
++{
++  long offset = termux_string_count(state, frag, 2, TERMUX_OSC_MAX);
++  if(offset >= 0) {
++    termux_string_tail(state, frag, offset);
++    return;
++  }
++
++  if(frag.initial) {
++    state->termux.osc_len = 0;
++  }
++  if(frag.len) {
++    if(state->termux.osc_len + frag.len + 1 > state->termux.osc_cap) {
++      size_t cap = (state->termux.osc_len + frag.len + 1) * 2;
++      char *grown = vterm_allocator_malloc(state->vt, cap);
++      if(state->termux.osc_len)
++        memcpy(grown, state->termux.osc_buf, state->termux.osc_len);
++      vterm_allocator_free(state->vt, state->termux.osc_buf);
++      state->termux.osc_buf = grown;
++      state->termux.osc_cap = cap;
++    }
++    memcpy(state->termux.osc_buf + state->termux.osc_len, frag.str, frag.len);
++    state->termux.osc_len += frag.len;
++  }
++  if(!frag.final)
++    return;
++
++  // String.split(";") of Java: an empty string is one empty part, and trailing empty parts are dropped.
++  const char *p = state->termux.osc_buf ? state->termux.osc_buf : "";
++  size_t len = state->termux.osc_len;
++  if(len == 0) {
++    termux_xtgettcap_part(state, "", 0);
++    return;
++  }
++  size_t starts[1024], lens[1024];
++  size_t count = 0, begin = 0;
++  for(size_t i = 0; i <= len; i++) {
++    if(i == len || p[i] == ';') {
++      if(count < 1024) {
++        starts[count] = begin;
++        lens[count] = i - begin;
++        count++;
++      }
++      begin = i + 1;
++    }
++  }
++  while(count > 0 && lens[count - 1] == 0)
++    count--;
++  for(size_t k = 0; k < count; k++)
++    termux_xtgettcap_part(state, p + starts[k], lens[k]);
++}
++
+ static void set_dec_mode(VTermState *state, int num, int val)
+ {
+   if(state->termux.on && termux_set_dec_mode(state, num, val))
+@@ -2322,6 +2537,15 @@ static int on_osc(int command, VTermStringFragment frag, void *user)
+   VTermState *state = user;
+   state->combine_valid = 0;
+ 
++  if(state->termux.on && command != 1337) {
++    long offset = termux_string_count(state, frag, termux_digits(command) + 1,
++        command == 52 ? TERMUX_OSC52_MAX : TERMUX_OSC_MAX);
++    if(offset >= 0) {
++      termux_string_tail(state, frag, offset);
++      return 1;
++    }
++  }
++
+   if(state->termux.on && termux_osc(state, command, frag))
+     return 1;
+ 
+@@ -2459,6 +2683,10 @@ static int on_dcs(const char *command, size_t commandlen, VTermStringFragment fr
+     request_status_string(state, frag);
+     return 1;
+   }
++  else if(state->termux.on && commandlen == 2 && strneq(command, "+q", 2)) {
++    termux_xtgettcap(state, frag);
++    return 1;
++  }
+   else if(state->fallbacks && state->fallbacks->dcs)
+     if((*state->fallbacks->dcs)(command, commandlen, frag, state->fbdata))
+       return 1;
+diff --git a/lib/src/main/cpp/libvterm/src/unicode.c b/lib/src/main/cpp/libvterm/src/unicode.c
+index dd16577..97f5ea8 100644
+--- a/lib/src/main/cpp/libvterm/src/unicode.c
++++ b/lib/src/main/cpp/libvterm/src/unicode.c
+@@ -180,6 +180,8 @@ INTERNAL int vterm_unicode_can_extend(VTermState *state, const uint32_t *chars,
+ {
+   if(count >= VTERM_MAX_CHARS_PER_CELL || cp < 0x80 || is_cjk_ideograph(cp)) return 0;
+   if(state->unicode_cache[unicode_properties_slot(state, cp)].combining) return 1;
++  /* The official Termux emulator joins only zero-width characters to the cell before: no emoji sequences. */
++  if(state->termux.on) return 0;
+   /* Non-mark emoji extensions are a joined pictograph, a skin-tone modifier,
+    * or the second regional indicator. Ordinary adjacent letters cannot join. */
+   if(chars[count - 1] != 0x200D &&
+@@ -194,6 +196,11 @@ INTERNAL int vterm_unicode_can_extend(VTermState *state, const uint32_t *chars,
+   return root && emoji_prefix(root, candidate, count + 1);
+ }
+ 
++INTERNAL bool vterm_unicode_zero_width(VTermState *state, uint32_t cp)
++{
++  return cp >= 0x80 && state->unicode_cache[unicode_properties_slot(state, cp)].width <= 0;
++}
++
+ INTERNAL int vterm_unicode_cluster_width(VTermState *state, const uint32_t *chars, int count)
+ {
+   if(is_cjk_ideograph(chars[0])) return 2;
+@@ -206,6 +213,8 @@ INTERNAL int vterm_unicode_cluster_width(VTermState *state, const uint32_t *char
+   int width = base < 0x80 ? unicode_width(base) :
+       state->unicode_cache[slot].width;
+   if(count == 1) return width > 0 ? width : 1;
++  /* Nor does a selector or a joiner change a width there: it is the base character's. */
++  if(state->termux.on) return width > 0 ? width : 1;
+ 
+   unsigned root;
+   if(base < 0x80) {
+diff --git a/lib/src/main/cpp/libvterm/src/vterm_internal.h b/lib/src/main/cpp/libvterm/src/vterm_internal.h
+index 6361a12..c9d7cdb 100644
+--- a/lib/src/main/cpp/libvterm/src/vterm_internal.h
++++ b/lib/src/main/cpp/libvterm/src/vterm_internal.h
+@@ -122,6 +122,9 @@ struct VTermState
+     bool osc_overflow;
+     size_t osc_utf16;           /* length in UTF-16 units, the unit the official limit counts */
+     size_t sel_utf16;           /* the same for OSC 52 */
++    size_t str_count;           /* units of the control string being counted against the official limit */
++    bool str_over;              /* it went over: what follows is text */
++    bool str_skip;              /* the dropped character's continuation bytes are still to pass */
+     int cell_width;
+     int cell_height;
+     int area_width;
+@@ -337,6 +340,7 @@ void vterm_screen_free(VTermScreen *screen);
+ VTermEncoding *vterm_lookup_encoding(VTermEncodingType type, char designation);
+ 
+ int vterm_unicode_can_extend(VTermState *state, const uint32_t *chars, int count, uint32_t cp);
++bool vterm_unicode_zero_width(VTermState *state, uint32_t cp);
+ int vterm_unicode_cluster_width(VTermState *state, const uint32_t *chars, int count);
+ 
+ #endif
+diff --git a/lib/src/main/java/org/connectbot/terminal/InlineImageProtocol.kt b/lib/src/main/java/org/connectbot/terminal/InlineImageProtocol.kt
+index 5c4e4d4..e83b71b 100644
+--- a/lib/src/main/java/org/connectbot/terminal/InlineImageProtocol.kt
++++ b/lib/src/main/java/org/connectbot/terminal/InlineImageProtocol.kt
+@@ -20,6 +20,9 @@ import kotlin.math.min
+ /** Set in the placement result of a Sixel picture: the cursor goes below it, not beside it. */
+ internal const val SIXEL_BELOW = 1L shl 48
+ 
++/** Set in the result for a Sixel string that was invalid: the low 32 bits are where the text to print begins. */
++internal const val SIXEL_PRINT = 1L shl 49
++
+ private val logger = LoggerFactory.getLogger("org.connectbot.terminal.InlineImageProtocol")
+ 
+ /** OSC/APC parser. Headers are small; binary payloads never pass through a String. */
+@@ -308,10 +311,12 @@ internal class InlineImageProtocol(
+         if (!final) return 0
+         sixelData = null
+         try {
+-            val image = SixelDecoder.decode(
++            val decoded = SixelDecoder.decode(
+                 collected.toByteArray(), collected.size(), store.cellWidth, store.cellHeight,
+                 (store.cols - sixelCol).coerceAtLeast(1), store.limits.maxPixels.toLong(),
+-            ) ?: return 0
++            )
++            if (decoded.printFrom >= 0) return SIXEL_PRINT or decoded.printFrom.toLong()
++            val image = decoded.image ?: return 0
+             require(image.width <= store.limits.maxDimension && image.height <= store.limits.maxDimension) { "E2BIG:invalid image dimensions" }
+             require(store.placements.size < store.limits.maxPlacements) { "ENOSPC:too many placements" }
+             val consent = consentGate?.request(
+diff --git a/lib/src/main/java/org/connectbot/terminal/SixelDecoder.kt b/lib/src/main/java/org/connectbot/terminal/SixelDecoder.kt
+index 20ba48f..e2809eb 100644
+--- a/lib/src/main/java/org/connectbot/terminal/SixelDecoder.kt
++++ b/lib/src/main/java/org/connectbot/terminal/SixelDecoder.kt
+@@ -8,6 +8,9 @@ package org.connectbot.terminal
+  * A decoded Sixel picture: [pixels] are ARGB, row by row, [width] by [height]; it covers
+  * [columns] by [rows] cells.
+  */
++/** What a Sixel string came to: a picture or none, and when the string was aborted, where the text after it begins. */
++internal class SixelResult(val image: SixelImage?, val printFrom: Int)
++
+ internal class SixelImage(val width: Int, val height: Int, val pixels: IntArray, val columns: Int, val rows: Int) {
+     /**
+      * What the native side takes as the result of an image fragment: the rows and columns the
+@@ -31,6 +34,41 @@ internal class SixelImage(val width: Int, val height: Int, val pixels: IntArray,
+ internal object SixelDecoder {
+     const val MAX_REPEAT = 8192
+ 
++    /** [SixelResult.printFrom] of a string that went well, or one that was dropped without a trace. */
++    const val NO_ABORT = -2
++
++    /** The same for a string aborted at its end: nothing follows it to print. */
++    const val ABORT_SILENTLY = -1
++
++    // The official emulator reads the string in parts: the first once its first command is complete, the next
++    // ones when 8192 characters are in and a new command starts. A part with an error aborts the string at that
++    // moment, and what comes after the character that started the next command is text. A string of 16384
++    // characters without such a start overflows the same way.
++    private const val PART_SIZE = 8192
++    private const val BUFFER_LIMIT = 16384
++
++    /**
++     * Where the official emulator's reading of the string stops: the offset of the first byte printed as text,
++     * [ABORT_SILENTLY] when it stops at the end of the string, [NO_ABORT] when it reads it to the end. [failedAt]
++     * is the offset where the data was found wrong, or -1.
++     */
++    fun abortFrom(data: ByteArray, length: Int, failedAt: Int): Int {
++        var buffered = 0
++        var part = 1
++        for (i in 0 until length) {
++            val c = (data[i].toInt() and 0xFF).toChar()
++            if ((c == '#' || c == '!' || c == '"') && (buffered >= PART_SIZE || (buffered > 1 && part == 1))) {
++                if (failedAt in 0..i) return i + 1
++                part++
++                buffered = 1
++            } else {
++                if (buffered >= BUFFER_LIMIT) return i + 1
++                buffered++
++            }
++        }
++        return if (failedAt >= 0) ABORT_SILENTLY else NO_ABORT
++    }
++
+     /** The sixel specification's colours for registers 0 to 15, as the official emulator has them. */
+     private val INITIAL_COLORS = intArrayOf(
+         0xFF000000.toInt(), 0xFF3333CC.toInt(), 0xFFCC2323.toInt(), 0xFF33CC33.toInt(),
+@@ -131,9 +169,10 @@ internal object SixelDecoder {
+      * [cellWidth] by [cellHeight] pixels. Null when the data is invalid, asks for HLS colours, repeats
+      * more than [MAX_REPEAT] times or needs more than [maxPixels] pixels.
+      */
+-    fun decode(data: ByteArray, length: Int, cellWidth: Int, cellHeight: Int, availableColumns: Int, maxPixels: Long): SixelImage? {
++    fun decode(data: ByteArray, length: Int, cellWidth: Int, cellHeight: Int, availableColumns: Int, maxPixels: Long): SixelResult {
+         val canvas = Canvas(maxPixels)
+         var index = 0
++        fun invalid() = SixelResult(null, abortFrom(data, length, index))
+         var repeat = 1
+ 
+         fun ch(): Char = (data[index].toInt() and 0xFF).toChar()
+@@ -190,23 +229,23 @@ internal object SixelDecoder {
+                 var register = 0L
+                 while (index < length && ch() in '0'..'9') {
+                     register = register * 10 + (ch() - '0')
+-                    if (register > Int.MAX_VALUE) return null
++                    if (register > Int.MAX_VALUE) return invalid()
+                     index++
+                 }
+-                if (register > 255) return null
++                if (register > 255) return invalid()
+                 if (index == length || ch() != ';') {
+                     canvas.select(register.toInt())
+                 } else {
+                     index++
+                     val args = readArgs(4)
+-                    if (!args.valid) return null
++                    if (!args.valid) return invalid()
+                     val v = args.values
+-                    if (v[0] != 1 && v[0] != 2) return null
++                    if (v[0] != 1 && v[0] != 2) return invalid()
+                     for (i in 1..3) {
+                         val limit = if (v[0] == 1 && i == 1) 360 else 100
+-                        if (v[i] < 0 || v[i] > limit) return null
++                        if (v[i] < 0 || v[i] > limit) return invalid()
+                     }
+-                    if (args.last != 3) return null
++                    if (args.last != 3) return invalid()
+                     if (v[0] == 2) {
+                         if (!dropped) canvas.define(register.toInt(), v[1], v[2], v[3])
+                     } else {
+@@ -219,7 +258,7 @@ internal object SixelDecoder {
+                 var count = 0L
+                 while (index < length && ch() in '0'..'9') {
+                     count = count * 10 + (ch() - '0')
+-                    if (count > Int.MAX_VALUE) return null
++                    if (count > Int.MAX_VALUE) return invalid()
+                     index++
+                 }
+                 repeat = count.toInt()
+@@ -230,18 +269,21 @@ internal object SixelDecoder {
+             } else if (c == '"') {
+                 index++
+                 val args = readArgs(4)
+-                if (!args.valid || args.last != 3) return null
++                if (!args.valid || args.last != 3) return invalid()
+                 val w = args.values[2]
+                 val h = args.values[3]
+                 if (w > 0 && h > 0 && !dropped && !canvas.resize(w, h)) dropped = true
+             } else if (c == ' ' || c == '\t' || c == '\n' || c == '\u000c' || c == '\r') {
+                 index++
+             } else {
+-                return null
++                return invalid()
+             }
+         }
+-        if (dropped) return null
+-        return finish(canvas, cellWidth, cellHeight, availableColumns)
++        // Parts of the string the official emulator reads as it goes may have gone wrong already: it printed the rest.
++        val aborted = abortFrom(data, length, -1)
++        if (aborted != NO_ABORT) return SixelResult(null, aborted)
++        if (dropped) return SixelResult(null, NO_ABORT)
++        return SixelResult(finish(canvas, cellWidth, cellHeight, availableColumns), NO_ABORT)
+     }
+ 
+     /** `resizeBitmapConstrained` and `buildOrThrow` of the official emulator. */
