@@ -1,0 +1,302 @@
+diff --git a/app/src/main/java/com/termux/api/util/ResultReturner.java b/app/src/main/java/com/termux/api/util/ResultReturner.java
+index c7a1448..3c4de40 100644
+--- a/app/src/main/java/com/termux/api/util/ResultReturner.java
++++ b/app/src/main/java/com/termux/api/util/ResultReturner.java
+@@ -5,13 +5,17 @@ import android.app.Activity;
+ import android.app.IntentService;
+ import android.content.BroadcastReceiver;
+ import android.content.BroadcastReceiver.PendingResult;
++import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.Intent;
++import android.content.ServiceConnection;
+ import android.content.pm.ApplicationInfo;
+-import android.net.LocalSocket;
+ import android.net.LocalSocketAddress;
+ import android.net.LocalSocketAddress.Namespace;
++import android.os.IBinder;
++import android.os.Parcel;
+ import android.os.ParcelFileDescriptor;
++import android.os.RemoteException;
+ import android.util.JsonWriter;
+ 
+ import androidx.annotation.NonNull;
+@@ -36,6 +40,8 @@ import java.io.PrintWriter;
+ import java.nio.charset.StandardCharsets;
+ import java.util.Arrays;
+ import java.util.List;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.TimeUnit;
+ 
+ public abstract class ResultReturner {
+ 
+@@ -56,6 +62,13 @@ public abstract class ResultReturner {
+      */
+     private static final String SOCKET_INPUT_EXTRA = "socket_input";
+ 
++    /**
++     * An extra intent parameter with the lease the main app gave this API call. The sockets of
++     * the call belong to the main app's uid, which this app does not share, so this app asks
++     * the main app for the connected sockets with the lease instead of connecting itself.
++     */
++    private static final String SOCKET_LEASE_EXTRA = "dev.zerotermux.API_SOCKET_LEASE";
++
+     /**
+      * An `int` extra intent parameter for the `pid` of the API server that sent the command returned by
+      * `getpid()`.
+@@ -167,11 +180,11 @@ public abstract class ResultReturner {
+     }
+ 
+     public static abstract class WithAncillaryFd implements ResultWriter {
+-        private LocalSocket outputSocket = null;
++        private ApiSockets sockets = null;
+         private final ParcelFileDescriptor[] pfds = { null };
+ 
+-        public final void setOutputSocketForFds(LocalSocket outputSocket) {
+-            this.outputSocket = outputSocket;
++        public final void setSocketsForFds(ApiSockets sockets) {
++            this.sockets = sockets;
+         }
+ 
+         public final void sendFd(PrintWriter out, int fd) {
+@@ -182,28 +195,17 @@ public abstract class ResultReturner {
+             }
+ 
+             this.pfds[0] = ParcelFileDescriptor.adoptFd(fd);
+-            FileDescriptor[] fds = { pfds[0].getFileDescriptor() };
+-
+-            // Set fd to be sent
+-            outputSocket.setFileDescriptorsForSend(fds);
+ 
+-            // As per the docs:
+-            // > The file descriptors will be sent with the next write of normal data, and will be
+-            //   delivered in a single ancillary message.
+-            // - https://developer.android.com/reference/android/net/LocalSocket#setFileDescriptorsForSend(java.io.FileDescriptor[])
+-            // So we write the `@` character. It is not special, it is just the chosen character
+-            // expected as the message by the native `termux-api` command when a fd is sent.
++            // What was written before must reach the client first. The main app, which holds the
++            // client's socket, writes the `@` character the native `termux-api` command expects
++            // as the message when a fd is sent, and attaches the fd to it.
+             // - https://github.com/termux/termux-api-package/blob/e62bdadea3f26b60430bb85248f300fee68ecdcc/termux-api.c#L358
+-            out.print("@");
+-
+-            // Actually send the by fd by flushing the data previously written (`@`) as PrintWriter is buffered.
+             out.flush();
+-
+-            // Clear existing fd after it has been sent, otherwise it will get sent for every data write,
+-            // even though we are currently not writing anything else. Android will not clear it automatically.
+-            // - https://cs.android.com/android/platform/superproject/main/+/main:frameworks/base/core/java/android/net/LocalSocketImpl.java;l=523?q=setFileDescriptorsForSend
+-            // - https://cs.android.com/android/_/android/platform/frameworks/base/+/refs/tags/android-14.0.0_r1:core/jni/android_net_LocalSocketImpl.cpp;l=194
+-            outputSocket.setFileDescriptorsForSend(null);
++            try {
++                sockets.sendDescriptor(pfds[0].getFileDescriptor());
++            } catch (IOException e) {
++                Logger.logStackTraceWithMessage(LOG_TAG, "Failed to send file descriptor", e);
++            }
+         }
+ 
+         public final void cleanupFds() {
+@@ -240,6 +242,7 @@ public abstract class ResultReturner {
+         newIntent.putExtra("api_method", origIntent.getStringExtra("api_method"));
+         newIntent.putExtra(SOCKET_OUTPUT_EXTRA, origIntent.getStringExtra(SOCKET_OUTPUT_EXTRA));
+         newIntent.putExtra(SOCKET_INPUT_EXTRA, origIntent.getStringExtra(SOCKET_INPUT_EXTRA));
++        newIntent.putExtra(SOCKET_LEASE_EXTRA, origIntent.getStringExtra(SOCKET_LEASE_EXTRA));
+         newIntent.putExtra(API_SERVER_PID_EXTRA, origIntent.getIntExtra(API_SERVER_PID_EXTRA, -1));
+         newIntent.putExtra(API_SERVER_UID_EXTRA, origIntent.getIntExtra(API_SERVER_UID_EXTRA, -1));
+         newIntent.putExtra(API_SERVER_STARTTIME_EXTRA, origIntent.getLongExtra(API_SERVER_STARTTIME_EXTRA, -1));
+@@ -324,7 +327,7 @@ public abstract class ResultReturner {
+ 
+         final Runnable runnable = () -> {
+             PrintWriter writer = null;
+-            LocalSocket outputSocket = null;
++            ApiSockets sockets = null;
+             try {
+                 // If `ResultReturner.returnData()` is called again, then attempting to connect to
+                 // output/input socket again would fail with `java.io.IOException: Connection refused`,
+@@ -338,29 +341,34 @@ public abstract class ResultReturner {
+                     throw new IllegalStateException("ResultReturner.returnData() is being called again for the same API command");
+                 }
+ 
+-                outputSocket = new LocalSocket();
+                 String outputSocketAddress = intent.getStringExtra(SOCKET_OUTPUT_EXTRA);
+                 if (outputSocketAddress == null || outputSocketAddress.isEmpty())
+                     throw new IOException("Missing '" + SOCKET_OUTPUT_EXTRA + "' extra");
++                String lease = intent.getStringExtra(SOCKET_LEASE_EXTRA);
++                if (lease == null || lease.isEmpty())
++                    throw new IOException("Missing '" + SOCKET_LEASE_EXTRA + "' extra");
++                sockets = ApiSockets.bind(ResultReturner.context, lease);
++
+                 Logger.logDebug(LOG_TAG, "Connecting to output socket \"" + outputSocketAddress + "\"");
+-                outputSocket.connect(getApiLocalSocketAddress(ResultReturner.context, "output", outputSocketAddress));
+-                writer = new PrintWriter(outputSocket.getOutputStream());
++                OutputStream outputStream = new ParcelFileDescriptor.AutoCloseOutputStream(
++                    sockets.connect(false, resultWriter instanceof WithAncillaryFd));
++                writer = new PrintWriter(outputStream);
+ 
+                 if (resultWriter != null) {
+                     if(resultWriter instanceof WithAncillaryFd) {
+-                      ((WithAncillaryFd) resultWriter).setOutputSocketForFds(outputSocket);
++                      ((WithAncillaryFd) resultWriter).setSocketsForFds(sockets);
+                     }
+                     if (resultWriter instanceof BinaryOutput) {
+                         BinaryOutput bout = (BinaryOutput) resultWriter;
+-                        bout.setOutput(outputSocket.getOutputStream());
++                        bout.setOutput(outputStream);
+                     }
+                     if (resultWriter instanceof WithInput) {
+-                        try (LocalSocket inputSocket = new LocalSocket()) {
+-                            String inputSocketAddress = intent.getStringExtra(SOCKET_INPUT_EXTRA);
+-                            if (inputSocketAddress == null || inputSocketAddress.isEmpty())
+-                                throw new IOException("Missing '" + SOCKET_INPUT_EXTRA + "' extra");
+-                            inputSocket.connect(getApiLocalSocketAddress(ResultReturner.context, "input", inputSocketAddress));
+-                            ((WithInput) resultWriter).setInput(inputSocket.getInputStream());
++                        String inputSocketAddress = intent.getStringExtra(SOCKET_INPUT_EXTRA);
++                        if (inputSocketAddress == null || inputSocketAddress.isEmpty())
++                            throw new IOException("Missing '" + SOCKET_INPUT_EXTRA + "' extra");
++                        try (InputStream inputStream = new ParcelFileDescriptor.AutoCloseInputStream(
++                                 sockets.connect(true, false))) {
++                            ((WithInput) resultWriter).setInput(inputStream);
+                             resultWriter.writeResult(writer);
+                         }
+                     } else {
+@@ -418,8 +426,8 @@ public abstract class ResultReturner {
+                 try {
+                     if (writer != null)
+                         writer.close();
+-                    if (outputSocket != null)
+-                        outputSocket.close();
++                    if (sockets != null)
++                        sockets.close();
+                 } catch (Exception e) {
+                     Logger.logStackTraceWithMessage(LOG_TAG, "Failed to close", e);
+                 }
+@@ -565,4 +573,129 @@ public abstract class ResultReturner {
+         ResultReturner.context = context.getApplicationContext();
+     }
+ 
++    /**
++     * The sockets of one API call, reached through the main app's bound service. The service
++     * connects the socket the client listens on and passes the connected descriptor in the
++     * reply. The protocol (transaction codes, order of the parcel fields) is the main app's
++     * `ApiSocketTransactions`.
++     */
++    public static final class ApiSockets implements ServiceConnection, AutoCloseable {
++
++        private static final String SERVICE_NAME = TermuxConstants.TERMUX_PACKAGE_NAME + ".plugins.data.PluginApiSocketService";
++        private static final String DESCRIPTOR = "dev.zerotermux.plugins.ApiSockets";
++        private static final int CONNECT = 1;
++        private static final int SEND_DESCRIPTOR = 2;
++        private static final int RELEASE = 3;
++        private static final long BIND_TIMEOUT_SECONDS = 10;
++
++        /** What the service answers for a connection the client refused; the check in `returnData` expects it as such. */
++        private static final String IO_ERROR_PREFIX = "java.io.IOException: ";
++
++        private final Context context;
++        private final String lease;
++        private final CountDownLatch connected = new CountDownLatch(1);
++        private volatile IBinder service;
++
++        private ApiSockets(Context context, String lease) {
++            this.context = context;
++            this.lease = lease;
++        }
++
++        /** Binds the service. Must not run on the main thread, which delivers the connection. */
++        static ApiSockets bind(Context context, String lease) throws IOException {
++            ApiSockets sockets = new ApiSockets(context, lease);
++            Intent intent = new Intent().setComponent(new ComponentName(TermuxConstants.TERMUX_PACKAGE_NAME, SERVICE_NAME));
++            if (!context.bindService(intent, sockets, Context.BIND_AUTO_CREATE)) {
++                context.unbindService(sockets);
++                throw new IOException("Failed to bind the main app's socket service");
++            }
++            try {
++                if (!sockets.connected.await(BIND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
++                    context.unbindService(sockets);
++                    throw new IOException("Timed out binding the main app's socket service");
++                }
++            } catch (InterruptedException e) {
++                context.unbindService(sockets);
++                Thread.currentThread().interrupt();
++                throw new IOException("Interrupted binding the main app's socket service", e);
++            }
++            return sockets;
++        }
++
++        @Override
++        public void onServiceConnected(ComponentName name, IBinder binder) {
++            service = binder;
++            connected.countDown();
++        }
++
++        @Override
++        public void onServiceDisconnected(ComponentName name) {
++            service = null;
++        }
++
++        /**
++         * The connected output socket, or the input socket when {@code input}. With
++         * {@code forDescriptors} the main app keeps its end of the output socket open so that
++         * {@link #sendDescriptor} can send through it.
++         */
++        public ParcelFileDescriptor connect(boolean input, boolean forDescriptors) throws IOException {
++            Parcel reply = transact(CONNECT, data -> {
++                data.writeInt(input ? 1 : 0);
++                data.writeInt(forDescriptors ? 1 : 0);
++            });
++            try {
++                return reply.readFileDescriptor();
++            } finally {
++                // The parcel holds a copy of the descriptor until it is recycled, and the client only sees the end of its input once every copy is closed.
++                reply.recycle();
++            }
++        }
++
++        /** Sends a descriptor to the client through the output socket opened {@code forDescriptors}. */
++        public void sendDescriptor(FileDescriptor descriptor) throws IOException {
++            transact(SEND_DESCRIPTOR, data -> data.writeFileDescriptor(descriptor)).recycle();
++        }
++
++        /** Ends the call's lease and unbinds the service. */
++        @Override
++        public void close() throws IOException {
++            try {
++                transact(RELEASE, data -> { }).recycle();
++            } finally {
++                context.unbindService(this);
++            }
++        }
++
++        private interface Writer {
++            void write(Parcel data);
++        }
++
++        private Parcel transact(int code, Writer writer) throws IOException {
++            IBinder binder = service;
++            if (binder == null) throw new IOException("The main app's socket service is gone");
++            Parcel data = Parcel.obtain();
++            Parcel reply = Parcel.obtain();
++            try {
++                data.writeInterfaceToken(DESCRIPTOR);
++                data.writeString(lease);
++                writer.write(data);
++                binder.transact(code, data, reply, 0);
++                reply.readException();
++                return reply;
++            } catch (RemoteException e) {
++                reply.recycle();
++                throw new IOException("The main app's socket service failed", e);
++            } catch (RuntimeException e) {
++                reply.recycle();
++                String message = e.getMessage();
++                // A refused connection must look like the plain `IOException` the code above knows.
++                if (e instanceof IllegalStateException && message != null && message.startsWith(IO_ERROR_PREFIX))
++                    throw new IOException(message.substring(IO_ERROR_PREFIX.length()), e);
++                throw e;
++            } finally {
++                data.recycle();
++            }
++        }
++    }
++
+ }
