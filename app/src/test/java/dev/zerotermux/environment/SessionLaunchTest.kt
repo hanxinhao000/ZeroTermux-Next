@@ -114,6 +114,15 @@ class SessionLaunchTest {
     }
 
     @Test
+    fun termuxSessionBindsTheAmWrapperOverAppProcess() {
+        val spec = launch(RuntimeKind.Termux, profile = null, shell = "$TERMUX_PREFIX/bin/bash")
+        // The bind sits before -w, so it is part of the PRoot options like the others.
+        assertTrue(
+            bindSpecs(spec.arguments).contains("$filesDir/zerotermux/bin/zt-app-process:/system/bin/app_process"),
+        )
+    }
+
+    @Test
     fun termuxSessionPutsTheSuWrapperFirstOnPath() {
         val spec = launch(RuntimeKind.Termux, profile = null, shell = "$TERMUX_PREFIX/bin/bash")
         val binds = bindSpecs(spec.arguments)

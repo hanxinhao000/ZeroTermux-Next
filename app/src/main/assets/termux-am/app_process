@@ -1,0 +1,167 @@
+#!/system/bin/sh
+# Bound over /system/bin/app_process in a ZeroTermux-Next Termux session (doc/runtime.md,
+# "Runtime engine"). Every am command of the official termux-am package, and so every termux-api
+# command and termux-open, ends in
+#   /system/bin/app_process -Xnoimage-dex2oat / com.termux.termuxam.Am ARGS
+# whichever way am was reached, so this is the one place where the target apps can be named:
+# the packages name com.termux and com.termux.*, the apps installed here are dev.zerotermux
+# and dev.zerotermux.*, and files are named by the paths this environment sees, which the
+# apps cannot open. Nothing the user installed is changed, so package upgrades cannot undo
+# it, and the original app_process is run unchanged for every other caller.
+# The rules are those of TermuxPackageMapping.kt, which the tests hold this script to.
+# ZT_TERMUX_ENV_DIR, set by the app, is the real directory of this environment.
+real=/system/bin/app_process64
+[ -x "$real" ] || real=/system/bin/app_process32
+
+# app_process [VM options] DIR CLASS [ARGS]: find CLASS before the arguments are touched.
+found=
+for a in "$@"; do
+	if [ "$a" = com.termux.termuxam.Am ]; then
+		found=1
+		break
+	fi
+done
+[ -n "$found" ] || exec "$real" "$@"
+
+# $1 is a package name: com.termux and com.termux.* become dev.zerotermux and dev.zerotermux.*.
+# Anything else, com.termuxfoo included, stays as it is.
+map_package() {
+	case $1 in
+		com.termux) mapped=dev.zerotermux ;;
+		com.termux.*) mapped=dev.zerotermux.${1#com.termux.} ;;
+		*) mapped=$1 ;;
+	esac
+}
+
+# $1 is a component, PACKAGE/CLASS. A class named in full moves with its package; a class
+# written .Name is relative to the package and moves by itself.
+map_component() {
+	case $1 in
+		*/*)
+			package=${1%%/*}
+			class=${1#*/}
+			map_package "$package"
+			if [ "$mapped" != "$package" ]; then
+				case $class in
+					com.termux.*) class=dev.zerotermux.${class#com.termux.} ;;
+				esac
+			fi
+			mapped=$mapped/$class
+			;;
+		*) mapped=$1 ;;
+	esac
+}
+
+# $1 is a path: what this environment sees under /data/data/com.termux/files is the real
+# directory of the environment, and its cache the tcache directory there.
+map_path() {
+	mapped=$1
+	[ -n "$ZT_TERMUX_ENV_DIR" ] || return 0
+	case $1 in
+		/data/data/com.termux/files) mapped=${ZT_TERMUX_ENV_DIR%/} ;;
+		/data/data/com.termux/files/*) mapped=${ZT_TERMUX_ENV_DIR%/}/${1#/data/data/com.termux/files/} ;;
+		/data/data/com.termux/cache) mapped=${ZT_TERMUX_ENV_DIR%/}/tcache ;;
+		/data/data/com.termux/cache/*) mapped=${ZT_TERMUX_ENV_DIR%/}/tcache/${1#/data/data/com.termux/cache/} ;;
+	esac
+}
+
+# $1 is a comma-separated list of paths.
+map_paths() {
+	rest=$1
+	list=
+	while :; do
+		case $rest in
+			*,*)
+				map_path "${rest%%,*}"
+				list=$list$mapped,
+				rest=${rest#*,}
+				;;
+			*)
+				map_path "$rest"
+				mapped=$list$mapped
+				return 0
+				;;
+		esac
+	done
+}
+
+# Every argument is taken from the front and put back at the end, mapped or not.
+# Shell builtins only: each subprocess costs a full PRoot round trip.
+n=$#
+phase=vm
+want=
+skip=0
+mapping=
+unknown=
+while [ "$n" -gt 0 ]; do
+	n=$((n - 1))
+	a=$1
+	shift
+	mapped=$a
+	case $phase in
+		vm)
+			[ "$a" = com.termux.termuxam.Am ] && phase=command
+			;;
+		command)
+			# Only the commands that name an app by an intent or a package are mapped.
+			case $a in
+				start|start-activity|startservice|start-service|start-foreground-service|stopservice|stop-service|broadcast)
+					mapping=1
+					;;
+			esac
+			phase=args
+			;;
+		args)
+			if [ -z "$mapping" ]; then
+				:
+			elif [ -n "$want" ]; then
+				# The value of the option before: what it names decides how it is mapped.
+				case $want in
+					component) map_component "$a"; want= ;;
+					name) map_package "$a"; want= ;;
+					path) map_path "$a"; want= ;;
+					paths) map_paths "$a"; want= ;;
+					# The key of an extra is a name; its value is then mapped as $after says.
+					key) map_package "$a"; want=$after ;;
+					*) want= ;;
+				esac
+			elif [ "$skip" -gt 0 ]; then
+				skip=$((skip - 1))
+			else
+				case $a in
+					-n|--component) want=component ;;
+					-p|--package|-a|--receiver-permission|--esn) want=name ;;
+					-d) want=path ;;
+					-e|--es) want=key after=path ;;
+					--esa) want=key after=paths ;;
+					--ei|--ez|--el|--ef|--ed|--eu|--ecn|--eia|--eial|--ela|--elal|--efa|--efal|--eda|--edal|--esal)
+						want=key after=pass
+						;;
+					-t|-i|-c|-f|--user|-P|--start-profiler|--sampling|-R|--display|--windowingMode|--activityType|--task|--splashscreen-theme|--attach-agent|--attach-agent-bind)
+						skip=1
+						;;
+					--grant-*|--activity-*|--receiver-*|--exclude-stopped-packages|--include-stopped-packages|--debug-log-resolution|--selector|-D|-N|-W|-S|--streaming|--track-allocation|--task-overlay|--lock-task|--allow-background-activity-starts|--splashscreen-icon|--async)
+						;;
+					-*)
+						# An option this script does not know may take a value, which
+						# would then be mistaken for the app: leave the rest alone.
+						unknown=1
+						;;
+					*)
+						# The one argument without an option is a component, a package or
+						# a data URI, which is never mapped.
+						if [ -z "$unknown" ]; then
+							case $a in
+								*:*) ;;
+								*/*) map_component "$a" ;;
+								*) map_package "$a" ;;
+							esac
+						fi
+						;;
+				esac
+			fi
+			;;
+	esac
+	set -- "$@" "$mapped"
+done
+exec "$real" "$@"
