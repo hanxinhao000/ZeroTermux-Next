@@ -32,7 +32,7 @@
 ### 终端服务的意图
 
 - `TerminalSessionService` 应答与官方 Termux 服务同名的意图，包名换成 `dev.zerotermux`：`service_execute`（程序放在 data URI `dev.zerotermux.file:<路径>`，参数在 `dev.zerotermux.execute.arguments`，`cwd`、`background`、`runner`、`stdin`、`session_action`、`shell_name`、`shell_create_mode`、`command_label`、`command_description`、`command_help`、`plugin_api_help`、`background_custom_log_level`、`pending_intent` 与 `result_*` 同官方，缺少程序的终端会话打开登录 shell）、`service_stop`、`service_wake_lock`、`service_wake_unlock`。服务对外可见但受签名级权限 `dev.zerotermux.permission.TERMINAL_SERVICE` 保护：只有与应用同一签名的进程（应用自己与配套插件）能发起，其他应用由系统拒绝。
-- `runner` 为 `terminal-session` 时在程序所在的环境里新开一个终端会话运行它；为 `app-shell` 时在后台运行，标准输出与标准错误分开，经 `pending_intent` 按官方的 `result` 结构回送（`stdout`、`stdout_original_length`、`stderr`、`stderr_original_length`、`exitCode`、`err`、`errmsg`）。缺省时 `background` 为真即为 `app-shell`，否则为 `terminal-session`。
+- `runner` 为 `terminal-session` 时在程序所在的环境里新开一个终端会话运行它；为 `app-shell` 时在后台运行，标准输出与标准错误分开，经 `pending_intent` 按官方的 `result` 结构回送（`stdout`、`stdout_original_length`、`stderr`、`stderr_original_length`、`exitCode`、`err`、`errmsg`）。缺省时 `background` 为真即为 `app-shell`，否则为 `terminal-session`。环境没有运行时（应用进程被杀或设备重启后所有环境都是停止的）请求先启动它再开会话，启动不了就按官方的会话失败文字回送。等待结果的请求在结果送出前使服务保持运行：服务在最后一个会话结束时自行停止，不这样做命令一结束结果就丢了。
 - 程序的宿主路径先解析符号链接，必须位于 `environments/<id>/` 之内，映射为环境里的 `/data/data/com.termux/files/` 路径；不在环境里的、路径不是绝对路径的、`cwd` 不是绝对路径的、`runner` 不认识的请求都被拒绝，不启动任何进程。
 - 唤醒锁是 CPU 的 partial wake lock 加 Wi-Fi 高性能锁，标签为 `termux:service-wakelock` 与 `termux:service-wifilock`。持有期间服务不会因为没有会话而停止；后台命令运行中服务同样不停止。`service_stop` 结束全部本地终端会话并释放唤醒锁，SSH 会话不受影响。
 

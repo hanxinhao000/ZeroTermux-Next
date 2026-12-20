@@ -149,7 +149,7 @@ internal fun programProblem(lookup: GuestPathLookup, guestPath: String): TermuxR
         is GuestLookup.Existing -> found.file
         else -> return fileError(150, "The executable regular file not found at path \"$guestPath\".")
     }
-    if (!file.isFile) return fileError(152, "Non-regular file found at executable path \"$guestPath\".")
+    if (!file.isFile) return fileError(152, "Non-regular file found at executable file path \"$guestPath\".")
     if (!file.canExecute()) file.setExecutable(true, true)
     if (!file.canRead()) file.setReadable(true, true)
     if (!file.canRead()) {

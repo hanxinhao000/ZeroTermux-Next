@@ -23,6 +23,7 @@ import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.environment.data.canReadSharedStorage
 import dev.zerotermux.environment.data.detectRootManager
 import dev.zerotermux.environment.data.environmentLaunchSpec
+import dev.zerotermux.plugins.data.PluginEntryRunner
 import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.data.findSuPath
@@ -209,55 +210,82 @@ internal class TerminalSessionService : Service() {
         delivery: ResultDelivery,
     ) {
         val commandId = nextCommandId()
+        // A caller waiting for the result keeps the service up until it has been sent: the
+        // service stops itself when the last session ends, which would cancel the watcher of a
+        // command that exits at once (found on a device: its result never arrived).
+        if (delivery.expectsResult) backgroundTasks.value += 1
         scope.launch {
-            withContext<Unit>(Dispatchers.IO) {
-                val backend = EnvironmentListing.backend(this@TerminalSessionService)
-                val host = RealSessions.host(this@TerminalSessionService)
-                val environment = environmentOf(environmentId)
-                if (environment == null) {
-                    delivery.deliver(termuxFailure(NOT_IN_ENVIRONMENT), request.executable.orEmpty())
-                    return@withContext
-                }
-                val name = request.shellName
-                if (request.shellCreateMode == TermuxShellCreateMode.NO_SHELL_WITH_NAME) {
-                    val running = backend.snapshot.value.terminals.any {
-                        it.environmentId == environmentId && it.title == name && !host.isStopped(it.id)
-                    }
-                    // A session of that name is the one the request wants; nothing new starts.
-                    if (running) {
-                        handleSessionAction(request.sessionAction)
-                        return@withContext
-                    }
-                }
-                val failed = { reason: String? ->
-                    val label = "($commandId) ${request.commandLabel}"
-                    Log.w(TAG, "execute could not start a session for $label: $reason")
-                    delivery.deliver(
-                        termuxFailure("Failed to execute \"$label\" termux session command"),
-                        request.executable.orEmpty(),
-                    )
-                }
-                val sessionId = backend.newSession(environment.id, name, RegionCallOrigin.Plugin)
-                val record = backend.snapshot.value.terminals.firstOrNull { it.id == sessionId }
-                if (sessionId == null || record == null) {
-                    failed(null)
-                    return@withContext
-                }
-                if (place != null) {
-                    val spec = launchFor(environment, request, place)
-                    if (spec == null) {
-                        failed("the environment cannot run programs")
-                        return@withContext
-                    }
-                    host.setOverride(sessionId, SessionOverride(spec))
-                }
-                if (!host.ensure(record, environment, null) { _, e -> Log.w(TAG, "execute could not start session $sessionId", e) }) {
-                    failed(null)
-                    return@withContext
-                }
-                handleSessionAction(request.sessionAction)
-                if (delivery.expectsResult) watchSession(sessionId, request, delivery)
+            try {
+                startSession(request, place, environmentId, delivery, commandId)
+            } finally {
+                if (delivery.expectsResult) backgroundTasks.value -= 1
             }
+        }
+    }
+
+    private suspend fun startSession(
+        request: TermuxExecuteRequest,
+        place: EnvironmentPath?,
+        environmentId: Long,
+        delivery: ResultDelivery,
+        commandId: Int,
+    ) {
+        withContext<Unit>(Dispatchers.IO) {
+            val backend = EnvironmentListing.backend(this@TerminalSessionService)
+            val host = RealSessions.host(this@TerminalSessionService)
+            val environment = environmentOf(environmentId)
+            if (environment == null) {
+                delivery.deliver(termuxFailure(NOT_IN_ENVIRONMENT), request.executable.orEmpty())
+                return@withContext
+            }
+            val name = request.shellName
+            if (request.shellCreateMode == TermuxShellCreateMode.NO_SHELL_WITH_NAME) {
+                val running = backend.snapshot.value.terminals.any {
+                    it.environmentId == environmentId && it.title == name && !host.isStopped(it.id)
+                }
+                // A session of that name is the one the request wants; nothing new starts.
+                if (running) {
+                    handleSessionAction(request.sessionAction)
+                    return@withContext
+                }
+            }
+            val failed = { reason: String? ->
+                val label = "($commandId) ${request.commandLabel}"
+                Log.w(TAG, "execute could not start a session for $label: $reason")
+                delivery.deliver(
+                    termuxFailure("Failed to execute \"$label\" termux session command"),
+                    request.executable.orEmpty(),
+                )
+            }
+            // A session can only open in a running environment, and after the app process
+            // died or the device restarted every environment is stopped: the request starts it.
+            val awaited = PluginEntryRunner.awaitRunning(
+                backend.snapshot, { id -> backend.start(id, RegionCallOrigin.Plugin) }, environment.id,
+            )
+            if (awaited !is PluginEntryRunner.AwaitResult.Running) {
+                failed("the environment did not start: $awaited")
+                return@withContext
+            }
+            val sessionId = backend.newSession(environment.id, name, RegionCallOrigin.Plugin)
+            val record = backend.snapshot.value.terminals.firstOrNull { it.id == sessionId }
+            if (sessionId == null || record == null) {
+                failed(null)
+                return@withContext
+            }
+            if (place != null) {
+                val spec = launchFor(environment, request, place)
+                if (spec == null) {
+                    failed("the environment cannot run programs")
+                    return@withContext
+                }
+                host.setOverride(sessionId, SessionOverride(spec))
+            }
+            if (!host.ensure(record, environment, null) { _, e -> Log.w(TAG, "execute could not start session $sessionId", e) }) {
+                failed(null)
+                return@withContext
+            }
+            handleSessionAction(request.sessionAction)
+            if (delivery.expectsResult) watchSession(sessionId, request, delivery)
         }
     }
 

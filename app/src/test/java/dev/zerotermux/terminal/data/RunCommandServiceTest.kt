@@ -112,7 +112,7 @@ class RunCommandServiceTest {
         val lookup = GuestPathLookup(environment())
         val error = programProblem(lookup, "$files/usr/bin")
         assertEquals(152, error?.code)
-        assertEquals("Non-regular file found at executable path \"$files/usr/bin\".", error?.message)
+        assertEquals("Non-regular file found at executable file path \"$files/usr/bin\".", error?.message)
     }
 
     @Test
