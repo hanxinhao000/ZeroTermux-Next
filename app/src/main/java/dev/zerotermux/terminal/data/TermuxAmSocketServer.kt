@@ -113,7 +113,14 @@ private fun executeAm(context: Context, command: AmCommand): AmResult {
             }
         }
     } catch (e: ActivityNotFoundException) {
-        AmResult(1, "", "Error: Activity not started, unable to resolve $shown\n")
+        // The official message for a component that does not exist; an implicit intent has no component to name.
+        val component = intent.component
+        val message = if (component != null) {
+            "Error: Activity class {${component.packageName}/${component.className}} does not exist."
+        } else {
+            "Error: Activity not started, unable to resolve $shown"
+        }
+        AmResult(1, "", "$message\n")
     } catch (e: SecurityException) {
         // The system refused the caller: a permission or an unexported target.
         AmResult(1, "", "Error: ${e.message}\n")
@@ -128,7 +135,7 @@ private fun startService(context: Context, intent: Intent, shown: String, foregr
     }
     // The system answers null when no service matches the intent; that is not a started service.
     return if (started == null) {
-        AmResult(1, "", "Error: Not found; no service started for $shown\n")
+        AmResult(1, "", "Error: Not found; no service started.\n")
     } else {
         AmResult(0, "Starting service: $shown\n", "")
     }
@@ -147,8 +154,9 @@ internal fun buildAmIntent(command: AmCommand): Intent {
     }
     command.categories.forEach { intent.addCategory(it) }
     command.component?.let {
-        intent.component = ComponentName.unflattenFromString(it)
-            ?: throw IllegalArgumentException("Bad component name: $it")
+        intent.component = resolveAmComponent(
+            ComponentName.unflattenFromString(it) ?: throw IllegalArgumentException("Bad component name: $it"),
+        )
     }
     command.packageName?.let { intent.setPackage(it) }
     command.extras.forEach { putAmExtra(intent, it) }
@@ -156,6 +164,22 @@ internal fun buildAmIntent(command: AmCommand): Intent {
     // Started from a context that is not an activity, so the activity needs a task of its own.
     if (command.verb == AmVerb.START) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     return intent
+}
+
+/**
+ * The classes of this app that the official Termux components name: the official service is
+ * `com.termux.app.TermuxService` and the run-command service `com.termux.app.RunCommandService`,
+ * which the package mapping renames to classes that do not exist here. They resolve to the
+ * classes that do the same work.
+ */
+private val AM_COMPONENT_ALIASES = mapOf(
+    "dev.zerotermux.app.TermuxService" to "dev.zerotermux.terminal.data.TerminalSessionService",
+    "dev.zerotermux.app.RunCommandService" to "dev.zerotermux.terminal.data.RunCommandService",
+)
+
+internal fun resolveAmComponent(component: ComponentName): ComponentName {
+    val alias = AM_COMPONENT_ALIASES[component.className] ?: return component
+    return ComponentName(component.packageName, alias)
 }
 
 private fun putAmExtra(intent: Intent, extra: AmExtra) {
