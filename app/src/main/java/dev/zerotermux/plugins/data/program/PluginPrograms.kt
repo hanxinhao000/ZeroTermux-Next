@@ -364,6 +364,7 @@ internal class PluginPrograms(
 
     private suspend fun onUninstalled(pluginId: String) {
         instances.onPluginChanged(pluginId)
+        breaker.forget(pluginId)
         withContext(Dispatchers.IO) { state.deletePlugin(pluginId) }
     }
 

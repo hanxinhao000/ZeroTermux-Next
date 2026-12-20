@@ -927,3 +927,18 @@ internal fun prootPluginLaunchSpec(
         else -> PluginScriptLaunch.rootfsProot(base, files, script, extraEnv, requestFile)
     }
 }
+
+/**
+ * Removes [pluginId]'s mountpoints from every environment whose files the app owns: the Termux
+ * prefix and PRoot rootfs. Chroot rootfs mountpoints are created by root and are not touched.
+ */
+internal fun removePluginMountPoints(filesDir: File, environments: List<LinuxEnvironment>, pluginId: String) {
+    for (environment in environments) {
+        val hostRoot = when (environment.runtime) {
+            RuntimeKind.Termux -> termuxPrefixDir(filesDir, environment.id)
+            RuntimeKind.PRoot, RuntimeKind.Plugin -> environmentRootfsDir(filesDir, environment)
+            else -> continue
+        }
+        if (hostRoot.isDirectory) PluginScriptLaunch.removeMountPoints(hostRoot, pluginId)
+    }
+}

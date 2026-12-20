@@ -28,7 +28,7 @@ import org.json.JSONObject
  *
  * Only the suspensions persist ([file]); the counts restart with the process, because a
  * failure window of ten minutes says nothing about the next launch. A suspension stays until
- * the person resumes it ([resume]) or the plugin is uninstalled ([retain]).
+ * the person resumes it ([resume]) or the plugin is uninstalled ([forget]).
  *
  * Suspending and resuming each write a trace to [traces] (origin `host`, invocation
  * `breaker-...`) so the call log shows when and why a plugin dropped out of a region.
@@ -99,11 +99,15 @@ internal class PluginRegionBreaker(
         return true
     }
 
-    /** Forgets what is known of plugins that are no longer installed. */
-    fun retain(installed: Set<String>) {
+    /**
+     * Forgets what is known of an uninstalled plugin. Not derived from the plugin list: before a
+     * new process's first scan that list is empty, and reading it as "nothing installed" would
+     * silently lift every persisted suspension at each launch.
+     */
+    fun forget(pluginId: String) {
         synchronized(lock) {
-            counts.keys.removeAll { it.first !in installed }
-            if (held.keys.removeAll { it.first !in installed }) publish()
+            counts.keys.removeAll { it.first == pluginId }
+            if (held.keys.removeAll { it.first == pluginId }) publish()
         }
     }
 

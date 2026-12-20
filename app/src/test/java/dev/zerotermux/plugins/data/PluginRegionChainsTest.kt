@@ -18,6 +18,7 @@ import dev.zerotermux.plugins.RuntimeContribution
 import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.plugins.region.RegionContracts
 import dev.zerotermux.plugins.region.RegionId
+import dev.zerotermux.plugins.runs.HookTraceOutcome
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
@@ -149,6 +150,24 @@ class PluginRegionChainsTest {
             repairMode = { repairMode },
         )
         return Setup(runs, list, job, chains)
+    }
+
+    @Test
+    fun `a plugin list not scanned yet does not lift suspensions`() {
+        val breaker = PluginRegionBreaker()
+        val plugin = "dev.example.a"
+        repeat(PluginRegionBreaker.CONSECUTIVE_LIMIT) { breaker.observe(plugin, start, HookTraceOutcome.Timeout) }
+        assertTrue(breaker.isSuspended(plugin, start))
+        // A new process holds an empty list until the first scan; reading it as "uninstalled" lifted suspensions.
+        val chains = PluginRegionChains(
+            plugins = MutableStateFlow(emptyList()),
+            profiles = MutableStateFlow(emptyList()),
+            hooks = PluginLifecycleHooks(Runs().script),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            breaker = breaker,
+        )
+        chains.refresh()
+        assertTrue(breaker.isSuspended(plugin, start))
     }
 
     @Test

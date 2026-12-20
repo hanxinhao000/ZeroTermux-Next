@@ -349,7 +349,6 @@ internal class PluginRegionChains(
      * links registered, the rest withdrawn.
      */
     private fun load(current: List<InstalledPlugin>) {
-        breaker.retain(current.mapTo(HashSet()) { it.id })
         val enabled = current.filter { it.enabled }
         val ids = enabled.mapTo(HashSet()) { it.id }
         (declared - ids).forEach(registry::withdraw)
