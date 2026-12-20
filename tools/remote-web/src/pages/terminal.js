@@ -2,8 +2,8 @@
 // WebSocket protocol in doc/remote-access.md (snapshot + live output, JSON
 // control frames, input/resize upstream), the repeatable extra-keys row with
 // sticky CTRL/ALT, the session switcher, the AI side panel, and the menu's
-// terminal actions (termux config, login shell, plugin actions, reset,
-// keep-screen-on, close session).
+// terminal actions (login shell, plugin actions, reset, keep-screen-on,
+// close session).
 
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";

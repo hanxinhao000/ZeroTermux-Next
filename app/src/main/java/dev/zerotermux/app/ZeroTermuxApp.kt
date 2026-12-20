@@ -193,6 +193,10 @@ import dev.zerotermux.ssh.ui.SshHostDialog
 import dev.zerotermux.ssh.ui.SshHostIcon
 import dev.zerotermux.ssh.ui.SshKeyAddButton
 import dev.zerotermux.sync.SyncConfiguration
+import dev.zerotermux.terminal.TermuxExtraKey
+import dev.zerotermux.terminal.TermuxProperties
+import dev.zerotermux.terminal.data.readTermuxProperties
+import dev.zerotermux.terminal.data.termuxExtraKeyRows
 import dev.zerotermux.terminal.ExtraKeyRows
 import dev.zerotermux.terminal.TerminalScreen
 import dev.zerotermux.terminal.TerminalTab
@@ -406,7 +410,18 @@ internal fun ZeroTermuxApp(
     val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
     val terminalStatuses by model.terminalPluginStatuses.collectAsStateWithLifecycle()
     val pushedSurfaces by model.pushedSurfaces.collectAsStateWithLifecycle()
-    val extraKeyRows = keyLayouts.firstOrNull { it.key == keySelection }?.rows ?: ExtraKeyRows
+    // A selected plugin layout's keys are plain labels; without one a written `extra-keys` decides, else the app's own rows.
+    // The environment's termux.properties, read from its files; a new terminal session reads it again.
+    val termuxProperties = remember(environment?.id, nav.terminalSessionId) {
+        environment?.let { readTermuxProperties(context.filesDir, it.id) } ?: TermuxProperties()
+    }
+    val officialExtraKeyRows = remember(termuxProperties) { termuxExtraKeyRows(termuxProperties) }
+    // What a plugin applied or chose lies over termux.properties: the applied rows, else the chosen layout.
+    val appliedKeyLayout by model.plugins.appliedKeyLayout.collectAsStateWithLifecycle()
+    val extraKeyRows = (appliedKeyLayout ?: keyLayouts.firstOrNull { it.key == keySelection }?.rows)
+        ?.map { row -> row.map { TermuxExtraKey.plain(it) } }
+        ?: officialExtraKeyRows
+        ?: ExtraKeyRows.map { row -> row.map { TermuxExtraKey.plain(it) } }
     var pluginImportError by remember { mutableStateOf<PluginImportResult?>(null) }
     val sshConnect by model.sshConnectResult.collectAsStateWithLifecycle()
     // The picked or downloaded package waits for the confirm page; the path is saveable so a
@@ -1250,6 +1265,7 @@ internal fun ZeroTermuxApp(
                         },
                         currentKey = terminalSession.id.toString(),
                         extraKeyRows = extraKeyRows,
+                        termuxProperties = termuxProperties,
                         terminalColors = terminalColors,
                         fontSize = terminalFontSize,
                         bellVibrate = terminalBellVibrate,
@@ -1308,6 +1324,8 @@ internal fun ZeroTermuxApp(
                 TerminalPageTheme(barDark, appearance.color) {
                     TerminalScreen(
                         onOpenMcp = { nav.page = Page.Mcp },
+                        extraKeyRows = extraKeyRows,
+                        termuxProperties = termuxProperties,
                         terminalColors = terminalColors,
                         fontSize = terminalFontSize,
                         bellVibrate = terminalBellVibrate,

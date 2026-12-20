@@ -440,24 +440,41 @@ internal class TerminalRuntime(
 }
 
 /**
- * The extra keys' one-shot CTRL and ALT, surfaced to termlib as a [ModifierManager]: pressing a
- * key consumes the held modifiers, exactly like Termux's sticky modifiers.
+ * The extra keys' modifiers, surfaced to termlib as a [ModifierManager]. A tap arms a modifier for
+ * the next key, which consumes it, as Termux's sticky modifiers do; a long press locks it until it
+ * is tapped again. CTRL and ALT reach termlib; SHIFT and FN are kept here, since termlib's own key
+ * handling has no use for them.
  */
 internal class SessionModifierManager : ModifierManager {
-    var ctrl by mutableStateOf(false)
-        private set
-    var alt by mutableStateOf(false)
-        private set
+    private var oneShot by mutableStateOf(emptySet<String>())
+    private var locked by mutableStateOf(emptySet<String>())
+
+    /** Whether [name] (CTRL, ALT, SHIFT or FN) applies to the next key: armed or locked. */
+    fun active(name: String): Boolean = name in oneShot || name in locked
+
+    val ctrl: Boolean get() = active(CTRL)
+    val alt: Boolean get() = active(ALT)
+    val shift: Boolean get() = active(SHIFT)
+    val fn: Boolean get() = active(FN)
 
     /** The libvterm modifier mask for dispatching extra keys ourselves. */
-    val mask: Int get() = (if (ctrl) MODIFIER_CTRL else 0) or (if (alt) MODIFIER_ALT else 0)
+    val mask: Int
+        get() = (if (ctrl) MODIFIER_CTRL else 0) or (if (alt) MODIFIER_ALT else 0) or (if (shift) MODIFIER_SHIFT else 0)
 
-    fun toggleCtrl() {
-        ctrl = !ctrl
+    /** A tap: arms [name] for the next key, or unlocks it when it is locked. */
+    fun toggle(name: String) {
+        if (name in locked) {
+            locked = locked - name
+            oneShot = oneShot - name
+        } else {
+            oneShot = if (name in oneShot) oneShot - name else oneShot + name
+        }
     }
 
-    fun toggleAlt() {
-        alt = !alt
+    /** A long press: locks [name] until it is tapped again, or turns the lock off. */
+    fun lock(name: String) {
+        oneShot = oneShot - name
+        locked = if (name in locked) locked - name else locked + name
     }
 
     override fun isCtrlActive(): Boolean = ctrl
@@ -466,13 +483,19 @@ internal class SessionModifierManager : ModifierManager {
 
     override fun isShiftActive(): Boolean = false
 
+    /** A key consumes the armed modifiers; locked ones stay. */
     override fun clearTransients() {
-        ctrl = false
-        alt = false
+        oneShot = emptySet()
     }
 
     internal companion object {
+        const val CTRL = "CTRL"
+        const val ALT = "ALT"
+        const val SHIFT = "SHIFT"
+        const val FN = "FN"
+
         // libvterm's modifier bits, the same ones KeyboardHandler builds for hardware keys.
+        const val MODIFIER_SHIFT = 1
         const val MODIFIER_ALT = 2
         const val MODIFIER_CTRL = 4
     }

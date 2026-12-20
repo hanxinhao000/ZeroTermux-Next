@@ -1859,15 +1859,15 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
     /**
      * Writes a terminal-settings change a plugin asked for, after the person confirmed it:
-     * colors become the custom scheme (and the selected one), extra keys the file layout, the
-     * font size the terminal's own setting — the same writes the `.termux` import makes.
+     * colors become the custom scheme (and the selected one), extra keys the layout applied over
+     * the `extra-keys` property, the font size the terminal's own setting.
      */
     fun applyTerminalChange(change: PluginTerminalApply) {
         change.colorScheme?.let { colors ->
             plugins.setCustomColors(colors)
             plugins.selectColorScheme(BuiltInSchemes.CUSTOM_KEY)
         }
-        change.extraKeys?.let(plugins::applyFileKeyLayout)
+        change.extraKeys?.let(plugins::applyKeyLayout)
         change.fontSize?.let(plugins::setFontSize)
     }
 
@@ -1918,9 +1918,10 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
     private fun currentTerminalContext(): PluginTerminalContext {
         val selection = plugins.keySelection.value
-        val layoutRows = keyLayouts.value
-            .firstOrNull { "${it.pluginId}/${it.contributionId}" == selection }
-            ?.rows
+        val layoutRows = plugins.appliedKeyLayout.value
+            ?: keyLayouts.value
+                .firstOrNull { "${it.pluginId}/${it.contributionId}" == selection }
+                ?.rows
             ?: emptyList()
         return PluginTerminalContext(
             colorScheme = terminalColors(),

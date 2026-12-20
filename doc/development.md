@@ -93,7 +93,6 @@ adb shell am start -n dev.zerotermux/.MainActivity
 | `dev.zerotermux.locale` | 1.0.3 | debian、alpine、arch、fedora、rocky、openeuler、opensuse、void；ubuntu 与 kali 经 `ID_LIKE` 匹配 debian | PRoot、ruri chroot；清单说明它不在 Termux 与 chroot-ng 中显示 |
 | `dev.zerotermux.mirrors` | 1.2.1 | termux、debian、ubuntu、kali、alpine、arch、fedora、rocky、openeuler、opensuse、void | 四种 |
 | `dev.zerotermux.shell` | 1.0.1 | 清单省略 `environments`，即全部环境 | 四种 |
-| `dev.zerotermux.termux-config` | 1.0.1 | 清单省略 `environments`，即全部环境 | 四种 |
 | `dev.zerotermux.test.everything` 与 `dev.zerotermux.test.dependency` | 1.0.0 | 清单省略 `environments`，即全部环境；两者成对安装 | 四种 |
 
 运行方式的列按下列规则确定：PRoot、chroot-ng、ruri chroot 的环境按其 `/etc/os-release` 的 `ID` 与 `ID_LIKE` 匹配清单；Termux 环境只对应 `termux` 一行。chroot-ng 只支持 AArch64，所以它那一列需要 arm64 设备。表中的“不适用”由清单决定，不算跳过；做不出的格子（例如某发行版在该运行方式下无法创建环境）要在记录中写明原因。
@@ -147,25 +146,9 @@ adb shell am start -n dev.zerotermux/.MainActivity
 | opensuse | ☐ | ☐ | ☐ | 不适用 |
 | void | ☐ | ☐ | ☐ | 不适用 |
 
-#### dev.zerotermux.termux-config
-
-| 环境 | PRoot | chroot-ng | ruri chroot | Termux |
-| --- | --- | --- | --- | --- |
-| termux | 不适用 | 不适用 | 不适用 | ☐ |
-| debian | ☐ | ☐ | ☐ | 不适用 |
-| ubuntu | ☐ | ☐ | ☐ | 不适用 |
-| kali | ☐ | ☐ | ☐ | 不适用 |
-| alpine | ☐ | ☐ | ☐ | 不适用 |
-| arch | ☐ | ☐ | ☐ | 不适用 |
-| fedora | ☐ | ☐ | ☐ | 不适用 |
-| rocky | ☐ | ☐ | ☐ | 不适用 |
-| openeuler | ☐ | ☐ | ☐ | 不适用 |
-| opensuse | ☐ | ☐ | ☐ | 不适用 |
-| void | ☐ | ☐ | ☐ | 不适用 |
-
 #### dev.zerotermux.test.everything 与 dev.zerotermux.test.dependency
 
-两个回归插件的组合与 `dev.zerotermux.termux-config` 相同，共用同一张表：先装 dependency，再装 everything，并在插件详情里把密钥 `test-token` 设为任意值。专项步骤见下表。
+两个回归插件共用同一张表：先装 dependency，再装 everything，并在插件详情里把密钥 `test-token` 设为任意值。专项步骤见下表。
 
 | 环境 | PRoot | chroot-ng | ruri chroot | Termux |
 | --- | --- | --- | --- | --- |
@@ -208,7 +191,6 @@ adb shell am start -n dev.zerotermux/.MainActivity
 | `dev.zerotermux.mirrors` | 在“换源助手”页面列出镜像、测速并切换 | 包管理器的源配置指向所选镜像，索引更新成功。 | 切换失败（例如所选镜像不可达）时显示原因，源配置与切换前逐字节相同。 | 不写入源配置。 |
 | `dev.zerotermux.mirrors` | 撤销上一次切换 | 源配置回到切换前的内容。 | 撤销失败时显示原因，源配置保持当前值。 | 不写入源配置。 |
 | `dev.zerotermux.shell` | 在“默认 shell”面板选择 shell 并保存 | 新打开的会话使用所选 shell。rootfs 环境写入会话用户在 `/etc/passwd` 中的登录 shell，Termux 环境写入 `~/.termux/shell`。已打开的会话不变。 | 写入失败（例如 `/etc/passwd` 不可写）时显示原因，原值不变。 | 不写入。 |
-| `dev.zerotermux.termux-config` | 从终端菜单选择“加载终端配置文件” | 读取 `~/.termux` 后，确认框列出将应用的按键与配色项，确认后终端按键行与配色更新。显示的来源文件与跳过项正确。 | 格式错误时显示文件名与起始行号，只拒绝出错的文件，另一个文件中的有效项仍可应用。 | 确认框取消后终端设置不变。 |
 | `dev.zerotermux.test.everything` | 依次运行终端操作“Host tour”、环境操作“Host file tour”，打开 dashboard 页面、form 与 list 面板 | 各项返回 `regression/README.md` 中列出的结果，依赖的 `echo` 调用结果正确。 | 未授予通知权限时，Host tour 在 `notify` 处停止并显示权限提示。 | 面板与文件选择器取消后没有任何改动。 |
 
 ### 记录
