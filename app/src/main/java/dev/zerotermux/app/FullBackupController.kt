@@ -313,7 +313,9 @@ internal class FullBackupController private constructor(private val app: Applica
                     externalReserved = EXTERNAL_RESERVED,
                     onProgress = { done ->
                         val fraction = (done.toFloat() / (expected * ARCHIVE_OVERHEAD)).coerceIn(0f, 0.99f)
-                        mutableState.value = FullBackupState.Importing(FullBackupImportStage.Unpacking, fraction, cancelled)
+                        // The last bytes are the trailer check and the checksum, which take as long as the tail of the data.
+                        val stage = if (fraction >= VERIFY_FROM) FullBackupImportStage.Verifying else FullBackupImportStage.Unpacking
+                        mutableState.value = FullBackupState.Importing(stage, fraction, cancelled)
                     },
                     isCancelled = { cancelled },
                 )
@@ -537,6 +539,7 @@ internal class FullBackupController private constructor(private val app: Applica
         private const val REPORT_NANOS = 150_000_000L
         private const val RESTART_DELAY_MS = 1_800L
         private const val SPACE_SLACK = 64L * 1024 * 1024
+        private const val VERIFY_FROM = 0.97f
         private const val MIN_FREE = 1L * 1024 * 1024
 
         /** A tar entry costs a 512-byte header and block padding on top of the data bytes. */
