@@ -31,28 +31,48 @@ internal object FullBackupStartup {
     private const val HANDOFF_ALIAS = "dev.zerotermux.fullbackup.handoff"
     private const val SU_DELETE_TIMEOUT_MS = 10 * 60 * 1000L
 
+    /** Whether the journal's parts are all switched; set by [switchData], read by [finish]. */
+    @Volatile
+    private var switched = false
+
     /**
-     * Runs before anything else in the process. With a journal the verified copy replaces the
-     * data and the secrets are sealed again with this device's keys; with none, anything a killed
-     * import left behind is deleted and the data was never touched.
+     * Step one, from `attachBaseContext`, before anything else in the process: with a journal the
+     * verified copy replaces the data. Only file moves happen here, because the application
+     * context does not exist yet and the Keystore needs it.
      */
-    fun run(context: Context) {
-        val roots = roots(context)
-        val control = roots[0].control
+    fun switchData(base: Context) {
+        val roots = roots(base)
         val swap = DataSwap(roots)
         try {
             if (swap.hasJournal()) {
                 val externalReady = roots.size > 1
-                swap.run(available = { index -> index == 0 || externalReady })
-                rebindSecrets(context, control.resolve(SECRETS_FILE).toFile())
-                swap.complete()
-            } else {
-                Files.deleteIfExists(control.resolve(SECRETS_FILE))
+                switched = swap.run(available = { index -> index == 0 || externalReady })
             }
         } catch (e: IOException) {
             // The data stays as the last step left it and the journal stays, so the next start
             // continues; the app still opens rather than failing before anything can report it.
             Log.w(TAG, "the data switch could not finish", e)
+        }
+    }
+
+    /**
+     * Step two, from `onCreate`: seals the secrets again with this device's keys and ends the
+     * journal. With no journal, whatever a killed import left behind is deleted: the data was
+     * never touched.
+     */
+    fun finish(context: Context) {
+        val roots = roots(context)
+        val control = roots[0].control
+        val swap = DataSwap(roots)
+        try {
+            if (swap.hasJournal()) {
+                // The journal stays until the secrets are sealed again, so a failure retries at the next start.
+                if (rebindSecrets(context, control.resolve(SECRETS_FILE).toFile()) && switched) swap.complete()
+            } else {
+                Files.deleteIfExists(control.resolve(SECRETS_FILE))
+            }
+        } catch (e: IOException) {
+            Log.w(TAG, "the data switch could not be ended", e)
             return
         }
         if (!swap.hasJournal()) {
@@ -75,23 +95,25 @@ internal object FullBackupStartup {
         Files.deleteIfExists(roots(context)[0].control.resolve(SECRETS_FILE))
     }
 
-    private fun rebindSecrets(context: Context, file: File) {
-        if (!file.exists()) return
+    private fun rebindSecrets(context: Context, file: File): Boolean {
+        if (!file.exists()) return true
         val plain = try {
             AndroidKeyStoreSealer(HANDOFF_ALIAS).open(file.readBytes())
         } catch (e: GeneralSecurityException) {
             Log.w(TAG, "the handed-off secrets cannot be opened", e)
-            return
+            return false
         }
         try {
             val result = FullBackupSecrets.rebind(context, plain)
             Log.i(TAG, "secrets sealed again: ${result.rebound} placed, ${result.missing} missing, ${result.changed} changed")
         } catch (e: SecretsDocumentException) {
             Log.w(TAG, "the handed-off secrets are not a secrets document", e)
+            return false
         } finally {
             plain.fill(0)
         }
         if (!file.delete()) Log.w(TAG, "the handed-off secrets file could not be deleted")
+        return true
     }
 
     private fun roots(context: Context): List<SwapRoot> {

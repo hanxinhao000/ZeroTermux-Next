@@ -17,7 +17,7 @@ internal class ZeroTermuxApplication : Application() {
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
         // A verified full data package waits to be switched in; nothing may open the data first.
-        if (!isolatedProcess()) FullBackupStartup.run(base)
+        if (!isolatedProcess()) FullBackupStartup.switchData(base)
     }
 
     override fun onCreate() {
@@ -25,6 +25,7 @@ internal class ZeroTermuxApplication : Application() {
         // The plugin JS engine's isolated process can read none of the app's files and runs
         // nothing the crash guard watches; its exits are not the app's.
         if (isolatedProcess()) return
+        FullBackupStartup.finish(this)
         CrashGuard.install(File(filesDir, CrashGuard.DIRECTORY))
     }
 
