@@ -186,6 +186,11 @@ internal class JsEngines(
         when {
             target == null -> return JsCall.NotReady
             load is Load.Failed -> return JsCall.Answered(JsAnswer.Failed(load.message))
+            load == null -> {
+                // A load whose message could not be sent is tried again with the next chunk.
+                load(script)
+                return JsCall.NotReady
+            }
             load != Load.Ready -> return JsCall.NotReady
         }
         val id = ids.incrementAndGet()
