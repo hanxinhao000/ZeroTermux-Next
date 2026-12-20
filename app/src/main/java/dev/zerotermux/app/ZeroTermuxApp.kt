@@ -271,6 +271,7 @@ internal fun ZeroTermuxApp(
     val keyActions = model.keyActions
     val permissionStates = rememberPermissionStates()
     val requestPermission = rememberPermissionRequester()
+    TermuxStorageHost(requestPermission)
     val dismissedReminders by model.permissionReminders.dismissed.collectAsStateWithLifecycle()
     val missingPermissions = AppPermission.entries.filter { it.checkable && permissionStates[it] == false }
     val remindPermissions = missingPermissions.filter { it.remind && it.name !in dismissedReminders }
