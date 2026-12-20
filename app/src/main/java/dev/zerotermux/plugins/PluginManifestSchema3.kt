@@ -170,4 +170,4 @@ internal enum class PageRules {
 }
 
 /** The first app versionCode that reads schema 3 manifests; schema 3 plugins must ask for at least it. */
-internal const val SCHEMA3_MIN_APP_VERSION = 5
+internal const val SCHEMA3_MIN_APP_VERSION = 6

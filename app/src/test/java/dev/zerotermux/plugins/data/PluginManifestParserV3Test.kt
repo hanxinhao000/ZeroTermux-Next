@@ -4,6 +4,7 @@ import dev.zerotermux.plugins.InterceptEngine
 import dev.zerotermux.plugins.ManifestProblem
 import dev.zerotermux.plugins.ManifestProblem.Kind
 import dev.zerotermux.plugins.PageRules
+import dev.zerotermux.plugins.SCHEMA3_MIN_APP_VERSION
 import dev.zerotermux.plugins.PluginCapability
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.Schema3Capability
@@ -24,13 +25,13 @@ import org.junit.Test
 
 class PluginManifestParserV3Test {
 
-    private val appVersion = 5
+    private val appVersion = 6
 
     /** The spec's complete example (1.10), trimmed to what the unit test needs. */
     private fun base(): JSONObject = JSONObject(
         """
         {
-          "schema": 3, "id": "dev.example.workspace", "version": "2.0.0", "minAppVersion": 5,
+          "schema": 3, "id": "dev.example.workspace", "version": "2.0.0", "minAppVersion": 6,
           "name": {"en": "Workspace"}, "summary": {"en": "S"}, "description": {"en": "D"},
           "developer": "Example", "license": "Apache-2.0", "source": "https://github.com/example/workspace",
           "environments": ["debian", "ubuntu"],
@@ -239,7 +240,13 @@ class PluginManifestParserV3Test {
 
     @Test
     fun minAppVersionBelowSchema3Floor() =
-        assertProblem(Kind.MinAppVersionTooLow, "minAppVersion") { it.put("minAppVersion", 4) }
+        assertProblem(Kind.MinAppVersionTooLow, "minAppVersion") { it.put("minAppVersion", 5) }
+
+    @Test
+    fun minAppVersionAtSchema3FloorIsAccepted() {
+        val result = parse(base().put("minAppVersion", SCHEMA3_MIN_APP_VERSION))
+        assertTrue(result is ManifestResult.Success)
+    }
 
     // --- unknown keys, replaced keys ---
 
@@ -658,7 +665,7 @@ class PluginManifestParserV3Test {
         val doc = JSONObject(
             """
             {
-              "schema": 3, "id": "dev.example.shout", "version": "1.0.0", "minAppVersion": 5,
+              "schema": 3, "id": "dev.example.shout", "version": "1.0.0", "minAppVersion": 6,
               "name": {"en": "Shout"}, "summary": {"en": "S"}, "description": {"en": "D"},
               "developer": "Example", "license": "MIT", "source": "https://github.com/example/shout",
               "intercepts": [

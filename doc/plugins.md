@@ -1029,7 +1029,7 @@ schema 2 冻结，永久支持（见“schema 2 已冻结”）。schema 3 继�
   "schema": 3,
   "id": "dev.example.hello-python",
   "version": "1.0.0",
-  "minAppVersion": 5,
+  "minAppVersion": 6,
   "name": {"en": "Hello (python SDK)"},
   "summary": {"en": "Smallest protocol 3 example: a counter action and two interceptions."},
   "developer": "Example",
