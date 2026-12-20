@@ -35,6 +35,8 @@ internal object ProotLaunch {
         extraEnv: Map<String, String> = emptyMap(),
         binds: List<ChrootBind> = emptyList(),
         suPath: String? = findSuPath(),
+        /** PRoot's variables that send the session's su through [TermuxSu]'s launcher script. */
+        suLauncher: Map<String, String> = emptyMap(),
         /** The guest directory the program starts in. */
         workDir: String = TERMUX_HOME,
     ): LaunchSpec {
@@ -83,7 +85,7 @@ internal object ProotLaunch {
         return LaunchSpec(
             prootExecutable(paths),
             argv,
-            prootEnvironment(paths, suPassthroughPaths(suPath)),
+            prootEnvironment(paths, suPassthroughPaths(suPath)) + suLauncher,
             paths.filesDir,
         )
     }

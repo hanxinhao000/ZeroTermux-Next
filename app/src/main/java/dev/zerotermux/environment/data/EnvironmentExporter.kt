@@ -630,13 +630,11 @@ internal class EnvironmentExporter(
             termuxManifestJson(displayName, System.currentTimeMillis(), appVersion),
         )
         val prefix = TERMUX_FILES.removePrefix("/")
-        val guestLibExclude = ZtLib.guestDir(termux = true).removePrefix("$TERMUX_FILES/")
         val spec = ProotLaunch.termuxLaunch(
             paths = paths,
             termuxDir = envDir.path,
             program = "$TERMUX_PREFIX/bin/tar",
             args = listOf(
-                "--exclude=$guestLibExclude",
                 "--transform", "s,^usr,$prefix/usr,",
                 "--transform", "s,^home,$prefix/home,",
                 "-cf", "-",

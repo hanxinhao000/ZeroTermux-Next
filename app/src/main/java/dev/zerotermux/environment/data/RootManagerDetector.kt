@@ -19,7 +19,7 @@ internal data class KnownRootManager(
  * - APatch (`me.bmax.apatch`)
  * - Magisk (`com.topjohnwu.magisk`); a Magisk app hidden under a random package by older versions, or one already uninstalled, cannot be found by package name.
  */
-/** Magisk's display name, as [detectRootManager] reports it; see [dev.zerotermux.runtime.data.TermuxSu.env]. */
+/** Magisk's display name, as [detectRootManager] reports it; see [dev.zerotermux.runtime.data.TermuxSu.launcherEnv]. */
 internal const val MAGISK_ROOT_MANAGER = "Magisk"
 
 internal val KNOWN_ROOT_MANAGERS: List<KnownRootManager> = listOf(

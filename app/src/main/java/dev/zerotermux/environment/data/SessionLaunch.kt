@@ -139,7 +139,7 @@ internal fun rootfsShell(rootfsDir: File): String =
  * through ruri's own resolv.conf bind).
  *
  * [rootManager] is what [detectRootManager] found; a Termux session tells its `su` wrapper
- * whether the Android su is MagiskSU from it (see [TermuxSu.env]).
+ * whether the Android su is MagiskSU from it (see [TermuxSu.launcherEnv]).
  */
 internal fun sessionLaunch(
     environment: LinuxEnvironment,
@@ -158,17 +158,18 @@ internal fun sessionLaunch(
         RuntimeKind.Termux -> {
             val filesDir = File(paths.filesDir)
             val envDir = termuxEnvDir(filesDir, environment.id)
-            val suEnv = TermuxSu.env(filesDir, envDir, magiskSu = rootManager == MAGISK_ROOT_MANAGER)
             ProotLaunch.termuxLaunch(
                 paths,
                 envDir.path,
                 start?.command?.first() ?: shell,
                 start?.command?.drop(1) ?: loginShellArgs(shell),
-                // The root wrapper's variables are the host's own and stay whatever a link chose.
-                (start?.variables ?: termuxSessionEnv(paths, environment.id, shell)) + suEnv,
-                binds = listOf(ZtLib.bind(filesDir, termux = true), TermuxSu.bind(filesDir)) +
+                start?.variables ?: termuxSessionEnv(paths, environment.id, shell),
+                binds = listOf(ZtLib.bind(filesDir, termux = true)) +
                     SessionAdditions.get(environment.id).binds.map { ChrootBind(it.host, it.guest, it.readOnly) },
                 suPath = paths.suPath,
+                suLauncher = TermuxSu.launcherEnv(
+                    filesDir, paths.nativeLibraryDir, envDir, magiskSu = rootManager == MAGISK_ROOT_MANAGER,
+                ),
                 workDir = start?.workingDirectory ?: TERMUX_HOME,
             )
         }
@@ -255,6 +256,7 @@ private fun prepareTermuxEnvironment(filesDir: File, id: Long, paths: RuntimePat
     val content = termuxEnvironmentFile(termuxShellEnvironment(id, paths.termuxApp, paths.environment))
     writeIfChanged(File(termuxPrefixDir(filesDir, id), "etc/termux/termux.env"), content)
     File(termuxEnvDir(filesDir, id), "apps/com.termux/termux-am").mkdirs()
+    ZtLib.ensureTermuxDirectories(termuxEnvDir(filesDir, id))
 }
 
 /**

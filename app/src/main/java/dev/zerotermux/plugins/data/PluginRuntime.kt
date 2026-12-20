@@ -11,7 +11,7 @@ import dev.zerotermux.environment.data.environmentFilesPresent
 import dev.zerotermux.environment.data.environmentLaunchSpec
 import dev.zerotermux.environment.data.environmentRootfsDir
 import dev.zerotermux.environment.data.pluginScriptSessionAllowed
-import dev.zerotermux.environment.data.termuxPrefixDir
+import dev.zerotermux.environment.data.termuxEnvDir
 import dev.zerotermux.environment.data.uiLocaleTag
 import org.json.JSONObject
 import dev.zerotermux.plugins.InstalledPlugin
@@ -917,11 +917,11 @@ internal fun prootPluginLaunchSpec(
     requestFile: String? = null,
 ): LaunchSpec {
     val hostRoot = when (environment.runtime) {
-        RuntimeKind.Termux -> termuxPrefixDir(filesDir, environment.id)
+        RuntimeKind.Termux -> termuxEnvDir(filesDir, environment.id)
         RuntimeKind.PRoot, RuntimeKind.Plugin -> environmentRootfsDir(filesDir, environment)
         else -> error("not a PRoot plugin runtime: ${environment.runtime}")
     }
-    PluginScriptLaunch.ensureMountPoints(hostRoot, files.id)
+    PluginScriptLaunch.ensureMountPoints(hostRoot, environment.runtime, files.id)
     return when (environment.runtime) {
         RuntimeKind.Termux -> PluginScriptLaunch.termuxProot(base, files, script, extraEnv, requestFile)
         else -> PluginScriptLaunch.rootfsProot(base, files, script, extraEnv, requestFile)
@@ -930,15 +930,15 @@ internal fun prootPluginLaunchSpec(
 
 /**
  * Removes [pluginId]'s mountpoints from every environment whose files the app owns: the Termux
- * prefix and PRoot rootfs. Chroot rootfs mountpoints are created by root and are not touched.
+ * environment's apps directory and PRoot rootfs. Chroot rootfs mountpoints are created by root and are not touched.
  */
 internal fun removePluginMountPoints(filesDir: File, environments: List<LinuxEnvironment>, pluginId: String) {
     for (environment in environments) {
         val hostRoot = when (environment.runtime) {
-            RuntimeKind.Termux -> termuxPrefixDir(filesDir, environment.id)
+            RuntimeKind.Termux -> termuxEnvDir(filesDir, environment.id)
             RuntimeKind.PRoot, RuntimeKind.Plugin -> environmentRootfsDir(filesDir, environment)
             else -> continue
         }
-        if (hostRoot.isDirectory) PluginScriptLaunch.removeMountPoints(hostRoot, pluginId)
+        if (hostRoot.isDirectory) PluginScriptLaunch.removeMountPoints(hostRoot, environment.runtime, pluginId)
     }
 }

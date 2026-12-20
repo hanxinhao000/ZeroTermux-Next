@@ -65,9 +65,11 @@ class SessionLaunchTest {
         shell: String = bash,
         distribution: Distribution? = null,
         sharedStorageReadable: Boolean = true,
+        rootManager: String? = null,
     ) = sessionLaunch(
         environment(runtime, distribution), profile, paths(), rootfsDir, homeDir, shell,
         sharedStorageReadable = sharedStorageReadable,
+        rootManager = rootManager,
     )
 
     /** The "spec" argument of every -b option, in order. */
@@ -113,9 +115,10 @@ class SessionLaunchTest {
         val env = envMap(args)
         assertEquals("/data/data/com.termux/files/home", env["HOME"])
         assertEquals(termuxShell, env["SHELL"])
-        // The helper library stays bound inside the prefix, but an interactive shell does not
-        // name it: ZT_* variables belong to plugin scripts only.
-        assertTrue(binds.contains("$filesDir/zerotermux/lib:$TERMUX_PREFIX/opt/zerotermux/lib"))
+        // The helper library is bound beside the plugins, never inside the prefix, and an
+        // interactive shell does not name it: ZT_* variables belong to plugin scripts only.
+        assertTrue(binds.contains("$filesDir/zerotermux/lib:/data/data/com.termux/files/apps/dev.zerotermux/lib"))
+        assertTrue(binds.none { it.substringAfter(':').startsWith("$TERMUX_PREFIX/") })
         assertNull(env["ZT_PLUGIN_LIB"])
     }
 
@@ -141,17 +144,24 @@ class SessionLaunchTest {
     }
 
     @Test
-    fun termuxSessionPutsTheSuWrapperFirstOnPath() {
+    fun termuxSessionKeepsTermuxsPathAndRoutesSuThroughPRootsLauncher() {
         val spec = launch(RuntimeKind.Termux, profile = null, shell = "$TERMUX_PREFIX/bin/bash")
-        val binds = bindSpecs(spec.arguments)
-        assertTrue(binds.contains("$filesDir/zerotermux/bin:$TERMUX_PREFIX/opt/zerotermux/bin"))
         val env = envMap(spec.arguments)
-        assertEquals("$TERMUX_PREFIX/opt/zerotermux/bin:$TERMUX_PREFIX/bin", env["PATH"])
-        assertEquals("$filesDir/environments/7", env["ZT_TERMUX_ENV_DIR"])
-        assertEquals("$filesDir/zerotermux/bin/termux-root.sh", env["ZT_TERMUX_ROOT"])
-        // The wrapper looks su up in termux-tools' own list, not in a list the app passes.
-        assertNull(env["ZT_ANDROID_SU_PATHS"])
-        assertNull(env["ZT_ANDROID_SU_PTY"])
+        // PATH is Termux's own, so `command -v su` is $PREFIX/bin/su, and no ZT_* variable
+        // of the su reaches the session: PRoot's own environment carries them.
+        assertEquals("$TERMUX_PREFIX/bin", env["PATH"])
+        assertTrue(env.keys.none { it.startsWith("ZT_TERMUX") || it.startsWith("ZT_ANDROID") })
+        assertEquals("/system/bin/sh", spec.environment["PROOT_SU_LAUNCHER_SHELL"])
+        assertEquals("$filesDir/zerotermux/bin/termux-su.sh", spec.environment["PROOT_SU_LAUNCHER"])
+        assertEquals("$filesDir/environments/7", spec.environment["PROOT_SU_ENV_DIR"])
+        assertEquals("$nld/libztroot.so", spec.environment["PROOT_SU_ROOT_PROGRAM"])
+        assertNull(spec.environment["PROOT_SU_PTY"])
+    }
+
+    @Test
+    fun termuxSessionAsksMagiskSuForAPseudoTerminalOnly() {
+        val magisk = launch(RuntimeKind.Termux, profile = null, shell = "$TERMUX_PREFIX/bin/bash", rootManager = "Magisk")
+        assertEquals("-i", magisk.environment["PROOT_SU_PTY"])
     }
 
     @Test
@@ -218,12 +228,12 @@ class SessionLaunchTest {
             environment(RuntimeKind.Termux), null, paths(), "", "/", "$TERMUX_PREFIX/bin/bash",
             rootManager = "Magisk",
         )
-        assertEquals("-i", envMap(spec.arguments)["ZT_ANDROID_SU_PTY"])
+        assertEquals("-i", spec.environment["PROOT_SU_PTY"])
         val kernelSu = sessionLaunch(
             environment(RuntimeKind.Termux), null, paths(), "", "/", "$TERMUX_PREFIX/bin/bash",
             rootManager = "KernelSU",
         )
-        assertNull(envMap(kernelSu.arguments)["ZT_ANDROID_SU_PTY"])
+        assertNull(kernelSu.environment["PROOT_SU_PTY"])
     }
 
     // endregion

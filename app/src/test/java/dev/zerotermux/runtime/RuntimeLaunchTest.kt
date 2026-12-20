@@ -150,20 +150,14 @@ class RuntimeLaunchTest {
     // region TermuxSu
 
     @Test
-    fun termuxSuBindsItsScriptsInsideThePrefix() {
-        val bind = TermuxSu.bind(File(filesDir))
-        assertEquals("$filesDir/zerotermux/bin", bind.hostPath)
-        assertEquals("/data/data/com.termux/files/usr/opt/zerotermux/bin", bind.guestPath)
-    }
-
-    @Test
-    fun termuxSuPutsTheWrapperFirstOnPathAndNamesTheHostPaths() {
-        val env = TermuxSu.env(File(filesDir), File(termuxDir), magiskSu = false)
+    fun termuxSuNamesTheHostScriptsToPRootAndBindsNothingInTheGuest() {
+        val env = TermuxSu.launcherEnv(File(filesDir), nld, File(termuxDir), magiskSu = false)
         assertEquals(
             mapOf(
-                "PATH" to "/data/data/com.termux/files/usr/opt/zerotermux/bin:/data/data/com.termux/files/usr/bin",
-                "ZT_TERMUX_ENV_DIR" to termuxDir,
-                "ZT_TERMUX_ROOT" to "$filesDir/zerotermux/bin/termux-root.sh",
+                "PROOT_SU_LAUNCHER_SHELL" to "/system/bin/sh",
+                "PROOT_SU_LAUNCHER" to "$filesDir/zerotermux/bin/termux-su.sh",
+                "PROOT_SU_ENV_DIR" to termuxDir,
+                "PROOT_SU_ROOT_PROGRAM" to "$nld/libztroot.so",
             ),
             env,
         )
@@ -171,18 +165,43 @@ class RuntimeLaunchTest {
 
     @Test
     fun termuxSuAsksMagiskSuForAPseudoTerminalOnly() {
-        val magisk = TermuxSu.env(File(filesDir), File(termuxDir), magiskSu = true)
-        assertEquals("-i", magisk["ZT_ANDROID_SU_PTY"])
-        val other = TermuxSu.env(File(filesDir), File(termuxDir), magiskSu = false)
-        assertFalse(other.containsKey("ZT_ANDROID_SU_PTY"))
+        val magisk = TermuxSu.launcherEnv(File(filesDir), nld, File(termuxDir), magiskSu = true)
+        assertEquals("-i", magisk["PROOT_SU_PTY"])
+        val other = TermuxSu.launcherEnv(File(filesDir), nld, File(termuxDir), magiskSu = false)
+        assertFalse(other.containsKey("PROOT_SU_PTY"))
+    }
+
+    @Test
+    fun termuxLaunchGivesPRootTheLauncherVariablesAndNoneToTheGuest() {
+        val su = TermuxSu.launcherEnv(File(filesDir), nld, File(termuxDir), magiskSu = true)
+        val spec = ProotLaunch.termuxLaunch(
+            paths(), termuxDir, "/data/data/com.termux/files/usr/bin/true", emptyList(),
+            suPath = null, suLauncher = su,
+        )
+        assertEquals(su, spec.environment.filterKeys { it.startsWith("PROOT_SU_") })
+        assertFalse(spec.arguments.any { it.startsWith("PROOT_SU_") })
+    }
+
+    @Test
+    fun termuxLaunchWithoutALauncherLeavesSuToPassThroughAlone() {
+        val spec = ProotLaunch.termuxLaunch(
+            paths(), termuxDir, "/data/data/com.termux/files/usr/bin/true", emptyList(), suPath = null,
+        )
+        assertTrue(spec.environment.keys.none { it.startsWith("PROOT_SU_") })
+    }
+
+    @Test
+    fun rootfsLaunchNeverGetsTheLauncher() {
+        val spec = ProotLaunch.rootfsLaunch(paths(), rootfs, "/bin/sh", emptyList(), fakeRoot = true)
+        assertTrue(spec.environment.keys.none { it.startsWith("PROOT_SU_") || it == "PROOT_PASSTHROUGH_EXEC" })
     }
 
     @Test
     fun termuxSuLauncherWritesTheMarkerTheBackendChecks() {
-        val launcher = generateSequence(File("").absoluteFile) { it.parentFile }
-            .map { File(it, "src/main/assets/termux-su/termux-root.sh") }
+        val program = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { File(it, "src/main/cpp/root/ztroot.c") }
             .first { it.isFile }
-        assertTrue(launcher.readText().contains(": > \"\$ENV/${TermuxSu.ROOT_USED_NAME}\""))
+        assertTrue(program.readText().contains("\"${TermuxSu.ROOT_USED_NAME}\""))
     }
 
     // endregion
