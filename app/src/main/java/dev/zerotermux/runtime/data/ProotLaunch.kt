@@ -20,10 +20,9 @@ internal object ProotLaunch {
 
     /**
      * Termux environment: the official prefix is used as is, and PRoot binds the
-     * environment's own directory onto the com.termux files directory the packages
-     * expect, so usr/, home/ and apps/ sit where the official layout keeps them, and
-     * the package cache onto the com.termux cache. Several Termux environments run
-     * side by side without sharing files. [program] is a guest
+     * environment's usr/, home/ and apps/ onto the com.termux paths the packages
+     * expect, and the package cache onto the com.termux cache. Several Termux
+     * environments run side by side without sharing files. [program] is a guest
      * path inside the bound prefix. Android su paths are always passed through to
      * the kernel (see [suPassthroughPaths]). [suPath] defaults to a fresh lookup per
      * launch because su availability changes while the app runs (see [findSuPath]).
@@ -57,11 +56,12 @@ internal object ProotLaunch {
 
         val argv = mutableListOf(
             "--kill-on-exit",
-            // The cache is outside the files directory, so its bind order does not matter; it
-            // comes first so the files bind is followed directly by the caller's binds, which
-            // must sit under it. The environment directory keeps the app's owner and mode.
+            // Only usr, home and apps are shown under the files directory, never the environment
+            // directory's own state. The prefix comes before the binds the caller adds beneath it.
             "-b", "$termuxDir/tcache:$TERMUX_CACHE",
-            "-b", "$termuxDir:$TERMUX_FILES",
+            "-b", "$termuxDir/usr:$TERMUX_PREFIX",
+            "-b", "$termuxDir/home:$TERMUX_HOME",
+            "-b", "$termuxDir/apps:$TERMUX_FILES/apps",
         )
         for (bind in binds) {
             require(bind.hostPath.startsWith("/")) {

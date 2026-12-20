@@ -99,9 +99,13 @@ class SessionLaunchTest {
         assertEquals(filesDir, spec.workingDirectory)
         val args = spec.arguments
         val binds = bindSpecs(args)
-        // The environment's own directory is the com.termux files directory; its cache is bound apart.
-        assertTrue(binds.contains("$filesDir/environments/7:/data/data/com.termux/files"))
+        // usr, home and apps are bound onto their com.termux paths; the cache apart. The rest of
+        // the environment directory is not shown to the session.
+        assertTrue(binds.contains("$filesDir/environments/7/usr:$TERMUX_PREFIX"))
+        assertTrue(binds.contains("$filesDir/environments/7/home:/data/data/com.termux/files/home"))
+        assertTrue(binds.contains("$filesDir/environments/7/apps:/data/data/com.termux/files/apps"))
         assertTrue(binds.contains("$filesDir/environments/7/tcache:/data/data/com.termux/cache"))
+        assertFalse(binds.contains("$filesDir/environments/7:/data/data/com.termux/files"))
         // The probed shell becomes a login shell.
         assertEquals(termuxShell, args[args.size - 2])
         assertEquals("-l", args.last())
@@ -174,22 +178,30 @@ class SessionLaunchTest {
     }
 
     @Test
-    fun launchLinksTheLowestInstalledTermuxEnvironmentAsTheDefault() {
+    fun launchLinksTheLastOpenedTermuxEnvironmentAsTheDefault() {
         val dir = temporaryFolder.newFolder("files")
-        for (id in listOf(3, 7)) {
+        for (id in listOf(3L, 7L)) {
             File(dir, "environments/$id/usr/bin").mkdirs()
             File(dir, "environments/$id/home").mkdirs()
         }
-        environmentLaunchSpec(dir, specPaths(dir), environment(RuntimeKind.Termux), null)
-        // Environment 3 was created first, so it is the default whatever was launched.
-        assertEquals(File(dir, "environments/3/usr").path, Files.readSymbolicLink(File(dir, "usr").toPath()).toString())
-        assertEquals(File(dir, "environments/3/home").path, Files.readSymbolicLink(File(dir, "home").toPath()).toString())
-        assertEquals(File(dir, "environments/3/apps").path, Files.readSymbolicLink(File(dir, "apps").toPath()).toString())
+        fun open(id: Long) = environmentLaunchSpec(
+            dir, specPaths(dir), environment(RuntimeKind.Termux).copy(id = id), null,
+        )
+        fun linkedTo(name: String) = Files.readSymbolicLink(File(dir, name).toPath()).toString()
 
-        // Once the default's prefix is gone, the next launch re-points the links to the next one.
+        open(3L)
+        assertEquals(File(dir, "environments/3/usr").path, linkedTo("usr"))
+        // Opening a session makes its environment the default, whatever was linked before.
+        open(7L)
+        assertEquals(File(dir, "environments/7/usr").path, linkedTo("usr"))
+        assertEquals(File(dir, "environments/7/home").path, linkedTo("home"))
+        assertEquals(File(dir, "environments/7/apps").path, linkedTo("apps"))
+        open(3L)
+        assertEquals(File(dir, "environments/3/usr").path, linkedTo("usr"))
+        // Once the recorded default is gone, the links fall back to the lowest installed id.
         File(dir, "environments/3/usr").deleteRecursively()
-        environmentLaunchSpec(dir, specPaths(dir), environment(RuntimeKind.Termux), null)
-        assertEquals(File(dir, "environments/7/usr").path, Files.readSymbolicLink(File(dir, "usr").toPath()).toString())
+        open(7L)
+        assertEquals(File(dir, "environments/7/usr").path, linkedTo("usr"))
     }
 
     @Test

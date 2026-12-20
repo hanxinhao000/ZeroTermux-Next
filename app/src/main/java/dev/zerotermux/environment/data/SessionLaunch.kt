@@ -242,13 +242,14 @@ internal fun environmentLaunchSpec(
 }
 
 /**
- * Brings [id]'s Termux files up to date before a launch. The default-environment links follow
- * whichever environment is the default, whatever is launched. The environment's own files are
+ * Brings [id]'s Termux files up to date before a launch. Launching a session makes [id] the
+ * default environment and re-points the default links. The environment's own files are
  * written only while its prefix is installed: creating them here would make an uninstalled
  * environment look installed. `$PREFIX/etc/termux/termux.env` is rewritten so an app update
  * reaches it, and the am socket directory exists before the first session asks for it.
  */
 private fun prepareTermuxEnvironment(filesDir: File, id: Long, paths: RuntimePaths) {
+    if (termuxPrefixDir(filesDir, id).isDirectory) recordLastOpenedTermux(filesDir, id)
     syncTermuxDefaultLinks(filesDir)
     if (!termuxPrefixDir(filesDir, id).isDirectory) return
     val content = termuxEnvironmentFile(termuxShellEnvironment(id, paths.termuxApp, paths.environment))

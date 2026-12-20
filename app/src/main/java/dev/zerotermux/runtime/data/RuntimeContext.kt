@@ -2,6 +2,7 @@ package dev.zerotermux.runtime.data
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -44,6 +45,9 @@ internal fun runtimePaths(context: Context): RuntimePaths {
     )
 }
 
+/** The Termux:API plugin's package, declared in the manifest's queries so its version is visible. */
+private const val TERMUX_API_PACKAGE = "dev.zerotermux.api"
+
 /** AOSP's PER_USER_RANGE: a uid is userId * this range plus the app id. */
 private const val PER_USER_RANGE = 100_000
 
@@ -72,11 +76,17 @@ private fun termuxAppInfo(context: Context): TermuxAppInfo {
         seInfo = null,
         profileOwner = null,
         amSocketServerEnabled = true,
-        // Reading the API plugin's version needs a package-visibility entry in the manifest,
-        // which the manifest guard limits to root managers; the Termux:API client work owns it.
-        apiVersionName = null,
+        apiVersionName = apiVersionName(context.packageManager),
     )
 }
+
+/** The Termux:API plugin's version when it is installed, otherwise null. */
+private fun apiVersionName(packageManager: PackageManager): String? =
+    try {
+        packageManager.getPackageInfo(TERMUX_API_PACKAGE, 0).versionName
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    }
 
 /** The label of this process, which the kernel reports in /proc; null when it cannot be read. */
 private fun processSeLinuxContext(): String? =

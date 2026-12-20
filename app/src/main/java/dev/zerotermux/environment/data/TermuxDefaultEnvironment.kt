@@ -1,6 +1,7 @@
 package dev.zerotermux.environment.data
 
 import android.util.Log
+import dev.zerotermux.common.writeFileAtomic
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -19,12 +20,13 @@ private val TERMUX_DEFAULT_LINKS = listOf("usr", "home", "apps")
  * Points the app's files directory at the default Termux environment: `files/usr`, `files/home`
  * and `files/apps` link into `environments/<id>/`, the places the official layout keeps them.
  * Plugins built against the official TermuxConstants look for these names under the app's own
- * files directory. The default is the Termux environment created first, which is the one with
- * the lowest id; the links are re-pointed on every Termux launch, so they follow the default
- * when it changes. Nothing is linked while no Termux environment is installed.
+ * files directory. The default is the Termux environment whose session was opened last (decision
+ * D5); the links are re-pointed on every Termux launch. Until a session has been opened, or when
+ * the recorded environment is gone, the lowest-id installed environment stands in. Nothing is
+ * linked while no Termux environment is installed.
  */
 internal fun syncTermuxDefaultLinks(filesDir: File) {
-    val id = lowestInstalledTermuxId(filesDir) ?: return
+    val id = defaultTermuxId(filesDir) ?: return
     val envDir = termuxEnvDir(filesDir, id)
     for (name in TERMUX_DEFAULT_LINKS) {
         val target = File(envDir, name)
@@ -38,12 +40,29 @@ internal fun syncTermuxDefaultLinks(filesDir: File) {
     }
 }
 
-/** The lowest id among the environments whose prefix is installed; their directory names are the ids. */
-private fun lowestInstalledTermuxId(filesDir: File): Long? =
+/** The environment id recorded by the last opened session, if it is still installed; else the lowest installed id. */
+private fun defaultTermuxId(filesDir: File): Long? {
+    val installed = installedTermuxIds(filesDir)
+    val recorded = lastOpenedTermuxId(filesDir)
+    return if (recorded != null && recorded in installed) recorded else installed.minOrNull()
+}
+
+/** Ids of the environments whose prefix is installed; their directory names are the ids. */
+private fun installedTermuxIds(filesDir: File): List<Long> =
     File(filesDir, "environments").listFiles()
         ?.filter { it.isDirectory && File(it, "usr").isDirectory }
         ?.mapNotNull { it.name.toLongOrNull() }
-        ?.minOrNull()
+        ?: emptyList()
+
+/** Records [id] as the environment whose session was opened last. */
+internal fun recordLastOpenedTermux(filesDir: File, id: Long) {
+    writeFileAtomic(lastOpenedFile(filesDir), id.toString().toByteArray())
+}
+
+private fun lastOpenedTermuxId(filesDir: File): Long? =
+    lastOpenedFile(filesDir).takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
+
+private fun lastOpenedFile(filesDir: File): File = File(filesDir, "zerotermux/termux-last-opened")
 
 /**
  * Makes [link] a symbolic link to [target] through a temporary link and an atomic rename, so a
