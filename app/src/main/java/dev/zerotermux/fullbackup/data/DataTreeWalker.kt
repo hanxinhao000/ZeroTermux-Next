@@ -68,12 +68,15 @@ internal class DataTreeWalker(
 
     private fun walkIterator(root: Path, suRoots: MutableList<String>, onSkip: () -> Unit): Iterator<FullBackupEntry> =
         object : Iterator<FullBackupEntry> {
-            private val stack = ArrayDeque<Pair<String, Iterator<String>>>()
+            /** A directory being walked; [restore] is the mode to put back once its children are done. */
+            private inner class Frame(val rel: String, val children: Iterator<String>, val path: Path?, val restore: Int?)
+
+            private val stack = ArrayDeque<Frame>()
             private val firstNames = HashMap<Pair<Long, Long>, String>()
             private var next: FullBackupEntry? = null
 
             init {
-                stack.addLast("" to listChildren(root).iterator())
+                stack.addLast(Frame("", listChildren(root).iterator(), null, null))
             }
 
             override fun hasNext(): Boolean {
@@ -88,9 +91,12 @@ internal class DataTreeWalker(
 
             private fun advance(): FullBackupEntry? {
                 while (stack.isNotEmpty()) {
-                    val (parentRel, children) = stack.last()
+                    val frame = stack.last()
+                    val parentRel = frame.rel
+                    val children = frame.children
                     if (!children.hasNext()) {
                         stack.removeLast()
+                        if (frame.restore != null && frame.path != null) restoreMode(frame.path, frame.restore)
                         continue
                     }
                     val name = children.next()
@@ -105,7 +111,10 @@ internal class DataTreeWalker(
                     val archivePath = prefix + rel
                     when (st.kind) {
                         StatKind.Directory -> {
-                            stack.addLast(rel to listChildren(path).iterator())
+                            // PRoot leaves 000 directories the app owns; the owner bits are added for the walk and put back.
+                            val opened = st.mode and OWNER_RWX != OWNER_RWX
+                            if (opened) restoreMode(path, st.mode or OWNER_RWX)
+                            stack.addLast(Frame(rel, listChildren(path).iterator(), path, if (opened) st.mode else null))
                             return FullBackupEntry(
                                 path = archivePath,
                                 type = FullBackupEntryType.Directory,
@@ -203,5 +212,6 @@ internal class DataTreeWalker(
 
     private companion object {
         const val READ_OWNER = 0x100
+        const val OWNER_RWX = 0x1C0
     }
 }

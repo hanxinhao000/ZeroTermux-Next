@@ -122,6 +122,24 @@ class FullBackupTreeTest {
     }
 
     @Test
+    fun `a directory whose permissions were removed is walked and its mode comes back`() {
+        unixOnly()
+        val root = temp.newFolder("closed").toPath()
+        val closed = root.resolve("lib")
+        Files.createDirectories(closed)
+        Files.write(closed.resolve("inner"), "x".toByteArray())
+        Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("---------"))
+        try {
+            val entries = DataTreeWalker(NioStatSource, ownUid(), "d/").entries(root).toList()
+            assertEquals(listOf("d/lib", "d/lib/inner"), entries.map { it.path })
+            assertEquals(0, entries[0].mode)
+            assertEquals("---------", PosixFilePermissions.toString(Files.getPosixFilePermissions(closed)))
+        } finally {
+            Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("rwx------"))
+        }
+    }
+
+    @Test
     fun `device numbers split the way the kernel packs them`() {
         assertEquals(1, majorOf((1L shl 8) or 3L))
         assertEquals(3, minorOf((1L shl 8) or 3L))
