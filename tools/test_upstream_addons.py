@@ -381,5 +381,48 @@ class PinnedSourceTest(unittest.TestCase):
             self.skipTest("no pinned source archive is cached; run prepare first")
 
 
+class FloatSessionAccessTest(unittest.TestCase):
+    """The Termux:Float patch and the main app's session access service must agree on the contract."""
+
+    PROTOCOL = ROOT / "app/src/main/java/dev/zerotermux/terminal/data/SessionAccessProtocol.kt"
+
+    def float_patch(self):
+        return (ROOT / "upstream/patches/termux-float/0004-run-in-main-app.patch").read_text(encoding="utf-8")
+
+    def test_float_keeps_its_window_and_terminal_view(self):
+        patch = self.float_patch()
+        # Deleting a file of the window would turn Float into a launcher for a window it does not have.
+        self.assertNotIn("+++ /dev/null", patch)
+
+    def test_message_numbers_and_names_match_the_main_app(self):
+        import re
+        kotlin = self.PROTOCOL.read_text(encoding="utf-8")
+        java = self.float_patch()
+        for name in ("MSG_OPEN", "MSG_RESIZE", "MSG_CLOSE", "MSG_OPENED", "MSG_FAILED", "MSG_EXITED"):
+            main = re.search(rf"const val {name} = (\d+)", kotlin)
+            plugin = re.search(rf"static final int {name} = (\d+);", java)
+            self.assertTrue(main and plugin, name)
+            self.assertEqual(main.group(1), plugin.group(1), name)
+        for name in ("FAILED_NO_ENVIRONMENT", "FAILED_CANNOT_START"):
+            main = re.search(rf"const val {name} = (\d+)", kotlin)
+            plugin = re.search(rf"static final int {name} = (\d+);", java)
+            self.assertEqual(main.group(1), plugin.group(1), name)
+        for name in ("KEY_STREAM", "KEY_CELL_WIDTH", "KEY_CELL_HEIGHT"):
+            main = re.search(rf'const val {name} = "([^"]+)"', kotlin)
+            plugin = re.search(rf'static final String {name} = "([^"]+)";', java)
+            self.assertEqual(main.group(1), plugin.group(1), name)
+
+    def test_float_binds_the_service_the_manifest_protects(self):
+        java = self.float_patch()
+        self.assertIn('"dev.zerotermux.terminal.data.TerminalSessionAccessService"', java)
+        self.assertIn('<uses-permission android:name="dev.zerotermux.permission.PLUGIN_SESSIONS" />', java)
+        self.assertIn("dev.zerotermux.permission.PLUGIN_SESSIONS", self.PROTOCOL.read_text(encoding="utf-8"))
+
+    def test_the_remote_mode_is_in_the_terminal_session_patch(self):
+        patch = (ROOT / "upstream/patches/termux-shared/0005-remote-session.patch").read_text(encoding="utf-8")
+        for text in ("interface RemoteLink", "appendRemoteOutput", "finishRemote", "REMOTE_PID"):
+            self.assertIn(text, patch)
+
+
 if __name__ == "__main__":
     unittest.main()
