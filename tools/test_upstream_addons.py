@@ -1,0 +1,365 @@
+#!/usr/bin/env python3
+"""Tests for the Termux plugin app pipeline in tools/upstream.py.
+
+Covers the registry rules for the plugin upstreams, unpacking and patching of a source
+tree, the Gradle command line, the SDK preflight, the 16 KB alignment check of a built
+APK and how prepare carries on after one upstream fails. Nothing here touches the network;
+the last test applies the real patches when the pinned source archives are already cached.
+"""
+
+import io
+import json
+import os
+import struct
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+TOOLS_DIR = Path(__file__).resolve().parent
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+import upstream  # noqa: E402
+
+ROOT = TOOLS_DIR.parent
+APPS = ("termux-api", "termux-boot", "termux-float", "termux-styling", "termux-tasker", "termux-widget")
+LIBS = ("termux-shared", "termux-am-library")
+
+
+def registry(name):
+    return json.loads((ROOT / "upstream" / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def elf64_shared(align):
+    """A minimal ELF64 little-endian shared object with one PT_LOAD of the given p_align."""
+    header = upstream.ELF_HEADER.pack(
+        b"\x7fELF" + bytes([2, 1, 1]) + bytes(9), 3, 183, 1, 0, 64, 0, 0, 64, 56, 1, 0, 0, 0)
+    load = upstream.PROGRAM_HEADER.pack(upstream.PT_LOAD, 5, 0, 0, 0, 0, 0, align)
+    return header + load
+
+
+def apk_with(path, entries):
+    """A zip at [path]; [entries] is {name: (bytes, stored)}. Stored entries are padded so the
+    data starts at a 16 KB multiple, the way zipalign -P 16 lays out native libraries."""
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, (data, stored) in entries.items():
+            info = zipfile.ZipInfo(name)
+            if stored:
+                info.compress_type = zipfile.ZIP_STORED
+                if name.endswith(".so"):
+                    offset = archive.fp.tell() + 30 + len(name.encode())
+                    pad = (-offset) % upstream.LOAD_ALIGN
+                    info.extra = b"\x00" * pad if pad >= 0 else b""
+            else:
+                info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, data)
+
+
+class RegistryTest(unittest.TestCase):
+    def test_every_plugin_upstream_is_pinned_and_buildable(self):
+        for name in APPS + LIBS:
+            reg = registry(name)
+            self.assertEqual(reg["name"], name)
+            self.assertEqual(reg["kind"], "git-source")
+            self.assertRegex(reg["commit"], r"^[0-9a-f]{40}$", name)
+            self.assertRegex(reg["tarball_sha256"], r"^[0-9a-f]{64}$", name)
+            self.assertTrue(reg["license"], name)
+            self.assertIn(name, upstream.GIT_SOURCE_BUILD, name)
+            patches = sorted((ROOT / "upstream" / "patches" / name).glob("*.patch"))
+            self.assertTrue(patches, f"{name} has no patches")
+            for text in (reg["purpose"], reg["notes"]):
+                self.assertTrue(text["en"] and text["zh"], name)
+
+    def test_apps_declare_an_unsigned_apk_output_under_build(self):
+        for name in APPS:
+            outputs = registry(name)["outputs"]
+            self.assertEqual(outputs, [f"build/termux-addons/{name}-unsigned.apk"])
+            self.assertEqual(upstream.GIT_SOURCE_BUILD[name]["tool"], "gradle-app")
+
+    def test_libraries_have_no_outputs_and_apps_name_registered_libraries(self):
+        for name in LIBS:
+            self.assertNotIn("outputs", registry(name))
+            self.assertEqual(upstream.GIT_SOURCE_BUILD[name]["tool"], "gradle-library")
+        for name in APPS:
+            for lib in upstream.GIT_SOURCE_BUILD[name]["libs"]:
+                self.assertIn(lib, LIBS)
+
+    def test_apps_using_shared_code_get_both_libraries(self):
+        for name in ("termux-api", "termux-float", "termux-tasker", "termux-widget"):
+            self.assertEqual(sorted(upstream.GIT_SOURCE_BUILD[name]["libs"]), sorted(LIBS))
+        for name in ("termux-boot", "termux-styling"):
+            self.assertEqual(upstream.GIT_SOURCE_BUILD[name]["libs"], [])
+
+    def test_patches_name_no_official_package_for_the_application_id(self):
+        # The application id and the shared user id must be ours; a leftover com.termux id
+        # would collide with the official apps.
+        for name in APPS:
+            text = "".join(p.read_text(encoding="utf-8")
+                           for p in (ROOT / "upstream" / "patches" / name).glob("*.patch"))
+            self.assertIn("+        applicationId \"dev.zerotermux.", text, name)
+            self.assertNotIn("+        applicationId \"com.termux", text, name)
+            self.assertNotIn("+    android:sharedUserId=\"com.termux", text, name)
+
+    def test_patches_are_unix_text(self):
+        for patch in (ROOT / "upstream" / "patches").glob("termux-*/*.patch"):
+            self.assertNotIn(b"\r", patch.read_bytes(), patch.name)
+
+
+class GradleCommandTest(unittest.TestCase):
+    def test_properties_of_libraries_and_the_pinned_ndk_are_passed(self):
+        shared = upstream.GIT_SOURCE_BUILD["termux-shared"]
+        am = upstream.GIT_SOURCE_BUILD["termux-am-library"]
+        arguments = upstream.gradle_arguments({}, [shared, am], "28.2.13676358")
+        self.assertEqual(arguments[0], "assembleRelease")
+        self.assertIn("-PmarkwonVersion=4.6.2", arguments)
+        self.assertIn("-PndkVersion=28.2.13676358", arguments)
+
+    def test_an_app_without_libraries_gets_no_properties(self):
+        arguments = upstream.gradle_arguments({}, [], "28.2.13676358")
+        self.assertFalse([a for a in arguments if a.startswith("-P")])
+
+    def test_the_apk_is_built_without_a_daemon(self):
+        self.assertIn("--no-daemon", upstream.gradle_arguments({}, [], "1"))
+
+
+class SdkPreflightTest(unittest.TestCase):
+    def test_missing_sdk_directory_is_a_single_clear_error(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(upstream.UpstreamError) as caught:
+                upstream.find_android_sdk()
+        self.assertIn("ANDROID_HOME", str(caught.exception))
+
+    def test_sdk_root_falls_back_to_the_other_variable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"ANDROID_SDK_ROOT": tmp}, clear=True):
+                self.assertEqual(upstream.find_android_sdk(), Path(tmp))
+
+    def test_ndk_lookup_without_an_sdk_fails_with_the_same_error(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(upstream.UpstreamError):
+                upstream.find_ndk()
+
+    def test_missing_packages_are_listed_with_the_install_command(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sdk = Path(tmp)
+            (sdk / "platforms" / "android-35").mkdir(parents=True)
+            with self.assertRaises(upstream.UpstreamError) as caught:
+                upstream.check_sdk_packages(sdk, "android-34", "34.0.0")
+        message = str(caught.exception)
+        self.assertIn("platforms;android-34", message)
+        self.assertIn("build-tools;34.0.0", message)
+        self.assertNotIn("android-35", message)
+
+    def test_complete_sdk_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sdk = Path(tmp)
+            (sdk / "platforms" / "android-34").mkdir(parents=True)
+            (sdk / "build-tools" / "34.0.0").mkdir(parents=True)
+            upstream.check_sdk_packages(sdk, "android-34", "34.0.0")
+
+    def test_compile_sdk_comes_from_the_plugins_gradle_properties(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)
+            (src / "gradle.properties").write_text("minSdkVersion=21\ncompileSdkVersion=34\n", encoding="utf-8")
+            self.assertEqual(upstream.required_sdk_packages(src, {"build_tools": "34.0.0"}),
+                             ("android-34", "34.0.0"))
+
+    def test_missing_compile_sdk_is_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)
+            (src / "gradle.properties").write_text("minSdkVersion=21\n", encoding="utf-8")
+            with self.assertRaises(upstream.UpstreamError):
+                upstream.required_sdk_packages(src, {"build_tools": "34.0.0"})
+
+
+class AlignmentTest(unittest.TestCase):
+    def test_aligned_stored_library_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk = Path(tmp) / "a.apk"
+            apk_with(apk, {"classes.dex": (b"dex", False), "lib/arm64-v8a/libx.so": (elf64_shared(16384), True)})
+            upstream.check_apk_alignment(apk)
+
+    def test_a_4k_load_segment_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk = Path(tmp) / "a.apk"
+            apk_with(apk, {"lib/arm64-v8a/libx.so": (elf64_shared(4096), True)})
+            with self.assertRaises(upstream.UpstreamError) as caught:
+                upstream.check_apk_alignment(apk)
+        self.assertIn("libx.so", str(caught.exception))
+        self.assertIn("4096", str(caught.exception))
+
+    def test_a_stored_library_at_an_unaligned_offset_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk = Path(tmp) / "a.apk"
+            with zipfile.ZipFile(apk, "w") as archive:
+                info = zipfile.ZipInfo("lib/arm64-v8a/libx.so")
+                info.compress_type = zipfile.ZIP_STORED
+                archive.writestr(info, elf64_shared(16384))
+            with self.assertRaises(upstream.UpstreamError) as caught:
+                upstream.check_apk_alignment(apk)
+        self.assertIn("not 16 KB aligned", str(caught.exception))
+
+    def test_a_compressed_library_needs_no_offset_alignment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk = Path(tmp) / "a.apk"
+            apk_with(apk, {"lib/arm64-v8a/libx.so": (elf64_shared(16384), False)})
+            upstream.check_apk_alignment(apk)
+
+    def test_an_apk_without_native_code_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk = Path(tmp) / "a.apk"
+            apk_with(apk, {"classes.dex": (b"dex", False), "AndroidManifest.xml": (b"m", False)})
+            upstream.check_apk_alignment(apk)
+
+    def test_a_file_that_is_not_an_elf_library_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk = Path(tmp) / "a.apk"
+            apk_with(apk, {"lib/arm64-v8a/libx.so": (b"not an elf", False)})
+            with self.assertRaises(upstream.UpstreamError):
+                upstream.check_apk_alignment(apk)
+
+    def test_load_alignments_reads_every_load_segment(self):
+        self.assertEqual(upstream.load_alignments(elf64_shared(65536)), [65536])
+
+    def test_exactly_one_apk_must_match(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)
+            out = src / "app" / "build" / "outputs" / "apk" / "release"
+            out.mkdir(parents=True)
+            with self.assertRaises(upstream.UpstreamError):
+                upstream.find_built_apk(src, "app/build/outputs/apk/release/*.apk")
+            (out / "one.apk").write_bytes(b"x")
+            self.assertEqual(upstream.find_built_apk(src, "app/build/outputs/apk/release/*.apk").name, "one.apk")
+            (out / "two.apk").write_bytes(b"x")
+            with self.assertRaises(upstream.UpstreamError):
+                upstream.find_built_apk(src, "app/build/outputs/apk/release/*.apk")
+
+
+def make_tarball(path, top, files):
+    with tarfile.open(path, "w:gz") as tar:
+        for name, text in files.items():
+            data = text.encode()
+            info = tarfile.TarInfo(f"{top}/{name}")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+
+class MaterializeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.reg = {"name": "demo", "source": "https://github.com/example/demo",
+                    "commit": "a" * 40, "tarball_sha256": "b" * 64}
+        self.tarball = self.base / "demo.tar.gz"
+        make_tarball(self.tarball, "demo-aaaa", {"app/f.txt": "old\n"})
+        upstream._MATERIALIZED.clear()
+        self.addCleanup(upstream._MATERIALIZED.clear)
+
+    def materialize(self, patches=None):
+        patch_root = self.base / "patches"
+        if patches is not None:
+            (patch_root / "demo").mkdir(parents=True)
+            for name, text in patches.items():
+                (patch_root / "demo" / name).write_text(text, encoding="utf-8", newline="\n")
+        with mock.patch.object(upstream, "ADDONS_DIR", self.base / "out"), \
+                mock.patch.object(upstream, "PATCHES_DIR", patch_root), \
+                mock.patch.object(upstream, "download", return_value=self.tarball):
+            return upstream.materialize_gradle_source(self.reg)
+
+    def test_the_source_root_is_named_after_the_upstream_not_the_archive(self):
+        root = self.materialize()
+        self.assertEqual(root, self.base / "out" / "demo-src")
+        self.assertEqual((root / "app" / "f.txt").read_text(encoding="utf-8"), "old\n")
+        self.assertFalse((self.base / "out" / ".extract-demo").exists())
+
+    def test_patches_apply_in_file_name_order(self):
+        first = ("--- a/app/f.txt\n+++ b/app/f.txt\n@@ -1 +1 @@\n-old\n+mid\n")
+        second = ("--- a/app/f.txt\n+++ b/app/f.txt\n@@ -1 +1 @@\n-mid\n+new\n")
+        root = self.materialize({"0002-second.patch": second, "0001-first.patch": first})
+        self.assertEqual((root / "app" / "f.txt").read_text(encoding="utf-8"), "new\n")
+
+    def test_a_patch_that_does_not_apply_stops_the_build(self):
+        bad = "--- a/app/f.txt\n+++ b/app/f.txt\n@@ -1 +1 @@\n-other\n+new\n"
+        with self.assertRaises(upstream.UpstreamError) as caught:
+            self.materialize({"0001-bad.patch": bad})
+        self.assertIn("0001-bad.patch", str(caught.exception))
+
+    def test_a_second_call_reuses_the_unpacked_tree(self):
+        root = self.materialize()
+        (root / "marker").write_text("x", encoding="utf-8")
+        with mock.patch.object(upstream, "download", side_effect=AssertionError("downloaded again")):
+            self.assertEqual(upstream.materialize_gradle_source(self.reg), root)
+        self.assertTrue((root / "marker").exists())
+
+    def test_an_unpinned_registry_is_refused(self):
+        for field, value in (("commit", "abc"), ("tarball_sha256", "abc")):
+            reg = dict(self.reg, **{field: value})
+            with self.assertRaises(upstream.UpstreamError):
+                upstream.materialize_gradle_source(reg)
+
+    def test_a_stale_tree_is_replaced(self):
+        out = self.base / "out" / "demo-src"
+        out.mkdir(parents=True)
+        (out / "stale").write_text("x", encoding="utf-8")
+        root = self.materialize()
+        self.assertFalse((root / "stale").exists())
+
+
+class PrepareContinuesTest(unittest.TestCase):
+    def test_one_failing_plugin_does_not_stop_the_other_upstreams(self):
+        regs = [registry("termux-api"), registry("termux-boot")]
+        seen = []
+
+        def fake(reg):
+            seen.append(reg["name"])
+            if reg["name"] == "termux-api":
+                raise upstream.UpstreamError("the Android SDK was not found")
+
+        with mock.patch.object(upstream, "prepare_git_source", side_effect=fake):
+            with mock.patch("sys.stderr", new=io.StringIO()) as err:
+                failures = upstream.prepare_registries(regs)
+        self.assertEqual(seen, ["termux-api", "termux-boot"])
+        self.assertEqual(failures, 1)
+        self.assertIn("termux-api", err.getvalue())
+
+    def test_without_an_sdk_each_plugin_fails_on_its_own_with_one_message(self):
+        regs = [registry("termux-api"), registry("termux-boot")]
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch("sys.stderr", new=io.StringIO()) as err:
+            failures = upstream.prepare_registries(regs)
+        self.assertEqual(failures, 2)
+        self.assertEqual(err.getvalue().count("ANDROID_HOME"), 2)
+
+
+class PinnedSourceTest(unittest.TestCase):
+    """Applies the real patches to the pinned sources when their archives are cached."""
+
+    def test_patches_apply_to_the_pinned_sources(self):
+        checked = 0
+        for name in APPS + LIBS:
+            reg = registry(name)
+            cached = upstream.CACHE_DIR / f"{name}-{reg['commit'][:12]}.tar.gz"
+            if not cached.is_file():
+                continue
+            upstream._MATERIALIZED.clear()
+            with tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(upstream, "ADDONS_DIR", Path(tmp)), \
+                    mock.patch.object(upstream, "download", return_value=cached):
+                root = upstream.materialize_gradle_source(reg)
+                if name in APPS:
+                    gradle = (root / "app" / "build.gradle").read_text(encoding="utf-8")
+                    self.assertIn(f'applicationId "dev.zerotermux.', gradle, name)
+            checked += 1
+        upstream._MATERIALIZED.clear()
+        if not checked:
+            self.skipTest("no pinned source archive is cached; run prepare first")
+
+
+if __name__ == "__main__":
+    unittest.main()

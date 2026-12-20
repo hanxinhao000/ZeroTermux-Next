@@ -8,7 +8,7 @@ flow). This script is the single entry point:
     list [--markdown] [--lang zh|en]  list registered upstreams and pinned versions
     check [name]                 query each upstream for its latest version
     update <name> [--version V]  pin a new version, verify checksums, regenerate
-    prepare                      regenerate all build artifacts from the registry
+    prepare [name]               regenerate build artifacts from the registry
     verify <name>                run the locally runnable parts of its verify list
     source [name] [--out DIR]    pack upstream source + build scripts for release
 
@@ -16,6 +16,12 @@ Preparing git-source upstreams cross-compiles them with the Android NDK. The
 version is pinned once as ndkVersion in app/build.gradle.kts and must be
 installed under $ANDROID_HOME/ndk/<version>; it is never installed
 automatically.
+
+The Termux plugin apps (termux-api, termux-boot, ...) are git-source upstreams
+too, built with their own Gradle wrapper instead of the NDK recipes: prepare
+unpacks the pinned source, applies upstream/patches/<name>/, builds an unsigned
+release APK and checks its 16 KB alignment. It needs JDK 17 and the Android SDK
+packages the recipe names; the signature is added by the release flow.
 
 Only the Python 3 standard library is used.
 """
@@ -47,6 +53,10 @@ PATCHES_DIR = UPSTREAM_DIR / "patches"
 CACHE_DIR = ROOT / "build" / "upstream-cache"
 SOURCE_OUT_DIR = ROOT / "build" / "source-packages"
 JNILIBS_DIR = ROOT / "app" / "src" / "main" / "jniLibs"
+# Source trees and logs of the Gradle-built Termux plugin apps. The plugins' settings.gradle
+# (see upstream/patches/) refers to the library trees as siblings, so the directory names
+# <name>-src are part of the contract.
+ADDONS_DIR = ROOT / "build" / "termux-addons"
 
 USER_AGENT = "zerotermux-next-upstream"
 HTTP_TIMEOUT = 120
@@ -884,6 +894,56 @@ GIT_SOURCE_BUILD = {
             },
         },
     },
+    # Gradle-built Termux plugin apps. "gradle-library" trees are only unpacked and patched;
+    # the plugin apps include them as modules, so nothing is fetched from JitPack. Fields:
+    #   "libs"         library upstreams the app includes (extracted next to it first)
+    #   "build_tools"  Android SDK build-tools version the app's Android Gradle plugin uses
+    #   "ndk"          the app's libraries compile native code: pass the pinned NDK version
+    #   "gradle_properties"  -P properties the upstream build expected from its own root
+    #   "apk"          glob of the built release APK below the source root
+    "termux-am-library": {"tool": "gradle-library"},
+    "termux-shared": {
+        "tool": "gradle-library",
+        "ndk": True,
+        # AGP 8 turned off transitive R classes; termux-shared reads appcompat styles from its own R.
+        "gradle_properties": {"markwonVersion": "4.6.2", "android.nonTransitiveRClass": "false"},
+    },
+    "termux-api": {
+        "tool": "gradle-app",
+        "libs": ["termux-shared", "termux-am-library"],
+        "build_tools": "34.0.0",
+        "apk": "app/build/outputs/apk/release/*.apk",
+    },
+    "termux-boot": {
+        "tool": "gradle-app",
+        "libs": [],
+        "build_tools": "34.0.0",
+        "apk": "app/build/outputs/apk/release/*.apk",
+    },
+    "termux-float": {
+        "tool": "gradle-app",
+        "libs": ["termux-shared", "termux-am-library"],
+        "build_tools": "34.0.0",
+        "apk": "app/build/outputs/apk/release/*.apk",
+    },
+    "termux-styling": {
+        "tool": "gradle-app",
+        "libs": [],
+        "build_tools": "34.0.0",
+        "apk": "app/build/outputs/apk/release/*.apk",
+    },
+    "termux-tasker": {
+        "tool": "gradle-app",
+        "libs": ["termux-shared", "termux-am-library"],
+        "build_tools": "34.0.0",
+        "apk": "app/build/outputs/apk/release/*.apk",
+    },
+    "termux-widget": {
+        "tool": "gradle-app",
+        "libs": ["termux-shared", "termux-am-library"],
+        "build_tools": "34.0.0",
+        "apk": "app/build/outputs/apk/release/*.apk",
+    },
 }
 
 
@@ -893,13 +953,23 @@ def required_ndk_version():
     return re.search(r'^\s*ndkVersion\s*=\s*"([^"]+)"', text, re.MULTILINE).group(1)
 
 
+def find_android_sdk():
+    """The Android SDK directory named by $ANDROID_HOME (or $ANDROID_SDK_ROOT)."""
+    for variable in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        value = os.environ.get(variable)
+        if value and Path(value).is_dir():
+            return Path(value)
+    fail("the Android SDK was not found: set ANDROID_HOME to the SDK directory "
+         "(command line tools: https://developer.android.com/studio#command-tools)")
+
+
 def find_ndk():
     """The NDK pinned in app/build.gradle.kts under $ANDROID_HOME/ndk.
 
     Same rule as AGP: exactly $ANDROID_HOME/ndk/<ndkVersion>, nothing else.
     """
     version = required_ndk_version()
-    ndk = Path(os.environ["ANDROID_HOME"]) / "ndk" / version
+    ndk = find_android_sdk() / "ndk" / version
     if not ndk.is_dir():
         fail(
             f"Android NDK {version} is not installed under $ANDROID_HOME/ndk/ "
@@ -1383,6 +1453,9 @@ def prepare_git_source(reg):
             f"{name} is a git-source but has no build recipe in tools/upstream.py; "
             "add its layout when registering it"
         )
+    if GIT_SOURCE_BUILD[name]["tool"] in GRADLE_TOOLS:
+        prepare_gradle_source(reg)
+        return
     # The NDK is checked before downloading so a missing toolchain fails fast.
     ndk = find_ndk()
     clang = find_clang(ndk)
@@ -1439,6 +1512,173 @@ def prepare_git_source(reg):
     print(f"{name} {reg.get('version', '')} ({commit[:12]}) installed from {ndk}")
 
 
+# ---------------------------------------------------------------------------
+# Termux plugin apps (Gradle)
+
+GRADLE_TOOLS = ("gradle-library", "gradle-app")
+LOAD_ALIGN = 16384  # 16 KB pages: Android 15 devices and the store rules need it
+_MATERIALIZED = {}
+
+
+def materialize_gradle_source(reg):
+    """Unpack and patch the pinned source of [reg] into build/termux-addons/<name>-src.
+
+    Returns the source root. Every registry is unpacked once per run; the library
+    trees the plugin apps include are shared by all of them.
+    """
+    name = reg["name"]
+    if name in _MATERIALIZED:
+        return _MATERIALIZED[name]
+    commit = reg.get("commit", "")
+    expected = reg.get("tarball_sha256", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        fail(f"{name}: 'commit' must be a full 40-hex SHA")
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        fail(f"{name}: 'tarball_sha256' must be a SHA256 hex digest")
+    tarball = download(
+        codeload_tarball_url(github_repo(reg["source"]), commit),
+        CACHE_DIR / f"{name}-{commit[:12]}.tar.gz",
+        expected,
+    )
+    root = ADDONS_DIR / f"{name}-src"
+    staging = ADDONS_DIR / f".extract-{name}"
+    top = extract_git_source(tarball, staging)
+    if root.exists():
+        try:
+            shutil.rmtree(root)
+        except OSError as error:
+            fail(f"cannot clean {root}: {error}")
+    shutil.move(str(top), str(root))
+    shutil.rmtree(staging, ignore_errors=True)
+    apply_patches(name, root)
+    _MATERIALIZED[name] = root
+    return root
+
+
+def required_sdk_packages(src_dir, spec):
+    """(platform directory name, build-tools version) the plugin app compiles with."""
+    properties = (src_dir / "gradle.properties").read_text(encoding="utf-8")
+    match = re.search(r"^compileSdkVersion\s*=\s*(\d+)\s*$", properties, re.MULTILINE)
+    if not match:
+        fail(f"{src_dir.name}: gradle.properties has no compileSdkVersion")
+    return f"android-{match.group(1)}", spec["build_tools"]
+
+
+def check_sdk_packages(sdk, platform, build_tools):
+    """Fail with the sdkmanager command when a required SDK package is missing."""
+    missing = []
+    if not (sdk / "platforms" / platform).is_dir():
+        missing.append(f"platforms;{platform}")
+    if not (sdk / "build-tools" / build_tools).is_dir():
+        missing.append(f"build-tools;{build_tools}")
+    if missing:
+        packages = " ".join(f'"{package}"' for package in missing)
+        fail(f"Android SDK packages missing under {sdk}: {', '.join(missing)}. "
+             f"Install them with sdkmanager {packages} and re-run")
+
+
+def gradle_arguments(spec, lib_specs, ndk_version):
+    """Gradle command line (after the wrapper) building the unsigned release APK."""
+    arguments = ["assembleRelease", "--no-daemon", "--console=plain"]
+    properties = {}
+    for lib in lib_specs:
+        properties.update(lib.get("gradle_properties", {}))
+        if lib.get("ndk"):
+            properties["ndkVersion"] = ndk_version
+    for key in sorted(properties):
+        arguments.append(f"-P{key}={properties[key]}")
+    return arguments
+
+
+def load_alignments(data):
+    """p_align of every PT_LOAD segment of an ELF64 little-endian file."""
+    if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+        fail("not an ELF64 little-endian file")
+    fields = ELF_HEADER.unpack_from(data, 0)
+    phoff, phentsize, phnum = fields[5], fields[9], fields[10]
+    if phoff + phnum * phentsize > len(data):
+        fail("program headers are truncated")
+    aligns = []
+    for index in range(phnum):
+        entry = PROGRAM_HEADER.unpack_from(data, phoff + index * phentsize)
+        if entry[0] == PT_LOAD:
+            aligns.append(entry[7])
+    return aligns
+
+
+def check_apk_alignment(apk):
+    """Every packaged .so needs 16 KB LOAD segments, and stored ones a 16 KB file offset."""
+    problems = []
+    with zipfile.ZipFile(apk) as archive:
+        for info in archive.infolist():
+            if not (info.filename.startswith("lib/") and info.filename.endswith(".so")):
+                continue
+            weak = [a for a in load_alignments(archive.read(info)) if a < LOAD_ALIGN]
+            if weak:
+                problems.append(f"{info.filename}: LOAD segment alignment {min(weak)} < {LOAD_ALIGN}")
+            if info.compress_type == zipfile.ZIP_STORED:
+                with open(apk, "rb") as raw:
+                    raw.seek(info.header_offset + 26)
+                    name_len, extra_len = struct.unpack("<HH", raw.read(4))
+                data_offset = info.header_offset + 30 + name_len + extra_len
+                if data_offset % LOAD_ALIGN:
+                    problems.append(f"{info.filename}: stored at offset {data_offset}, not 16 KB aligned")
+    if problems:
+        fail(f"{Path(apk).name} is not 16 KB aligned:\n  " + "\n  ".join(problems))
+
+
+def find_built_apk(src_dir, pattern):
+    apks = sorted(src_dir.glob(pattern))
+    if len(apks) != 1:
+        fail(f"{src_dir.name}: expected exactly one APK matching {pattern}, found "
+             f"{[apk.name for apk in apks]}")
+    return apks[0]
+
+
+def prepare_gradle_source(reg):
+    """Unpack and patch a Termux plugin app (or library) and build the app's unsigned APK."""
+    name = reg["name"]
+    spec = GIT_SOURCE_BUILD[name]
+    registries = {r["name"]: r for r in load_registries()}
+    lib_specs = []
+    for lib_name in spec.get("libs", []):
+        if lib_name not in registries:
+            fail(f"{name}: library {lib_name!r} is not registered")
+        lib_specs.append(GIT_SOURCE_BUILD[lib_name])
+    if spec["tool"] == "gradle-app":
+        # Check the toolchain before downloading so a machine without the SDK fails fast.
+        sdk = find_android_sdk()
+        if any(lib.get("ndk") for lib in lib_specs):
+            find_ndk()
+    src_dir = materialize_gradle_source(reg)
+    if spec["tool"] == "gradle-library":
+        print(f"{name} {reg.get('version', '')} unpacked and patched in {src_dir}")
+        return
+    for lib_name in spec.get("libs", []):
+        materialize_gradle_source(registries[lib_name])
+    platform, build_tools = required_sdk_packages(src_dir, spec)
+    check_sdk_packages(sdk, platform, build_tools)
+    ndk_version = required_ndk_version()
+    wrapper = ["gradlew.bat"] if os.name == "nt" else ["sh", "gradlew"]
+    command = wrapper[:-1] + [str(src_dir / wrapper[-1])] + gradle_arguments(spec, lib_specs, ndk_version)
+    env = os.environ.copy()
+    env["ANDROID_HOME"] = str(sdk)
+    log = ADDONS_DIR / f"{name}-gradle.log"
+    print(f"{name}: building (log {log})")
+    with open(log, "w", encoding="utf-8") as log_file:
+        result = subprocess.run(command, cwd=src_dir, env=env, stdout=log_file,
+                                stderr=subprocess.STDOUT)
+    if result.returncode != 0:
+        tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
+        fail(f"{name}: Gradle failed (exit {result.returncode}); last lines of {log}:\n"
+             + "\n".join(tail))
+    apk = find_built_apk(src_dir, spec["apk"])
+    check_apk_alignment(apk)
+    print(f"{name}: 16 KB alignment ok")
+    install_outputs(apk, reg.get("outputs", []))
+    print(f"{name} {reg.get('version', '')} ({reg['commit'][:12]}) built, unsigned: {apk.name}")
+
+
 def prepare_registries(registries):
     """Generate every registry's artifacts; one failure does not stop the rest."""
     failures = 0
@@ -1459,7 +1699,8 @@ def prepare_registries(registries):
 
 
 def cmd_prepare(args):
-    return 1 if prepare_registries(load_registries()) else 0
+    registries = [find_registry(args.name)] if args.name else load_registries()
+    return 1 if prepare_registries(registries) else 0
 
 
 # ---------------------------------------------------------------------------
@@ -1827,9 +2068,9 @@ def main():
     update_parser.add_argument("--version", help="version, tag or ref to pin")
     update_parser.set_defaults(func=cmd_update)
 
-    sub.add_parser("prepare", help="regenerate all build artifacts").set_defaults(
-        func=cmd_prepare
-    )
+    prepare_parser = sub.add_parser("prepare", help="regenerate build artifacts")
+    prepare_parser.add_argument("name", nargs="?", help="only this upstream")
+    prepare_parser.set_defaults(func=cmd_prepare)
 
     verify_parser = sub.add_parser("verify", help="run locally runnable verifications")
     verify_parser.add_argument("name", help="upstream name")
