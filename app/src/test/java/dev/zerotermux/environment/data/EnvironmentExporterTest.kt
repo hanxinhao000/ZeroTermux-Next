@@ -584,13 +584,12 @@ class EnvironmentExporterTest {
         assertTrue(tarArgs.contains("s,^home,data/data/com.termux/files/home,"))
         // Nothing of the app is mounted in the prefix, so nothing of it needs excluding.
         assertTrue(tarArgs.none { it.startsWith("--exclude") })
-        // envDir is bound at the com.termux files dir so the -C target resolves.
+        // The environment's files/ is the com.termux files dir, so the -C target resolves; the
+        // manifest from the environment directory is bound next to usr/ and home/.
         val binds = argv.windowed(2).filter { it[0] == "-b" }.map { it[1] }
-        assertTrue(
-            binds.contains(
-                "${File(filesDir, "environments/98").path}:/data/data/com.termux/files",
-            ),
-        )
+        val envDir = File(filesDir, "environments/98").path
+        assertTrue(binds.contains("$envDir/files:/data/data/com.termux/files"))
+        assertTrue(binds.contains("$envDir/zerotermux-next.json:/data/data/com.termux/files/zerotermux-next.json"))
     }
 
     @Test

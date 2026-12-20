@@ -55,13 +55,11 @@ class RuntimeLaunchTest {
             listOf(
                 "--kill-on-exit",
                 "-b", "$termuxDir/tcache:/data/data/com.termux/cache",
-                "-b", "$termuxDir/usr:/data/data/com.termux/files/usr",
-                "-b", "$termuxDir/home:/data/data/com.termux/files/home",
-                "-b", "$termuxDir/apps:/data/data/com.termux/files/apps",
+                "-b", "$termuxDir/files:/data/data/com.termux/files",
                 "-w", "/data/data/com.termux/files/home",
                 "/data/data/com.termux/files/usr/bin/env", "-i",
             ),
-            spec.arguments.take(13),
+            spec.arguments.take(9),
         )
     }
 

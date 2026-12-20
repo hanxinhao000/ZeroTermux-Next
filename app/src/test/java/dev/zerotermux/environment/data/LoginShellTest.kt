@@ -72,10 +72,10 @@ class LoginShellTest {
     }
 
     private fun termuxPrefix(id: Long = 7): File =
-        File(filesDir, "environments/$id/usr").apply { File(this, "bin").mkdirs() }
+        File(filesDir, "environments/$id/files/usr").apply { File(this, "bin").mkdirs() }
 
     private fun termuxShellLink(id: Long = 7): File =
-        File(filesDir, "environments/$id/home/.termux/shell")
+        File(filesDir, "environments/$id/files/home/.termux/shell")
 
     // region loginShellArgs
 
