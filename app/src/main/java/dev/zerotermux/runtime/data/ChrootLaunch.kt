@@ -53,6 +53,22 @@ internal object ChrootLaunch {
     }
 
     /**
+     * Runs [script] (an `exec ...` line) and then gives everything under [directory] back to the
+     * owner and SELinux context of [reference], the app's own directory. The script's exit status
+     * stays the result: the hand-back is bookkeeping and never changes how the run is judged.
+     */
+    fun handBackAfter(script: String, directory: String, reference: String): String {
+        val body = script.trimEnd('\n').removePrefix("exec ")
+        val dir = shellQuote(directory)
+        val ref = shellQuote(reference)
+        return body + "\n" +
+            "s=\$?\n" +
+            "chown -hR \"\$(stat -c %u:%g $ref)\" -- $dir\n" +
+            "chcon -hR \"\$(ls -dZ -- $ref | awk '{print \$1}')\" -- $dir\n" +
+            "exit \$s\n"
+    }
+
+    /**
      * su running `libruri.so -U <rootfs>` on stdin — kills the container's
      * processes and unmounts its mounts — then removing the `.ruri_umounted`
      * marker ruri drops at the rootfs top level. The marker is root-owned and

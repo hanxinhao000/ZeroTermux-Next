@@ -218,7 +218,7 @@ internal object PluginScriptLaunch {
         env += pluginEnvMap(plugin.id, guestPlugin, guestData)
         env += extraEnv
         if (requestFile != null) env["ZT_REQUEST"] = "$guestData/$requestFile"
-        return ChrootLaunch.launch(
+        val launch = ChrootLaunch.launch(
             paths = paths,
             rootfs = rootfs.path,
             options = options,
@@ -226,6 +226,11 @@ internal object PluginScriptLaunch {
             args = listOf(guestScriptPath(guestPlugin, script)),
             extraEnv = env,
             workDir = homeDir,
+        )
+        // The script runs as root and may write into the writable data directory; those files must
+        // belong to the app again afterwards or the data directory stops being readable by it.
+        return launch.copy(
+            stdinScript = ChrootLaunch.handBackAfter(launch.stdinScript.orEmpty(), plugin.dataDir, filesDir.path),
         )
     }
 
