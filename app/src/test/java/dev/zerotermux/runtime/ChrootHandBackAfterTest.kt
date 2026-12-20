@@ -31,8 +31,8 @@ class ChrootHandBackAfterTest {
     @Test
     fun `the conditional hand-back runs only for a directory that exists and names the app's owner`() {
         val lines = ChrootLaunch.handBackIfPresent("/f/plugin-data", "/f").lines()
-        assertEquals("if [ -d '/f/plugin-data' ]; then", lines[0])
-        assertTrue(lines[1].startsWith("chown -hR \"\$(stat -c %u:%g '/f')\""))
+        assertEquals("if [ -d /f/plugin-data ]; then", lines[0])
+        assertTrue(lines[1].startsWith("chown -hR \"\$(stat -c %u:%g /f)\""))
         assertTrue(lines[2].startsWith("chcon -hR "))
         assertEquals("fi", lines[3])
     }
