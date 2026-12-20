@@ -22,7 +22,7 @@ internal class FullBackupSpaceException(val needed: Long, val available: Long) :
 internal class FullBackupRestoreNeedsRoot : IOException("some data can only be restored with root")
 
 /** The checks the import runs before it writes, answered by the app layer. */
-internal interface RestoreChecks {
+internal fun interface RestoreChecks {
     /** Throws [FullBackupSpaceException] or [FullBackupRestoreNeedsRoot] when the package cannot be restored here. */
     fun check(manifest: FullBackupManifest)
 }

@@ -43,10 +43,11 @@ class FullBackupSecretLocationsTest {
             .map { it.name }
             .toSortedSet()
         // Each of these builds a sealer for one catalog entry; a new file here needs a new location.
+        // FullBackupStartup is the exception: its sealer carries the secrets across the restart and holds no app data.
         assertEquals(
             sortedSetOf(
                 "AiKeyStore.kt", "McpServiceStore.kt", "PrototypeViewModel.kt", "RemoteAccessStore.kt",
-                "FullBackupSecrets.kt", "SshKeyStore.kt", "SyncSecrets.kt",
+                "FullBackupSecrets.kt", "FullBackupStartup.kt", "SshKeyStore.kt", "SyncSecrets.kt",
             ),
             users,
         )

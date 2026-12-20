@@ -305,7 +305,7 @@ class FullBackupTreeTest {
             while (true) {
                 val entry = tar.nextEntry ?: break
                 found[entry.name.removeSuffix("/")] = entry
-                if (entry.isFile) assertEquals("abcd", String(tar.readBytes()))
+                if (entry.size > 0L) assertEquals("abcd", String(tar.readBytes()))
             }
             assertEquals(6, found.size)
             assertEquals(1000L, found.getValue("root/a").longUserId)
