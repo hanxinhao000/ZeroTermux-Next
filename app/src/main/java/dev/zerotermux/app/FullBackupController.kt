@@ -129,14 +129,20 @@ internal class FullBackupController private constructor(private val app: Applica
                 val plan = exporter.plan(sources)
                 if (plan.needsRoot && sources.su == null) throw Stop(FullBackupError.NeedsRoot)
                 contents = plan.manifest.contents
-                val counted = CountingOutput(
-                    app.contentResolver.openOutputStream(destination, "w")
-                        ?: throw FileNotFoundException("the destination cannot be opened"),
-                )
-                var lastReport = 0L
-                counted.use { out ->
+                val target = app.contentResolver.openFileDescriptor(destination, "w")
+                    ?: throw FileNotFoundException("the destination cannot be opened")
+                try {
+                    // A write-back cache reports a full disk only at close, so the room is checked first
+                    // and the data is forced to disk before the package counts as written.
+                    val need = plan.totalBytes + plan.totalBytes / 50 + MIN_FREE
+                    val free = freeSpace(target)
+                    if (free in 0 until need) throw Stop(FullBackupError.NotEnoughSpace(need, free))
+                    val file = java.io.FileOutputStream(target.fileDescriptor)
+                    val counted = CountingOutput(file)
+                    var lastReport = 0L
+                    val buffered = java.io.BufferedOutputStream(counted, BUFFER)
                     exporter.write(
-                        sources, plan, java.io.BufferedOutputStream(out, BUFFER), pass,
+                        sources, plan, buffered, pass,
                         onProgress = { done, total ->
                             val now = System.nanoTime()
                             if (now - lastReport > REPORT_NANOS) {
@@ -149,8 +155,21 @@ internal class FullBackupController private constructor(private val app: Applica
                         },
                         isCancelled = { cancelled },
                     )
+                    buffered.flush()
+                    try {
+                        file.fd.sync()
+                    } catch (e: java.io.SyncFailedException) {
+                        val left = freeSpace(target)
+                        if (left in 0 until MIN_FREE) {
+                            throw java.io.IOException("No space left on device while finishing the package", e)
+                        }
+                        throw e
+                    }
+                    target.checkError()
+                    written = counted.count
+                } finally {
+                    target.close()
                 }
-                written = counted.count
             } finally {
                 secrets.json.fill(0)
             }
@@ -183,6 +202,14 @@ internal class FullBackupController private constructor(private val app: Applica
             Log.w(TAG, "the partial package could not be deleted: $destination")
         }
         PendingExportDocuments.settle(app, destination)
+    }
+
+    /** Bytes free where the destination file lives, or -1 when the file system will not say. */
+    private fun freeSpace(target: android.os.ParcelFileDescriptor): Long = try {
+        val stat = android.system.Os.fstatvfs(target.fileDescriptor)
+        stat.f_bavail * stat.f_frsize
+    } catch (_: ErrnoException) {
+        -1L
     }
 
     private fun documentSize(uri: Uri, fallback: Long): Long =
@@ -491,6 +518,7 @@ internal class FullBackupController private constructor(private val app: Applica
         private const val REPORT_NANOS = 150_000_000L
         private const val RESTART_DELAY_MS = 1_800L
         private const val SPACE_SLACK = 64L * 1024 * 1024
+        private const val MIN_FREE = 1L * 1024 * 1024
 
         /** A tar entry costs a 512-byte header and block padding on top of the data bytes. */
         private const val ARCHIVE_OVERHEAD = 1.06f

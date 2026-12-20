@@ -114,7 +114,7 @@ internal class FullBackupSu(private val context: Context) : SuArchiveSource, SuA
             "tar -xpf -\n" +
             "rc=\$?\n" +
             // tar as root creates files with the su domain's category; the app's own labels carry its categories.
-            "restorecon -R -- ${roots.joinToString(" ") { ChrootLaunch.shellQuote(it) }} >&2 || echo 'restorecon failed' >&2\n" +
+            "restorecon -RF -- ${roots.joinToString(" ") { ChrootLaunch.shellQuote(it) }} >&2 || echo 'restorecon failed' >&2\n" +
             "exit \$rc\n" +
             "}\n"
         val spec = ChrootLaunch.suScriptSpec(paths, script)
