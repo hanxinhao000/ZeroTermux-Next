@@ -1,3 +1,19 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -159,8 +159,11 @@
+ 
+ 
+ 
++        <!-- The main app sends the calls of the environment here. It is not the plugin's uid, so the
++             receiver is exported, and only senders holding the main app's signature permission reach it. -->
+         <receiver android:name=".TermuxApiReceiver"
+-            android:exported="false" />
++            android:exported="true"
++            android:permission="dev.zerotermux.permission.PLUGIN_FILES" />
+ 
+         <receiver
+             android:name="com.termux.shared.activities.ReportActivity$ReportActivityBroadcastReceiver"
 diff --git a/app/src/main/java/com/termux/api/util/ResultReturner.java b/app/src/main/java/com/termux/api/util/ResultReturner.java
 index c7a1448..3c4de40 100644
 --- a/app/src/main/java/com/termux/api/util/ResultReturner.java

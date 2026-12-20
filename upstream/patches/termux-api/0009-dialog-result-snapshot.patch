@@ -1,0 +1,35 @@
+diff --git a/app/src/main/java/com/termux/api/apis/DialogAPI.java b/app/src/main/java/com/termux/api/apis/DialogAPI.java
+index 0a7eb93..2f3ee1a 100644
+--- a/app/src/main/java/com/termux/api/apis/DialogAPI.java
++++ b/app/src/main/java/com/termux/api/apis/DialogAPI.java
+@@ -198,18 +198,24 @@ public class DialogAPI {
+                 resultReturned = true;
+             }
+ 
++            // The result is written later, on another thread, while closing the dialog still changes
++            // the object it came from (a cancel after a click sets the code), so it is copied now.
++            final InputResult result = new InputResult();
++            if (resultParam == null) {
++                result.code = Dialog.BUTTON_NEGATIVE;
++            } else {
++                result.text = resultParam.text;
++                result.error = resultParam.error;
++                result.code = resultParam.code;
++                result.values.addAll(resultParam.values);
++            }
++
+             ResultReturner.returnData(context, getIntent(), new ResultReturner.ResultJsonWriter() {
+ 
+                 @Override
+                 public void writeJson(JsonWriter out) throws Exception {
+                     out.beginObject();
+ 
+-                    InputResult result = resultParam;
+-                    if (result == null) {
+-                        result = new InputResult();
+-                        result.code = Dialog.BUTTON_NEGATIVE;
+-                    }
+-
+                     out.name("code").value(result.code);
+                     out.name("text").value(result.text);
+                     if(result.index > -1) {
