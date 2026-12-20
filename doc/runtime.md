@@ -242,6 +242,33 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 - `colors.properties` 读 `foreground`、`background`、`cursor`、`color0`–`color15`，颜色写法同 Termux（`#rgb` 到 `#rrrrggggbbbb`、`rgb:r/g/b`）。文件没写的颜色项用当前生效配色补齐，应用后成为自定义配色并被选中。`cursor`（termlib 用文字颜色画光标）与 `color16`–`color255` 列为不支持；`color256` 起、未知属性与坏颜色值按格式错误处理。
 - 任一文件有格式错误只拒绝该文件，错误带文件名与行号；两个文件都不存在时返回“没有配置文件”，菜单据此不显示入口。
 
+## Termux 属性文件
+
+Termux 环境的 `~/.termux/termux.properties` 与官方 Termux 一致：文件为准，会话启动与 `termux-reload-settings` 时实时读取，不缓存。对齐的官方版本是 termux-app 固定提交 `e61a5be`（0.119 系）的 `TermuxPropertyConstants` 与 `TermuxSharedProperties`。
+
+- 结果类型 `TermuxProperties` 在 `terminal/TermuxProperties.kt`（纯数据，页面可直接用），含 32 个键的有效值；读文件在 `terminal/data/TermuxPropertiesFile.kt`（`readTermuxProperties(filesDir, 环境 id)`），按顺序找 `~/.termux/termux.properties`、`~/.config/termux/termux.properties`，只认不跟随链接的普通文件，第一个可读的生效；两个都没有或无法解析时全部取默认值。
+- 取值规则照官方：布尔与枚举不分大小写，非 `true`/`false` 或不在枚举内取默认值；整数与小数不去空白（`Properties` 保留行尾空白，`5 ` 因此是非法值），无法解析或越界取默认值，不夹取边界：`terminal-cursor-blink-rate` 为 0 或 100 到 2000，`terminal-margin-horizontal`、`terminal-margin-vertical` 为 0 到 100，`terminal-transcript-rows` 为 100 到 50000，`terminal-toolbar-height` 为 0.4 到 3，`delete-tmpdir-files-older-than-x-days-on-exit` 为 -1 到 100000；`extra-keys`、`extra-keys-style` 为空取默认值，原文交给按键组件解析；`shortcut.*` 须为 `Ctrl+<一个字符>`，否则为未设；`default-working-directory` 须是存在且可读的目录（路径是环境内的路径，按绑定映射到宿主目录检查），否则取 Termux 的 home；已弃用的 `use-black-ui` 只在没有 `night-mode` 时转为它。
+- `explicitKeys` 记录文件里真正写了的键：应用设置里同名的项只在这些键上让位于文件，没写的键仍用应用设置。解析器本身只给出文件的有效值，不读写应用设置。
+- 示例文件由初始文件包的 profile.d 脚本在首次登录时复制到 `~/.termux/termux.properties`，应用不复制。
+
+## Termux 存储链接
+
+`termux-setup-storage` 在 Termux 环境里重建 `~/storage`，行为照官方 `TermuxInstaller.setupStorageSymlinks`（termux-app 固定提交 `e61a5be`）：先清空 `~/storage`，再建 `shared`（共享存储根）、`documents`、`downloads`、`dcim`、`pictures`、`music`、`movies`、`podcasts`、`audiobooks`（Android 10 起）以及每个应用专属目录的 `external-N`（`Android/data/<包名>/files`）与 `media-N`（`Android/media/<包名>`）；没有挂载的卷不建链接但保留编号。链接目标是手机上的真实路径，Termux 环境不换根，在会话里直接可读写。
+
+- 清空时不跟随符号链接：旧的 `shared` 指向手机的真实存储，递归删除顺着它走会清掉用户的文件；`~/storage` 本身是文件或链接时先替换成目录。逻辑在 `environment/data/TermuxStorage.kt`，纯函数 `termuxStorageLinks` 给出链接表，`setupTermuxStorage` 执行并返回成败，失败只写日志，不弹文字，脚本自己打印结果。
+- 权限与文件管理、权限页共用同一个入口：没有“所有文件访问权限”（Android 11 起）时，前台应用把用户带到同一个系统授权页（`requestPermission(AppPermission.Storage)`），回到应用后已授权就建链接，没授权就放弃本次请求，与官方一致。请求经 `TermuxStorageRequests.request(环境 id)` 提交，由 `app/TermuxStorageHost.kt` 处理；`reload_style` 接收器（`storage` extra）只需调用它。已授权时不打开系统页，直接建链接。
+- 已存在 `~/storage` 时的 y/n 提问由 termux-tools 的脚本自己处理，应用不重复提问。
+
+## Termux 样式文件与重新加载
+
+`termux-reload-settings`、Termux:Styling 与 `termux-setup-storage` 都发 `dev.zerotermux.app.reload_style`（官方 `com.termux.app.reload_style` 把包名前缀换成我们的；extra 同名），`terminal/data/TermuxReloadReceiver.kt` 接收，对齐官方 `TermuxActivity` 的接收器（termux-app 固定提交 `e61a5be`）。
+
+- extra 为 `storage`（或动作 `dev.zerotermux.app.request_storage_permissions`）时请求建 `~/storage`，见“Termux 存储链接”；其他任何 extra（含 `colors`、`font`）与没有 extra 一样，都是重新读取样式文件。接收器不导出：发送方是环境里的进程（应用自己的 uid 或 root）和共用 uid 的配套插件，别的应用没有理由让本应用弹出授权页。
+- 外部广播没有环境信息，作用于“最近一次有终端活动的 Termux 环境”，都没有活动记录时取最早创建的 Termux 环境；没有 Termux 环境时不处理。
+- 样式文件以环境里的文件为准：`~/.termux/colors.properties`（只读这一处）、`~/.termux/font.ttf`（存在且不为空才用）和 `termux.properties`，由 `readTermuxStyle(filesDir, 环境 id)` 一次读出 `TermuxStyle`；每次重新加载递增 `TermuxStyleReloads.revision`，界面用 `rememberTermuxStyle`（`app/TermuxStyleState.kt`）重读并更新。
+- `colors.properties` 的键与取值照官方 `TerminalColorScheme.updateWith` 与 `TerminalColors.parse`：`foreground`、`background`、`cursor`、`color0` 至 `color255`，颜色写法 `#rgb`、`#rrggbb`、`#rrrgggbbb`、`#rrrrggggbbbb`、`rgb:r/g/b`（每段一到四位十六进制）；官方的数组下标也带出 `color256` 为前景、`color257` 为背景，`color258` 接受但无效果。任何未知键、越界下标或坏颜色值都使整个文件被拒绝（官方是按哈希顺序应用到出错处为止，结果不确定，这里取确定的行为），界面保持应用设置的配色。文件没有设置 `cursor` 却设置了 `background` 时，光标按官方规则取黑或白（感知亮度小于 130 取白）。
+- 文件写了的颜色覆盖应用设置的配色：前景、背景、光标与 `color0`–`color15`；没写的沿用应用设置，所以只改一行也行。`color16`–`color255` 在 `TermuxColors.palette` 里供终端视图绘制。`font.ttf` 的路径在 `TermuxStyle.fontPath`，没有时保持应用自带字体。
+
 ## 终端会话观察者
 
 会话输出不只给应用界面一个消费者：实现 `ObservableTransport` 的传输（本地 `PtyProcess`、SSH 会话）把每个输出块交给 `SessionFanout`，由它同时分发给各路观察者，代码在 `terminal/SessionFanout.kt`。这是以后网页与 MCP 远程访问的底层能力，本单不含任何服务端。
