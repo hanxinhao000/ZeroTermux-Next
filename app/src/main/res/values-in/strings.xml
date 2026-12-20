@@ -1396,19 +1396,6 @@
     <string name="terminal_show_original_hint">Apa yang ditulis program, sebelum diubah plugin. Pengetikan dimatikan selama itu.</string>
     <string name="terminal_original_shown">Menampilkan keluaran asli. Pengetikan dimatikan.</string>
     <string name="terminal_original_back">Tampilkan keluaran yang diubah</string>
-    <string name="termux_share_label">Termux</string>
-    <string name="termux_share_title">Simpan ke ~/downloads</string>
-    <string name="termux_share_name">Nama file</string>
-    <string name="termux_share_edit">Edit</string>
-    <string name="termux_share_open_folder">Buka folder</string>
-    <string name="termux_share_saving">Menyimpan</string>
-    <string name="termux_share_no_environment">Buat lingkungan Termux sebelum membagikan file ke sana.</string>
-    <string name="termux_share_no_content">Tidak ada yang dapat disimpan dari yang dibagikan.</string>
-    <string name="termux_share_no_data">Tidak ada file atau tautan yang diberikan.</string>
-    <string name="termux_share_bad_path">Path file tidak valid.</string>
-    <string name="termux_share_unsupported">Jenis konten ini tidak dapat diterima.</string>
-    <string name="termux_share_editor_missing">File %1$s tidak ada. Buat sebagai skrip atau tautan; file itu dijalankan dengan file yang diterima sebagai satu-satunya argumen.</string>
-    <string name="termux_share_opener_missing">File %1$s tidak ada. Buat sebagai skrip atau tautan; file itu dijalankan dengan tautan yang dibagikan sebagai argumen pertama.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>

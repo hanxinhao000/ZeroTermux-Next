@@ -1396,19 +1396,6 @@
     <string name="terminal_show_original_hint">プラグインが変更する前の、プログラムが書き出した内容です。この間は入力できません。</string>
     <string name="terminal_original_shown">元の出力を表示中です。入力はできません。</string>
     <string name="terminal_original_back">変更後の出力を表示</string>
-    <string name="termux_share_label">Termux</string>
-    <string name="termux_share_title">~/downloads に保存</string>
-    <string name="termux_share_name">ファイル名</string>
-    <string name="termux_share_edit">編集</string>
-    <string name="termux_share_open_folder">フォルダを開く</string>
-    <string name="termux_share_saving">保存中</string>
-    <string name="termux_share_no_environment">共有する前に Termux 環境を作成してください。</string>
-    <string name="termux_share_no_content">共有された内容に保存できるものがありません。</string>
-    <string name="termux_share_no_data">ファイルもリンクも渡されていません。</string>
-    <string name="termux_share_bad_path">ファイルのパスが正しくありません。</string>
-    <string name="termux_share_unsupported">この種類の内容は受信できません。</string>
-    <string name="termux_share_editor_missing">ファイル %1$s がありません。スクリプトまたはリンクとして作成してください。受信したファイルを唯一の引数として実行されます。</string>
-    <string name="termux_share_opener_missing">ファイル %1$s がありません。スクリプトまたはリンクとして作成してください。共有されたリンクを最初の引数として実行されます。</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>

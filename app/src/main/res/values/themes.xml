@@ -3,10 +3,4 @@
     <style name="Theme.ZeroTermux" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowActionModeOverlay">true</item>
     </style>
-    <!-- The receiver draws only a dialog, over whatever the person came from. -->
-    <style name="Theme.ZeroTermux.Receiver" parent="Theme.ZeroTermux">
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:windowNoTitle">true</item>
-    </style>
 </resources>

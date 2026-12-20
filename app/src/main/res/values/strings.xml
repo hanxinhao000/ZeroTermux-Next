@@ -1606,17 +1606,4 @@
     <string name="terminal_show_original_hint">What the program wrote, before plugins changed it. Typing is off meanwhile.</string>
     <string name="terminal_original_shown">Showing the original output. Typing is off.</string>
     <string name="terminal_original_back">Show changed output</string>
-    <string name="termux_share_label">Termux</string>
-    <string name="termux_share_title">Save to ~/downloads</string>
-    <string name="termux_share_name">File name</string>
-    <string name="termux_share_edit">Edit</string>
-    <string name="termux_share_open_folder">Open folder</string>
-    <string name="termux_share_saving">Saving</string>
-    <string name="termux_share_no_environment">Create a Termux environment before sharing files to it.</string>
-    <string name="termux_share_no_content">There is nothing to save in what was shared.</string>
-    <string name="termux_share_no_data">No file or link was passed.</string>
-    <string name="termux_share_bad_path">The path of the file is not valid.</string>
-    <string name="termux_share_unsupported">This kind of content cannot be received.</string>
-    <string name="termux_share_editor_missing">The file %1$s does not exist. Create it as a script or a link; it is run with the received file as its only argument.</string>
-    <string name="termux_share_opener_missing">The file %1$s does not exist. Create it as a script or a link; it is run with the shared link as its first argument.</string>
 </resources>
