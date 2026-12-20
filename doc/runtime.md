@@ -242,7 +242,7 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 - 转交的方法与 extra：写入 `CameraPhoto`、`StorageGet`、`MicRecorder` 的 `file`，`Download` 的 `path`；读取 `Share`、`Wallpaper`、`MediaPlayer` 的 `file`。`MediaScanner` 的 `paths` 不在表中：扫描器只接受路径，无法换成 content URI。`Download` 的系统下载管理器只写 file URI，插件要先下载到缓存再复制进授权的 URI。
 - 目录提供者 `content://dev.zerotermux.pluginfiles/<key>` 只读地列出与读取默认环境的脚本目录：`shortcuts`（`~/.shortcuts`）、`shortcut-tasks`（`~/.shortcuts/tasks`）、`tasker`（`~/.termux/tasker`）、`boot`（`~/.termux/boot`）。只列普通文件，名字不得含路径分隔符，符号链接指向环境外的不列出、不打开。权限为签名级 `dev.zerotermux.permission.PLUGIN_FILES`，未签名的调用者拿不到。
 - 默认 Termux 环境是最近一次打开过会话的 Termux 环境，没有设置项。没有这样的环境时，插件的目录请求得到空列表，开机脚本不运行。
-- 开机：Boot 插件在系统开机完成后显式发送 `dev.zerotermux.action.BOOT_SCRIPTS`，主程序在默认环境里按文件名排序，给 `~/.termux/boot/` 的每个普通文件补读与执行权限，再以后台 `service_execute`（数据为 `dev.zerotermux.file:<伪路径>`）交给终端服务执行，与官方 Termux:Boot 的做法一致。终端服务的执行接口由 TP-SERVICE 实现，名称写在 `plugins/data/PluginTermuxBoot.kt`。
+- 开机：由 Boot 插件做，主程序没有开机入口。插件在系统开机完成后（此时允许它启动前台服务）经上面的提供者列出 `~/.termux/boot/`，按文件名排序，对每个脚本向终端服务发后台 `service_execute`（数据为 `dev.zerotermux.file:<伪路径>`），与官方 Termux:Boot 的做法一致；官方 Boot 会补上读与执行权限，这里插件读不到环境里的文件，脚本需自己有执行权限。
 - 授权只在一次调用内有效，不写入任何持久设置。租约计时器在内存中：主程序进程若在租约到期前死亡，本代码不会收回这段授权，需要在真机上核实系统是否收回。
 
 ## 终端配置

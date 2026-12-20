@@ -40,14 +40,9 @@ class PluginFilesManifestTest {
     }
 
     @Test
-    fun releaseReceiverAndBootReceiverRequireTheSignaturePermission() {
-        for (marker in listOf(
-            "android:name=\".environment.data.TermuxFileReleaseReceiver\"",
-            "android:name=\".plugins.data.PluginTermuxBootReceiver\"",
-        )) {
-            val receiver = element("receiver", marker)
-            assertTrue(receiver, receiver.contains("android:permission=\"dev.zerotermux.permission.PLUGIN_FILES\""))
-        }
+    fun releaseReceiverRequiresTheSignaturePermission() {
+        val receiver = element("receiver", "android:name=\".environment.data.TermuxFileReleaseReceiver\"")
+        assertTrue(receiver, receiver.contains("android:permission=\"dev.zerotermux.permission.PLUGIN_FILES\""))
     }
 
     @Test

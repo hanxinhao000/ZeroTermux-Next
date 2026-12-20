@@ -22,7 +22,7 @@
         android:maxSdkVersion="29" />
 
     <!-- Signature permission for the plugins this app signs: the plugin file provider, the file
-         release receiver and the boot entry. Other apps cannot hold it, so they cannot reach
+         release receiver. Other apps cannot hold it, so they cannot reach
          the environment's files through them. -->
     <permission
         android:name="dev.zerotermux.permission.PLUGIN_FILES"
@@ -148,16 +148,6 @@
             android:name=".environment.data.TermuxFileReleaseReceiver"
             android:exported="true"
             android:permission="dev.zerotermux.permission.PLUGIN_FILES" />
-        <!-- The Boot plugin reports a finished boot; the scripts of the default Termux environment
-             run from here. -->
-        <receiver
-            android:name=".plugins.data.PluginTermuxBootReceiver"
-            android:exported="true"
-            android:permission="dev.zerotermux.permission.PLUGIN_FILES">
-            <intent-filter>
-                <action android:name="dev.zerotermux.action.BOOT_SCRIPTS" />
-            </intent-filter>
-        </receiver>
         <service
             android:name=".terminal.data.TerminalSessionService"
             android:exported="false"

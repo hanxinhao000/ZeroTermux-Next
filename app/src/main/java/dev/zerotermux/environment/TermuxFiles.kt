@@ -57,11 +57,8 @@ internal object TermuxFileIntents {
     /** The lease token: one per forwarded call, carried by every brokered command. */
     const val LEASE_EXTRA = "dev.zerotermux.FILE_LEASE"
 
-    /** The signature permission guarding the release receiver, the file provider and the boot entry. */
+    /** The signature permission guarding the release receiver, and the file provider. */
     const val PLUGIN_FILES_PERMISSION = "dev.zerotermux.permission.PLUGIN_FILES"
-
-    /** Plugins send this explicitly after the device boots; the main app runs the boot scripts. */
-    const val BOOT_SCRIPTS_ACTION = "dev.zerotermux.action.BOOT_SCRIPTS"
 }
 
 /**

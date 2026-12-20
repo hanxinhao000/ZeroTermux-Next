@@ -82,12 +82,4 @@ class TermuxScriptFilesTest {
         assertFalse(isScriptName("a/b"))
         assertFalse(isScriptName("a\u0000b"))
     }
-
-    @Test
-    fun bootScriptsAreNamedByTheirGuestPath() {
-        assertEquals(
-            "/data/data/com.termux/files/home/.termux/boot/a.sh",
-            bootScriptGuestPath("a.sh"),
-        )
-    }
 }
