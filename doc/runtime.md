@@ -298,6 +298,23 @@ Termux 环境的工作目录与退出清理照官方 termux-app 固定提交 `e6
 - `write()` 与界面、AI 的输入走同一条 `OrderedTransport` 写队列，不交错半条；`resize()` 只记录该观察者报告的尺寸（`reportedSize`），会话尺寸仍以应用界面为准，`sessionSize` 是当前实际尺寸。尺寸协商策略留给后面的服务端单。
 - `SessionHost.transport(sessionId)` 按会话 id 取 `ObservableTransport`，已结束的会话仍可取，晚到的观察者能读到最后一屏。
 
+## Termux 终端视图
+
+Termux 环境的会话按 `~/.termux/` 下的文件调整终端视图，对齐 termux-app 固定提交 `e61a5be`（0.119 系）。只对齐行为，界面保持本应用的设计。规则的纯函数在 `terminal/TermuxViewRules.kt`，配色辅助文件的读取类型在 `terminal/TermuxViewStyle.kt`，两者都有单元测试。
+
+- 取值原则：应用里已有同名设置或固定样式的项，只在文件真正写了该键时让位于文件（`explicitKeys`），没写的键保持原有表现；其他环境的会话不受影响。
+- 边距：`terminal-margin-horizontal`、`terminal-margin-vertical` 分别替换左右和上下的留白，各轴独立。
+- 光标：`terminal-cursor-style` 以 DECSCUSR 写入模拟器，作为会话与重置后的默认样式，程序之后仍可改；`terminal-cursor-blink-rate` 为 0 时关闭闪烁，否则开启并按该毫秒数闪烁（termlib 补丁 15 提供间隔参数）；`colors.properties` 的 `cursor` 为光标填充色，块状光标下的字符改用终端背景色。
+- 配色：`color16` 到 `color255` 替换 256 色表的对应项，未写的项保持 xterm 默认值；颜色写法与官方相同（`#rgb` 到 `#rrrrggggbbbb`、`rgb:r/g/b`），写错的值跳过。`color0` 到 `color15`、`foreground`、`background` 仍走配色方案。
+- 回看行数：`terminal-transcript-rows` 在会话开始时生效，之后的重载不改变已有会话，与官方一致。
+- `night-mode`：写了 `true` 或 `false` 时终端页强制深色或浅色（含系统栏图标），`system` 与没写都跟随应用。
+- `terminal-onclick-url-open`：写了 `false` 时点击链接不再打开；没写时保持本应用点击打开 http 与 https 链接的行为。
+- `fullscreen`：终端页显示期间隐藏系统栏，从屏幕边缘滑动临时唤出，离开终端页恢复。`use-fullscreen-workaround` 照收不报错：本应用用窗口边衬处理输入法，没有官方那种需要绕开的布局问题。
+- `bell-character`：`vibrate` 振动 50 毫秒，`beep` 用系统提示音响 50 毫秒（官方用自带音频，本应用不带该音频），`ignore` 不响；与上一次响铃间隔不足 150 毫秒的响铃丢弃。没写该键时仍按应用的“响铃振动”设置。
+- `font.ttf`：`~/.termux/font.ttf` 存在且非空时替换终端字体，无法读取时仍用应用字体。
+- `disable-terminal-session-change-toast`：照收不报错。本应用切换会话没有官方那种提示，不加。
+- 读取时机：会话开始与重载（`TerminalWorkspace.reloadTermuxViews`，`termux-reload-settings` 的接收器调用它）时从磁盘读取。重载后配色、光标、边距、响铃、字体、night-mode、fullscreen 立即生效。
+
 ## 问题报告
 
 不是用户造成的错误旁边提供“发送问题报告”，用户在预览页确认后才上传；网络不通、密码或密钥错误、地址或配置写错、存储空间不足这类用户能自己处理的错误不提供，提示本身写明怎么做。崩溃报告同样先存本机、下次打开询问，绝不自动发送，也没有统计和遥测。

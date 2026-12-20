@@ -407,6 +407,18 @@ internal fun TerminalScreen(
     val clipboard = rememberCopyConfirmation(context)
     // Per session, so switching sessions keeps what each one has on its command line and screen.
     val runtime = workspace.runtime(current.key, terminalColors)
+    // Termux's `fullscreen`: the system bars stay away while this page is shown and come back with a swipe.
+    val fullscreen = TermuxViewRules.fullscreen(workspace.termuxViewOf(current.key)?.properties)
+    val pageView = LocalView.current
+    DisposableEffect(fullscreen, pageView) {
+        val window = (context as? android.app.Activity)?.window
+        val controller = window?.let { WindowInsetsControllerCompat(it, pageView) }
+        if (fullscreen && controller != null) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { if (fullscreen) controller?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
     // First terminal ever opened: say how to fold the bar away, once the screen is up.
     LaunchedEffect(tipsAllowed, runtime != null) {
         if (tipsAllowed && runtime != null && TIP_HIDE_BAR !in currentShownTips && !chromeHidden) {
@@ -1267,6 +1279,8 @@ private fun SessionViews(
     modifier: Modifier,
 ) {
     val view = LocalView.current
+    val bell = remember { TerminalBell(view.context) }
+    DisposableEffect(bell) { onDispose { bell.release() } }
     val terminalBg = terminalColor(terminalColors.background)
     androidx.compose.animation.Crossfade(
         targetState = currentKey,
@@ -1289,13 +1303,19 @@ private fun SessionViews(
                     shownRuntime.onClipboardCopy = null
                 }
             }
+            // A Termux environment's `bell-character` replaces the haptic tick; read here so a reload recomposes.
+            val bellEffect = TermuxViewRules.bellEffect(shownRuntime.termuxView?.properties, bellVibrate)
             SideEffect {
                 shownRuntime.userPaused = shownAgentActive
                 shownRuntime.connected = sessionConnected
-                shownRuntime.onBell = if (bellVibrate) {
-                    { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
-                } else {
-                    null
+                shownRuntime.onBell = when (bellEffect) {
+                    TermuxViewRules.BellEffect.None -> null
+                    TermuxViewRules.BellEffect.Haptic -> {
+                        { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                    }
+                    else -> {
+                        { bell.ring(bellEffect) }
+                    }
                 }
                 shownRuntime.onClipboardCopy = { text ->
                     view.post {

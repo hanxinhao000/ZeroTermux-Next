@@ -1,0 +1,341 @@
+diff --git a/lib/src/main/cpp/Terminal.cpp b/lib/src/main/cpp/Terminal.cpp
+index 388aa18..ebfb437 100644
+--- a/lib/src/main/cpp/Terminal.cpp
++++ b/lib/src/main/cpp/Terminal.cpp
+@@ -335,8 +335,7 @@ int Terminal::setPaletteColors(const uint32_t* colors, int count) {
+         return -1;
+     }
+ 
+-    // Only set ANSI colors (0-15)
+-    int colorCount = std::min(count, 16);
++    int colorCount = std::min(count, 256);
+ 
+     for (int i = 0; i < colorCount; i++) {
+         VTermColor vtColor;
+@@ -1219,14 +1218,14 @@ Java_org_connectbot_terminal_TerminalNative_nativeSetPaletteColors(JNIEnv* env,
+     auto* term = reinterpret_cast<Terminal*>(ptr);
+     Terminal::CallbackScope scope(*term, env, callbacks);
+ 
+-    if (count < 0 || count > 16 || count > env->GetArrayLength(colors)) {
++    if (count < 0 || count > 256 || count > env->GetArrayLength(colors)) {
+         argumentError(env, "Invalid palette count");
+         return -1;
+     }
+-    jint colorData[16]{};
++    jint colorData[256]{};
+     env->GetIntArrayRegion(colors, 0, count, colorData);
+     if (env->ExceptionCheck()) return -1;
+-    uint32_t palette[16]{};
++    uint32_t palette[256]{};
+     for (int i = 0; i < count; ++i) palette[i] = static_cast<uint32_t>(colorData[i]);
+     return term->setPaletteColors(palette, count);
+ }
+diff --git a/lib/src/main/cpp/libvterm/src/pen.c b/lib/src/main/cpp/libvterm/src/pen.c
+index d65abd2..fdd6292 100644
+--- a/lib/src/main/cpp/libvterm/src/pen.c
++++ b/lib/src/main/cpp/libvterm/src/pen.c
+@@ -66,6 +66,10 @@ static bool lookup_colour_palette(const VTermState *state, long index, VTermColo
+     // Normal 8 colours or high intensity - parse as palette 0
+     return lookup_colour_ansi(state, index, col);
+   }
++  else if(index >= 16 && index < 256 && state->palette_overridden[index]) {
++    *col = state->palette_override[index];
++    return true;
++  }
+   else if(index >= 16 && index < 232) {
+     // 216-colour cube
+     index -= 16;
+@@ -259,6 +263,10 @@ void vterm_state_set_palette_color(VTermState *state, int index, const VTermColo
+ {
+   if(index >= 0 && index < 16)
+     state->colors[index] = *col;
++  else if(index >= 16 && index < 256) {
++    state->palette_override[index] = *col;
++    state->palette_overridden[index] = 1;
++  }
+ }
+ 
+ void vterm_state_convert_color_to_rgb(const VTermState *state, VTermColor *col)
+diff --git a/lib/src/main/cpp/libvterm/src/vterm_internal.h b/lib/src/main/cpp/libvterm/src/vterm_internal.h
+index 03129de..2403418 100644
+--- a/lib/src/main/cpp/libvterm/src/vterm_internal.h
++++ b/lib/src/main/cpp/libvterm/src/vterm_internal.h
+@@ -142,6 +142,9 @@ struct VTermState
+   VTermColor default_fg;
+   VTermColor default_bg;
+   VTermColor colors[16]; // Store the 8 ANSI and the 8 ANSI high-brights only
++  // Host-set replacements for palette entries 16-255; entries not set keep the xterm cube and ramp.
++  VTermColor palette_override[256];
++  unsigned char palette_overridden[256];
+ 
+   int bold_is_highbright;
+ 
+diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+index 1bd26b4..229cee1 100644
+--- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
++++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+@@ -181,7 +181,7 @@ private enum class GestureType {
+ /**
+  * The rate at which the cursor blinks in milliseconds when enabled.
+  */
+-private const val CURSOR_BLINK_RATE_MS = 500L
++internal const val CURSOR_BLINK_RATE_MS = 500L
+ 
+ /**
+  * Amount of time to wait for second touch to detect multitouch gesture in milliseconds.
+@@ -388,6 +388,9 @@ private fun DrawScope.drawScrollbar(history: Int, rows: Int, scrollbackPosition:
+  *                    change the emulator's cells, so copying and the screen reader keep the real output.
+  * @param onDecorationClick Receives taps on a clickable decoration; they take priority over hyperlinks.
+  * @param cursorShape Draws the cursor in this shape whatever the program asked for; null follows the program.
++ * @param cursorColor Fills the cursor with this color and draws the character under a block cursor in the
++ *                    terminal's background color; Unspecified keeps the inverted-cell cursor.
++ * @param cursorBlinkRateMillis Interval of one blink phase while the cursor blinks.
+  * @param scrollbar Shows a scroll position bar while the view is in history; null shows none.
+  */
+ @Composable
+@@ -430,6 +433,8 @@ fun Terminal(
+     decorations: TerminalDecorations = TerminalDecorations.None,
+     onDecorationClick: (TerminalDecorationClick) -> Unit = {},
+     cursorShape: TerminalCursorShape? = null,
++    cursorColor: Color = Color.Unspecified,
++    cursorBlinkRateMillis: Long = CURSOR_BLINK_RATE_MS,
+     scrollbar: TerminalScrollbar? = null,
+ ) {
+     if (LocalInspectionMode.current) {
+@@ -477,6 +482,8 @@ fun Terminal(
+         decorations = decorations,
+         onDecorationClick = onDecorationClick,
+         cursorShape = cursorShape,
++        cursorColor = cursorColor,
++        cursorBlinkRateMillis = cursorBlinkRateMillis,
+         scrollbar = scrollbar,
+     )
+ }
+@@ -591,6 +598,8 @@ internal fun TerminalWithAccessibility(
+     decorations: TerminalDecorations = TerminalDecorations.None,
+     onDecorationClick: (TerminalDecorationClick) -> Unit = {},
+     cursorShape: TerminalCursorShape? = null,
++    cursorColor: Color = Color.Unspecified,
++    cursorBlinkRateMillis: Long = CURSOR_BLINK_RATE_MS,
+     scrollbar: TerminalScrollbar? = null,
+ ) {
+     if (terminalEmulator !is TerminalEmulatorImpl) {
+@@ -789,7 +798,7 @@ internal fun TerminalWithAccessibility(
+     }
+ 
+     // Cursor blink animation
+-    LaunchedEffect(screenState) {
++    LaunchedEffect(screenState, cursorBlinkRateMillis) {
+         snapshotFlow {
+             val s = screenState.snapshot
+             Triple(s.cursorVisible, s.cursorBlink, s.cursorRow to s.cursorCol)
+@@ -799,7 +808,7 @@ internal fun TerminalWithAccessibility(
+                 if (blink) {
+                     // Show cursor immediately when it moves or becomes visible
+                     while (true) {
+-                        delay(CURSOR_BLINK_RATE_MS)
++                        delay(cursorBlinkRateMillis)
+                         cursorBlinkVisible = !cursorBlinkVisible
+                     }
+                 }
+@@ -1990,17 +1999,29 @@ internal fun TerminalWithAccessibility(
+                         val cursorCol = cursorLine?.let { cursorLeadColumn(it, snapshot.cursorCol) } ?: 0
+                         val visualCol = if (cursorVisible) textPaint.visualColumn(screenState, snapshot.cursorRow, cursorCol, baseCharWidth) else 0
+                         if (cursorLine != null) {
+-                            terminalInversion.cursor(
+-                                cursorBounds(
+-                                    snapshot.cursorRow,
+-                                    visualCol,
+-                                    cursorLine.cells.width(cursorCol).coerceAtLeast(1),
+-                                    baseCharWidth,
+-                                    baseCharHeight,
+-                                    cursorShape?.shape ?: snapshot.cursorShape,
+-                                    textPaint.resolvedRtl(screenState, snapshot.cursorRow, cursorCol, baseCharWidth),
+-                                ),
++                            val shapeToDraw = cursorShape?.shape ?: snapshot.cursorShape
++                            val cursorRect = cursorBounds(
++                                snapshot.cursorRow,
++                                visualCol,
++                                cursorLine.cells.width(cursorCol).coerceAtLeast(1),
++                                baseCharWidth,
++                                baseCharHeight,
++                                shapeToDraw,
++                                textPaint.resolvedRtl(screenState, snapshot.cursorRow, cursorCol, baseCharWidth),
+                             )
++                            if (cursorColor == Color.Unspecified) {
++                                terminalInversion.cursor(cursorRect)
++                            } else {
++                                val cells = cursorLine.cells
++                                val inverse = cells.flags(cursorCol) and 32 != 0
++                                terminalInversion.coloredCursor(
++                                    cursorRect,
++                                    cursorColor,
++                                    if (shapeToDraw == CursorShape.BLOCK) backgroundColor else null,
++                                    if (inverse) cells.background(cursorCol) else cells.foreground(cursorCol),
++                                    if (inverse) cells.foreground(cursorCol) else cells.background(cursorCol),
++                                )
++                            }
+                         }
+                         terminalInversion.draw(drawContext.canvas.nativeCanvas) {
+                             drawContent()
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+index 9bd8522..727180a 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+@@ -840,7 +840,8 @@ internal class TerminalEmulatorImpl(
+         require(ansiColors.size >= 16) {
+             "ANSI palette must contain 16 colors"
+         }
+-        val result = terminalNative.setPaletteColors(ansiColors, 16)
++        // Entries past the 16 ANSI colors replace the 256-color palette (the host's colors 16-255).
++        val result = terminalNative.setPaletteColors(ansiColors, ansiColors.size.coerceAtMost(256))
+         invalidateDisplay()
+         result
+     }
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalInversion.kt b/lib/src/main/java/org/connectbot/terminal/TerminalInversion.kt
+index d5520d1..6fbdbb6 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalInversion.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalInversion.kt
+@@ -12,6 +12,7 @@ import android.graphics.Path
+ import android.graphics.RectF
+ import android.graphics.Region
+ import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.toArgb
+ 
+ internal fun inverseSelection(background: Color, foreground: Color): Boolean = background == Color.Unspecified && foreground == Color.Unspecified
+ 
+@@ -19,6 +20,11 @@ internal fun inverseSelection(background: Color, foreground: Color): Boolean = b
+ internal class TerminalInversion {
+     private val mask = Path()
+     private val cursor = Path()
++    private val solid = Path()
++    private val solidBounds = RectF()
++    private var solidFill = Color.Unspecified
++    private val solidTextPaint = Paint()
++    private var solidMapsText = false
+     private val bounds = RectF()
+     private val paint = Paint().apply {
+         colorFilter = ColorMatrixColorFilter(
+@@ -31,7 +37,11 @@ internal class TerminalInversion {
+         )
+     }
+ 
+-    fun reset() = mask.rewind()
++    fun reset() {
++        mask.rewind()
++        solid.rewind()
++        solidMapsText = false
++    }
+ 
+     fun selectLine(line: TerminalLine, row: Int, selectionRow: Int, selection: SelectionManager?, shaped: ShapedLine?, charWidth: Float, charHeight: Float) {
+         if (selection?.selectionRange == null) return
+@@ -64,19 +74,70 @@ internal class TerminalInversion {
+         check(mask.op(cursor, Path.Op.XOR))
+     }
+ 
++    /**
++     * A cursor filled with [fill] instead of inverting the cell. With [textColor] (block cursors) the
++     * character under it keeps its shape and is recolored: pixels between the cell's [cellBackground] and
++     * [cellForeground] map onto [fill] and [textColor], so antialiased edges stay smooth.
++     */
++    fun coloredCursor(rect: RectF, fill: Color, textColor: Color?, cellForeground: Color, cellBackground: Color) {
++        solid.rewind()
++        solid.addRect(rect, Path.Direction.CW)
++        solidFill = fill
++        solidMapsText = textColor != null
++        if (textColor == null) return
++        val span = luminance(cellForeground) - luminance(cellBackground)
++        val fillRgb = floatArrayOf(fill.red * 255f, fill.green * 255f, fill.blue * 255f)
++        val textRgb = floatArrayOf(textColor.red * 255f, textColor.green * 255f, textColor.blue * 255f)
++        val matrix = FloatArray(20)
++        for (c in 0 until 3) {
++            val delta = textRgb[c] - fillRgb[c]
++            if (kotlin.math.abs(span) >= 1f) {
++                // Coverage of the glyph is the pixel's luminance position between background and foreground.
++                matrix[c * 5] = delta * LUMA_R / span
++                matrix[c * 5 + 1] = delta * LUMA_G / span
++                matrix[c * 5 + 2] = delta * LUMA_B / span
++                matrix[c * 5 + 4] = fillRgb[c] - delta * luminance(cellBackground) / span
++            } else {
++                matrix[c * 5 + 4] = fillRgb[c]
++            }
++        }
++        matrix[18] = 1f
++        solidTextPaint.colorFilter = ColorMatrixColorFilter(matrix)
++    }
++
++    private fun drawSolidCursor(canvas: Canvas, content: () -> Unit) {
++        val saved = canvas.save()
++        try {
++            canvas.clipPath(solid)
++            canvas.drawColor(solidFill.toArgb())
++            if (solidMapsText) {
++                solid.computeBounds(solidBounds, true)
++                canvas.saveLayer(solidBounds, solidTextPaint)
++                content()
++            }
++        } finally {
++            canvas.restoreToCount(saved)
++        }
++    }
++
++    private fun luminance(color: Color): Float = (color.red * LUMA_R + color.green * LUMA_G + color.blue * LUMA_B) * 255f
++
+     @Suppress("DEPRECATION") // Region.Op.DIFFERENCE also supports API 24–25.
+     fun draw(canvas: Canvas, content: () -> Unit) {
+-        if (mask.isEmpty) {
++        if (mask.isEmpty && solid.isEmpty) {
+             content()
+             return
+         }
+         val normal = canvas.save()
+         try {
+-            canvas.clipPath(mask, Region.Op.DIFFERENCE)
++            if (!mask.isEmpty) canvas.clipPath(mask, Region.Op.DIFFERENCE)
++            if (!solid.isEmpty) canvas.clipPath(solid, Region.Op.DIFFERENCE)
+             content()
+         } finally {
+             canvas.restoreToCount(normal)
+         }
++        if (!solid.isEmpty) drawSolidCursor(canvas, content)
++        if (mask.isEmpty) return
+         mask.computeBounds(bounds, true)
+         val inverted = canvas.save()
+         try {
+@@ -90,6 +151,10 @@ internal class TerminalInversion {
+     }
+ }
+ 
++private const val LUMA_R = 0.299f
++private const val LUMA_G = 0.587f
++private const val LUMA_B = 0.114f
++
+ internal fun cursorLeadColumn(line: TerminalLine, col: Int): Int {
+     var lead = col.coerceIn(0, (line.cells.size - 1).coerceAtLeast(0))
+     while (lead > 0 && line.cells.width(lead) == 0) lead--
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt b/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt
+index 39cdecc..72ee1d4 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt
+@@ -165,17 +165,16 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
+     }
+ 
+     /**
+-     * Set ANSI palette colors (indices 0-15).
++     * Set palette colors (indices 0-255); entries from 16 on replace the xterm cube and ramp.
+      *
+-     * This configures the 16 ANSI colors used by terminal escape sequences.
+      * Changing the palette triggers a full redraw with the new colors.
+      *
+      * @param colors IntArray of ARGB colors (must have at least 'count' elements)
+-     * @param count Number of colors to set (max 16, default: min(colors.size, 16))
++     * @param count Number of colors to set (max 256, default: min(colors.size, 256))
+      * @return Number of colors set, or -1 on error
+      */
+-    fun setPaletteColors(colors: IntArray, count: Int = colors.size.coerceAtMost(16)): Int {
+-        require(count in 0..16) { "Can only set up to 16 ANSI palette colors" }
++    fun setPaletteColors(colors: IntArray, count: Int = colors.size.coerceAtMost(256)): Int {
++        require(count in 0..256) { "Can only set up to 256 palette colors" }
+         require(colors.size >= count) { "Color array too small for requested count" }
+         return withNative { nativeSetPaletteColors(nativePtr, checkNotNull(callbacks), colors, count) }
+     }

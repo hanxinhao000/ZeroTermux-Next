@@ -43,6 +43,12 @@ internal class TerminalWorkspace(
     private val readScreen: ((key: String) -> String)? = null,
     /** The plugin stream links of a local session, read when its runtime is created; null for the rest. */
     private val streams: (key: String) -> SessionStreams? = { null },
+    /**
+     * What a Termux environment's files say about a session's view, read from disk on each call;
+     * null for sessions of every other environment. Called off the main thread when a runtime
+     * is prepared and from [reloadTermuxViews].
+     */
+    private val termuxView: (key: String) -> TermuxSessionView? = { null },
 ) {
     private val transports = mutableStateMapOf<String, OrderedTransport>()
     private val runtimes = mutableMapOf<String, TerminalRuntime>()
@@ -50,6 +56,26 @@ internal class TerminalWorkspace(
     /** Sessions whose process already exited; the tab shows them ended until closed. */
     private val ended = mutableStateMapOf<String, Boolean>()
     private val exitJobs = mutableMapOf<String, Job>()
+
+    /** The last read of each Termux session's files, for the page to follow; sessions of other environments have none. */
+    private val termuxViews = mutableStateMapOf<String, TermuxSessionView>()
+
+    /** The Termux files' view of [key], or null when it is not a Termux session. Snapshot state. */
+    fun termuxViewOf(key: String): TermuxSessionView? = termuxViews[key]
+
+    /**
+     * Reads every open session's Termux files again, the reload of `termux-reload-settings`: the
+     * palette, cursor, margins, bell, font and the rest follow at once; the scrollback length
+     * stays what the session started with.
+     */
+    suspend fun reloadTermuxViews() {
+        val keys = runtimes.keys.toList()
+        val fresh = withContext(Dispatchers.IO) { keys.associateWith(termuxView) }
+        for ((key, view) in fresh) {
+            if (view == null) termuxViews.remove(key) else termuxViews[key] = view
+            runtimes[key]?.applyTermuxView(view)
+        }
+    }
 
     /** What sessions are drawn with; new runtimes start with it. */
     private var rendering = TerminalRendering()
@@ -74,7 +100,11 @@ internal class TerminalWorkspace(
         val ordered = OrderedTransport(transport, scope)
         // Not cancellable, so a cancelled caller still gets the runtime back to release it.
         val runtime = withContext(NonCancellable + Dispatchers.Default) {
-            TerminalRuntime(ordered, scope, screenTextEnabled, cursorBlinkEnabled, scrollbackLines(), colors, streams(key))
+            val view = termuxView(key)
+            TerminalRuntime(
+                ordered, scope, screenTextEnabled, cursorBlinkEnabled,
+                TermuxViewRules.scrollback(view?.properties, scrollbackLines()), colors, streams(key), view,
+            ).also { view?.let { v -> termuxViews[key] = v } }
         }
         // The caller was cancelled, or another attach of this transport landed meanwhile. Only the
         // wrappers go: closing them would end the process the live attach is using.
@@ -117,8 +147,10 @@ internal class TerminalWorkspace(
     ): TerminalRuntime? {
         val transport = transport(key) ?: return null
         return runtimes.getOrPut(key) {
+            val view = termuxViews[key] ?: termuxView(key)?.also { termuxViews[key] = it }
             TerminalRuntime(
-                transport, scope, screenTextEnabled, cursorBlinkEnabled, scrollbackLines(), initialColors, streams(key),
+                transport, scope, screenTextEnabled, cursorBlinkEnabled,
+                TermuxViewRules.scrollback(view?.properties, scrollbackLines()), initialColors, streams(key), view,
             ).also {
                 it.rendering = rendering
                 it.start()
@@ -198,6 +230,7 @@ internal class TerminalWorkspace(
     private fun closeTransport(key: String) {
         exitJobs.remove(key)?.cancel()
         ended.remove(key)
+        termuxViews.remove(key)
         val transport = transports.remove(key)
         val runtime = runtimes.remove(key)
         if (runtime != null) runtime.close() else transport?.close()
@@ -223,6 +256,7 @@ internal class TerminalWorkspace(
         agents.clear()
         runtimes.values.forEach { it.release() }
         runtimes.clear()
+        termuxViews.clear()
         transports.values.forEach { it.discard() }
         transports.clear()
         exitJobs.values.forEach { it.cancel() }
