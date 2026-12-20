@@ -193,6 +193,7 @@ import dev.zerotermux.ssh.ui.SshKeyAddButton
 import dev.zerotermux.sync.SyncConfiguration
 import dev.zerotermux.terminal.TermuxExtraKey
 import dev.zerotermux.terminal.TermuxProperties
+import dev.zerotermux.terminal.data.readTermuxProperties
 import dev.zerotermux.terminal.data.termuxExtraKeyRows
 import dev.zerotermux.terminal.TerminalScreen
 import dev.zerotermux.terminal.TerminalTab
@@ -401,7 +402,10 @@ internal fun ZeroTermuxApp(
     val terminalStatuses by model.terminalPluginStatuses.collectAsStateWithLifecycle()
     val pushedSurfaces by model.pushedSurfaces.collectAsStateWithLifecycle()
     // A selected plugin layout's keys are plain labels; without one the `extra-keys` property decides.
-    val termuxProperties = remember { TermuxProperties() }
+    // The environment's termux.properties, read from its files; a new terminal session reads it again.
+    val termuxProperties = remember(environment?.id, nav.terminalSessionId) {
+        environment?.let { readTermuxProperties(context.filesDir, it.id) } ?: TermuxProperties()
+    }
     val officialExtraKeyRows = remember(termuxProperties) { termuxExtraKeyRows(termuxProperties) }
     val extraKeyRows = keyLayouts.firstOrNull { it.key == keySelection }
         ?.rows?.map { row -> row.map { TermuxExtraKey.plain(it) } }
