@@ -6,6 +6,8 @@ import dev.zerotermux.plugins.dataOnly
 import dev.zerotermux.plugins.declaredChanges
 import dev.zerotermux.plugins.execLabels
 import dev.zerotermux.plugins.labelRes
+import dev.zerotermux.plugins.runsEnvironmentCode
+import dev.zerotermux.plugins.usesJsEngine
 
 /** An installed plugin's manifest as a [PluginEntry]; what the manifest cannot say stays null. */
 internal fun InstalledPlugin.toEntry(): PluginEntry {
@@ -35,5 +37,7 @@ internal fun InstalledPlugin.toEntry(): PluginEntry {
         requires = manifest.requires,
         vectorIcon = icon,
         behaviors = changes.behaviors,
+        usesJsEngine = manifest.usesJsEngine,
+        runsEnvironmentCode = manifest.runsEnvironmentCode,
     )
 }

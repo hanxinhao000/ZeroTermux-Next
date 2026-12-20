@@ -1455,6 +1455,8 @@
     <string name="plugin_behavior_high_risk">高风险</string>
     <string name="plugin_behavior_risk_title">允许这些行为？</string>
     <string name="plugin_behavior_risk_body">带警告标记的行为可以读取或修改你在终端中输入和看到的内容，或接管应用的操作。插件不在沙箱中运行：安装后，此插件可以用你的权限使用这些行为。请仅安装来自可信开发者的插件。</string>
+    <string name="plugin_behavior_risk_body_js">带警告标记的行为可以读取或修改你在终端中输入和看到的内容，或接管应用的操作。拦截脚本在隔离进程中运行，只能处理经过的终端输入或输出，不能读写文件或访问网络。请仅安装来自可信开发者的插件。</string>
+    <string name="plugin_behavior_risk_body_both">带警告标记的行为可以读取或修改你在终端中输入和看到的内容，或接管应用的操作。插件不在沙箱中运行：安装后，此插件可以用你的权限使用这些行为。拦截脚本在隔离进程中运行，只能处理经过的终端输入或输出，不能读写文件或访问网络。请仅安装来自可信开发者的插件。</string>
     <string name="plugin_behavior_risk_accept">我已知晓</string>
     <string name="plugin_order_title">行为顺序</string>
     <string name="plugin_order_entry_summary">多个插件参与同一处时，设定谁先执行</string>

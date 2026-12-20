@@ -93,6 +93,8 @@ import dev.zerotermux.plugins.PluginCatalogState
 import dev.zerotermux.plugins.PluginDownloadFailure
 import dev.zerotermux.plugins.PluginDownloadState
 import dev.zerotermux.plugins.PluginEntry
+import dev.zerotermux.plugins.runsEnvironmentCode
+import dev.zerotermux.plugins.usesJsEngine
 import dev.zerotermux.plugins.PluginImportResult
 import dev.zerotermux.plugins.PluginInspection
 import dev.zerotermux.plugins.PluginInstall
@@ -705,7 +707,11 @@ internal fun PluginDetail(
         }
         // Termux environments isolate nothing, so a plugin that can run scripts in one
         // gets told plainly what they can reach before anyone installs it.
-        if (environments.any { it.distribution == Distribution.Termux && entry.appliesTo(it) }) {
+        // A plugin whose only code is JS intercepts never runs in the environment, so the
+        // warning about file access there would be false.
+        if ((entry.runsEnvironmentCode || !entry.usesJsEngine) &&
+            environments.any { it.distribution == Distribution.Termux && entry.appliesTo(it) }
+        ) {
             item(key = "termux-access") {
                 Box(Modifier.animateItem()) {
                     DetailSection(stringResource(R.string.plugin_termux_access)) {
@@ -998,7 +1004,8 @@ internal fun PluginImportConfirm(
 ) {
     val colors = MaterialTheme.colorScheme
     var confirmingRisk by rememberSaveable { mutableStateOf(false) }
-    val thisPlugin = (inspection as? PluginInspection.Ready)?.manifest?.id.orEmpty()
+    val readyManifest = (inspection as? PluginInspection.Ready)?.manifest
+    val thisPlugin = readyManifest?.id.orEmpty()
     var picks by rememberSaveable(contests) {
         mutableStateOf<Map<String, String>>(defaultReplacerPicks(contests, thisPlugin).mapKeys { it.key.toString() })
     }
@@ -1220,6 +1227,10 @@ internal fun PluginImportConfirm(
     }
     if (confirmingRisk) {
         BehaviorRiskDialog(
+            body = behaviorRiskBody(
+                usesJsEngine = readyManifest?.usesJsEngine == true,
+                runsEnvironmentCode = readyManifest?.runsEnvironmentCode != false,
+            ),
             onConfirm = {
                 confirmingRisk = false
                 confirm()
