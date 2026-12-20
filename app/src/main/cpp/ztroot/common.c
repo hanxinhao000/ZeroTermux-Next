@@ -255,6 +255,7 @@ int ztroot_process_start_time(long pid, char *buffer, size_t size)
 	return -1;
 }
 
+#ifdef __linux__
 static char **mount_points;
 static size_t mount_count;
 
@@ -299,6 +300,7 @@ static void load_mount_points(const char *command)
 	fclose(file);
 	free(line);
 }
+#endif
 
 int ztroot_fd_is_mount_point(const char *command, int fd)
 {

@@ -40,7 +40,7 @@ internal object ZtRootHost {
         val output = Files.createTempDirectory("ztroot-host").toFile().also { it.deleteOnExit() }
         val binary = File(output, "ztroot").also { it.deleteOnExit() }
         val compile = ProcessBuilder(
-            listOf("/usr/bin/cc", "-std=gnu11", "-DZTROOT_HOST_TEST", "-D_FILE_OFFSET_BITS=64",
+            listOf("/usr/bin/cc", "-std=gnu11", "-DZTROOT_HOST_TEST", "-DZTROOT_NO_NAMESPACE", "-D_FILE_OFFSET_BITS=64",
                 "-Wall", "-Wextra", "-Werror", "-o", binary.path) + sources,
         ).redirectErrorStream(true).start()
         val text = compile.inputStream.bufferedReader().readText()
