@@ -32,6 +32,18 @@ internal object ZtRootFixtures {
         Files.createSymbolicLink(link.toPath(), File(target).toPath())
     }
 
+    /**
+     * A unix socket named [name] in [directory]. The path stays relative to the process's own
+     * working directory because a socket path is limited to about a hundred bytes, which a
+     * temporary folder on macOS exceeds.
+     */
+    fun socket(directory: File, name: String) {
+        val process = ProcessBuilder("python3", "-c", "import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])", name)
+            .directory(directory).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().readText()
+        check(process.waitFor() == 0) { "could not create a socket: $output" }
+    }
+
     /** A mount table file listing [mountPoints], for the program's `ZTROOT_MOUNTS_FILE`. */
     fun mountTable(dir: File, vararg mountPoints: String): Map<String, String> {
         val file = File.createTempFile("mounts", ".txt", dir)

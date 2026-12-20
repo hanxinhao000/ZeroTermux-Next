@@ -1,6 +1,6 @@
 /*
- * chown-tree ROOT [--to UID:GID] [--xdev] [--skip NAME] [--top-mode OCTAL]
- *                 [--add-dir-mode OCTAL] [--add-file-mode OCTAL]
+ * chown-tree ROOT [--to UID:GID | --like REFERENCE] [--context-like REFERENCE] [--xdev]
+ *                 [--skip NAME] [--top-mode OCTAL] [--add-dir-mode OCTAL] [--add-file-mode OCTAL]
  *
  * Walks ROOT (an absolute path, itself included) as root in one pass and, for every entry:
  * clears the immutable and append-only bits (chown and chmod fail with EPERM on a flagged
@@ -10,6 +10,10 @@
  * files. Special files (links, sockets, devices) only change owner.
  *
  *   --to UID:GID       the new owner; without it only modes and flags change
+ *   --like REFERENCE   the owner and the SELinux label of REFERENCE (the app's own
+ *                      directory), so that what root left behind belongs to the app again
+ *   --context-like REFERENCE   only the label of REFERENCE, every entry of the tree
+ *                      (links and special files included, like chcon -h)
  *   --xdev             do not descend into a directory on another device (the directory
  *                      itself is still re-owned, like find -xdev)
  *   --skip NAME        leave every entry called NAME, at any depth, and what is below it,
@@ -47,6 +51,7 @@ struct options {
 	mode_t top_mode;
 	mode_t add_dir;
 	mode_t add_file;
+	struct ztroot_context context;
 };
 
 static struct options opts;
@@ -75,6 +80,7 @@ static void change_open(int fd, struct stat *st, const char *path, mode_t add)
 		if (fstat(fd, st) != 0)
 			ztroot_fail("chown-tree", "stat", path);
 	}
+	ztroot_context_set_fd("chown-tree", fd, path, &opts.context);
 	if (add != 0 && (st->st_mode & add) != add) {
 		if (fchmod(fd, (st->st_mode & 07777) | add) != 0)
 			ztroot_fail("chown-tree", "chmod", path);
@@ -143,6 +149,7 @@ static void visit(int parent, const char *name, char *path, size_t length, int d
 	} else {
 		if (opts.owner && fchownat(parent, name, opts.uid, opts.gid, AT_SYMLINK_NOFOLLOW) != 0)
 			ztroot_fail("chown-tree", "chown", path);
+		ztroot_context_set_at("chown-tree", parent, name, path, &opts.context);
 		done++;
 		ztroot_progress(done, 0, 0);
 	}
@@ -175,6 +182,20 @@ static void parse_owner(const char *text)
 	opts.gid = (gid_t)group;
 }
 
+static void parse_like(const char *reference, int with_owner)
+{
+	struct stat st;
+
+	if (with_owner) {
+		if (stat(reference, &st) != 0)
+			ztroot_fail("chown-tree", "stat-reference", reference);
+		opts.owner = 1;
+		opts.uid = st.st_uid;
+		opts.gid = st.st_gid;
+	}
+	ztroot_context_load("chown-tree", reference, &opts.context);
+}
+
 int cmd_chown_tree(int argc, char **argv)
 {
 	const char *root = NULL;
@@ -192,6 +213,12 @@ int cmd_chown_tree(int argc, char **argv)
 		} else if (value != NULL && strcmp(argv[i], "--to") == 0) {
 			parse_owner(value);
 			i++;
+		} else if (value != NULL && strcmp(argv[i], "--like") == 0) {
+			parse_like(value, 1);
+			i++;
+		} else if (value != NULL && strcmp(argv[i], "--context-like") == 0) {
+			parse_like(value, 0);
+			i++;
 		} else if (value != NULL && strcmp(argv[i], "--skip") == 0) {
 			opts.skip = value;
 			i++;
@@ -208,7 +235,8 @@ int cmd_chown_tree(int argc, char **argv)
 		} else if (root == NULL && argv[i][0] == '/') {
 			root = argv[i];
 		} else {
-			fprintf(stderr, "usage: ztroot chown-tree ROOT [--to UID:GID] [--xdev] [--skip NAME] "
+			fprintf(stderr, "usage: ztroot chown-tree ROOT [--to UID:GID | --like REFERENCE] "
+				"[--context-like REFERENCE] [--xdev] [--skip NAME] "
 				"[--top-mode OCTAL] [--add-dir-mode OCTAL] [--add-file-mode OCTAL]\n");
 			return 2;
 		}

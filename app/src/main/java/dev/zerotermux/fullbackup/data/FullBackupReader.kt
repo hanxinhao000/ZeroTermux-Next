@@ -20,7 +20,6 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.FileTime
-import java.nio.file.attribute.PosixFilePermission
 import java.security.MessageDigest
 import java.time.Instant
 
@@ -33,8 +32,8 @@ internal class FullBackupReader(private val currentAppVersion: String) {
     /** Reads only the header, so the UI can say which version a package needs before a passphrase. */
     fun inspect(input: InputStream): FullBackupHeader = readFullBackupPrefix(input, currentAppVersion).header
 
-    fun restore(input: InputStream, passphrase: String, staging: Path): FullBackupRestoreSummary {
-        val tree = TreeRestorer(staging)
+    fun restore(input: InputStream, passphrase: String, staging: Path, attributes: TreeAttributes): FullBackupRestoreSummary {
+        val tree = TreeRestorer(staging, attributes)
         return restore(input, passphrase, object : EntrySink {
             override fun accept(header: TarHeader, tar: TarReader) = tree.restore(header, tar)
             override fun finish() = tree.finish()
@@ -130,9 +129,11 @@ private class DigestingInputStream(
  * Creates the entries under [root]. Every parent is checked for a symbolic link before anything
  * is written through it, so an earlier link entry cannot redirect a later file out of the tree.
  * Directory permissions and times are applied last, deepest first, so a read-only directory does
- * not block the files written into it.
+ * not block the files written into it. The whole mode is restored, set-id and sticky bits included:
+ * the app may set them on what it owns, and a 1777 directory such as a rootfs's /tmp would
+ * otherwise come back as 777.
  */
-internal class TreeRestorer(private val root: Path) {
+internal class TreeRestorer(private val root: Path, private val attributes: TreeAttributes) {
     private val directories = ArrayList<Pair<Path, TarHeader>>()
     private val links = ArrayList<LinkTime>()
 
@@ -161,7 +162,7 @@ internal class TreeRestorer(private val root: Path) {
                 }
                 // The time first: setting it opens the path, which a mode-000 file would refuse.
                 Files.setLastModifiedTime(target, FileTime.from(Instant.ofEpochSecond(header.modifiedSeconds)))
-                Files.setPosixFilePermissions(target, permissions(header.mode))
+                attributes.setMode(target, header.mode)
             }
             TarFormat.TYPE_SYMLINK -> {
                 val link = header.linkTarget
@@ -191,10 +192,10 @@ internal class TreeRestorer(private val root: Path) {
     }
 
     fun finish() {
-        LinkTimes.apply(root, links)
+        attributes.set(root, links)
         for ((path, header) in directories.asReversed()) {
             Files.setLastModifiedTime(path, FileTime.from(Instant.ofEpochSecond(header.modifiedSeconds)))
-            Files.setPosixFilePermissions(path, permissions(header.mode))
+            attributes.setMode(path, header.mode)
         }
     }
 
@@ -216,15 +217,4 @@ internal class TreeRestorer(private val root: Path) {
 
     private fun duplicate(path: String) =
         FullBackupException(FullBackupFailure.Damaged, "the package lists $path twice")
-
-    /**
-     * Only the nine permission bits are applied. Set-id and sticky bits are dropped: a restored
-     * file belongs to this app, and the sticky bit on a shared temp directory is re-set by the
-     * runtime when the environment first starts.
-     */
-    private fun permissions(mode: Int): Set<PosixFilePermission> {
-        val all = PosixFilePermission.values()
-        // PosixFilePermission.values() is ordered OWNER_READ .. OTHERS_EXECUTE, matching the mode bits.
-        return all.filterIndexed { index, _ -> mode and (0x100 ushr index) != 0 }.toSet()
-    }
 }

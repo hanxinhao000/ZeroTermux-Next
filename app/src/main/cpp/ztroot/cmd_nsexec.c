@@ -166,6 +166,11 @@ int cmd_nsexec(int argc, char **argv)
 	fd = open(marker, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
 	if (fd < 0)
 		ztroot_fail(COMMAND, "create-marker", marker);
+	/*
+	 * Created by root, it is the app's file at once: the app must be able to delete it even
+	 * if the session never ends cleanly.
+	 */
+	ztroot_hand_back_fd(COMMAND, fd, marker, environment);
 	close(fd);
 	free(marker);
 

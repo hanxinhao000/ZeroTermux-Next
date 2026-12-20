@@ -62,6 +62,7 @@ internal class FullBackupImporter(private val currentAppVersion: String) {
         dataStaging: Path,
         externalStaging: Path?,
         su: SuArchiveSinkFactory?,
+        attributes: TreeAttributes,
         checks: RestoreChecks,
         /** Top-level names no package may write (the platform's `lib`, this feature's own directory). */
         dataReserved: Set<String>,
@@ -70,7 +71,7 @@ internal class FullBackupImporter(private val currentAppVersion: String) {
         isCancelled: () -> Boolean,
         onVerifying: () -> Unit = {},
     ): RestoredPackage {
-        val router = RouterSink(dataStaging, externalStaging, su, checks, dataReserved, externalReserved, isCancelled)
+        val router = RouterSink(dataStaging, externalStaging, su, attributes, checks, dataReserved, externalReserved, isCancelled)
         try {
             val summary = reader.restore(input, passphrase, router, onProgress, onVerifying)
             return RestoredPackage(summary, router.requireManifest(), router.secrets)
@@ -92,13 +93,14 @@ internal class FullBackupImporter(private val currentAppVersion: String) {
         dataStaging: Path,
         externalStaging: Path?,
         private val suFactory: SuArchiveSinkFactory?,
+        attributes: TreeAttributes,
         private val checks: RestoreChecks,
         private val dataReserved: Set<String>,
         private val externalReserved: Set<String>,
         private val isCancelled: () -> Boolean,
     ) : EntrySink {
-        private val dataTree = TreeRestorer(dataStaging)
-        private val externalTree = externalStaging?.let { TreeRestorer(it) }
+        private val dataTree = TreeRestorer(dataStaging, attributes)
+        private val externalTree = externalStaging?.let { TreeRestorer(it, attributes) }
         private val dataBase = dataStaging
         private var manifest: FullBackupManifest? = null
         private var suSink: SuArchiveSink? = null

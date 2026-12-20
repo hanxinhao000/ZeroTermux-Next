@@ -53,7 +53,7 @@ class FullBackupTest {
         val package_ = pack(entries)
 
         val staging = temp.newFolder("restore").toPath()
-        val summary = reader.restore(ByteArrayInputStream(package_), passphrase, staging)
+        val summary = reader.restore(ByteArrayInputStream(package_), passphrase, staging, HostTreeAttributes)
         assertEquals(entries.size, summary.entries)
         assertEquals(staging.resolve("a/b/small.txt").toFile().length(), 6L)
 
@@ -71,17 +71,45 @@ class FullBackupTest {
         assertTrue(Files.isDirectory(staging.resolve("a")))
         assertFalse(Files.isSymbolicLink(staging.resolve("a/b")))
         assertEquals(writeSummary(entries).plainBytes, summary.plainBytes)
+        // The link's own time, not its target's, comes back.
+        assertEquals(
+            1_700_000_600L,
+            Files.getLastModifiedTime(staging.resolve("link"), java.nio.file.LinkOption.NOFOLLOW_LINKS).toMillis() / 1000,
+        )
+    }
+
+    @Test
+    fun `sticky and setgid bits come back as the package recorded them`() {
+        // A rootfs's /tmp is 1777 and a cache directory is 2771; the whole mode is restored, not the nine bits.
+        val entries = listOf(
+            directory("tmp", mode = 0x3FF, mtime = 1_700_000_000),
+            directory("cache", mode = 0x1F9 or 0x400, mtime = 1_700_000_000),
+            directory("both", mode = 0x1C0 or 0x600, mtime = 1_700_000_000),
+        )
+        val staging = temp.newFolder("special").toPath()
+        reader.restore(ByteArrayInputStream(pack(entries)), passphrase, staging, HostTreeAttributes)
+        fun mode(path: String) = Files.getAttribute(staging.resolve(path), "unix:mode") as Int and 0xFFF
+        assertEquals("1777", Integer.toOctalString(mode("tmp")))
+        assertEquals("2771", Integer.toOctalString(mode("cache")))
+        assertEquals("3700", Integer.toOctalString(mode("both")))
+    }
+
+    @Test
+    fun `a directory without special bits is restored without them`() {
+        val staging = temp.newFolder("plain-mode").toPath()
+        reader.restore(ByteArrayInputStream(pack(listOf(directory("d", mode = 0x1ED, mtime = 1_700_000_000)))), passphrase, staging, HostTreeAttributes)
+        assertEquals("755", Integer.toOctalString(Files.getAttribute(staging.resolve("d"), "unix:mode") as Int and 0xFFF))
     }
 
     @Test
     fun `an empty package and a file of exactly one chunk round-trip`() {
         val empty = pack(emptyList())
         val staging = temp.newFolder("empty").toPath()
-        assertEquals(0, reader.restore(ByteArrayInputStream(empty), passphrase, staging).entries)
+        assertEquals(0, reader.restore(ByteArrayInputStream(empty), passphrase, staging, HostTreeAttributes).entries)
 
         val exact = ByteArray(FullBackupFormat.CHUNK_BYTES) { 7 }
         val staging2 = temp.newFolder("exact").toPath()
-        reader.restore(ByteArrayInputStream(pack(listOf(file("one", exact)))), passphrase, staging2)
+        reader.restore(ByteArrayInputStream(pack(listOf(file("one", exact)))), passphrase, staging2, HostTreeAttributes)
         assertArrayEquals(exact, Files.readAllBytes(staging2.resolve("one")))
     }
 
@@ -89,7 +117,7 @@ class FullBackupTest {
     fun `a wrong passphrase is refused as wrong passphrase`() {
         val package_ = pack(listOf(file("x", "data".toByteArray())))
         expectFailure(FullBackupFailure.WrongPassphrase) {
-            reader.restore(ByteArrayInputStream(package_), "not the passphrase", temp.newFolder("w").toPath())
+            reader.restore(ByteArrayInputStream(package_), "not the passphrase", temp.newFolder("w").toPath(), HostTreeAttributes)
         }
     }
 
@@ -101,7 +129,7 @@ class FullBackupTest {
         val secondChunkBody = prefixEnd + 5 + firstChunkLength + 5 + 100
         val tampered = package_.copyOf().also { it[secondChunkBody] = (it[secondChunkBody].toInt() xor 0x55).toByte() }
         expectFailure(FullBackupFailure.Damaged) {
-            reader.restore(ByteArrayInputStream(tampered), passphrase, temp.newFolder("t").toPath())
+            reader.restore(ByteArrayInputStream(tampered), passphrase, temp.newFolder("t").toPath(), HostTreeAttributes)
         }
     }
 
@@ -111,7 +139,7 @@ class FullBackupTest {
         val headerStart = FullBackupFormat.MAGIC.size + 4
         val tampered = package_.copyOf().also { it[headerStart + 2] = (it[headerStart + 2].toInt() xor 1).toByte() }
         expectFailureAny {
-            reader.restore(ByteArrayInputStream(tampered), passphrase, temp.newFolder("h").toPath())
+            reader.restore(ByteArrayInputStream(tampered), passphrase, temp.newFolder("h").toPath(), HostTreeAttributes)
         }
     }
 
@@ -132,7 +160,7 @@ class FullBackupTest {
         )
         for (cut in cuts) {
             expectFailure(FullBackupFailure.Truncated, "cut at $cut") {
-                reader.restore(ByteArrayInputStream(package_.copyOf(cut)), passphrase, temp.newFolder("c$cut").toPath())
+                reader.restore(ByteArrayInputStream(package_.copyOf(cut)), passphrase, temp.newFolder("c$cut").toPath(), HostTreeAttributes)
             }
         }
     }
@@ -141,7 +169,7 @@ class FullBackupTest {
     fun `bytes after the final chunk are refused as damage`() {
         val package_ = pack(listOf(file("x", "data".toByteArray()))) + byteArrayOf(0)
         expectFailure(FullBackupFailure.Damaged) {
-            reader.restore(ByteArrayInputStream(package_), passphrase, temp.newFolder("tail").toPath())
+            reader.restore(ByteArrayInputStream(package_), passphrase, temp.newFolder("tail").toPath(), HostTreeAttributes)
         }
     }
 
@@ -164,7 +192,7 @@ class FullBackupTest {
             ByteArrayOutputStream().also { w.write(sequenceOf(file("x", "d".toByteArray())), it, passphrase, 1000) }
         }.toByteArray()
         val error = expectFailure(FullBackupFailure.NewerPackage) {
-            reader.restore(ByteArrayInputStream(newer), passphrase, temp.newFolder("n").toPath())
+            reader.restore(ByteArrayInputStream(newer), passphrase, temp.newFolder("n").toPath(), HostTreeAttributes)
         }
         assertEquals("9.9.9", error.requiredAppVersion)
     }
@@ -224,7 +252,7 @@ class FullBackupTest {
             ),
         )
         expectFailure(FullBackupFailure.UnsafeEntry) {
-            reader.restore(ByteArrayInputStream(package_), passphrase, temp.newFolder("sym").toPath())
+            reader.restore(ByteArrayInputStream(package_), passphrase, temp.newFolder("sym").toPath(), HostTreeAttributes)
         }
     }
 
@@ -232,7 +260,7 @@ class FullBackupTest {
     fun `a name listed twice is refused as damage`() {
         val package_ = pack(listOf(file("dup", "1".toByteArray()), file("dup", "2".toByteArray())))
         expectFailure(FullBackupFailure.Damaged) {
-            reader.restore(ByteArrayInputStream(package_), passphrase, temp.newFolder("dup").toPath())
+            reader.restore(ByteArrayInputStream(package_), passphrase, temp.newFolder("dup").toPath(), HostTreeAttributes)
         }
     }
 

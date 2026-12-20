@@ -200,4 +200,66 @@ class ZtRootChownTreeTest {
         assertEquals(0, chown(root.path, "--to", "10208:10208", "--add-file-mode", "600").exitCode)
         assertEquals(0, ZtRootFixtures.permissions(file.toPath()) and 0b100_000_000_000)
     }
+
+    private fun labels(log: File): List<Pair<String, String>> =
+        if (!log.exists()) emptyList() else log.readLines().map { it.substringBefore('\t') to it.substringAfter('\t') }
+
+    private fun labelEnvironment(log: File, label: String = "u:object_r:app_data_file:s0:c512,c768") =
+        mapOf("ZTROOT_FAKE_CONTEXT" to label, "ZTROOT_CONTEXT_LOG" to log.path)
+
+    @Test
+    fun contextLikeGivesEveryEntryTheLabelWithoutChangingTheOwner() {
+        val root = temporaryFolder.newFolder("rootfs")
+        File(root, "d").mkdirs()
+        File(root, "d/f").writeText("x")
+        ZtRootFixtures.symlink(File(root, "link"), "/etc/passwd")
+        val reference = temporaryFolder.newFolder("reference")
+        val log = File(temporaryFolder.root, "labels.log")
+        val before = ZtRootFixtures.uid(File(root, "d/f").toPath())
+        val result = chown(root.path, "--context-like", reference.path, environment = labelEnvironment(log))
+        assertEquals(result.stderr, 0, result.exitCode)
+        val set = labels(log)
+        assertEquals(
+            listOf("", "d", "d/f", "link").map { File(root, it).path.trimEnd('/') }.sorted(),
+            set.map { it.first }.sorted(),
+        )
+        assertTrue(set.all { it.second == "u:object_r:app_data_file:s0:c512,c768" })
+        assertEquals(before, ZtRootFixtures.uid(File(root, "d/f").toPath()))
+    }
+
+    @Test
+    fun likeGivesTheOwnerAndTheLabelOfTheReference() {
+        val reference = temporaryFolder.newFolder("reference")
+        val root = temporaryFolder.newFolder("rootfs")
+        File(root, "f").writeText("x")
+        val log = File(temporaryFolder.root, "labels.log")
+        val result = chown(root.path, "--like", reference.path, environment = labelEnvironment(log))
+        assertEquals(result.stderr, 0, result.exitCode)
+        assertEquals(ZtRootFixtures.uid(reference.toPath()), ZtRootFixtures.uid(File(root, "f").toPath()))
+        assertEquals(ZtRootFixtures.gid(reference.toPath()), ZtRootFixtures.gid(File(root, "f").toPath()))
+        assertEquals(2, labels(log).size)
+    }
+
+    @Test
+    fun aReferenceWithoutALabelLeavesTheLabelsAlone() {
+        val reference = temporaryFolder.newFolder("reference")
+        val root = temporaryFolder.newFolder("rootfs")
+        File(root, "f").writeText("x")
+        val log = File(temporaryFolder.root, "labels.log")
+        // No fake label: the host has no SELinux, so the reference reads as unlabelled.
+        val result = chown(root.path, "--context-like", reference.path, environment = mapOf("ZTROOT_CONTEXT_LOG" to log.path))
+        assertEquals(result.stderr, 0, result.exitCode)
+        assertEquals(emptyList<Pair<String, String>>(), labels(log))
+    }
+
+    @Test
+    fun aReferenceThatIsMissingFails() {
+        val root = temporaryFolder.newFolder("rootfs")
+        val result = chown(root.path, "--like", File(temporaryFolder.root, "missing").path)
+        assertEquals(1, result.exitCode)
+        val error = ZtRootFixtures.error(result.stderr)
+        assertEquals("stat-reference", error.step)
+        assertEquals("ENOENT", error.errno)
+        assertEquals(1, chown(root.path, "--context-like", File(temporaryFolder.root, "missing").path).exitCode)
+    }
 }

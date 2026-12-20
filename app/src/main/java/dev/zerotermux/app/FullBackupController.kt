@@ -35,9 +35,12 @@ import dev.zerotermux.fullbackup.data.FullBackupSources
 import dev.zerotermux.fullbackup.data.FullBackupSpaceException
 import dev.zerotermux.fullbackup.data.FullBackupWriter
 import dev.zerotermux.fullbackup.data.OsStatSource
+import dev.zerotermux.fullbackup.data.OsTreeAttributes
 import dev.zerotermux.fullbackup.data.RestoreChecks
 import dev.zerotermux.fullbackup.data.SwapRoot
 import dev.zerotermux.runtime.data.ChrootLaunch
+import dev.zerotermux.runtime.data.ZtRoot
+import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.ssh.data.AndroidKeyStoreSealer
 import dev.zerotermux.terminal.data.RealSessions
 import java.io.File
@@ -308,6 +311,7 @@ internal class FullBackupController private constructor(private val app: Applica
                     dataStaging = dataRoot.staging,
                     externalStaging = externalRoot?.staging,
                     su = su.takeIf { it.available() },
+                    attributes = OsTreeAttributes(ZtRoot.programPath(runtimePaths(app))),
                     checks = checks,
                     dataReserved = DATA_RESERVED,
                     externalReserved = EXTERNAL_RESERVED,

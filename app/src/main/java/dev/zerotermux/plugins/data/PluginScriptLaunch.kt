@@ -252,7 +252,7 @@ internal object PluginScriptLaunch {
         // The script runs as root and may write into the writable data directory; those files must
         // belong to the app again afterwards or the data directory stops being readable by it.
         return launch.copy(
-            stdinScript = ChrootLaunch.handBackAfter(launch.stdinScript.orEmpty(), plugin.dataDir, filesDir.path),
+            stdinScript = ChrootLaunch.handBackAfter(paths, launch.stdinScript.orEmpty(), plugin.dataDir, filesDir.path),
         )
     }
 

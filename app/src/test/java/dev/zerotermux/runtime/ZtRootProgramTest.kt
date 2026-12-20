@@ -37,7 +37,7 @@ class ZtRootProgramTest {
             .sorted()
         program = File(temporaryFolder.root, "ztroot")
         val compile = ProcessBuilder(
-            listOf("/usr/bin/cc", "-DZTROOT_NO_NAMESPACE", "-Wall", "-Werror", "-o", program.path) + sources,
+            listOf("/usr/bin/cc", "-DZTROOT_NO_NAMESPACE", "-DZTROOT_HOST_TEST", "-Wall", "-Werror", "-o", program.path) + sources,
         ).redirectErrorStream(true).start()
         val output = compile.inputStream.bufferedReader().readText()
         assertEquals(output, 0, compile.waitFor())
@@ -94,6 +94,36 @@ class ZtRootProgramTest {
         val envDir = environmentDir()
         run(listOf("nsexec", envDir.path, "/", "/system/bin", fakeSu().path))
         assertTrue(File(envDir, ".root-used").isFile)
+    }
+
+    @Test
+    fun theMarkerBelongsToTheAppAtOnce() {
+        val envDir = environmentDir()
+        val log = File(temporaryFolder.root, "labels.log")
+        val label = "u:object_r:app_data_file:s0:c512,c768"
+        val result = run(
+            listOf("nsexec", envDir.path, "/", "/system/bin", fakeSu().path),
+            env = mapOf("ZTROOT_FAKE_CONTEXT" to label, "ZTROOT_CONTEXT_LOG" to log.path),
+        )
+        assertEquals(result.stderr, 0, result.exitCode)
+        // The label of the environment directory goes onto the marker before su runs.
+        assertEquals(listOf("${envDir.path}/.root-used\t$label"), log.readLines())
+        val marker = File(envDir, ".root-used").toPath()
+        assertEquals(java.nio.file.Files.getAttribute(envDir.toPath(), "unix:uid"), java.nio.file.Files.getAttribute(marker, "unix:uid"))
+        assertEquals(java.nio.file.Files.getAttribute(envDir.toPath(), "unix:gid"), java.nio.file.Files.getAttribute(marker, "unix:gid"))
+    }
+
+    @Test
+    fun aMarkerWithoutALabelOnTheEnvironmentIsStillCreated() {
+        val envDir = environmentDir()
+        val log = File(temporaryFolder.root, "labels.log")
+        val result = run(
+            listOf("nsexec", envDir.path, "/", "/system/bin", fakeSu().path),
+            env = mapOf("ZTROOT_CONTEXT_LOG" to log.path),
+        )
+        assertEquals(result.stderr, 0, result.exitCode)
+        assertTrue(File(envDir, ".root-used").isFile)
+        assertFalse(log.exists())
     }
 
     @Test
@@ -154,7 +184,7 @@ class ZtRootProgramTest {
         val result = run(listOf("nosuch", "x"))
         assertEquals(2, result.exitCode)
         assertEquals("usage: ztroot SUBCOMMAND [ARGUMENT...]\nsubcommands: guard rm-tree recover chown-tree apply-manifest relink ls stat resolve " +
-            "read write mkdir rename symlink kill-session exec-record nsexec\n", result.stderr)
+            "read write mkdir rename symlink kill-session exec-record nsexec utimes size list-sockets\n", result.stderr)
     }
 
     @Test

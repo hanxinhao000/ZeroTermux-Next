@@ -26,6 +26,9 @@ static const struct {
 	{ "kill-session", cmd_kill_session },
 	{ "exec-record", cmd_exec_record },
 	{ "nsexec", cmd_nsexec },
+	{ "utimes", cmd_utimes },
+	{ "size", cmd_size },
+	{ "list-sockets", cmd_list_sockets },
 };
 
 #define COMMAND_COUNT (sizeof(COMMANDS) / sizeof(COMMANDS[0]))

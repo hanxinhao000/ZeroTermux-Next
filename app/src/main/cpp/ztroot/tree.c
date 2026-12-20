@@ -3,7 +3,9 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <ftw.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #ifdef __linux__
@@ -60,4 +62,19 @@ char *ztroot_read_file(const char *command, const char *path, size_t *length)
 	data[used] = '\0';
 	*length = used;
 	return data;
+}
+
+int ztroot_walk_physical(const char *root,
+			 int (*visit)(const char *, const struct stat *, int, struct FTW *))
+{
+	struct stat st;
+
+	if (lstat(root, &st) != 0)
+		return -1;
+	if (!S_ISDIR(st.st_mode)) {
+		struct FTW where = { 0, 0 };
+
+		return visit(root, &st, FTW_F, &where);
+	}
+	return nftw(root, visit, 64, FTW_PHYS);
 }

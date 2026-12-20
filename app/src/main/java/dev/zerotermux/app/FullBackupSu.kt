@@ -1,7 +1,6 @@
 package dev.zerotermux.app
 
 import android.content.Context
-import dev.zerotermux.environment.data.SOCKET_XCL_AWK
 import dev.zerotermux.files.data.ProcessSuCommandRunner
 import dev.zerotermux.fullbackup.data.LinkTime
 import dev.zerotermux.fullbackup.data.LinkTimes
@@ -46,44 +45,20 @@ internal class FullBackupSu(private val context: Context) : SuArchiveSource, SuA
     override fun estimateBytes(base: Path, roots: List<String>): Long? {
         val paths = paths()
         if (paths.suPath == null) return null
-        val list = writeList(base, roots)
-        try {
-            val script = "cd ${ChrootLaunch.shellQuote(base.toString())} || exit 1\n" +
-                "while IFS= read -r p; do du -sk -- \"\$p\"; done < ${ChrootLaunch.shellQuote(list.path)} | " +
-                "awk '{s+=\$1} END {print s*1024}'\n"
-            val spec = ChrootLaunch.suScriptSpec(paths, script)
-            val process = ProcessSuCommandRunner.startProcess(spec) ?: return null
-            process.feedStdinScript(spec)
-            val out = process.inputStream.readBytes().toString(Charsets.UTF_8).trim()
-            process.waitFor(30, TimeUnit.SECONDS)
-            return out.toLongOrNull()
-        } finally {
-            list.delete()
-        }
+        val spec = FullBackupSuScripts.size(paths, base, roots) ?: return null
+        val process = ProcessSuCommandRunner.startProcess(spec) ?: return null
+        process.feedStdinScript(spec)
+        val out = process.inputStream.readBytes().toString(Charsets.UTF_8)
+        process.waitFor(30, TimeUnit.SECONDS)
+        return out.lineSequence().firstOrNull { it.startsWith("SIZE ") }?.removePrefix("SIZE ")?.trim()?.toLongOrNull()
     }
 
     override fun open(base: Path, roots: List<String>): SuArchive {
         val paths = paths()
         if (paths.suPath == null) throw FullBackupSuException("su is not available", mountsRemain = false)
         val list = writeList(base, roots)
-        val raw = File(list.parentFile, "su-sockets.raw")
-        val xcl = File(list.parentFile, "su-sockets.xcl")
-        val quoted = ChrootLaunch.shellQuote(list.path)
-        val script = buildString {
-            append("cd ${ChrootLaunch.shellQuote(base.toString())} || exit 1\n")
-            // Sockets are runtime objects tar cannot store; listing them first lets tar exclude exactly those paths.
-            append(": > ${ChrootLaunch.shellQuote(raw.path)} || exit 1\n")
-            append(
-                "while IFS= read -r p; do find \"\$p\" -type s -print >> ${ChrootLaunch.shellQuote(raw.path)} " +
-                    "|| exit \$?; done < $quoted\n",
-            )
-            append("awk '$SOCKET_XCL_AWK' ${ChrootLaunch.shellQuote(raw.path)} > ${ChrootLaunch.shellQuote(xcl.path)} || exit \$?\n")
-            roots.forEach { append(ChrootLaunch.mountGuardScript(File(base.toFile(), it).path)) }
-            append("tar -X ${ChrootLaunch.shellQuote(xcl.path)} -cf - -T $quoted\n")
-            append("rc=\$?\n")
-            append("cat ${ChrootLaunch.shellQuote(raw.path)} >&2\n")
-            append("exit \$rc\n")
-        }
+        val exclude = File(list.parentFile, "su-sockets.xcl")
+        val script = FullBackupSuScripts.pack(paths, base, roots, list.path, exclude.path)
         val spec = ChrootLaunch.suScriptSpec(paths, script)
         val process = ProcessSuCommandRunner.startProcess(spec)
             ?: throw FullBackupSuException("su could not start", mountsRemain = false)
@@ -105,8 +80,7 @@ internal class FullBackupSu(private val context: Context) : SuArchiveSource, SuA
             override fun close() {
                 if (process.isAlive) process.destroyForcibly()
                 list.delete()
-                raw.delete()
-                xcl.delete()
+                exclude.delete()
             }
         }
     }
@@ -114,28 +88,14 @@ internal class FullBackupSu(private val context: Context) : SuArchiveSource, SuA
     override fun openSink(base: Path, roots: List<String>): SuArchiveSink {
         val paths = paths()
         if (paths.suPath == null) throw FullBackupSuException("su is not available", mountsRemain = false)
-        // The braces make the shell parse the whole block before it prints READY, so its input
-        // buffer is empty when the tar bytes arrive for tar to read.
-        val script = "{\n" +
-            "cd ${ChrootLaunch.shellQuote(base.toString())} || exit 1\n" +
-            "printf 'READY\\n'\n" +
-            "tar -xpf -\n" +
-            "rc=\$?\n" +
-            // tar as root gives new files the su domain's level without the app's categories, and restorecon
-            // does not reset a level on a file whose type already matches. The staging directory, created
-            // by the app, carries the right context, so it is copied onto each extracted subtree.
-            "ctx=\$(ls -dZ -- ${ChrootLaunch.shellQuote(base.toString())} | awk '{print \$1}')\n" +
-            "chcon -hR \"\$ctx\" -- ${roots.joinToString(" ") { ChrootLaunch.shellQuote(it) }} >&2 || echo 'chcon failed' >&2\n" +
-            handBack(base, roots) +
-            "exit \$rc\n" +
-            "}\n"
+        val script = FullBackupSuScripts.unpack(paths, base, roots, READY)
         val spec = ChrootLaunch.suScriptSpec(paths, script)
         val process = ProcessSuCommandRunner.startProcess(spec)
             ?: throw FullBackupSuException("su could not start", mountsRemain = false)
         process.feedStdinScript(spec, closeAfter = false)
         val errors = ErrorCollector(process.errorStream)
         val ready = readLine(process.inputStream)
-        if (ready != "READY") {
+        if (ready != READY) {
             process.destroyForcibly()
             errors.join()
             throw errors.failure(process.waitFor())
@@ -166,24 +126,18 @@ internal class FullBackupSu(private val context: Context) : SuArchiveSource, SuA
     override fun setLinkTimes(base: Path, links: List<LinkTime>) {
         val paths = paths()
         if (paths.suPath == null) throw FullBackupSuException("su is not available", mountsRemain = false)
-        links.chunked(LINK_BATCH).forEach { batch ->
-            val script = "cd ${ChrootLaunch.shellQuote(base.toString())} || exit 1\n" + LinkTimes.script(batch)
-            val spec = ChrootLaunch.suScriptSpec(paths, script)
+        // One list file for all links: a Termux prefix holds thousands, and the list sits where su can read it.
+        val list = File(File(base.toFile(), SwapRoot.CONTROL_NAME).apply { mkdirs() }, "su-links.bin")
+        list.writeBytes(LinkTimes.records(links))
+        try {
+            val spec = FullBackupSuScripts.linkTimes(paths, base, list.path)
+                ?: throw FullBackupSuException("su is not available", mountsRemain = false)
             val result = kotlinx.coroutines.runBlocking { ProcessSuCommandRunner.run(spec, LINK_TIMEOUT_MS) }
             if (result.exitCode != 0) throw FullBackupSuException("link times failed: ${result.stderr.take(300)}", mountsRemain = false)
+        } finally {
+            list.delete()
         }
     }
-
-    /**
-     * Only a chroot environment's rootfs keeps the owners the package recorded; anything else root
-     * wrote into the app's data (a marker file, a log) belongs to the app again, as it must on a
-     * fresh install where no root session ever ran.
-     */
-    private fun handBack(base: Path, roots: List<String>): String =
-        roots.filterNot(::keepsRecordedOwner).joinToString("") { root ->
-            "chown -hR \"\$(stat -c %u:%g ${ChrootLaunch.shellQuote(base.toString())})\" -- ${ChrootLaunch.shellQuote(root)} >&2 " +
-                "|| echo 'chown failed' >&2\n"
-        }
 
     /** The roots, one per line, in a file under the data directory's own scratch folder where su can read it. */
     private fun writeList(base: Path, roots: List<String>): File {
@@ -203,7 +157,7 @@ internal class FullBackupSu(private val context: Context) : SuArchiveSource, SuA
     }
 
     private companion object {
-        const val LINK_BATCH = 2000
+        const val READY = "READY"
         const val LINK_TIMEOUT_MS = 10 * 60 * 1000L
     }
 
@@ -225,16 +179,11 @@ internal class FullBackupSu(private val context: Context) : SuArchiveSource, SuA
 
         fun join() = thread.join(2_000)
 
-        fun failure(code: Int): FullBackupSuException {
-            val text = synchronized(buffer) { buffer.toString(Charsets.UTF_8.name()) }
-            val denied = code == SU_DENIED_EXIT && "denied" in text.lowercase()
-            return FullBackupSuException("su tar failed ($code): ${text.take(400)}", mountsRemain = "Mounts remain" in text, denied = denied)
-        }
+        fun failure(code: Int): FullBackupSuException =
+            FullBackupSuScripts.failure(code, synchronized(buffer) { buffer.toString(Charsets.UTF_8.name()) })
 
         private companion object {
             const val MAX_BYTES = 64 * 1024
-            /** The exit status Magisk and KernelSU give a command the manager refused. */
-            const val SU_DENIED_EXIT = 13
         }
     }
 }

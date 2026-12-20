@@ -527,11 +527,9 @@ internal class EnvironmentExporter(
                 if (suPaths.suPath == null) return null
                 // Host tar cannot store unix sockets — toybox dies on type '140000' and
                 // the whole export fails (the census hit this on Arch's gpg-agent
-                // sockets). find lists them so tar can exclude exactly those paths; the
-                // raw list still reaches the export log so skipped sockets stay on record.
-                val socketsRaw = File(filesDir, "export-$id-sockets.txt")
+                // sockets). list-sockets finds them so tar can exclude exactly those paths;
+                // its log still reaches the export log so skipped sockets stay on record.
                 val socketsXcl = File(filesDir, "export-$id-sockets.xcl")
-                scratch += socketsRaw
                 scratch += socketsXcl
                 // tar reads the raw disk, where a never-started (or just switched-over)
                 // rootfs still holds PRoot's link2symlink groups: members and
@@ -551,8 +549,15 @@ internal class EnvironmentExporter(
                     }
                     append(
                         chrootExportScript(
-                            envDir, tops, members, guestLibExclude, socketsRaw, socketsXcl,
-                            ZtRoot.commandLine(suPaths, ZtRoot.Command("guard", listOf(rootfs.path))),
+                            envDir, members, guestLibExclude, socketsXcl,
+                            ZtRoot.commandLine(
+                                suPaths,
+                                ZtRoot.Command(
+                                    "list-sockets",
+                                    listOf(socketsXcl.path, envDir.path) + tops.map { "rootfs/$it" },
+                                    guards = listOf(rootfs.path),
+                                ),
+                            ),
                         ),
                     )
                 }
@@ -716,19 +721,19 @@ internal class EnvironmentExporter(
 
 /**
  * The su script a chroot export feeds to the root shell. Host tar cannot store unix
- * sockets — toybox dies on type '140000' and the whole export fails — so [find] first
- * lists every socket under the packed tops into [socketsRaw], awk rewrites those paths
- * into literal tar `-X` patterns in [socketsXcl] (fnmatch metacharacters escaped, so a
- * socket named like a glob cannot exclude unrelated files), and tar packs the same
- * member argv as before with the sockets left out. The raw list is printed to stderr
- * after tar so skipped sockets land in the export log behind tar's own diagnostics;
- * a find or awk failure aborts before tar runs rather than packing a socket blind.
+ * sockets — toybox dies on type '140000' and the whole export fails — so [listSockets]
+ * first writes every socket under the packed tops as a literal tar `-X` pattern into
+ * [socketsXcl] (fnmatch metacharacters escaped by the program, so a socket named like a
+ * glob cannot exclude unrelated files), and tar packs the member argv with the sockets
+ * left out. The program's log of skipped sockets goes to stderr, so it lands in the
+ * export log behind tar's own diagnostics; a failure aborts before tar runs rather than
+ * packing a socket blind.
  *
- * Between the socket scan and tar sits the mount guard (`ztroot guard`, [guardCommand]): the
- * plan-time mountsUnder verdict alone leaves a window for a mount to land before the pack
- * starts, and whatever it holds — same-device binds included, which no tar option
- * excludes — would be archived. The guard re-takes that verdict inside su,
- * immediately before tar, and fails honestly instead. su keeps the app's mount
+ * [listSockets] carries the mount guard (`--guard`): the plan-time mountsUnder verdict
+ * alone leaves a window for a mount to land before the pack starts, and whatever it
+ * holds — same-device binds included, which no tar option excludes — would be
+ * archived. The guard re-takes that verdict inside su, in the same process that scans
+ * and immediately before tar, and fails honestly instead. su keeps the app's mount
  * view — the namespace tar reads through — so the guard sees exactly what the
  * packer would cross; it is the same program check the chown and delete passes run.
  *
@@ -739,37 +744,19 @@ internal class EnvironmentExporter(
  */
 internal fun chrootExportScript(
     envDir: File,
-    tops: List<String>,
     members: List<String>,
     guestLibExclude: String,
-    socketsRaw: File,
     socketsXcl: File,
-    guardCommand: String,
+    listSockets: String,
 ): String = buildString {
     append("cd ").append(ChrootLaunch.shellQuote(envDir.path)).append('\n')
-    if (tops.isEmpty()) {
-        // find with no roots would scan "." — envDir itself — and print paths that
-        // match nothing tar packs; an empty raw list keeps the -X file valid.
-        append(": > ").append(ChrootLaunch.shellQuote(socketsRaw.path)).append('\n')
-    } else {
-        append("find")
-        tops.forEach { append(' ').append(ChrootLaunch.shellQuote("rootfs/$it")) }
-        append(" -type s -print > ").append(ChrootLaunch.shellQuote(socketsRaw.path))
-            .append(" || exit $?").append('\n')
-    }
-    append("awk '").append(SOCKET_XCL_AWK).append("' ")
-        .append(ChrootLaunch.shellQuote(socketsRaw.path))
-        .append(" > ").append(ChrootLaunch.shellQuote(socketsXcl.path))
-        .append(" || exit $?").append('\n')
-    append(guardCommand).append(" || exit $?\n")
+    // Standard output is the archive, so the program's socket log goes to the error stream.
+    append(listSockets).append(" >&2 || exit $?\n")
     append("tar --exclude=").append(ChrootLaunch.shellQuote(guestLibExclude))
         .append(" -X ").append(ChrootLaunch.shellQuote(socketsXcl.path))
         .append(" -cf -")
     members.forEach { append(' ').append(ChrootLaunch.shellQuote(it)) }
     append('\n')
-    append("rc=${'$'}?\n")
-    append("cat ").append(ChrootLaunch.shellQuote(socketsRaw.path)).append(" >&2\n")
-    append("exit ${'$'}rc\n")
 }
 
 /**
@@ -785,15 +772,6 @@ internal fun procMounts(): String? =
         Log.w("EnvironmentExporter", "Failed to read /proc/mounts", e)
         null
     }
-
-/**
- * awk program turning socket paths into literal tar `-X` patterns: every fnmatch
- * metacharacter (* ? [ ] \) gets a backslash so the pattern matches only the socket
- * itself. Character comparisons only — toybox awk cannot compile a backslash regex,
- * and toybox sed cannot express the replacement portably.
- */
-internal val SOCKET_XCL_AWK =
-    """{ out=""; for(i=1;i<=length(${ '$' }0);i++){c=substr(${ '$' }0,i,1);if(c=="*"||c=="?"||c=="["||c=="]"||c=="\\")out=out "\\" c;else out=out c}print out }"""
 
 /**
  * Removes the SAF document a failed or cancelled export leaves behind; false when the

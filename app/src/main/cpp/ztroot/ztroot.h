@@ -36,7 +36,9 @@
 #ifndef ZTROOT_H
 #define ZTROOT_H
 
+#include <ftw.h>
 #include <stddef.h>
+#include <sys/stat.h>
 
 /* The errno name of [number]; "E<number>" in [buffer] when the table lacks it. */
 const char *ztroot_errno_name(int number, char *buffer, size_t size);
@@ -90,6 +92,13 @@ void ztroot_guard(const char *command, const char *directory);
 
 /* Helpers shared by the tree-walking subcommands (tree.c). */
 
+/*
+ * nftw(FTW_PHYS) over [root] (links are not followed), also when [root] is no directory: the
+ * visitor then gets that one entry. -1 with errno set when [root] cannot be read.
+ */
+int ztroot_walk_physical(const char *root,
+			 int (*visit)(const char *, const struct stat *, int, struct FTW *));
+
 /* ztroot_clear_immutable() on an open file or directory. */
 int ztroot_clear_immutable_fd(int fd);
 
@@ -113,6 +122,29 @@ int ztroot_process_start_time(long pid, char *buffer, size_t size);
  */
 int ztroot_fd_is_mount_point(const char *command, int fd);
 
+/*
+ * A SELinux label read from a reference file (context.c). [present] is 0 when the reference
+ * has none, and the setters then do nothing.
+ */
+struct ztroot_context {
+	int present;
+	size_t length;
+	char value[256];
+};
+
+/* Reads the label of [path] (a final symlink is not followed). */
+void ztroot_context_load(const char *command, const char *path, struct ztroot_context *out);
+
+/* Gives the open file [fd] the label; [path] names it in the failure line. */
+void ztroot_context_set_fd(const char *command, int fd, const char *path, const struct ztroot_context *context);
+
+/* Gives the entry [name] below [dirfd] the label without following it when it is a symlink. */
+void ztroot_context_set_at(const char *command, int dirfd, const char *name, const char *path,
+			   const struct ztroot_context *context);
+
+/* Gives the open file [fd] the owner and the label of [reference]; the app can then delete it. */
+void ztroot_hand_back_fd(const char *command, int fd, const char *path, const char *reference);
+
 int cmd_guard(int argc, char **argv);
 int cmd_rm_tree(int argc, char **argv);
 int cmd_recover(int argc, char **argv);
@@ -130,5 +162,8 @@ int cmd_symlink(int argc, char **argv);
 int cmd_kill_session(int argc, char **argv);
 int cmd_exec_record(int argc, char **argv);
 int cmd_nsexec(int argc, char **argv);
+int cmd_utimes(int argc, char **argv);
+int cmd_size(int argc, char **argv);
+int cmd_list_sockets(int argc, char **argv);
 
 #endif

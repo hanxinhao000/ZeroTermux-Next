@@ -223,7 +223,7 @@ class FullBackupTreeTest {
             bytes, passphrase, iterations = 1000,
         )
         val out = temp.newFolder("linked").toPath()
-        FullBackupReader("1.1.1").restore(ByteArrayInputStream(bytes.toByteArray()), passphrase, out)
+        FullBackupReader("1.1.1").restore(ByteArrayInputStream(bytes.toByteArray()), passphrase, out, HostTreeAttributes)
         assertTrue(Files.isSameFile(out.resolve("a"), out.resolve("b")))
         assertEquals(2, Files.getAttribute(out.resolve("a"), "unix:nlink") as Int)
 
@@ -235,7 +235,7 @@ class FullBackupTreeTest {
             device, passphrase, iterations = 1000,
         )
         try {
-            FullBackupReader("1.1.1").restore(ByteArrayInputStream(device.toByteArray()), passphrase, temp.newFolder("dev").toPath())
+            FullBackupReader("1.1.1").restore(ByteArrayInputStream(device.toByteArray()), passphrase, temp.newFolder("dev").toPath(), HostTreeAttributes)
             fail("a device needs root")
         } catch (e: FullBackupException) {
             assertEquals(FullBackupFailure.Damaged, e.failure)
@@ -254,7 +254,7 @@ class FullBackupTreeTest {
             bytes, passphrase, iterations = 1000,
         )
         val out = temp.newFolder("closed-restore").toPath()
-        FullBackupReader("1.1.1").restore(ByteArrayInputStream(bytes.toByteArray()), passphrase, out)
+        FullBackupReader("1.1.1").restore(ByteArrayInputStream(bytes.toByteArray()), passphrase, out, HostTreeAttributes)
         val dir = out.resolve("z")
         try {
             assertEquals("---------", PosixFilePermissions.toString(Files.getPosixFilePermissions(dir)))
@@ -277,7 +277,7 @@ class FullBackupTreeTest {
             bytes, passphrase, iterations = 1000,
         )
         val out = temp.newFolder("linktime").toPath()
-        FullBackupReader("1.1.1").restore(ByteArrayInputStream(bytes.toByteArray()), passphrase, out)
+        FullBackupReader("1.1.1").restore(ByteArrayInputStream(bytes.toByteArray()), passphrase, out, HostTreeAttributes)
         val link = java.nio.file.attribute.FileTime.from(
             Files.getFileAttributeView(out.resolve("lnk"), java.nio.file.attribute.BasicFileAttributeView::class.java, java.nio.file.LinkOption.NOFOLLOW_LINKS)
                 .readAttributes().lastModifiedTime().toInstant(),
@@ -304,9 +304,9 @@ class FullBackupTreeTest {
         )
         assertEquals(listOf("a/l"), su.links.map { it.path })
         assertEquals(1_650_000_000L, su.links.single().seconds)
-        assertEquals(
-            "export TZ=UTC\ntouch -h -t 197001010000.05 -- 'a'\\''b'\n",
-            LinkTimes.script(listOf(LinkTime("a'b", 5))),
+        assertArrayEquals(
+            "5\u0000a'b\u0000".toByteArray(),
+            LinkTimes.records(listOf(LinkTime("a'b", 5))),
         )
     }
 
@@ -318,7 +318,7 @@ class FullBackupTreeTest {
             bytes, passphrase, iterations = 1000,
         )
         try {
-            FullBackupReader("1.1.1").restore(ByteArrayInputStream(bytes.toByteArray()), passphrase, temp.newFolder("nolink").toPath())
+            FullBackupReader("1.1.1").restore(ByteArrayInputStream(bytes.toByteArray()), passphrase, temp.newFolder("nolink").toPath(), HostTreeAttributes)
             fail("the target does not exist")
         } catch (e: FullBackupException) {
             assertEquals(FullBackupFailure.Damaged, e.failure)
@@ -445,6 +445,7 @@ class FullBackupTreeTest {
         val sink = FakeSuSink()
         val restored = importer.restore(
             ByteArrayInputStream(out.toByteArray()), passphrase, stagingData, stagingExternal, FakeSuSinkFactory(sink),
+            HostTreeAttributes,
             checks = { },
             dataReserved = setOf("lib", "full-backup"), externalReserved = setOf("full-backup"),
             onProgress = { }, isCancelled = { false },
@@ -472,7 +473,7 @@ class FullBackupTreeTest {
         exporter.write(sources, plan, out, passphrase, { _, _ -> }, { false })
         val staging = temp.newFolder("relx-restore").toPath()
         importer.restore(
-            ByteArrayInputStream(out.toByteArray()), passphrase, staging, null, null, checks = { },
+            ByteArrayInputStream(out.toByteArray()), passphrase, staging, null, null, HostTreeAttributes, checks = { },
             dataReserved = emptySet(), externalReserved = emptySet(), onProgress = { }, isCancelled = { false },
         )
         assertTrue(Files.exists(staging.resolve("files/keep")))
@@ -481,7 +482,7 @@ class FullBackupTreeTest {
         val planted = packageOf(manifest(), listOf(dir("data/files"), fileEntry("data/files/pending", "x")))
         try {
             importer.restore(
-                ByteArrayInputStream(planted), passphrase, temp.newFolder("relx-planted").toPath(), null, null, checks = { },
+                ByteArrayInputStream(planted), passphrase, temp.newFolder("relx-planted").toPath(), null, null, HostTreeAttributes, checks = { },
                 dataReserved = setOf("files/pending"), externalReserved = emptySet(), onProgress = { }, isCancelled = { false },
             )
             fail("planted")
@@ -496,7 +497,7 @@ class FullBackupTreeTest {
         val staging = temp.newFolder("nosu").toPath()
         try {
             importer.restore(
-                ByteArrayInputStream(package_), passphrase, staging, null, null, checks = { },
+                ByteArrayInputStream(package_), passphrase, staging, null, null, HostTreeAttributes, checks = { },
                 dataReserved = emptySet(), externalReserved = emptySet(), onProgress = { }, isCancelled = { false },
             )
             fail("root is needed")
@@ -512,6 +513,7 @@ class FullBackupTreeTest {
         try {
             importer.restore(
                 ByteArrayInputStream(package_), passphrase, staging, null, null,
+                HostTreeAttributes,
                 checks = { throw FullBackupSpaceException(it.dataBytes, 10) },
                 dataReserved = emptySet(), externalReserved = emptySet(), onProgress = { }, isCancelled = { false },
             )
@@ -529,7 +531,7 @@ class FullBackupTreeTest {
         val staging = temp.newFolder("reserved").toPath()
         try {
             importer.restore(
-                ByteArrayInputStream(reserved), passphrase, staging, null, null, checks = { },
+                ByteArrayInputStream(reserved), passphrase, staging, null, null, HostTreeAttributes, checks = { },
                 dataReserved = setOf("lib"), externalReserved = emptySet(), onProgress = { }, isCancelled = { false },
             )
             fail("lib is the platform's")
@@ -543,6 +545,7 @@ class FullBackupTreeTest {
         try {
             importer.restore(
                 ByteArrayInputStream(noManifest.toByteArray()), passphrase, temp.newFolder("nm").toPath(), null, null,
+                HostTreeAttributes,
                 checks = { },
                 dataReserved = emptySet(), externalReserved = emptySet(), onProgress = { }, isCancelled = { false },
             )
@@ -573,7 +576,7 @@ class FullBackupTreeTest {
         var seen = 0
         try {
             importer.restore(
-                ByteArrayInputStream(package_), passphrase, temp.newFolder("cs").toPath(), null, null, checks = { },
+                ByteArrayInputStream(package_), passphrase, temp.newFolder("cs").toPath(), null, null, HostTreeAttributes, checks = { },
                 dataReserved = emptySet(), externalReserved = emptySet(), onProgress = { }, isCancelled = { ++seen > 4 },
             )
             fail("import should stop")

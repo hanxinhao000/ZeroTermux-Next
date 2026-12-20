@@ -1,5 +1,7 @@
 package dev.zerotermux.fullbackup.data
 
+import dev.zerotermux.runtime.ZtRootError
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
@@ -7,37 +9,49 @@ import java.util.concurrent.TimeUnit
 /** A symbolic link whose own modification time a restore puts back; [path] is relative to the restore root. */
 internal class LinkTime(val path: String, val seconds: Long)
 
+/** Restores what the app's own file API cannot: set-id and sticky bits, and the times of symbolic links. */
+internal interface TreeAttributes : LinkTimeSetter {
+    /** Sets the whole mode (0..07777) of [path], set-id and sticky bits included; throws [IOException] on failure. */
+    fun setMode(path: Path, mode: Int)
+}
+
 /**
- * Sets the modification time of symbolic links themselves. Java's file API only follows links
- * and Android's `Os` has no `lutimes`, so the platform `touch -h` does it, one process for the
- * whole batch: a Termux prefix holds thousands of links and a process each would take minutes.
+ * Sets the modification time of symbolic links themselves. Java's file API only follows links,
+ * Android's `Os` has no `lutimes` and the device's `touch -h` varies between versions, so
+ * `libztroot.so utimes` does it, one process for the whole list: a Termux prefix holds
+ * thousands of links and a process each would take minutes.
  */
+internal interface LinkTimeSetter {
+    /** Sets the time of every link in [links] below [root]; throws [IOException] when one could not be set. */
+    fun set(root: Path, links: List<LinkTime>)
+}
+
 internal object LinkTimes {
-    private const val BATCH = 2000
-    private val FORMAT = java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmm.ss").withZone(java.time.ZoneOffset.UTC)
-
-    /**
-     * `-t` in UTC, because it is the one time syntax Android's toybox, GNU and BSD `touch` all
-     * read; `-d @seconds` is not understood on macOS, where the unit tests run.
-     */
-    fun script(links: List<LinkTime>): String = buildString {
-        append("export TZ=UTC\n")
+    /** The records `ztroot utimes` reads: seconds and path, each ended by a NUL. */
+    fun records(links: List<LinkTime>): ByteArray {
+        val out = ByteArrayOutputStream()
         for (link in links) {
-            val stamp = FORMAT.format(java.time.Instant.ofEpochSecond(link.seconds))
-            append("touch -h -t ").append(stamp).append(" -- ").append(quote(link.path)).append('\n')
+            out.write(link.seconds.toString().toByteArray(Charsets.UTF_8))
+            out.write(0)
+            out.write(link.path.toByteArray(Charsets.UTF_8))
+            out.write(0)
         }
+        return out.toByteArray()
     }
+}
 
-    /** Runs [script] with `sh` from [root]; throws [IOException] when a link time could not be set. */
-    fun run(root: Path, script: String, timeoutSeconds: Long = 600) {
-        if (script.isEmpty()) return
-        val process = ProcessBuilder("sh", "-s").directory(root.toFile()).redirectErrorStream(true).start()
-        // Feed from a thread: a script larger than the pipe buffer would block here while sh blocks on its output.
+/** [LinkTimeSetter] running the app's own copy of `libztroot.so` at [program], as the app's user. */
+internal class ZtRootLinkTimes(private val program: String, private val timeoutSeconds: Long = 600) : LinkTimeSetter {
+    override fun set(root: Path, links: List<LinkTime>) {
+        if (links.isEmpty()) return
+        val process = ProcessBuilder(program, "utimes", root.toString(), "/dev/stdin")
+            .redirectErrorStream(true).start()
+        // Feed from a thread: a list larger than the pipe buffer would block here while the program blocks on its output.
         val writer = Thread {
             try {
-                process.outputStream.use { it.write(script.toByteArray(Charsets.UTF_8)) }
+                process.outputStream.use { it.write(LinkTimes.records(links)) }
             } catch (_: IOException) {
-                // sh exited early; its status below says why.
+                // The program exited early; its status below says why.
             }
         }.apply { isDaemon = true; start() }
         val output = process.inputStream.readBytes().toString(Charsets.UTF_8)
@@ -46,12 +60,33 @@ internal object LinkTimes {
             throw IOException("setting link times did not finish")
         }
         writer.join(2_000)
-        if (process.exitValue() != 0) throw IOException("setting link times failed: ${output.take(300)}")
+        if (process.exitValue() != 0) {
+            val error = ZtRootError.parse(output)
+            val reason = error?.let { "${it.step} ${it.errno} ${it.subject}" } ?: output.take(300)
+            throw IOException("setting link times failed: $reason")
+        }
+    }
+}
+
+/**
+ * [TreeAttributes] on a device: `chmod(2)` through [android.system.Os], which keeps the sticky bit
+ * of a directory like /tmp and the setgid bit of one the app's group owns, and the app's own copy of
+ * `libztroot.so` at [program] for the link times.
+ */
+internal class OsTreeAttributes(program: String) : TreeAttributes {
+    private val linkTimes = ZtRootLinkTimes(program)
+
+    override fun setMode(path: Path, mode: Int) {
+        try {
+            android.system.Os.chmod(path.toString(), mode and MODE_MASK)
+        } catch (e: android.system.ErrnoException) {
+            throw IOException("cannot set the mode of $path: ${e.message}", e)
+        }
     }
 
-    fun apply(root: Path, links: List<LinkTime>) {
-        links.chunked(BATCH).forEach { run(root, script(it)) }
-    }
+    override fun set(root: Path, links: List<LinkTime>) = linkTimes.set(root, links)
 
-    private fun quote(path: String) = "'" + path.replace("'", "'\\''") + "'"
+    private companion object {
+        const val MODE_MASK = 0xFFF
+    }
 }

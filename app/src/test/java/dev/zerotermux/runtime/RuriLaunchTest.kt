@@ -415,7 +415,7 @@ class RuriLaunchTest {
     // region stop
 
     private val handBack: String
-        get() = ChrootLaunch.handBackIfPresent("$filesDir/plugin-data", filesDir)
+        get() = ChrootLaunch.handBackIfPresent(paths(), "$filesDir/plugin-data", filesDir)
 
     @Test
     fun stopBuildsRuriUmount() {

@@ -420,37 +420,22 @@ class EnvironmentExporterTest {
         val lines = script.lines()
         assertTrue(lines[0].startsWith("cd "))
         assertTrue(lines[0].contains(envDir.path))
-        // find lists sockets under every packed top into the raw file; awk turns them
-        // into escaped -X patterns; tar keeps the same member argv plus the exclude.
-        assertTrue(lines[1].startsWith("find rootfs/bin rootfs/etc -type s -print > "))
-        assertTrue(lines[1].contains("export-98-sockets.txt"))
-        assertTrue(lines[1].endsWith("|| exit ${'$'}?"))
-        assertTrue(lines[2].startsWith("awk '"))
-        assertTrue(lines[2].contains("export-98-sockets.txt"))
-        assertTrue(lines[2].contains("export-98-sockets.xcl"))
-        assertTrue(lines[2].endsWith("|| exit ${'$'}?"))
-        // The mount check runs inside the same su script, immediately before
-        // tar: the plan-time mountsUnder verdict alone leaves a window for a
-        // mount to land before the pack starts, and whatever it holds would
-        // be archived. It is the program's guard, which knows every alias
-        // spelling of the app directory.
-        val tarLine = lines.indexOfFirst { it.startsWith("tar --exclude=") }
-        assertTrue("no tar line in:\n$script", tarLine > 2)
+        // list-sockets writes the escaped -X patterns for every packed top, behind the mount
+        // guard of the whole rootfs and in the same process as the scan; its log goes to
+        // stderr because standard output is the archive. tar keeps the same member argv.
         val rootfsPath = File(filesDir, "environments/98/rootfs").path
         assertEquals(
-            "guard must sit immediately before tar",
-            "/nonexistent/libztroot.so guard $rootfsPath || exit ${'$'}?",
-            lines[tarLine - 1],
+            "/nonexistent/libztroot.so list-sockets --guard $rootfsPath ${filesDir.path}/export-98-sockets.xcl " +
+                "${envDir.path} rootfs/bin rootfs/etc >&2 || exit ${'$'}?",
+            lines[1],
         )
-        assertFalse(script.contains("/proc/mounts"))
         assertEquals(
             "tar --exclude=rootfs/opt/zerotermux/lib -X ${filesDir.path}/export-98-sockets.xcl" +
                 " -cf - zerotermux-next.json rootfs/bin rootfs/etc",
-            lines[tarLine],
+            lines[2],
         )
-        assertEquals("rc=${'$'}?", lines[tarLine + 1])
-        assertEquals("cat ${filesDir.path}/export-98-sockets.txt >&2", lines[tarLine + 2])
-        assertEquals("exit ${'$'}rc", lines[tarLine + 3])
+        assertFalse(script.contains("/proc/mounts"))
+        for (word in listOf("find ", "awk", "cat ")) assertFalse("the script calls $word:\n$script", script.contains(word))
         // The same script was actually fed to the process's stdin.
         assertEquals(script, process!!.stdinText())
     }
@@ -524,31 +509,33 @@ class EnvironmentExporterTest {
         )
         assertTrue("export state: ${exporter.states.value}", ok)
         val lines = spec!!.stdinScript!!.lines()
-        assertEquals(": > ${filesDir.path}/export-98-sockets.txt", lines[1])
+        // No root to scan: the program is still called, so the -X file exists and is empty.
+        assertEquals(
+            "/nonexistent/libztroot.so list-sockets --guard ${File(envDir, "rootfs").path} " +
+                "${filesDir.path}/export-98-sockets.xcl ${envDir.path} >&2 || exit ${'$'}?",
+            lines[1],
+        )
         assertTrue(lines.any { it.startsWith("tar --exclude=") && it.contains(" -X ") })
         assertTrue(lines.any { it.startsWith("tar ") && it.endsWith("zerotermux-next.json") })
     }
 
     @Test
-    fun chrootExportScriptEscapesSocketPathsForTarExclude() {
-        // tar -X reads fnmatch patterns: a socket named "a*b" would otherwise exclude
-        // every file the glob matches. The awk stage must backslash-escape metacharacters.
+    fun chrootExportScriptKeepsTheSocketLogOffTheArchive() {
+        // The archive is standard output, so the log the program prints there must be redirected.
         val script = chrootExportScript(
             envDir = File("/data/data/dev.zerotermux/files/environments/7"),
-            tops = listOf("bin"),
             members = listOf("zerotermux-next.json", "rootfs/bin"),
             guestLibExclude = "rootfs/opt/zerotermux/lib",
-            socketsRaw = File("/data/data/dev.zerotermux/files/export-7-sockets.txt"),
             socketsXcl = File("/data/data/dev.zerotermux/files/export-7-sockets.xcl"),
-            guardCommand = "guard /data/data/dev.zerotermux/files/environments/7/rootfs",
+            listSockets = "libztroot.so list-sockets x",
         )
-        val awkLine = script.lines().first { it.startsWith("awk '") }
-        // The program escapes * ? [ ] and backslash by prepending a backslash to each.
-        assertTrue(awkLine.contains("c==\"*\""))
-        assertTrue(awkLine.contains("c==\"?\""))
-        assertTrue(awkLine.contains("c==\"[\""))
-        assertTrue(awkLine.contains("c==\"]\""))
-        assertTrue(awkLine.contains("c==\"\\\\\""))
+        assertEquals(
+            "cd /data/data/dev.zerotermux/files/environments/7\n" +
+                "libztroot.so list-sockets x >&2 || exit ${'$'}?\n" +
+                "tar --exclude=rootfs/opt/zerotermux/lib -X /data/data/dev.zerotermux/files/export-7-sockets.xcl" +
+                " -cf - zerotermux-next.json rootfs/bin\n",
+            script,
+        )
     }
 
     @Test

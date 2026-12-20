@@ -52,35 +52,32 @@ internal object ChrootLaunch {
         return suSpec(paths, command, mountMaster = true)
     }
 
-    /** The hand-back lines of [handBackAfter], run only when [directory] exists. */
-    fun handBackIfPresent(directory: String, reference: String): String {
-        val dir = shellQuote(directory)
-        val ref = shellQuote(reference)
-        return "if [ -d $dir ]; then\n" +
-            "chown -hR \"\$(stat -c %u:%g $ref)\" -- $dir\n" +
-            "chcon -hR \"\$(ls -dZ -- $ref | awk '{print \$1}')\" -- $dir\n" +
-            "fi\n"
-    }
+    /**
+     * The hand-back of [handBackAfter], run only when [directory] exists: the files root made in
+     * it get the owner and SELinux label of [reference] again.
+     */
+    fun handBackIfPresent(paths: RuntimePaths, directory: String, reference: String): String =
+        "if [ -d ${shellQuote(directory)} ]; then\n" + handBackLine(paths, directory, reference) + "\nfi\n"
 
     /**
      * Runs [script] (an `exec ...` line) and then gives everything under [directory] back to the
      * owner and SELinux context of [reference], the app's own directory. The script's exit status
      * stays the result: the hand-back is bookkeeping and never changes how the run is judged.
      */
-    fun handBackAfter(script: String, directory: String, reference: String): String {
+    fun handBackAfter(paths: RuntimePaths, script: String, directory: String, reference: String): String {
         val body = script.trimEnd('\n').removePrefix("exec ")
-        val dir = shellQuote(directory)
-        val ref = shellQuote(reference)
         // The braces make the shell parse the whole block before it runs anything, so the command's
         // standard input starts right after the block: without them the shell would read these
         // lines one at a time and the command would swallow them, along with the plugin's request.
         return "{\n" + body + "\n" +
             "s=\$?\n" +
-            "chown -hR \"\$(stat -c %u:%g $ref)\" -- $dir\n" +
-            "chcon -hR \"\$(ls -dZ -- $ref | awk '{print \$1}')\" -- $dir\n" +
+            handBackLine(paths, directory, reference) + "\n" +
             "exit \$s\n" +
             "}\n"
     }
+
+    private fun handBackLine(paths: RuntimePaths, directory: String, reference: String): String =
+        ZtRoot.commandLine(paths, ZtRoot.Command("chown-tree", listOf(directory, "--like", reference)))
 
     /**
      * su running `libruri.so -U <rootfs>` on stdin — kills the container's
@@ -102,7 +99,7 @@ internal object ChrootLaunch {
             "$removal\n" +
             // Programs that ran as root in the container wrote into the app's directories bound into it
             // (a plugin's data directory); with the container gone those files go back to the app.
-            handBackIfPresent("${paths.filesDir}/plugin-data", paths.filesDir) +
+            handBackIfPresent(paths, "${paths.filesDir}/plugin-data", paths.filesDir) +
             "exit \$s\n"
         return suScriptSpec(paths, script, mountMaster = true)
     }
