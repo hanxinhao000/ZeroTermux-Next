@@ -113,6 +113,16 @@
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <!-- The files `termux-open` shares. The permission is declared with the RUN_COMMAND service. -->
+        <provider
+            android:name=".files.data.TermuxFilesProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="${applicationId}.permission.RUN_COMMAND" />
+        <receiver
+            android:name=".files.data.TermuxOpenReceiver"
+            android:exported="false" />
         <provider
             android:name=".environment.data.EnvironmentDocumentsProvider"
             android:authorities="${applicationId}.documents"
