@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <termios.h>
@@ -24,6 +25,10 @@
 
 #ifndef NSIG
 #define NSIG 65
+#endif
+
+#if !defined(__aarch64__)
+#error "the spawn child resets signals with arm64 kernel calls; add the layout of another ABI before building it"
 #endif
 
 /* Copies a jbyteArray into a malloc'd NUL-terminated buffer; NULL on failure. */
@@ -55,6 +60,31 @@ static void free_launch(char *path, char **argv, int argc, char **envp, int envc
     }
     free(path);
     free(cwd);
+}
+
+/*
+ * The forked child resets signal dispositions and the mask with the kernel calls, not with
+ * sigaction() and sigprocmask(): ART's libsigchain wraps those two in this process, and
+ * when the child asks for SIGSEGV back at SIG_DFL it logs an error with a full stack
+ * unwind ("Setting SIGSEGV to SIG_DFL"). A forked child is one thread of a multi-threaded
+ * process, where an unwind may take a lock another thread held at fork time; it also cost
+ * every spawn some 45 ms and put a crash-looking trace in the log. Only arm64 is built, and
+ * its kernel sigaction has no restorer field.
+ */
+struct zt_kernel_sigaction {
+    void *handler;
+    unsigned long flags;
+    unsigned long mask;
+};
+
+static void child_reset_signal(int sig) {
+    struct zt_kernel_sigaction action = { NULL, 0, 0 }; /* SIG_DFL, no flags, nothing blocked */
+    syscall(__NR_rt_sigaction, sig, &action, NULL, sizeof(unsigned long));
+}
+
+static void child_clear_signal_mask(void) {
+    unsigned long empty = 0;
+    syscall(__NR_rt_sigprocmask, SIG_SETMASK, &empty, NULL, sizeof(unsigned long));
 }
 
 JNIEXPORT jint JNICALL
@@ -141,14 +171,8 @@ Java_dev_zerotermux_terminal_data_PtyProcess_nativeSpawn(
 
         /* The JVM ignores SIGPIPE and may block signals or install handlers;
            an exec'd program must start from default dispositions and mask. */
-        struct sigaction sa;
-        memset(&sa, 0, sizeof(sa));
-        sa.sa_handler = SIG_DFL;
-        sigemptyset(&sa.sa_mask);
-        for (int sig = 1; sig < NSIG; sig++) sigaction(sig, &sa, NULL);
-        sigset_t empty_mask;
-        sigemptyset(&empty_mask);
-        sigprocmask(SIG_SETMASK, &empty_mask, NULL);
+        for (int sig = 1; sig < NSIG; sig++) child_reset_signal(sig);
+        child_clear_signal_mask();
 
         if (setsid() < 0) {
             child_errno = errno;
