@@ -55,10 +55,13 @@ internal fun AppDialog(
             dismissOnClickOutside = dismissOnClickOutside,
             // The window is edge to edge and is not resized by the keyboard; imePadding below does that.
             decorFitsSystemWindows = false,
+            // The platform's own width is a fraction of the screen that shrinks to a third in landscape.
+            usePlatformDefaultWidth = false,
         ),
     ) {
         Surface(
-            modifier = modifier.imePadding().widthIn(min = 280.dp, max = 560.dp),
+            modifier = modifier.padding(horizontal = 24.dp).imePadding()
+                .widthIn(min = 280.dp, max = 560.dp).fillMaxWidth(),
             shape = AlertDialogDefaults.shape,
             color = AlertDialogDefaults.containerColor,
             tonalElevation = AlertDialogDefaults.TonalElevation,
