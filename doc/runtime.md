@@ -299,6 +299,34 @@ Termux 环境的工作目录与退出清理照官方 termux-app 固定提交 `e6
 - 默认工作目录：新会话从 `termux.properties` 的 `default-working-directory` 启动，每次启动重新读取；路径必须是环境内存在且可读的目录，否则取 Termux 的 home。链接（`session.open@1`）指定了工作目录时以链接为准。在终端页上从一个正在运行的会话新建时，新会话沿用该会话前台进程的工作目录：官方读取壳进程的 `/proc/<pid>/cwd`，这里壳在 PRoot 下，改读 pty 前台进程组的 `/proc/<pid>/cwd`，宿主路径再按 PRoot 的绑定表反推为环境内路径。PRoot 原本只在自己的虚拟工作目录里记录 `cd`，进程的真实工作目录一直停在启动目录；补丁 0008 让内核同步执行 `chdir`（`fchdir` 换成对宿主路径的 `chdir`），内核同意后才更新虚拟工作目录，所以 `/proc/<pid>/cwd` 反映环境内当前目录对应的宿主路径，相对路径仍由 PRoot 按虚拟工作目录解析。绑定之外的目录，guest 根就是宿主根，路径原样沿用（`cd /` 之后新会话在 `/`）。反推不了、该会话已没有运行中的进程，或没有当前会话（AI、MCP、插件与环境页的新建）时，用默认工作目录。发行版环境不变。
 - 退出清理：一个 Termux 环境的最后一个会话记录消失后，按 `delete-tmpdir-files-older-than-x-days-on-exit` 清理它的 `$PREFIX/tmp`：小于 0 不清理；0 清空；大于 0 的值官方“暂时禁用按天数过滤”，同样清空。目录必须已经是真实目录，不存在不创建，是符号链接则不动（官方把它当作用户关闭清理的方法）；清空时不跟随符号链接。官方是服务销毁时清理，这里按环境的最后一个会话判断，一个环境的清理不碰别的环境。
 
+## 终端字符宽度
+
+termlib 的字符宽度与官方 Termux 的 `WcWidth.width` 逐码位一致：两者用同一张表（`upstream/patches/termlib/13-termux-wcwidth.patch` 把它复制进 libvterm），零宽字符并入前一格，控制字符不占格。`TermlibWidthParityTest` 对全部可打印码位逐一核对，对照基准是 `upstream/termux-app.json` 锁定的官方提交。JVM 把哪些码位判为未分配取决于 JDK 的 Unicode 数据，那部分码位在官方一侧会被换成 U+FFFD，测试只比较其余码位。
+
+## 终端应答与 Termux 会话开关
+
+Termux 环境的会话与官方 Termux 一致，发行版环境的会话保持 libvterm 自己的行为（决定 D6）。区别由 termlib 终端上的一个选项决定：`TerminalEmulatorFactory.create(termux = true)`，在 JNI 层是 `TerminalNative.setTermux`，在 libvterm 里是 `vterm_state_set_termux`，由 `upstream/patches/termlib/12-termux-responses.patch` 提供。应用在创建会话的终端时按会话所属环境的运行方式传入（`SessionHost.isTermux`，经 `TerminalWorkspace` 到 `TerminalRuntime`），创建后不再改变。
+
+开启后，下列行为与官方 `TerminalEmulator` 逐字节一致：
+
+- DA1、DA2、DECXCPR；DSR 的 `CSI ? n` 只回答 6；`CSI > q`（XTVERSION）不回答。
+- DECRQM：模式 12 不是已知模式，47、1047、1049 报告备用屏幕，66（DECNKM）与 `ESC =`、`ESC >` 是同一个标志，1003、1005、1015 不是模式（回答 0，DECSET 为空操作），1000 与 1002 是两个独立标志（设置一个会清除另一个，各自复位），1004 只记住不发事件。
+- DECRQSS：只回答 DECSCL（`64;1"p`），其余请求不回答。
+- CSI t：11、13、14、16、18、19、20、21 的报告，22 与 23 的标题栈（最深 20 层），其余忽略。像素尺寸来自 `TerminalNative.setPixelMetrics`：单元格尺寸，加上界面测得的文本区（有则用，没有则按行列数乘单元格）。
+- 窗口标题：OSC 0、1、2 都设置标题；整串超过 16384 个 UTF-16 单元时整串丢弃。
+- OSC 10、11、12 的设置与 `?` 查询（应答用与查询相同的结束符，BEL 或 ST），OSC 104、110、111、112 的复位，119 空操作，OSC 4 设置调色板（0 至 255，不应答 `?`）；复位回到宿主设置的颜色，RIS 同样。颜色写法照 `TerminalColors.parse`。
+- OSC 52：整串（含 `52;`）超过 100 KiB 加 10 个单元时整串丢弃；最后一组没有填充符时按官方解码器取出剩余的字节。
+- Kitty 图形的 APC 解析后忽略，不回答查询；OSC 1337 内联图片不受影响。
+- DCS `+q`（XTGETTCAP）：按官方的 `KeyHandler` 表回答终端名、颜色数与各功能键，随光标键与小键盘的应用模式变化；每个名字一条应答，未知名字回答 `0+r`，奇数长度的名字不回答，十六进制不合法的字符对被略去。
+- 控制串超过官方上限（OSC 与 DCS 为 16384 个 UTF-16 单元，OSC 52 为 100 KiB 加 10，计入 `类型;`）时，让它溢出的那个字符被丢弃，串到此结束，后面的字符当文本打印（文本里的换行、颜色序列照常生效，结束用的 BEL 照常响铃）。
+- Emoji 序列不合并（ZWJ、VS16、肤色、国旗、keycap 都一样）：每个字符按官方宽度表占自己的格子，只有宽度为零的字符并入前一格，VS16 不改变宽度。发行版环境仍合并成一个字形。
+
+`TermlibResponseParityTest` 把这些查询同时发给官方模拟器与 termlib（Termux 会话变体）并逐字节比较应答、窗口标题与剪贴板，同一组中与开关无关的查询也对发行版变体比较；另有测试核对发行版变体仍保持原来的应答，以及 Kitty 图形只在发行版变体中到达宿主。官方一侧的 OSC 52 解码用到 `android.util.Base64`，单元测试的 android.jar 里它不能运行，测试类路径上有一份只供测试的同名实现（`app/src/test/java/android/util/Base64.java`）。不能逐字节比较、因而不在测试里的：OSC 4 改变的调色板（官方从不应答，只在屏幕上看得到），
+
+## Sixel 图片
+
+termlib 在所有环境的会话里显示 Sixel 图片（`DCS P1;P2;P3 q 数据 ST`，`upstream/patches/termlib/14-sixel.patch`）。解码照官方 `TerminalSixel` 与 `TerminalEmulator.processSixelDcs`（固定提交见 `upstream/termux-app.json`）：只取 RGB 颜色定义，HLS 丢弃整张图；寄存器 0 起始为黑色，16 至 255 起始为透明；重复数超过 8192 丢弃；出现不是 Sixel 命令的字符时整串无效（空格、制表、回车、换行与换页算空白；Sixel 串里除 ESC 外的字符都是数据，不会移动光标）；图片大小是写入的数据范围向上取整到整格，在屏幕右边缘截断；数据恰好占满整格时，图片是已长大的整块后备缓冲，与官方相同。图片占格后光标回到起始列、在图片之下。串无效时官方整串作废，并把出错那一段之后的字符当文本打印（官方按 8192 个字符分段读取：第一段在第一条命令写完后、下一条命令开头出现时读，之后每段在满 8192 个字符后的下一条命令开头读，出错时开头那个字符被丢弃；没有命令开头的 16384 个字符同样溢出；错误在最后一段则不打印），termlib 照此复现。解码由纯 Kotlin 的 `SixelDecoder` 完成，经现有的内联图片路径（`InlineImageProtocol.acceptSixel`）存入内联图片库，所以大小限制与同意流程与 Kitty、iTerm2 图片相同。`TermlibSixelParityTest` 把同一批 Sixel 串发给官方模拟器与 termlib，逐像素比较图片的大小与像素，并比较光标位置；官方一侧用测试类路径上只供测试的 `android.graphics.Bitmap`。
+
 ## 终端会话观察者
 
 会话输出不只给应用界面一个消费者：实现 `ObservableTransport` 的传输（本地 `PtyProcess`、SSH 会话）把每个输出块交给 `SessionFanout`，由它同时分发给各路观察者，代码在 `terminal/SessionFanout.kt`。这是以后网页与 MCP 远程访问的底层能力，本单不含任何服务端。

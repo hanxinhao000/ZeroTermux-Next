@@ -3,8 +3,8 @@ package android.util;
 /**
  * Unit tests run against the mockable android.jar, whose Log methods throw
  * "not mocked". This no-op shadows it on the test classpath so product code can
- * call Log directly; every other android.jar stub keeps throwing, which code
- * like sshlib's Base64Compat relies on to detect a non-Android environment.
+ * call Log directly; the other android.jar stubs keep throwing unless a test shadows
+ * them as well (Base64, SystemClock).
  */
 public final class Log {
     private Log() {

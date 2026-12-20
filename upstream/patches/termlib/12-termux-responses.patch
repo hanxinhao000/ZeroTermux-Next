@@ -1,0 +1,1128 @@
+diff --git a/lib/src/main/cpp/Terminal.cpp b/lib/src/main/cpp/Terminal.cpp
+index 388aa18..84bfd99 100644
+--- a/lib/src/main/cpp/Terminal.cpp
++++ b/lib/src/main/cpp/Terminal.cpp
+@@ -76,6 +76,7 @@ struct CallbackCache {
+     jmethodID imageFragmentMethod{};
+     jmethodID imageEditMethod{};
+     jmethodID imageQueryMethod{};
++    jmethodID defaultColorsMethod{};
+     jmethodID cellBufferMethod{};
+     jmethodID bufferIsReadOnlyMethod{};
+ };
+@@ -120,6 +121,7 @@ static bool initializeCallbackCache(JNIEnv* env) {
+     cache.imageFragmentMethod = env->GetMethodID(callbacksClass, "onImageFragment", "(Z[BZZII)J");
+     cache.imageEditMethod = env->GetMethodID(callbacksClass, "onImageEdit", "(IIIIIII)V");
+     cache.imageQueryMethod = env->GetMethodID(callbacksClass, "onImageQuery", "(I)V");
++    cache.defaultColorsMethod = env->GetMethodID(callbacksClass, "onDefaultColors", "(II)V");
+     cache.cellBufferMethod = env->GetMethodID(callbacksClass, "cellBuffer", "()Ljava/nio/ByteBuffer;");
+     if (env->ExceptionCheck()) return false;
+ 
+@@ -182,6 +184,7 @@ Terminal::Terminal(JNIEnv* env, jobject callbacks, int rows, int cols)
+     mImageFragmentMethod = cache.imageFragmentMethod;
+     mImageEditMethod = cache.imageEditMethod;
+     mImageQueryMethod = cache.imageQueryMethod;
++    mDefaultColorsMethod = cache.defaultColorsMethod;
+     mCellBufferMethod = cache.cellBufferMethod;
+     mTermRectClass = cache.termRectClass;
+     mTermRectConstructor = cache.termRectConstructor;
+@@ -354,6 +357,21 @@ int Terminal::setPaletteColors(const uint32_t* colors, int count) {
+     return colorCount;
+ }
+ 
++int Terminal::setTermux(bool enabled) {
++    std::scoped_lock lock(mLock);
++    if (!mVt) return -1;
++    mTermux = enabled;
++    vterm_state_set_termux(vterm_obtain_state(mVt), enabled);
++    return 0;
++}
++
++int Terminal::setPixelMetrics(int cellWidth, int cellHeight, int areaWidth, int areaHeight) {
++    std::scoped_lock lock(mLock);
++    if (!mVt) return -1;
++    vterm_state_set_pixel_metrics(vterm_obtain_state(mVt), cellWidth, cellHeight, areaWidth, areaHeight);
++    return 0;
++}
++
+ int Terminal::setBoldHighbright(int enabled) {
+     std::scoped_lock lock(mLock);
+ 
+@@ -690,6 +708,25 @@ void Terminal::termOutput(const char* s, size_t len, void* user) {
+ // Handles fragmented OSC sequences by accumulating data across callbacks
+ int Terminal::termOscFallback(int command, VTermStringFragment frag, void* user) {
+     auto* term = static_cast<Terminal*>(user);
++    if (term->mTermux && (command == 4 || (command >= 10 && command <= 12) || command == 104 ||
++                          (command >= 110 && command <= 112))) {
++        // libvterm has already applied a colour command of a Termux session; copy the result to
++        // the host's side: the packed palette used for cells and the default colours.
++        VTermState* state = vterm_obtain_state(term->mVt);
++        for (int i = 0; i < 256; ++i) {
++            VTermColor color;
++            vterm_state_get_palette_color(state, i, &color);
++            term->mPackedPalette[i] = packRgb(color);
++        }
++        JNIEnv* env = term->mEnv;
++        if (env && !env->ExceptionCheck() && term->mDefaultColorsMethod) {
++            VTermColor fg, bg;
++            vterm_state_get_default_colors(state, &fg, &bg);
++            env->CallVoidMethod(term->mCallbacks, term->mDefaultColorsMethod,
++                static_cast<jint>(0xFF000000 | packRgb(fg)), static_cast<jint>(0xFF000000 | packRgb(bg)));
++        }
++        return 1;
++    }
+     if (command == 1337) {
+         if (frag.initial) {
+             // Keep ordinary OSC 1337 traffic on the original fast path. A short
+@@ -753,6 +790,8 @@ jlong Terminal::imageFragment(bool kitty, VTermStringFragment frag) {
+ }
+ 
+ int Terminal::termApcFallback(VTermStringFragment frag, void* user) {
++    // The official emulator parses and ignores APC, Kitty graphics included, and so does not answer a query.
++    if (static_cast<Terminal*>(user)->mTermux) return 1;
+     static_cast<Terminal*>(user)->imageFragment(true, frag);
+     return 1;
+ }
+@@ -1249,4 +1288,22 @@ Java_org_connectbot_terminal_TerminalNative_nativeSetBoldHighbright(JNIEnv* env,
+     return term->setBoldHighbright(enabled ? 1 : 0);
+ }
+ 
++JNIEXPORT jint JNICALL
++Java_org_connectbot_terminal_TerminalNative_nativeSetTermux(JNIEnv* env, jobject /* thiz */,
++                                                             jlong ptr, jobject callbacks, jboolean enabled) {
++    auto* term = reinterpret_cast<Terminal*>(ptr);
++    Terminal::CallbackScope scope(*term, env, callbacks);
++    return term->setTermux(enabled);
++}
++
++JNIEXPORT jint JNICALL
++Java_org_connectbot_terminal_TerminalNative_nativeSetPixelMetrics(JNIEnv* env, jobject /* thiz */,
++                                                                   jlong ptr, jobject callbacks,
++                                                                   jint cellWidth, jint cellHeight,
++                                                                   jint areaWidth, jint areaHeight) {
++    auto* term = reinterpret_cast<Terminal*>(ptr);
++    Terminal::CallbackScope scope(*term, env, callbacks);
++    return term->setPixelMetrics(cellWidth, cellHeight, areaWidth, areaHeight);
++}
++
+ } // extern "C"
+diff --git a/lib/src/main/cpp/Terminal.h b/lib/src/main/cpp/Terminal.h
+index bada60c..10da456 100644
+--- a/lib/src/main/cpp/Terminal.h
++++ b/lib/src/main/cpp/Terminal.h
+@@ -101,6 +101,10 @@ public:
+     // Terminal behavior options
+     int setBoldHighbright(int enabled);
+ 
++    // Termux session: answer and behave like the official Termux emulator (vterm_state_set_termux).
++    int setTermux(bool enabled);
++    int setPixelMetrics(int cellWidth, int cellHeight, int areaWidth, int areaHeight);
++
+ private:
+     // libvterm screen callbacks (called by libvterm while mLock may be held).
+     // Implementations must not synchronously call back into Terminal methods.
+@@ -134,6 +138,8 @@ private:
+     jmethodID mImageFragmentMethod{};
+     jmethodID mImageEditMethod{};
+     jmethodID mImageQueryMethod{};
++    jmethodID mDefaultColorsMethod{};
++    bool mTermux = false;
+ 
+     // libvterm selection callbacks for OSC 52 clipboard. Same no-synchronous-
+     // reentry rule as screen callbacks.
+diff --git a/lib/src/main/cpp/libvterm/include/vterm.h b/lib/src/main/cpp/libvterm/include/vterm.h
+index 0fb1e45..c90f7ff 100644
+--- a/lib/src/main/cpp/libvterm/include/vterm.h
++++ b/lib/src/main/cpp/libvterm/include/vterm.h
+@@ -477,6 +477,16 @@ void vterm_state_set_palette_color(VTermState *state, int index, const VTermColo
+ void vterm_state_set_bold_highbright(VTermState *state, int bold_is_highbright);
+ int  vterm_state_get_penattr(const VTermState *state, VTermAttr attr, VTermValue *val);
+ int  vterm_state_set_termprop(VTermState *state, VTermProp prop, VTermValue *val);
++/**
++ * Makes the state answer and behave like the official Termux terminal emulator where it
++ * differs from libvterm: the mouse and focus modes, status and window reports, colour
++ * queries, the title stack, DECRQSS and the OSC 52 size limit. Off by default.
++ */
++void vterm_state_set_termux(VTermState *state, bool enabled);
++
++/** Cell size and text area in pixels, for the CSI 14 t and CSI 16 t reports. The area may be 0. */
++void vterm_state_set_pixel_metrics(VTermState *state, int cell_width, int cell_height, int area_width, int area_height);
++
+ void vterm_state_focus_in(VTermState *state);
+ void vterm_state_focus_out(VTermState *state);
+ const VTermLineInfo *vterm_state_get_lineinfo(const VTermState *state, int row);
+diff --git a/lib/src/main/cpp/libvterm/src/parser.c b/lib/src/main/cpp/libvterm/src/parser.c
+index 4683d9d..1a4c416 100644
+--- a/lib/src/main/cpp/libvterm/src/parser.c
++++ b/lib/src/main/cpp/libvterm/src/parser.c
+@@ -372,6 +372,7 @@ string_state:
+     case PM:
+     case SOS:
+       if(c == 0x07 || (c1_allowed && c == 0x9c)) {
++        vt->parser.string_bel = c == 0x07;
+         string_fragment(vt, string_start, string_len, true);
+         ENTER_NORMAL_STATE();
+       }
+diff --git a/lib/src/main/cpp/libvterm/src/pen.c b/lib/src/main/cpp/libvterm/src/pen.c
+index d65abd2..365dd57 100644
+--- a/lib/src/main/cpp/libvterm/src/pen.c
++++ b/lib/src/main/cpp/libvterm/src/pen.c
+@@ -66,6 +66,11 @@ static bool lookup_colour_palette(const VTermState *state, long index, VTermColo
+     // Normal 8 colours or high intensity - parse as palette 0
+     return lookup_colour_ansi(state, index, col);
+   }
++  else if(index >= 16 && index < 256 && state->termux.palette_ext_set[index - 16]) {
++    // Set by OSC 4 in a Termux session.
++    *col = state->termux.palette_ext[index - 16];
++    return true;
++  }
+   else if(index >= 16 && index < 232) {
+     // 216-colour cube
+     index -= 16;
+@@ -163,8 +168,12 @@ INTERNAL void vterm_state_newpen(VTermState *state)
+   vterm_color_rgb(&state->default_bg, 0, 0, 0);
+   vterm_state_set_default_colors(state, &state->default_fg, &state->default_bg);
+ 
+-  for(int col = 0; col < 16; col++)
++  for(int col = 0; col < 16; col++) {
+     lookup_default_colour_ansi(col, &state->colors[col]);
++    state->termux.base_palette[col] = state->colors[col];
++  }
++
++  vterm_color_rgb(&state->termux.cursor_color, 255, 255, 255);
+ }
+ 
+ INTERNAL void vterm_state_resetpen(VTermState *state)
+@@ -240,7 +249,7 @@ void vterm_state_get_palette_color(const VTermState *state, int index, VTermColo
+   lookup_colour_palette(state, index, col);
+ }
+ 
+-void vterm_state_set_default_colors(VTermState *state, const VTermColor *default_fg, const VTermColor *default_bg)
++INTERNAL void vterm_state_apply_default_colors(VTermState *state, const VTermColor *default_fg, const VTermColor *default_bg)
+ {
+   if(default_fg) {
+     state->default_fg = *default_fg;
+@@ -255,10 +264,23 @@ void vterm_state_set_default_colors(VTermState *state, const VTermColor *default
+   }
+ }
+ 
++void vterm_state_set_default_colors(VTermState *state, const VTermColor *default_fg, const VTermColor *default_bg)
++{
++  vterm_state_apply_default_colors(state, default_fg, default_bg);
++
++  // What the host sets is what a Termux session's OSC 110 and 111 go back to.
++  if(default_fg)
++    state->termux.base_fg = state->default_fg;
++  if(default_bg)
++    state->termux.base_bg = state->default_bg;
++}
++
+ void vterm_state_set_palette_color(VTermState *state, int index, const VTermColor *col)
+ {
+-  if(index >= 0 && index < 16)
++  if(index >= 0 && index < 16) {
+     state->colors[index] = *col;
++    state->termux.base_palette[index] = *col;
++  }
+ }
+ 
+ void vterm_state_convert_color_to_rgb(const VTermState *state, VTermColor *col)
+diff --git a/lib/src/main/cpp/libvterm/src/state.c b/lib/src/main/cpp/libvterm/src/state.c
+index 475ed83..4c7e25c 100644
+--- a/lib/src/main/cpp/libvterm/src/state.c
++++ b/lib/src/main/cpp/libvterm/src/state.c
+@@ -56,11 +56,14 @@ static void erase(VTermState *state, VTermRect rect, int selective)
+       return;
+ }
+ 
++static void termux_free(VTermState *state);
++
+ static VTermState *vterm_state_new(VTerm *vt)
+ {
+   VTermState *state = vterm_allocator_malloc(vt, sizeof(VTermState));
+ 
+   state->vt = vt;
++  memset(&state->termux, 0, sizeof(state->termux));
+ 
+   state->rows = vt->rows;
+   state->cols = vt->cols;
+@@ -103,6 +106,7 @@ static VTermState *vterm_state_new(VTerm *vt)
+ 
+ INTERNAL void vterm_state_free(VTermState *state)
+ {
++  termux_free(state);
+   vterm_allocator_free(state->vt, state->tabstops);
+   vterm_allocator_free(state->vt, state->lineinfos[BUFIDX_PRIMARY]);
+   if(state->lineinfos[BUFIDX_ALTSCREEN])
+@@ -763,8 +767,490 @@ static void set_mode(VTermState *state, int num, int val)
+   }
+ }
+ 
++/* ------------------------------------------------------------------------
++ * Session compatibility with the official Termux emulator.
++ *
++ * Programs choose what to do from what the terminal answers, so in a Termux
++ * session every answer and every mode below follows TerminalEmulator.java of
++ * the pinned termux-app commit, including where it ignores a sequence that
++ * libvterm would act on. Nothing runs unless vterm_state_set_termux() was called.
++ * ------------------------------------------------------------------------ */
++
++#define TERMUX_TITLE_STACK_MAX 20
++/* TerminalEmulator.TERMINAL_CONTROL_ARGS__DEFAULT_MAX_LENGTH: the longest OSC string, "type;" included. */
++#define TERMUX_OSC_MAX 16384
++/* The same limit for OSC 52 ("52;Pc;" counted as 10 there): 100 KiB, the Binder limit for the clipboard. */
++#define TERMUX_OSC52_MAX (100 * 1024 + 10)
++
++void vterm_state_set_termux(VTermState *state, bool enabled)
++{
++  state->termux.on = enabled;
++  if(enabled) {
++    state->termux.mouse_click = state->mouse_flags == MOUSE_WANT_CLICK;
++    state->termux.mouse_drag  = (state->mouse_flags & MOUSE_WANT_DRAG) != 0;
++  }
++}
++
++void vterm_state_set_pixel_metrics(VTermState *state, int cell_width, int cell_height, int area_width, int area_height)
++{
++  state->termux.cell_width  = cell_width;
++  state->termux.cell_height = cell_height;
++  state->termux.area_width  = area_width;
++  state->termux.area_height = area_height;
++}
++
++static void termux_free(VTermState *state)
++{
++  vterm_allocator_free(state->vt, state->termux.title);
++  for(int i = 0; i < state->termux.title_stack_len; i++)
++    vterm_allocator_free(state->vt, state->termux.title_stack[i]);
++  vterm_allocator_free(state->vt, state->termux.osc_buf);
++}
++
++static char *termux_dup(VTermState *state, const char *s, size_t len)
++{
++  char *copy = vterm_allocator_malloc(state->vt, len + 1);
++  memcpy(copy, s, len);
++  copy[len] = 0;
++  return copy;
++}
++
++/* Hands the host a title in one piece. A NULL title is the empty one. */
++static void termux_show_title(VTermState *state, const char *text)
++{
++  VTermStringFragment frag = { .str = text ? text : "", .len = text ? strlen(text) : 0, .initial = true, .final = true };
++  settermprop_string(state, VTERM_PROP_TITLE, frag);
++}
++
++static bool termux_same_title(const char *a, const char *b)
++{
++  return a == b || (a && b && strcmp(a, b) == 0);
++}
++
++/* Takes ownership of [title]. */
++static void termux_take_title(VTermState *state, char *title)
++{
++  char *old = state->termux.title;
++  state->termux.title = title;
++  if(!termux_same_title(old, title))
++    termux_show_title(state, title);
++  vterm_allocator_free(state->vt, old);
++}
++
++static void termux_push_title(VTermState *state)
++{
++  if(state->termux.title_stack_len == TERMUX_TITLE_STACK_MAX) {
++    vterm_allocator_free(state->vt, state->termux.title_stack[0]);
++    memmove(state->termux.title_stack, state->termux.title_stack + 1,
++        (TERMUX_TITLE_STACK_MAX - 1) * sizeof(state->termux.title_stack[0]));
++    state->termux.title_stack_len--;
++  }
++  const char *title = state->termux.title;
++  state->termux.title_stack[state->termux.title_stack_len++] = title ? termux_dup(state, title, strlen(title)) : NULL;
++}
++
++static void termux_pop_title(VTermState *state)
++{
++  if(state->termux.title_stack_len == 0)
++    return;
++  termux_take_title(state, state->termux.title_stack[--state->termux.title_stack_len]);
++}
++
++/* CSI Ps t, TerminalEmulator's window manipulation: the reports it gives and nothing else. */
++static void termux_window_op(VTermState *state, int op)
++{
++  VTerm *vt = state->vt;
++  int cell_w = state->termux.cell_width, cell_h = state->termux.cell_height;
++
++  switch(op) {
++    case 11:
++      vterm_push_output_sprintf_ctrl(vt, C1_CSI, "1t");
++      break;
++    case 13:
++      vterm_push_output_sprintf_ctrl(vt, C1_CSI, "3;0;0t");
++      break;
++    case 14:
++      vterm_push_output_sprintf_ctrl(vt, C1_CSI, "4;%d;%dt",
++          state->termux.area_height > 0 ? state->termux.area_height : state->rows * cell_h,
++          state->termux.area_width  > 0 ? state->termux.area_width  : state->cols * cell_w);
++      break;
++    case 16:
++      vterm_push_output_sprintf_ctrl(vt, C1_CSI, "6;%d;%dt", cell_h, cell_w);
++      break;
++    case 18:
++      vterm_push_output_sprintf_ctrl(vt, C1_CSI, "8;%d;%dt", state->rows, state->cols);
++      break;
++    case 19:
++      vterm_push_output_sprintf_ctrl(vt, C1_CSI, "9;%d;%dt", state->rows, state->cols);
++      break;
++    case 20:
++      // Not the real icon label: the official emulator answers with a fixed one for the same security reason.
++      vterm_push_output_sprintf_str(vt, C1_OSC, true, "LIconLabel");
++      break;
++    case 21:
++      vterm_push_output_sprintf_str(vt, C1_OSC, true, "l");
++      break;
++    case 22:
++      termux_push_title(state);
++      break;
++    case 23:
++      termux_pop_title(state);
++      break;
++    default:
++      break;
++  }
++}
++
++/* Parses a colour the way TerminalColors.parse does: #RGB to #RRRRGGGGBBBB, or rgb:r/g/b. */
++static bool termux_parse_color(const char *s, size_t len, VTermColor *out)
++{
++  long skip_initial, skip_between;
++  if(len == 0)
++    return false;
++  if(s[0] == '#') {
++    skip_initial = 1;
++    skip_between = 0;
++  }
++  else if(len >= 4 && memcmp(s, "rgb:", 4) == 0) {
++    skip_initial = 4;
++    skip_between = 1;
++  }
++  else
++    return false;
++
++  long chars = (long)len - skip_initial - 2 * skip_between;
++  if(chars % 3 != 0)
++    return false;
++  long comp = chars / 3;
++  if(comp <= 0 || comp > 7)
++    return false;
++
++  long values[3];
++  long pos = skip_initial;
++  for(int i = 0; i < 3; i++) {
++    long v = 0;
++    for(long k = 0; k < comp; k++) {
++      char ch = s[pos + k];
++      int d = ch >= '0' && ch <= '9' ? ch - '0' :
++              ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 :
++              ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
++      if(d < 0)
++        return false;
++      v = v * 16 + d;
++    }
++    values[i] = v;
++    pos += comp + skip_between;
++  }
++
++  // The same double arithmetic as TerminalColors.parse, so rounding agrees.
++  double mult = 255 / (double)((1L << (comp * 4)) - 1);
++  vterm_color_rgb(out, (uint8_t)(int)(values[0] * mult), (uint8_t)(int)(values[1] * mult), (uint8_t)(int)(values[2] * mult));
++  return true;
++}
++
++/* The colour a dynamic-colour OSC addresses: 0 foreground, 1 background, 2 cursor. */
++static VTermColor *termux_dynamic_color(VTermState *state, int which)
++{
++  return which == 0 ? &state->default_fg : which == 1 ? &state->default_bg : &state->termux.cursor_color;
++}
++
++static void termux_set_dynamic_color(VTermState *state, int which, const VTermColor *color)
++{
++  if(which == 0)
++    vterm_state_apply_default_colors(state, color, NULL);
++  else if(which == 1)
++    vterm_state_apply_default_colors(state, NULL, color);
++  else
++    state->termux.cursor_color = *color;
++}
++
++/* OSC 10, 11 and 12: set or query foreground, background and cursor colour, each spec taking the next one. */
++static void termux_osc_dynamic(VTermState *state, int command, const char *p, size_t len)
++{
++  int which = command - 10;
++  size_t last = 0;
++
++  for(size_t ci = 0;; ci++) {
++    bool end = ci == len;
++    if(end || p[ci] == ';') {
++      if(ci - last == 1 && p[last] == '?') {
++        VTermColor *c = termux_dynamic_color(state, which);
++        char reply[64];
++        int n = snprintf(reply, sizeof(reply), "\x1b]%d;rgb:%04x/%04x/%04x%s", command,
++            (65535 * c->rgb.red) / 255, (65535 * c->rgb.green) / 255, (65535 * c->rgb.blue) / 255,
++            state->vt->parser.string_bel ? "\x07" : "\x1b\\");
++        vterm_push_output_bytes(state->vt, reply, n);
++      }
++      else {
++        VTermColor parsed;
++        if(termux_parse_color(p + last, ci - last, &parsed))
++          termux_set_dynamic_color(state, which, &parsed);
++      }
++      which++;
++      if(end || which > 2 || ++ci >= len)
++        break;
++      last = ci;
++    }
++  }
++}
++
++static void termux_reset_color(VTermState *state, long index)
++{
++  if(index >= 0 && index < 16)
++    state->colors[index] = state->termux.base_palette[index];
++  else if(index >= 16 && index < 256)
++    state->termux.palette_ext_set[index - 16] = false;
++  else if(index == 256)
++    vterm_state_apply_default_colors(state, &state->termux.base_fg, NULL);
++  else if(index == 257)
++    vterm_state_apply_default_colors(state, NULL, &state->termux.base_bg);
++  else if(index == 258)
++    vterm_color_rgb(&state->termux.cursor_color, 255, 255, 255);
++}
++
++/* OSC 4: "index;spec" pairs. The official emulator does not answer a "?" here, so neither do we. */
++static void termux_osc4(VTermState *state, const char *p, size_t len)
++{
++  long index = -1;
++  long pair_start = -1;
++
++  for(size_t i = 0;; i++) {
++    bool end = i == len;
++    char b = end ? ';' : p[i];
++    if(b == ';') {
++      if(pair_start < 0)
++        pair_start = (long)i + 1;
++      else {
++        if(index < 0 || index > 255)
++          return;
++        VTermColor c;
++        if(termux_parse_color(p + pair_start, i - pair_start, &c)) {
++          if(index < 16)
++            state->colors[index] = c;
++          else {
++            state->termux.palette_ext[index - 16] = c;
++            state->termux.palette_ext_set[index - 16] = true;
++          }
++        }
++        index = -1;
++        pair_start = -1;
++      }
++    }
++    else if(pair_start >= 0) {
++      // inside the colour spec
++    }
++    else if(b >= '0' && b <= '9') {
++      index = (index < 0 ? 0 : index * 10) + (b - '0');
++      if(index > 100000)
++        index = 100000;
++    }
++    else
++      return;
++    if(end)
++      break;
++  }
++}
++
++/* OSC 104: reset the listed palette entries, or everything when none is listed. */
++static void termux_osc104(VTermState *state, const char *p, size_t len)
++{
++  if(len == 0) {
++    for(long i = 0; i <= 258; i++)
++      termux_reset_color(state, i);
++    return;
++  }
++
++  size_t last = 0;
++  for(size_t ci = 0;; ci++) {
++    bool end = ci == len;
++    if(end || p[ci] == ';') {
++      long v = 0;
++      if(ci == last)
++        return;
++      for(size_t k = last; k < ci; k++) {
++        if(p[k] < '0' || p[k] > '9')
++          return;
++        v = v * 10 + (p[k] - '0');
++        if(v > 100000)
++          v = 100000;
++      }
++      termux_reset_color(state, v);
++      if(end)
++        break;
++      ci++;
++      last = ci;
++    }
++  }
++}
++
++/* The commands the official emulator reads as a whole string. */
++static bool termux_collects(int command)
++{
++  switch(command) {
++    case 0: case 1: case 2:
++    case 4: case 10: case 11: case 12:
++    case 104: case 110: case 111: case 112: case 119:
++      return true;
++  }
++  return false;
++}
++
++static size_t termux_utf16_units(const char *s, size_t len)
++{
++  size_t units = 0;
++  for(size_t i = 0; i < len; i++) {
++    unsigned char c = (unsigned char)s[i];
++    if((c & 0xC0) == 0x80)
++      continue;
++    units += c >= 0xF0 ? 2 : 1;
++  }
++  return units;
++}
++
++static size_t termux_digits(int command)
++{
++  size_t n = 1;
++  while(command >= 10) {
++    command /= 10;
++    n++;
++  }
++  return n;
++}
++
++/* The host refreshes its colour copies after a colour command; it is told with an empty OSC string. */
++static void termux_notify_colors(VTermState *state, int command)
++{
++  if(state->fallbacks && state->fallbacks->osc) {
++    VTermStringFragment none = { .str = "", .len = 0, .initial = true, .final = true };
++    (*state->fallbacks->osc)(command, none, state->fbdata);
++  }
++}
++
++static void termux_dispatch_osc(VTermState *state, int command, const char *p, size_t len)
++{
++  switch(command) {
++    case 0: case 1: case 2:
++      termux_take_title(state, termux_dup(state, p, len));
++      break;
++    case 4:
++      termux_osc4(state, p, len);
++      break;
++    case 10: case 11: case 12:
++      termux_osc_dynamic(state, command, p, len);
++      break;
++    case 104:
++      termux_osc104(state, p, len);
++      break;
++    case 110: case 111: case 112:
++      termux_reset_color(state, 256 + command - 110);
++      break;
++    case 119:
++      break;
++  }
++
++  if(command == 4 || (command >= 10 && command <= 12) || command == 104 || (command >= 110 && command <= 112))
++    termux_notify_colors(state, command);
++}
++
++/* Returns true when the command was taken. */
++static bool termux_osc(VTermState *state, int command, VTermStringFragment frag)
++{
++  if(!termux_collects(command))
++    return false;
++
++  if(frag.initial) {
++    state->termux.osc_len = 0;
++    state->termux.osc_utf16 = 0;
++    state->termux.osc_overflow = false;
++  }
++
++  if(!state->termux.osc_overflow) {
++    state->termux.osc_utf16 += termux_utf16_units(frag.str, frag.len);
++    if(termux_digits(command) + 1 + state->termux.osc_utf16 > TERMUX_OSC_MAX) {
++      // The official emulator drops the whole string once it is too long.
++      state->termux.osc_overflow = true;
++    }
++    else if(frag.len) {
++      if(state->termux.osc_len + frag.len + 1 > state->termux.osc_cap) {
++        size_t cap = (state->termux.osc_len + frag.len + 1) * 2;
++        char *grown = vterm_allocator_malloc(state->vt, cap);
++        if(state->termux.osc_len)
++          memcpy(grown, state->termux.osc_buf, state->termux.osc_len);
++        vterm_allocator_free(state->vt, state->termux.osc_buf);
++        state->termux.osc_buf = grown;
++        state->termux.osc_cap = cap;
++      }
++      memcpy(state->termux.osc_buf + state->termux.osc_len, frag.str, frag.len);
++      state->termux.osc_len += frag.len;
++    }
++  }
++
++  if(frag.final && !state->termux.osc_overflow) {
++    if(state->termux.osc_buf)
++      state->termux.osc_buf[state->termux.osc_len] = 0;
++    termux_dispatch_osc(state, command, state->termux.osc_buf ? state->termux.osc_buf : "", state->termux.osc_len);
++  }
++  return true;
++}
++
++/* DECSET and DECRST for the modes where the official emulator differs. Returns true when handled. */
++static bool termux_set_dec_mode(VTermState *state, int num, int val)
++{
++  switch(num) {
++    case 66: // DECNKM, the same flag as ESC = and ESC >
++      state->mode.keypad = val;
++      return true;
++
++    case 1000:
++    case 1002:
++      // Two bits that exclude each other when set, and that reset one at a time.
++      if(num == 1000) {
++        state->termux.mouse_click = val;
++        if(val) state->termux.mouse_drag = false;
++      }
++      else {
++        state->termux.mouse_drag = val;
++        if(val) state->termux.mouse_click = false;
++      }
++      settermprop_int(state, VTERM_PROP_MOUSE,
++          state->termux.mouse_drag  ? VTERM_PROP_MOUSE_DRAG :
++          state->termux.mouse_click ? VTERM_PROP_MOUSE_CLICK : VTERM_PROP_MOUSE_NONE);
++      return true;
++
++    case 1003: // not a mode there: no motion reports
++    case 1005:
++    case 1015:
++      return true;
++
++    case 1004: // remembered for DECRQM, but no focus events are ever sent
++      state->mode.report_focus = val;
++      return true;
++  }
++  return false;
++}
++
++/* DECRQM for the modes where the official emulator differs. Returns true when answered. */
++static bool termux_request_dec_mode(VTermState *state, int num)
++{
++  int reply;
++  switch(num) {
++    case 66: reply = state->mode.keypad ? 1 : 2; break;
++    case 1000: reply = state->termux.mouse_click ? 1 : 2; break;
++    case 1002: reply = state->termux.mouse_drag ? 1 : 2; break;
++    case 1003:
++    case 1005:
++    case 1015: reply = 0; break;
++    default: return false;
++  }
++  vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "?%d;%d$y", num, reply);
++  return true;
++}
++
+ static void set_dec_mode(VTermState *state, int num, int val)
+ {
++  if(state->termux.on && termux_set_dec_mode(state, num, val))
++    return;
++
+   switch(num) {
+   case 1:
+     state->mode.cursor = val;
+@@ -861,6 +1347,9 @@ static void request_dec_mode(VTermState *state, int num)
+ {
+   int reply;
+ 
++  if(state->termux.on && termux_request_dec_mode(state, num))
++    return;
++
+   switch(num) {
+     case 1:
+       reply = state->mode.cursor;
+@@ -878,10 +1367,6 @@ static void request_dec_mode(VTermState *state, int num)
+       reply = state->mode.autowrap;
+       break;
+ 
+-    case 12:
+-      reply = state->mode.cursor_blink;
+-      break;
+-
+     case 25:
+       reply = state->mode.cursor_visible;
+       break;
+@@ -918,7 +1403,9 @@ static void request_dec_mode(VTermState *state, int num)
+       reply = state->mouse_protocol == MOUSE_RXVT;
+       break;
+ 
++    case 47:
+     case 1047:
++    case 1049:
+       reply = state->mode.alt_screen;
+       break;
+ 
+@@ -993,6 +1480,11 @@ static int on_csi(const char *leader, const long args[], int argcount, const cha
+ #define LEADER(l,b) ((l << 8) | b)
+ #define INTERMED(i,b) ((i << 16) | b)
+ 
++  if(state->termux.on && command == 't' && !leader_byte && !intermed_byte) {
++    termux_window_op(state, CSI_ARG_OR(args[0], 0));
++    return 1;
++  }
++
+   switch(intermed_byte << 16 | leader_byte << 8 | command) {
+   case 0x40: // ICH - ECMA-48 8.3.64
+     count = CSI_ARG_COUNT(args[0]);
+@@ -1273,11 +1765,11 @@ static int on_csi(const char *leader, const long args[], int argcount, const cha
+     val = CSI_ARG_OR(args[0], 0);
+     if(val == 0)
+       // DEC VT100 response
+-      vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "?1;2c");
++      vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "?64;1;2;4;6;9;15;18;21;22c");
+     break;
+ 
+   case LEADER('>', 0x63): // DEC secondary Device Attributes
+-    vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, ">%d;%d;%dc", 0, 100, 0);
++    vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, ">41;320;0c");
+     break;
+ 
+   case 0x64: // VPA - ECMA-48 8.3.158
+@@ -1399,6 +1891,10 @@ static int on_csi(const char *leader, const long args[], int argcount, const cha
+     {
+       char *qmark = (leader_byte == '?') ? "?" : "";
+ 
++      // The official emulator answers only DECXCPR to a DEC-specific status report.
++      if(state->termux.on && qmark[0] && val != 6)
++        break;
++
+       switch(val) {
+       case 0: case 1: case 2: case 3: case 4:
+         // ignore - these are replies
+@@ -1407,7 +1903,10 @@ static int on_csi(const char *leader, const long args[], int argcount, const cha
+         vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "%s0n", qmark);
+         break;
+       case 6: // CPR - cursor position report
+-        vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "%s%d;%dR", qmark, state->pos.row + 1, state->pos.col + 1);
++        if(qmark[0])
++          vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "%s%d;%d;1R", qmark, state->pos.row + 1, state->pos.col + 1);
++        else
++          vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "%d;%dR", state->pos.row + 1, state->pos.col + 1);
+         break;
+       }
+     }
+@@ -1423,7 +1922,9 @@ static int on_csi(const char *leader, const long args[], int argcount, const cha
+     break;
+ 
+   case LEADER('>', 0x71): // XTVERSION - xterm query version string
+-    request_version_string(state);
++    // The official emulator has no version string to give.
++    if(!state->termux.on)
++      request_version_string(state);
+     break;
+ 
+   case INTERMED(' ', 0x71): // DECSCUSR - DEC set cursor shape
+@@ -1641,6 +2142,14 @@ static void osc_selection(VTermState *state, VTermStringFragment frag)
+   if(frag.initial) {
+     state->tmp.selection.mask = 0;
+     state->tmp.selection.state = SELECTION_INITIAL;
++    state->termux.sel_utf16 = 0;
++  }
++
++  if(state->termux.on) {
++    // The official emulator drops an OSC 52 string longer than its limit, "52;" included.
++    state->termux.sel_utf16 += termux_utf16_units(frag.str, frag.len);
++    if(3 + state->termux.sel_utf16 > TERMUX_OSC52_MAX)
++      state->tmp.selection.state = SELECTION_INVALID;
+   }
+ 
+   while(!state->tmp.selection.state && frag.len) {
+@@ -1775,6 +2284,20 @@ static void osc_selection(VTermState *state, VTermStringFragment frag)
+         }
+       }
+ 
++      if(!frag.len && frag.final && state->termux.on && (n == 2 || n == 3)) {
++        // The official emulator's decoder takes an unpadded last group: two characters are one byte, three are two.
++        if(n == 2) {
++          buffer[0] = (x >> 4) & 0xFF;
++          buffer += 1, bufcur += 1;
++        }
++        else {
++          buffer[0] = (x >> 10) & 0xFF;
++          buffer[1] = (x >>  2) & 0xFF;
++          buffer += 2, bufcur += 2;
++        }
++        n = 0;
++      }
++
+       if(!frag.len || (state->selection.buflen - bufcur) < 3) {
+         if(bufcur) {
+           (*state->selection.callbacks->set)(state->tmp.selection.mask, (VTermStringFragment){
+@@ -1801,6 +2324,9 @@ static int on_osc(int command, VTermStringFragment frag, void *user)
+   VTermState *state = user;
+   state->combine_valid = 0;
+ 
++  if(state->termux.on && termux_osc(state, command, frag))
++    return 1;
++
+   switch(command) {
+     case 0:
+       settermprop_string(state, VTERM_PROP_ICONNAME, frag);
+@@ -1849,6 +2375,10 @@ static void request_status_string(VTermState *state, VTermStringFragment frag)
+   if(!frag.final)
+     return;
+ 
++  // The official emulator answers DECSCL only; every other request gets no reply at all.
++  if(state->termux.on && (tmp[0] | tmp[1]<<8 | tmp[2]<<16) != ('\"' | ('p'<<8)))
++    return;
++
+   switch(tmp[0] | tmp[1]<<8 | tmp[2]<<16) {
+     case 'm': {
+       // Query SGR
+@@ -1912,6 +2442,11 @@ static void request_status_string(VTermState *state, VTermStringFragment frag)
+       vterm_push_output_sprintf_str(vt, C1_DCS, true,
+           "1$r%d\"q", state->protected_cell ? 1 : 2);
+       return;
++
++    case '\"'|('p'<<8):
++      // Query DECSCL: the conformance level the official Termux emulator reports (VT420, 7-bit).
++      vterm_push_output_sprintf_str(vt, C1_DCS, true, "1$r64;1\"p");
++      return;
+   }
+ 
+   vterm_push_output_sprintf_str(state->vt, C1_DCS, true, "0$r");
+@@ -2124,7 +2659,16 @@ void vterm_state_reset(VTermState *state, int hard)
+   state->scrollregion_left = 0;
+   state->scrollregion_right = -1;
+ 
++  if(hard && state->termux.on) {
++    // RIS puts the colours back to the host's, as it does in the official emulator.
++    for(long i = 0; i <= 258; i++)
++      termux_reset_color(state, i);
++    termux_notify_colors(state, 104);
++  }
++
+   state->mode.keypad          = 0;
++  state->termux.mouse_click   = false;
++  state->termux.mouse_drag    = false;
+   state->mode.cursor          = 0;
+   state->mode.autowrap        = 1;
+   state->mode.insert          = 0;
+@@ -2293,13 +2837,13 @@ int vterm_state_set_termprop(VTermState *state, VTermProp prop, VTermValue *val)
+ 
+ void vterm_state_focus_in(VTermState *state)
+ {
+-  if(state->mode.report_focus)
++  if(state->mode.report_focus && !state->termux.on)
+     vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "I");
+ }
+ 
+ void vterm_state_focus_out(VTermState *state)
+ {
+-  if(state->mode.report_focus)
++  if(state->mode.report_focus && !state->termux.on)
+     vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "O");
+ }
+ 
+diff --git a/lib/src/main/cpp/libvterm/src/vterm_internal.h b/lib/src/main/cpp/libvterm/src/vterm_internal.h
+index 03129de..6361a12 100644
+--- a/lib/src/main/cpp/libvterm/src/vterm_internal.h
++++ b/lib/src/main/cpp/libvterm/src/vterm_internal.h
+@@ -101,6 +101,34 @@ struct VTermState
+ 
+   enum { MOUSE_X10, MOUSE_UTF8, MOUSE_SGR, MOUSE_RXVT } mouse_protocol;
+ 
++  /* Session compatibility with the official Termux emulator (vterm_state_set_termux).
++   * Everything here is inert while "on" is false. */
++  struct {
++    bool on;
++    bool mouse_click;           /* DECSET 1000 and 1002 are two independent bits there */
++    bool mouse_drag;
++    VTermColor cursor_color;    /* OSC 12 */
++    VTermColor base_fg;         /* what OSC 110 and 111 restore: the host's own colours */
++    VTermColor base_bg;
++    VTermColor base_palette[16];
++    VTermColor palette_ext[240]; /* OSC 4 for colours 16 to 255 */
++    bool palette_ext_set[240];
++    char *title;                /* the last title, NULL before the first one */
++    char *title_stack[20];      /* CSI 22 t; entries may be NULL */
++    int title_stack_len;
++    char *osc_buf;              /* a whole OSC string, collected for the commands that need it */
++    size_t osc_len;
++    size_t osc_cap;
++    bool osc_overflow;
++    size_t osc_utf16;           /* length in UTF-16 units, the unit the official limit counts */
++    size_t sel_utf16;           /* the same for OSC 52 */
++    int cell_width;
++    int cell_height;
++    int area_width;
++    int area_height;
++  } termux;
++
++
+   /* Last glyph output, for Unicode recombining purposes */
+   uint32_t *combine_chars;
+   int combine_count;
+@@ -241,6 +269,10 @@ struct VTerm
+ 
+     bool string_initial;
+ 
++    /* How the last finished string ended: BEL (true) or ST (false). The Termux
++     * compatibility replies to OSC colour queries end the way the query did. */
++    bool string_bel;
++
+     bool emit_nul;
+   } parser;
+ 
+@@ -284,6 +316,7 @@ void vterm_push_output_sprintf_str(VTerm *vt, unsigned char ctrl, bool term, con
+ void vterm_state_free(VTermState *state);
+ 
+ void vterm_state_newpen(VTermState *state);
++void vterm_state_apply_default_colors(VTermState *state, const VTermColor *default_fg, const VTermColor *default_bg);
+ void vterm_state_resetpen(VTermState *state);
+ void vterm_state_setpen(VTermState *state, const long args[], int argcount);
+ int  vterm_state_getpen(VTermState *state, long args[], int argcount);
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalCallbacks.kt b/lib/src/main/java/org/connectbot/terminal/TerminalCallbacks.kt
+index 5687627..b7279e3 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalCallbacks.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalCallbacks.kt
+@@ -34,6 +34,13 @@ internal interface TerminalCallbacks {
+     fun onImageEdit(kind: Int, top: Int, bottom: Int, left: Int, right: Int, downward: Int, rightward: Int) = Unit
+     fun onImageQuery(query: Int) = Unit
+ 
++    /**
++     * A Termux session's colour command (OSC 10, 11, 104, 110, 111) changed the default colours;
++     * the native side has applied it already and reports the result as ARGB. Called only in a
++     * session set with [TerminalNative.setTermux].
++     */
++    fun onDefaultColors(foreground: Int, background: Int) = Unit
++
+     /** Fixed 64 KiB Kotlin-owned scratch, reused across callbacks within one native call. */
+     fun cellBuffer(): java.nio.ByteBuffer
+ 
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+index 9bd8522..e582e12 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+@@ -284,6 +284,8 @@ class TerminalEmulatorFactory {
+          *                     the corresponding bright palette color (8–15), matching xterm's
+          *                     default boldColors behavior. Defaults to true.
+          * @param inlineImages Policy for accepting iTerm2 and Kitty inline images. Defaults to off.
++         * @param termux Whether the terminal answers and behaves like the official Termux emulator
++         *               (see [TerminalNative.setTermux]) instead of libvterm's own way. Defaults to false.
+          */
+         fun create(
+             looper: Looper = Looper.getMainLooper(),
+@@ -299,6 +301,7 @@ class TerminalEmulatorFactory {
+             autoDetectUrls: Boolean = false,
+             boldAsBright: Boolean = true,
+             inlineImages: InlineImages = InlineImages.Off,
++            termux: Boolean = false,
+         ): TerminalEmulator = TerminalEmulatorImpl(
+             looper = looper,
+             initialRows = initialRows,
+@@ -313,6 +316,7 @@ class TerminalEmulatorFactory {
+             autoDetectUrls = autoDetectUrls,
+             boldAsBright = boldAsBright,
+             inlineImages = inlineImages,
++            termux = termux,
+         )
+     }
+ }
+@@ -363,6 +367,7 @@ internal class TerminalEmulatorImpl(
+     override val autoDetectUrls: Boolean = false,
+     override val boldAsBright: Boolean = true,
+     inlineImages: InlineImages = InlineImages.Off,
++    private val termux: Boolean = false,
+ ) : TerminalEmulator,
+     TerminalCallbacks {
+ 
+@@ -470,6 +475,7 @@ internal class TerminalEmulatorImpl(
+         checkNotClosed()
+         require(width > 0 && height > 0)
+         imageStore.updateCellSize(width, height)
++        if (termux) terminalNative.setPixelMetrics(width, height, publishedDimensions.widthPixels, publishedDimensions.heightPixels)
+         propertyChanged = true
+         requestProcessPendingUpdatesLocked()
+     }
+@@ -495,6 +501,15 @@ internal class TerminalEmulatorImpl(
+         }
+     }
+ 
++    override fun onDefaultColors(foreground: Int, background: Int) {
++        // A callback of the native side: only this emulator's own colour copies change here.
++        synchronized(damageLock) {
++            currentDefaultForeground = Color(foreground)
++            currentDefaultBackground = Color(background)
++            invalidateDisplay()
++        }
++    }
++
+     override fun onImageQuery(query: Int) {
+         val response = when (query) {
+             // 14 asks for the text area in pixels: report the measured viewport once
+@@ -602,6 +617,10 @@ internal class TerminalEmulatorImpl(
+             native.apply {
+                 resize(initialRows, initialCols)
+                 setDefaultColors(currentDefaultForeground.toArgb(), currentDefaultBackground.toArgb())
++                if (termux) {
++                    setTermux(true)
++                    setPixelMetrics(imageStore.cellWidth, imageStore.cellHeight, 0, 0)
++                }
+                 if (setBoldHighbright(boldAsBright) != 0) {
+                     logger.error("Failed to set boldAsBright=$boldAsBright")
+                 }
+@@ -733,6 +752,7 @@ internal class TerminalEmulatorImpl(
+             invalidateDisplay(forceReschedule = holdAltShrink)
+         }
+         publishedDimensions = resized
++        if (termux) terminalNative.setPixelMetrics(imageStore.cellWidth, imageStore.cellHeight, widthPixels, heightPixels)
+ 
+         // Resize callback - post to handler to avoid blocking native thread
+         postCallback { onResize?.invoke(resized) }
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt b/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt
+index 39cdecc..602b9c4 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt
+@@ -201,6 +201,18 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
+      * @param enabled true to enable bold-as-bright, false to disable
+      * @return 0 on success, -1 on error
+      */
++    /**
++     * Makes the terminal answer and behave like the official Termux emulator: DECSET 1003, 1005
++     * and 1015 are not modes, no focus events are sent, CSI t and the OSC colour queries are
++     * answered as it does, DECRQSS answers only DECSCL, the window title has its stack, and an
++     * OSC 52 string longer than its limit is dropped. Meant to be set once, before any output.
++     */
++    fun setTermux(enabled: Boolean): Int = withNative { nativeSetTermux(nativePtr, checkNotNull(callbacks), enabled) }
++
++    /** Cell size and text area in pixels, for the CSI 14 t and CSI 16 t answers of a Termux session. */
++    fun setPixelMetrics(cellWidth: Int, cellHeight: Int, areaWidth: Int, areaHeight: Int): Int =
++        withNative { nativeSetPixelMetrics(nativePtr, checkNotNull(callbacks), cellWidth, cellHeight, areaWidth, areaHeight) }
++
+     fun setBoldHighbright(enabled: Boolean): Int = withNative { nativeSetBoldHighbright(nativePtr, checkNotNull(callbacks), enabled) }
+ 
+     /**
+@@ -246,6 +258,8 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
+     private external fun nativeGetCells(ptr: Long, callbacks: TerminalCallbacks, buffer: ByteBuffer, requests: Int, compact: Boolean): Int
+     private external fun nativeSetPaletteColors(ptr: Long, callbacks: TerminalCallbacks, colors: IntArray, count: Int): Int
+     private external fun nativeSetDefaultColors(ptr: Long, callbacks: TerminalCallbacks, fgColor: Int, bgColor: Int): Int
++    private external fun nativeSetTermux(ptr: Long, callbacks: TerminalCallbacks, enabled: Boolean): Int
++    private external fun nativeSetPixelMetrics(ptr: Long, callbacks: TerminalCallbacks, cellWidth: Int, cellHeight: Int, areaWidth: Int, areaHeight: Int): Int
+     private external fun nativeSetBoldHighbright(ptr: Long, callbacks: TerminalCallbacks, enabled: Boolean): Int
+ 
+     companion object {

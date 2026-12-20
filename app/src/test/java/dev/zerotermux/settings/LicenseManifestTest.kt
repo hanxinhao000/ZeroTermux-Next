@@ -45,8 +45,11 @@ class LicenseManifestTest {
         return parsed!!
     }
 
+    /** Registries the APK ships; a registry marked "packaged": false is a test reference only. */
     private fun upstreamNames(): Set<String> = upstreamDir().listFiles { file -> file.extension == "json" }
-        ?.map { JSONObject(it.readText()).getString("name") }
+        ?.map { JSONObject(it.readText()) }
+        ?.filter { it.optBoolean("packaged", true) }
+        ?.map { it.getString("name") }
         ?.toSet()
         ?: emptySet()
 

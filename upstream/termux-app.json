@@ -1,0 +1,23 @@
+{
+  "name": "termux-app",
+  "purpose": {
+    "en": "Official Termux terminal emulator source at the pinned master commit, used only as the reference for JVM unit tests that compare our terminal with it; never packaged into the APK",
+    "zh": "官方 Termux 终端模拟器在固定 master 提交的源码，只作为 JVM 单元测试的对照基准（逐字节比较应答、逐码位比较宽度），不打包进 APK"
+  },
+  "license": "Apache-2.0",
+  "source": "https://github.com/termux/termux-app",
+  "homepage": "https://github.com/termux/termux-app",
+  "kind": "git-source",
+  "packaged": false,
+  "version": "master e61a5bec9c (0.119 line)",
+  "commit": "e61a5bec9cb0a4b69476c35d08381a3ab94c6c4d",
+  "tarball_sha256": "04597670ba1c4bbbf4913a1b50fc58d9d3e5e290a65c1fc20841a4da6ca7da82",
+  "outputs": [],
+  "verify": [
+    "unittest:dev.zerotermux.terminal.TermlibWidthParityTest"
+  ],
+  "notes": {
+    "en": "prepare copies the terminal-emulator module (com.termux.terminal: TerminalEmulator, WcWidth and the rest) from this commit into app/build/upstream-src/termux-app-emulator/java, and app/build.gradle.kts adds that folder to the unit-test source set only; the app's main source set never sees it, and no native code is built from it. The commit is the alignment baseline in .agent-work/design/termux-parity.md (decision D1). The module is Apache-2.0. Pinning it under upstream/ keeps the reference reproducible: an update moves the commit and the tarball hash together, and the parity tests must pass again.",
+    "zh": "prepare 把本提交的 terminal-emulator 模块（com.termux.terminal：TerminalEmulator、WcWidth 等）复制到 app/build/upstream-src/termux-app-emulator/java，app/build.gradle.kts 只把这个目录加入单元测试的源码集，应用的主源码集看不到，也不从它编译原生代码。提交即对齐基准（.agent-work/design/termux-parity.md 的决定 D1）。该模块为 Apache-2.0。锁定在 upstream/ 下使对照可以复现：更新时提交与源码包哈希一起改，对照测试必须重新通过。"
+  }
+}

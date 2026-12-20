@@ -1,0 +1,627 @@
+diff --git a/lib/src/main/cpp/Terminal.cpp b/lib/src/main/cpp/Terminal.cpp
+index 84bfd99..dd8d337 100644
+--- a/lib/src/main/cpp/Terminal.cpp
++++ b/lib/src/main/cpp/Terminal.cpp
+@@ -76,6 +76,7 @@ struct CallbackCache {
+     jmethodID imageFragmentMethod{};
+     jmethodID imageEditMethod{};
+     jmethodID imageQueryMethod{};
++    jmethodID sixelFragmentMethod{};
+     jmethodID defaultColorsMethod{};
+     jmethodID cellBufferMethod{};
+     jmethodID bufferIsReadOnlyMethod{};
+@@ -121,6 +122,7 @@ static bool initializeCallbackCache(JNIEnv* env) {
+     cache.imageFragmentMethod = env->GetMethodID(callbacksClass, "onImageFragment", "(Z[BZZII)J");
+     cache.imageEditMethod = env->GetMethodID(callbacksClass, "onImageEdit", "(IIIIIII)V");
+     cache.imageQueryMethod = env->GetMethodID(callbacksClass, "onImageQuery", "(I)V");
++    cache.sixelFragmentMethod = env->GetMethodID(callbacksClass, "onSixelFragment", "([BZZII)J");
+     cache.defaultColorsMethod = env->GetMethodID(callbacksClass, "onDefaultColors", "(II)V");
+     cache.cellBufferMethod = env->GetMethodID(callbacksClass, "cellBuffer", "()Ljava/nio/ByteBuffer;");
+     if (env->ExceptionCheck()) return false;
+@@ -185,6 +187,7 @@ Terminal::Terminal(JNIEnv* env, jobject callbacks, int rows, int cols)
+     mImageEditMethod = cache.imageEditMethod;
+     mImageQueryMethod = cache.imageQueryMethod;
+     mDefaultColorsMethod = cache.defaultColorsMethod;
++    mSixelFragmentMethod = cache.sixelFragmentMethod;
+     mCellBufferMethod = cache.cellBufferMethod;
+     mTermRectClass = cache.termRectClass;
+     mTermRectConstructor = cache.termRectConstructor;
+@@ -248,7 +251,7 @@ Terminal::Terminal(JNIEnv* env, jobject callbacks, int rows, int cols)
+         .control = termControlFallback,
+         .csi = termCsiFallback,
+         .osc = termOscFallback,
+-        .dcs = nullptr,
++        .dcs = termDcsFallback,
+         .apc = termApcFallback,
+         .pm = nullptr,
+         .sos = nullptr
+@@ -754,7 +757,7 @@ int Terminal::termOscFallback(int command, VTermStringFragment frag, void* user)
+     return term->invokeTextFragment(0, command, frag, cursor.row, cursor.col);
+ }
+ 
+-jlong Terminal::imageFragment(bool kitty, VTermStringFragment frag) {
++jlong Terminal::imageFragment(bool kitty, VTermStringFragment frag, bool sixel) {
+     JNIEnv* env = mEnv;
+     if (!env || env->ExceptionCheck()) return 0;
+     VTermPos pos{};
+@@ -767,8 +770,11 @@ jlong Terminal::imageFragment(bool kitty, VTermStringFragment frag) {
+         if (!bytes.get()) return 0;
+         if (count) env->SetByteArrayRegion(bytes, 0, count, (const jbyte*)frag.str + offset);
+         if (env->ExceptionCheck()) return 0;
+-        result = env->CallLongMethod(mCallbacks, mImageFragmentMethod, kitty, bytes.get(),
+-            frag.initial && offset == 0, frag.final && offset + count == frag.len, pos.row, pos.col);
++        const bool initial = frag.initial && offset == 0;
++        const bool final = frag.final && offset + count == frag.len;
++        result = sixel
++            ? env->CallLongMethod(mCallbacks, mSixelFragmentMethod, bytes.get(), initial, final, pos.row, pos.col)
++            : env->CallLongMethod(mCallbacks, mImageFragmentMethod, kitty, bytes.get(), initial, final, pos.row, pos.col);
+         if (env->ExceptionCheck()) return 0;
+         offset += count;
+     } while (offset < frag.len);
+@@ -783,12 +789,27 @@ jlong Terminal::imageFragment(bool kitty, VTermStringFragment frag) {
+         int rows = (result >> 32) & 0xffff;
+         int cols = (result >> 1) & 0xffff;
+         mReservingImage = true;
+-        vterm_state_place_image(vterm_obtain_state(mVt), rows, cols, result & 1);
++        if (result & (1LL << 48)) {
++            vterm_state_place_sixel(vterm_obtain_state(mVt), rows, cols, result & 1);
++        } else {
++            vterm_state_place_image(vterm_obtain_state(mVt), rows, cols, result & 1);
++        }
+         mReservingImage = false;
+     }
+     return result;
+ }
+ 
++// DCS P1;P2;P3 q <data> ST is a Sixel picture, as the official emulator reads it: any digits and
++// semicolons before the q. Everything else that reaches here is not ours.
++int Terminal::termDcsFallback(const char* command, size_t commandLength, VTermStringFragment frag, void* user) {
++    if (commandLength == 0 || command[commandLength - 1] != 'q') return 0;
++    for (size_t i = 0; i + 1 < commandLength; ++i) {
++        if (command[i] != ';' && (command[i] < '0' || command[i] > '9')) return 0;
++    }
++    static_cast<Terminal*>(user)->imageFragment(false, frag, true);
++    return 1;
++}
++
+ int Terminal::termApcFallback(VTermStringFragment frag, void* user) {
+     // The official emulator parses and ignores APC, Kitty graphics included, and so does not answer a query.
+     if (static_cast<Terminal*>(user)->mTermux) return 1;
+diff --git a/lib/src/main/cpp/Terminal.h b/lib/src/main/cpp/Terminal.h
+index 10da456..56524fb 100644
+--- a/lib/src/main/cpp/Terminal.h
++++ b/lib/src/main/cpp/Terminal.h
+@@ -132,13 +132,15 @@ private:
+     static int termImageScroll(VTermRect rect, int downward, int rightward, void* user);
+     static int termImageClear(void* user);
+     int imageEdit(int kind, VTermRect rect, int downward = 0, int rightward = 0);
+-    jlong imageFragment(bool kitty, VTermStringFragment frag);
++    jlong imageFragment(bool kitty, VTermStringFragment frag, bool sixel = false);
+     bool mReservingImage = false;
+     bool mOsc1337Image = false;
+     jmethodID mImageFragmentMethod{};
+     jmethodID mImageEditMethod{};
+     jmethodID mImageQueryMethod{};
+     jmethodID mDefaultColorsMethod{};
++    jmethodID mSixelFragmentMethod{};
++    static int termDcsFallback(const char* command, size_t commandLength, VTermStringFragment frag, void* user);
+     bool mTermux = false;
+ 
+     // libvterm selection callbacks for OSC 52 clipboard. Same no-synchronous-
+diff --git a/lib/src/main/cpp/libvterm/include/vterm.h b/lib/src/main/cpp/libvterm/include/vterm.h
+index c90f7ff..d538e6c 100644
+--- a/lib/src/main/cpp/libvterm/include/vterm.h
++++ b/lib/src/main/cpp/libvterm/include/vterm.h
+@@ -569,6 +569,9 @@ typedef struct {
+ /* Reserve inline image cells without recursively entering the input parser. */
+ void vterm_state_place_image(VTermState *state, int rows, int cols, int reserve);
+ 
++/* Like vterm_state_place_image, but the cursor ends below the picture, in the column it began. */
++void vterm_state_place_sixel(VTermState *state, int rows, int cols, int reserve);
++
+ VTermScreen *vterm_obtain_screen(VTerm *vt);
+ 
+ void  vterm_screen_set_callbacks(VTermScreen *screen, const VTermScreenCallbacks *callbacks, void *user);
+diff --git a/lib/src/main/cpp/libvterm/src/parser.c b/lib/src/main/cpp/libvterm/src/parser.c
+index 1a4c416..5a78245 100644
+--- a/lib/src/main/cpp/libvterm/src/parser.c
++++ b/lib/src/main/cpp/libvterm/src/parser.c
+@@ -112,6 +112,20 @@ static void do_escape(VTerm *vt, char command)
+   DEBUG_LOG("libvterm: Unhandled escape ESC 0x%02x\n", command);
+ }
+ 
++/* DCS P1;P2;P3 q: digits and semicolons, then q. */
++static bool dcs_is_sixel(const VTerm *vt)
++{
++  int len = vt->parser.v.dcs.commandlen;
++  if(len < 1 || vt->parser.v.dcs.command[len - 1] != 'q')
++    return false;
++  for(int i = 0; i < len - 1; i++) {
++    char c = vt->parser.v.dcs.command[i];
++    if(c != ';' && (c < '0' || c > '9'))
++      return false;
++  }
++  return true;
++}
++
+ static void string_fragment(VTerm *vt, const char *str, size_t len, bool final)
+ {
+   VTermStringFragment frag = {
+@@ -228,6 +242,10 @@ size_t vterm_input_write(VTerm *vt, const char *bytes, size_t len)
+             IS_STRING_STATE()) {
+       // fallthrough
+     }
++    else if(c < 0x20 && vt->parser.state == DCS && vt->state && vt->state->termux.on && dcs_is_sixel(vt)) {
++      // In a Sixel string the official Termux emulator takes every character but ESC as data, line breaks
++      // and tabs included: they stay in the string, and the Sixel decoder reads them as it does there.
++    }
+     else if(c < 0x20) { // other C0
+       if(vt->parser.state == SOS)
+         continue; // All other C0s permitted in SOS
+diff --git a/lib/src/main/cpp/libvterm/src/state.c b/lib/src/main/cpp/libvterm/src/state.c
+index 4c7e25c..ec3800a 100644
+--- a/lib/src/main/cpp/libvterm/src/state.c
++++ b/lib/src/main/cpp/libvterm/src/state.c
+@@ -229,6 +229,18 @@ void vterm_state_place_image(VTermState *state, int rows, int cols, int reserve)
+   updatecursor(state, &oldpos, 1);
+ }
+ 
++void vterm_state_place_sixel(VTermState *state, int rows, int cols, int reserve)
++{
++  int left = state->pos.col;
++  vterm_state_place_image(state, rows, cols, reserve);
++
++  VTermPos oldpos = state->pos;
++  linefeed(state);
++  state->pos.col = left;
++  state->combine_valid = 0;
++  updatecursor(state, &oldpos, 1);
++}
++
+ static void set_col_tabstop(VTermState *state, int col)
+ {
+   unsigned char mask = 1 << (col & 7);
+diff --git a/lib/src/main/java/org/connectbot/terminal/InlineImageProtocol.kt b/lib/src/main/java/org/connectbot/terminal/InlineImageProtocol.kt
+index 6185f7c..5c4e4d4 100644
+--- a/lib/src/main/java/org/connectbot/terminal/InlineImageProtocol.kt
++++ b/lib/src/main/java/org/connectbot/terminal/InlineImageProtocol.kt
+@@ -17,6 +17,9 @@ import kotlin.math.ceil
+ import kotlin.math.max
+ import kotlin.math.min
+ 
++/** Set in the placement result of a Sixel picture: the cursor goes below it, not beside it. */
++internal const val SIXEL_BELOW = 1L shl 48
++
+ private val logger = LoggerFactory.getLogger("org.connectbot.terminal.InlineImageProtocol")
+ 
+ /** OSC/APC parser. Headers are small; binary payloads never pass through a String. */
+@@ -114,6 +117,7 @@ internal class InlineImageProtocol(
+ 
+     fun reset() {
+         abortUpload()
++        sixelData = null
+         header = StringBuilder()
+         keys = emptyMap()
+         command = ""
+@@ -275,6 +279,91 @@ internal class InlineImageProtocol(
+         return ImageSource(bytes, width, height, format, mime, frames, transfer.consent)
+     }
+ 
++    private var sixelData: java.io.ByteArrayOutputStream? = null
++    private var sixelRow = 0
++    private var sixelCol = 0
++
++    /**
++     * `DCS q` data of a Sixel picture, in pieces: collected until the string ends, then decoded
++     * and placed like an iTerm2 image, except that the cursor ends up below the picture in
++     * the column the picture began (the result carries [SIXEL_BELOW], see Terminal.cpp).
++     */
++    fun acceptSixel(data: ByteArray, initial: Boolean, final: Boolean, cursorRow: Int, cursorCol: Int): Long {
++        if (initial) {
++            sixelData = java.io.ByteArrayOutputStream()
++            sixelRow = cursorRow
++            sixelCol = cursorCol
++        }
++        val collected = sixelData ?: return 0
++        if (!enabled) {
++            sixelData = null
++            return 0
++        }
++        if (collected.size() + data.size > store.limits.uploadBytes) {
++            logger.warn("Rejected Sixel image: E2BIG:image upload exceeds limit")
++            sixelData = null
++            return 0
++        }
++        collected.write(data)
++        if (!final) return 0
++        sixelData = null
++        try {
++            val image = SixelDecoder.decode(
++                collected.toByteArray(), collected.size(), store.cellWidth, store.cellHeight,
++                (store.cols - sixelCol).coerceAtLeast(1), store.limits.maxPixels.toLong(),
++            ) ?: return 0
++            require(image.width <= store.limits.maxDimension && image.height <= store.limits.maxDimension) { "E2BIG:invalid image dimensions" }
++            require(store.placements.size < store.limits.maxPlacements) { "ENOSPC:too many placements" }
++            val consent = consentGate?.request(
++                InlineImageRequest(
++                    protocol = InlineImageProtocolType.SIXEL,
++                    action = "DCS",
++                    pixelWidth = image.width,
++                    pixelHeight = image.height,
++                ),
++            )
++            val builder = ImageBytes.Builder(store.limits.uploadBytes) { count ->
++                store.reserveUpload(count)
++                reserved += count
++            }
++            val deflater = Deflater()
++            try {
++                DeflaterOutputStream(builder, deflater, ImageBytes.CHUNK).use { out ->
++                    val row = ByteArray(image.width * 4)
++                    for (y in 0 until image.height) {
++                        for (x in 0 until image.width) {
++                            val argb = image.pixels[y * image.width + x]
++                            row[x * 4] = (argb shr 16).toByte()
++                            row[x * 4 + 1] = (argb shr 8).toByte()
++                            row[x * 4 + 2] = argb.toByte()
++                            row[x * 4 + 3] = (argb ushr 24).toByte()
++                        }
++                        out.write(row)
++                    }
++                }
++            } finally {
++                deflater.end()
++            }
++            val source = ImageSource(builder.build(), image.width, image.height, 32, null, 1, consent)
++            store.edit(TermRect(sixelRow, sixelRow + image.rows, sixelCol, sixelCol + image.columns))
++            val asset = store.add(store.allocateId(), null, ImageFrame(source, width = image.width, height = image.height))
++            store.placements.add(
++                ImagePlacement(
++                    asset, 0, sixelRow, sixelCol, image.columns, image.rows,
++                    Rect(0, 0, image.width, image.height), -1, true, store.alternate,
++                    renderWidth = image.width.toFloat() / store.cellWidth, renderHeight = image.height.toFloat() / store.cellHeight,
++                ),
++            )
++            watchConsent(asset, source)
++            abortUpload()
++            return image.movement
++        } catch (e: Exception) {
++            logger.warn("Rejected Sixel image: ${e.message}")
++            abortUpload()
++            return 0
++        }
++    }
++
+     private fun finishIterm(): Long {
+         val transfer = upload ?: return 0
+         require(transfer.iterm) { "EINVAL:unexpected FileEnd" }
+diff --git a/lib/src/main/java/org/connectbot/terminal/InlineImages.kt b/lib/src/main/java/org/connectbot/terminal/InlineImages.kt
+index d00d66f..91a125e 100644
+--- a/lib/src/main/java/org/connectbot/terminal/InlineImages.kt
++++ b/lib/src/main/java/org/connectbot/terminal/InlineImages.kt
+@@ -30,6 +30,7 @@ sealed class InlineImages {
+ enum class InlineImageProtocolType {
+     KITTY,
+     ITERM2,
++    SIXEL,
+ }
+ 
+ /** Header metadata available before any image payload is decoded. */
+diff --git a/lib/src/main/java/org/connectbot/terminal/SixelDecoder.kt b/lib/src/main/java/org/connectbot/terminal/SixelDecoder.kt
+new file mode 100644
+index 0000000..20ba48f
+--- /dev/null
++++ b/lib/src/main/java/org/connectbot/terminal/SixelDecoder.kt
+@@ -0,0 +1,278 @@
++/*
++ * Sixel decoding for ConnectBot Terminal.
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package org.connectbot.terminal
++
++/**
++ * A decoded Sixel picture: [pixels] are ARGB, row by row, [width] by [height]; it covers
++ * [columns] by [rows] cells.
++ */
++internal class SixelImage(val width: Int, val height: Int, val pixels: IntArray, val columns: Int, val rows: Int) {
++    /**
++     * What the native side takes as the result of an image fragment: the rows and columns the
++     * picture covers, [SIXEL_BELOW], and the flag that the cells are reserved.
++     */
++    val movement: Long get() = (rows.toLong() shl 32) or SIXEL_BELOW or (columns.toLong() shl 1) or 1
++}
++
++/**
++ * Reads the data of `DCS P1;P2;P3 q <data> ST` the way the official Termux emulator does
++ * (`TerminalEmulator.processSixelDcs` and `TerminalSixel`, the pinned termux-app commit), so that
++ * the same program shows the same picture in a Termux session on either terminal:
++ *
++ * - only RGB colour definitions are taken, an HLS one drops the picture; registers 16 to 255 start
++ *   out transparent; register 0 starts out black;
++ * - the picture is as wide and as high as the data written, rounded up to whole cells and cut off
++ *   at the right edge of the screen; where the data already fills whole cells, the backing buffer
++ *   as it had grown is the picture, as there;
++ * - a character that is not a sixel command makes the whole string invalid.
++ */
++internal object SixelDecoder {
++    const val MAX_REPEAT = 8192
++
++    /** The sixel specification's colours for registers 0 to 15, as the official emulator has them. */
++    private val INITIAL_COLORS = intArrayOf(
++        0xFF000000.toInt(), 0xFF3333CC.toInt(), 0xFFCC2323.toInt(), 0xFF33CC33.toInt(),
++        0xFFCC33CC.toInt(), 0xFF33CCCC.toInt(), 0xFFCCCC33.toInt(), 0xFF777777.toInt(),
++        0xFF444444.toInt(), 0xFF565699.toInt(), 0xFF994444.toInt(), 0xFF569956.toInt(),
++        0xFF995699.toInt(), 0xFF569999.toInt(), 0xFF999956.toInt(), 0xFFCCCCCC.toInt(),
++    )
++
++    private const val INITIAL_SIZE = 100
++    private const val GROW_BY = 100
++    private const val LINE = 6
++
++    private class Canvas(val maxPixels: Long) {
++        var width = INITIAL_SIZE
++        var height = INITIAL_SIZE
++        var pixels = IntArray(width * height)
++        var curX = 0
++        var curY = 0
++        var usedWidth = 0
++        var usedHeight = 0
++        val colors = IntArray(256).also { INITIAL_COLORS.copyInto(it) }
++        var color = colors[0]
++
++        /** False when the size is beyond what is allowed: the picture is then dropped. */
++        fun resizeTo(newWidth: Int, newHeight: Int): Boolean {
++            if (newWidth < 0 || newHeight < 0 || newWidth.toLong() * newHeight > maxPixels) return false
++            val grown = IntArray(newWidth * newHeight)
++            val copyWidth = minOf(width, newWidth)
++            for (y in 0 until minOf(height, newHeight)) {
++                System.arraycopy(pixels, y * width, grown, y * newWidth, copyWidth)
++            }
++            pixels = grown
++            width = newWidth
++            height = newHeight
++            return true
++        }
++
++        /** The picture's own growth to at least [w] by [h], as `TerminalSixel.resize`. */
++        fun resize(w: Int, h: Int): Boolean {
++            if (w < 1 || h < 1) return false
++            val newWidth = maxOf(w, width)
++            val newHeight = maxOf(h, height)
++            if (width < newWidth || height < newHeight) return resizeTo(newWidth, newHeight)
++            return true
++        }
++
++        fun read(code: Char, repeatCount: Int): Boolean {
++            var repeat = repeatCount
++            if (repeat > MAX_REPEAT) return false
++            if (code == '$') {
++                curX = 0
++                return true
++            }
++            if (code == '-') {
++                curX = 0
++                curY += LINE
++                return true
++            }
++            if (width < curX + repeat) {
++                val newWidth = curX + repeat + GROW_BY
++                if (newWidth < 0 || !resizeTo(newWidth, height)) return false
++            }
++            if (height < curY + LINE) {
++                val newHeight = curY + GROW_BY
++                if (newHeight < 0 || !resizeTo(width, newHeight)) return false
++            }
++            if (curX + repeat > width) repeat = width - curX
++            if (curY + LINE > height) return false
++            if (repeat > 0 && code in '?'..'~') {
++                val bits = code - '?'
++                if (curY + LINE > usedHeight) usedHeight = curY + LINE
++                while (repeat-- > 0) {
++                    for (i in 0 until LINE) {
++                        if (bits and (1 shl i) != 0) pixels[(curY + i) * width + curX] = color
++                    }
++                    curX++
++                    if (curX > usedWidth) usedWidth = curX
++                }
++            }
++            return true
++        }
++
++        fun select(register: Int) {
++            if (register in colors.indices) color = colors[register]
++        }
++
++        fun define(register: Int, r: Int, g: Int, b: Int) {
++            if (register in colors.indices) {
++                color = 0xFF000000.toInt() + (minOf(255, r * 255 / 100) shl 16) + (minOf(255, g * 255 / 100) shl 8) + minOf(255, b * 255 / 100)
++                colors[register] = color
++            }
++        }
++    }
++
++    /**
++     * Decodes [length] bytes of sixel data (what follows the final `q` of the introducer) for a
++     * picture whose top left cell has [availableColumns] cells to its right edge, cells being
++     * [cellWidth] by [cellHeight] pixels. Null when the data is invalid, asks for HLS colours, repeats
++     * more than [MAX_REPEAT] times or needs more than [maxPixels] pixels.
++     */
++    fun decode(data: ByteArray, length: Int, cellWidth: Int, cellHeight: Int, availableColumns: Int, maxPixels: Long): SixelImage? {
++        val canvas = Canvas(maxPixels)
++        var index = 0
++        var repeat = 1
++
++        fun ch(): Char = (data[index].toInt() and 0xFF).toChar()
++
++        // Collects the numbers of one command: digits and ';' only, as the official argument loops do.
++        // [trailingSeparatorIsInvalid] is the highest field index whose ';' may not be followed by a field.
++        class Args(val values: IntArray, var last: Int, var valid: Boolean)
++
++        fun readArgs(count: Int): Args {
++            val args = Args(IntArray(count), 0, true)
++            var next = false
++            while (index < length) {
++                val c = ch()
++                if (c in '0'..'9') {
++                    if (next) {
++                        args.last++
++                        next = false
++                    }
++                    if (args.last >= count) {
++                        args.valid = false
++                        return args
++                    }
++                    val value = args.values[args.last].toLong() * 10 + (c - '0')
++                    if (value > Int.MAX_VALUE) {
++                        args.valid = false
++                        return args
++                    }
++                    args.values[args.last] = value.toInt()
++                } else if (c == ';') {
++                    if (args.last == count - 1) {
++                        // The last field must not end with ';'.
++                        args.valid = false
++                        return args
++                    }
++                    next = true
++                } else {
++                    break
++                }
++                index++
++            }
++            return args
++        }
++
++        var dropped = false
++
++        while (index < length) {
++            val c = ch()
++            if (c in '?'..'~' || c == '$' || c == '-') {
++                if (!dropped && !canvas.read(c, repeat)) dropped = true
++                index++
++                repeat = 1
++            } else if (c == '#') {
++                index++
++                var register = 0L
++                while (index < length && ch() in '0'..'9') {
++                    register = register * 10 + (ch() - '0')
++                    if (register > Int.MAX_VALUE) return null
++                    index++
++                }
++                if (register > 255) return null
++                if (index == length || ch() != ';') {
++                    canvas.select(register.toInt())
++                } else {
++                    index++
++                    val args = readArgs(4)
++                    if (!args.valid) return null
++                    val v = args.values
++                    if (v[0] != 1 && v[0] != 2) return null
++                    for (i in 1..3) {
++                        val limit = if (v[0] == 1 && i == 1) 360 else 100
++                        if (v[i] < 0 || v[i] > limit) return null
++                    }
++                    if (args.last != 3) return null
++                    if (v[0] == 2) {
++                        if (!dropped) canvas.define(register.toInt(), v[1], v[2], v[3])
++                    } else {
++                        // HLS is not supported: the picture is dropped, the rest of its data is read all the same.
++                        dropped = true
++                    }
++                }
++            } else if (c == '!') {
++                index++
++                var count = 0L
++                while (index < length && ch() in '0'..'9') {
++                    count = count * 10 + (ch() - '0')
++                    if (count > Int.MAX_VALUE) return null
++                    index++
++                }
++                repeat = count.toInt()
++                if (repeat > MAX_REPEAT) {
++                    dropped = true
++                    repeat = 1
++                }
++            } else if (c == '"') {
++                index++
++                val args = readArgs(4)
++                if (!args.valid || args.last != 3) return null
++                val w = args.values[2]
++                val h = args.values[3]
++                if (w > 0 && h > 0 && !dropped && !canvas.resize(w, h)) dropped = true
++            } else if (c == ' ' || c == '\t' || c == '\n' || c == '\u000c' || c == '\r') {
++                index++
++            } else {
++                return null
++            }
++        }
++        if (dropped) return null
++        return finish(canvas, cellWidth, cellHeight, availableColumns)
++    }
++
++    /** `resizeBitmapConstrained` and `buildOrThrow` of the official emulator. */
++    private fun finish(canvas: Canvas, cellWidth: Int, cellHeight: Int, availableColumns: Int): SixelImage? {
++        var width = canvas.width
++        var height = canvas.height
++        var pixels = canvas.pixels
++        val usedWidth = canvas.usedWidth
++        val usedHeight = canvas.usedHeight
++
++        fun resized(newWidth: Int, newHeight: Int) {
++            val copy = IntArray(newWidth * newHeight)
++            val copyWidth = minOf(width, newWidth)
++            for (y in 0 until minOf(height, newHeight)) System.arraycopy(pixels, y * width, copy, y * newWidth, copyWidth)
++            pixels = copy
++            width = newWidth
++            height = newHeight
++        }
++
++        // The picture is cut or padded to whole cells and to the screen's width.
++        if (usedWidth > cellWidth * availableColumns || usedWidth % cellWidth != 0 || usedHeight % cellHeight != 0) {
++            val newWidth = minOf(cellWidth * availableColumns, ((usedWidth - 1) / cellWidth) * cellWidth + cellWidth)
++            val newHeight = ((usedHeight - 1) / cellHeight) * cellHeight + cellHeight
++            if (newWidth <= 0 || newHeight <= 0 || newWidth.toLong() * newHeight > Int.MAX_VALUE) return null
++            resized(newWidth, newHeight)
++        }
++
++        val columns = minOf(availableColumns, (width + cellWidth - 1) / cellWidth)
++        val rows = (height + cellHeight - 1) / cellHeight
++        if (columns < 1 || rows < 1) return null
++        if (columns * cellWidth < width) resized(columns * cellWidth, height)
++        return SixelImage(width, height, pixels, columns, rows)
++    }
++}
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalCallbacks.kt b/lib/src/main/java/org/connectbot/terminal/TerminalCallbacks.kt
+index b7279e3..5d864e7 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalCallbacks.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalCallbacks.kt
+@@ -34,6 +34,9 @@ internal interface TerminalCallbacks {
+     fun onImageEdit(kind: Int, top: Int, bottom: Int, left: Int, right: Int, downward: Int, rightward: Int) = Unit
+     fun onImageQuery(query: Int) = Unit
+ 
++    /** Data of a Sixel picture (`DCS q ... ST`); the result is that of [onImageFragment]. */
++    fun onSixelFragment(data: ByteArray, initial: Boolean, final: Boolean, row: Int, col: Int): Long = -1
++
+     /**
+      * A Termux session's colour command (OSC 10, 11, 104, 110, 111) changed the default colours;
+      * the native side has applied it already and reports the result as ARGB. Called only in a
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+index e582e12..a53095d 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+@@ -489,6 +489,15 @@ internal class TerminalEmulatorImpl(
+         result
+     }
+ 
++    override fun onSixelFragment(data: ByteArray, initial: Boolean, final: Boolean, row: Int, col: Int): Long = synchronized(damageLock) {
++        val result = synchronized(imageStore) {
++            imageProtocol.acceptSixel(data, initial, final, row, col)
++        }
++        propertyChanged = true
++        requestProcessPendingUpdatesLocked()
++        result
++    }
++
+     override fun onImageEdit(kind: Int, top: Int, bottom: Int, left: Int, right: Int, downward: Int, rightward: Int) {
+         synchronized(damageLock) {
+             when (kind) {

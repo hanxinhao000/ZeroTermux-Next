@@ -49,8 +49,15 @@ internal class TerminalRuntime(
     /** The session's plugin stream links; null for sessions no plugin may join (SSH). */
     private val streams: SessionStreams? = null,
     /** What the Termux environment's files say about this view; null for every other environment. */
-    termuxView: TermuxSessionView? = null,
+    private val termuxView: TermuxSessionView? = null,
 ) : AutoCloseable {
+
+    /**
+     * Whether the session is one of a Termux environment: its terminal then answers and takes
+     * modes like the official Termux emulator (decision D6 in termux-parity.md), so programs
+     * that choose by what the terminal reports behave as they do there. Fixed for its life.
+     */
+    private val termux: Boolean = termuxView != null
 
     /** Which output the display emulator is parsing right now; see [writeDisplay]. Main thread only. */
     private enum class Feed {
@@ -98,6 +105,7 @@ internal class TerminalRuntime(
         onClipboardCopy = { text -> if (feeding != Feed.Rewritten) onClipboardCopy?.invoke(text) },
         autoDetectUrls = true,
         inlineImages = InlineImages.On(),
+        termux = termux,
     ).also {
         it.applyColorScheme(
             TermuxViewColors.palette(initialColors.ansi, termuxView?.style), initialColors.foreground, initialColors.background,
@@ -194,6 +202,7 @@ internal class TerminalRuntime(
         onKeyboardInput = { bytes -> answer(bytes) },
         onBell = { onBell?.invoke() },
         onClipboardCopy = { text -> onClipboardCopy?.invoke(text) },
+        termux = termux,
     ).also {
         TermlibScrollback.set(it, scrollback)
         appliedColors?.let { colors ->
