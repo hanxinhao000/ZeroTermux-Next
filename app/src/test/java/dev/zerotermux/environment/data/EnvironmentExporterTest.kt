@@ -574,14 +574,14 @@ class EnvironmentExporterTest {
         val cIndex = tarArgs.indexOf("-C")
         assertEquals("/data/data/com.termux/files", tarArgs[cIndex + 1])
         assertEquals(
-            listOf("usr", "home", "zerotermux-next.json"),
+            listOf("usr", "home"),
             tarArgs.drop(cIndex + 2),
         )
         // --transform restores the original backup layout's member prefix.
         assertTrue(tarArgs.contains("s,^usr,data/data/com.termux/files/usr,"))
         assertTrue(tarArgs.contains("s,^home,data/data/com.termux/files/home,"))
         // The bound helper library mountpoint is excluded from the archive.
-        assertTrue(tarArgs.contains("--exclude=usr/opt/zerotermux/lib"))
+        assertTrue(tarArgs.contains("--exclude=usr/opt/zerotermux"))
         // envDir is bound at the com.termux files dir so the -C target resolves.
         val binds = argv.windowed(2).filter { it[0] == "-b" }.map { it[1] }
         assertTrue(
@@ -589,6 +589,21 @@ class EnvironmentExporterTest {
                 "${File(filesDir, "environments/98").path}:/data/data/com.termux/files",
             ),
         )
+    }
+
+    @Test
+    fun termuxExportIsAGzipTarLikeTheOriginals() = runBlocking {
+        termuxEnv()
+        val tar = tarBytes(listOf("data/data/com.termux/files/usr/bin/x" to byteArrayOf(1)))
+        val recording = exporter(launch = { FakeProcess(tar, eof = true) })
+        val target = File(filesDir, "termux.tar.gz")
+        val ok = recording.export(termuxEnvironment(), "Termux", { FileOutputStream(target) }, { true })
+        assertTrue("export state: ${recording.states.value}", ok)
+        // gzip, not zstd: the original app restores only tar.gz, tar.bz2 and tar.xz.
+        val magic = target.readBytes().take(2).map { it.toInt() and 0xFF }
+        assertEquals(listOf(0x1F, 0x8B), magic)
+        assertEquals(tar.toList(), java.util.zip.GZIPInputStream(target.inputStream()).readBytes().toList())
+        assertFalse(File(filesDir, "environments/98/zerotermux-next.json").exists())
     }
 
     @Test
@@ -758,7 +773,7 @@ class EnvironmentExporterTest {
     }
 
     @Test
-    fun termuxExportExcludesZtLibMountpoint() = runBlocking {
+    fun termuxExportExcludesTheHelperMountpoints() = runBlocking {
         termuxEnv()
         // A 000 placeholder directory left by PRoot must not block or appear in the export command.
         val placeholder = File(filesDir, "environments/98/usr/opt/zerotermux/lib")
@@ -773,7 +788,7 @@ class EnvironmentExporterTest {
             { true },
         )
         assertTrue("export state: ${recording.states.value}", ok)
-        assertTrue(spec!!.arguments.contains("--exclude=usr/opt/zerotermux/lib"))
+        assertTrue(spec!!.arguments.contains("--exclude=usr/opt/zerotermux"))
     }
 
     @Test

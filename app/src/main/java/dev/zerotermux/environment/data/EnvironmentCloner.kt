@@ -10,6 +10,7 @@ import dev.zerotermux.environment.CloneJob
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentClone
 import dev.zerotermux.environment.EnvironmentStatus
+import dev.zerotermux.environment.TERMUX_FILES_ENTRY_PREFIX
 import dev.zerotermux.environment.ExportJob
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RootfsSource
@@ -535,7 +536,7 @@ internal class EnvironmentCloner(
             distribution = "termux",
             release = "",
             installedSize = estimate,
-            entryPrefix = TERMUX_FILES_PREFIX,
+            entryPrefix = TERMUX_FILES_ENTRY_PREFIX,
         )
 
     private companion object {

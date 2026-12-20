@@ -3,6 +3,7 @@ package dev.zerotermux.environment.data
 import android.util.Log
 import com.github.luben.zstd.ZstdInputStream
 import dev.zerotermux.environment.BackupInspection
+import dev.zerotermux.environment.TERMUX_FILES_ENTRY_PREFIX
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.distributionOfId
@@ -41,6 +42,7 @@ internal object BackupProbe {
     private const val MAX_SCRIPT_BYTES = 256 * 1024
     private const val MAX_ELF_SAMPLES = 8000
     private const val ELF_SAMPLE_BYTES = 64
+    private const val ROOT_INFO_JSON_NAME = "xinhao_system.infoJson"
 
     /**
      * Scan budgets: a hostile or corrupt archive cannot make the probe collect without
@@ -187,6 +189,11 @@ internal object BackupProbe {
         var hasRootfsPrefix = false
         var hasUsr = false
         var hasHome = false
+        /** usr/ sits under "files/" instead of the absolute path (a tar taken from the parent). */
+        var usrUnderFiles = false
+        var usrCanonical = false
+        /** usr/ sits at the archive root: the `termux-backup` layout. */
+        var usrAtRoot = false
         var hasPlainRootfs = false
         var manifestText: String? = null
         var totalBytes = 0L
@@ -199,6 +206,20 @@ internal object BackupProbe {
         while (n.startsWith("./")) n = n.substring(2)
         return n.trimEnd('/')
     }
+
+    /**
+     * Spells a tar of the files tree taken from its parent ("files/usr", "files/home") the way
+     * the original app archives it, so the one set of Termux checks reads every such package.
+     */
+    private fun underAbsoluteFiles(name: String): String =
+        if (name == "files/usr" || name.startsWith("files/usr/") ||
+            name == "files/home" || name.startsWith("files/home/") ||
+            name == "files/xinhao_system.infoJson"
+        ) {
+            "data/data/com.termux/$name"
+        } else {
+            name
+        }
 
     private fun isOsRelease(path: String): Boolean =
         path.endsWith("/etc/os-release") || path.endsWith("/usr/lib/os-release") ||
@@ -273,9 +294,13 @@ internal object BackupProbe {
             while (entry != null) {
                 checkActive()
                 val raw = entry.name ?: ""
-                val name = normalize(raw)
+                val plain = normalize(raw)
+                val name = underAbsoluteFiles(plain)
                 if (name.isNotEmpty()) {
                     scan.names += name
+                    if (name != plain && plain.startsWith("files/usr")) scan.usrUnderFiles = true
+                    if (plain == TERMUX_USR_ENTRY || plain.startsWith("$TERMUX_USR_ENTRY/")) scan.usrCanonical = true
+                    if (plain == "usr" || plain.startsWith("usr/")) scan.usrAtRoot = true
                     if (++entries > limits.maxEntries) throw ProbeLimitExceeded()
                     if (name.startsWith("rootfs/")) scan.hasRootfsPrefix = true
                     if (name == TERMUX_USR_ENTRY || name.startsWith("$TERMUX_USR_ENTRY/")) {
@@ -304,8 +329,8 @@ internal object BackupProbe {
                         when {
                             name == MANIFEST_FILE_NAME && scan.manifestText == null ->
                                 scan.manifestText = readText(tar, entry, MAX_MANIFEST_BYTES)
-                            name == TERMUX_INFO_JSON_ENTRY ->
-                                putText(name, readText(tar, entry, MAX_INFO_BYTES))
+                            name == TERMUX_INFO_JSON_ENTRY || name == ROOT_INFO_JSON_NAME ->
+                                putText(TERMUX_INFO_JSON_ENTRY, readText(tar, entry, MAX_INFO_BYTES))
                             isOsRelease(name) &&
                                 (name.startsWith("$TERMUX_HOME_ENTRY/") ||
                                     name.startsWith("rootfs/") ||
@@ -372,8 +397,16 @@ internal object BackupProbe {
     ): BackupInspection {
         // The Termux tree needs both halves; the embedded-distro scan still runs on the
         // full entry list because it also feeds the optional second import.
-        val termuxTree = scan.hasUsr && scan.hasHome
-        val legacy = inspectBackup(scan.names, { scan.texts[it] }, { scan.bytes[it] })
+        val bare = scan.takeIf { isBareTermuxPrefix(it) }
+        val view = bare?.let(::underTermuxFiles) ?: scan
+        // The prefix alone is a Termux tree: `termux-backup` archives usr/ and nothing else.
+        val termuxTree = view.hasUsr
+        val entryPrefix = when {
+            bare != null -> ""
+            scan.usrUnderFiles && !scan.usrCanonical -> "files/"
+            else -> TERMUX_FILES_ENTRY_PREFIX
+        }
+        val legacy = inspectBackup(view.names, { view.texts[it] }, { view.bytes[it] })
 
         // This app's own distro export: manifest says zerotermux-rootfs and rootfs/ exists.
         val manifest = scan.manifestText?.let(::parseNextManifest)
@@ -383,7 +416,7 @@ internal object BackupProbe {
         // This app's Termux export: manifest says zerotermux-backup over the Termux tree.
         if (manifest?.format == "zerotermux-backup" && termuxTree) {
             return archOrRefuse(legacy?.usrBinArchitecture, deviceArch) {
-                BackupInspection.TermuxEnv(manifest.name?.ifBlank { null }, manifest.createdAt)
+                BackupInspection.TermuxEnv(manifest.name?.ifBlank { null }, manifest.createdAt, entryPrefix)
             }
         }
         if (termuxTree && legacy != null) {
@@ -409,7 +442,7 @@ internal object BackupProbe {
                 }
             }
             return archOrRefuse(legacy.usrBinArchitecture, deviceArch) {
-                BackupInspection.TermuxEnv(legacy.systemName, null)
+                BackupInspection.TermuxEnv(legacy.systemName, null, entryPrefix)
             }
         }
         // A rootfs/ subtree without our manifest is still our layout.
@@ -454,6 +487,34 @@ internal object BackupProbe {
             }
         }
         return BackupInspection.Unsupported
+    }
+
+    /**
+     * Whether the archive is a `termux-backup` tar: usr/ at the root with a bin/ below it and
+     * none of the root directories a distribution rootfs has. A rootfs also keeps a usr/, so
+     * the missing etc/ and bin/ at the root are what tell the two apart.
+     */
+    private fun isBareTermuxPrefix(scan: Scan): Boolean =
+        !scan.hasUsr && scan.usrAtRoot && !scan.hasRootfsPrefix &&
+            scan.names.none {
+                it == "etc" || it.startsWith("etc/") || it == "bin" || it.startsWith("bin/")
+            } && scan.names.any { it.startsWith("usr/bin/") }
+
+    /** The same scan with the root-level Termux members spelled under the files tree. */
+    private fun underTermuxFiles(scan: Scan): Scan {
+        fun lift(name: String): String? =
+            if (name == "usr" || name.startsWith("usr/") || name == "home" || name.startsWith("home/")) {
+                "data/data/com.termux/files/$name"
+            } else {
+                null
+            }
+        val lifted = Scan()
+        scan.names.mapNotNullTo(lifted.names, ::lift)
+        scan.bytes.forEach { (name, sample) -> lift(name)?.let { lifted.bytes[it] = sample } }
+        lifted.texts.putAll(scan.texts)
+        lifted.hasUsr = true
+        lifted.hasHome = lifted.names.any { it.startsWith("$TERMUX_HOME_ENTRY/") || it == TERMUX_HOME_ENTRY }
+        return lifted
     }
 
     private fun distroFromManifest(

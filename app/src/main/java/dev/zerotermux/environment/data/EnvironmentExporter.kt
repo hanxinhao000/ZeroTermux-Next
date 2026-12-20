@@ -36,6 +36,7 @@ import java.io.FilterOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.zip.GZIPOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -227,7 +228,8 @@ internal class EnvironmentExporter(
             null
         } ?: return ExportJob.Failed(ExportJob.Reason.Unsupported)
         try {
-            return pumpPlan(environment.id, plan, out, handle, stderrLog, onPacked)
+            // The clone's unpacker reads zstd whatever the environment's export package uses.
+            return pumpPlan(environment.id, plan, out, handle, stderrLog, ExportCodec.Zstd, onPacked)
         } catch (e: IOException) {
             // Same verdict export gives a launch that cannot start.
             val detail = e.message?.takeIf { it.isNotBlank() }?.let { sanitizeReportText(it, emptyList()) }
@@ -269,7 +271,7 @@ internal class EnvironmentExporter(
         }
         setState(id, ExportJob.Running(0))
         try {
-            val job = pumpPlan(id, plan, out, handle, File(filesDir, "export-$id.log")) { packed ->
+            val job = pumpPlan(id, plan, out, handle, File(filesDir, "export-$id.log"), plan.codec) { packed ->
                 setState(id, ExportJob.Running(packed))
             }
             setState(id, job)
@@ -305,6 +307,7 @@ internal class EnvironmentExporter(
         out: OutputStream,
         handle: JobHandle,
         stderr: File,
+        codec: ExportCodec,
         onPacked: (Long) -> Unit,
     ): ExportJob {
         val context = coroutineContext
@@ -350,7 +353,7 @@ internal class EnvironmentExporter(
                     packed += len
                 }
             }
-            exportCompressor(counting.buffered()).use { zst ->
+            codec.wrap(counting.buffered()).use { zst ->
                 val buffer = ByteArray(EXPORT_BUFFER_BYTES)
                 var lastProgressAt = 0L
                 var lastProgressPacked = 0L
@@ -437,6 +440,7 @@ internal class EnvironmentExporter(
     private inner class ExportPlan(
         val spec: LaunchSpec,
         private val scratch: List<File>,
+        val codec: ExportCodec = ExportCodec.Zstd,
     ) {
         fun cleanup() {
             scratch.forEach { dir ->
@@ -612,12 +616,13 @@ internal class EnvironmentExporter(
     // ---- the Termux environment -------------------------------------------------
 
     /**
-     * usr/ and home/ are bound into the guest at their fixed com.termux paths. PRoot's "/"
-     * cannot be listed under this bind layout, so tar cannot -C there; instead envDir is
-     * bound at the com.termux files dir and tar packs usr/, home/ and the manifest with
-     * relative member names, while --transform restores the data/data/com.termux/files/
-     * prefix the original backup layout needs. The manifest sits next to usr/ and home/
-     * so it keeps its root-level name.
+     * The package the original ZeroTermux writes: `tar -zcvf <time>.tar.gz /data/data/com.termux/files`
+     * run in Termux, so every member sits under data/data/com.termux/files without a leading
+     * slash or "./". PRoot's "/" cannot be listed under this bind layout, so tar cannot -C
+     * there; instead envDir is bound at the com.termux files dir and --transform restores the
+     * prefix. Only usr/ and home/ go in: envDir also holds this app's own state (tcache, the
+     * installer's directory), and the original's restore keeps just those two anyway. Nothing
+     * this app needs to read back is added; the name is not part of the package.
      */
     private fun termuxPlan(environment: LinuxEnvironment, displayName: String): ExportPlan? {
         val envDir = termuxEnvDir(filesDir, environment.id)
@@ -625,12 +630,11 @@ internal class EnvironmentExporter(
         val home = File(envDir, "home")
         if (!usr.isDirectory || !home.isDirectory) return null
         if (!File(usr, "bin/tar").isFile) return null
-        val manifest = File(envDir, MANIFEST_NAME)
-        manifest.writeText(
-            termuxManifestJson(displayName, System.currentTimeMillis(), appVersion),
-        )
         val prefix = TERMUX_FILES.removePrefix("/")
+        // Both helper binds (the zt.sh library and the su wrappers) are PRoot mount points in
+        // opt/zerotermux; the original's package never held them, so the whole directory stays out.
         val guestLibExclude = ZtLib.guestDir(termux = true).removePrefix("$TERMUX_FILES/")
+            .removeSuffix("/lib")
         val spec = ProotLaunch.termuxLaunch(
             paths = paths,
             termuxDir = envDir.path,
@@ -640,12 +644,12 @@ internal class EnvironmentExporter(
                 "--transform", "s,^usr,$prefix/usr,",
                 "--transform", "s,^home,$prefix/home,",
                 "-cf", "-",
-                "-C", TERMUX_FILES, "usr", "home", MANIFEST_NAME,
+                "-C", TERMUX_FILES, "usr", "home",
             ),
             extraEnv = emptyMap(),
             binds = listOf(ChrootBind(envDir.path, TERMUX_FILES)),
         )
-        return ExportPlan(spec, listOf(manifest))
+        return ExportPlan(spec, emptyList(), ExportCodec.Gzip)
     }
 
     private fun readStderrHead(stderr: File): String? = try {
@@ -825,16 +829,17 @@ internal fun distroManifestJson(
     .put("appVersion", appVersion)
     .toString()
 
-/** zerotermux-next.json for a Termux export; the original layout plus our manifest. */
-internal fun termuxManifestJson(name: String, createdAt: Long, appVersion: String): String =
-    JSONObject()
-        .put("format", "zerotermux-backup")
-        .put("schema", 1)
-        .put("name", name)
-        .put("createdAt", createdAt)
-        .put("runtime", "termux")
-        .put("appVersion", appVersion)
-        .toString()
+/** What the export package is compressed with: the original ZeroTermux restores only gzip, bzip2 and xz. */
+internal enum class ExportCodec {
+    Zstd {
+        override fun wrap(out: OutputStream): OutputStream = EnvironmentExporter.exportCompressor(out)
+    },
+    Gzip {
+        override fun wrap(out: OutputStream): OutputStream = GZIPOutputStream(out, 64 * 1024)
+    };
+
+    abstract fun wrap(out: OutputStream): OutputStream
+}
 
 internal fun runtimeManifestName(runtime: RuntimeKind): String = when (runtime) {
     RuntimeKind.PRoot -> "proot"

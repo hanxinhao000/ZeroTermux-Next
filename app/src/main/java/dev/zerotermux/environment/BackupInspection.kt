@@ -3,6 +3,9 @@ package dev.zerotermux.environment
 import dev.zerotermux.runtime.ElfArchitecture
 import java.io.File
 
+/** The files tree as the original ZeroTermux archives it: the absolute path without its slash. */
+internal const val TERMUX_FILES_ENTRY_PREFIX = "data/data/com.termux/files/"
+
 /**
  * What a picked backup file turned out to be, decided by [dev.zerotermux.environment.data.BackupProbe]
  * before anything is unpacked. The creation screen prefills its review fields from this and the
@@ -69,6 +72,12 @@ internal sealed interface BackupInspection {
     data class TermuxEnv(
         val name: String?,
         val createdAt: Long?,
+        /**
+         * Where the files tree sits in the archive: the original ZeroTermux layout, a
+         * "files/" tree, or the archive root for a `termux-backup` tar that holds usr/
+         * directly. Ends with a slash, empty for the root.
+         */
+        val entryPrefix: String = TERMUX_FILES_ENTRY_PREFIX,
     ) : BackupInspection
 
     /**

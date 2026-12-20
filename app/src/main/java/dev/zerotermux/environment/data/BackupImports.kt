@@ -8,6 +8,7 @@ import dev.zerotermux.common.TreeSwap
 import dev.zerotermux.common.deleteTree
 import dev.zerotermux.common.swapTreesInPlace
 import dev.zerotermux.environment.EnvironmentFailure
+import dev.zerotermux.environment.TERMUX_FILES_ENTRY_PREFIX
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.UnpackFailure
@@ -82,7 +83,13 @@ internal class BackupImports(
      * [id] until the job ends — a distro install sharing it keeps it alive past this
      * job's finish.
      */
-    fun importTermux(id: Long, archive: File, compression: String, onDone: (Boolean) -> Unit = {}) {
+    fun importTermux(
+        id: Long,
+        archive: File,
+        compression: String,
+        entryPrefix: String = TERMUX_FILES_ENTRY_PREFIX,
+        onDone: (Boolean) -> Unit = {},
+    ) {
         val job = synchronized(jobs) {
             if (jobs[id]?.isActive == true) return
             PickedBackups.claimTermux(id, archive)
@@ -93,7 +100,7 @@ internal class BackupImports(
                 // the block lifts when the job ends, like the delete path's.
                 sessions.blockEnvironments(setOf(id))
                 try {
-                    onDone(runImport(id, archive, compression))
+                    onDone(runImport(id, archive, compression, entryPrefix))
                 } catch (e: CancellationException) {
                     onDone(false)
                     throw e
@@ -277,7 +284,12 @@ internal class BackupImports(
         _states.update { it + (id to state) }
     }
 
-    private suspend fun runImport(id: Long, archive: File, compression: String): Boolean {
+    private suspend fun runImport(
+        id: Long,
+        archive: File,
+        compression: String,
+        entryPrefix: String,
+    ): Boolean {
         val context = coroutineContext
         fun checkActive() {
             if (!context.isActive) throw CancellationException()
@@ -315,7 +327,7 @@ internal class BackupImports(
                 distribution = "termux",
                 release = "",
                 installedSize = archive.length() * 4,
-                entryPrefix = TERMUX_FILES_PREFIX,
+                entryPrefix = entryPrefix,
             )
             deleteTree(staging.toPath())
             val envDir = termuxEnvDir(filesDir, id)
@@ -363,9 +375,12 @@ internal class BackupImports(
             }
             val usr = File(staging, "usr")
             val home = File(staging, "home")
+            // A termux-backup tar holds the prefix only; the new environment starts with an
+            // empty home, which is what the official restore leaves untouched on a fresh install.
+            if (usr.isDirectory && !home.exists()) home.mkdirs()
             if (!usr.isDirectory || !home.isDirectory) {
                 deleteTree(staging.toPath())
-                logWarn("backup import unpack produced no usr/ or home/ for environment $id")
+                logWarn("backup import unpack produced no usr/ for environment $id")
                 setState(id, RootfsInstall.Failed(EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack))
                 return false
             }
@@ -431,10 +446,6 @@ internal class BackupImports(
         const val TAG = "BackupImports"
     }
 }
-
-/** The member prefix every Termux backup — an export package or an original one —
- *  keeps its files under; the unpacker and the clone pipeline share it. */
-internal const val TERMUX_FILES_PREFIX = "data/data/com.termux/files/"
 
 /**
  * The process-wide [BackupImports]: the creation screen and [RootfsInstallService] share it.
