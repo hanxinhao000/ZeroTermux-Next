@@ -72,6 +72,7 @@ import java.io.File
 import java.io.IOException
 import dev.zerotermux.terminal.CloseSessionsDialog
 import dev.zerotermux.terminal.TerminalPageTheme
+import dev.zerotermux.terminal.TermuxViewRules
 import dev.zerotermux.terminal.BuiltInSchemes
 import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.ActionTextButton
@@ -1177,7 +1178,10 @@ internal fun ZeroTermuxApp(
                 val sessionMarks by remember(terminalEnvironment.id, terminalSession.id) {
                     model.pluginMarksOfSession(terminalEnvironment.id, terminalSession.id)
                 }.collectAsStateWithLifecycle(SessionPluginMarks())
-                TerminalPageTheme(barDark, appearance.color) {
+                TerminalPageTheme(
+                    barDark, appearance.color,
+                    TermuxViewRules.forcedDark(model.workspace.termuxViewOf(terminalSession.id.toString())?.properties),
+                ) {
                     TerminalScreen(
                         pluginLayout = layoutState as? TerminalLayoutState.Applied,
                         onLayoutDrawFailed = model::terminalLayoutDrawFailed,

@@ -48,6 +48,8 @@ internal class TerminalRuntime(
     initialColors: PluginTerminalColors = BuiltInSchemes.Dark,
     /** The session's plugin stream links; null for sessions no plugin may join (SSH). */
     private val streams: SessionStreams? = null,
+    /** What the Termux environment's files say about this view; null for every other environment. */
+    termuxView: TermuxSessionView? = null,
 ) : AutoCloseable {
 
     /** Which output the display emulator is parsing right now; see [writeDisplay]. Main thread only. */
@@ -97,7 +99,9 @@ internal class TerminalRuntime(
         autoDetectUrls = true,
         inlineImages = InlineImages.On(),
     ).also {
-        it.applyColorScheme(initialColors.ansi.toIntArray(), initialColors.foreground, initialColors.background)
+        it.applyColorScheme(
+            TermuxViewColors.palette(initialColors.ansi, termuxView?.style), initialColors.foreground, initialColors.background,
+        )
         TermlibScrollback.set(it, scrollbackLines)
     }
 
@@ -107,8 +111,25 @@ internal class TerminalRuntime(
      */
     fun applyColors(colors: PluginTerminalColors) {
         appliedColors = colors
-        emulator.applyColorScheme(colors.ansi.toIntArray(), colors.foreground, colors.background)
-        realEmulatorOrNull?.applyColorScheme(colors.ansi.toIntArray(), colors.foreground, colors.background)
+        val palette = TermuxViewColors.palette(colors.ansi, this.termuxView?.style)
+        emulator.applyColorScheme(palette, colors.foreground, colors.background)
+        realEmulatorOrNull?.applyColorScheme(palette, colors.foreground, colors.background)
+    }
+
+    /**
+     * What the environment's files say about this view, snapshot state so the surface follows a
+     * reload. Set by the workspace; a reload re-applies the palette and the cursor, while the
+     * scrollback length is fixed when the session starts, as in Termux.
+     */
+    var termuxView by mutableStateOf(termuxView)
+        private set
+
+    /** Takes a re-read of the environment's files: palette, cursor style and blinking follow at once. */
+    fun applyTermuxView(view: TermuxSessionView?) {
+        if (view == termuxView) return
+        termuxView = view
+        appliedColors?.let(::applyColors)
+        applyCursorBlink()
     }
 
     /** The scheme the last [applyColors] set, which the original-output emulator gets when it is made. */
@@ -135,9 +156,11 @@ internal class TerminalRuntime(
     var composeController by mutableStateOf<ComposeController?>(null)
 
     private val screenText = TerminalScreenText()
-    private val blinkFilter = CursorBlinkFilter(cursorBlinkEnabled)
+    /** The blink preference: the environment's `terminal-cursor-blink-rate` when it writes one, else the app's. */
+    private val blinkEnabled = { TermuxViewRules.blinks(this.termuxView?.properties, cursorBlinkEnabled()) }
+    private val blinkFilter = CursorBlinkFilter(blinkEnabled)
     /** The real output's own cursor-blink state while the screen shows rewritten output. */
-    private val realBlinkFilter = CursorBlinkFilter(cursorBlinkEnabled)
+    private val realBlinkFilter = CursorBlinkFilter(blinkEnabled)
     private var collectJob: Job? = null
     private var outputPipe: OutputRewritePipe? = null
 
@@ -173,7 +196,9 @@ internal class TerminalRuntime(
         onClipboardCopy = { text -> onClipboardCopy?.invoke(text) },
     ).also {
         TermlibScrollback.set(it, scrollback)
-        appliedColors?.let { colors -> it.applyColorScheme(colors.ansi.toIntArray(), colors.foreground, colors.background) }
+        appliedColors?.let { colors ->
+            it.applyColorScheme(TermuxViewColors.palette(colors.ansi, termuxView?.style), colors.foreground, colors.background)
+        }
         realEmulatorOrNull = it
     }
 
@@ -363,7 +388,12 @@ internal class TerminalRuntime(
      * each of them and whenever the setting changes.
      */
     fun applyCursorBlink() {
-        emulator.writeInput(if (cursorBlinkEnabled()) CursorBlinkOnSequence else CursorBlinkOffSequence)
+        val properties = termuxView?.properties
+        val blink = blinkEnabled()
+        // The cursor style of the environment's file is the terminal's default; DECSCUSR also
+        // sets blinking, so it goes first and the mode follows it.
+        TermuxViewRules.cursorStyle(properties)?.let { emulator.writeInput(TermuxViewRules.cursorStyleSequence(it, blink)) }
+        emulator.writeInput(if (blink) CursorBlinkOnSequence else CursorBlinkOffSequence)
     }
 
     override fun close() {

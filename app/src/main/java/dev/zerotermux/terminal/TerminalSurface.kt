@@ -115,7 +115,17 @@ internal fun TerminalSurface(
     // The app's own monospace font: some phone makers replace the system monospace font with one
     // whose glyphs are not equally wide, which spaced letters unevenly and broke the borders
     // of text interfaces drawn with box characters.
-    val typeface = remember(context) { checkNotNull(ResourcesCompat.getFont(context, R.font.jetbrains_mono_nl_regular)) }
+    val bundledTypeface = remember(context) { checkNotNull(ResourcesCompat.getFont(context, R.font.jetbrains_mono_nl_regular)) }
+    val termux = runtime.termuxView
+    // A Termux environment's own ~/.termux/font.ttf replaces it; an unreadable file keeps the app's font.
+    val fontFile = termux?.style?.fontFile
+    val fontStamp = termux?.style?.fontStamp
+    val typeface = remember(bundledTypeface, fontFile, fontStamp) {
+        fontFile?.let(::loadTermuxFont) ?: bundledTypeface
+    }
+    val properties = termux?.properties
+    val (marginHorizontal, marginVertical) = TermuxViewRules.margins(properties, rendering.padding)
+    val linkTapOpens = TermuxViewRules.linkTapOpens(properties)
     var pinchScale by remember { mutableFloatStateOf(1f) }
     var pinchOrigin by remember { mutableStateOf(TransformOrigin.Center) }
     var pendingFontSize by remember { mutableStateOf<Int?>(null) }
@@ -227,7 +237,7 @@ internal fun TerminalSurface(
                     }
                 }
             }
-        }.padding(rendering.padding),
+        }.padding(horizontal = marginHorizontal, vertical = marginVertical),
     ) {
         val shown = runtime.shownEmulator
         key(runtime, shown) {
@@ -252,7 +262,7 @@ internal fun TerminalSurface(
                 // our showSoftInput request.
                 showSoftKeyboard = showSoftKeyboard,
                 onTerminalTap = onTerminalTap,
-                onHyperlinkClick = { url -> openTerminalUrl(context, url) },
+                onHyperlinkClick = { url -> if (linkTapOpens) openTerminalUrl(context, url) },
                 resizeSuspended = resizeSuspended,
                 gestureMode = gestureMode,
                 onToggleChrome = onToggleChrome,
@@ -290,6 +300,8 @@ internal fun TerminalSurface(
                 // text opens like a link the program printed, http and https only.
                 onDecorationClick = { click -> openTerminalUrl(context, click.text) },
                 cursorShape = rendering.cursorShape,
+                cursorColor = termux?.style?.cursorColor?.let(::terminalColor) ?: Color.Unspecified,
+                cursorBlinkRateMillis = TermuxViewRules.blinkIntervalMs(properties, CURSOR_BLINK_DEFAULT_MS),
                 scrollbar = if (rendering.scrollbar) {
                     TerminalScrollbar(foreground.copy(alpha = SCROLLBAR_ALPHA), SHORT_UI_TRANSITION_MS)
                 } else {
@@ -340,8 +352,15 @@ private const val SCROLLBAR_ALPHA = 0.45f
 /** How far apart in time the two fingers of a tap may land; people never land them at the same instant. */
 private const val TWO_FINGER_LANDING_MS = 120L
 
-/** Space between the terminal's cells and the bars and screen edges around it. */
-private val TERMINAL_MARGIN = 4.dp
+/** termlib's own length of one cursor blink phase. */
+private const val CURSOR_BLINK_DEFAULT_MS = 500L
+
+/** The environment's font file as a typeface, or null when the system cannot read it as a font. */
+private fun loadTermuxFont(file: java.io.File): android.graphics.Typeface? = try {
+    android.graphics.Typeface.createFromFile(file)
+} catch (_: RuntimeException) {
+    null
+}
 
 /** Opens http/https links tapped in the terminal; other schemes are ignored to keep untrusted output safe. */
 private fun openTerminalUrl(context: Context, url: String) {

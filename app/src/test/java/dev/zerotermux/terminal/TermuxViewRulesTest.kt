@@ -3,6 +3,7 @@ package dev.zerotermux.terminal
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -83,5 +84,103 @@ class TermuxViewRulesTest {
         val written = TermuxProperties(explicitKeys = setOf("terminal-transcript-rows"))
         assertEquals(500, TermuxViewRules.effective(written, "terminal-transcript-rows", 500, 2000))
         assertEquals(2000, TermuxViewRules.effective(defaults, "terminal-transcript-rows", 500, 2000))
+    }
+
+    private fun written(vararg keys: String, build: TermuxProperties.() -> TermuxProperties = { this }) =
+        TermuxProperties().build().copy(explicitKeys = keys.toSet())
+
+    @Test
+    fun marginsAxisFollowTheFileOnlyForTheKeyItWrites() {
+        val horizontalOnly = written("terminal-margin-horizontal") { copy(terminalMarginHorizontal = 20) }
+        assertEquals(20.dp to 4.dp, TermuxViewRules.margins(horizontalOnly, 4.dp))
+        val verticalOnly = written("terminal-margin-vertical") { copy(terminalMarginVertical = 9) }
+        assertEquals(4.dp to 9.dp, TermuxViewRules.margins(verticalOnly, 4.dp))
+        assertEquals(4.dp to 4.dp, TermuxViewRules.margins(defaults, 4.dp))
+        assertEquals(4.dp to 4.dp, TermuxViewRules.margins(null, 4.dp))
+        val zero = written("terminal-margin-horizontal", "terminal-margin-vertical") {
+            copy(terminalMarginHorizontal = 0, terminalMarginVertical = 0)
+        }
+        assertEquals(0.dp to 0.dp, TermuxViewRules.margins(zero, 4.dp))
+    }
+
+    @Test
+    fun blinkRateOfTheFileDecidesBlinkingAndTheInterval() {
+        val slow = written("terminal-cursor-blink-rate") { copy(terminalCursorBlinkRate = 1200) }
+        assertTrue(TermuxViewRules.blinks(slow, appBlink = false))
+        assertEquals(1200L, TermuxViewRules.blinkIntervalMs(slow, 500L))
+        val off = written("terminal-cursor-blink-rate") { copy(terminalCursorBlinkRate = 0) }
+        assertFalse(TermuxViewRules.blinks(off, appBlink = true))
+        assertEquals(500L, TermuxViewRules.blinkIntervalMs(off, 500L))
+    }
+
+    @Test
+    fun blinkingKeepsTheAppSettingWhenTheFileIsSilent() {
+        assertTrue(TermuxViewRules.blinks(defaults, appBlink = true))
+        assertFalse(TermuxViewRules.blinks(null, appBlink = false))
+        assertEquals(500L, TermuxViewRules.blinkIntervalMs(defaults, 500L))
+    }
+
+    @Test
+    fun scrollbackFollowsTheFileOnlyWhenWritten() {
+        val file = written("terminal-transcript-rows") { copy(terminalTranscriptRows = 100) }
+        assertEquals(100, TermuxViewRules.scrollback(file, 5000))
+        assertEquals(5000, TermuxViewRules.scrollback(defaults, 5000))
+        assertEquals(5000, TermuxViewRules.scrollback(null, 5000))
+    }
+
+    @Test
+    fun linkTapKeepsOpeningUnlessTheFileSwitchesItOff() {
+        assertTrue(TermuxViewRules.linkTapOpens(null))
+        assertTrue(TermuxViewRules.linkTapOpens(defaults))
+        assertFalse(TermuxViewRules.linkTapOpens(written("terminal-onclick-url-open")))
+        assertTrue(TermuxViewRules.linkTapOpens(written("terminal-onclick-url-open") { copy(terminalOnclickUrlOpen = true) }))
+    }
+
+    @Test
+    fun fullscreenFollowsTheFile() {
+        assertFalse(TermuxViewRules.fullscreen(null))
+        assertFalse(TermuxViewRules.fullscreen(defaults))
+        assertTrue(TermuxViewRules.fullscreen(TermuxProperties(fullscreen = true)))
+    }
+
+    @Test
+    fun forcedDarkIsSetOnlyByAWrittenNightMode() {
+        assertNull(TermuxViewRules.forcedDark(null))
+        assertNull(TermuxViewRules.forcedDark(defaults))
+        assertEquals(true, TermuxViewRules.forcedDark(written("night-mode") { copy(nightMode = TermuxNightMode.True) }))
+        assertEquals(false, TermuxViewRules.forcedDark(written("night-mode") { copy(nightMode = TermuxNightMode.False) }))
+        assertNull(TermuxViewRules.forcedDark(written("night-mode") { copy(nightMode = TermuxNightMode.System) }))
+        assertNull(TermuxViewRules.forcedDark(TermuxProperties(nightMode = TermuxNightMode.True)))
+    }
+
+    @Test
+    fun cursorStyleSequenceHasTheSixDecscusrValues() {
+        fun text(style: TermuxCursorStyle, blink: Boolean) = String(TermuxViewRules.cursorStyleSequence(style, blink))
+        assertEquals("\u001b[1 q", text(TermuxCursorStyle.Block, true))
+        assertEquals("\u001b[2 q", text(TermuxCursorStyle.Block, false))
+        assertEquals("\u001b[3 q", text(TermuxCursorStyle.Underline, true))
+        assertEquals("\u001b[4 q", text(TermuxCursorStyle.Underline, false))
+        assertEquals("\u001b[5 q", text(TermuxCursorStyle.Bar, true))
+        assertEquals("\u001b[6 q", text(TermuxCursorStyle.Bar, false))
+    }
+
+    @Test
+    fun cursorStyleIsTheFilesOnlyWhenWritten() {
+        assertNull(TermuxViewRules.cursorStyle(null))
+        assertNull(TermuxViewRules.cursorStyle(defaults))
+        val bar = written("terminal-cursor-style") { copy(terminalCursorStyle = TermuxCursorStyle.Bar) }
+        assertEquals(TermuxCursorStyle.Bar, TermuxViewRules.cursorStyle(bar))
+    }
+
+    @Test
+    fun bellEffectIsTheFilesWhenWrittenElseTheAppHaptic() {
+        val beep = written("bell-character") { copy(bellCharacter = TermuxBell.Beep) }
+        assertEquals(TermuxViewRules.BellEffect.Beep, TermuxViewRules.bellEffect(beep, appHaptic = false))
+        val vibrate = written("bell-character") { copy(bellCharacter = TermuxBell.Vibrate) }
+        assertEquals(TermuxViewRules.BellEffect.Vibrate, TermuxViewRules.bellEffect(vibrate, appHaptic = false))
+        val ignore = written("bell-character") { copy(bellCharacter = TermuxBell.Ignore) }
+        assertEquals(TermuxViewRules.BellEffect.None, TermuxViewRules.bellEffect(ignore, appHaptic = true))
+        assertEquals(TermuxViewRules.BellEffect.Haptic, TermuxViewRules.bellEffect(defaults, appHaptic = true))
+        assertEquals(TermuxViewRules.BellEffect.None, TermuxViewRules.bellEffect(null, appHaptic = false))
     }
 }

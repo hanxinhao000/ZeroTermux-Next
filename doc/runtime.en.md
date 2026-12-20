@@ -251,6 +251,23 @@ Session output has more than the app surface as its consumer: transports impleme
 - `write()` goes through the same `OrderedTransport` queue as the surface's and the AI's input, so writes never interleave half a message; `resize()` only records the size that observer reported (`reportedSize`) — the session keeps running at the app surface's size (`sessionSize`), and the negotiation policy is left to the later server work.
 - `SessionHost.transport(sessionId)` returns the session's `ObservableTransport` by id, and ended sessions still answer so a late observer can read the final screen.
 
+## Termux terminal view
+
+Sessions of a Termux environment shape the terminal view from the files under `~/.termux/`, aligned with termux-app pinned commit `e61a5be` (0.119 line). Only behavior is aligned; the interface keeps this app's design. The rules are pure functions in `terminal/TermuxViewRules.kt` and the colors file's read type is in `terminal/TermuxViewStyle.kt`; both are unit tested.
+
+- Principle: where the app already has a setting or fixed style of the same name, the file wins only for keys it really writes (`explicitKeys`); an unwritten key keeps today's behavior, and sessions of other environments are unaffected.
+- Margins: `terminal-margin-horizontal` and `terminal-margin-vertical` replace the left and right and the top and bottom space separately, each axis on its own.
+- Cursor: `terminal-cursor-style` is written to the emulator as DECSCUSR, the default style of the session and after a reset, which a program can still change; a `terminal-cursor-blink-rate` of 0 turns blinking off, any other value turns it on at that many milliseconds (termlib patch 15 adds the interval); the `cursor` key of `colors.properties` fills the cursor, and the character under a block cursor takes the terminal background.
+- Colors: `color16` to `color255` replace the matching entries of the 256-color table and unwritten entries keep xterm's defaults; color syntax is the official one (`#rgb` up to `#rrrrggggbbbb`, `rgb:r/g/b`), and a bad value is skipped. `color0` to `color15`, `foreground` and `background` stay with the color scheme.
+- Scrollback: `terminal-transcript-rows` applies when a session starts; a later reload does not change a running session, as in the official app.
+- `night-mode`: `true` or `false` forces the terminal page dark or light (system bar icons included); `system` and an unwritten key follow the app.
+- `terminal-onclick-url-open`: a written `false` stops a tap from opening links; unwritten keeps this app's behavior of opening http and https links on tap.
+- `fullscreen`: the system bars are hidden while the terminal page shows, a swipe from the screen edge brings them back briefly, and leaving the page restores them. `use-fullscreen-workaround` is accepted without error: this app handles the keyboard with window insets and has no layout problem to work around.
+- `bell-character`: `vibrate` vibrates for 50 ms, `beep` plays the system beep tone for 50 ms (the official app ships its own sound, this app does not ship it), `ignore` stays silent; a bell less than 150 ms after the last one that rang is dropped. An unwritten key still follows the app's bell vibration setting.
+- `font.ttf`: a non-empty `~/.termux/font.ttf` replaces the terminal font, and an unreadable one keeps the app's font.
+- `disable-terminal-session-change-toast`: accepted without error. This app shows no such toast when the session changes and does not add one.
+- When it is read: at session start and on reload (`TerminalWorkspace.reloadTermuxViews`, which the receiver of `termux-reload-settings` calls), from disk. After a reload colors, cursor, margins, bell, font, night-mode and fullscreen take effect at once.
+
 ## Problem reports
 
 Next to errors the person did not cause the app offers "Send report", and the upload happens only after the person confirms on the preview page; errors the person can sort out, such as no network, a wrong password or key, a mistyped address or setting, or a full storage, offer none, and their message says what to do. A crash report is likewise saved on the device first and the next launch asks whether to send it. Nothing is ever sent automatically, and there is no analytics or telemetry.
