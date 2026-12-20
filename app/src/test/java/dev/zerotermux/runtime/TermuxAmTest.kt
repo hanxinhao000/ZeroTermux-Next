@@ -36,10 +36,7 @@ class TermuxAmTest {
     }
 
     /** Runs the wrapper in place of /system/bin/app_process with [args]; returns what the real program got. */
-    private fun appProcess(vararg args: String): List<String> = appProcessIn(null, *args)
-
-    /** [appProcess] in a session of the environment at [environmentDir], as the app sets it up. */
-    private fun appProcessIn(environmentDir: String?, vararg args: String): List<String> {
+    private fun appProcess(vararg args: String): List<String> {
         val real = fakeProgram(File(temporaryFolder.root, "real-app-process.sh"), "real")
         val text = asset("app_process").readText()
         val pointed = text.replace("real=/system/bin/app_process64", "real=${real.absolutePath}")
@@ -48,7 +45,6 @@ class TermuxAmTest {
         val result = runTestProcess(
             listOf(shellPath(), script.absolutePath) + args,
             mergeStderr = true,
-            environment = if (environmentDir == null) emptyMap() else mapOf("ZT_TERMUX_ENV_DIR" to environmentDir),
         )
             ?: error("sh did not start")
         assertEquals(result.stdout, 0, result.exitCode)
@@ -68,11 +64,6 @@ class TermuxAmTest {
     private fun am(vararg args: String): List<String> = appProcess(*amHead.toTypedArray(), *args)
 
     private fun amArgs(vararg args: String): List<String> = am(*args).drop(amHead.size)
-
-    private val environmentDir = "/data/user/0/dev.zerotermux/files/environments/7"
-
-    private fun amArgsIn(vararg args: String): List<String> =
-        appProcessIn(environmentDir, *amHead.toTypedArray(), *args).drop(amHead.size)
 
     // region Mapping
 
@@ -187,36 +178,6 @@ class TermuxAmTest {
                 "--esn", "com.termux.nothing", "-a", "android.intent.action.VIEW",
             ),
         )
-    }
-
-    // endregion
-
-    // region Files
-
-    @Test
-    fun filesOfTheEnvironmentAreNamedByTheirRealDirectory() {
-        assertEquals(
-            listOf(
-                "broadcast", "-n", "dev.zerotermux.api/.TermuxApiReceiver",
-                "--es", "file", "$environmentDir/home/photo.jpg",
-                "--esa", "paths", "$environmentDir/usr/tmp/a,/sdcard/b,$environmentDir/tcache/c",
-                "--es", "dir", environmentDir, "--es", "other", "/data/data/com.termuxfoo/files/x",
-                "-d", "$environmentDir/home/doc.txt",
-            ),
-            amArgsIn(
-                "broadcast", "-n", "com.termux.api/.TermuxApiReceiver",
-                "--es", "file", "/data/data/com.termux/files/home/photo.jpg",
-                "--esa", "paths", "/data/data/com.termux/files/usr/tmp/a,/sdcard/b,/data/data/com.termux/cache/c",
-                "--es", "dir", "/data/data/com.termux/files", "--es", "other", "/data/data/com.termuxfoo/files/x",
-                "-d", "/data/data/com.termux/files/home/doc.txt",
-            ),
-        )
-    }
-
-    @Test
-    fun filesStayWhenNoEnvironmentIsKnown() {
-        val given = arrayOf("broadcast", "--es", "file", "/data/data/com.termux/files/home/photo.jpg")
-        assertEquals(given.toList(), amArgs(*given))
     }
 
     // endregion
@@ -338,8 +299,8 @@ class TermuxAmTest {
             listOf("startservice", "-n", "com.termux.api/.KeepAliveService"),
             listOf("stopservice", "--component", "com.example/com.termux.Y"),
             listOf("start", "-p", "com.termuxfoo", "-c", "com.termux", "--es", "k", "com.termux"),
-            listOf("broadcast", "--es", "com.termux.K", "/data/data/com.termux/files/x", "--esa", "p", "/data/data/com.termux/cache/a,/b"),
-            listOf("broadcast", "--ei", "com.termux.K", "/data/data/com.termux/files/x", "--receiver-permission", "com.termux.permission.X"),
+            listOf("broadcast", "--es", "com.termux.K", "/data/data/com.termux/files/x", "--esa", "p", "a,b"),
+            listOf("broadcast", "--ei", "com.termux.K", "1", "--receiver-permission", "com.termux.permission.X"),
             listOf("broadcast", "--unknown", "com.termux", "-n", "com.termux/.R", "com.termux"),
             listOf("start", "intent:#Intent;package=com.termux;end"),
             listOf("force-stop", "com.termux"),
@@ -347,13 +308,11 @@ class TermuxAmTest {
             listOf("broadcast", "--es", "t", "", "--es", "u", "x y"),
         )
         for (case in cases) {
-            for (dir in listOf(null, environmentDir)) {
-                assertEquals(
-                    "$case in $dir",
-                    TermuxPackageMapping.amArguments(case, dir),
-                    appProcessIn(dir, *amHead.toTypedArray(), *case.toTypedArray()).drop(amHead.size),
-                )
-            }
+            assertEquals(
+                case.toString(),
+                TermuxPackageMapping.amArguments(case),
+                amArgs(*case.toTypedArray()),
+            )
         }
     }
 

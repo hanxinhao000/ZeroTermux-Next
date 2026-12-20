@@ -5,8 +5,6 @@ import org.junit.Test
 
 class TermuxPackageMappingTest {
 
-    private val dir = "/data/user/0/dev.zerotermux/files/environments/3"
-
     @Test
     fun namesDeriveFromTheNewPrefix() {
         assertEquals("dev.zerotermux", TermuxPackageMapping.name("com.termux"))
@@ -48,41 +46,10 @@ class TermuxPackageMappingTest {
     }
 
     @Test
-    fun pathsInTheEnvironmentBecomeTheRealDirectory() {
-        assertEquals("$dir/home/a.jpg", TermuxPackageMapping.path("/data/data/com.termux/files/home/a.jpg", dir))
-        assertEquals("$dir/usr/bin/x", TermuxPackageMapping.path("/data/data/com.termux/files/usr/bin/x", "$dir/"))
-        assertEquals(dir, TermuxPackageMapping.path("/data/data/com.termux/files", dir))
-        assertEquals("$dir/tcache", TermuxPackageMapping.path("/data/data/com.termux/cache", dir))
-        assertEquals("$dir/tcache/x", TermuxPackageMapping.path("/data/data/com.termux/cache/x", dir))
-    }
-
-    @Test
-    fun otherPathsStay() {
-        for (value in listOf(
-            "", "/", "/sdcard/a", "relative/files", "/data/data/com.termux", "/data/data/com.termux/filesx/a",
-            "/data/data/com.termuxfoo/files/a", "/data/data/dev.zerotermux/files/a", "/data/data/com.termux/cachex",
-            "content://com.termux.files/a", "data/data/com.termux/files/a",
-        )) {
-            assertEquals(value, TermuxPackageMapping.path(value, dir))
-        }
-        assertEquals("/data/data/com.termux/files/a", TermuxPackageMapping.path("/data/data/com.termux/files/a", null))
-    }
-
-    @Test
-    fun aListOfPathsIsMappedElementByElement() {
-        assertEquals(
-            "$dir/home/a,/sdcard/b,,$dir/tcache/c",
-            TermuxPackageMapping.paths("/data/data/com.termux/files/home/a,/sdcard/b,,/data/data/com.termux/cache/c", dir),
-        )
-        assertEquals("a,b", TermuxPackageMapping.paths("a,b", null))
-        assertEquals("", TermuxPackageMapping.paths("", dir))
-    }
-
-    @Test
     fun anAmCommandOfAnotherKindIsNotTouched() {
         val args = listOf("force-stop", "com.termux")
-        assertEquals(args, TermuxPackageMapping.amArguments(args, dir))
-        assertEquals(emptyList<String>(), TermuxPackageMapping.amArguments(emptyList(), dir))
+        assertEquals(args, TermuxPackageMapping.amArguments(args))
+        assertEquals(emptyList<String>(), TermuxPackageMapping.amArguments(emptyList()))
     }
 
     @Test
@@ -90,7 +57,7 @@ class TermuxPackageMappingTest {
         assertEquals(
             listOf(
                 "broadcast", "--user", "0", "-a", "dev.zerotermux.app.reload_style", "-n", "dev.zerotermux.api/.R",
-                "--es", "dev.zerotermux.K", "$dir/home/f", "--es", "socket_input", "com.termux.api://listen", "dev.zerotermux",
+                "--es", "dev.zerotermux.K", "/data/data/com.termux/files/home/f", "--es", "socket_input", "com.termux.api://listen", "dev.zerotermux",
             ),
             TermuxPackageMapping.amArguments(
                 listOf(
@@ -98,7 +65,6 @@ class TermuxPackageMappingTest {
                     "--es", "com.termux.K", "/data/data/com.termux/files/home/f",
                     "--es", "socket_input", "com.termux.api://listen", "com.termux",
                 ),
-                dir,
             ),
         )
     }
@@ -106,7 +72,7 @@ class TermuxPackageMappingTest {
     @Test
     fun anOptionWithNoValueLeftDoesNotFail() {
         // A truncated command is am's to refuse; the mapping must not crash on it.
-        assertEquals(listOf("start", "-n"), TermuxPackageMapping.amArguments(listOf("start", "-n"), dir))
-        assertEquals(listOf("start", "--es", "dev.zerotermux.K"), TermuxPackageMapping.amArguments(listOf("start", "--es", "com.termux.K"), dir))
+        assertEquals(listOf("start", "-n"), TermuxPackageMapping.amArguments(listOf("start", "-n")))
+        assertEquals(listOf("start", "--es", "dev.zerotermux.K"), TermuxPackageMapping.amArguments(listOf("start", "--es", "com.termux.K")))
     }
 }
