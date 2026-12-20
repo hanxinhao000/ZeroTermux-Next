@@ -358,50 +358,55 @@ private fun openTerminalUrl(context: Context, url: String) {
 /** ARGB int to a Compose color; plugin schemes carry the same packing. */
 internal fun terminalColor(argb: Int): Color = Color(argb.toLong() and 0xFFFF_FFFFL)
 
+/** Extra keys that run the app's own action instead of sending input, as termux-app's TermuxTerminalExtraKeys does. */
+internal val AppExtraKeys = setOf("KEYBOARD", "DRAWER", "PASTE", "SCROLL")
+
+/** The modifier names an extra key or macro holds for the key after it. */
+internal val ExtraKeyModifiers = setOf(SessionModifierManager.CTRL, SessionModifierManager.ALT, SessionModifierManager.SHIFT, SessionModifierManager.FN)
+
 /**
- * One press on the extra keys row, as the bytes a terminal would send for it. Labels come in the
- * plugin key format (doc/plugins.md): built-in key names, "CTRL+x"/"ALT+x" combinations, single
- * characters and literal text snippets. Bare CTRL/ALT only arm the one-shot modifiers.
+ * The keys of one extra key or macro, as the bytes a terminal would send for them. A modifier in a
+ * macro holds for the key after it; a lone modifier arms or locks the one-shot state instead. Labels
+ * may also be plugin key names: "CTRL+x"/"ALT+x" combinations, single characters and text snippets.
  */
-internal fun TerminalRuntime.pressExtraKey(label: String) {
-    when (val key = label.trim()) {
-        "CTRL" -> modifierManager.toggleCtrl()
-        "ALT" -> modifierManager.toggleAlt()
-        else -> pressPluginKey(key)
+internal fun TerminalRuntime.pressExtraKeys(names: List<String>) {
+    if (names.size == 1 && names[0] in ExtraKeyModifiers) {
+        modifierManager.toggle(names[0])
+        return
+    }
+    var held = 0
+    for (name in names) {
+        if (name in ExtraKeyModifiers) {
+            held = held or modifierBit(name)
+            continue
+        }
+        sendExtraKey(name, modifierManager.mask or held)
+        held = 0
+        modifierManager.clearTransients()
     }
 }
 
-private fun TerminalRuntime.pressPluginKey(label: String) {
-    when {
-        label.startsWith("CTRL+") -> pressModified(label.substringAfter('+'), ctrl = true)
-        label.startsWith("ALT+") -> pressModified(label.substringAfter('+'), alt = true)
-        else -> pressNamedKey(label, modifierManager.mask)
-    }
+/** The libvterm bit a modifier adds; FN has none, since a terminal has no function-modifier state. */
+private fun modifierBit(name: String): Int = when (name) {
+    SessionModifierManager.CTRL -> SessionModifierManager.MODIFIER_CTRL
+    SessionModifierManager.ALT -> SessionModifierManager.MODIFIER_ALT
+    SessionModifierManager.SHIFT -> SessionModifierManager.MODIFIER_SHIFT
+    else -> 0
 }
 
-private fun TerminalRuntime.pressModified(label: String, ctrl: Boolean = false, alt: Boolean = false) {
-    val mask = modifierManager.mask or
-        (if (ctrl) SessionModifierManager.MODIFIER_CTRL else 0) or
-        (if (alt) SessionModifierManager.MODIFIER_ALT else 0)
-    // Key names first: the arrow keys are single characters ("↑"), and checking for one
-    // character first sent them as text instead of as keys.
+private fun TerminalRuntime.sendExtraKey(name: String, mask: Int) {
     when {
-        ExtraKeyNames[label] != null -> dispatch(ExtraKeyNames.getValue(label), mask)
-        label.length == 1 -> dispatchCharacter(label[0], mask)
-        // A modifier cannot combine with a text snippet; send the text as typed.
-        else -> emulator.pasteText(label)
-    }
-}
-
-private fun TerminalRuntime.pressNamedKey(label: String, mask: Int) {
-    when {
-        ExtraKeyNames[label] != null -> dispatch(ExtraKeyNames.getValue(label), mask)
-        label == "PGUP" -> sendPaging("\u001b[5~".toByteArray())
-        label == "PGDN" -> sendPaging("\u001b[6~".toByteArray())
-        label == "SPACE" -> dispatchCharacter(' ', mask)
-        label.length == 1 -> dispatchCharacter(label[0], mask)
-        // Anything longer is a literal text snippet the plugin wants typed.
-        else -> emulator.pasteText(label)
+        name.startsWith("CTRL+") -> sendExtraKey(name.substringAfter('+'), mask or SessionModifierManager.MODIFIER_CTRL)
+        name.startsWith("ALT+") -> sendExtraKey(name.substringAfter('+'), mask or SessionModifierManager.MODIFIER_ALT)
+        // Key names first: the arrow keys are single characters ("↑"), and checking for one
+        // character first sent them as text instead of as keys.
+        ExtraKeyNames[name] != null -> dispatch(ExtraKeyNames.getValue(name), mask)
+        name == "PGUP" -> sendPaging("\u001b[5~".toByteArray())
+        name == "PGDN" -> sendPaging("\u001b[6~".toByteArray())
+        name == "SPACE" -> dispatchCharacter(' ', mask)
+        name.length == 1 -> dispatchCharacter(name[0], mask)
+        // Anything longer is a literal text snippet the file or plugin wants typed.
+        else -> emulator.pasteText(name)
     }
 }
 

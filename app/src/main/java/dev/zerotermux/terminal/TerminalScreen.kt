@@ -111,6 +111,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -126,6 +131,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.key
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.PressShape
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.actionRepeatableRow
 import dev.zerotermux.common.actionRow
@@ -196,12 +202,6 @@ internal data class TerminalTab(
     val ended: Boolean = false,
 )
 
-/** Termux's default extra keys, so existing `extra-keys` habits carry over; a plugin layout replaces them whole when one is selected. */
-internal val ExtraKeyRows = listOf(
-    listOf("ESC", "/", "-", "HOME", "↑", "END", "PGUP"),
-    listOf("TAB", "CTRL", "ALT", "←", "↓", "→", "PGDN"),
-)
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun TerminalScreen(
@@ -246,8 +246,10 @@ internal fun TerminalScreen(
     connected: Boolean = true,
     /** Shown under the terminal, such as an SSH session's connection state. */
     statusBar: @Composable () -> Unit = {},
-    /** The extra-keys rows to draw; the built-in layout when the caller passes none. */
-    extraKeyRows: List<List<String>> = ExtraKeyRows,
+    /** The extra-keys rows to draw: a selected plugin layout, else the `extra-keys` property. */
+    extraKeyRows: List<List<TermuxExtraKey>>,
+    /** The terminal properties the bar reads: all-caps labels and the toolbar height. */
+    termuxProperties: TermuxProperties = TermuxProperties(),
     /** The selected scheme's colors. */
     terminalColors: PluginTerminalColors = BuiltInSchemes.Dark,
     /** The terminal font size in sp, set on the Appearance page or by pinching the terminal. */
@@ -440,13 +442,6 @@ internal fun TerminalScreen(
     }
     val imeVisible = WindowInsets.isImeVisible
     val view = LocalView.current
-    fun pressKey(label: String) {
-        // Every extra key is input to the session, paging included: while the AI works the line
-        // or the link is down, nothing the person presses may reach the transport.
-        if (commandRunning || !sessionConnected) return
-        if (keyVibrate) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        runtime?.pressExtraKey(label)
-    }
     val density = LocalDensity.current
     // Decouple the heavy terminal surface from per-frame IME animation heights:
     // - While the keyboard slides UP, hold the terminal height steady and suspend vterm resizes so
@@ -603,6 +598,35 @@ internal fun TerminalScreen(
         if (keyVibrate) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         if (imeVisible) hideKeyboard() else showKeyboard()
     }
+
+    // A key or macro runs in order. An app key (KEYBOARD, DRAWER, PASTE) runs where it stands, and
+    // the input keys around it go to the session as runs of their own.
+    fun pressKey(key: TermuxExtraKey) {
+        val input = mutableListOf<String>()
+        fun sendInput() {
+            // Every extra key is input to the session, paging included: while the AI works the line
+            // or the link is down, nothing the person presses may reach the transport.
+            if (input.isNotEmpty() && !commandRunning && sessionConnected) {
+                if (keyVibrate) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                runtime?.pressExtraKeys(input.toList())
+            }
+            input.clear()
+        }
+        for (name in key.keys) {
+            if (name in AppExtraKeys) {
+                sendInput()
+                when (name) {
+                    "KEYBOARD" -> toggleKeyboard()
+                    "DRAWER" -> showSessions = true
+                    "PASTE" -> paste(current.key)
+                    // SCROLL (toggle the auto scroll) needs termlib support that is not in place yet.
+                }
+            } else {
+                input += name
+            }
+        }
+        sendInput()
+    }
     // A plugin's gesture, key or toolbar item: only the host's fixed actions (spec 6.5).
     fun runBinding(binding: TerminalBinding) {
         when (val action = binding.action ?: return) {
@@ -643,7 +667,7 @@ internal fun TerminalScreen(
             is ExtraKeySpec.Page -> ExtraCell(spec.label?.resolve().orEmpty(), key, spec.icon?.drawableRes, key.plugin.manifest.name.resolve())
         }
     }
-    val layoutCells = extraKeyRows.map { row -> row.map { ExtraCell(it) } }
+    val layoutCells = extraKeyRows.map { row -> row.map { ExtraCell(it.display, extra = it) } }
     val extraRows = if (landscape) {
         listOf(layoutCells.flatten() + pluginCells)
     } else {
@@ -652,7 +676,9 @@ internal fun TerminalScreen(
         // Equal rows, so a short last row does not stretch its keys across the screen.
         layoutCells + if (rowCount == 0) emptyList() else pluginCells.chunked((pluginCells.size + rowCount - 1) / rowCount)
     }
-    val extraKeysHeightDp = if (hardwareKeyboard) 0.dp else 46.dp * extraRows.size
+    // terminal-toolbar-height scales each row, as Termux's toolbar does.
+    val extraKeyRowHeight = 46.dp * termuxProperties.terminalToolbarHeight
+    val extraKeysHeightDp = if (hardwareKeyboard) 0.dp else extraKeyRowHeight * extraRows.size
     // A plugin layout becomes the page's own tree; a fault in that step is the app's, so the
     // default terminal stands in and the app hears why (spec 6.3, rule 3).
     val pluginTree = remember(pluginLayout, landscape) {
@@ -843,6 +869,8 @@ internal fun TerminalScreen(
                     background = extraKeysBg,
                     activeBackground = extraKeyActiveBg,
                     color = terminalFg,
+                    rowHeight = extraKeyRowHeight,
+                    allCaps = termuxProperties.extraKeysTextAllCaps,
                     onKey = ::pressKey,
                     onPluginKey = { pluginKey ->
                         if (keyVibrate) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -1034,15 +1062,27 @@ internal fun CloseSessionDialog(number: Int, running: String?, aiActive: Boolean
     )
 }
 
-/** Keys that repeat while held, matching hardware keyboard auto-repeat for cursor and paging motion. */
-internal fun isRepeatableExtraKey(label: String): Boolean = label.trim() in REPEATABLE_EXTRA_KEYS
+/** The keys that repeat while held, as termux-app's PRIMARY_REPETITIVE_KEYS, and the arrow symbols plugin layouts name them by. */
+internal fun isRepeatableExtraKey(name: String): Boolean = name.trim() in REPEATABLE_EXTRA_KEYS
 
 private val REPEATABLE_EXTRA_KEYS = setOf(
+    "UP", "DOWN", "LEFT", "RIGHT", "BKSP", "DEL", "PGUP", "PGDN",
     "↑", "↓", "←", "→",
-    "UP", "DOWN", "LEFT", "RIGHT",
-    "PGUP", "PGDN",
-    "BKSP", "DEL", "SPACE",
 )
+
+/** What a screen reader says for a key: its full name, since arrows and abbreviations read poorly on their own. */
+@Composable
+private fun spokenKeyName(name: String): String = when (name) {
+    "↑", "UP" -> stringResource(R.string.key_up)
+    "↓", "DOWN" -> stringResource(R.string.key_down)
+    "←", "LEFT" -> stringResource(R.string.key_left)
+    "→", "RIGHT" -> stringResource(R.string.key_right)
+    "PGUP" -> stringResource(R.string.key_page_up)
+    "PGDN" -> stringResource(R.string.key_page_down)
+    "/" -> stringResource(R.string.key_slash)
+    "-" -> stringResource(R.string.key_minus)
+    else -> name
+}
 
 @Composable
 private fun ExtraKey(
@@ -1058,31 +1098,57 @@ private fun ExtraKey(
     spokenLabel: String? = null,
     /** A script key whose run has not finished: progress replaces the face. */
     busy: Boolean = false,
+    /** A modifier key: the screen reader says whether it is on. */
+    modifierKey: Boolean = false,
+    repeatable: Boolean = false,
+    /** A long press on a modifier locks it; null leaves a long press to nothing. */
+    onLongClick: (() -> Unit)? = null,
+    /** The key a swipe up on this key shows and sends; null when the key has none. */
+    popup: TermuxExtraKey? = null,
+    onPopup: () -> Unit = {},
 ) {
-    // Screen readers get the key's full name; arrows and abbreviations read poorly on their own.
-    val spoken = spokenLabel ?: when (label) {
-        "↑" -> stringResource(R.string.key_up)
-        "↓" -> stringResource(R.string.key_down)
-        "←" -> stringResource(R.string.key_left)
-        "→" -> stringResource(R.string.key_right)
-        "PGUP" -> stringResource(R.string.key_page_up)
-        "PGDN" -> stringResource(R.string.key_page_down)
-        "/" -> stringResource(R.string.key_slash)
-        "-" -> stringResource(R.string.key_minus)
-        else -> label
-    }
-    val pressModifier = if (isRepeatableExtraKey(label)) {
+    val spoken = spokenLabel ?: spokenKeyName(label)
+    val pressModifier = if (repeatable) {
         Modifier.actionRepeatableRow(onClick = onClick)
     } else {
-        Modifier.actionRow(onClick = onClick)
+        Modifier.actionRow(onLongClick = onLongClick, onClick = onClick)
+    }
+    // The key's size puts the popup just above it; the popup shows while the finger is above the key.
+    var keySize by remember { mutableStateOf(IntSize.Zero) }
+    var raised by remember { mutableStateOf(false) }
+    val popupModifier = if (popup == null) {
+        Modifier
+    } else {
+        Modifier.pointerInput(popup) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                var change: PointerInputChange
+                var above: Boolean
+                do {
+                    change = awaitPointerEvent(PointerEventPass.Initial).changes.first()
+                    // Y is measured from the key's top edge, so a finger above it is swiping up.
+                    above = change.position.y < 0f
+                    raised = above
+                } while (change.pressed)
+                raised = false
+                if (above) {
+                    change.consume()
+                    onPopup()
+                }
+            }
+        }
     }
     Box(
         // Ctrl and Alt stay held for the next key, as in Termux, and show it.
-        modifier.background(if (active) activeBackground else Color.Transparent).then(pressModifier).clearAndSetSemantics {
-            role = Role.Button
-            contentDescription = spoken
-            if (label == "CTRL" || label == "ALT") selected = active
-        },
+        modifier.onSizeChanged { keySize = it }
+            .background(if (active) activeBackground else Color.Transparent)
+            .then(pressModifier)
+            .then(popupModifier)
+            .clearAndSetSemantics {
+                role = Role.Button
+                contentDescription = spoken
+                if (modifierKey) selected = active
+            },
         contentAlignment = Alignment.Center,
     ) {
         when {
@@ -1095,16 +1161,42 @@ private fun ExtraKey(
             )
             else -> Text(label, style = TerminalTextStyle.copy(fontSize = 12.sp), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        if (popup != null) {
+            val keyHeight = with(LocalDensity.current) { keySize.height.toDp() }
+            AnimatedVisibility(
+                visible = raised,
+                modifier = Modifier.align(Alignment.TopCenter).offset(y = -keyHeight).zIndex(1f),
+                enter = fadeIn(tween(SHORT_UI_TRANSITION_MS / 2)),
+                exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)),
+            ) {
+                Surface(shape = PressShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Text(
+                        popup.display,
+                        style = TerminalTextStyle.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
     }
 }
 
-/** One cell of the keys row: a built-in or layout key by [label], or a plugin's script or page key. */
+/**
+ * One cell of the keys row: a built-in or layout key by [extra] (drawn as its [label]), or a plugin's
+ * script or page key, or a plugin's text key typed as its label.
+ */
 private data class ExtraCell(
     val label: String,
     val pluginKey: PluginExtraKey? = null,
     val icon: Int? = null,
     val pluginName: String = "",
-)
+    val extra: TermuxExtraKey? = null,
+) {
+    /** What a press sends. */
+    val pressed: TermuxExtraKey get() = extra ?: TermuxExtraKey.plain(label)
+}
 
 /**
  * One row per plugin under the top bar, each saying whose line it is because the app writes the
@@ -1586,12 +1678,16 @@ private fun TerminalMoreMenu(
 @Composable
 private fun ExtraKeysBar(
     rows: List<List<ExtraCell>>,
-    /** The session's one-shot modifiers, so held CTRL and ALT show; null before the session has a screen. */
+    /** The session's modifiers, so held CTRL, ALT, SHIFT and FN show; null before the session has a screen. */
     modifiers: SessionModifierManager?,
     background: Color,
     activeBackground: Color,
     color: Color,
-    onKey: (String) -> Unit,
+    /** The height of one row, scaled by terminal-toolbar-height. */
+    rowHeight: Dp,
+    /** Whether key labels are drawn in capitals, as extra-keys-text-all-caps asks. */
+    allCaps: Boolean,
+    onKey: (TermuxExtraKey) -> Unit,
     onPluginKey: (PluginExtraKey) -> Unit,
     pluginKeyRunning: (PluginExtraKey) -> Boolean,
     imeVisible: Boolean,
@@ -1599,7 +1695,7 @@ private fun ExtraKeysBar(
     onToggleKeyboard: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().background(background).height(46.dp * rows.size),
+        Modifier.fillMaxWidth().background(background).height(rowHeight * rows.size),
     ) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
             rows.forEach { row ->
@@ -1607,13 +1703,15 @@ private fun ExtraKeysBar(
                     row.forEach { cell ->
                         val pluginKey = cell.pluginKey
                         val busy = pluginKey != null && pluginKeyRunning(pluginKey)
+                        val name = cell.pressed.keys.singleOrNull()
+                        val modifier = name?.takeIf { it in ExtraKeyModifiers }
+                        val popup = if (pluginKey == null) cell.extra?.popup else null
                         ExtraKey(
-                            cell.label,
-                            active = (cell.label == "CTRL" && modifiers?.ctrl == true) ||
-                                (cell.label == "ALT" && modifiers?.alt == true),
+                            label = if (allCaps) cell.label.uppercase() else cell.label,
+                            active = modifier != null && modifiers?.active(modifier) == true,
                             activeBackground = activeBackground,
                             onClick = if (pluginKey == null) {
-                                { onKey(cell.label) }
+                                { onKey(cell.pressed) }
                             } else {
                                 {
                                     // Scripts and pages are not session input, so a running AI command
@@ -1622,8 +1720,21 @@ private fun ExtraKeysBar(
                                 }
                             },
                             icon = cell.icon,
-                            spokenLabel = cell.label.ifEmpty { cell.pluginName },
+                            spokenLabel = if (pluginKey == null && cell.extra != null) {
+                                spokenKeyName(cell.pressed.key)
+                            } else {
+                                cell.label.ifEmpty { cell.pluginName }
+                            },
                             busy = busy,
+                            modifierKey = modifier != null,
+                            repeatable = pluginKey == null && name != null && isRepeatableExtraKey(name),
+                            onLongClick = if (modifier != null && modifiers != null) {
+                                { modifiers.lock(modifier) }
+                            } else {
+                                null
+                            },
+                            popup = popup,
+                            onPopup = { if (popup != null) onKey(popup) },
                             color = color,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                         )
