@@ -22,7 +22,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * The breaker of protocol 3, section 5.10: a plugin that fails or times out [CONSECUTIVE_LIMIT]
+ * The breaker of protocol 3, section 5.10: a plugin that fails, times out or crashes [CONSECUTIVE_LIMIT]
  * times in a row, or [WINDOW_LIMIT] times within [WINDOW_MS], in one region is held back in
  * that region only, so a misbehaving hook cannot slow every call down. Skipped links are not
  * observed at all, and an answer of any other kind ends a run of consecutive failures.
@@ -83,25 +83,34 @@ internal class PluginRegionBreaker(
     /**
      * Counts one finished link. Only [HookTraceOutcome.Failed] and [HookTraceOutcome.Timeout]
      * are held against it; [HookTraceOutcome.Skipped] is ignored and anything else ends the
-     * run of consecutive failures.
+     * run of consecutive failures. [crashed] marks a failure that was the plugin's process
+     * ending, which the page names apart from an error the plugin reported itself.
      */
-    fun observe(pluginId: String, region: RegionId, outcome: HookTraceOutcome) {
+    fun observe(pluginId: String, region: RegionId, outcome: HookTraceOutcome, crashed: Boolean = false) {
         if (outcome == HookTraceOutcome.Skipped) return
         val key = pluginId to region
         val tripped = synchronized(lock) {
             if (key in held) return
             val count = counts.getOrPut(key) { Counts() }
-            if (outcome != HookTraceOutcome.Failed && outcome != HookTraceOutcome.Timeout) {
-                count.consecutive = 0
-                return
+            val fault = when {
+                outcome == HookTraceOutcome.Timeout -> SuspensionCause.Timeout
+                outcome == HookTraceOutcome.Failed && crashed -> SuspensionCause.Crash
+                outcome == HookTraceOutcome.Failed -> SuspensionCause.Failure
+                else -> {
+                    count.run.clear()
+                    return
+                }
             }
             val now = clock()
-            count.consecutive++
-            count.failures.removeAll { now - it >= WINDOW_MS }
-            count.failures.add(now)
-            if (count.consecutive < CONSECUTIVE_LIMIT && count.failures.size < WINDOW_LIMIT) return
+            count.run.add(fault)
+            count.window.removeAll { now - it.first >= WINDOW_MS }
+            count.window.add(now to fault)
+            val cause = when {
+                count.run.size >= CONSECUTIVE_LIMIT -> dominant(count.run.takeLast(CONSECUTIVE_LIMIT))
+                count.window.size >= WINDOW_LIMIT -> dominant(count.window.map { it.second })
+                else -> return
+            }
             counts.remove(key)
-            val cause = if (outcome == HookTraceOutcome.Timeout) SuspensionCause.Timeout else SuspensionCause.Failure
             RegionSuspension(pluginId, region, cause, now).also {
                 held[key] = it
                 publish()
@@ -212,8 +221,22 @@ internal class PluginRegionBreaker(
     )
 
     private class Counts {
-        var consecutive = 0
-        val failures = ArrayList<Long>()
+        /** What each failure since the last good answer was, oldest first. */
+        val run = ArrayList<SuspensionCause>()
+
+        /** Every failure inside the window, with when it happened. */
+        val window = ArrayList<Pair<Long, SuspensionCause>>()
+    }
+
+    /**
+     * What the page says: the kind most of the failures that tripped the breaker were, and of
+     * kinds that are level the one that happened last, so a mixed run is not named after
+     * whichever call happened to be the third.
+     */
+    private fun dominant(faults: List<SuspensionCause>): SuspensionCause {
+        val tally = faults.groupingBy { it }.eachCount()
+        val most = tally.values.max()
+        return faults.last { tally.getValue(it) == most }
     }
 
     companion object {

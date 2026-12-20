@@ -267,6 +267,7 @@ internal fun PausedBehaviorRow(suspension: RegionSuspension, onResume: () -> Uni
                         when (suspension.cause) {
                             SuspensionCause.Timeout -> R.string.plugin_paused_timeout
                             SuspensionCause.Failure -> R.string.plugin_paused_failure
+                            SuspensionCause.Crash -> R.string.plugin_paused_crash
                             SuspensionCause.Person -> R.string.plugin_paused_person
                         },
                     ),
@@ -465,6 +466,8 @@ private fun OverviewPluginRow(
                                     SuspensionCause.Person -> R.string.plugin_paused_person
                                     SuspensionCause.Timeout -> R.string.plugin_paused_timeout
                                     SuspensionCause.Failure -> R.string.plugin_paused_failure
+                                    SuspensionCause.Crash -> R.string.plugin_paused_crash
+                            SuspensionCause.Crash -> R.string.plugin_paused_crash
                                 },
                             ),
                             color = if (cause == SuspensionCause.Person) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,

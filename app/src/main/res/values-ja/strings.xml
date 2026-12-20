@@ -1347,6 +1347,7 @@
     <string name="plugin_superseded">%2$s では「%1$s」に置き換えられています</string>
     <string name="plugin_paused_title">動作を一時停止中</string>
     <string name="plugin_paused_failure">失敗が続いたため一時停止しました</string>
+    <string name="plugin_paused_crash">クラッシュが続いたため一時停止しました</string>
     <string name="plugin_paused_timeout">タイムアウトが続いたため一時停止しました</string>
     <string name="plugin_resume">再開</string>
     <string name="plugin_region_session_output">ターミナルの出力</string>

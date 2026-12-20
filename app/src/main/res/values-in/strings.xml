@@ -1347,6 +1347,7 @@
     <string name="plugin_superseded">Digantikan oleh “%1$s” di %2$s</string>
     <string name="plugin_paused_title">Perilaku dijeda</string>
     <string name="plugin_paused_failure">Dijeda setelah gagal berulang kali</string>
+    <string name="plugin_paused_crash">Dijeda setelah mogok berulang kali</string>
     <string name="plugin_paused_timeout">Dijeda setelah waktu habis berulang kali</string>
     <string name="plugin_resume">Lanjutkan</string>
     <string name="plugin_region_session_output">Keluaran terminal</string>

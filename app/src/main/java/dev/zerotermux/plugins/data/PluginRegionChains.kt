@@ -938,7 +938,7 @@ internal class PluginRegionChains(
             by: String? = null,
         ) {
             // Schema 2 hooks run on every call whatever happens to them, as they always did.
-            if (!link.innermost) breaker.observe(link.pluginId, call.region, outcome)
+            if (!link.innermost) breaker.observe(link.pluginId, call.region, outcome, crashed = failure?.kind == HookFailureKind.Crash)
             val position = chain.applied.indexOfFirst { it === link }
             if (position < 0) return
             val translated = link.innermost

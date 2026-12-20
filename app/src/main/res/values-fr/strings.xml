@@ -1347,6 +1347,7 @@
     <string name="plugin_superseded">Remplacé par « %1$s » dans %2$s</string>
     <string name="plugin_paused_title">Comportement suspendu</string>
     <string name="plugin_paused_failure">Suspendu après des échecs répétés</string>
+    <string name="plugin_paused_crash">Suspendu après des plantages répétés</string>
     <string name="plugin_paused_timeout">Suspendu après des délais dépassés répétés</string>
     <string name="plugin_resume">Reprendre</string>
     <string name="plugin_region_session_output">Sortie du terminal</string>

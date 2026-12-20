@@ -1545,6 +1545,7 @@
     <string name="plugin_superseded">Replaced by “%1$s” in %2$s</string>
     <string name="plugin_paused_title">Behavior paused</string>
     <string name="plugin_paused_failure">Paused after repeated failures</string>
+    <string name="plugin_paused_crash">Paused after repeated crashes</string>
     <string name="plugin_paused_timeout">Paused after repeated timeouts</string>
     <string name="plugin_resume">Resume</string>
     <string name="plugin_region_session_output">Terminal output</string>

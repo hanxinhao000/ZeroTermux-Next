@@ -52,10 +52,50 @@ class PluginRegionBreakerTest {
     }
 
     @Test
-    fun theCauseIsTheLastFailure() {
+    fun theCauseIsWhatMostOfTheRunWas() {
         val breaker = breaker()
+        // Two errors and a timeout: named for the errors, not for the call that happened to be last.
         breaker.observe(failed, failed, timeout)
-        assertEquals(SuspensionCause.Timeout, breaker.suspensionsOf(plugin).single().cause)
+        assertEquals(SuspensionCause.Failure, breaker.suspensionsOf(plugin).single().cause)
+        val other = breaker()
+        other.observe(timeout, timeout, failed, id = "dev.example.b")
+        assertEquals(SuspensionCause.Timeout, other.suspensionsOf("dev.example.b").single().cause)
+    }
+
+    @Test
+    fun aLevelRunIsNamedForTheLatestKind() {
+        val breaker = breaker()
+        // Five in the window with no three in a row: three errors, two timeouts.
+        breaker.observe(failed, timeout, fine, failed, timeout, fine, failed)
+        assertEquals(SuspensionCause.Failure, breaker.suspensionsOf(plugin).single().cause)
+        val other = breaker()
+        other.observe(failed, timeout, fine, failed, timeout, fine, timeout, id = "dev.example.b")
+        assertEquals(SuspensionCause.Timeout, other.suspensionsOf("dev.example.b").single().cause)
+    }
+
+    @Test
+    fun anErrorTheScriptThrewIsNeverCalledATimeout() {
+        val breaker = breaker()
+        breaker.observe(failed, failed, failed)
+        assertEquals(SuspensionCause.Failure, breaker.suspensionsOf(plugin).single().cause)
+    }
+
+    @Test
+    fun crashesAreCountedAndNamedApart() {
+        val breaker = breaker()
+        repeat(3) { breaker.observe(plugin, open, failed, crashed = true) }
+        assertEquals(SuspensionCause.Crash, breaker.suspensionsOf(plugin).single().cause)
+        assertEquals("breaker-crash", written.last().final.reason)
+        // The cause survives a restart.
+        assertEquals(SuspensionCause.Crash, breaker().suspensionOf(plugin, open)?.cause)
+    }
+
+    @Test
+    fun aCrashAmongErrorsDoesNotRenameThem() {
+        val breaker = breaker()
+        breaker.observe(plugin, open, failed, crashed = true)
+        breaker.observe(failed, failed)
+        assertEquals(SuspensionCause.Failure, breaker.suspensionsOf(plugin).single().cause)
     }
 
     @Test

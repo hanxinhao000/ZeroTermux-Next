@@ -182,7 +182,7 @@ internal class PluginSessionStreams(
             val ms = us / 1_000
             val end = judge(direction, link, answer, args, contract)
             count(sessionId, link.pluginId, direction, end)
-            breaker.observe(link.pluginId, direction.region, end.outcome)
+            breaker.observe(link.pluginId, direction.region, end.outcome, crashed = (end as? LinkEnd.Failed)?.crashed == true)
             val shape = if (form is RegionLinkForm.Js) " form=js" else ""
             log?.invoke("${direction.region} session=$sessionId seq=$seq plugin=${link.pluginId}$shape bytes=${current.size} ms=$ms us=$us ${end.word}")
             when (end) {
@@ -332,7 +332,7 @@ internal class PluginSessionStreams(
             override val word = "cancel"
         }
 
-        data class Failed(val detail: String) : LinkEnd {
+        data class Failed(val detail: String, val crashed: Boolean = false) : LinkEnd {
             override val outcome = HookTraceOutcome.Failed
             override val word = "failed: $detail"
         }
@@ -352,7 +352,7 @@ internal class PluginSessionStreams(
     ): LinkEnd {
         val result = when (answer) {
             null, RpcResult.TimedOut -> return LinkEnd.TimedOut
-            RpcResult.Closed -> return LinkEnd.Failed("crash")
+            RpcResult.Closed -> return LinkEnd.Failed("crash", crashed = true)
             is RpcResult.Error -> return LinkEnd.Failed("error ${answer.error.code}")
             is RpcResult.Ok -> answer.result
         }

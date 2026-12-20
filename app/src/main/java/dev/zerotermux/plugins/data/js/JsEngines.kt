@@ -53,6 +53,15 @@ internal sealed interface JsCall {
     data object NotReady : JsCall
 }
 
+/**
+ * What the calls in flight when the engine process ended are told. Every script shares the
+ * process, so a crash caused by one script ends the others' calls too; only when a single call
+ * was running is it known whose crash it was. With several in flight nobody is blamed (null):
+ * their chunks pass as if the engine had not been ready, and the culprit trips the breaker with
+ * its own next calls.
+ */
+internal fun answerForEndedEngine(inFlight: Int): JsAnswer? = if (inFlight == 1) JsAnswer.Crashed else null
+
 /** Runs JS stream links; [JsEngines] in the app, a fake in tests. */
 internal interface JsLinkRunner {
     /**
@@ -92,7 +101,7 @@ internal class JsEngines(
     private val app = context.applicationContext
     private val lock = Any()
     private val ids = AtomicInteger()
-    private val pending = ConcurrentHashMap<Int, CompletableDeferred<JsAnswer>>()
+    private val pending = ConcurrentHashMap<Int, CompletableDeferred<Ended>>()
 
     /** Where the engine's answers arrive; its thread starts with the first binding. */
     private val replies: Messenger by lazy {
@@ -104,6 +113,9 @@ internal class JsEngines(
             },
         )
     }
+
+    /** How a call in [pending] ended; [answer] is null when the engine process ended and no one is to blame. */
+    private class Ended(val answer: JsAnswer?)
 
     private sealed interface Load {
         data object Loading : Load
@@ -194,7 +206,7 @@ internal class JsEngines(
             load != Load.Ready -> return JsCall.NotReady
         }
         val id = ids.incrementAndGet()
-        val answer = CompletableDeferred<JsAnswer>()
+        val answer = CompletableDeferred<Ended>()
         pending[id] = answer
         val data = Bundle().apply {
             putString(JsEngineWire.KEY, script.key)
@@ -205,7 +217,8 @@ internal class JsEngines(
         }
         try {
             if (!send(checkNotNull(target), JsEngineWire.INVOKE, data)) return JsCall.Answered(JsAnswer.Crashed)
-            return JsCall.Answered(withTimeoutOrNull(deadlineMs) { answer.await() } ?: JsAnswer.TimedOut())
+            val ended = withTimeoutOrNull(deadlineMs) { answer.await() } ?: return JsCall.Answered(JsAnswer.TimedOut())
+            return ended.answer?.let(JsCall::Answered) ?: JsCall.NotReady
         } finally {
             pending.remove(id)
         }
@@ -265,7 +278,7 @@ internal class JsEngines(
                     JsEngineWire.STATUS_TIMEOUT -> JsAnswer.TimedOut(logs)
                     else -> JsAnswer.Failed(data.getString(JsEngineWire.ERROR) ?: "the script failed", logs)
                 }
-                pending[data.getInt(JsEngineWire.ID)]?.complete(answer)
+                pending[data.getInt(JsEngineWire.ID)]?.complete(Ended(answer))
             }
         }
     }
@@ -285,7 +298,9 @@ internal class JsEngines(
     }
 
     private fun failPending() {
-        pending.values.forEach { it.complete(JsAnswer.Crashed) }
+        val calls = pending.values.filterNot { it.isCompleted }
+        val answer = answerForEndedEngine(calls.size)
+        calls.forEach { it.complete(Ended(answer)) }
     }
 
     private companion object {
