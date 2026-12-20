@@ -1,6 +1,6 @@
 package dev.zerotermux.terminal.data
 
-import dev.zerotermux.terminal.DEFAULT_EXTRA_KEYS
+import dev.zerotermux.terminal.TermuxPropertyKeys
 import dev.zerotermux.terminal.TermuxExtraKey
 import dev.zerotermux.terminal.TermuxExtraKeyDisplays
 import dev.zerotermux.terminal.TermuxExtraKeysStyle
@@ -26,15 +26,16 @@ internal fun parseTermuxExtraKeys(json: String, style: TermuxExtraKeysStyle): Li
 }
 
 /**
- * The extra keys rows [properties] asks for. A value Termux refuses leaves the default layout in
- * place, as termux-app does when its `extra-keys` cannot be read.
+ * The extra keys rows the file wrote, or null when it did not write `extra-keys` or wrote a value
+ * Termux refuses: the app's own rows stay then, since only what the file says applies.
  */
-internal fun termuxExtraKeyRows(properties: TermuxProperties): List<List<TermuxExtraKey>> {
+internal fun termuxExtraKeyRows(properties: TermuxProperties): List<List<TermuxExtraKey>>? {
+    if (TermuxPropertyKeys.EXTRA_KEYS !in properties.explicitKeys) return null
     val style = TermuxExtraKeysStyle.parse(properties.extraKeysStyle)
     return try {
         parseTermuxExtraKeys(properties.extraKeys, style)
     } catch (_: JSONException) {
-        parseTermuxExtraKeys(DEFAULT_EXTRA_KEYS, TermuxExtraKeysStyle.Default)
+        null
     }
 }
 

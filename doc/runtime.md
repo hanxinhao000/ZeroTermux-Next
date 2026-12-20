@@ -235,13 +235,12 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 
 ## 终端配置
 
-终端页“更多”菜单的“加载终端配置文件”读取当前环境 home 下的 `.termux/` 目录，把 Termux 的终端配置应用到应用设置；解析在 `terminal/data/TermuxConfig.kt`，界面把读到的结果分类展示。
+Termux 环境的终端配置以文件为准，没有导入动作：`~/.termux/termux.properties` 与 `colors.properties` 在会话启动与 `termux-reload-settings` 时读取，读取规则见下一节“Termux 属性文件”。只有文件里明确写了的键才生效，其余保持应用自身的设计：没有文件，或文件没写某个键，界面与行为和没有这个文件时完全一样，官方的默认值不会自动套用。本节是按键与输入项的行为。
 
-- home 按会话用户算，与文档提供器同一个解析：Termux 环境是它绑定的 home，rootfs 环境是会话 home（fake root 时是 rootfs 里的 /root，否则是 rootfs 本身），插件运行时取 /root；AVF 没有保存在本机的文件，没有可读目录。
-- `termux.properties` 的 `extra-keys` 按 termux-app e61a5be 的 `ExtraKeysInfo` 解析：JSON 数组的数组，元素是按键名字符串或 `{key|macro, display, popup}` 对象；按键名先过别名表（ESCAPE、PAGEUP 等），宏按空格切分，显示文字按 `extra-keys-style` 取、`display` 可覆盖。弹出键在按键上向上滑动时发送，宏按顺序发送，CTRL/ALT/SHIFT/FN 在宏里作用于其后的键，单独点按修饰键武装下一个键、长按锁定。KEYBOARD、DRAWER（打开会话列表）、PASTE 执行应用里对应的动作；`extra-keys-text-all-caps` 与 `terminal-toolbar-height` 生效。选中的插件按键布局整条替换它。SCROLL 尚未实现，属 termlib 的自动滚动接口，待 TP-INPUT 或 termlib 补丁一并处理。解析失败时按官方退回默认布局。
-- `termux.properties` 的输入项：`back-key=escape` 时返回键发送 Escape 而不离开页面；`volume-keys=virtual` 时按住音量下键作为 Ctrl 作用于同时按下的字符键（外接全键盘的音量键不拦截）；Ctrl+Alt 快捷键（n、p 切换会话，方向右打开会话列表，k 软键盘，m 菜单，c 新建会话，v 粘贴，+、- 字号，1 到 9 切换会话）与 `shortcut.create-session`、`shortcut.next-session`、`shortcut.previous-session` 在 `disable-hardware-keyboard-shortcuts` 关闭时生效。未实现：音量上键的 Fn 组合、`enforce-char-based-input`、`ctrl-space-workaround`、`soft-keyboard-toggle-behaviour`、`hide-soft-keyboard-on-startup`、`shortcut.rename-session` 与 Ctrl+Alt+r、Ctrl+Alt+u。
-- `colors.properties` 读 `foreground`、`background`、`cursor`、`color0`–`color15`，颜色写法同 Termux（`#rgb` 到 `#rrrrggggbbbb`、`rgb:r/g/b`）。文件没写的颜色项用当前生效配色补齐，应用后成为自定义配色并被选中。`cursor`（termlib 用文字颜色画光标）与 `color16`–`color255` 列为不支持；`color256` 起、未知属性与坏颜色值按格式错误处理。
-- 任一文件有格式错误只拒绝该文件，错误带文件名与行号；两个文件都不存在时返回“没有配置文件”，菜单据此不显示入口。
+- `termux.properties` 写了 `extra-keys` 时，按 termux-app e61a5be 的 `ExtraKeysInfo` 解析：JSON 数组的数组，元素是按键名字符串或 `{key|macro, display, popup}` 对象；按键名先过别名表（ESCAPE、PAGEUP 等），宏按空格切分，显示文字按 `extra-keys-style` 取、`display` 可覆盖。弹出键在按键上向上滑动时发送，宏按顺序发送，CTRL/ALT/SHIFT/FN 在宏里作用于其后的键，单独点按修饰键武装下一个键、长按锁定。KEYBOARD、DRAWER（打开会话列表）、PASTE 执行应用里对应的动作；SCROLL 暂不执行。`extra-keys-text-all-caps` 与 `terminal-toolbar-height` 写了才生效。没写 `extra-keys`，或写的值 Termux 也读不了时，用应用自己的按键行。插件的按键行叠在文件之上（见下）。
+- 输入项同样只在写了时生效：`back-key=escape` 时返回键发送 Escape 而不离开页面；`volume-keys=virtual` 时按住音量下键相当于 Ctrl（外接全键盘的音量键不拦截），没写 `volume-keys` 时音量键保持系统行为。环境里有 `termux.properties` 时，Ctrl+Alt 快捷键（n、p 切换会话，方向右打开会话列表，k 软键盘，m 菜单，c 新建会话，v 粘贴，+、- 字号，1 到 9 切换会话）与 `shortcut.create-session`、`shortcut.next-session`、`shortcut.previous-session` 才生效，`disable-hardware-keyboard-shortcuts=true` 时关闭。不做：音量上键的 Fn 组合、`enforce-char-based-input`、`ctrl-space-workaround`、`soft-keyboard-toggle-behaviour`、`hide-soft-keyboard-on-startup`、SCROLL、`shortcut.rename-session` 与 Ctrl+Alt+r、Ctrl+Alt+u，它们属于 Termux 应用界面，不在对齐范围内。
+- `colors.properties` 读 `foreground`、`background`、`cursor`、`color0`–`color15`，颜色写法同 Termux（`#rgb` 到 `#rrrrggggbbbb`、`rgb:r/g/b`）。文件没写的颜色项用当前生效配色补齐。`cursor`（termlib 用文字颜色画光标）与 `color16`–`color255` 列为不支持；`color256` 起、未知属性与坏颜色值按格式错误处理。
+- 插件应用的按键行（协议的 `apply.extraKeys`，脚本里的 `zt_apply extraKeys=`，schema 2 的冻结字段，语义不变）在用户于确认框同意后成为按键行的覆盖层，叠在文件的 `extra-keys` 之上，与插件选中的按键布局同一层：后一次应用或选择替换前一次，选回默认布局结束它。它不再是一个可选择的内置布局；旧版“加载终端配置文件”存下的数据（`builtin/termux-config` 及其按键行）在升级后第一次启动时删除，之后没有读取它的代码。
 
 ## Termux 属性文件
 

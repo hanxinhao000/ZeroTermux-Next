@@ -2,6 +2,7 @@ package dev.zerotermux.terminal.data
 
 import dev.zerotermux.terminal.DEFAULT_EXTRA_KEYS
 import dev.zerotermux.terminal.TermuxExtraKeysStyle
+import dev.zerotermux.terminal.TermuxProperties
 import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -148,5 +149,19 @@ class TermuxExtraKeysParserTest {
     fun `a key name the style does not know shows its name`() {
         val key = parse("[['F1']]")[0][0]
         assertEquals("F1", key.display)
+    }
+
+    @Test
+    fun `rows come from the file only when it wrote extra-keys`() {
+        val unwritten = TermuxProperties()
+        assertEquals(null, termuxExtraKeyRows(unwritten))
+        val written = unwritten.copy(extraKeys = "[['ESC','TAB']]", explicitKeys = setOf("extra-keys"))
+        assertEquals(listOf(listOf("ESC", "TAB")), termuxExtraKeyRows(written)!!.map { row -> row.map { it.key } })
+    }
+
+    @Test
+    fun `a value Termux refuses leaves the app's own rows`() {
+        val broken = TermuxProperties(extraKeys = "[['ESC'", explicitKeys = setOf("extra-keys"))
+        assertEquals(null, termuxExtraKeyRows(broken))
     }
 }

@@ -195,6 +195,7 @@ import dev.zerotermux.terminal.TermuxExtraKey
 import dev.zerotermux.terminal.TermuxProperties
 import dev.zerotermux.terminal.data.readTermuxProperties
 import dev.zerotermux.terminal.data.termuxExtraKeyRows
+import dev.zerotermux.terminal.ExtraKeyRows
 import dev.zerotermux.terminal.TerminalScreen
 import dev.zerotermux.terminal.TerminalTab
 import dev.zerotermux.plugins.ui.PluginHome
@@ -401,7 +402,7 @@ internal fun ZeroTermuxApp(
     val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
     val terminalStatuses by model.terminalPluginStatuses.collectAsStateWithLifecycle()
     val pushedSurfaces by model.pushedSurfaces.collectAsStateWithLifecycle()
-    // A selected plugin layout's keys are plain labels; without one the `extra-keys` property decides.
+    // A selected plugin layout's keys are plain labels; without one a written `extra-keys` decides, else the app's own rows.
     // The environment's termux.properties, read from its files; a new terminal session reads it again.
     val termuxProperties = remember(environment?.id, nav.terminalSessionId) {
         environment?.let { readTermuxProperties(context.filesDir, it.id) } ?: TermuxProperties()
@@ -412,6 +413,7 @@ internal fun ZeroTermuxApp(
     val extraKeyRows = (appliedKeyLayout ?: keyLayouts.firstOrNull { it.key == keySelection }?.rows)
         ?.map { row -> row.map { TermuxExtraKey.plain(it) } }
         ?: officialExtraKeyRows
+        ?: ExtraKeyRows.map { row -> row.map { TermuxExtraKey.plain(it) } }
     var pluginImportError by remember { mutableStateOf<PluginImportResult?>(null) }
     val sshConnect by model.sshConnectResult.collectAsStateWithLifecycle()
     // The picked or downloaded package waits for the confirm page; the path is saveable so a

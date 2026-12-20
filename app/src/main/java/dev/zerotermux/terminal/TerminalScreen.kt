@@ -207,6 +207,12 @@ internal data class TerminalTab(
     val ended: Boolean = false,
 )
 
+/** The app's own extra keys; a written `extra-keys` or a plugin layout replaces them whole. */
+internal val ExtraKeyRows = listOf(
+    listOf("ESC", "/", "-", "HOME", "↑", "END", "PGUP"),
+    listOf("TAB", "CTRL", "ALT", "←", "↓", "→", "PGDN"),
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun TerminalScreen(
@@ -650,7 +656,8 @@ internal fun TerminalScreen(
     fun handleHardwareKey(event: KeyEvent): Boolean {
         val native = event.nativeKeyEvent
         val externalKeyboard = native.device?.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
-        if (event.key == Key.VolumeDown && termuxProperties.volumeKeys == TermuxVolumeKeys.Virtual && !externalKeyboard) {
+        if (event.key == Key.VolumeDown && "volume-keys" in termuxProperties.explicitKeys &&
+            termuxProperties.volumeKeys == TermuxVolumeKeys.Virtual && !externalKeyboard) {
             volumeCtrlHeld = event.type == KeyEventType.KeyDown
             return true
         }
@@ -661,7 +668,8 @@ internal fun TerminalScreen(
             sendKeys(listOf(SessionModifierManager.CTRL, character.toString()))
             return true
         }
-        if (termuxProperties.disableHardwareKeyboardShortcuts) return false
+        // The chords and shortcuts belong to a Termux setup: without a termux.properties nothing changes.
+        if (termuxProperties.sourcePath == null || termuxProperties.disableHardwareKeyboardShortcuts) return false
         if (event.isCtrlPressed && event.isAltPressed) {
             val ordered = tabs.sortedBy { it.number }
             when {
@@ -924,7 +932,7 @@ internal fun TerminalScreen(
                     activeBackground = extraKeyActiveBg,
                     color = terminalFg,
                     rowHeight = extraKeyRowHeight,
-                    allCaps = termuxProperties.extraKeysTextAllCaps,
+                    allCaps = "extra-keys-text-all-caps" in termuxProperties.explicitKeys && termuxProperties.extraKeysTextAllCaps,
                     onKey = ::pressKey,
                     onPluginKey = { pluginKey ->
                         if (keyVibrate) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
