@@ -1832,6 +1832,18 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         }
     }
 
+    /** Opens [session] again after a plugin cancelled its open; the plugins get to answer afresh. */
+    fun retrySessionOpen(
+        session: TerminalSession,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        colors: PluginTerminalColors,
+    ) {
+        viewModelScope.launch {
+            if (sessions.reopen(session.id)) attachTerminal(session, environment, profile, colors)
+        }
+    }
+
     /**
      * The transport an SSH session attaches: the session host's wrapper for a live session —
      * which survives reconnects — or an already-ended transport once the session is gone.

@@ -286,6 +286,8 @@ internal fun TerminalScreen(
     onOpenPluginCall: (RegionId, String) -> Unit = { _, _ -> },
     /** What stopped this session from opening, when a plugin did; replaces "Session ended". */
     blockedOpen: String? = null,
+    /** Opens the session again after a plugin blocked it; null when nothing can be retried. */
+    onRetryOpen: (() -> Unit)? = null,
     /** Opens a problem report for an AI failure on the app's side; null hides the entry. */
     onReportAi: ((AiFailure) -> Unit)? = null,
     /** Shows the screen reader's review and input controls under the terminal. */
@@ -812,6 +814,9 @@ internal fun TerminalScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                             )
+                            if (blockedOpen != null && onRetryOpen != null) {
+                                ActionTextButton(onClick = onRetryOpen) { Text(stringResource(R.string.retry)) }
+                            }
                             ActionTextButton(onClick = { onClose(current.key) }) {
                                 Text(stringResource(R.string.close_session))
                             }

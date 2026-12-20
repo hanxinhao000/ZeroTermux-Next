@@ -151,6 +151,8 @@ import dev.zerotermux.plugins.ui.PluginCallSheet
 import dev.zerotermux.plugins.region.SessionPluginMarks
 import dev.zerotermux.plugins.region.CallMarkKind
 import dev.zerotermux.plugins.region.RegionId
+import dev.zerotermux.plugins.region.RegionCallOrigin
+import dev.zerotermux.environment.data.EnvironmentCreateRequest
 import dev.zerotermux.plugins.ui.PluginRegionDetail
 import dev.zerotermux.plugins.ui.ReplacerEnable
 import dev.zerotermux.plugins.ui.PluginMarketCard
@@ -1225,6 +1227,7 @@ internal fun ZeroTermuxApp(
                         blockedOpen = callMarks.firstOrNull {
                             it.region == RegionContracts.SessionOpen.id && it.sessionId == terminalSession.id && it.kind == CallMarkKind.Blocked
                         }?.let { pluginMarkText(it.kind, it.plugins.map { id -> pluginNames[id]?.resolve() ?: id }, it.reason) },
+                        onRetryOpen = { model.retrySessionOpen(terminalSession, terminalEnvironment, profiles.profileFor(terminalEnvironment), terminalColors) },
                         aiWaiting = model.workspace.asking,
                         title = terminalEnvironment.displayName(),
                         leading = { DistributionIcon(terminalEnvironment.distribution) },
@@ -1356,7 +1359,12 @@ internal fun ZeroTermuxApp(
                     initialDistribution = nav.createFor,
                     existingNames = snapshot.environments.map { it.displayName() },
                     onExit = ::closePage,
-                    onCreate = model.backend::createEnvironment,
+                    onCreate = { distribution, name, runtime, declared, profileId, rootfs, pluginRuntime ->
+                        model.backend.createEnvironment(
+                            RegionCallOrigin.Person,
+                            EnvironmentCreateRequest(distribution, name, runtime, declared, profileId, rootfs, pluginRuntime),
+                        )
+                    },
                     checks = runtimeChecks,
                     onRequestRoot = model::requestRoot,
                     profiles = profiles,

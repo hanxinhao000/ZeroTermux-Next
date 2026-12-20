@@ -393,6 +393,19 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
         outputObservers.refresh()
     }
 
+    /**
+     * Lets a session whose open a link cancelled open again: the stopped transport that kept
+     * later attaches from starting it behind the link's back goes, so the next attach runs
+     * `session.open@1` afresh. False when the session has no such stopped transport.
+     */
+    @Synchronized
+    fun reopen(sessionId: Long): Boolean {
+        if (sessions[sessionId] !== FailedTransport) return false
+        sessions.remove(sessionId)
+        PluginHosts.callMarks.forgetSession(sessionId)
+        return true
+    }
+
     /** Ends the shell and keeps its transport so opening the old tab cannot spawn a shell. */
     @Synchronized
     fun stop(sessionId: Long) {
