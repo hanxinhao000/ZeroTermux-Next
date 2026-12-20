@@ -16,7 +16,7 @@ const char *ztroot_errno_name(int number, char *buffer, size_t size)
 	NAME(ENOTDIR); NAME(EISDIR); NAME(EINVAL); NAME(ENFILE); NAME(EMFILE); NAME(ENOTTY);
 	NAME(ETXTBSY); NAME(EFBIG); NAME(ENOSPC); NAME(EROFS); NAME(EMLINK); NAME(ENAMETOOLONG);
 	NAME(ENOSYS); NAME(ENOTEMPTY); NAME(ELOOP); NAME(EOVERFLOW); NAME(EOPNOTSUPP);
-	NAME(ENOTSUP); NAME(EDQUOT); NAME(ESTALE);
+	NAME(EDQUOT); NAME(ESTALE);
 	default:
 		snprintf(buffer, size, "E%d", number);
 		return buffer;
