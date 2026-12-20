@@ -37,6 +37,9 @@ import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.ui.RuntimeProfileDetailPage
 import dev.zerotermux.environment.ui.RuntimeProfilesPage
 import dev.zerotermux.environment.ui.displayName
+import dev.zerotermux.fullbackup.FullBackupActions
+import dev.zerotermux.fullbackup.FullBackupState
+import dev.zerotermux.fullbackup.ui.FullBackupHost
 import dev.zerotermux.plugins.PluginSettingsRow
 import dev.zerotermux.plugins.ui.resolve
 import dev.zerotermux.report.ProblemReportDraft
@@ -550,63 +553,72 @@ internal fun SettingsRoute(
             val unreadableSecrets by model.syncSecrets.unreadable.collectAsStateWithLifecycle()
             val keySyncEnabled by model.sync.keySyncEnabled.collectAsStateWithLifecycle()
             val autoSyncEnabled by model.sync.autoSyncEnabled.collectAsStateWithLifecycle()
-            SyncSettingsPage(
-                saved = sync,
-                keys = sshKeys,
-                keyActions = keyActions,
-                status = syncStatus,
-                // A failed run always has a saved destination; its method is part of the code.
-                onReportFailure = sync?.method?.let { method ->
-                    onSendReport?.let { send ->
-                        { failure: SyncFailure -> send(syncReportDraft(failure.name.lowercase(), method.name.lowercase())) }
-                    }
-                },
-                plan = syncPlan,
-                conflicts = syncConflicts,
-                snapshots = syncSnapshots,
-                passphraseRequest = passphraseRequest,
-                authRequest = authRequest,
-                workersTokenSet = SyncSecrets.WORKERS_TOKEN in secretNames,
-                workersTokenUnreadable = SyncSecrets.WORKERS_TOKEN in unreadableSecrets,
-                webdavPasswordSet = SyncSecrets.WEB_DAV_PASSWORD in secretNames,
-                webdavPasswordUnreadable = SyncSecrets.WEB_DAV_PASSWORD in unreadableSecrets,
-                keySyncEnabled = keySyncEnabled,
-                autoSyncEnabled = autoSyncEnabled,
-                onSave = model.sync::save,
-                onSaveWorkersToken = model.syncService::setWorkersToken,
-                onClearWorkersToken = model.syncService::clearWorkersToken,
-                onSaveWebdavPassword = model.syncService::setWebdavPassword,
-                onClearWebdavPassword = model.syncService::clearWebdavPassword,
-                onDeployToCloudflare = {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, WORKERS_DEPLOY_URL.toUri()))
-                },
-                onSyncNow = model.syncService::syncNow,
-                onRestoreRemote = model.syncService::restoreRemote,
-                onConfirmPlan = model.syncService::confirmPlan,
-                onDismissPlan = model.syncService::dismissPlan,
-                onResolveConflicts = model.syncService::resolveConflicts,
-                onDismissConflicts = model.syncService::dismissConflicts,
-                onRestoreSnapshot = model.syncService::restoreSnapshot,
-                onPassphrase = model.syncService::answerPassphrase,
-                onCancelPassphrase = model.syncService::cancelPassphrase,
-                onSubmitPassphrase = { current, passphrase ->
-                    if (current == null) {
-                        model.syncService.setSyncPassphrase(passphrase)
-                    } else {
-                        // With no keys file on the remote there is nothing to re-seal: the new
-                        // passphrase simply becomes the shared one.
-                        when (val failure = model.syncService.changeSyncPassphrase(current, passphrase)) {
-                            SyncFailure.Missing -> model.syncService.setSyncPassphrase(passphrase)
-                            else -> failure
-                        }
-                    }
-                },
-                onRemoveSyncPassphrase = model.syncService::removeSyncPassphrase,
-                onAutoSyncChanged = model.sync::setAutoSyncEnabled,
-                onAuthComplete = model.syncService::clearAuthRequest,
-                onAuthClose = model.syncService::clearAuthRequest,
+            // TEMPORARY: replace with the controller's state and actions (for example model.fullBackup)
+            // once it exists; until then the page shows the idle group and its actions do nothing.
+            FullBackupHost(
+                state = FullBackupState.Idle,
+                actions = FullBackupActions({}, {}, {}, {}, {}, {}),
                 modifier = modifier,
-            )
+            ) { pageModifier, fullBackupItems ->
+                SyncSettingsPage(
+                    saved = sync,
+                    keys = sshKeys,
+                    keyActions = keyActions,
+                    status = syncStatus,
+                    // A failed run always has a saved destination; its method is part of the code.
+                    onReportFailure = sync?.method?.let { method ->
+                        onSendReport?.let { send ->
+                            { failure: SyncFailure -> send(syncReportDraft(failure.name.lowercase(), method.name.lowercase())) }
+                        }
+                    },
+                    plan = syncPlan,
+                    conflicts = syncConflicts,
+                    snapshots = syncSnapshots,
+                    passphraseRequest = passphraseRequest,
+                    authRequest = authRequest,
+                    workersTokenSet = SyncSecrets.WORKERS_TOKEN in secretNames,
+                    workersTokenUnreadable = SyncSecrets.WORKERS_TOKEN in unreadableSecrets,
+                    webdavPasswordSet = SyncSecrets.WEB_DAV_PASSWORD in secretNames,
+                    webdavPasswordUnreadable = SyncSecrets.WEB_DAV_PASSWORD in unreadableSecrets,
+                    keySyncEnabled = keySyncEnabled,
+                    autoSyncEnabled = autoSyncEnabled,
+                    onSave = model.sync::save,
+                    onSaveWorkersToken = model.syncService::setWorkersToken,
+                    onClearWorkersToken = model.syncService::clearWorkersToken,
+                    onSaveWebdavPassword = model.syncService::setWebdavPassword,
+                    onClearWebdavPassword = model.syncService::clearWebdavPassword,
+                    onDeployToCloudflare = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, WORKERS_DEPLOY_URL.toUri()))
+                    },
+                    onSyncNow = model.syncService::syncNow,
+                    onRestoreRemote = model.syncService::restoreRemote,
+                    onConfirmPlan = model.syncService::confirmPlan,
+                    onDismissPlan = model.syncService::dismissPlan,
+                    onResolveConflicts = model.syncService::resolveConflicts,
+                    onDismissConflicts = model.syncService::dismissConflicts,
+                    onRestoreSnapshot = model.syncService::restoreSnapshot,
+                    onPassphrase = model.syncService::answerPassphrase,
+                    onCancelPassphrase = model.syncService::cancelPassphrase,
+                    onSubmitPassphrase = { current, passphrase ->
+                        if (current == null) {
+                            model.syncService.setSyncPassphrase(passphrase)
+                        } else {
+                            // With no keys file on the remote there is nothing to re-seal: the new
+                            // passphrase simply becomes the shared one.
+                            when (val failure = model.syncService.changeSyncPassphrase(current, passphrase)) {
+                                SyncFailure.Missing -> model.syncService.setSyncPassphrase(passphrase)
+                                else -> failure
+                            }
+                        }
+                    },
+                    onRemoveSyncPassphrase = model.syncService::removeSyncPassphrase,
+                    onAutoSyncChanged = model.sync::setAutoSyncEnabled,
+                    onAuthComplete = model.syncService::clearAuthRequest,
+                    onAuthClose = model.syncService::clearAuthRequest,
+                    extraItems = fullBackupItems,
+                    modifier = pageModifier,
+                )
+            }
         }
         Page.Debug -> {
             val chrootCanLeave by model.chrootCanLeave.collectAsStateWithLifecycle()

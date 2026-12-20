@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -123,6 +124,8 @@ internal fun SyncSettingsPage(
     onAutoSyncChanged: (Boolean) -> Unit,
     onAuthComplete: () -> Unit,
     onAuthClose: () -> Unit,
+    /** List items the app layer adds after the last group; `sync` cannot depend on what they show. */
+    extraItems: LazyListScope.() -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var method by rememberSaveable { mutableStateOf(saved?.method ?: SyncMethod.WebDav) }
@@ -450,6 +453,7 @@ internal fun SyncSettingsPage(
                 }
             }
         }
+        extraItems()
     }
 
     plan?.let { SyncConfirmDialog(it, onConfirm = onConfirmPlan, onDismiss = onDismissPlan) }
