@@ -3,7 +3,9 @@ package dev.zerotermux.terminal.data
 import dev.zerotermux.runtime.LaunchSpec
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -70,6 +72,23 @@ class TermuxExecutionTest {
     }
 
     @Test
+    fun outputIsReadByLinesLikeTheOfficialAppShell() {
+        val dir = temporaryFolder.newFolder()
+        // The official reader strips every line ending and adds a newline, so a missing final
+        // newline appears and carriage returns do not.
+        val result = runBackgroundCommand(shell("printf 'a\\r\\nb\\rc'", workdir = dir))
+        assertEquals("a\nb\nc\n", result.stdout)
+        assertEquals(6L, result.stdoutLength)
+    }
+
+    @Test
+    fun stdinTextEndsWithANewlineBeforeItIsClosed() {
+        val dir = temporaryFolder.newFolder()
+        val result = runBackgroundCommand(shell("cat", workdir = dir), stdin = "one\ntwo")
+        assertEquals("one\ntwo\n", result.stdout)
+    }
+
+    @Test
     fun stdinScriptIsWrittenToTheCommand() {
         val dir = temporaryFolder.newFolder()
         val result = runBackgroundCommand(shell("read x; echo got \$x", stdin = "hello\n", workdir = dir))
@@ -85,14 +104,31 @@ class TermuxExecutionTest {
     }
 
     @Test
-    fun outputBeyondTheLimitIsCountedButNotKept() {
+    fun onlyTheEndOfALongOutputIsKeptWhileTheLengthCountsAll() {
         val dir = temporaryFolder.newFolder()
         val result = runBackgroundCommand(
-            shell("head -c 100 /dev/zero | tr '\\0' a", workdir = dir),
-            outputLimit = 10,
+            shell("i=1; while [ \$i -le 30 ]; do echo line\$i; i=\$((i+1)); done", workdir = dir),
+            outputLimit = 20,
         )
-        assertEquals(100L, result.stdoutLength)
-        assertEquals(10, result.stdout.length)
+        assertEquals(201L, result.stdoutLength)
+        assertEquals(20, result.stdout.length)
+        assertTrue(result.stdout.endsWith("line29\nline30\n"))
+    }
+
+    @Test
+    fun everyLineGoesToTheOutputListener() {
+        val dir = temporaryFolder.newFolder()
+        val seen = mutableListOf<Pair<String, String>>()
+        runBackgroundCommand(shell("echo o; echo e 1>&2", workdir = dir), onOutputLine = { stream, line -> synchronized(seen) { seen += stream to line } })
+        assertEquals(setOf("stdout" to "o", "stderr" to "e"), seen.toSet())
+    }
+
+    @Test
+    fun theStartedProcessIsHandedToTheCaller() {
+        val dir = temporaryFolder.newFolder()
+        var started: Process? = null
+        runBackgroundCommand(shell("true", workdir = dir), onStarted = { started = it })
+        assertNotNull(started)
     }
 
     @Test

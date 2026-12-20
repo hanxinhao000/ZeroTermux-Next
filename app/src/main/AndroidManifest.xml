@@ -189,10 +189,14 @@
         <service
             android:name=".terminal.data.RunCommandService"
             android:exported="true"
+            android:foregroundServiceType="specialUse"
             android:permission="dev.zerotermux.permission.RUN_COMMAND">
             <intent-filter>
                 <action android:name="dev.zerotermux.RUN_COMMAND" />
             </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Accepting a command from an app the person allowed to run commands and passing it to the terminal service" />
         </service>
         <service
             android:name=".terminal.data.TerminalSessionAccessService"
