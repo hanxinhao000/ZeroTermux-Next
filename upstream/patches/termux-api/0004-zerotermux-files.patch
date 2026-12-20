@@ -1,0 +1,393 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 69e0936..0dced11 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -37,6 +37,7 @@
+     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+     <uses-permission android:name="android.permission.DUMP" tools:ignore="ProtectedPermissions" />
+     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
++    <uses-permission android:name="dev.zerotermux.permission.PLUGIN_FILES" />
+ 
+     <!-- This permission is not used, but a permission is needed on the sharedfiles contentprovider,
+          which will always use FLAG_GRANT_READ_URI_PERMISSION. -->
+diff --git a/app/src/main/java/com/termux/api/apis/CameraPhotoAPI.java b/app/src/main/java/com/termux/api/apis/CameraPhotoAPI.java
+index 3cc6738..5e02805 100644
+--- a/app/src/main/java/com/termux/api/apis/CameraPhotoAPI.java
++++ b/app/src/main/java/com/termux/api/apis/CameraPhotoAPI.java
+@@ -16,19 +16,17 @@ import android.hardware.camera2.params.StreamConfigurationMap;
+ import android.media.Image;
+ import android.media.ImageReader;
+ import android.os.Looper;
++import android.os.ParcelFileDescriptor;
+ import android.util.Size;
+ import android.view.Surface;
+ import android.view.WindowManager;
+ 
+ import com.termux.api.TermuxApiReceiver;
+ import com.termux.api.util.ResultReturner;
+-import com.termux.shared.errors.Error;
+-import com.termux.shared.file.FileUtils;
+ import com.termux.shared.logger.Logger;
+-import com.termux.shared.termux.file.TermuxFileUtils;
++import com.termux.shared.zerotermux.ZeroTermuxFiles;
+ 
+-import java.io.File;
+-import java.io.FileOutputStream;
++import java.io.OutputStream;
+ import java.io.PrintWriter;
+ import java.nio.ByteBuffer;
+ import java.util.ArrayList;
+@@ -54,29 +52,12 @@ public class CameraPhotoAPI {
+                 return;
+             }
+ 
+-            // Get canonical path of photoFilePath
+-            String photoFilePath = TermuxFileUtils.getCanonicalPath(filePath, null, true);
+-            String photoDirPath = FileUtils.getFileDirname(photoFilePath);
+-            Logger.logVerbose(LOG_TAG, "photoFilePath=\"" + photoFilePath + "\", photoDirPath=\"" + photoDirPath + "\"");
+-
+-            // If workingDirectory is not a directory, or is not readable or writable, then just return
+-            // Creation of missing directory and setting of read, write and execute permissions are only done if workingDirectory is
+-            // under allowed termux working directory paths.
+-            // We try to set execute permissions, but ignore if they are missing, since only read and write permissions are required
+-            // for working directories.
+-            Error error = TermuxFileUtils.validateDirectoryFileExistenceAndPermissions("photo directory", photoDirPath,
+-                    true, true, true,
+-                    false, true);
+-            if (error != null) {
+-                stdout.println("ERROR: " + error.getErrorLogString());
+-                return;
+-            }
+-
+-            takePicture(stdout, context, new File(photoFilePath), cameraId);
++            // The path is a content URI the main app granted; it is opened when the image arrives.
++            takePicture(stdout, context, intent, cameraId);
+         });
+     }
+ 
+-    private static void takePicture(final PrintWriter stdout, final Context context, final File outputFile, String cameraId) {
++    private static void takePicture(final PrintWriter stdout, final Context context, final Intent intent, String cameraId) {
+         try {
+             final CameraManager manager = (CameraManager) context.getSystemService(Context.CAMERA_SERVICE);
+ 
+@@ -88,7 +69,7 @@ public class CameraPhotoAPI {
+                 @Override
+                 public void onOpened(final CameraDevice camera) {
+                     try {
+-                        proceedWithOpenedCamera(context, manager, camera, outputFile, looper, stdout);
++                        proceedWithOpenedCamera(context, manager, camera, intent, looper, stdout);
+                     } catch (Exception e) {
+                         Logger.logStackTraceWithMessage(LOG_TAG, "Exception in onOpened()", e);
+                         closeCamera(camera, looper);
+@@ -116,7 +97,7 @@ public class CameraPhotoAPI {
+     // See answer on http://stackoverflow.com/questions/31925769/pictures-with-camera2-api-are-really-dark
+     // See https://developer.android.com/reference/android/hardware/camera2/CameraDevice.html#createCaptureSession(java.util.List<android.view.Surface>, android.hardware.camera2.CameraCaptureSession.StateCallback, android.os.Handler)
+     // for information about guaranteed support for output sizes and formats.
+-    static void proceedWithOpenedCamera(final Context context, final CameraManager manager, final CameraDevice camera, final File outputFile, final Looper looper, final PrintWriter stdout) throws CameraAccessException, IllegalArgumentException {
++    static void proceedWithOpenedCamera(final Context context, final CameraManager manager, final CameraDevice camera, final Intent intent, final Looper looper, final PrintWriter stdout) throws CameraAccessException, IllegalArgumentException {
+         final List<Surface> outputSurfaces = new ArrayList<>();
+ 
+         final CameraCharacteristics characteristics = manager.getCameraCharacteristics(camera.getId());
+@@ -146,7 +127,7 @@ public class CameraPhotoAPI {
+                     ByteBuffer buffer = mImage.getPlanes()[0].getBuffer();
+                     byte[] bytes = new byte[buffer.remaining()];
+                     buffer.get(bytes);
+-                    try (FileOutputStream output = new FileOutputStream(outputFile)) {
++                    try (OutputStream output = new ParcelFileDescriptor.AutoCloseOutputStream(ZeroTermuxFiles.openForWrite(context, intent, "file"))) {
+                         output.write(bytes);
+                     } catch (Exception e) {
+                         stdout.println("Error writing image: " + e.getMessage());
+diff --git a/app/src/main/java/com/termux/api/apis/MediaPlayerAPI.java b/app/src/main/java/com/termux/api/apis/MediaPlayerAPI.java
+index 081bc81..d8508e2 100644
+--- a/app/src/main/java/com/termux/api/apis/MediaPlayerAPI.java
++++ b/app/src/main/java/com/termux/api/apis/MediaPlayerAPI.java
+@@ -4,13 +4,15 @@ import android.app.Service;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.media.MediaPlayer;
++import android.net.Uri;
+ import android.os.IBinder;
++import android.os.ParcelFileDescriptor;
+ import android.os.PowerManager;
+ 
+ import com.termux.api.util.ResultReturner;
+ import com.termux.shared.logger.Logger;
++import com.termux.shared.zerotermux.ZeroTermuxFiles;
+ 
+-import java.io.File;
+ import java.io.IOException;
+ 
+ /**
+@@ -201,31 +203,24 @@ public class MediaPlayerAPI {
+             public MediaCommandResult handle(MediaPlayer player, Context context, Intent intent) {
+                 MediaCommandResult result = new MediaCommandResult();
+ 
+-                File mediaFile;
+-                try {
+-                    mediaFile = new File(intent.getStringExtra("file"));
+-                } catch (NullPointerException e) {
+-                    result.error = "No file was specified";
+-                    return result;
+-                }
+-
+                 if (hasTrack) {
+                     player.stop();
+                     player.reset();
+                     hasTrack = false;
+                 }
+ 
+-                try {
+-                    player.setDataSource(mediaFile.getCanonicalPath());
++                // The player duplicates the descriptor, so it can be closed once prepared.
++                try (ParcelFileDescriptor descriptor = ZeroTermuxFiles.openForRead(context, intent, "file")) {
++                    player.setDataSource(descriptor.getFileDescriptor());
+                     player.prepare();
+-                } catch (IOException e) {
++                } catch (IOException | IllegalArgumentException e) {
+                     result.error = e.getMessage();
+                     return result;
+                 }
+ 
+                 player.start();
+                 hasTrack = true;
+-                trackName = mediaFile.getName();
++                trackName = Uri.parse(intent.getStringExtra("file")).getLastPathSegment();
+                 result.message = "Now Playing: " + trackName;
+                 return result;
+             }
+diff --git a/app/src/main/java/com/termux/api/apis/MicRecorderAPI.java b/app/src/main/java/com/termux/api/apis/MicRecorderAPI.java
+index d48e06c..a5b1217 100644
+--- a/app/src/main/java/com/termux/api/apis/MicRecorderAPI.java
++++ b/app/src/main/java/com/termux/api/apis/MicRecorderAPI.java
+@@ -7,12 +7,14 @@ import android.media.MediaRecorder;
+ import android.os.Build;
+ import android.os.Environment;
+ import android.os.IBinder;
++import android.os.ParcelFileDescriptor;
+ import android.util.ArrayMap;
+ import android.util.SparseArray;
+ import android.util.SparseIntArray;
+ 
+ import com.termux.api.util.ResultReturner;
+ import com.termux.shared.logger.Logger;
++import com.termux.shared.zerotermux.ZeroTermuxFiles;
+ 
+ import org.json.JSONException;
+ import org.json.JSONObject;
+@@ -59,8 +61,11 @@ public class MicRecorderAPI {
+         // are we currently recording using the microphone?
+         protected static boolean isRecording;
+ 
+-        // file we're recording too
+-        protected static File file;
++        // file we're recording to: the content URI the main app granted, or a plain path
++        protected static String outputName;
++
++        // the granted file, kept open while the recorder writes to it
++        protected static ParcelFileDescriptor outputDescriptor;
+ 
+ 
+         private static final String LOG_TAG = "MicRecorderService";
+@@ -140,6 +145,14 @@ public class MicRecorderAPI {
+             }
+             mediaRecorder.reset();
+             mediaRecorder.release();
++            if (outputDescriptor != null) {
++                try {
++                    outputDescriptor.close();
++                } catch (IOException e) {
++                    Logger.logStackTraceWithMessage(LOG_TAG, "Error closing recording file", e);
++                }
++                outputDescriptor = null;
++            }
+         }
+ 
+         @Override
+@@ -178,7 +191,7 @@ public class MicRecorderAPI {
+             try {
+                 info.put("isRecording", isRecording);
+                 if (isRecording)
+-                    info.put("outputFile", file.getAbsolutePath());
++                    info.put("outputFile", outputName);
+                 result = info.toString(2);
+             } catch (JSONException e) {
+                 Logger.logStackTraceWithMessage(LOG_TAG, "infoHandler json error", e);
+@@ -247,7 +260,8 @@ public class MicRecorderAPI {
+                     extension_map.put(MediaRecorder.OutputFormat.OGG, ".ogg");
+                 String extension = extension_map.get(format);
+ 
+-                String filename = intent.hasExtra("file") ? intent.getStringExtra("file") : getDefaultRecordingFilename() + (extension != null ? extension : "");
++                boolean granted = intent.hasExtra("file");
++                String filename = granted ? intent.getStringExtra("file") : getDefaultRecordingFilename() + (extension != null ? extension : "");
+ 
+                 int source = intent.getIntExtra("source", MediaRecorder.AudioSource.MIC);
+ 
+@@ -255,12 +269,12 @@ public class MicRecorderAPI {
+                 int srate = intent.getIntExtra("srate", 0);
+                 int channels = intent.getIntExtra("channels", 0);
+ 
+-                file = new File(filename);
++                outputName = filename;
+ 
+-                Logger.logInfo(LOG_TAG, "MediaRecording file is: " + file.getAbsolutePath());
++                Logger.logInfo(LOG_TAG, "MediaRecording file is: " + outputName);
+ 
+-                if (file.exists()) {
+-                    result.error = String.format("File: %s already exists! Please specify a different filename", file.getName());
++                if (!granted && new File(filename).exists()) {
++                    result.error = String.format("File: %s already exists! Please specify a different filename", new File(filename).getName());
+                 } else {
+                     if (isRecording) {
+                         result.error = "Recording already in progress!";
+@@ -269,7 +283,15 @@ public class MicRecorderAPI {
+                             mediaRecorder.setAudioSource(source);
+                             mediaRecorder.setOutputFormat(format);
+                             mediaRecorder.setAudioEncoder(encoder);
+-                            mediaRecorder.setOutputFile(filename);
++                            if (granted) {
++                                // The descriptor overload of setOutputFile needs Android 8.0
++                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O)
++                                    throw new IOException("Recording to a chosen file needs Android 8.0 or later");
++                                outputDescriptor = ZeroTermuxFiles.openForWrite(context, intent, "file");
++                                mediaRecorder.setOutputFile(outputDescriptor.getFileDescriptor());
++                            } else {
++                                mediaRecorder.setOutputFile(filename);
++                            }
+                             mediaRecorder.setMaxDuration(duration);
+                             if (bitrate > 0)
+                                 mediaRecorder.setAudioEncodingBitRate(bitrate);
+@@ -281,7 +303,7 @@ public class MicRecorderAPI {
+                             mediaRecorder.start();
+                             isRecording = true;
+                             result.message = String.format("Recording started: %s \nMax Duration: %s",
+-                                                           file.getAbsolutePath(),
++                                                           outputName,
+                                                            duration <= 0 ?
+                                                            "unlimited" :
+                                                            MediaPlayerAPI.getTimeString(duration /
+@@ -305,7 +327,7 @@ public class MicRecorderAPI {
+                 RecorderCommandResult result = new RecorderCommandResult();
+ 
+                 if (isRecording) {
+-                    result.message = "Recording finished: " + file.getAbsolutePath();
++                    result.message = "Recording finished: " + outputName;
+                 } else {
+                     result.message = "No recording to stop";
+                 }
+diff --git a/app/src/main/java/com/termux/api/apis/StorageGetAPI.java b/app/src/main/java/com/termux/api/apis/StorageGetAPI.java
+index 2101c8c..1093d95 100644
+--- a/app/src/main/java/com/termux/api/apis/StorageGetAPI.java
++++ b/app/src/main/java/com/termux/api/apis/StorageGetAPI.java
+@@ -5,19 +5,17 @@ import android.content.Context;
+ import android.content.Intent;
+ import android.net.Uri;
+ import android.os.Bundle;
++import android.os.ParcelFileDescriptor;
+ 
+ import androidx.annotation.Nullable;
+ 
+ import com.termux.api.TermuxApiReceiver;
+ import com.termux.api.util.ResultReturner;
+ import com.termux.shared.data.IntentUtils;
+-import com.termux.shared.errors.Error;
+-import com.termux.shared.file.FileUtils;
+ import com.termux.shared.logger.Logger;
+ import com.termux.shared.termux.TermuxConstants;
+-import com.termux.shared.termux.file.TermuxFileUtils;
++import com.termux.shared.zerotermux.ZeroTermuxFiles;
+ 
+-import java.io.FileOutputStream;
+ import java.io.IOException;
+ import java.io.InputStream;
+ import java.io.OutputStream;
+@@ -39,19 +37,10 @@ public class StorageGetAPI {
+                 return;
+             }
+ 
+-            // Get canonical path of fileExtra
+-            String filePath = TermuxFileUtils.getCanonicalPath(fileExtra, null, true);
+-            String fileParentDirPath = FileUtils.getFileDirname(filePath);
+-            Logger.logVerbose(LOG_TAG, "filePath=\"" + filePath + "\", fileParentDirPath=\"" + fileParentDirPath + "\"");
+-
+-            Error error = FileUtils.checkMissingFilePermissions("file parent directory", fileParentDirPath, "rw-", true);
+-            if (error != null) {
+-                out.println("ERROR: " + error.getErrorLogString());
+-                return;
+-            }
+-
++            // The main app granted fileExtra as a content URI; the lease lets the activity release it.
+             Intent intent1 = new Intent(context, StorageActivity.class);
+-            intent1.putExtra(FILE_EXTRA, filePath);
++            intent1.putExtra(FILE_EXTRA, fileExtra);
++            intent1.putExtra(ZeroTermuxFiles.LEASE_EXTRA, intent.getStringExtra(ZeroTermuxFiles.LEASE_EXTRA));
+             intent1.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+             context.startActivity(intent1);
+         });
+@@ -59,8 +48,6 @@ public class StorageGetAPI {
+ 
+     public static class StorageActivity extends Activity {
+ 
+-        private String outputFile;
+-
+         private static final String LOG_TAG = "StorageActivity";
+ 
+         @Override
+@@ -75,8 +62,6 @@ public class StorageGetAPI {
+             Logger.logVerbose(LOG_TAG, "onResume");
+ 
+             super.onResume();
+-            outputFile = getIntent().getStringExtra(FILE_EXTRA);
+-
+             // ACTION_OPEN_DOCUMENT is the intent to choose a file via the system's file browser.
+             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+ 
+@@ -98,7 +83,7 @@ public class StorageGetAPI {
+                 Uri data = resultData.getData();
+                 try {
+                     try (InputStream in = getContentResolver().openInputStream(data)) {
+-                        try (OutputStream out = new FileOutputStream(outputFile)) {
++                        try (OutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(ZeroTermuxFiles.openForWrite(this, getIntent(), FILE_EXTRA))) {
+                             byte[] buffer = new byte[8192];
+                             while (true) {
+                                 int read = in.read(buffer);
+@@ -110,8 +95,8 @@ public class StorageGetAPI {
+                             }
+                         }
+                     }
+-                } catch (IOException e) {
+-                    Logger.logStackTraceWithMessage(LOG_TAG, "Error copying " + data + " to " + outputFile, e);
++                } catch (IOException | IllegalArgumentException e) {
++                    Logger.logStackTraceWithMessage(LOG_TAG, "Error copying " + data, e);
+                 }
+             }
+             finish();
+diff --git a/app/src/main/java/com/termux/api/apis/WallpaperAPI.java b/app/src/main/java/com/termux/api/apis/WallpaperAPI.java
+index 3a8efe6..5a72bdf 100644
+--- a/app/src/main/java/com/termux/api/apis/WallpaperAPI.java
++++ b/app/src/main/java/com/termux/api/apis/WallpaperAPI.java
+@@ -7,9 +7,11 @@ import android.content.Intent;
+ import android.graphics.Bitmap;
+ import android.graphics.BitmapFactory;
+ import android.os.IBinder;
++import android.os.ParcelFileDescriptor;
+ 
+ import com.termux.api.util.ResultReturner;
+ import com.termux.shared.logger.Logger;
++import com.termux.shared.zerotermux.ZeroTermuxFiles;
+ 
+ import java.io.IOException;
+ import java.io.InputStream;
+@@ -61,8 +63,11 @@ public class WallpaperAPI {
+ 
+         protected void getWallpaperFromFile(final Intent intent) {
+             WallpaperResult wallpaperResult = new WallpaperResult();
+-            String file = intent.getStringExtra("file");
+-            wallpaperResult.wallpaper = BitmapFactory.decodeFile(file);
++            try (ParcelFileDescriptor pfd = ZeroTermuxFiles.openForRead(this, intent, "file")) {
++                wallpaperResult.wallpaper = BitmapFactory.decodeFileDescriptor(pfd.getFileDescriptor());
++            } catch (IOException | IllegalArgumentException e) {
++                Logger.logStackTraceWithMessage(LOG_TAG, "Error opening wallpaper file", e);
++            }
+             if (wallpaperResult.wallpaper == null) {
+                 wallpaperResult.error = "Error: Invalid image file!";
+             }
