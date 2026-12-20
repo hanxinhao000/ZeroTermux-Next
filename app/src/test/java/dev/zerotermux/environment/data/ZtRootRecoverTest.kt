@@ -29,9 +29,13 @@ class ZtRootRecoverTest {
         children.forEach { it.destroyForcibly() }
     }
 
-    private fun sleeper(): Process {
-        assumeTrue("sleep is required", File("/bin/sleep").canExecute())
-        return ProcessBuilder("sleep", "60").start().also { children += it }
+    /** A child that sleeps; the pid comes from the child itself, as Process.pid() is not on Android's classpath. */
+    private class Sleeper(val process: Process, val pid: Long)
+
+    private fun sleeper(): Sleeper {
+        assumeTrue("sh and sleep are required", File("/bin/sh").canExecute() && File("/bin/sleep").canExecute())
+        val process = ProcessBuilder("/bin/sh", "-c", "echo \$\$; exec sleep 60").start().also { children += it }
+        return Sleeper(process, process.inputStream.bufferedReader().readLine().trim().toLong())
     }
 
     private fun mountinfo(vararg lines: String): File =
@@ -71,13 +75,13 @@ class ZtRootRecoverTest {
         val result = recover(
             rootfs,
             mountinfo(line(1, "/")),
-            proc(inside.pid() to rootfs.canonicalPath, outside.pid() to "/"),
+            proc(inside.pid to rootfs.canonicalPath, outside.pid to "/"),
         )
         assertEquals(result.stderr, 0, result.exitCode)
         assertTrue(result.text.startsWith("KILLED 1\n"))
-        assertTrue(inside.waitFor(10, TimeUnit.SECONDS))
-        assertEquals(137, inside.exitValue())
-        assertTrue("the other process lives", outside.isAlive)
+        assertTrue(inside.process.waitFor(10, TimeUnit.SECONDS))
+        assertEquals(137, inside.process.exitValue())
+        assertEquals("the other process lives", false, outside.process.waitFor(300, TimeUnit.MILLISECONDS))
     }
 
     @Test

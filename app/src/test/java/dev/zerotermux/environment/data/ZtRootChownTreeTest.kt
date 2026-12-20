@@ -86,7 +86,8 @@ class ZtRootChownTreeTest {
         val skipped = File(root, "a/.rurienv").apply { parentFile.mkdirs(); mkdirs() }
         val below = File(skipped, "inside").apply { writeText("x") }
         val other = File(root, "a/other").apply { writeText("y") }
-        listOf(skipped, below, other).forEach { chmod(it, 0b100_000_000) }
+        // The directory is locked last: its mode would stop the chmod of what is inside.
+        listOf(below, other).forEach { chmod(it, 0b100_000_000) }
         chmod(skipped, 0b101_000_000)
         val result = chown(root.path, "--to", self, "--skip", ".rurienv", "--add-dir-mode", "700", "--add-file-mode", "600")
         assertEquals(result.stderr, 0, result.exitCode)
@@ -96,7 +97,6 @@ class ZtRootChownTreeTest {
             assertEquals(0b110_000_000, perms(other))
         } finally {
             chmod(skipped, 0b111_000_000)
-            chmod(below, 0b110_000_000)
         }
     }
 
