@@ -36,6 +36,13 @@ Not adopted:
 - The program's host path is resolved through symbolic links first and must lie inside `environments/<id>/`; it maps to the guest path `/data/data/com.termux/files/` of that environment. Requests whose path is not inside an environment, whose path or `cwd` is not absolute, or whose runner is unknown are refused before any process starts.
 - The wake lock is a CPU partial wake lock plus a high-performance Wi-Fi lock, tagged `termux:service-wakelock` and `termux:service-wifilock`. While it is held the service does not stop for lack of sessions, and neither does a running background command. `service_stop` ends all local terminal sessions and releases the wake lock; SSH sessions are not affected.
 
+### termux-am socket
+
+- Each Termux environment with a running session has an am socket at `environments/<id>/apps/com.termux/termux-am/am.sock`. The service keeps a listener up for the Termux environment of every running session (`TermuxAmSockets`), for as long as the process lives. The protocol follows the official termux-am-socket and AmSocketServer: the client sends one whole am command line (without `am`, split like a shell does), half-closes its write side and reads the reply, which is `exitCode stdout stderr `.
+- Only processes running as this app's uid and root may connect; any other connection gets exit code 1.
+- The command's app names are first mapped by `TermuxPackageMapping.amArguments`, from `com.termux` to this app's package, and then run. The commands `start`, `start-activity`, `startservice`, `start-service`, `start-foreground-service` and `broadcast` are understood, with the options `-a -d -t -c -n -p -f`, `--es --ez --ei --el --ef --eu --ecn` and `--user`. Any other command or option is refused with exit code 1 and nothing is run in part.
+- A successful command prints `Starting: Intent { … }`; a broadcast prints `Broadcasting: …` and a service start prints `Starting service: …`.
+
 ## Runtime for distributions
 
 - Distribution environments can use PRoot or [chroot-ng](https://github.com/sylirre/fake-chroot-ng), with PRoot by default. Both use the same rootfs and handle hard links compatibly, so switching only needs a restart. Termux environments have no such choice: under chroot-ng clang crashed and git and dpkg failed in tests.

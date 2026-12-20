@@ -1,0 +1,236 @@
+package dev.zerotermux.terminal.data
+
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.LocalServerSocket
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
+import android.net.Uri
+import android.os.Process
+import android.system.ErrnoException
+import android.system.Os
+import android.util.Log
+import androidx.core.content.ContextCompat
+import dev.zerotermux.environment.data.termuxEnvDir
+import dev.zerotermux.termux.TermuxPackageMapping
+import java.io.File
+import java.io.IOException
+import java.nio.charset.StandardCharsets
+
+/**
+ * The `termux-am` socket of the official Termux app, for a Termux environment: the packaged
+ * `termux-am` client connects to this socket, sends the `am` command as one line, and reads
+ * back `exit\0stdout\0stderr\0` (termux-am-socket and AmSocketServer in termux-app master).
+ * Only the app's own processes and root may connect; that is the socket's whole access control.
+ *
+ * One listener per environment, on `apps/com.termux/termux-am/am.sock` in its directory, the
+ * path the environment's guest sees under the official package name. The listener lives as
+ * long as the process: a session's commands need it for as long as the session exists.
+ */
+internal fun amSocketFile(filesDir: File, environmentId: Long): File =
+    File(termuxEnvDir(filesDir, environmentId), "apps/com.termux/termux-am/am.sock")
+
+/** One `am` command's outcome as the client receives it. */
+internal data class AmResult(val exitCode: Int, val stdout: String, val stderr: String)
+
+/** The wire form of a result: exit code, stdout and stderr, each ended by a NUL character. */
+internal fun encodeAmResult(result: AmResult): ByteArray =
+    "${result.exitCode}\u0000${result.stdout}\u0000${result.stderr}\u0000".toByteArray(StandardCharsets.UTF_8)
+
+/**
+ * Runs one command line the client sent: tokenized like a shell, with the apps it names
+ * mapped to this app's packages ([TermuxPackageMapping]), then read and run. Every failure is
+ * an exit code 1 with the message on stderr, the way `am` reports it.
+ */
+internal fun runAmLine(context: Context, line: String): AmResult {
+    val args = tokenizeAmCommand(line) ?: return AmResult(1, "", "Error: unterminated quote in the command\n")
+    return when (val parsed = parseAmCommand(TermuxPackageMapping.amArguments(args))) {
+        is AmParse.Refused -> AmResult(1, "", parsed.message + "\n")
+        is AmParse.Ok -> executeAm(context, parsed.command)
+    }
+}
+
+private fun executeAm(context: Context, command: AmCommand): AmResult {
+    val intent = try {
+        buildAmIntent(command)
+    } catch (e: IllegalArgumentException) {
+        return AmResult(1, "", "Error: ${e.message}\n")
+    }
+    val shown = describeAmIntent(command)
+    return try {
+        when (command.verb) {
+            AmVerb.START -> {
+                context.startActivity(intent)
+                AmResult(0, "Starting: $shown\n", "")
+            }
+            AmVerb.START_SERVICE -> startService(context, intent, shown, foreground = false)
+            AmVerb.START_FOREGROUND_SERVICE -> startService(context, intent, shown, foreground = true)
+            AmVerb.BROADCAST -> {
+                context.sendBroadcast(intent)
+                AmResult(0, "Broadcasting: $shown\n", "")
+            }
+        }
+    } catch (e: ActivityNotFoundException) {
+        AmResult(1, "", "Error: Activity not started, unable to resolve $shown\n")
+    } catch (e: SecurityException) {
+        // The system refused the caller: a permission or an unexported target.
+        AmResult(1, "", "Error: ${e.message}\n")
+    }
+}
+
+private fun startService(context: Context, intent: Intent, shown: String, foreground: Boolean): AmResult {
+    val started = if (foreground) {
+        ContextCompat.startForegroundService(context, intent)
+    } else {
+        context.startService(intent)
+    }
+    // The system answers null when no service matches the intent; that is not a started service.
+    return if (started == null) {
+        AmResult(1, "", "Error: Not found; no service started for $shown\n")
+    } else {
+        AmResult(0, "Starting service: $shown\n", "")
+    }
+}
+
+/** The intent [command] describes. Throws [IllegalArgumentException] for a value the system cannot take. */
+internal fun buildAmIntent(command: AmCommand): Intent {
+    val intent = Intent()
+    command.action?.let { intent.action = it }
+    val data = command.data?.let { Uri.parse(it) }
+    val type = command.mimeType
+    when {
+        data != null && type != null -> intent.setDataAndType(data, type)
+        data != null -> intent.data = data
+        type != null -> intent.type = type
+    }
+    command.categories.forEach { intent.addCategory(it) }
+    command.component?.let {
+        intent.component = ComponentName.unflattenFromString(it)
+            ?: throw IllegalArgumentException("Bad component name: $it")
+    }
+    command.packageName?.let { intent.setPackage(it) }
+    command.extras.forEach { putAmExtra(intent, it) }
+    intent.addFlags(command.flags)
+    // Started from a context that is not an activity, so the activity needs a task of its own.
+    if (command.verb == AmVerb.START) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return intent
+}
+
+private fun putAmExtra(intent: Intent, extra: AmExtra) {
+    when (extra.type) {
+        AmExtraType.STRING -> intent.putExtra(extra.key, extra.value)
+        AmExtraType.BOOLEAN -> intent.putExtra(
+            extra.key,
+            extra.value.toBooleanStrictOrNull() ?: throw IllegalArgumentException("Invalid boolean value: ${extra.value}"),
+        )
+        AmExtraType.INT -> intent.putExtra(
+            extra.key,
+            extra.value.toIntOrNull() ?: throw IllegalArgumentException("Invalid integer value: ${extra.value}"),
+        )
+        AmExtraType.LONG -> intent.putExtra(
+            extra.key,
+            extra.value.toLongOrNull() ?: throw IllegalArgumentException("Invalid long value: ${extra.value}"),
+        )
+        AmExtraType.FLOAT -> intent.putExtra(
+            extra.key,
+            extra.value.toFloatOrNull() ?: throw IllegalArgumentException("Invalid float value: ${extra.value}"),
+        )
+        AmExtraType.URI -> intent.putExtra(extra.key, Uri.parse(extra.value))
+        AmExtraType.COMPONENT -> intent.putExtra(
+            extra.key,
+            ComponentName.unflattenFromString(extra.value)
+                ?: throw IllegalArgumentException("Bad component name: ${extra.value}"),
+        )
+    }
+}
+
+/** The intent in the form `am` prints it: `Intent { act=… dat=… cmp=… }`. */
+internal fun describeAmIntent(command: AmCommand): String = buildString {
+    append("Intent {")
+    command.action?.let { append(" act=").append(it) }
+    command.data?.let { append(" dat=").append(it) }
+    command.mimeType?.let { append(" typ=").append(it) }
+    if (command.categories.isNotEmpty()) append(" cat=[").append(command.categories.joinToString(",")).append("]")
+    command.component?.let { append(" cmp=").append(it) }
+    command.packageName?.let { append(" pkg=").append(it) }
+    if (command.flags != 0) append(" flg=0x").append(Integer.toHexString(command.flags))
+    append(" }")
+}
+
+/**
+ * The listeners of the environments, one per environment, started on first use. The socket is
+ * filesystem-bound so the guest can reach it through the environment's directory.
+ */
+internal object TermuxAmSockets {
+    private val listening = mutableSetOf<Long>()
+
+    @Synchronized
+    fun ensure(context: Context, filesDir: File, environmentId: Long) {
+        if (environmentId in listening) return
+        val file = amSocketFile(filesDir, environmentId)
+        try {
+            file.parentFile?.mkdirs()
+            // A socket file left by an earlier process would make the bind fail.
+            file.delete()
+            val server = bind(file)
+            listening += environmentId
+            Thread({ acceptLoop(server, context) }, "termux-am-$environmentId").apply {
+                isDaemon = true
+                start()
+            }
+        } catch (e: IOException) {
+            Log.w(TAG, "the am socket of environment $environmentId could not be bound", e)
+        } catch (e: ErrnoException) {
+            Log.w(TAG, "the am socket of environment $environmentId could not listen", e)
+        }
+    }
+
+    private fun bind(file: File): LocalServerSocket {
+        val socket = LocalSocket()
+        socket.bind(LocalSocketAddress(file.path, LocalSocketAddress.Namespace.FILESYSTEM))
+        Os.listen(socket.fileDescriptor, LISTEN_BACKLOG)
+        return LocalServerSocket(socket.fileDescriptor)
+    }
+
+    private fun acceptLoop(server: LocalServerSocket, context: Context) {
+        while (true) {
+            val client = try {
+                server.accept()
+            } catch (e: IOException) {
+                Log.w(TAG, "the am socket stopped accepting", e)
+                return
+            }
+            Thread({ serve(client, context) }, "termux-am-client").apply {
+                isDaemon = true
+                start()
+            }
+        }
+    }
+
+    private fun serve(client: LocalSocket, context: Context) {
+        client.use { socket ->
+            val result = try {
+                val uid = socket.peerCredentials.uid
+                // The app's own processes (every Termux process runs as this uid) and root only.
+                if (uid != Process.myUid() && uid != ROOT_UID) {
+                    AmResult(1, "", "Error: the caller is not allowed to run am commands here\n")
+                } else {
+                    // The client shuts its write side after the command; reading to the end
+                    // is how the command ends.
+                    runAmLine(context, socket.inputStream.readBytes().toString(StandardCharsets.UTF_8))
+                }
+            } catch (e: IOException) {
+                Log.w(TAG, "an am client disconnected before the result", e)
+                return
+            }
+            socket.outputStream.write(encodeAmResult(result))
+            socket.outputStream.flush()
+        }
+    }
+
+    private const val TAG = "TermuxAmSockets"
+    private const val LISTEN_BACKLOG = 8
+    private const val ROOT_UID = 0
+}
