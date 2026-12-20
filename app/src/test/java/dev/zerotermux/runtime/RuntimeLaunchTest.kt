@@ -71,9 +71,8 @@ class RuntimeLaunchTest {
         )
         assertEquals(
             listOf(
-                ChrootBind("$termuxDir/usr", "/data/data/com.termux/files/usr"),
-                ChrootBind("$termuxDir/home", "/data/data/com.termux/files/home"),
                 ChrootBind("$termuxDir/tcache", "/data/data/com.termux/cache"),
+                ChrootBind("$termuxDir/files", "/data/data/com.termux/files"),
                 extra,
             ),
             spec.directoryBinds,

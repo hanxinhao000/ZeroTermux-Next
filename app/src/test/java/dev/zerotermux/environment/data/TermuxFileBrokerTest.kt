@@ -65,7 +65,8 @@ class TermuxFileBrokerTest {
         File(env, "files/home/shot.jpg").writeText("old")
         File(env, "files/home/dir").mkdirs()
         File(env, "files/usr").mkdirs()
-        grants = FakeGrants(env)
+        // The URI is the path below the guest's files directory, as the provider names it.
+        grants = FakeGrants(File(env, "files"))
         timer = FakeTimer()
         var token = 0
         broker = TermuxFileBroker(grants, timer, nextToken = { "lease-${++token}" })

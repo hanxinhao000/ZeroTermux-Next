@@ -153,7 +153,8 @@ class ZtRootProgramTest {
     fun anUnknownSubcommandListsTheKnownOnes() {
         val result = run(listOf("nosuch", "x"))
         assertEquals(2, result.exitCode)
-        assertEquals("usage: ztroot SUBCOMMAND [ARGUMENT...]\nsubcommands: nsexec\n", result.stderr)
+        assertEquals("usage: ztroot SUBCOMMAND [ARGUMENT...]\nsubcommands: guard rm-tree recover chown-tree apply-manifest relink ls stat resolve " +
+            "read write mkdir rename symlink kill-session exec-record nsexec\n", result.stderr)
     }
 
     @Test

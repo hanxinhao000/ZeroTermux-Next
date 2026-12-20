@@ -61,8 +61,8 @@ internal object ProotLaunch {
         // environment directory's own state stays outside it. The files directory comes before
         // the binds the caller adds beneath it.
         val allBinds = listOf(
-            ChrootBind("$termuxDir/files", TERMUX_FILES),
             ChrootBind("$termuxDir/tcache", TERMUX_CACHE),
+            ChrootBind("$termuxDir/files", TERMUX_FILES),
         ) + binds
         val argv = mutableListOf("--kill-on-exit")
         for (bind in allBinds) {
