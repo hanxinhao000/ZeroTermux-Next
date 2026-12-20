@@ -410,7 +410,9 @@ internal object RootfsUnpack {
      */
     private fun backupPrefix(pathInArchive: String): String? {
         val trimmed = pathInArchive.trim('/')
-        if (trimmed.isEmpty() || trimmed.split('/').any { it.isEmpty() || it == "." || it == ".." }) {
+        // The empty prefix is a termux-backup tar whose members sit at the archive root.
+        if (trimmed.isEmpty()) return ""
+        if (trimmed.split('/').any { it.isEmpty() || it == "." || it == ".." }) {
             return null
         }
         return "$trimmed/"

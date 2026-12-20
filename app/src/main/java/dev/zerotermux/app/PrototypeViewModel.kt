@@ -28,6 +28,7 @@ import dev.zerotermux.download.data.NetworkMonitor
 import dev.zerotermux.environment.BACKUP_MIME
 import dev.zerotermux.environment.BackupInspection
 import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.TERMUX_FILES_ENTRY_PREFIX
 import dev.zerotermux.environment.EnvironmentClone
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.ExportJob
@@ -1546,7 +1547,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         viewModelScope.launch(Dispatchers.IO) {
             val imports = BackupImportJobs.imports(context)
             val compression = BackupProbe.detectCompression(file)
-            imports.importTermux(id, file, compression)
+            val entryPrefix = (probed.inspection as? BackupInspection.TermuxEnv)?.entryPrefix
+                ?: TERMUX_FILES_ENTRY_PREFIX
+            imports.importTermux(id, file, compression, entryPrefix)
         }
     }
 

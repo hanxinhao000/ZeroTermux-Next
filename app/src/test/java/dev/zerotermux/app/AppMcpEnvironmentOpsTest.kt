@@ -211,7 +211,7 @@ class AppMcpEnvironmentOpsTest {
             exporter = exporter,
             deviceArch = { ElfArchitecture.Arm64 },
             pinnedBootstrap = { null },
-            restoreTermuxBackup = { id, archive, compression ->
+            restoreTermuxBackup = { id, archive, compression, _ ->
                 importCalls += "restore:$id:${archive.name}:$compression"
             },
             installBootstrapArchive = { id, archive ->

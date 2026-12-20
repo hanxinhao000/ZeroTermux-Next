@@ -1,5 +1,8 @@
 package dev.zerotermux.runtime.data
 
+import java.text.ParseException
+import java.text.SimpleDateFormat
+import java.util.Locale
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -94,10 +97,20 @@ internal fun parseSystemInfo(json: String): LegacySystemInfo? {
         null -> null
         is Int, is Long -> (time as Number).toLong()
         is Number -> time.toDouble().takeIf { it % 1.0 == 0.0 }?.toLong() ?: return null
-        is String -> time.toLongOrNull() ?: return null
+        // The original app writes "yyyy-MM-dd HH:mm:ss" in the device's zone.
+        is String -> time.toLongOrNull() ?: parseOriginalTime(time) ?: return null
         else -> return null
     }
     return LegacySystemInfo(systemName, createdAt)
+}
+
+private fun parseOriginalTime(text: String): Long? {
+    val format = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).apply { isLenient = false }
+    return try {
+        format.parse(text)?.time
+    } catch (_: ParseException) {
+        null
+    }
 }
 
 private fun findEmbeddedRootfs(

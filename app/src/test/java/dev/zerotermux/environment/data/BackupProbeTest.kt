@@ -91,7 +91,9 @@ class BackupProbeTest {
             arch = "arm64", runtime = runtime,
             createdAt = 1700000000000L, appVersion = "1.0",
         ).toByteArray()
-        else -> termuxManifestJson("TestEnv", 1700000000000L, "1.0").toByteArray()
+        // The manifest earlier releases wrote into a Termux export; they stay importable.
+        else -> ("""{"format":"zerotermux-backup","schema":1,"name":"TestEnv",""" +
+            """"createdAt":1700000000000,"runtime":"termux","appVersion":"1.0"}""").toByteArray()
     }
 
     private fun osRelease(id: String, version: String, pretty: String) =
@@ -183,6 +185,135 @@ class BackupProbeTest {
         val result = probe(archive)
         assertTrue(result is BackupInspection.TermuxEnv)
         assertEquals("TestEnv", (result as BackupInspection.TermuxEnv).name)
+    }
+
+    @Test
+    fun ownPreviousTermuxExportKeepsItsRecordedNameAndTime() {
+        val prefix = "data/data/com.termux/files"
+        val archive = tar(
+            listOf(
+                Entry("zerotermux-next.json", manifestJson("zerotermux-backup")),
+                Entry("$prefix/usr/bin/sh", arm64),
+                Entry("$prefix/home/.bashrc", "# hi\n".toByteArray()),
+            ),
+            "zst",
+        )
+        val termux = probe(archive) as BackupInspection.TermuxEnv
+        assertEquals("TestEnv", termux.name)
+        assertEquals(1700000000000L, termux.createdAt)
+        assertEquals("data/data/com.termux/files/", termux.entryPrefix)
+    }
+
+    @Test
+    fun exportOfThisAppReadsBackNamedByTheInfoFile() {
+        val prefix = "data/data/com.termux/files"
+        val info = """{"systemName":"My Termux","dir":"/data/data/com.termux/files","time":"2026-05-30 12:43:07"}"""
+        val archive = tar(
+            listOf(
+                Entry("$prefix/usr/bin/sh", arm64),
+                Entry("$prefix/home/.bashrc", "# hi\n".toByteArray()),
+                Entry("$prefix/xinhao_system.infoJson", info.toByteArray()),
+            ),
+            "gz",
+        )
+        val termux = probe(archive) as BackupInspection.TermuxEnv
+        assertEquals("My Termux", termux.name)
+        assertEquals("data/data/com.termux/files/", termux.entryPrefix)
+    }
+
+    @Test
+    fun officialTermuxBackupOfUsrOnlyIsTermuxEnv() {
+        // termux-backup runs `tar -C <files> ./usr`: members start with "./usr", no home.
+        for (compression in listOf("none", "gz", "xz", "bz2", "zst")) {
+            val archive = tar(
+                listOf(
+                    Entry("./usr", dir = true),
+                    Entry("./usr/bin", dir = true),
+                    Entry("./usr/bin/sh", arm64),
+                    Entry("./usr/etc/profile", "# p\n".toByteArray()),
+                ),
+                compression,
+            )
+            val termux = probe(archive) as BackupInspection.TermuxEnv
+            assertNull(compression, termux.name)
+            assertEquals(compression, "", termux.entryPrefix)
+        }
+    }
+
+    @Test
+    fun officialTermuxBackupOfForeignArchitectureIsRefused() {
+        val archive = tar(listOf(Entry("./usr/bin/sh", x86_64)))
+        val refused = probe(archive, ElfArchitecture.Arm64) as BackupInspection.ArchMismatch
+        assertEquals(ElfArchitecture.X86_64, refused.packageArch)
+    }
+
+    @Test
+    fun wholeFilesTreeTarredFromItsParentIsTermuxEnv() {
+        val archive = tar(
+            listOf(
+                Entry("files/usr/bin/sh", arm64),
+                Entry("files/home/.bashrc", "# hi\n".toByteArray()),
+                Entry("files/xinhao_system.infoJson", """{"systemName":"Boxed"}""".toByteArray()),
+            ),
+        )
+        val termux = probe(archive) as BackupInspection.TermuxEnv
+        assertEquals("Boxed", termux.name)
+        assertEquals("files/", termux.entryPrefix)
+    }
+
+    @Test
+    fun wholeFilesTreeTarredFromInsideItIsTermuxEnv() {
+        val archive = tar(
+            listOf(
+                Entry("./usr/bin/sh", arm64),
+                Entry("./home/.bashrc", "# hi\n".toByteArray()),
+                Entry("./xinhao_system.infoJson", """{"systemName":"Inside"}""".toByteArray()),
+            ),
+        )
+        val termux = probe(archive) as BackupInspection.TermuxEnv
+        assertEquals("Inside", termux.name)
+        assertEquals("", termux.entryPrefix)
+    }
+
+    @Test
+    fun rootfsWithItsOwnUsrIsNotMistakenForATermuxPrefix() {
+        val archive = tar(
+            listOf(
+                Entry("etc/os-release", osRelease("alpine", "3.19", "Alpine")),
+                Entry("usr/bin/env", arm64),
+                Entry("bin/sh", arm64),
+            ),
+        )
+        assertTrue(probe(archive) is BackupInspection.Distro)
+    }
+
+    @Test
+    fun usrWithoutABinDirectoryIsNotATermuxPrefix() {
+        val archive = tar(listOf(Entry("usr/share/doc/readme", "x".toByteArray())))
+        assertEquals(BackupInspection.Unsupported, probe(archive))
+    }
+
+    @Test
+    fun brokenTermuxBackupIsUnreadableNotImportable() {
+        val good = tar(listOf(Entry("./usr/bin/sh", ByteArray(4096) { 1 })), "gz")
+        val broken = File(work, "broken.tar.gz").apply { writeBytes(good.readBytes().copyOf(60)) }
+        assertTrue(probe(broken) !is BackupInspection.TermuxEnv)
+    }
+
+    @Test
+    fun originalInfoFileWithADateTimeStillNamesTheEnvironment() {
+        // The current original app writes the time as "yyyy-MM-dd HH:mm:ss", not a number.
+        val prefix = "data/data/com.termux/files"
+        val info = """{"systemName":"Phone","dir":"$prefix","time":"2026-05-30 12:43:07"}"""
+        val archive = tar(
+            listOf(
+                Entry("$prefix/usr/bin/sh", arm64),
+                Entry("$prefix/home/.bashrc", "x".toByteArray()),
+                Entry("$prefix/xinhao_system.infoJson", info.toByteArray()),
+            ),
+            "gz",
+        )
+        assertEquals("Phone", (probe(archive) as BackupInspection.TermuxEnv).name)
     }
 
     @Test

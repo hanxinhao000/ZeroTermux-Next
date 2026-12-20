@@ -93,7 +93,7 @@ internal class AppMcpEnvironmentOps(
     private val exporter: EnvironmentExporter,
     private val deviceArch: () -> ElfArchitecture,
     private val pinnedBootstrap: () -> TermuxBootstrap.Release?,
-    private val restoreTermuxBackup: (id: Long, archive: File, compression: String) -> Unit,
+    private val restoreTermuxBackup: (id: Long, archive: File, compression: String, entryPrefix: String) -> Unit,
     private val installBootstrapArchive: (id: Long, archive: File) -> Unit,
     private val exports: McpBackupStaging = McpBackupDownloadRoute.staging(filesDir),
     private val uploads: McpBackupStaging = McpBackupUploadRoute.staging(filesDir),
@@ -408,7 +408,7 @@ internal class AppMcpEnvironmentOps(
             }
             if (ok) {
                 val size = Files.size(staged.toPath())
-                val entry = exports.publish(staged, backupFilename("$id-$displayName"))
+                val entry = exports.publish(staged, backupFilename("$id-$displayName", environment.runtime))
                 published = true
                 // The wire's fileName identifies this download. The route supplies the
                 // suggested display name separately in Content-Disposition.
@@ -537,7 +537,8 @@ internal class AppMcpEnvironmentOps(
                 "the bootstrap archive is not the release this app accepts",
             )
             is BackupInspection.Distro -> importDistro(inspection, customName, handOff)
-            is BackupInspection.TermuxEnv -> importTermuxEnv(customName ?: inspection.name, handOff(), compression)
+            is BackupInspection.TermuxEnv ->
+                importTermuxEnv(customName ?: inspection.name, handOff(), compression, inspection.entryPrefix)
             is BackupInspection.Bootstrap -> importBootstrap(customName, handOff())
         }
     }
@@ -569,7 +570,12 @@ internal class AppMcpEnvironmentOps(
      * The picker's Termux restore: a new Termux environment whose prefix the backup's
      * usr/home trees replace; the job reports on the environment's own install state.
      */
-    private fun importTermuxEnv(name: String?, file: File, compression: String): McpOpResult<Long> {
+    private fun importTermuxEnv(
+        name: String?,
+        file: File,
+        compression: String,
+        entryPrefix: String,
+    ): McpOpResult<Long> {
         val id = backend.createEnvironment(
             distribution = Distribution.Termux,
             name = uniqueImportName(name ?: distributionName(Distribution.Termux)),
@@ -582,7 +588,7 @@ internal class AppMcpEnvironmentOps(
         // Claimed before the job queues, like the picker flow: the file must survive until
         // the restore claims it for itself.
         PickedBackups.claimTermux(id, file)
-        restoreTermuxBackup(id, file, compression)
+        restoreTermuxBackup(id, file, compression, entryPrefix)
         return McpOpResult.Ok(id)
     }
 
@@ -680,8 +686,8 @@ internal class AppMcpEnvironmentOps(
                 exporter = EnvironmentExports.exporter(app),
                 deviceArch = { EnvironmentExports.deviceArchProbe(app) },
                 pinnedBootstrap = { TermuxBootstrap.load(app.assets) },
-                restoreTermuxBackup = { id, archive, compression ->
-                    BackupImportJobs.imports(app).importTermux(id, archive, compression)
+                restoreTermuxBackup = { id, archive, compression, entryPrefix ->
+                    BackupImportJobs.imports(app).importTermux(id, archive, compression, entryPrefix)
                 },
                 installBootstrapArchive = { id, archive ->
                     TermuxInstalls.installer(app).installFromFile(id, archive)
