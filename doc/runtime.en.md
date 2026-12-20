@@ -29,6 +29,13 @@ Not adopted:
 - Lowering targetSdk to 28: the app could not be listed in mainstream app stores and would miss new system behavior.
 - Shipping a prebuilt PRoot in assets and executing it from the data directory: depends on targetSdk 28.
 
+### Terminal service intents
+
+- `TerminalSessionService` answers the intents of the official Termux service under this app's package: `service_execute` (the program is the data URI `dev.zerotermux.file:<path>`, its arguments are in `dev.zerotermux.execute.arguments`, and `cwd`, `background`, `runner` and `pending_intent` are as in the official package), `service_stop`, `service_wake_lock` and `service_wake_unlock`. The service is exported but guarded by the signature permission `dev.zerotermux.permission.TERMINAL_SERVICE`: only processes signed with this app's key (the app itself and its plugins) can send to it; other apps are refused by the system.
+- With the runner `terminal-session` the program runs in a new terminal session in the environment it lives in. With `app-shell` it runs in the background, standard output and standard error are kept apart, and the result goes back through `pending_intent` in the official `result` bundle (`stdout`, `stdout_original_length`, `stderr`, `stderr_original_length`, `exitCode`, `err`, `errmsg`). Without a runner, `background` set means `app-shell`, otherwise `terminal-session`.
+- The program's host path is resolved through symbolic links first and must lie inside `environments/<id>/`; it maps to the guest path `/data/data/com.termux/files/` of that environment. Requests whose path is not inside an environment, whose path or `cwd` is not absolute, or whose runner is unknown are refused before any process starts.
+- The wake lock is a CPU partial wake lock plus a high-performance Wi-Fi lock, tagged `termux:service-wakelock` and `termux:service-wifilock`. While it is held the service does not stop for lack of sessions, and neither does a running background command. `service_stop` ends all local terminal sessions and releases the wake lock; SSH sessions are not affected.
+
 ## Runtime for distributions
 
 - Distribution environments can use PRoot or [chroot-ng](https://github.com/sylirre/fake-chroot-ng), with PRoot by default. Both use the same rootfs and handle hard links compatibly, so switching only needs a restart. Termux environments have no such choice: under chroot-ng clang crashed and git and dpkg failed in tests.

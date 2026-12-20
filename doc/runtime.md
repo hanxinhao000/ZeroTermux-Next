@@ -29,6 +29,13 @@
 - 把 targetSdk 降到 28：无法上架主流应用商店，也无法获得新系统的行为。
 - 预编译 PRoot 放入 assets、从数据目录执行：依赖 targetSdk 28。
 
+### 终端服务的意图
+
+- `TerminalSessionService` 应答与官方 Termux 服务同名的意图，包名换成 `dev.zerotermux`：`service_execute`（程序放在 data URI `dev.zerotermux.file:<路径>`，参数在 `dev.zerotermux.execute.arguments`，`cwd`、`background`、`runner`、`pending_intent` 同官方）、`service_stop`、`service_wake_lock`、`service_wake_unlock`。服务对外可见但受签名级权限 `dev.zerotermux.permission.TERMINAL_SERVICE` 保护：只有与应用同一签名的进程（应用自己与配套插件）能发起，其他应用由系统拒绝。
+- `runner` 为 `terminal-session` 时在程序所在的环境里新开一个终端会话运行它；为 `app-shell` 时在后台运行，标准输出与标准错误分开，经 `pending_intent` 按官方的 `result` 结构回送（`stdout`、`stdout_original_length`、`stderr`、`stderr_original_length`、`exitCode`、`err`、`errmsg`）。缺省时 `background` 为真即为 `app-shell`，否则为 `terminal-session`。
+- 程序的宿主路径先解析符号链接，必须位于 `environments/<id>/` 之内，映射为环境里的 `/data/data/com.termux/files/` 路径；不在环境里的、路径不是绝对路径的、`cwd` 不是绝对路径的、`runner` 不认识的请求都被拒绝，不启动任何进程。
+- 唤醒锁是 CPU 的 partial wake lock 加 Wi-Fi 高性能锁，标签为 `termux:service-wakelock` 与 `termux:service-wifilock`。持有期间服务不会因为没有会话而停止；后台命令运行中服务同样不停止。`service_stop` 结束全部本地终端会话并释放唤醒锁，SSH 会话不受影响。
+
 ## 发行版的运行方式
 
 - 发行版环境可用 PRoot 或 [chroot-ng](https://github.com/sylirre/fake-chroot-ng)，默认 PRoot。两者使用同一份 rootfs，硬链接的处理方式兼容，切换只需重启环境。Termux 环境不提供这个选择：实测 chroot-ng 下 clang 崩溃、git 和 dpkg 出错。

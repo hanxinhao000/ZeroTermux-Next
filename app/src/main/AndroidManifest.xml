@@ -14,6 +14,12 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Plugin host-channel `vibrate` capability. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Terminal service wake lock (service_wake_lock), held while the person asks for it. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Only apps signed with this app's key, its own plugins, may start the terminal service. -->
+    <permission
+        android:name="dev.zerotermux.permission.TERMINAL_SERVICE"
+        android:protectionLevel="signature" />
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
@@ -167,7 +173,8 @@
             android:permission="dev.zerotermux.permission.PLUGIN_FILES" />
         <service
             android:name=".terminal.data.TerminalSessionService"
-            android:exported="false"
+            android:exported="true"
+            android:permission="dev.zerotermux.permission.TERMINAL_SERVICE"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

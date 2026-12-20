@@ -1,0 +1,115 @@
+package dev.zerotermux.terminal.data
+
+import android.util.Log
+import dev.zerotermux.runtime.LaunchSpec
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Where the Termux environment's `$PREFIX/..` (the `files` directory of the official package)
+ * is in the guest. An environment's directory `environments/<id>` is that `files` directory on
+ * the host, so a host path under it maps to the same relative path under this one.
+ */
+internal const val GUEST_FILES_DIR = "/data/data/com.termux/files"
+
+/** A host path inside a Termux environment, with the guest path of the same file. */
+internal data class EnvironmentPath(val environmentId: Long, val guestPath: String)
+
+/**
+ * Maps [canonicalPath] (already symlink-resolved) to its environment and guest path. Null when
+ * the path is not inside [environmentsDir], or names only the environment's own directory:
+ * a program has to be inside an environment to run in it.
+ */
+internal fun environmentPathOf(environmentsDir: String, canonicalPath: String): EnvironmentPath? {
+    val prefix = environmentsDir.trimEnd('/') + "/"
+    if (!canonicalPath.startsWith(prefix)) return null
+    val rest = canonicalPath.removePrefix(prefix)
+    val id = rest.substringBefore('/').toLongOrNull()?.takeIf { it > 0 } ?: return null
+    val inside = rest.substringAfter('/', missingDelimiterValue = "")
+    if (inside.isEmpty()) return null
+    return EnvironmentPath(id, "$GUEST_FILES_DIR/$inside")
+}
+
+/** The outcome of a background command: its exit code and the output it wrote, with the full lengths. */
+internal data class TermuxCommandResult(
+    val exitCode: Int,
+    val stdout: String,
+    val stdoutLength: Long,
+    val stderr: String,
+    val stderrLength: Long,
+)
+
+/** Output kept per stream; the lengths still count everything written, as the official result does. */
+internal const val TERMUX_OUTPUT_LIMIT = 512 * 1024
+
+private const val TAG = "TermuxExecution"
+
+/**
+ * Runs [spec] without a terminal and returns its exit code with stdout and stderr kept apart,
+ * the way a background command reports. Blocks until the process ends; callers run it on an
+ * IO dispatcher. The process gets the spec's variables only, like a session does.
+ */
+internal fun runBackgroundCommand(spec: LaunchSpec, outputLimit: Int = TERMUX_OUTPUT_LIMIT): TermuxCommandResult {
+    val process = ProcessBuilder(listOf(spec.executable) + spec.arguments).apply {
+        environment().clear()
+        environment().putAll(spec.environment)
+        directory(File(spec.workingDirectory))
+    }.start()
+    val stdout = OutputCapture(process.inputStream, outputLimit)
+    val stderr = OutputCapture(process.errorStream, outputLimit)
+    stdout.start()
+    stderr.start()
+    process.outputStream.use { stream ->
+        // No script means the command reads an empty stdin, not an open pipe it waits on.
+        try {
+            spec.stdinScript?.let { stream.write(it.toByteArray(Charsets.UTF_8)) }
+        } catch (e: IOException) {
+            // The command exited before reading its script; its exit code is the answer, not this write.
+            Log.w(TAG, "background command ${spec.executable} ended before its script was written", e)
+        }
+    }
+    val exit = process.waitFor()
+    stdout.join()
+    stderr.join()
+    return TermuxCommandResult(
+        exitCode = exit,
+        stdout = stdout.text(),
+        stdoutLength = stdout.totalBytes(),
+        stderr = stderr.text(),
+        stderrLength = stderr.totalBytes(),
+    )
+}
+
+/**
+ * Drains one stream on its own thread so neither pipe fills while the other is read. Keeps the
+ * first [limit] bytes and counts the rest.
+ */
+private class OutputCapture(private val input: InputStream, private val limit: Int) {
+    private val kept = ByteArrayOutputStream()
+    private val total = AtomicLong(0)
+    private val thread = Thread {
+        val buffer = ByteArray(8192)
+        input.use { stream ->
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                total.addAndGet(read.toLong())
+                synchronized(kept) {
+                    val room = limit - kept.size()
+                    if (room > 0) kept.write(buffer, 0, minOf(room, read))
+                }
+            }
+        }
+    }
+
+    fun start() = thread.start()
+
+    fun join() = thread.join()
+
+    fun totalBytes(): Long = total.get()
+
+    fun text(): String = synchronized(kept) { String(kept.toByteArray(), Charsets.UTF_8) }
+}
