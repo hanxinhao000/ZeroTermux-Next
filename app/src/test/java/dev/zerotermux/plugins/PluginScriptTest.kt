@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins
 
+import dev.zerotermux.runtime.TEST_TERMUX_APP
 import java.io.File
 import java.nio.file.FileSystems
 import java.nio.file.Files
@@ -55,6 +56,7 @@ class PluginScriptTest {
         chrootNgTempDir = "$filesDir/cng-tmp",
         suPath = "/system/bin/su",
         environment = mapOf("PATH" to "/system/bin:/system/xbin"),
+        termuxApp = TEST_TERMUX_APP,
     )
 
     private fun plugin() = PluginScriptLaunch.PluginFiles(
@@ -868,14 +870,15 @@ class PluginScriptTest {
         val spec = PluginScriptLaunch.termuxProot(base, plugin(), "scripts/switch.sh")
         val args = spec.arguments
         val prefix = "/data/data/com.termux/files/usr"
-        val guestPlugin = "$prefix/opt/zerotermux/plugins/dev.example.mirror"
-        val guestData = "$prefix/var/lib/zerotermux/plugins/dev.example.mirror"
+        val appDir = "/data/data/com.termux/files/apps/dev.zerotermux"
+        val guestPlugin = "$appDir/plugins/dev.example.mirror"
+        val guestData = "$appDir/data/dev.example.mirror"
 
-        // The plugin binds follow the bind containing them — the Termux prefix —
+        // The plugin binds follow the bind containing them — the Termux files directory —
         // and precede the session's own binds: a later ancestor mount would cover
-        // them, and a later sibling under opt/zerotermux would shadow zt.sh the
+        // them, and a later sibling under the app directory would shadow zt.sh the
         // way PRoot's parent materialization exposed the real rootfs directory.
-        val prefixBind = "$filesDir/environments/7/usr:$prefix"
+        val prefixBind = "$filesDir/environments/7/files:/data/data/com.termux/files"
         val prefixBindIndex = args.indexOf(prefixBind)
         assertTrue(prefixBindIndex > 0)
         assertEquals(
@@ -885,18 +888,22 @@ class PluginScriptTest {
             ),
             args.subList(prefixBindIndex + 1, prefixBindIndex + 5),
         )
-        val ztBind = "$filesDir/zerotermux/lib:$prefix/opt/zerotermux/lib"
+        val ztBind = "$filesDir/zerotermux/lib:$appDir/lib"
         assertTrue(args.indexOf(ztBind) > prefixBindIndex + 4)
+        // Nothing of the app is mounted inside the prefix, which termux-restore clears.
+        assertTrue(bindSpecs(args).none { it.substringAfter(':').startsWith("$prefix/") })
         // PRoot has no read-only bind, so the plugin directory is bound plainly.
         assertFalse(bindSpecs(args).any { it.endsWith(":ro") })
-        // The ZT_PLUGIN_* pairs join the environment after the standard pairs.
+        // The ZT_PLUGIN_* pairs join the environment after the standard pairs; a plugin script
+        // gets the helper library too, which an interactive Termux session never names.
         assertEquals(
             listOf(
                 "ZT_PLUGIN_DIR=$guestPlugin",
                 "ZT_PLUGIN_DATA=$guestData",
                 "ZT_PLUGIN_ID=dev.example.mirror",
+                "ZT_PLUGIN_LIB=$appDir/lib/zt.sh",
             ),
-            args.subList(args.size - 5, args.size - 2),
+            args.subList(args.size - 6, args.size - 2),
         )
         // The program becomes sh plus the script path inside the plugin mount.
         assertEquals(
@@ -1049,8 +1056,9 @@ class PluginScriptTest {
                 listOf("-l"),
             )
             prootPluginLaunchSpec(tempFilesDir, termuxBase, termuxEnv, plugin(), "scripts/switch.sh")
-            val termuxPluginMp = File(tempFilesDir, "environments/7/usr/opt/zerotermux/plugins/dev.example.mirror")
-            val termuxDataMp = File(tempFilesDir, "environments/7/usr/var/lib/zerotermux/plugins/dev.example.mirror")
+            val termuxPluginMp = File(tempFilesDir, "environments/7/files/apps/dev.zerotermux/plugins/dev.example.mirror")
+            val termuxDataMp = File(tempFilesDir, "environments/7/files/apps/dev.zerotermux/data/dev.example.mirror")
+            assertFalse("nothing is made in the prefix", File(tempFilesDir, "environments/7/files/usr").exists())
             assertTrue(termuxPluginMp.isDirectory)
             assertTrue(termuxDataMp.isDirectory)
             assertEquals(ownerRwx, Files.getPosixFilePermissions(termuxPluginMp.toPath()))
@@ -1101,8 +1109,8 @@ class PluginScriptTest {
                 storageBytes = 1_000_000_000L,
                 status = EnvironmentStatus.Stopped,
             )
-            val pluginMp = File(tempFilesDir, "environments/9/usr/opt/zerotermux/plugins/dev.example.mirror")
-            val dataMp = File(tempFilesDir, "environments/9/usr/var/lib/zerotermux/plugins/dev.example.mirror")
+            val pluginMp = File(tempFilesDir, "environments/9/files/apps/dev.zerotermux/plugins/dev.example.mirror")
+            val dataMp = File(tempFilesDir, "environments/9/files/apps/dev.zerotermux/data/dev.example.mirror")
             pluginMp.mkdirs()
             dataMp.mkdirs()
             // Simulate 000 placeholder directories left by an earlier PRoot session,
@@ -1136,10 +1144,10 @@ class PluginScriptTest {
         val tempDir = Files.createTempDirectory("plugin-mp-bad-id").toFile()
         try {
             assertThrows(IllegalArgumentException::class.java) {
-                PluginScriptLaunch.ensureMountPoints(tempDir, "a/b")
+                PluginScriptLaunch.ensureMountPoints(tempDir, RuntimeKind.PRoot, "a/b")
             }
             assertThrows(IllegalArgumentException::class.java) {
-                PluginScriptLaunch.ensureMountPoints(tempDir, "..")
+                PluginScriptLaunch.ensureMountPoints(tempDir, RuntimeKind.PRoot, "..")
             }
         } finally {
             tempDir.deleteRecursively()
@@ -1150,20 +1158,20 @@ class PluginScriptTest {
     fun removeMountPointsDeletesEmptyPlaceholdersAndKeepsOtherContent() {
         val root = Files.createTempDirectory("plugin-mp-remove").toFile()
         try {
-            PluginScriptLaunch.ensureMountPoints(root, "dev.example.mirror")
-            PluginScriptLaunch.ensureMountPoints(root, "dev.example.other")
+            PluginScriptLaunch.ensureMountPoints(root, RuntimeKind.PRoot, "dev.example.mirror")
+            PluginScriptLaunch.ensureMountPoints(root, RuntimeKind.PRoot, "dev.example.other")
             val kept = File(root, "var/lib/zerotermux/plugins/dev.example.other")
             File(kept, "note").writeText("x")
 
-            PluginScriptLaunch.removeMountPoints(root, "dev.example.mirror")
-            PluginScriptLaunch.removeMountPoints(root, "dev.example.other")
+            PluginScriptLaunch.removeMountPoints(root, RuntimeKind.PRoot, "dev.example.mirror")
+            PluginScriptLaunch.removeMountPoints(root, RuntimeKind.PRoot, "dev.example.other")
 
             assertFalse(File(root, "opt/zerotermux/plugins/dev.example.mirror").exists())
             assertFalse(File(root, "var/lib/zerotermux/plugins/dev.example.mirror").exists())
             assertFalse(File(root, "opt/zerotermux/plugins/dev.example.other").exists())
             assertTrue("content inside a mountpoint is not ours to delete", File(kept, "note").exists())
             // Removing what is already gone is not an error.
-            PluginScriptLaunch.removeMountPoints(root, "dev.example.mirror")
+            PluginScriptLaunch.removeMountPoints(root, RuntimeKind.PRoot, "dev.example.mirror")
         } finally {
             root.deleteRecursively()
         }
@@ -1174,11 +1182,60 @@ class PluginScriptTest {
         val root = Files.createTempDirectory("plugin-mp-remove-bad").toFile()
         try {
             assertThrows(IllegalArgumentException::class.java) {
-                PluginScriptLaunch.removeMountPoints(root, "../x")
+                PluginScriptLaunch.removeMountPoints(root, RuntimeKind.PRoot, "../x")
             }
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    @Test
+    fun termuxMountPointsAreMadeAndRemovedInTheAppsDirectoryOnly() {
+        val envDir = Files.createTempDirectory("plugin-mp-termux").toFile()
+        try {
+            ZtLib.ensureTermuxDirectories(envDir)
+            PluginScriptLaunch.ensureMountPoints(envDir, RuntimeKind.Termux, "dev.example.mirror")
+            val app = File(envDir, "files/apps/dev.zerotermux")
+            assertTrue(File(app, "lib").isDirectory)
+            assertTrue(File(app, "plugins/dev.example.mirror").isDirectory)
+            assertTrue(File(app, "data/dev.example.mirror").isDirectory)
+            assertEquals(listOf("files"), envDir.list()!!.toList())
+
+            PluginScriptLaunch.removeMountPoints(envDir, RuntimeKind.Termux, "dev.example.mirror")
+            assertFalse(File(app, "plugins/dev.example.mirror").exists())
+            assertFalse(File(app, "data/dev.example.mirror").exists())
+            // The shared directories stay for the next plugin; removing twice is not an error.
+            assertTrue(File(app, "plugins").isDirectory)
+            PluginScriptLaunch.removeMountPoints(envDir, RuntimeKind.Termux, "dev.example.mirror")
+        } finally {
+            envDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun termuxMountPointsRejectABadPluginId() {
+        val envDir = Files.createTempDirectory("plugin-mp-termux-bad").toFile()
+        try {
+            assertThrows(IllegalArgumentException::class.java) {
+                PluginScriptLaunch.ensureMountPoints(envDir, RuntimeKind.Termux, "../x")
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                PluginScriptLaunch.guestPluginDir(RuntimeKind.Termux, "a/b")
+            }
+        } finally {
+            envDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun guestDirectoriesDifferBetweenTermuxAndRootfs() {
+        val app = "/data/data/com.termux/files/apps/dev.zerotermux"
+        assertEquals("$app/plugins/dev.example.p", PluginScriptLaunch.guestPluginDir(RuntimeKind.Termux, "dev.example.p"))
+        assertEquals("$app/data/dev.example.p", PluginScriptLaunch.guestDataDir(RuntimeKind.Termux, "dev.example.p"))
+        assertEquals("/opt/zerotermux/plugins/dev.example.p", PluginScriptLaunch.guestPluginDir(RuntimeKind.PRoot, "dev.example.p"))
+        assertEquals("/var/lib/zerotermux/plugins/dev.example.p", PluginScriptLaunch.guestDataDir(RuntimeKind.PRoot, "dev.example.p"))
+        assertEquals("$app/lib/zt.sh", ZtLib.guestFile(termux = true))
+        assertEquals("/opt/zerotermux/lib/zt.sh", ZtLib.guestFile(termux = false))
     }
 
     // endregion

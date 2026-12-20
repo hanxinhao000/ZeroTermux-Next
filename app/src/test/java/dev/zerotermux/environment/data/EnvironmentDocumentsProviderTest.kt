@@ -134,9 +134,9 @@ class EnvironmentDocumentsProviderTest {
             id, Distribution.Other, runtime, 1_000_000_000L, EnvironmentStatus.Ready,
         )
         // Termux's home sits next to its unpacked prefix in the environment's own directory.
-        File(filesDir, "environments/3/home").mkdirs()
+        File(filesDir, "environments/3/files/home").mkdirs()
         assertEquals(
-            File(filesDir, "environments/3/home"),
+            File(filesDir, "environments/3/files/home"),
             environmentHomeDir(filesDir, env(3, RuntimeKind.Termux), fakeRoot = true),
         )
         // A rootfs environment exposes /root; without fake root the guest's "/" is the rootfs.

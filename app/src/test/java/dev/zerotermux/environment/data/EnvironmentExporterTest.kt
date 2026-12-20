@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import dev.zerotermux.runtime.TEST_TERMUX_APP
 import com.github.luben.zstd.ZstdInputStream
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentStatus
@@ -60,6 +61,7 @@ class EnvironmentExporterTest {
         chrootNgTempDir = File(filesDir, "cng-tmp").path,
         suPath = suPath,
         environment = mapOf("PATH" to "/system/bin:/system/xbin"),
+        termuxApp = TEST_TERMUX_APP,
     )
 
     private fun environment(id: Long = 99L) = LinuxEnvironment(
@@ -81,9 +83,9 @@ class EnvironmentExporterTest {
     /** The on-disk shape a usable Termux environment has: prefix with tar plus a home. */
     private fun termuxEnv(id: Long = 98L) {
         val envDir = File(filesDir, "environments/$id")
-        File(envDir, "usr/bin").mkdirs()
-        File(envDir, "usr/bin/tar").writeText("#!/bin/sh\n")
-        File(envDir, "home").mkdirs()
+        File(envDir, "files/usr/bin").mkdirs()
+        File(envDir, "files/usr/bin/tar").writeText("#!/bin/sh\n")
+        File(envDir, "files/home").mkdirs()
     }
 
     /** An input stream that serves [payload] then either ends or blocks until closed. */
@@ -580,15 +582,12 @@ class EnvironmentExporterTest {
         // --transform restores the original backup layout's member prefix.
         assertTrue(tarArgs.contains("s,^usr,data/data/com.termux/files/usr,"))
         assertTrue(tarArgs.contains("s,^home,data/data/com.termux/files/home,"))
-        // The bound helper library mountpoint is excluded from the archive.
-        assertTrue(tarArgs.contains("--exclude=usr/opt/zerotermux"))
-        // envDir is bound at the com.termux files dir so the -C target resolves.
+        // Nothing of the app is mounted in the prefix, so nothing of it needs excluding.
+        assertTrue(tarArgs.none { it.startsWith("--exclude") })
+        // The environment's files/ is the com.termux files dir, so the -C target resolves.
         val binds = argv.windowed(2).filter { it[0] == "-b" }.map { it[1] }
-        assertTrue(
-            binds.contains(
-                "${File(filesDir, "environments/98").path}:/data/data/com.termux/files",
-            ),
-        )
+        val envDir = File(filesDir, "environments/98").path
+        assertTrue(binds.contains("$envDir/files:/data/data/com.termux/files"))
     }
 
     @Test
@@ -773,11 +772,10 @@ class EnvironmentExporterTest {
     }
 
     @Test
-    fun termuxExportExcludesTheHelperMountpoints() = runBlocking {
+    fun termuxExportLeavesTheAppsDirectoryOut() = runBlocking {
         termuxEnv()
-        // A 000 placeholder directory left by PRoot must not block or appear in the export command.
-        val placeholder = File(filesDir, "environments/98/usr/opt/zerotermux/lib")
-        placeholder.mkdirs()
+        // The helper library and plugin mountpoints live in apps, which the archive never lists.
+        File(filesDir, "environments/98/files/apps/dev.zerotermux/lib").mkdirs()
         var spec: LaunchSpec? = null
         val recording = exporter(
             launch = { s -> spec = s; FakeProcess(byteArrayOf(1, 2, 3), eof = true) },
@@ -788,7 +786,8 @@ class EnvironmentExporterTest {
             { true },
         )
         assertTrue("export state: ${recording.states.value}", ok)
-        assertTrue(spec!!.arguments.contains("--exclude=usr/opt/zerotermux"))
+        assertFalse(spec!!.arguments.contains("apps"))
+        assertTrue(spec!!.arguments.none { it.startsWith("--exclude") })
     }
 
     @Test

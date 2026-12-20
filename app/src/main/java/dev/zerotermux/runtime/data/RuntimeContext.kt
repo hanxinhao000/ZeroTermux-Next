@@ -1,12 +1,17 @@
 package dev.zerotermux.runtime.data
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
+import androidx.core.content.pm.PackageInfoCompat
 import dev.zerotermux.runtime.RuntimePaths
+import dev.zerotermux.runtime.TermuxAppInfo
 import java.io.File
+import java.io.IOException
 
 /**
  * The [RuntimePaths] every launch builder needs, built from the app's own directories.
@@ -37,8 +42,70 @@ internal fun runtimePaths(context: Context): RuntimePaths {
         chrootNgTempDir = chrootNgTemp.path,
         suPath = findSuPath(),
         environment = System.getenv(),
+        termuxApp = termuxAppInfo(context),
     )
 }
+
+/** The Termux:API plugin's package, declared in the manifest's queries so its version is visible. */
+private const val TERMUX_API_PACKAGE = "dev.zerotermux.api"
+
+/** AOSP's PER_USER_RANGE: a uid is userId * this range plus the app id. */
+private const val PER_USER_RANGE = 100_000
+
+/**
+ * What this process is, for the TERMUX_APP__* variables: the package manager's view of this
+ * app, the process ids and the SELinux labels the kernel reports. The signing release and the
+ * seInfo tag have no public API here, so those variables stay unset (see [TermuxAppInfo]).
+ */
+private fun termuxAppInfo(context: Context): TermuxAppInfo {
+    val info = context.packageManager.getPackageInfo(context.packageName, 0)
+    val application = context.applicationInfo
+    return TermuxAppInfo(
+        packageName = context.packageName,
+        versionName = info.versionName.orEmpty(),
+        versionCode = PackageInfoCompat.getLongVersionCode(info),
+        pid = Os.getpid(),
+        uid = application.uid,
+        userId = application.uid / PER_USER_RANGE,
+        targetSdk = application.targetSdkVersion,
+        isDebuggable = (application.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
+        apkPath = application.sourceDir,
+        installedOnExternalStorage = (application.flags and ApplicationInfo.FLAG_EXTERNAL_STORAGE) != 0,
+        apkRelease = null,
+        seProcessContext = processSeLinuxContext(),
+        seFileContext = fileSeLinuxContext(context.filesDir.path),
+        seInfo = null,
+        profileOwner = null,
+        amSocketServerEnabled = true,
+        apiVersionName = apiVersionName(context.packageManager),
+    )
+}
+
+/** The Termux:API plugin's version when it is installed, otherwise null. */
+private fun apiVersionName(packageManager: PackageManager): String? =
+    try {
+        packageManager.getPackageInfo(TERMUX_API_PACKAGE, 0).versionName
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    }
+
+/** The label of this process, which the kernel reports in /proc; null when it cannot be read. */
+private fun processSeLinuxContext(): String? =
+    try {
+        File("/proc/self/attr/current").readText().trimEnd('\u0000', '\n')
+    } catch (e: IOException) {
+        Log.w("RuntimeContext", "cannot read the process SELinux context", e)
+        null
+    }
+
+/** The label on the files directory, from its security.selinux extended attribute; null when unreadable. */
+private fun fileSeLinuxContext(path: String): String? =
+    try {
+        String(Os.getxattr(path, "security.selinux"), Charsets.UTF_8).trimEnd('\u0000', '\n')
+    } catch (e: ErrnoException) {
+        Log.w("RuntimeContext", "cannot read the SELinux label of $path", e)
+        null
+    }
 
 /**
  * Re-resolves su on the app's current PATH, falling back to fixed Magisk locations.

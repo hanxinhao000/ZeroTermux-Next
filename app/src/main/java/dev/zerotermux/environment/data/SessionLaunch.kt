@@ -26,6 +26,8 @@ import dev.zerotermux.runtime.data.TERMUX_HOME
 import dev.zerotermux.runtime.data.TermuxAm
 import dev.zerotermux.runtime.data.TermuxSu
 import dev.zerotermux.runtime.data.ZtLib
+import dev.zerotermux.runtime.data.termuxEnvironmentFile
+import dev.zerotermux.runtime.data.termuxShellEnvironment
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -108,7 +110,8 @@ internal object SessionAdditions {
 /**
  * The default shell of a Termux environment — the guest path of bash when the bootstrap
  * installed it, sh otherwise. The prefix location inside the guest is fixed by
- * [ProotLaunch.termuxLaunch]. Sessions prefer [termuxLoginShell]'s ~/.termux/shell choice.
+ * [ProotLaunch.termuxLaunch]. Sessions start [termuxLoginShell]'s program, which is login
+ * whenever the prefix has it, and login applies the ~/.termux/shell choice itself.
  */
 internal fun termuxShell(filesDir: File, id: Long): String {
     return if (File(termuxPrefixDir(filesDir, id), "bin/bash").isFile) {
@@ -129,7 +132,7 @@ internal fun rootfsShell(rootfsDir: File): String =
  * guest-absolute home directory the shell starts in and gets as HOME.
  * [rootfsDir] is the host path of the environment's rootfs; Termux ignores it
  * together with [homeDir] and [profile] because its prefix layout is fixed — its
- * own `environments/<id>` directory supplies the bound usr/, home/ and tcache/.
+ * own `environments/<id>` directory supplies the bound files/ and tcache/.
  *
  * A non-empty [sessionDnsContent] result means the caller must write it to
  * [ChrootLaunch.resolvConfPath] before launch: every engine binds that file
@@ -137,7 +140,7 @@ internal fun rootfsShell(rootfsDir: File): String =
  * through ruri's own resolv.conf bind).
  *
  * [rootManager] is what [detectRootManager] found; a Termux session tells its `su` wrapper
- * whether the Android su is MagiskSU from it (see [TermuxSu.env]).
+ * whether the Android su is MagiskSU from it (see [TermuxSu.launcherEnv]).
  */
 internal fun sessionLaunch(
     environment: LinuxEnvironment,
@@ -157,18 +160,19 @@ internal fun sessionLaunch(
         RuntimeKind.Termux -> {
             val filesDir = File(paths.filesDir)
             val envDir = termuxEnvDir(filesDir, environment.id)
-            val suEnv = TermuxSu.env(filesDir, envDir, magiskSu = rootManager == MAGISK_ROOT_MANAGER)
             ProotLaunch.termuxLaunch(
                 paths,
                 envDir.path,
                 start?.command?.first() ?: shell,
                 start?.command?.drop(1) ?: loginShellArgs(shell),
-                // The root wrapper's variables are the host's own and stay whatever a link chose.
-                (start?.variables ?: termuxSessionEnv(environment.id, shell)) + suEnv,
-                binds = listOf(ZtLib.bind(filesDir, termux = true), TermuxSu.bind(filesDir)) +
+                start?.variables ?: termuxSessionEnv(paths, environment.id, shell),
+                binds = listOf(ZtLib.bind(filesDir, termux = true)) +
                     TermuxAm.binds(filesDir) +
                     SessionAdditions.get(environment.id).binds.map { ChrootBind(it.host, it.guest, it.readOnly) },
                 suPath = paths.suPath,
+                suLauncher = TermuxSu.launcherEnv(
+                    filesDir, paths.nativeLibraryDir, envDir, magiskSu = rootManager == MAGISK_ROOT_MANAGER,
+                ),
                 workDir = start?.workingDirectory ?: startDirectory
                     ?: readTermuxProperties(filesDir, environment.id).defaultWorkingDirectory,
             )
@@ -207,15 +211,18 @@ internal fun environmentLaunchSpec(
     /** The guest directory a Termux session starts in when no link chose one; null for the environment default. */
     startDirectory: String? = null,
 ): LaunchSpec? = when (environment.runtime) {
-    RuntimeKind.Termux -> sessionLaunch(
-        environment, null, paths,
-        rootfsDir = "", homeDir = "/",
-        shell = termuxLoginShell(filesDir, environment.id),
-        sharedStorageReadable = sharedStorageReadable,
-        rootManager = rootManager,
-        start = start,
-        startDirectory = startDirectory,
-    )
+    RuntimeKind.Termux -> {
+        prepareTermuxEnvironment(filesDir, environment.id, paths)
+        sessionLaunch(
+            environment, null, paths,
+            rootfsDir = "", homeDir = "/",
+            shell = termuxLoginShell(filesDir, environment.id),
+            sharedStorageReadable = sharedStorageReadable,
+            rootManager = rootManager,
+            start = start,
+            startDirectory = startDirectory,
+        )
+    }
     RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> {
         val rootfs = environmentRootfsDir(filesDir, environment)
         // The profile's DNS list must land in resolv.conf before the launch binds it.
@@ -243,27 +250,45 @@ internal fun environmentLaunchSpec(
 }
 
 /**
+ * Brings [id]'s Termux files up to date before a launch. Launching a session makes [id] the
+ * default environment and re-points the default links. The environment's own files are
+ * written only while its prefix is installed: creating them here would make an uninstalled
+ * environment look installed. `$PREFIX/etc/termux/termux.env` is rewritten so an app update
+ * reaches it, and the am socket directory exists before the first session asks for it.
+ */
+private fun prepareTermuxEnvironment(filesDir: File, id: Long, paths: RuntimePaths) {
+    if (termuxPrefixDir(filesDir, id).isDirectory) recordLastOpenedTermux(filesDir, id)
+    syncTermuxDefaultLinks(filesDir)
+    if (!termuxPrefixDir(filesDir, id).isDirectory) return
+    val content = termuxEnvironmentFile(termuxShellEnvironment(id, paths.termuxApp, paths.environment))
+    writeIfChanged(File(termuxPrefixDir(filesDir, id), "etc/termux/termux.env"), content)
+    File(termuxAppsDir(filesDir, id), "com.termux/termux-am").mkdirs()
+    ZtLib.ensureTermuxDirectories(termuxEnvDir(filesDir, id))
+    ZtLib.removeLegacyPrefixDirectories(termuxPrefixDir(filesDir, id))
+}
+
+/**
  * How [environment]'s sessions start when nothing changes it: the login shell, the home
  * directory and the variables the host sets (with what `environment.start@1` links added),
  * as `session.open@1` links receive them. Null for runtimes with no session launch (AVF).
  * Reads the guest's passwd and shell choice, so it runs off the main thread like the launch.
  */
 internal fun sessionStartDefaults(
-    filesDir: File,
+    paths: RuntimePaths,
     environment: LinuxEnvironment,
     profile: RuntimeProfile?,
 ): SessionStart? = when (environment.runtime) {
     RuntimeKind.Termux -> {
-        val shell = termuxLoginShell(filesDir, environment.id)
-        SessionStart(listOf(shell) + loginShellArgs(shell), null, termuxSessionEnv(environment.id, shell))
+        val shell = termuxLoginShell(File(paths.filesDir), environment.id)
+        SessionStart(listOf(shell) + loginShellArgs(shell), null, termuxSessionEnv(paths, environment.id, shell))
     }
     RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> {
-        val rootfs = environmentRootfsDir(filesDir, environment)
+        val rootfs = environmentRootfsDir(File(paths.filesDir), environment)
         val shell = rootfsLoginShell(rootfs, rootfsSessionUid(environment.runtime, profile?.fakeRoot))
         SessionStart(listOf(shell) + loginShellArgs(shell), null, rootfsSessionEnv(environment.id, rootfsHome(profile), shell))
     }
     RuntimeKind.Plugin -> {
-        val shell = rootfsLoginShell(environmentRootfsDir(filesDir, environment), 0)
+        val shell = rootfsLoginShell(environmentRootfsDir(File(paths.filesDir), environment), 0)
         val (program, args) = pluginRuntimeCommand(environment, shell)
         SessionStart(listOf(program) + args, null, rootfsSessionEnv(environment.id, "/root", shell))
     }
@@ -273,8 +298,10 @@ internal fun sessionStartDefaults(
 private fun rootfsHome(profile: RuntimeProfile?): String = if (profile?.fakeRoot == false) "/" else "/root"
 
 // The host's own variables win over what environment.start@1 links added.
-private fun termuxSessionEnv(environmentId: Long, shell: String): Map<String, String> =
-    SessionAdditions.get(environmentId).variables + mapOf("SHELL" to shell) + ZtLib.env(termux = true)
+private fun termuxSessionEnv(paths: RuntimePaths, environmentId: Long, shell: String): Map<String, String> =
+    SessionAdditions.get(environmentId).variables +
+        termuxShellEnvironment(environmentId, paths.termuxApp, paths.environment) +
+        mapOf("SHELL" to shell)
 
 private fun rootfsSessionEnv(environmentId: Long, homeDir: String, shell: String): Map<String, String> =
     SessionAdditions.get(environmentId).variables + mapOf("HOME" to homeDir, "SHELL" to shell) + ZtLib.env(termux = false)

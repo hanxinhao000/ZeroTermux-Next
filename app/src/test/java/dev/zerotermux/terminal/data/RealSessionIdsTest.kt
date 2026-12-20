@@ -48,7 +48,7 @@ class RealSessionIdsTest {
     )
 
     private fun installTermux(environment: LinuxEnvironment) {
-        File(filesDir, "environments/${environment.id}/usr").mkdirs()
+        File(filesDir, "environments/${environment.id}/files/usr").mkdirs()
     }
 
     private fun installRootfs(environment: LinuxEnvironment) {

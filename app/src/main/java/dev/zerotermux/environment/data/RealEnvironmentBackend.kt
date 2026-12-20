@@ -989,7 +989,7 @@ internal class RealEnvironmentBackend(
     private fun markDeleting(env: LinuxEnvironment, dir: File) {
         rootfsReadyMarker(filesDir, env.id).delete()
         val (live, deleting) = when (env.runtime) {
-            RuntimeKind.Termux -> File(dir, "usr") to termuxDeletingDir(filesDir, env.id)
+            RuntimeKind.Termux -> termuxPrefixDir(filesDir, env.id) to termuxDeletingDir(filesDir, env.id)
             else -> File(dir, "rootfs") to File(dir, DELETING_ROOTFS_NAME)
         }
         if (live.exists() && !deleting.exists()) {

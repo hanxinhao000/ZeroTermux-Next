@@ -121,8 +121,13 @@ class RootManagerDetectionTest {
             }
         }
 
+        // Root managers, plus this app's own plugin packages (dev.zerotermux.*) so that the
+        // Termux environment can read the plugins' versions. Nothing else may be declared.
         val expectedPackages = KNOWN_ROOT_MANAGERS.map { it.packageName }.toSet()
-        assertEquals(expectedPackages, declaredPackages)
+        val ownPlugins = declaredPackages.filter { it.startsWith("dev.zerotermux.") }.toSet()
+        assertEquals(expectedPackages, declaredPackages - ownPlugins)
+        assertTrue("the Termux:API plugin must be declared", "dev.zerotermux.api" in ownPlugins)
+        assertTrue("only dev.zerotermux plugin packages may be added", ownPlugins.all { it.matches(Regex("dev\\.zerotermux\\.[a-z]+")) })
     }
 
     @Test

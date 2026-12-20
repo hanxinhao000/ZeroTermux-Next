@@ -618,36 +618,30 @@ internal class EnvironmentExporter(
     /**
      * The package the original ZeroTermux writes: `tar -zcvf <time>.tar.gz /data/data/com.termux/files`
      * run in Termux, so every member sits under data/data/com.termux/files without a leading
-     * slash or "./". PRoot's "/" cannot be listed under this bind layout, so tar cannot -C
-     * there; instead envDir is bound at the com.termux files dir and --transform restores the
-     * prefix. Only usr/ and home/ go in: envDir also holds this app's own state (tcache, the
-     * installer's directory), and the original's restore keeps just those two anyway. Nothing
-     * this app needs to read back is added; the name is not part of the package.
+     * slash or "./". The environment's files/ is bound into the guest at that path, but PRoot's
+     * "/" cannot be listed under this bind layout, so tar runs in the files dir and --transform
+     * restores the prefix. Only usr/ and home/ go in: apps/ holds this app's own helpers, and the
+     * original's restore keeps just those two anyway. Nothing this app needs to read back is
+     * added; the name is not part of the package.
      */
     private fun termuxPlan(environment: LinuxEnvironment, displayName: String): ExportPlan? {
         val envDir = termuxEnvDir(filesDir, environment.id)
-        val usr = File(envDir, "usr")
-        val home = File(envDir, "home")
+        val usr = termuxPrefixDir(filesDir, environment.id)
+        val home = termuxHomeDir(filesDir, environment.id)
         if (!usr.isDirectory || !home.isDirectory) return null
         if (!File(usr, "bin/tar").isFile) return null
         val prefix = TERMUX_FILES.removePrefix("/")
-        // Both helper binds (the zt.sh library and the su wrappers) are PRoot mount points in
-        // opt/zerotermux; the original's package never held them, so the whole directory stays out.
-        val guestLibExclude = ZtLib.guestDir(termux = true).removePrefix("$TERMUX_FILES/")
-            .removeSuffix("/lib")
         val spec = ProotLaunch.termuxLaunch(
             paths = paths,
             termuxDir = envDir.path,
             program = "$TERMUX_PREFIX/bin/tar",
             args = listOf(
-                "--exclude=$guestLibExclude",
                 "--transform", "s,^usr,$prefix/usr,",
                 "--transform", "s,^home,$prefix/home,",
                 "-cf", "-",
                 "-C", TERMUX_FILES, "usr", "home",
             ),
             extraEnv = emptyMap(),
-            binds = listOf(ChrootBind(envDir.path, TERMUX_FILES)),
         )
         return ExportPlan(spec, emptyList(), ExportCodec.Gzip)
     }

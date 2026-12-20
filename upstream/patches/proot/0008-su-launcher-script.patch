@@ -1,0 +1,185 @@
+execve: run the su of a passthrough execve through a launcher script
+
+A Termux session's su must reach the kernel's execve hook (see the
+PROOT_PASSTHROUGH_EXEC patch) and then run with the guest's directories
+mounted, which only a root shell outside PRoot can do.  Keep the su
+program of the guest untouched and let PRoot make the change.
+
+When PROOT_SU_LAUNCHER is set, the execve(2) of a listed path becomes
+execve(PROOT_SU_LAUNCHER_SHELL, [shell, PROOT_SU_LAUNCHER, su path,
+PROOT_SU_ENV_DIR, PROOT_SU_PTY or "", PROOT_SU_ROOT_PROGRAM, argv[1...]]).  The kernel cannot
+execute a script in the app's files directory, a shell can read it.  The
+script then runs the su, and its own execve(2) of the listed path is not
+wrapped again: the tracee remembers that it runs the launcher until its
+next execve(2) or a failed one.
+
+diff --git a/src/execve/enter.c b/src/execve/enter.c
+index 96433aa..2429349 100644
+--- a/src/execve/enter.c
++++ b/src/execve/enter.c
+@@ -617,6 +617,55 @@ static bool is_passthrough_exec(const char *user_path)
+ 	return false;
+ }
+ 
++/**
++ * Run the su of a passthrough execve(2) through a launcher script instead.
++ * The program becomes
++ *
++ *     PROOT_SU_LAUNCHER_SHELL PROOT_SU_LAUNCHER SU PROOT_SU_ENV_DIR PTY
++ *         PROOT_SU_ROOT_PROGRAM ARG...
++ *
++ * where SU is the path being executed, PTY is PROOT_SU_PTY (empty when
++ * unset) and ARG... is the caller's argv[1...].  The script is only read by
++ * a host shell, never executed by the kernel, and starts the same su again
++ * from a root shell that mounts the guest's directories first; see the su
++ * launcher of ZeroTermux-Next.  This function returns -errno if an error
++ * occured, otherwise 0, and sets @host_path to the shell.
++ */
++static int launch_su_with_script(Tracee *tracee, const char *su_path, char host_path[PATH_MAX])
++{
++	const char *shell = getenv("PROOT_SU_LAUNCHER_SHELL");
++	const char *script = getenv("PROOT_SU_LAUNCHER");
++	const char *env_dir = getenv("PROOT_SU_ENV_DIR");
++	const char *pty = getenv("PROOT_SU_PTY");
++	const char *root_program = getenv("PROOT_SU_ROOT_PROGRAM");
++	ArrayOfXPointers *argv = NULL;
++	int status;
++
++	if (shell == NULL || env_dir == NULL || root_program == NULL)
++		return -EINVAL;
++
++	status = fetch_array_of_xpointers(tracee, &argv, SYSARG_2, 0);
++	if (status < 0)
++		return status;
++
++	/* argv[0] is replaced by the six entries, as for a shebang.  */
++	status = resize_array_of_xpointers(argv, 0, 5 + (argv->length == 1));
++	if (status < 0)
++		return status;
++
++	status = write_xpointees(argv, 0, 6, shell, script, su_path, env_dir,
++				pty != NULL ? pty : "", root_program);
++	if (status < 0)
++		return status;
++
++	status = push_array_of_xpointers(argv, SYSARG_2);
++	if (status < 0)
++		return status;
++
++	strcpy(host_path, shell);
++	return 0;
++}
++
+ /**
+  * Extract all the information that will be required by
+  * translate_load_*().  This function returns -errno if an error
+@@ -631,6 +680,7 @@ int translate_execve_enter(Tracee *tracee)
+ 	const char *loader_path;
+ 	struct execve_proc_exe_state proc_exe;
+ 	bool passthrough;
++	bool launch_su;
+ 	int status;
+ 
+ 	if (IS_NOTIFICATION_PTRACED_LOAD_DONE(tracee)) {
+@@ -649,11 +699,23 @@ int translate_execve_enter(Tracee *tracee)
+ 
+ 	passthrough = is_passthrough_exec(user_path);
+ 
++	/* The launcher script's own execve(2) of the su is the one that
++	 * reaches the su; every other execve(2) ends the launcher's run.  */
++	launch_su = passthrough && !tracee->su_launcher_running
++		&& getenv("PROOT_SU_LAUNCHER") != NULL;
++	tracee->su_launcher_running = false;
++
+ 	if (passthrough) {
+ 		/* Do not open the executable: it is a host path the kernel's
+ 		 * execve hook (KernelSU) has to handle, and PRoot cannot read it. */
+ 		strcpy(host_path, user_path);
+ 		raw_path = NULL;
++
++		if (launch_su) {
++			status = launch_su_with_script(tracee, user_path, host_path);
++			if (status < 0)
++				return status;
++		}
+ 	}
+ 	else {
+ 		/* Remember the user path before it is overwritten by
+@@ -723,6 +785,7 @@ int translate_execve_enter(Tracee *tracee)
+ 		if (status < 0)
+ 			return status;
+ 
++		tracee->su_launcher_running = launch_su;
+ 		return 0;
+ 	}
+ 
+diff --git a/src/execve/exit.c b/src/execve/exit.c
+index 5bf8b14..787580d 100644
+--- a/src/execve/exit.c
++++ b/src/execve/exit.c
+@@ -431,8 +431,10 @@ void translate_execve_exit(Tracee *tracee)
+ 		 * restoration bring back the registers set_sysarg_path()
+ 		 * changed, the stack pointer included, else it resumes on
+ 		 * a misaligned stack (SIGBUS) instead of seeing the error.  */
+-		if ((int) syscall_result < 0)
++		if ((int) syscall_result < 0) {
++			tracee->su_launcher_running = false;
+ 			return;
++		}
+ 
+ 		tracee->heap->disabled = true;
+ 	}
+diff --git a/src/tracee/tracee.h b/src/tracee/tracee.h
+index 7cc0843..2e7acbd 100644
+--- a/src/tracee/tracee.h
++++ b/src/tracee/tracee.h
+@@ -418,6 +418,10 @@ typedef struct tracee {
+ 	 * old program goes on.  */
+ 	bool passthrough_exec;
+ 
++	/* The program running now is the su launcher script's shell
++	 * (PROOT_SU_LAUNCHER): its next passthrough execve(2) runs the su as is.  */
++	bool su_launcher_running;
++
+ 	/* Path to glue between the guest rootfs and the host rootfs.  */
+ 	const char *glue;
+ 
+diff --git a/tests/test-5ab1e128.sh b/tests/test-5ab1e128.sh
+new file mode 100644
+index 0000000..4c72cff
+--- /dev/null
++++ b/tests/test-5ab1e128.sh
+@@ -0,0 +1,33 @@
++if [ -z `which sh` ] || [ -z `which true` ] || [ -z `which mcookie` ]; then
++    exit 125;
++fi
++
++# With PROOT_SU_LAUNCHER set, the execve(2) of a path listed in
++# PROOT_PASSTHROUGH_EXEC runs the launcher script under PROOT_SU_LAUNCHER_SHELL
++# with the su path, PROOT_SU_ENV_DIR, PROOT_SU_PTY, PROOT_SU_ROOT_PROGRAM and the
++# caller's arguments.
++
++DIR=$(mktemp -d)
++SU=/$(mcookie)/su
++SH=$(which sh)
++WRAP="PROOT_PASSTHROUGH_EXEC=${SU} PROOT_SU_LAUNCHER_SHELL=${SH} PROOT_SU_LAUNCHER=${DIR}/show PROOT_SU_ENV_DIR=/env PROOT_SU_ROOT_PROGRAM=/root"
++
++printf '%s\n' 'printf "%s|" "$@"' > ${DIR}/show
++OUT=$(env ${WRAP} PROOT_SU_PTY=-i ${PROOT} sh -c "exec ${SU} -c 'a b' ''")
++test "${OUT}" = "${SU}|/env|-i|/root|-c|a b||"
++
++# Without a pseudo-terminal request the field is an empty argument.
++OUT=$(env ${WRAP} ${PROOT} sh -c "exec ${SU}")
++test "${OUT}" = "${SU}|/env||/root|"
++
++# The launcher's own execve(2) of the listed path reaches it as is, once.
++TRUE=$(which true)
++printf '%s\n' 'exec "$1"' > ${DIR}/again
++env PROOT_PASSTHROUGH_EXEC=${TRUE} PROOT_SU_LAUNCHER_SHELL=${SH} PROOT_SU_LAUNCHER=${DIR}/again \
++    PROOT_SU_ENV_DIR=/env PROOT_SU_ROOT_PROGRAM=/root ${PROOT} sh -c "exec ${TRUE}"
++
++# A later execve(2) of a listed path is wrapped again.
++OUT=$(env ${WRAP} ${PROOT} sh -c "${SU}; ${SU}")
++test "${OUT}" = "${SU}|/env||/root|${SU}|/env||/root|"
++
++rm -rf ${DIR}

@@ -1,16 +1,19 @@
 package dev.zerotermux.runtime.data
 
 import android.content.Context
+import dev.zerotermux.common.deleteTree
 import dev.zerotermux.common.writeFileAtomic
 import dev.zerotermux.runtime.ChrootBind
-import dev.zerotermux.runtime.TERMUX_PREFIX
+import dev.zerotermux.runtime.TERMUX_ZT_APPS
+import dev.zerotermux.runtime.TERMUX_ZT_APPS_RELATIVE
 import java.io.File
 
 /**
  * The plugin script helper library (doc/plugins.md, "Script helpers"): zt.sh ships as an
  * app asset and [install] stages it under the app's files directory, where every session
  * and plugin script launch binds it read-only into the environment. Rootfs guests see it
- * at /opt/zerotermux/lib, Termux guests inside their bound prefix, and ZT_PLUGIN_LIB names
+ * at /opt/zerotermux/lib, Termux guests under the app's apps directory (see
+ * [TERMUX_ZT_APPS]), and ZT_PLUGIN_LIB names
  * the file itself so scripts can `. "$ZT_PLUGIN_LIB"`.
  *
  * No engine needs the guest directory pre-created: PRoot and chroot-ng only translate
@@ -22,9 +25,31 @@ internal object ZtLib {
     private const val ASSET_PATH = "zt.sh"
     private const val FILE_NAME = "zt.sh"
 
-    /** The guest directory the library is bound at; Termux keeps it inside the bound prefix. */
+    /** The guest directory the library is bound at; Termux keeps it out of the prefix. */
     fun guestDir(termux: Boolean): String =
-        if (termux) "$TERMUX_PREFIX/opt/zerotermux/lib" else "/opt/zerotermux/lib"
+        if (termux) "$TERMUX_ZT_APPS/lib" else "/opt/zerotermux/lib"
+
+    /**
+     * Makes the directories the Termux guest's app directory binds go on: the library
+     * directory and the parents of the per-plugin ones, so PRoot never leaves placeholders
+     * for them in the files. [envDir] is the environment directory holding usr, home and apps.
+     */
+    fun ensureTermuxDirectories(envDir: File) {
+        for (name in listOf("plugins", "data", "lib")) File(envDir, "$TERMUX_ZT_APPS_RELATIVE/$name").mkdirs()
+    }
+
+    /**
+     * Removes what the earlier layout left in the prefix: the app's directories were mounted
+     * there (`opt/zerotermux`, `var/lib/zerotermux`), and PRoot's placeholders for them, which
+     * can have no permissions at all, stop `termux-restore` from clearing `usr`. Nothing else
+     * of Termux uses these names. [prefixDir] is the environment's `usr`.
+     */
+    fun removeLegacyPrefixDirectories(prefixDir: File) {
+        for (relative in listOf("opt/zerotermux", "var/lib/zerotermux")) {
+            val dir = File(prefixDir, relative)
+            if (dir.exists()) deleteTree(dir.toPath())
+        }
+    }
 
     /** The ZT_PLUGIN_LIB value inside a Termux or rootfs guest. */
     fun guestFile(termux: Boolean): String = "${guestDir(termux)}/$FILE_NAME"

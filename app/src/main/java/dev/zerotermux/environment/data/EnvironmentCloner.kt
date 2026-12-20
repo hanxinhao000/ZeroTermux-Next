@@ -296,7 +296,7 @@ internal class EnvironmentCloner(
         val termuxEnv = source.runtime == RuntimeKind.Termux
         val staging = File(cloneDir, if (termuxEnv) "import" else "rootfs")
         val envDir = File(filesDir, "environments/$newId")
-        val finalRoot = if (termuxEnv) envDir else File(envDir, "rootfs")
+        val finalRoot = if (termuxEnv) termuxFilesDir(filesDir, newId) else File(envDir, "rootfs")
         val unpackSource = if (termuxEnv) {
             termuxCloneSource(srcId, estimate)
         } else {
@@ -440,9 +440,9 @@ internal class EnvironmentCloner(
             if (!usr.isDirectory || !home.isDirectory) {
                 throw IOException("termux clone unpack produced no usr/ or home/")
             }
-            envDir.mkdirs()
-            Files.move(usr.toPath(), File(envDir, "usr").toPath())
-            Files.move(home.toPath(), File(envDir, "home").toPath())
+            termuxFilesDir(filesDir, newId).mkdirs()
+            Files.move(usr.toPath(), termuxPrefixDir(filesDir, newId).toPath())
+            Files.move(home.toPath(), termuxHomeDir(filesDir, newId).toPath())
             termuxCacheDir(filesDir, newId).mkdirs()
             termux.markRestored(newId)
         } else {

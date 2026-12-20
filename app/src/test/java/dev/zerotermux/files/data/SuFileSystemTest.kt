@@ -1,5 +1,6 @@
 package dev.zerotermux.files.data
 
+import dev.zerotermux.runtime.TEST_TERMUX_APP
 import dev.zerotermux.files.FileFailure
 import dev.zerotermux.files.FileKind
 import dev.zerotermux.files.FileOperationException
@@ -25,6 +26,7 @@ class SuFileSystemTest {
         chrootNgTempDir = "/data/user/0/dev.zerotermux/files/cng-tmp",
         suPath = suPath,
         environment = mapOf("PATH" to "/system/bin"),
+        termuxApp = TEST_TERMUX_APP,
     )
 
     @Test

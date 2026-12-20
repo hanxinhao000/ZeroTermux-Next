@@ -44,6 +44,7 @@ internal fun migrateTermuxEnvironment(preferences: SharedPreferences, filesDir: 
     // The migrated environment is always the earliest Termux record: records created after
     // it never had files at the files root, and the move skips anything already in place.
     termux.firstOrNull()?.let { migrateTermuxFiles(filesDir, it.id) }
+    migrateTermuxLayouts(filesDir)
     if (preferences.getBoolean("termux_enabled", false)) {
         preferences.edit { remove("termux_enabled") }
     }

@@ -15,6 +15,17 @@ internal const val TERMUX_PREFIX = "/data/data/com.termux/files/usr"
  */
 internal const val TERMUX_FILES = "/data/data/com.termux/files"
 
+/**
+ * The app's own directory inside a Termux session's `apps` directory (which the environment
+ * keeps beside usr and home), named by the application ID as Termux names its add-ons. The
+ * plugin packages, plugin data and the helper library are bound under it, so nothing of the
+ * app is mounted inside the prefix and `termux-restore` can clear `usr`.
+ */
+internal const val TERMUX_ZT_APPS = "/data/data/com.termux/files/apps/dev.zerotermux"
+
+/** [TERMUX_ZT_APPS] under the environment directory on the host. */
+internal const val TERMUX_ZT_APPS_RELATIVE = "files/apps/dev.zerotermux"
+
 /** Engines a rootfs environment can run under; the Termux environment always uses PRoot. */
 internal enum class RootfsEngine { PRoot, ChrootNg }
 
@@ -74,6 +85,8 @@ internal data class RuntimePaths(
      * root shell must see the app's real PATH.
      */
     val environment: Map<String, String>,
+    /** This app's identity as the Termux shell environment describes it (TERMUX_APP__* variables). */
+    val termuxApp: TermuxAppInfo,
 )
 
 // The fake kernel identity is shared by PRoot's --kernel-release and the fake

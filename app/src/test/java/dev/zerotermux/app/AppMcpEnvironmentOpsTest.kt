@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.runtime.TEST_TERMUX_APP
 import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.access.AccessPermission
 import dev.zerotermux.catalog.Catalog
@@ -180,6 +181,7 @@ class AppMcpEnvironmentOpsTest {
                 chrootNgTempDir = File(filesDir, "cng-tmp").path,
                 suPath = null,
                 environment = mapOf("PATH" to "/system/bin:/system/xbin"),
+                termuxApp = TEST_TERMUX_APP,
             ),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             appVersion = "test",

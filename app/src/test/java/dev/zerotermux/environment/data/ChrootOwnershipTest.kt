@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import dev.zerotermux.runtime.TEST_TERMUX_APP
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.runtime.RuntimePaths
 import java.io.File
@@ -34,6 +35,7 @@ class ChrootOwnershipTest {
         chrootNgTempDir = "/data/user/0/dev.zerotermux/files/cng-tmp",
         suPath = su,
         environment = mapOf("PATH" to "/system/bin:/system/xbin"),
+        termuxApp = TEST_TERMUX_APP,
     )
 
     private fun assumePosix() {

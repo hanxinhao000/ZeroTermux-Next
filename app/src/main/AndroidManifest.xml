@@ -34,8 +34,9 @@
         android:name="dev.zerotermux.permission.PLUGIN_SESSIONS"
         android:protectionLevel="signature" />
 
-    <!-- Package visibility (Android 11+): only the known root managers, never QUERY_ALL_PACKAGES. -->
+    <!-- Package visibility (Android 11+): the known root managers and our own plugin packages, never QUERY_ALL_PACKAGES. -->
     <queries>
+        <package android:name="dev.zerotermux.api" />
         <package android:name="me.weishu.kernelsu" />
         <package android:name="com.rifsxd.ksunext" />
         <package android:name="com.sukisu.nova" />

@@ -12,6 +12,7 @@ import dev.zerotermux.plugins.ProgramLimits
 import dev.zerotermux.plugins.ProgramStartReason
 import dev.zerotermux.plugins.data.PluginRegionRegistry
 import dev.zerotermux.plugins.data.PluginRuntime
+import dev.zerotermux.plugins.data.PluginScriptLaunch
 import dev.zerotermux.plugins.data.PluginScriptProtocol
 import dev.zerotermux.plugins.data.PluginScriptRunner
 import dev.zerotermux.plugins.data.rpc.RPC_MAX_LINE_BYTES
@@ -220,8 +221,8 @@ internal class RuntimeProgramLauncher(
             .put(
                 "plugin",
                 JSONObject().put("id", plugin.id).put("version", plugin.manifest.version)
-                    .put("dir", "/opt/zerotermux/plugins/${plugin.id}")
-                    .put("dataDir", "/var/lib/zerotermux/plugins/${plugin.id}"),
+                    .put("dir", PluginScriptLaunch.guestPluginDir(environment.runtime, plugin.id))
+                    .put("dataDir", PluginScriptLaunch.guestDataDir(environment.runtime, plugin.id)),
             )
             .put(
                 "environment",

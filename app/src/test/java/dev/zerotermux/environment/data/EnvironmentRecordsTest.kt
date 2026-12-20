@@ -227,8 +227,8 @@ class EnvironmentRecordsTest {
         assertEquals(FIRST_USER_ENVIRONMENT_ID + 1, prefs.getLong("next_environment_id", 0))
         // The files moved under environments/<id>/; the files root is clean.
         val envDir = File(filesDir, "environments/${env.id}")
-        assertTrue(File(envDir, "usr/bin").isDirectory)
-        assertTrue(File(envDir, "home").isDirectory)
+        assertTrue(File(envDir, "files/usr/bin").isDirectory)
+        assertTrue(File(envDir, "files/home").isDirectory)
         assertTrue(File(envDir, "tcache").isDirectory)
         assertEquals("v9", File(envDir, "termux/second-stage.done").readText())
         assertFalse(File(filesDir, "usr").exists())
@@ -261,8 +261,8 @@ class EnvironmentRecordsTest {
         val envs = decode(saved = prefs.getString("environments", null))
         assertEquals(listOf(6L, 7L), envs.map { it.id })
         // Only the earliest Termux record gets the files-root move.
-        assertTrue(File(filesDir, "environments/6/usr").isDirectory)
-        assertTrue(File(filesDir, "environments/6/home").isDirectory)
+        assertTrue(File(filesDir, "environments/6/files/usr").isDirectory)
+        assertTrue(File(filesDir, "environments/6/files/home").isDirectory)
         assertFalse(File(filesDir, "environments/7").exists())
         assertFalse(File(filesDir, "usr").exists())
         assertFalse(prefs.getBoolean("termux_enabled", false))

@@ -6,6 +6,7 @@ import dev.zerotermux.runtime.FAKE_KERNEL_RELEASE
 import dev.zerotermux.runtime.FAKE_KERNEL_VERSION
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
+import dev.zerotermux.runtime.TERMUX_FILES
 import dev.zerotermux.runtime.TERMUX_PREFIX
 
 internal const val TERMUX_HOME = "/data/data/com.termux/files/home"
@@ -19,8 +20,8 @@ internal object ProotLaunch {
 
     /**
      * Termux environment: the official prefix is used as is, and PRoot binds the
-     * environment's own directories onto the fixed com.termux paths the packages
-     * expect — [termuxDir] holds usr/, home/ and tcache/, so several Termux
+     * environment's files/ onto the com.termux files directory the packages
+     * expect, and the package cache onto the com.termux cache. Several Termux
      * environments run side by side without sharing files. [program] is a guest
      * path inside the bound prefix. Android su paths are always passed through to
      * the kernel (see [suPassthroughPaths]). [suPath] defaults to a fresh lookup per
@@ -34,6 +35,8 @@ internal object ProotLaunch {
         extraEnv: Map<String, String> = emptyMap(),
         binds: List<ChrootBind> = emptyList(),
         suPath: String? = findSuPath(),
+        /** PRoot's variables that send the session's su through [TermuxSu]'s launcher script. */
+        suLauncher: Map<String, String> = emptyMap(),
         /** The guest directory the program starts in. */
         workDir: String = TERMUX_HOME,
     ): LaunchSpec {
@@ -53,9 +56,12 @@ internal object ProotLaunch {
         )
         guestEnv.putAll(extraEnv)
 
+        // The environment's files directory is the guest's, whole: usr, home and apps are plain
+        // directories in it, so what removes and recreates one (termux-restore) works. The
+        // environment directory's own state stays outside it. The files directory comes before
+        // the binds the caller adds beneath it.
         val allBinds = listOf(
-            ChrootBind("$termuxDir/usr", TERMUX_PREFIX),
-            ChrootBind("$termuxDir/home", TERMUX_HOME),
+            ChrootBind("$termuxDir/files", TERMUX_FILES),
             ChrootBind("$termuxDir/tcache", TERMUX_CACHE),
         ) + binds
         val argv = mutableListOf("--kill-on-exit")
@@ -79,7 +85,7 @@ internal object ProotLaunch {
         return LaunchSpec(
             prootExecutable(paths),
             argv,
-            prootEnvironment(paths, suPassthroughPaths(suPath)),
+            prootEnvironment(paths, suPassthroughPaths(suPath)) + suLauncher,
             paths.filesDir,
             directoryBinds = allBinds,
         )

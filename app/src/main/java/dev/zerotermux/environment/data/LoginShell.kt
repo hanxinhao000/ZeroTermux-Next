@@ -453,12 +453,33 @@ private fun termuxShellChoice(filesDir: File, id: Long): String? {
 }
 
 /**
- * The shell a Termux session starts: the executable ~/.termux/shell points at,
- * the prefix's bash when it exists, sh otherwise — the order termux-tools'
- * login script resolves to when no choice was made.
+ * The program a Termux session starts. termux-app runs the prefix's login script when it
+ * exists: login reads ~/.termux/shell itself, sets SHELL, the termux-exec preload and the
+ * motd, then runs the shell as a login shell. Without login, termux-app starts the first of
+ * the remaining shells, which [loginShellArgs] makes a login shell.
  */
 internal fun termuxLoginShell(filesDir: File, id: Long): String =
-    termuxShellChoice(filesDir, id) ?: termuxShell(filesDir, id)
+    TERMUX_SESSION_PROGRAMS
+        .map { "$TERMUX_PREFIX/bin/$it" }
+        .firstOrNull { isExecutableFile(termuxGuestFile(filesDir, id, it)) }
+        ?: termuxShell(filesDir, id)
+
+/** The programs termux-app tries to start a Termux session, in its order. */
+private val TERMUX_SESSION_PROGRAMS = listOf("login", "bash", "zsh", "fish", "sh")
+
+/**
+ * The shell a Termux session will run, as the interface reports it: when login starts the
+ * session, the ~/.termux/shell choice login itself would make, else the default; otherwise
+ * the program [termuxLoginShell] starts.
+ */
+internal fun termuxReportedShell(filesDir: File, id: Long): String {
+    val program = termuxLoginShell(filesDir, id)
+    return if (program == "$TERMUX_PREFIX/bin/login") {
+        termuxShellChoice(filesDir, id) ?: termuxShell(filesDir, id)
+    } else {
+        program
+    }
+}
 
 /**
  * The shells a Termux session may be pointed at: the executable candidates in
@@ -530,7 +551,7 @@ internal suspend fun environmentLoginShell(
     profile: RuntimeProfile?,
 ): String? = withContext(Dispatchers.IO) {
     when (environment.runtime) {
-        RuntimeKind.Termux -> termuxLoginShell(filesDir, environment.id)
+        RuntimeKind.Termux -> termuxReportedShell(filesDir, environment.id)
         RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot ->
             rootfsLoginShell(
                 environmentRootfsDir(filesDir, environment),

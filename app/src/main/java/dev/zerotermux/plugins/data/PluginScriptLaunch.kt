@@ -14,6 +14,8 @@ import dev.zerotermux.runtime.ChrootBind
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.TERMUX_PREFIX
+import dev.zerotermux.runtime.TERMUX_ZT_APPS
+import dev.zerotermux.runtime.TERMUX_ZT_APPS_RELATIVE
 import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.ZtLib
 import java.io.File
@@ -34,6 +36,11 @@ import java.nio.file.attribute.PosixFilePermissions
  * The base spec comes from the runtime launch builders unmodified; each function
  * returns a new spec and leaves the base untouched. The Termux environment only
  * runs on PRoot; rootfs environments run on PRoot or chroot-ng.
+ *
+ * A rootfs environment sees the package at `/opt/zerotermux/plugins/<id>` and the data at
+ * `/var/lib/zerotermux/plugins/<id>`. The Termux environment keeps both out of the prefix,
+ * which `termux-restore` clears: `$TERMUX_ZT_APPS/plugins/<id>` and `$TERMUX_ZT_APPS/data/<id>`,
+ * mounted over directories in the environment's `apps` directory.
  */
 internal object PluginScriptLaunch {
 
@@ -49,6 +56,8 @@ internal object PluginScriptLaunch {
 
     private const val GUEST_OPT_PLUGINS = "/opt/zerotermux/plugins"
     private const val GUEST_VAR_PLUGINS = "/var/lib/zerotermux/plugins"
+    private const val TERMUX_PLUGINS = "$TERMUX_ZT_APPS/plugins"
+    private const val TERMUX_DATA = "$TERMUX_ZT_APPS/data"
 
     private val OWNER_RWX = setOf(
         PosixFilePermission.OWNER_READ,
@@ -59,15 +68,12 @@ internal object PluginScriptLaunch {
     /**
      * Ensures the plugin and data mountpoints exist under [hostRoot] with owner rwx
      * permissions so PRoot does not materialize 000 placeholder directories, and repairs
-     * any existing mountpoint missing owner rwx back to 0700.
+     * any existing mountpoint missing owner rwx back to 0700. [hostRoot] is the rootfs
+     * directory, or the environment directory for [RuntimeKind.Termux].
      */
-    fun ensureMountPoints(hostRoot: File, pluginId: String) {
+    fun ensureMountPoints(hostRoot: File, runtime: RuntimeKind, pluginId: String) {
         requireSafeId(pluginId)
-        val relativeDirs = listOf(
-            "${GUEST_OPT_PLUGINS.removePrefix("/")}/$pluginId",
-            "${GUEST_VAR_PLUGINS.removePrefix("/")}/$pluginId",
-        )
-        for (rel in relativeDirs) {
+        for (rel in mountPointDirectories(runtime, pluginId)) {
             val dir = File(hostRoot, rel)
             val path = dir.toPath()
             // Do not follow a symlink inside the environment to create or chmod a host target.
@@ -95,10 +101,10 @@ internal object PluginScriptLaunch {
      * uninstalled plugin leaves nothing in the environment. Only empty directories go: a
      * mountpoint is a placeholder, and anything inside it is not ours to delete.
      */
-    fun removeMountPoints(hostRoot: File, pluginId: String) {
+    fun removeMountPoints(hostRoot: File, runtime: RuntimeKind, pluginId: String) {
         requireSafeId(pluginId)
-        for (guest in listOf(GUEST_OPT_PLUGINS, GUEST_VAR_PLUGINS)) {
-            val path = File(hostRoot, "${guest.removePrefix("/")}/$pluginId").toPath()
+        for (rel in mountPointDirectories(runtime, pluginId)) {
+            val path = File(hostRoot, rel).toPath()
             if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) continue
             try {
                 Files.delete(path)
@@ -108,13 +114,27 @@ internal object PluginScriptLaunch {
         }
     }
 
+    /** Mountpoints for [pluginId] relative to the host root, package directory first. */
+    private fun mountPointDirectories(runtime: RuntimeKind, pluginId: String): List<String> =
+        if (runtime == RuntimeKind.Termux) {
+            listOf("$TERMUX_ZT_APPS_RELATIVE/plugins/$pluginId", "$TERMUX_ZT_APPS_RELATIVE/data/$pluginId")
+        } else {
+            listOf(
+                "${GUEST_OPT_PLUGINS.removePrefix("/")}/$pluginId",
+                "${GUEST_VAR_PLUGINS.removePrefix("/")}/$pluginId",
+            )
+        }
+
     /** The guest path where [pluginId]'s writable data directory appears inside [runtime]. */
     fun guestDataDir(runtime: RuntimeKind, pluginId: String): String {
         requireSafeId(pluginId)
-        return when (runtime) {
-            RuntimeKind.Termux -> "$TERMUX_PREFIX$GUEST_VAR_PLUGINS/$pluginId"
-            else -> "$GUEST_VAR_PLUGINS/$pluginId"
-        }
+        return if (runtime == RuntimeKind.Termux) "$TERMUX_DATA/$pluginId" else "$GUEST_VAR_PLUGINS/$pluginId"
+    }
+
+    /** The guest path where [pluginId]'s package directory appears inside [runtime]. */
+    fun guestPluginDir(runtime: RuntimeKind, pluginId: String): String {
+        requireSafeId(pluginId)
+        return if (runtime == RuntimeKind.Termux) "$TERMUX_PLUGINS/$pluginId" else "$GUEST_OPT_PLUGINS/$pluginId"
     }
 
     /**
@@ -130,12 +150,14 @@ internal object PluginScriptLaunch {
         extraEnv: Map<String, String> = emptyMap(),
         requestFile: String? = null,
     ): LaunchSpec {
-        val guestPlugin = "$TERMUX_PREFIX$GUEST_OPT_PLUGINS/${plugin.id}"
-        val guestData = "$TERMUX_PREFIX$GUEST_VAR_PLUGINS/${plugin.id}"
+        val guestPlugin = guestPluginDir(RuntimeKind.Termux, plugin.id)
+        val guestData = guestDataDir(RuntimeKind.Termux, plugin.id)
         return base.withPluginProot(
             envPath = "$TERMUX_PREFIX/bin/env",
             binds = pluginBinds(plugin, guestPlugin, guestData, readOnly = false),
-            envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData, extraEnv, requestFile),
+            // Interactive Termux sessions carry no ZT_* variable, a plugin script does.
+            envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData, extraEnv, requestFile) +
+                ZtLib.env(termux = true).let { "${it.first}=${it.second}" },
             program = listOf("$TERMUX_PREFIX/bin/sh", guestScriptPath(guestPlugin, script)),
         )
     }

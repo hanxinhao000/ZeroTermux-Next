@@ -322,7 +322,7 @@ internal object CloneCheck {
             RuntimeKind.Termux -> listOf(
                 Triple(
                     termuxPrefixDir(filesDir, env.id).toPath(), "usr/",
-                    setOf("usr/opt/zerotermux/lib"),
+                    emptySet<String>(),
                 ),
                 Triple(termuxHomeDir(filesDir, env.id).toPath(), "home/", emptySet<String>()),
             )

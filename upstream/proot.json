@@ -18,6 +18,9 @@
   "verify": [
     "unittest:dev.zerotermux.runtime.RuntimeLaunchTest",
     "PRoot tests/test-cd3d1ac5.sh：guest 里 cd 后 /proc/<pid>/cwd 为宿主路径",
+    "unittest:dev.zerotermux.runtime.TermuxSuScriptTest",
+    "补丁自带的测试 tests/test-5ab1e127.sh 与 test-5ab1e128.sh（透传 su 的错误返回与 su 启动脚本）",
+    "设备实测：Termux 环境里 su 与 termux-tools 对照（id、PATH、command -v su、su -c id 的退出码、Ctrl-C、root 里能用 $PREFIX/bin）",
     "设备实测清单第 4 条至第 6 条（PRoot 发行版环境）"
   ],
   "notes": {

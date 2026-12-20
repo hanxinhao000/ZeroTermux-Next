@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import dev.zerotermux.runtime.TEST_TERMUX_APP
 import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.environment.CloneJob
 import dev.zerotermux.environment.Distribution
@@ -231,6 +232,7 @@ class EnvironmentClonerTest {
         chrootNgTempDir = File(filesDir, "cng-tmp").path,
         suPath = null,
         environment = mapOf("PATH" to "/system/bin:/system/xbin"),
+        termuxApp = TEST_TERMUX_APP,
     )
 
     private fun prootEnv(id: Long = 10L) = LinuxEnvironment(
@@ -262,9 +264,9 @@ class EnvironmentClonerTest {
     /** The on-disk shape a usable Termux environment has: prefix with tar plus a home. */
     private fun termuxFiles(id: Long = 11L) {
         val envDir = File(filesDir, "environments/$id")
-        File(envDir, "usr/bin").mkdirs()
-        File(envDir, "usr/bin/tar").writeText("#!/bin/sh\n")
-        File(envDir, "home").mkdirs()
+        File(envDir, "files/usr/bin").mkdirs()
+        File(envDir, "files/usr/bin/tar").writeText("#!/bin/sh\n")
+        File(envDir, "files/home").mkdirs()
     }
 
     private fun termuxInstaller() = TermuxInstaller(
@@ -422,8 +424,8 @@ class EnvironmentClonerTest {
         assertEquals(EnvironmentClone.Outcome.Cloned, result.outcome)
         val newId = result.environmentId!!
         val envDir = File(filesDir, "environments/$newId")
-        assertEquals("#!/bin/sh\n", File(envDir, "usr/bin/sh").readText())
-        assertEquals("export EDITOR=vi\n", File(envDir, "home/.bashrc").readText())
+        assertEquals("#!/bin/sh\n", File(envDir, "files/usr/bin/sh").readText())
+        assertEquals("export EDITOR=vi\n", File(envDir, "files/home/.bashrc").readText())
         assertTrue(File(envDir, "tcache").isDirectory)
         // markRestored wrote the second-stage marker, so the install state reads Installed.
         assertTrue(File(termuxStateDir(filesDir, newId), "second-stage.done").isFile)

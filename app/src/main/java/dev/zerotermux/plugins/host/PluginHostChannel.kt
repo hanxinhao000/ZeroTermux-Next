@@ -20,7 +20,7 @@ internal data class PluginHostChannelConfig(
     /** The plugin's manifest id; prefixes notification tags. */
     val pluginId: String,
     val allowed: Set<HostCapability>,
-    /** The guest path the environment sees [dataDir] at, e.g. `/var/lib/zerotermux/plugins/<id>`. */
+    /** The guest path the environment sees [dataDir] at, e.g. `/var/lib/zerotermux/plugins/<id>` in a rootfs. */
     val guestDataDir: String,
     /** The plugin's writable data directory on the host side. */
     val dataDir: File,
