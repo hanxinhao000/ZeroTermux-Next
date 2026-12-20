@@ -117,10 +117,11 @@ internal object PluginTasks {
         // A job dispatched before its cancel landed still must not run a stopped task.
         if (taskPrefs(app).getBoolean("stopped:${PluginTaskPlan.key(pluginId, taskId)}", false)) return
         val environments = EnvironmentListing.backend(app).snapshot.value.environments
+        // A PRoot or chroot launch cannot be built without the environment's profile, so the
+        // filter and the call both resolve it the way a session does.
         val envs = PluginTaskPlan.envsFor(plugin, environments) { env ->
-            // task.run launches with no profile, so root resolves the same way here.
             pluginRuntime(app).supportsScripts(env) &&
-                plugin.manifest.scriptsApplyTo(env, null)
+                plugin.manifest.scriptsApplyTo(env, PluginEntrySupport.profileFor(app, env))
         }
         var ok: Boolean? = null
         var message: String? = null
@@ -129,7 +130,7 @@ internal object PluginTasks {
             if (RepairMode.requested) return
             when (
                 val result = pluginRuntime(app).call(
-                    plugin, env, null, PluginKind.TaskRun, task.script,
+                    plugin, env, PluginEntrySupport.profileFor(app, env), PluginKind.TaskRun, task.script,
                     timeoutMs = TASK_TIMEOUT_MS,
                 )
             ) {
