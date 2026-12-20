@@ -7,14 +7,17 @@ import dev.zerotermux.runtime.TERMUX_PREFIX
 import java.io.File
 
 /**
- * `su` in a Termux session (doc/runtime.md, "Runtime engine"): a wrapper script enters the
- * same Termux environment as root. The wrapper and the launcher root runs ship as app
- * assets; [install] stages them under the app's files directory, every Termux session binds
- * that directory inside the prefix and puts it first on PATH, and [env] gives the wrapper
- * the host paths root needs, since root runs outside PRoot and sees no guest paths.
+ * `su` in a Termux session (doc/runtime.md, "Runtime engine"): termux-tools' su, plus the
+ * com.termux paths for root. In Termux those paths are real directories; here only PRoot
+ * shows them, and a root shell runs outside PRoot. The wrapper looks Android su up and runs
+ * it as termux-tools does, but has it run the launcher first, which mounts the environment
+ * at those paths in a private mount namespace and runs the same su again with the caller's
+ * arguments. Both ship as app assets; [install] stages them under the app's files directory,
+ * every Termux session binds that directory inside the prefix and puts it first on PATH, and
+ * [env] gives the wrapper the host paths root needs, since root sees no guest paths.
  *
  * Only the session's PATH points here: `$PREFIX/bin/su` from termux-tools and the Android
- * su paths stay as they are, still giving the Android root shell.
+ * su paths stay as they are, giving the Android root shell without the com.termux paths.
  */
 internal object TermuxSu {
 
@@ -24,8 +27,8 @@ internal object TermuxSu {
 
     /**
      * `<envDir>/.root-used` — written by the launcher each time root enters the environment.
-     * Root processes can outlive the session and leave files the app cannot delete, so an
-     * environment with this marker is deleted through su.
+     * Files root creates there belong to root, as in Termux, and the app cannot delete them,
+     * so an environment with this marker is deleted through su.
      */
     const val ROOT_USED_NAME = ".root-used"
 
@@ -40,22 +43,19 @@ internal object TermuxSu {
 
     /**
      * The session variables the wrapper reads. [environmentDir] is the host directory holding
-     * the environment's usr/, home/ and tcache/. [suPaths] are the Android su locations PRoot
-     * passes through; the wrapper runs the first executable one when it is called, because
-     * KernelSU shows su only to an authorized uid and that can change while the session runs.
-     * [magiskSu] says that su is MagiskSU, which gives `-c` a pseudo-terminal only with -i;
-     * KernelSU rejects that option and keeps the caller's terminal anyway.
+     * the environment's usr/, home/ and tcache/. [magiskSu] says that su is MagiskSU: its
+     * second su runs outside the caller's terminal session, so for a call MagiskSU gives a
+     * pseudo-terminal the first su needs -i to pass window size changes on. KernelSU rejects
+     * that option and runs both su in place on the caller's terminal.
      */
     fun env(
         filesDir: File,
         environmentDir: File,
-        suPaths: List<String>,
         magiskSu: Boolean,
     ): Map<String, String> = buildMap {
         put("PATH", "$GUEST_DIR:$TERMUX_PREFIX/bin")
         put("ZT_TERMUX_ENV_DIR", environmentDir.path)
         put("ZT_TERMUX_ROOT", File(hostDir(filesDir), LAUNCHER_NAME).path)
-        put("ZT_ANDROID_SU_PATHS", suPaths.joinToString(":"))
         if (magiskSu) put("ZT_ANDROID_SU_PTY", "-i")
     }
 

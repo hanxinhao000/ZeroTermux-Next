@@ -22,7 +22,6 @@ import dev.zerotermux.runtime.data.FakeProcFiles
 import dev.zerotermux.runtime.data.ProotLaunch
 import dev.zerotermux.runtime.data.TermuxSu
 import dev.zerotermux.runtime.data.ZtLib
-import dev.zerotermux.runtime.data.suPassthroughPaths
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -124,19 +123,13 @@ internal fun sessionLaunch(
         RuntimeKind.Termux -> {
             val filesDir = File(paths.filesDir)
             val envDir = termuxEnvDir(filesDir, environment.id)
-            // The wrapper looks su up among the paths PRoot passes through, so both come
-            // from the same lookup.
-            val suEnv = TermuxSu.env(
-                filesDir, envDir, suPassthroughPaths(paths.suPath),
-                magiskSu = rootManager == MAGISK_ROOT_MANAGER,
-            )
+            val suEnv = TermuxSu.env(filesDir, envDir, magiskSu = rootManager == MAGISK_ROOT_MANAGER)
             ProotLaunch.termuxLaunch(
                 paths,
                 envDir.path,
                 shell, loginShellArgs(shell),
                 mapOf("SHELL" to shell) + ZtLib.env(termux = true) + suEnv,
                 binds = listOf(ZtLib.bind(filesDir, termux = true), TermuxSu.bind(filesDir)),
-                suPath = paths.suPath,
             )
         }
         RuntimeKind.Avf -> error("AVF environments have no session launch yet")
