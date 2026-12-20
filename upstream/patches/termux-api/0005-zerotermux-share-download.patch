@@ -1,0 +1,156 @@
+diff --git a/app/src/main/java/com/termux/api/apis/DownloadAPI.java b/app/src/main/java/com/termux/api/apis/DownloadAPI.java
+index 201e809..faf3827 100644
+--- a/app/src/main/java/com/termux/api/apis/DownloadAPI.java
++++ b/app/src/main/java/com/termux/api/apis/DownloadAPI.java
+@@ -2,15 +2,24 @@ package com.termux.api.apis;
+ 
+ import android.app.DownloadManager;
+ import android.app.DownloadManager.Request;
++import android.content.BroadcastReceiver;
+ import android.content.Context;
+ import android.content.Intent;
++import android.content.IntentFilter;
+ import android.net.Uri;
++import android.os.Build;
++import android.os.ParcelFileDescriptor;
+ 
+ import com.termux.api.TermuxApiReceiver;
+ import com.termux.api.util.ResultReturner;
+ import com.termux.shared.logger.Logger;
++import com.termux.shared.zerotermux.ZeroTermuxFiles;
+ 
+ import java.io.File;
++import java.io.FileInputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.io.OutputStream;
+ 
+ public class DownloadAPI {
+ 
+@@ -28,7 +37,8 @@ public class DownloadAPI {
+ 
+             String title = intent.getStringExtra("title");
+             String description = intent.getStringExtra("description");
+-            String path = intent.getStringExtra("path");
++            // The plugin cannot write an environment path, so the main app grants it as a content URI.
++            ParcelFileDescriptor destination = intent.getStringExtra("path") == null ? null : ZeroTermuxFiles.openForWrite(context, intent, "path");
+ 
+             DownloadManager manager = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
+             Request req = new Request(downloadUri);
+@@ -41,10 +51,65 @@ public class DownloadAPI {
+             if (description != null)
+                 req.setDescription(description);
+ 
+-            if (path != null)
+-                req.setDestinationUri(Uri.fromFile(new File(path)));
++            File cacheFile = null;
++            if (destination != null) {
++                cacheFile = new File(context.getCacheDir(), "download-" + System.nanoTime());
++                req.setDestinationUri(Uri.fromFile(cacheFile));
++            }
+ 
+-            manager.enqueue(req);
++            long downloadId = manager.enqueue(req);
++            if (destination != null)
++                copyWhenDone(context, manager, downloadId, cacheFile, destination);
+         });
+     }
++
++    /**
++     * Copies the finished download into the granted file. DownloadManager cannot write to the
++     * granted descriptor itself, so it downloads into the plugin's cache first.
++     */
++    private static void copyWhenDone(final Context context, final DownloadManager manager, final long downloadId, final File cacheFile, final ParcelFileDescriptor destination) {
++        BroadcastReceiver receiver = new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context receiverContext, Intent completed) {
++                if (completed.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1) != downloadId)
++                    return;
++
++                context.unregisterReceiver(this);
++                // Copying can take long, so it runs off the main thread within the broadcast's grace period.
++                final BroadcastReceiver.PendingResult pending = goAsync();
++                new Thread(() -> {
++                    copy(manager, downloadId, cacheFile, destination);
++                    pending.finish();
++                }).start();
++            }
++        };
++
++        IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
++        // Specify flag to not export receiver; the download broadcast is a system broadcast, so an exported receiver is not needed.
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
++            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
++        } else {
++            //noinspection UnspecifiedRegisterReceiverFlag
++            context.registerReceiver(receiver, filter);
++        }
++    }
++
++    private static void copy(DownloadManager manager, long downloadId, File cacheFile, ParcelFileDescriptor destination) {
++        // Closing the stream closes the granted descriptor, which also covers a failed download.
++        try (OutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(destination)) {
++            // The URI is null when the download did not succeed, so nothing is written.
++            if (manager.getUriForDownloadedFile(downloadId) != null) {
++                try (InputStream in = new FileInputStream(cacheFile)) {
++                    byte[] buffer = new byte[8192];
++                    int count;
++                    while ((count = in.read(buffer)) != -1)
++                        out.write(buffer, 0, count);
++                }
++            }
++        } catch (IOException e) {
++            Logger.logStackTraceWithMessage(LOG_TAG, "Error copying download", e);
++        } finally {
++            cacheFile.delete();
++        }
++    }
+ }
+diff --git a/app/src/main/java/com/termux/api/apis/ShareAPI.java b/app/src/main/java/com/termux/api/apis/ShareAPI.java
+index a8eeb76..9238978 100644
+--- a/app/src/main/java/com/termux/api/apis/ShareAPI.java
++++ b/app/src/main/java/com/termux/api/apis/ShareAPI.java
+@@ -12,11 +12,10 @@ import android.text.TextUtils;
+ import android.webkit.MimeTypeMap;
+ 
+ import com.termux.api.R;
+-import com.termux.api.TermuxAPIConstants;
+ import com.termux.api.TermuxApiReceiver;
+ import com.termux.api.util.ResultReturner;
+ import com.termux.shared.logger.Logger;
+-import com.termux.shared.net.uri.UriUtils;
++import com.termux.shared.zerotermux.ZeroTermuxFiles;
+ 
+ import java.io.File;
+ import java.io.FileNotFoundException;
+@@ -82,22 +81,24 @@ public class ShareAPI {
+         } else {
+             // Share specified file.
+             ResultReturner.returnData(apiReceiver, intent, out -> {
+-                final File fileToShare = new File(fileExtra);
+-                if (!(fileToShare.isFile() && fileToShare.canRead())) {
+-                    out.println("ERROR: Not a readable file: '" + fileToShare.getAbsolutePath() + "'");
++                // The main app grants the file as a content URI; opening it checks the grant and readability.
++                try (ParcelFileDescriptor ignored = ZeroTermuxFiles.openForRead(context, intent, "file")) {
++                    // Closed at once: the share below hands the granted URI on, not this descriptor.
++                } catch (FileNotFoundException e) {
++                    out.println("ERROR: Not a readable file: '" + fileExtra + "'");
+                     return;
+                 }
+ 
+                 Intent sendIntent = new Intent();
+                 sendIntent.setAction(finalIntentAction);
+ 
+-                // Do not create Uri with Uri.parse() and use Uri.Builder().path(), check UriUtils.getUriFilePath().
+-                Uri uriToShare = UriUtils.getContentUri(TermuxAPIConstants.TERMUX_API_FILE_SHARE_URI_AUTHORITY, fileToShare.getAbsolutePath());
++                Uri uriToShare = Uri.parse(fileExtra);
+                 sendIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+ 
+                 String contentTypeToUse;
+                 if (contentTypeExtra == null) {
+-                    String fileName = fileToShare.getName();
++                    String fileName = uriToShare.getLastPathSegment();
++                    if (fileName == null) fileName = "";
+                     int lastDotIndex = fileName.lastIndexOf('.');
+                     String fileExtension = fileName.substring(lastDotIndex + 1);
+                     MimeTypeMap mimeTypes = MimeTypeMap.getSingleton();
