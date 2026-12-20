@@ -246,7 +246,7 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 
 Termux 环境的 `~/.termux/termux.properties` 与官方 Termux 一致：文件为准，会话启动与 `termux-reload-settings` 时实时读取，不缓存。对齐的官方版本是 termux-app 固定提交 `e61a5be`（0.119 系）的 `TermuxPropertyConstants` 与 `TermuxSharedProperties`。
 
-- 结果类型 `TermuxProperties` 在 `terminal/TermuxProperties.kt`（纯数据，页面可直接用），含 32 个键的有效值；读文件在 `terminal/data/TermuxPropertiesFile.kt`（`readTermuxProperties`），按顺序找 `~/.termux/termux.properties`、`~/.config/termux/termux.properties`，只认不跟随链接的普通文件，第一个可读的生效；两个都没有或无法解析时全部取默认值。
+- 结果类型 `TermuxProperties` 在 `terminal/TermuxProperties.kt`（纯数据，页面可直接用），含 32 个键的有效值；读文件在 `terminal/data/TermuxPropertiesFile.kt`（`readTermuxProperties(filesDir, 环境 id)`），按顺序找 `~/.termux/termux.properties`、`~/.config/termux/termux.properties`，只认不跟随链接的普通文件，第一个可读的生效；两个都没有或无法解析时全部取默认值。
 - 取值规则照官方：布尔与枚举不分大小写，非 `true`/`false` 或不在枚举内取默认值；整数与小数不去空白（`Properties` 保留行尾空白，`5 ` 因此是非法值），无法解析或越界取默认值，不夹取边界：`terminal-cursor-blink-rate` 为 0 或 100 到 2000，`terminal-margin-horizontal`、`terminal-margin-vertical` 为 0 到 100，`terminal-transcript-rows` 为 100 到 50000，`terminal-toolbar-height` 为 0.4 到 3，`delete-tmpdir-files-older-than-x-days-on-exit` 为 -1 到 100000；`extra-keys`、`extra-keys-style` 为空取默认值，原文交给按键组件解析；`shortcut.*` 须为 `Ctrl+<一个字符>`，否则为未设；`default-working-directory` 须是存在且可读的目录（路径是环境内的路径，按绑定映射到宿主目录检查），否则取 Termux 的 home；已弃用的 `use-black-ui` 只在没有 `night-mode` 时转为它。
 - `explicitKeys` 记录文件里真正写了的键：应用设置里同名的项只在这些键上让位于文件，没写的键仍用应用设置。解析器本身只给出文件的有效值，不读写应用设置。
 - 示例文件由初始文件包的 profile.d 脚本在首次登录时复制到 `~/.termux/termux.properties`，应用不复制。

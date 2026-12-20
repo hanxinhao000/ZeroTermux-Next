@@ -1,5 +1,7 @@
 package dev.zerotermux.terminal.data
 
+import dev.zerotermux.environment.data.termuxHomeDir
+import dev.zerotermux.environment.data.termuxPrefixDir
 import dev.zerotermux.terminal.TERMUX_PROPERTIES_HOME
 import dev.zerotermux.terminal.TermuxProperties
 import dev.zerotermux.terminal.parseTermuxProperties
@@ -15,6 +17,10 @@ import java.util.Properties
 internal val TERMUX_PROPERTIES_RELATIVE_PATHS = listOf(".termux/termux.properties", ".config/termux/termux.properties")
 
 private const val PREFIX_GUEST = "/data/data/com.termux/files/usr"
+
+/** [readTermuxProperties] for the Termux environment [id] under [filesDir]; what session start and reload call. */
+fun readTermuxProperties(filesDir: File, id: Long): TermuxProperties =
+    readTermuxProperties(termuxHomeDir(filesDir, id), termuxPrefixDir(filesDir, id))
 
 /**
  * Reads the effective `termux.properties` of one Termux environment, every call from disk: the
