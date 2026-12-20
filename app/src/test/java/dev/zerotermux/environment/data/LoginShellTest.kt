@@ -446,20 +446,6 @@ class LoginShellTest {
         }
     }
 
-    @Test
-    fun `the elevated write script stages content and preserves attributes`() {
-        val script = loginShellWriteScript(
-            "/data/envs/7/rootfs/etc/passwd", "/data/envs/7/.login-shell-x.passwd",
-        )
-        // Paths are shell-quoted; the swap clones attributes, swaps content, renames.
-        assertTrue(script.lines().contains("P=/data/envs/7/rootfs/etc/passwd"))
-        assertTrue(script.lines().contains("N=/data/envs/7/.login-shell-x.passwd"))
-        assertTrue(script.lines().contains("cp -p \"\$P\" \"\$T\""))
-        assertTrue(script.lines().contains("cat \"\$N\" > \"\$T\""))
-        assertTrue(script.lines().contains("mv \"\$T\" \"\$P\""))
-        assertTrue(script.startsWith("set -e\n"))
-    }
-
     // endregion
 
     // region Termux

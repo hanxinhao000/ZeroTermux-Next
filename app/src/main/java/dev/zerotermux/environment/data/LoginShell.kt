@@ -7,7 +7,7 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.TERMUX_PREFIX
-import dev.zerotermux.runtime.data.ChrootLaunch
+import dev.zerotermux.runtime.data.ZtRoot
 import dev.zerotermux.runtime.data.TERMUX_CACHE
 import dev.zerotermux.runtime.data.TERMUX_HOME
 import java.io.File
@@ -302,32 +302,14 @@ internal fun writeRootfsPasswd(rootfsDir: File, content: String): Boolean {
 }
 
 /**
- * The script a root-owned rootfs's passwd write runs through su: [stagingPath]
- * already holds the new content — [rootfsUpdatedPasswd]'s output, written by the
- * app — and the script clones the live file's mode, owner and timestamps onto a
- * sibling temporary, swaps in the staged content and renames it over the target,
- * so the write stays atomic and the attributes survive. `cp -p` plus a truncating
- * `cat` keeps the temporary's inode, which is what carries the copied attributes.
- */
-internal fun loginShellWriteScript(passwdPath: String, stagingPath: String): String = buildString {
-    append("set -e\n")
-    append("P=").append(ChrootLaunch.shellQuote(passwdPath)).append('\n')
-    append("N=").append(ChrootLaunch.shellQuote(stagingPath)).append('\n')
-    append("T=\"\$P.ztmp\"\n")
-    append("rm -f \"\$T\"\n")
-    append("cp -p \"\$P\" \"\$T\"\n")
-    append("cat \"\$N\" > \"\$T\"\n")
-    append("mv \"\$T\" \"\$P\"\n")
-    append("rm -f \"\$N\"\n")
-}
-
-/**
  * The elevated half of the rootfs passwd write: for a rootfs whose files are
  * root-owned — a chroot environment after its ownership restore, or one that ran
  * chroot before switching runtimes, marked by `.owners-restored` — the app cannot
  * create the temporary file inside etc/, so a su script lands the staged content.
- * The staging file and the script itself live in the environment directory, which
- * stays app-owned. False when there is no su or the script fails.
+ * The staged content lives in the environment directory, which stays app-owned;
+ * `libztroot.so write --like` lands it in a sibling temporary that takes the live file's
+ * owner and mode and is renamed over it, so the write is atomic and keeps the attributes.
+ * False when there is no su or the write fails.
  */
 private suspend fun writeRootfsPasswdElevated(
     paths: RuntimePaths?,
@@ -338,11 +320,12 @@ private suspend fun writeRootfsPasswdElevated(
     val p = paths?.takeIf { it.suPath != null } ?: return false
     return try {
         val staging = File.createTempFile(".login-shell-", ".passwd", envDir)
-        val script = File.createTempFile(".login-shell-", ".sh", envDir)
         try {
             staging.writeText(updated)
-            script.writeText(loginShellWriteScript(passwd.path, staging.path))
-            val spec = ChrootLaunch.suSpec(p, "sh ${ChrootLaunch.shellQuote(script.path)}")
+            val spec = ZtRoot.spec(
+                p,
+                ZtRoot.Command("write", listOf("--like", passwd.path, "--from", staging.path, passwd.path)),
+            ) ?: return false
             val outcome = runLaunchSpec(spec, LOGIN_SHELL_WRITE_TIMEOUT_MS)
             if (!outcome.ok) {
                 logWarn(
@@ -353,7 +336,6 @@ private suspend fun writeRootfsPasswdElevated(
             outcome.ok
         } finally {
             staging.delete()
-            script.delete()
         }
     } catch (e: IOException) {
         logWarn("rootfs ${passwd.path}: elevated passwd write failed (${e.message})", e)
