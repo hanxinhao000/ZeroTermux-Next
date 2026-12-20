@@ -29,7 +29,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __linux__
 #include <sys/mount.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -37,11 +39,24 @@
 
 #define MAX_SWEEPS 8
 
+#ifdef __linux__
 #ifndef MNT_DETACH
 #define MNT_DETACH 2
 #endif
 #ifndef MNT_FORCE
 #define MNT_FORCE 1
+#endif
+#else
+/* Only the Linux build mounts anything; the host unit tests on other systems stop here. */
+#define MNT_DETACH 2
+#define MNT_FORCE 1
+static int umount2(const char *target, int flags)
+{
+	(void)target;
+	(void)flags;
+	errno = ENOSYS;
+	return -1;
+}
 #endif
 
 static const char *proc_directory(void)
