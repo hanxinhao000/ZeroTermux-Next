@@ -1,6 +1,5 @@
 package dev.zerotermux.fullbackup.data
 
-import dev.zerotermux.runtime.ZtRootError
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.file.Path
@@ -61,9 +60,9 @@ internal class ZtRootLinkTimes(private val program: String, private val timeoutS
         }
         writer.join(2_000)
         if (process.exitValue() != 0) {
-            val error = ZtRootError.parse(output)
-            val reason = error?.let { "${it.step} ${it.errno} ${it.subject}" } ?: output.take(300)
-            throw IOException("setting link times failed: $reason")
+            // The program's fixed failure line says what and where; progress lines before it do not.
+            val reason = output.lineSequence().lastOrNull { it.startsWith("ztroot-error ") } ?: output.take(300)
+            throw IOException("setting link times failed: ${reason.take(300)}")
         }
     }
 }
