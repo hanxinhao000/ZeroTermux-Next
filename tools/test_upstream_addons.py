@@ -337,6 +337,27 @@ class PrepareContinuesTest(unittest.TestCase):
         self.assertEqual(err.getvalue().count("ANDROID_HOME"), 2)
 
 
+class SelectionTest(unittest.TestCase):
+    regs = [{"name": "ruri"}, {"name": "termux-api", "shipped_in_app": False}]
+
+    def test_a_plain_prepare_leaves_the_plugin_apps_out(self):
+        self.assertEqual([r["name"] for r in upstream.select_for_prepare(self.regs, None, False)], ["ruri"])
+
+    def test_plugins_flag_adds_them(self):
+        self.assertEqual(len(upstream.select_for_prepare(self.regs, None, True)), 2)
+
+    def test_a_name_selects_a_plugin_without_the_flag(self):
+        self.assertEqual(upstream.select_for_prepare(self.regs, "termux-api", False), [self.regs[1]])
+
+    def test_an_unknown_name_is_an_error(self):
+        with self.assertRaises(upstream.UpstreamError):
+            upstream.select_for_prepare(self.regs, "nope", False)
+
+    def test_every_plugin_registry_is_marked_not_shipped(self):
+        for name in APPS + LIBS:
+            self.assertIs(registry(name)["shipped_in_app"], False, name)
+
+
 class PinnedSourceTest(unittest.TestCase):
     """Applies the real patches to the pinned sources when their archives are cached."""
 

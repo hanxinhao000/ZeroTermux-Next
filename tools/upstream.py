@@ -8,7 +8,7 @@ flow). This script is the single entry point:
     list [--markdown] [--lang zh|en]  list registered upstreams and pinned versions
     check [name]                 query each upstream for its latest version
     update <name> [--version V]  pin a new version, verify checksums, regenerate
-    prepare [name]               regenerate build artifacts from the registry
+    prepare [name] [--plugins]   regenerate build artifacts from the registry
     verify <name>                run the locally runnable parts of its verify list
     source [name] [--out DIR]    pack upstream source + build scripts for release
 
@@ -1698,8 +1698,22 @@ def prepare_registries(registries):
     return failures
 
 
+def select_for_prepare(registries, name, with_plugins):
+    """What prepare builds: the named upstream, else everything the app ships.
+
+    The Termux plugin apps ("shipped_in_app": false) are separate APKs that take minutes
+    each and need more SDK packages, so a plain prepare leaves them to --plugins or a name.
+    """
+    if name:
+        for reg in registries:
+            if reg["name"] == name:
+                return [reg]
+        fail(f"unknown upstream {name!r}")
+    return [reg for reg in registries if with_plugins or reg.get("shipped_in_app", True)]
+
+
 def cmd_prepare(args):
-    registries = [find_registry(args.name)] if args.name else load_registries()
+    registries = select_for_prepare(load_registries(), args.name, args.plugins)
     return 1 if prepare_registries(registries) else 0
 
 
@@ -2070,6 +2084,8 @@ def main():
 
     prepare_parser = sub.add_parser("prepare", help="regenerate build artifacts")
     prepare_parser.add_argument("name", nargs="?", help="only this upstream")
+    prepare_parser.add_argument("--plugins", action="store_true",
+                                help="also build the Termux plugin apps (separate APKs)")
     prepare_parser.set_defaults(func=cmd_prepare)
 
     verify_parser = sub.add_parser("verify", help="run locally runnable verifications")

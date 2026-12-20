@@ -86,7 +86,7 @@ python3 tools/upstream.py verify <名称>      # 运行登记的验证，设备�
 
 补丁只改这些：`TermuxConstants` 的包名与应用名（`TERMUX_PACKAGE_NAME` 为 `dev.zerotermux`，各插件的类名常量仍指向它们的 Java 包 `com.termux.*`，因为只有应用 ID 变了）、各插件的 `applicationId`、清单占位符与含包名的字符串、去掉清单里的共享用户 ID、名称、启动图标（换成应用图标，只有矢量文件），以及让 termux-shared 从本地模块引用（`settings.gradle` 把 `../termux-shared-src` 等同级源码树加进构建，不走 JitPack，termux-shared 依赖的 termux-am-library 同样从源码编译）。termux-shared 取插件自己经 JitPack 解析的提交 8aca6dbb，而不是更早的 v0.118.3 发布，后者缺少插件已在用的改动。
 
-构建机需要：JDK 17；`ANDROID_HOME` 指向的 Android SDK 含 `platforms;android-34`、`platforms;android-35`、`build-tools;34.0.0`；使用 termux-shared 的插件还要 `app/build.gradle.kts` 固定的 NDK（terminal-emulator 的原生库）。缺少时 `prepare` 对每个插件单独报错并写明 `sdkmanager` 命令，其余上游照常生成，退出码非 0；没有 SDK 的 Windows 机器上就是这样。构建后 `prepare` 检查 APK 里每个 `.so` 的 LOAD 段按 16 KB 对齐，且未压缩存放的 `.so` 位于 16 KB 偏移。只构建一个插件：`python3 tools/upstream.py prepare termux-api`。
+构建机需要：JDK 17；`ANDROID_HOME` 指向的 Android SDK 含 `platforms;android-34`、`platforms;android-35`、`build-tools;34.0.0`；使用 termux-shared 的插件还要 `app/build.gradle.kts` 固定的 NDK（terminal-emulator 的原生库）。缺少时 `prepare` 对每个插件单独报错并写明 `sdkmanager` 命令，其余上游照常生成，退出码非 0；没有 SDK 的 Windows 机器上就是这样。构建后 `prepare` 检查 APK 里每个 `.so` 的 LOAD 段按 16 KB 对齐，且未压缩存放的 `.so` 位于 16 KB 偏移。直接运行 `prepare` 只生成应用打包的产物，不构建插件（每个要几分钟，还要更多 SDK 组件）；构建全部插件用 `python3 tools/upstream.py prepare --plugins`，只构建一个用 `python3 tools/upstream.py prepare termux-api`。
 
 发布时的签名：构建产物未签名，签名交给发布流程，用发布密钥（与主程序同一把，调试测试时用主程序的调试密钥）：
 
