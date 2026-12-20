@@ -45,7 +45,8 @@ internal interface SuArchiveSink {
 }
 
 internal interface SuArchiveSinkFactory {
-    fun open(base: Path): SuArchiveSink
+    /** [roots] are the extracted subtrees, relative to [base], whose SELinux labels are set again after tar. */
+    fun openSink(base: Path, roots: List<String>): SuArchiveSink
 }
 
 /**

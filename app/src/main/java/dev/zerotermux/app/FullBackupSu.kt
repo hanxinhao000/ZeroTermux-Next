@@ -103,7 +103,7 @@ internal class FullBackupSu(private val context: Context) : SuArchiveSource, SuA
         }
     }
 
-    override fun open(base: Path): SuArchiveSink {
+    override fun openSink(base: Path, roots: List<String>): SuArchiveSink {
         val paths = paths()
         if (paths.suPath == null) throw FullBackupSuException("su is not available", mountsRemain = false)
         // The braces make the shell parse the whole block before it prints READY, so its input
@@ -111,7 +111,11 @@ internal class FullBackupSu(private val context: Context) : SuArchiveSource, SuA
         val script = "{\n" +
             "cd ${ChrootLaunch.shellQuote(base.toString())} || exit 1\n" +
             "printf 'READY\\n'\n" +
-            "exec tar -xpf -\n" +
+            "tar -xpf -\n" +
+            "rc=\$?\n" +
+            // tar as root creates files with the su domain's category; the app's own labels carry its categories.
+            "restorecon -R -- ${roots.joinToString(" ") { ChrootLaunch.shellQuote(it) }} >&2 || echo 'restorecon failed' >&2\n" +
+            "exit \$rc\n" +
             "}\n"
         val spec = ChrootLaunch.suScriptSpec(paths, script)
         val process = ProcessSuCommandRunner.startProcess(spec)

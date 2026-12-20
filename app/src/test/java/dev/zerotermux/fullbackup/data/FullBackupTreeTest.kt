@@ -243,6 +243,29 @@ class FullBackupTreeTest {
     }
 
     @Test
+    fun `a directory and a file with no permissions restore and keep their times`() {
+        unixOnly()
+        val bytes = ByteArrayOutputStream()
+        writer.write(
+            sequenceOf(
+                FullBackupEntry("z", FullBackupEntryType.Directory, 0, 0, 0, 1_700_000_100),
+                FullBackupEntry("z/f", FullBackupEntryType.File, 0, 0, 0, 1_700_000_200, size = 1, open = { ByteArrayInputStream(byteArrayOf(1)) }),
+            ),
+            bytes, passphrase, iterations = 1000,
+        )
+        val out = temp.newFolder("closed-restore").toPath()
+        FullBackupReader("1.1.1").restore(ByteArrayInputStream(bytes.toByteArray()), passphrase, out)
+        val dir = out.resolve("z")
+        try {
+            assertEquals("---------", PosixFilePermissions.toString(Files.getPosixFilePermissions(dir)))
+        } finally {
+            Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"))
+        }
+        assertEquals(1_700_000_100L, Files.getLastModifiedTime(dir).toMillis() / 1000)
+        assertEquals(1_700_000_200L, Files.getLastModifiedTime(dir.resolve("f")).toMillis() / 1000)
+    }
+
+    @Test
     fun `a hard link to a name that was never restored is refused`() {
         val bytes = ByteArrayOutputStream()
         writer.write(
@@ -752,6 +775,6 @@ class FullBackupTreeTest {
     }
 
     private class FakeSuSinkFactory(private val sink: FakeSuSink) : SuArchiveSinkFactory {
-        override fun open(base: Path): SuArchiveSink = sink
+        override fun openSink(base: Path, roots: List<String>): SuArchiveSink = sink
     }
 }

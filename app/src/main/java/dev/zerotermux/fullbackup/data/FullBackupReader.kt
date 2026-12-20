@@ -155,8 +155,9 @@ internal class TreeRestorer(private val root: Path) {
                 } catch (e: FileAlreadyExistsException) {
                     throw FullBackupException(FullBackupFailure.Damaged, "the package lists $path twice", cause = e)
                 }
-                Files.setPosixFilePermissions(target, permissions(header.mode))
+                // The time first: setting it opens the path, which a mode-000 file would refuse.
                 Files.setLastModifiedTime(target, FileTime.from(Instant.ofEpochSecond(header.modifiedSeconds)))
+                Files.setPosixFilePermissions(target, permissions(header.mode))
             }
             TarFormat.TYPE_SYMLINK -> {
                 val link = header.linkTarget
@@ -186,8 +187,8 @@ internal class TreeRestorer(private val root: Path) {
 
     fun finish() {
         for ((path, header) in directories.asReversed()) {
-            Files.setPosixFilePermissions(path, permissions(header.mode))
             Files.setLastModifiedTime(path, FileTime.from(Instant.ofEpochSecond(header.modifiedSeconds)))
+            Files.setPosixFilePermissions(path, permissions(header.mode))
         }
     }
 

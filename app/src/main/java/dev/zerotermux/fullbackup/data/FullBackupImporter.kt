@@ -141,9 +141,11 @@ internal class FullBackupImporter(private val currentAppVersion: String) {
                 dataTree.restore(header.stripped(FullBackupLayout.DATA), tar)
                 return
             }
-            val sink = suSink ?: suFactory?.open(dataBase)?.also { suSink = it } ?: throw FullBackupRestoreNeedsRoot()
+            val sink = suSink ?: suFactory?.openSink(dataBase, manifestRoots(known))?.also { suSink = it } ?: throw FullBackupRestoreNeedsRoot()
             sinkWriter(sink).put(header.stripped(FullBackupLayout.DATA), tar)
         }
+
+        private fun manifestRoots(known: FullBackupManifest) = known.suRoots.map { it.removePrefix(FullBackupLayout.DATA) }
 
         private fun requireUnreserved(relative: String, reserved: Set<String>) {
             if (relative.substringBefore('/') in reserved) {
