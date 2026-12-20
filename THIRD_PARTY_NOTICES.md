@@ -14,6 +14,7 @@ This application ships the third-party components listed below. Each entry gives
 - **libandroid-shmem 0.7** — BSD-3-Clause. Android shared-memory helper used by PRoot. License text: `licenses/BSD-3-Clause.txt`. Source: <https://github.com/termux/libandroid-shmem>. Modified: The library search path inside the shared library is removed while packaging (tools/upstream.py). Source and build scripts are on the project release page.
 - **chroot-ng 1.6.0** — Apache-2.0. Mount-namespace chroot helper. License text: `licenses/Apache-2.0.txt`. Source: <https://github.com/sylirre/fake-chroot-ng>.
 - **ruri v3.9.5** — MIT. Pivot-root helper for root environments. License text: `licenses/MIT.txt`. Source: <https://github.com/RuriOSS/ruri>.
+- **QuickJS-ng v0.18.0** — MIT. JavaScript engine for plugin intercepts on the terminal, run in an isolated process. License text: `licenses/MIT.txt`. Source: <https://github.com/quickjs-ng/quickjs>.
 - **Termux bootstrap bootstrap-2026.12.06-r1+apt.android-7** — Varies by component. Base filesystems and package archives bundled inside the app. License text: `licenses/termux-bootstrap.txt`. Source: <https://github.com/termux/termux-packages>.
 
 - **ZeroTermux-Next** — GPL-3.0-only。本应用。 源码：<https://github.com/hanxinhao000/ZeroTermux-Next>。
@@ -24,6 +25,7 @@ This application ships the third-party components listed below. Each entry gives
 - **libandroid-shmem 0.7** — BSD-3-Clause。PRoot 使用的 Android 共享内存辅助库。 许可证全文：`licenses/BSD-3-Clause.txt`。 源码：<https://github.com/termux/libandroid-shmem>。 修改说明：打包时去掉了共享库内的库搜索路径（tools/upstream.py）。对应源码与构建脚本见本项目发布页。
 - **chroot-ng 1.6.0** — Apache-2.0。基于挂载命名空间的 chroot 助手。 许可证全文：`licenses/Apache-2.0.txt`。 源码：<https://github.com/sylirre/fake-chroot-ng>。
 - **ruri v3.9.5** — MIT。root 环境的 pivot_root 助手。 许可证全文：`licenses/MIT.txt`。 源码：<https://github.com/RuriOSS/ruri>。
+- **QuickJS-ng v0.18.0** — MIT。插件终端拦截所用的 JavaScript 引擎，在隔离进程中运行。 许可证全文：`licenses/MIT.txt`。 源码：<https://github.com/quickjs-ng/quickjs>。
 - **Termux bootstrap bootstrap-2026.12.06-r1+apt.android-7** — 各组件不同。随应用分发的基础文件系统与软件包归档。 许可证全文：`licenses/termux-bootstrap.txt`。 源码：<https://github.com/termux/termux-packages>。
 
 ## Libraries / 依赖库

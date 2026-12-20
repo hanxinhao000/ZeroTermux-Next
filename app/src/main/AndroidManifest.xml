@@ -162,6 +162,12 @@
         <receiver
             android:name=".plugins.data.PluginEntryPinReceiver"
             android:exported="false" />
+        <!-- Plugin JS intercepts run here: no permissions, no access to the app's files. -->
+        <service
+            android:name=".plugins.data.js.JsEngineService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":js" />
         <service
             android:name=".plugins.data.PluginBootJobService"
             android:exported="false"

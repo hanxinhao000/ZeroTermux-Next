@@ -128,6 +128,12 @@ internal sealed interface RegionLinkForm {
 
     /** Registered by the plugin's running program, which answers `hook/invoke`. */
     data object Program : RegionLinkForm
+
+    /**
+     * A static `intercepts` entry with `engine: "js"`: the app's JavaScript engine runs
+     * [script] for every chunk of a session stream, without a process in the environment.
+     */
+    data class Js(val script: String) : RegionLinkForm
 }
 
 /**

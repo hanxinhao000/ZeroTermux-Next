@@ -1,0 +1,26 @@
+{
+  "name": "quickjs-ng",
+  "purpose": {
+    "en": "JavaScript engine for plugin intercepts on the terminal's input and output, run in an isolated process, packaged as an arm64 native library",
+    "zh": "插件对终端输入输出做拦截所用的 JavaScript 引擎，在隔离进程中运行，打包为 arm64 原生库"
+  },
+  "license": "MIT",
+  "source": "https://github.com/quickjs-ng/quickjs",
+  "homepage": "https://quickjs-ng.github.io/quickjs/",
+  "kind": "git-source",
+  "version": "v0.18.0",
+  "commit": "d7215b0ad3fc2c562e8317fd9bca058fd4863804",
+  "tarball_sha256": "a49defe70cbcae9226d9fac025af116e87ebae2440dcff1ca3c80b79e1cdef0b",
+  "outputs": [
+    "app/src/main/jniLibs/arm64-v8a/libztjs.so"
+  ],
+  "verify": [
+    "run:python3 tools/upstream.py prepare",
+    "unittest:dev.zerotermux.plugins.data.PluginManifestParserV3Test",
+    "设备实测清单第 14 条（插件 JS 拦截改写终端输出）"
+  ],
+  "notes": {
+    "en": "Built with the Android NDK clang directly from quickjs.c, libregexp.c, libunicode.c and dtoa.c (upstream's CMake build needs a CMake install the prepare flow does not assume), linked into one shared library libztjs.so with this project's JNI glue app/src/main/cpp/js/ztjs.c (the recipe's project_sources), for arm64-v8a. quickjs-libc is left out, so scripts have no std or os module: no files, network or processes, only the language's own objects and the zt object the glue adds. The library is loaded only by the isolated JS engine service; see \"JS intercepts\" in doc/plugins.en.md for what plugins can do with it.",
+    "zh": "用 Android NDK clang 直接编译 quickjs.c、libregexp.c、libunicode.c 与 dtoa.c（上游的 CMake 构建需要 prepare 流程不假定的 CMake），与本项目的 JNI 封装 app/src/main/cpp/js/ztjs.c（配方里 project_sources 声明）链接成一个共享库 libztjs.so，覆盖 arm64-v8a。不编译 quickjs-libc，脚本没有 std 与 os 模块：不能读写文件、联网或启动进程，只有语言自带的对象和封装加上的 zt 对象。只有隔离进程里的 JS 引擎服务加载这个库；插件能用它做什么见 doc/plugins.md 的“JS 拦截”。"
+  }
+}

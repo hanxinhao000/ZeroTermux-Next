@@ -378,7 +378,7 @@ The manifest is a JSON object holding exactly one value: nothing may follow it, 
 | `summary` | text object | One-line summary |
 | `description` | text object | Full description on the details page |
 | `developer` | string | Developer name, non-empty |
-| `license` | string | License, non-empty; an SPDX identifier such as `Apache-2.0`, `MIT`, `GPL-3.0-only` |
+| `license` | string | License, non-empty; an SPDX identifier such as `Apache-2.0`, `MIT`, `GPL-3.0-only`; plugins that use the JS engine must be GPL-3.0 compatible (see "JS intercepts") |
 | `source` | string | Source code or homepage URL, must be a full https link |
 | `feedback` | string | Optional. Issue tracker or feedback page URL, must be a full https link; the details page shows a feedback row only when present |
 | `icon` | string | Optional. Package-relative path to a monochrome SVG icon (such as `icon.svg`); must use `viewBox="0 0 24 24"` and contain only `<path d="…">` elements (optionally with `fill-rule="evenodd"`), with no colors, `<style>`, `<script>`, external references, or other elements, tinted by the app with the theme color; invalid files report specific issues during manifest checks while still allowing installation with the fallback initial; older app versions ignore unknown top-level fields, so `minAppVersion` does not need to be raised |
@@ -1003,9 +1003,10 @@ The same plugin id may have one version on schema 2 and another on schema 3. Whe
 | `order` | No | One of `early`, `normal`, `late`; defaults to `normal`. |
 | `experimental` | No | Must be `true` for an experimental region or behavior. Writing `true` for a stable region is accepted and changes nothing. |
 | `script` | No | A path inside the package. Handled by a one-shot script; only allowed for blocking and notification regions. |
-| `phases` | Required with `script` | A non-empty subset of `before`, `after`. If `may` contains `modify-args`, `cancel`, or `replace`, it must contain `before`; if it contains `modify-result`, it must contain `after`; a notification region must be `["after"]`. |
+| `phases` | Required with `script` and without `engine` | A non-empty subset of `before`, `after`. If `may` contains `modify-args`, `cancel`, or `replace`, it must contain `before`; if it contains `modify-result`, it must contain `after`; a notification region must be `["after"]`. |
+| `engine` | No | Only `js`: the `script` is run by the app's JavaScript engine; only for streaming regions, see "JS intercepts". |
 
-A region may appear only once in `intercepts`. An item without `script` is handled by the program, or is a static key of an interface region; if neither holds, the manifest fails with `NoHandler`. Streaming regions (`session.output@1`, `session.input@1`) can only be handled by the program.
+A region may appear only once in `intercepts`. An item without `script` is handled by the program, or is a static key of an interface region; if neither holds, the manifest fails with `NoHandler`. Streaming regions (`session.output@1`, `session.input@1`) are handled by the program or by items that name an `engine`.
 
 `contributes.program` is the plugin's resident program. A plugin has at most one:
 
@@ -1230,6 +1231,43 @@ Own time excludes the time the host spends running the rest of the chain and the
 - Whole-chain budget used up: rings not yet called are skipped and recorded as `chain-budget`; a ring already running is treated as timed out.
 - Skips do not count toward the circuit breaker. Reasons include `not-ready` (cold start did not finish the handshake within this ring's budget), `unavailable`, `paused`, `background` (the app is in the background and the plugin does not declare `background`), `person-paused` (the user paused the plugin in this session), `suspended`, `chain-budget`, `superseded` (replaced by a replacer), `undecided` (no replacer chosen yet), and `inside-replacer` (inside an active replacer).
 - Circuit breaker: if the same plugin fails or times out 3 times in a row in the same region, or 5 times within 10 minutes, the host suspends all of its registrations in that region. Other regions are not affected. The plugin receives `region/suspended`, and the details page can resume it.
+
+### JS intercepts
+
+Every keystroke and every chunk of output passes the terminal's input (`session.input@1`) and output (`session.output@1`) intercepts, and a round trip to a program in the environment is slow enough to make typing lag. These two regions can therefore also be handled by the app's own JavaScript engine (QuickJS-ng). The `intercepts` item names `"engine": "js"` and a `script`, and needs no `contributes.program`:
+
+```json
+{"region": "session.output@1", "may": ["modify-args"], "experimental": true,
+ "engine": "js", "script": "hooks/output.js"}
+```
+
+The script's top level runs once when it loads and must define a global function `intercept`. It is then called once per chunk with the same parameters a program gets in `hook/invoke` (`invocation`, `region`, `args`, `context`, `deadlineMs`), except that `args.bytes` is a `Uint8Array` rather than base64. It returns what a program answers to `hook/invoke`; of `args` only `bytes` is read, and it may be a `Uint8Array`, an `ArrayBuffer`, or a string (encoded as UTF-8):
+
+```js
+function intercept(call) {
+  const text = zt.decode(call.args.bytes);
+  if (!text.includes("error")) return { outcome: "proceed" };
+  return { outcome: "proceed", args: { bytes: text.replaceAll("error", "ERROR") } };
+}
+```
+
+The host provides only these:
+
+| Name | Purpose |
+| --- | --- |
+| `zt.decode(bytes)` | Decodes a `Uint8Array` as UTF-8 into a string |
+| `zt.encode(text)` | Encodes a string as UTF-8 into a `Uint8Array` |
+| `zt.log(...values)`, `console.log` | Writes a log line under the system log tag `ZtPluginJs`; at most 32 lines per call, 1024 bytes per line |
+
+Limits:
+
+- Only for `session.input@1` and `session.output@1`; `may` must contain `modify-args` or `cancel` (to only watch output, use a program's `stream/chunk`), and `phases` is not written. Otherwise the manifest fails with `EngineNotAllowed` or `InvalidPhases`.
+- The engine runs in a separate isolated process without any permission: it cannot read or write files, reach the network, start processes or call other plugins, and it cannot read secrets or storage. There is no `std` or `os` module; the script runs as a plain script and cannot `import`. Plugins that need any of this use a program.
+- A chunk gets the same time as with a program's stream rewriting (40 milliseconds per chunk; past it the chunk passes unchanged). Each script may use 16 MiB of memory and 256 KiB of stack, its top level may run for 1 second when it loads, and the script file may be at most 256 KiB. `intercept` must return synchronously; returning a Promise counts as a failure.
+- A thrown exception, an invalid return value, a timeout, or a crash of the engine process lets the ring pass unchanged and counts toward the circuit breaker. A crash ends only the engine process; the app starts it again and reloads the scripts. Chunks that arrive before the engine has started or the script has loaded pass unchanged and are recorded as skipped, which the circuit breaker does not count. Why a script failed to load or a call failed goes to the system log under `ZtPluginJs`.
+- One plugin version has one script state: globals persist across chunks and sessions, so use `context.sessionId` to tell sessions apart. Updating, disabling, or uninstalling the plugin clears the state. The plugin only takes part in environments it applies to (`environments` and the environments the user chose for it).
+- A plugin that uses the JS engine must name a GPL-3.0 compatible SPDX license in `license`, for example `MIT`, `Apache-2.0`, `BSD-3-Clause`, `MPL-2.0`, or `GPL-3.0-or-later`; `GPL-2.0-only` is not. `A OR B` (one compatible choice is enough) and `A AND B` (every part must be compatible) are accepted, parentheses and `WITH` are not. Otherwise the manifest fails with `LicenseNotGplCompatible`. The reason: the script calls the host through bindings inside the app, so it and the app form one program.
+- As with programs: input sent by the AI assistant, MCP clients, and a plugin's `run: "session"` does not pass `session.input@1`; rewritten output only changes the user's screen and the screen reader, while the AI's screen reading, MCP, and the remote web page see the real output. Intercepts give no security guarantee.
 
 ### Terminal regions
 

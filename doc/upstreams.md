@@ -14,6 +14,7 @@
 | libandroid-shmem | termux-package | 0.7 | PRoot 的依赖库：Android 共享内存 |
 | libtalloc | termux-package | 2.5.0 | PRoot 的依赖库：talloc 内存管理 |
 | proot | git-source | 5.1.107.104 | PRoot 运行引擎：libproot.so 与加载器 libproot_loader.so |
+| quickjs-ng | git-source | v0.18.0 | 插件对终端输入输出做拦截所用的 JavaScript 引擎，在隔离进程中运行，打包为 arm64 原生库 |
 | ruri | git-source | v3.9.5 | 已 root 设备上发行版环境可选的 ruri chroot 运行引擎，打包为 arm64 原生库 |
 | termlib | git-source | 0.4.0 | 终端模拟库（libvterm 加 Compose 界面），由源码编译进应用 |
 | termux-bootstrap | release-asset | bootstrap-2026.12.06-r1+apt.android-7 | Termux 官方初始文件包：应用经下载站下载或作为文件导入，并在解压前按锁定的校验值核对 |
@@ -48,7 +49,7 @@ python3 tools/upstream.py prepare            # 按登记文件生成全部构建
 python3 tools/upstream.py verify <名称>      # 运行登记的验证，设备项打印为待办
 ```
 
-`prepare` 生成全部产物；`git-source` 类上游（chroot-ng、ruri、proot、termlib）从固定提交源码用 Android NDK 交叉编译，需要本机安装指定版本的 NDK（版本见 `app/build.gradle.kts` 的 `ndkVersion`，装在 `$ANDROID_HOME/ndk/` 下，缺了报错写明安装方法）。chroot-ng 与 proot 走上游 Makefile（需要本机有 make），ruri 用 NDK clang 直接编译源码，termlib 用 NDK clang 编译 libvterm 的 C 源码、用 clang++ 编译 JNI 封装 Terminal.cpp，链接成 arm64-v8a 与 x86_64 的共享库 `libjni_cb_term.so`，并把打过补丁的 Kotlin 源码与资源复制到 `app/build/upstream-src/termlib/`（不入库）由应用模块编译（配方里 `sources_out` 声明）；git-source 上游编译前都打上各自 `upstream/patches/<名称>/` 的补丁，proot 的头文件与库取自 `libtalloc`、`libandroid-shmem` 两个 termux-package 锁定的 deb（配方里 `deps` 声明），产物是 PIE 可执行 `libproot.so` 与静态加载器 `libproot_loader.so` 两个文件（配方里 `members` 声明，`libproot.so` 还做与 Termux 包相同的 ELF 改写）。没有 NDK 时其余产物照常生成，git-source 上游各自单独报错、退出码非 0。
+`prepare` 生成全部产物；`git-source` 类上游（chroot-ng、ruri、proot、termlib、quickjs-ng）从固定提交源码用 Android NDK 交叉编译，需要本机安装指定版本的 NDK（版本见 `app/build.gradle.kts` 的 `ndkVersion`，装在 `$ANDROID_HOME/ndk/` 下，缺了报错写明安装方法）。chroot-ng 与 proot 走上游 Makefile（需要本机有 make），ruri 用 NDK clang 直接编译源码，termlib 用 NDK clang 编译 libvterm 的 C 源码、用 clang++ 编译 JNI 封装 Terminal.cpp，链接成 arm64-v8a 与 x86_64 的共享库 `libjni_cb_term.so`，并把打过补丁的 Kotlin 源码与资源复制到 `app/build/upstream-src/termlib/`（不入库）由应用模块编译（配方里 `sources_out` 声明）；quickjs-ng 用 NDK clang 把引擎的 C 源码与本项目的 JNI 封装 `app/src/main/cpp/js/ztjs.c`（配方里 `project_sources` 声明）编成 arm64-v8a 的共享库 `libztjs.so`，不编译 quickjs-libc；git-source 上游编译前都打上各自 `upstream/patches/<名称>/` 的补丁，proot 的头文件与库取自 `libtalloc`、`libandroid-shmem` 两个 termux-package 锁定的 deb（配方里 `deps` 声明），产物是 PIE 可执行 `libproot.so` 与静态加载器 `libproot_loader.so` 两个文件（配方里 `members` 声明，`libproot.so` 还做与 Termux 包相同的 ELF 改写）。没有 NDK 时其余产物照常生成，git-source 上游各自单独报错、退出码非 0。
 
 1. `check` 的输出里出现「可更新」才继续；全是「已是最新」就不用做。
 2. `update` 会改登记文件并重新生成该上游的产物。需要指定版本时用 `--version`：`termux-package` 填版本号，`release-asset` 填 release 标签，`git-source` 填分支、标签或提交。`update` 下载文件并计算 sha256：Termux 包的 `Packages` 索引先验 `dists/stable/InRelease` 的仓库签名（`gpgv` 加 `tools/keys/termux-autobuilds.gpg` 里固定的公钥，出自 termux-packages 仓库的 `packages/termux-keyring/termux-autobuilds.gpg`，签名者 "Termux Releases (Termux automatic builds)"，指纹 CC72CF8BA7DBFA0182877D045A897D96E57CF20C），再按签名覆盖的 SHA256 核对索引本身，然后与 GitHub release 资产一样和官方公布的校验值交叉核对，不一致就中止；没有官方校验值的（git-source）以下载值为准，同一提交重复执行时与登记值核对。
@@ -88,6 +89,7 @@ NDK 版本只在 `app/build.gradle.kts` 的 `ndkVersion` 改一处：Gradle 的 
 11. 在 ruri chroot 环境里运行 `apt-get update`。期望：更新成功，没有报错。
 12. 在 ruri chroot 环境里用 gcc 编译并运行一个程序。期望：编译无错误，程序输出预期内容。
 13. 打开一个终端会话（本地 shell 或 SSH 连接），确认终端正常渲染、输入、缩放与回滚。期望：无 JNI 崩溃或 `UnsatisfiedLinkError`；`adb shell am instrument -w dev.zerotermux.test/dev.zerotermux.terminal.NativeChecksInstrumentation` 通过，覆盖 pty 与 libvterm 鼠标上报、终端模式状态的 JNI。
+14. 安装一个 schema 3 插件，它对 `session.output@1` 的 `intercepts` 项写 `"engine": "js"`，把 `error` 改写为 `ERROR`；在本机会话里运行 `echo error`。期望：屏幕显示 `ERROR`；logcat 里 `:js` 进程没有 `UnsatisfiedLinkError`，调试版在 `ZtStreamLinks` 下逐块记录。
 
 ## 存档到发行页
 
@@ -120,7 +122,7 @@ gh release upload runtime-2026-12-07 \
 - 同一个提交里必须新增 `upstream/<名称>.json`，否则不合入。
 - `termux-package`：在 `tools/upstream.py` 的 `PACKAGE_LAYOUT` 里补 deb 成员路径到产物名的映射；`files` 的键用 Termux 架构名，`outputs` 列出全部生成路径。
 - `release-asset`：`source` 是 GitHub 仓库地址；release 资产名要包含 abi 名（如 `bootstrap-aarch64.zip`），`update` 按此匹配。
-- `git-source`：`source` 是 GitHub 仓库地址；`commit` 写完整 40 位哈希，`tarball_sha256` 用 `update` 生成；产物由 `prepare` 用 Android NDK 交叉编译，在 `GIT_SOURCE_BUILD` 里登记构建方式（`make` 走上游 Makefile，`clang` 用 NDK clang 直接编译 `sources` 匹配的源文件，`shared` 用 clang 编 `sources` 的 C 文件、clang++ 编 `cpp_sources` 的 C++ 文件并链接成一个共享库，可用 `includes`、`defines`、`libs` 补充）、架构列表、产物文件名与 ELF 形态（`elf` 取 `static`、`pie` 或 `shared`），`outputs` 按 `jniLibs/<abi>/` 路径决定每个架构装哪个产物。产物除原生库外还带 Kotlin 源码与资源的上游（termlib）用 `sources_out` 声明把打过补丁的 `java`/`res` 目录复制到不入库的生成目录，由 `app/build.gradle.kts` 接入 `sourceSets.main`。一个上游产出多个文件时用 `members` 按安装文件名声明各自的源码路径与 ELF 形态；编译要用 termux-package 依赖库时用 `deps` 声明，`prepare` 会把对应 deb 解到 `build/<名称>-deps/<abi>/` 供 `-I`/`-L` 使用。本项目对上游源码的改动写成 `upstream/patches/<名称>/*.patch` 补丁，`prepare` 自动打上。
+- `git-source`：`source` 是 GitHub 仓库地址；`commit` 写完整 40 位哈希，`tarball_sha256` 用 `update` 生成；产物由 `prepare` 用 Android NDK 交叉编译，在 `GIT_SOURCE_BUILD` 里登记构建方式（`make` 走上游 Makefile，`clang` 用 NDK clang 直接编译 `sources` 匹配的源文件，`shared` 用 clang 编 `sources` 的 C 文件、clang++ 编 `cpp_sources` 的 C++ 文件并链接成一个共享库，本仓库自己的 C 文件用 `project_sources` 一并编入（quickjs-ng 的 JNI 封装），可用 `includes`、`defines`、`libs` 补充）、架构列表、产物文件名与 ELF 形态（`elf` 取 `static`、`pie` 或 `shared`），`outputs` 按 `jniLibs/<abi>/` 路径决定每个架构装哪个产物。产物除原生库外还带 Kotlin 源码与资源的上游（termlib）用 `sources_out` 声明把打过补丁的 `java`/`res` 目录复制到不入库的生成目录，由 `app/build.gradle.kts` 接入 `sourceSets.main`。一个上游产出多个文件时用 `members` 按安装文件名声明各自的源码路径与 ELF 形态；编译要用 termux-package 依赖库时用 `deps` 声明，`prepare` 会把对应 deb 解到 `build/<名称>-deps/<abi>/` 供 `-I`/`-L` 使用。本项目对上游源码的改动写成 `upstream/patches/<名称>/*.patch` 补丁，`prepare` 自动打上。
 - 涉及运行核心的上游要在上方实测清单里补对应条目，并在 `verify` 里引用条目编号。
 
 ## 许可证与对应源码
@@ -136,8 +138,9 @@ gh release upload runtime-2026-12-07 \
 | `libchrootng.so` | `chroot-ng` 源码编译 | 见 `upstream/chroot-ng.json` | Apache-2.0 | <https://github.com/sylirre/fake-chroot-ng> |
 | `libruri.so` | `ruri` 源码编译 | 见 `upstream/ruri.json` | MIT | <https://github.com/RuriOSS/ruri> |
 | `libjni_cb_term.so` | `termlib` 源码编译 | 见 `upstream/termlib.json` | Apache-2.0（内含 libvterm，MIT） | <https://github.com/connectbot/termlib> |
+| `libztjs.so` | `quickjs-ng` 源码加本项目 JNI 封装编译 | 见 `upstream/quickjs-ng.json` | MIT（封装属于本应用，GPL-3.0-only） | <https://github.com/quickjs-ng/quickjs> |
 
-`libproot.so`、`libproot_loader.so`、`libchrootng.so`、`libruri.so`、`libjni_cb_term.so` 由源码用 Android NDK 交叉编译（proot、chroot-ng、ruri 与 termlib 的补丁分别在 `upstream/patches/proot/`、`upstream/patches/chroot-ng/`、`upstream/patches/ruri/`、`upstream/patches/termlib/`）；`libtalloc.so` 与 `libandroid-shmem.so` 由 Termux 官方软件包生成。`prepare` 时 `tools/upstream.py` 改写产物的 ELF 条目（依赖名与库搜索路径），具体改动在应用「开源许可」页逐项说明。
+`libproot.so`、`libproot_loader.so`、`libchrootng.so`、`libruri.so`、`libjni_cb_term.so`、`libztjs.so` 由源码用 Android NDK 交叉编译（proot、chroot-ng、ruri 与 termlib 的补丁分别在 `upstream/patches/proot/`、`upstream/patches/chroot-ng/`、`upstream/patches/ruri/`、`upstream/patches/termlib/`）；`libtalloc.so` 与 `libandroid-shmem.so` 由 Termux 官方软件包生成。`prepare` 时 `tools/upstream.py` 改写产物的 ELF 条目（依赖名与库搜索路径），具体改动在应用「开源许可」页逐项说明。
 
 许可证以各包内 `usr/share/doc/<包名>/copyright` 为准：proot 的 copyright 链接到 GPL-2.0 文本，libtalloc 上游声明为 LGPL-3.0-or-later（包内 copyright 链接到 GPL-3.0 文本，LGPL-3.0 是在 GPL-3.0 上附加条款），libandroid-shmem 的 copyright 为 BSD 三条款。
 

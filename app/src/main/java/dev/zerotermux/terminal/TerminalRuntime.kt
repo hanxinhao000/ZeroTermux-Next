@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import dev.zerotermux.plugins.PluginTerminalColors
 import org.connectbot.terminal.ComposeController
@@ -192,7 +193,9 @@ internal class TerminalRuntime(
                 }
             }
             val links = streams?.links
-            val pipe = links?.let { OutputRewritePipe(it, this) { bytes -> enqueueAll(shown, bytes) } }
+            // The links run off the main thread: a frame being drawn there would otherwise hold
+            // every chunk's round trip, and a late link lets its chunk through unchanged.
+            val pipe = links?.let { OutputRewritePipe(it, this + Dispatchers.Default) { bytes -> enqueueAll(shown, bytes) } }
             outputPipe = pipe
             var rewriting = false
             try {

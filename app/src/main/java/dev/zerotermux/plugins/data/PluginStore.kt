@@ -949,6 +949,24 @@ internal class PluginStore(
         }
     }
 
+    /**
+     * The bytes of [path] in [pluginId]'s installed [version], or null when that version or
+     * file is not there: the app's JS engine runs scripts it reads here, never from an
+     * environment.
+     */
+    fun readPackageFile(pluginId: String, version: String, path: String): ByteArray? {
+        if (!SAFE_ID.matches(pluginId) || !isSafeVersionDir(version)) return null
+        val versionDir = File(File(pluginsRoot, pluginId), version)
+        val file = File(versionDir, path)
+        if (!file.toPath().normalize().startsWith(versionDir.toPath())) return null
+        return try {
+            file.takeIf { it.isFile }?.readBytes()
+        } catch (e: IOException) {
+            Log.w(TAG, "plugin file '$path' of $pluginId $version could not be read", e)
+            null
+        }
+    }
+
     private fun readDataFile(versionDir: File, path: String): String? {
         // The manifest parser already rejects escaping paths; the check repeats here because
         // this is the step that reads files.
