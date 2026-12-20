@@ -3,6 +3,11 @@
     <files-path
         name="plugin_data"
         path="plugin-data/" />
+    <!-- A plugin reads an environment's file only through a grant made for that file (see
+         environment/data/TermuxFileBroker.kt); the grant is the only way in. -->
+    <files-path
+        name="environments"
+        path="environments/" />
     <cache-path
         name="app_update"
         path="app-update/" />

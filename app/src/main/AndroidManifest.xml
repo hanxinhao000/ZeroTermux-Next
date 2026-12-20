@@ -21,6 +21,13 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
 
+    <!-- Signature permission for the plugins this app signs: the plugin file provider, the file
+         release receiver and the boot entry. Other apps cannot hold it, so they cannot reach
+         the environment's files through them. -->
+    <permission
+        android:name="dev.zerotermux.permission.PLUGIN_FILES"
+        android:protectionLevel="signature" />
+
     <!-- Package visibility (Android 11+): only the known root managers, never QUERY_ALL_PACKAGES. -->
     <queries>
         <package android:name="me.weishu.kernelsu" />
@@ -126,6 +133,31 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/hostfile_paths" />
         </provider>
+        <!-- Read-only listing of the default Termux environment's script directories for the
+             official plugins (Widget, Tasker, Boot). -->
+        <provider
+            android:name=".plugins.data.PluginFilesProvider"
+            android:authorities="${applicationId}.pluginfiles"
+            android:enabled="true"
+            android:exported="true"
+            android:readPermission="dev.zerotermux.permission.PLUGIN_FILES"
+            android:writePermission="dev.zerotermux.permission.PLUGIN_FILES" />
+        <!-- Only reached with the signature permission: a plugin reports that it has opened the
+             files of a lease, and the grants of that lease are revoked. -->
+        <receiver
+            android:name=".environment.data.TermuxFileReleaseReceiver"
+            android:exported="true"
+            android:permission="dev.zerotermux.permission.PLUGIN_FILES" />
+        <!-- The Boot plugin reports a finished boot; the scripts of the default Termux environment
+             run from here. -->
+        <receiver
+            android:name=".plugins.data.PluginTermuxBootReceiver"
+            android:exported="true"
+            android:permission="dev.zerotermux.permission.PLUGIN_FILES">
+            <intent-filter>
+                <action android:name="dev.zerotermux.action.BOOT_SCRIPTS" />
+            </intent-filter>
+        </receiver>
         <service
             android:name=".terminal.data.TerminalSessionService"
             android:exported="false"
