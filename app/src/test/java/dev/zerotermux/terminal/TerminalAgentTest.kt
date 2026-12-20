@@ -120,6 +120,23 @@ class TerminalAgentTest {
     private fun finishedScreen(command: String, outputLine: String, marker: String, code: Int = 0) =
         "user@host:~$ $command\n$outputLine\nuser@host:~$ echo ${marker}\$?\n$marker$code\nuser@host:~$ "
 
+    @Test
+    fun aStartedTaskIsActiveBeforeItsCoroutineRuns() = runBlocking {
+        val transport = FakeTransport()
+        val (agent, scope) = agent(transport, { "" })
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        try {
+            assertFalse(agent.active)
+            agent.start("task", { _, _ -> gate.await(); AgentReply.Finished(AgentText.Literal("done")) }, AiApproval.None)
+            // No wait in between: a caller checking right after start must not see the idle agent.
+            assertTrue(agent.active)
+            assertEquals(AiChatStatus.Thinking, agent.chatState.value.status)
+        } finally {
+            gate.complete(Unit)
+            scope.cancel()
+        }
+    }
+
     // region step sequencing ---------------------------------------------------
 
     @Test

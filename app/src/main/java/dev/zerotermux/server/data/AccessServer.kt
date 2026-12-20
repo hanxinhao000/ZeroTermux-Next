@@ -107,8 +107,10 @@ internal class AccessServer(
     )
 
     private val reconcileMutex = Mutex()
-    private var mcpBlocker: AccessListenerError? = null
-    private var remoteBlocker: AccessListenerError? = null
+    // Read by publishStatus on the runtime collector's thread as well as written by reconcile.
+    @Volatile private var mcpBlocker: AccessListenerError? = null
+    @Volatile private var remoteBlocker: AccessListenerError? = null
+    private val publishLock = Any()
     private var networkWatch: AutoCloseable? = null
 
     // The TLS context is rebuilt only when the configured certificate changes — a fresh
@@ -245,7 +247,10 @@ internal class AccessServer(
         return tlsContext
     }
 
-    private fun publishStatus() {
+    // Reconcile and the runtime collector both publish; without the lock a collector that read
+    // the old blocker can store its status after reconcile stored the new one, and nothing
+    // publishes again to correct it.
+    private fun publishStatus() = synchronized(publishLock) {
         val mcpSettings = mcpStore.settings.value
         val remoteConfig = remoteStore.config.value
         _status.value = AccessServerStatus(
