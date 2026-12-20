@@ -2,59 +2,9 @@ package dev.zerotermux.terminal
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TermuxViewColorsTest {
-
-    @Test
-    fun parsesTheOfficialColorForms() {
-        assertEquals(0xFFFFFFFF.toInt(), TermuxViewColors.parse("#fff"))
-        assertEquals(0xFF112233.toInt(), TermuxViewColors.parse("#112233"))
-        assertEquals(0xFF123456.toInt(), TermuxViewColors.parse("#123456"))
-        // Four digits a component scale down to eight bits, truncating like the official parser.
-        assertEquals(0xFF336699.toInt(), TermuxViewColors.parse("#333366669999"))
-        assertEquals(0xFFFF0000.toInt(), TermuxViewColors.parse("rgb:f/0/0"))
-        assertEquals(0xFF80FF00.toInt(), TermuxViewColors.parse("rgb:80/ff/00"))
-    }
-
-    @Test
-    fun rejectsMalformedColors() {
-        assertNull(TermuxViewColors.parse(""))
-        assertNull(TermuxViewColors.parse("red"))
-        assertNull(TermuxViewColors.parse("#"))
-        assertNull(TermuxViewColors.parse("#12"))
-        assertNull(TermuxViewColors.parse("#12345"))
-        assertNull(TermuxViewColors.parse("#gggggg"))
-        assertNull(TermuxViewColors.parse("#-1-1-1"))
-        assertNull(TermuxViewColors.parse("rgb:ff/ff"))
-        assertNull(TermuxViewColors.parse("#1111122222333334444"))
-    }
-
-    @Test
-    fun readsCursorAndHighPaletteEntriesOnly() {
-        val style = TermuxViewColors.fromProperties(
-            mapOf(
-                "cursor" to "#ff0000",
-                "color15" to "#111111",
-                "color16" to "#010203",
-                "color255" to "#fefefe",
-                "color256" to "#222222",
-                "color17" to "nonsense",
-                "colorx" to "#333333",
-                "foreground" to "#444444",
-            ),
-        )
-        assertEquals(0xFFFF0000.toInt(), style.cursorColor)
-        assertEquals(mapOf(16 to 0xFF010203.toInt(), 255 to 0xFFFEFEFE.toInt()), style.palette)
-    }
-
-    @Test
-    fun noEntriesMeansNoStyle() {
-        val style = TermuxViewColors.fromProperties(emptyMap())
-        assertNull(style.cursorColor)
-        assertEquals(emptyMap<Int, Int>(), style.palette)
-    }
 
     @Test
     fun xtermBaseIsTheCubeAndTheGrayRamp() {
@@ -64,6 +14,33 @@ class TermuxViewColorsTest {
         assertEquals(0xFFFFFFFF.toInt(), TermuxViewColors.xtermColor(231))
         assertEquals(0xFF080808.toInt(), TermuxViewColors.xtermColor(232))
         assertEquals(0xFFEEEEEE.toInt(), TermuxViewColors.xtermColor(255))
+    }
+
+    @Test
+    fun theSessionViewTakesTheCursorAndOnlyTheHighPaletteEntries() {
+        val style = TermuxStyle(
+            colors = TermuxColors(
+                foreground = 0xFF111111.toInt(),
+                cursor = 0xFFFF0000.toInt(),
+                palette = mapOf(1 to 0xFF010101.toInt(), 16 to 0xFF020202.toInt(), 255 to 0xFF030303.toInt()),
+            ),
+            fontPath = "/x/font.ttf",
+            properties = TermuxProperties(fullscreen = true),
+        )
+        val view = style.toSessionView(fontStamp = 7L)
+        assertEquals(true, view.properties.fullscreen)
+        assertEquals(0xFFFF0000.toInt(), view.style.cursorColor)
+        assertEquals(mapOf(16 to 0xFF020202.toInt(), 255 to 0xFF030303.toInt()), view.style.palette)
+        assertEquals("/x/font.ttf", view.style.fontFile?.path?.replace('\\', '/'))
+        assertEquals(7L, view.style.fontStamp)
+    }
+
+    @Test
+    fun noColorsFileMeansNoCursorAndNoPalette() {
+        val view = TermuxStyle().toSessionView()
+        assertEquals(null, view.style.cursorColor)
+        assertEquals(emptyMap<Int, Int>(), view.style.palette)
+        assertEquals(null, view.style.fontFile)
     }
 
     @Test

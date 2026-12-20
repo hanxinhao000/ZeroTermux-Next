@@ -72,6 +72,7 @@ import java.io.File
 import java.io.IOException
 import dev.zerotermux.terminal.CloseSessionsDialog
 import dev.zerotermux.terminal.TerminalPageTheme
+import dev.zerotermux.terminal.data.TermuxStyleReloads
 import dev.zerotermux.terminal.TermuxViewRules
 import dev.zerotermux.terminal.BuiltInSchemes
 import dev.zerotermux.common.ActionIconButton
@@ -390,6 +391,9 @@ internal fun ZeroTermuxApp(
     }
     val customColors by model.plugins.customColors.collectAsStateWithLifecycle()
     val termuxStyle by rememberTermuxStyle(environment?.id, environment?.runtime == RuntimeKind.Termux)
+    // The terminal views of Termux sessions follow the same reload as the colors above.
+    val termuxReloads by TermuxStyleReloads.revision.collectAsStateWithLifecycle()
+    LaunchedEffect(termuxReloads) { model.workspace.reloadTermuxViews() }
     val terminalColors = BuiltInSchemes.resolve(colorSelection, colorSchemes, customColors)
         .withTermuxColors(termuxStyle?.colors)
     val terminalFontSize by model.plugins.fontSize.collectAsStateWithLifecycle()

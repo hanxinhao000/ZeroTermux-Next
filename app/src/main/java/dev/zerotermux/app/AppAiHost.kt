@@ -10,7 +10,13 @@ import dev.zerotermux.ai.data.RealAi
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.ssh.data.SshSessions
+import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.data.EnvironmentListing
+import dev.zerotermux.terminal.TermuxSessionView
 import dev.zerotermux.terminal.TerminalWorkspace
+import dev.zerotermux.terminal.data.readTermuxStyle
+import dev.zerotermux.terminal.toSessionView
+import java.io.File
 import dev.zerotermux.terminal.data.RealSessions
 import dev.zerotermux.terminal.data.TerminalRenderingFile
 import java.io.IOException
@@ -63,6 +69,20 @@ internal object AppAiHost {
         }
     }
 
+    /**
+     * What the Termux environment's files say about the view of session [key], read from disk;
+     * null for a session of any other environment and for SSH sessions.
+     */
+    private fun termuxViewOfSession(app: Context, key: String): TermuxSessionView? {
+        val id = key.toLongOrNull() ?: return null
+        val snapshot = EnvironmentListing.backend(app).snapshot.value
+        val environment = snapshot.terminals.find { it.id == id }
+            ?.let { session -> snapshot.environments.find { it.id == session.environmentId } }
+        if (environment?.runtime != RuntimeKind.Termux) return null
+        val style = readTermuxStyle(app.filesDir, environment.id)
+        return style.toSessionView(style.fontPath?.let { File(it).lastModified() } ?: 0L)
+    }
+
     fun workspace(context: Context): TerminalWorkspace {
         val existing = workspaceInstance
         if (existing != null) return existing
@@ -80,6 +100,7 @@ internal object AppAiHost {
                     chatOps = client(app),
                     // Local session keys are their ids; SSH keys are not numbers and get none.
                     streams = { key -> key.toLongOrNull()?.let { RealSessions.host(app).streams(it) } },
+                    termuxView = { key -> termuxViewOfSession(app, key) },
                 ).also { ws ->
                     ws.linkAlive = { key ->
                         val session = sshSessions.records.value.find { it.id == key }

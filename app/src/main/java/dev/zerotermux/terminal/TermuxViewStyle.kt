@@ -5,8 +5,8 @@ import java.io.File
 /**
  * What `colors.properties` and `font.ttf` add to the terminal view beyond the 16 ANSI colors:
  * the cursor color, the replaced entries of the 256-color palette and a font file. Pure data so
- * the screens in the package root can use it; reading the files is `terminal/data/TermuxViewStyleFile`
- * until the style reload (TP-STYLE) takes that over behind the same type.
+ * the screens in the package root can use it; reading the files is `terminal/data/TermuxStyleFiles`
+ * what [TermuxStyle] read is handed over by [toSessionView].
  */
 data class TermuxViewStyle(
     /** ARGB of the `cursor` key; null keeps the inverted-cell cursor. */
@@ -25,61 +25,11 @@ data class TermuxSessionView(
     val style: TermuxViewStyle = TermuxViewStyle(),
 )
 
-/** Color parsing and palette building for the Termux colors file, as the official `TerminalColors.parse`. */
+/** Palette building for the entries 16 to 255 of the Termux colors file (parsing is [parseTermuxColor]). */
 internal object TermuxViewColors {
-    const val CURSOR_KEY = "cursor"
-    private const val COLOR_PREFIX = "color"
     private const val CUBE_START = 16
     private const val GRAY_START = 232
     private val CUBE_LEVELS = intArrayOf(0, 0x5F, 0x87, 0xAF, 0xD7, 0xFF)
-
-    /**
-     * `#rgb` up to `#rrrrggggbbbb` and `rgb:r/g/b` up to four digits a component, scaled to eight
-     * bits like the official parser; null for anything else.
-     */
-    fun parse(value: String): Int? {
-        val text = value.trim()
-        val initial: Int
-        val between: Int
-        when {
-            text.startsWith("#") -> { initial = 1; between = 0 }
-            text.startsWith("rgb:") -> { initial = 4; between = 1 }
-            else -> return null
-        }
-        val digits = text.length - initial - 2 * between
-        if (digits <= 0 || digits % 3 != 0) return null
-        val width = digits / 3
-        if (width !in 1..4) return null
-        val scale = 255.0 / (Math.pow(2.0, width * 4.0) - 1)
-        var at = initial
-        val parts = IntArray(3)
-        for (i in 0 until 3) {
-            val part = text.substring(at, at + width)
-            val number = part.toIntOrNull(16) ?: return null
-            if (part.any { !Character.isLetterOrDigit(it) }) return null
-            parts[i] = (number * scale).toInt()
-            at += width + between
-        }
-        if (at - between != text.length) return null
-        return (0xFF shl 24) or (parts[0] shl 16) or (parts[1] shl 8) or parts[2]
-    }
-
-    /**
-     * The cursor color and the palette entries 16 to 255 of a colors file's properties. A bad
-     * color value or an index outside 16..255 is skipped here: the 16 ANSI colors and the
-     * foreground and background are the color scheme's business, not the view's.
-     */
-    fun fromProperties(properties: Map<String, String>): TermuxViewStyle {
-        val cursor = properties[CURSOR_KEY]?.let(::parse)
-        val palette = LinkedHashMap<Int, Int>()
-        for ((key, value) in properties) {
-            if (!key.startsWith(COLOR_PREFIX)) continue
-            val index = key.removePrefix(COLOR_PREFIX).toIntOrNull() ?: continue
-            if (index !in CUBE_START..255) continue
-            palette[index] = parse(value) ?: continue
-        }
-        return TermuxViewStyle(cursorColor = cursor, palette = palette)
-    }
 
     /** xterm's color [index] 16 to 255 as libvterm builds it, the base the file's entries replace. */
     fun xtermColor(index: Int): Int {
@@ -106,3 +56,18 @@ internal object TermuxViewColors {
         return all
     }
 }
+
+/**
+ * The view of one Termux environment from what [TermuxStyle] read: the properties as they are,
+ * the cursor and the palette entries above the 16 ANSI colors (those and the foreground and
+ * background go through the color scheme), and the font file with [fontStamp] as its change time.
+ */
+fun TermuxStyle.toSessionView(fontStamp: Long = 0L): TermuxSessionView = TermuxSessionView(
+    properties = properties,
+    style = TermuxViewStyle(
+        cursorColor = colors?.cursor,
+        palette = colors?.palette.orEmpty().filterKeys { it in 16..255 },
+        fontFile = fontPath?.let(::File),
+        fontStamp = fontStamp,
+    ),
+)
