@@ -38,7 +38,7 @@ Not adopted:
 
 ### termux-am socket
 
-- Each Termux environment with a running session has an am socket at `environments/<id>/apps/com.termux/termux-am/am.sock`. The service keeps a listener up for the Termux environment of every running session (`TermuxAmSockets`), for as long as the process lives. The protocol follows the official termux-am-socket and AmSocketServer: the client sends one whole am command line (without `am`, split like a shell does), half-closes its write side and reads the reply, which is `exitCode stdout stderr `.
+- Each Termux environment with a running session has an am socket at `environments/<id>/apps/com.termux/termux-am/am.sock`. The app keeps a listener up for the Termux environment of every running session (`AppTermuxAm`, through `TermuxAmSockets`), for as long as the process lives. The protocol follows the official termux-am-socket and AmSocketServer: the client sends one whole am command line (without `am`, split like a shell does), half-closes its write side and reads the reply, which is `exitCode stdout stderr `.
 - Only processes running as this app's uid and root may connect; any other connection gets exit code 1.
 - The command's app names are first mapped by `TermuxPackageMapping.amArguments`, from `com.termux` to this app's package, and then run. The commands `start`, `start-activity`, `startservice`, `start-service`, `start-foreground-service` and `broadcast` are understood, with the options `-a -d -t -c -n -p -f`, `--es --ez --ei --el --ef --eu --ecn` and `--user`. Any other command or option is refused with exit code 1 and nothing is run in part.
 - A successful command prints `Starting: Intent { … }`; a broadcast prints `Broadcasting: …` and a service start prints `Starting service: …`.

@@ -102,11 +102,6 @@ internal class TerminalSessionService : Service() {
                         notification(sessions),
                         foregroundType,
                     )
-                    // A Termux session's commands reach the am socket of its environment, so
-                    // the socket is up before the session's shell can ask for it.
-                    RealSessions.host(this@TerminalSessionService).liveSessions().values.toSet().forEach { id ->
-                        if (environmentOf(id) != null) TermuxAmSockets.ensure(this@TerminalSessionService, filesDir, id)
-                    }
                 }
             }
         }
