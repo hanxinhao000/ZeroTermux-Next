@@ -5,7 +5,6 @@ import dev.zerotermux.runtime.ZtRootHost
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -52,7 +51,7 @@ class ZtRootFilesTest {
 
     private fun error(result: ZtRootHost.Result): ZtRootError {
         assertEquals(1, result.exitCode)
-        return assertNotNull(ZtRootError.parse(result.stderr))
+        return ZtRootError.parse(result.stderr)!!
     }
 
     private fun link(name: String, target: String) =
