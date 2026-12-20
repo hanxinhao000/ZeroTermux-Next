@@ -135,3 +135,112 @@ object TermuxPropertyKeys {
         SOFT_KEYBOARD_TOGGLE_BEHAVIOUR, VOLUME_KEYS,
     )
 }
+
+/**
+ * Derives the effective [TermuxProperties] from a loaded `termux.properties`, with the
+ * official rules of `TermuxSharedProperties`/`SharedProperties`: booleans and enum names match
+ * case-insensitively and anything else is the default; integers go through `Integer.parseInt`
+ * (no trimming) and fall back to the default when unparsable or out of range; the deprecated
+ * `use-black-ui` becomes `night-mode` only when that key is unset.
+ *
+ * [directoryUsable] answers whether a guest path is an existing, readable directory; it is a
+ * parameter because only the caller knows how a guest path maps onto the host.
+ */
+fun parseTermuxProperties(
+    properties: java.util.Properties,
+    directoryUsable: (String) -> Boolean,
+    sourcePath: String? = null,
+): TermuxProperties {
+    fun raw(key: String): String? = properties.getProperty(key)
+    fun bool(key: String, default: Boolean): Boolean = when (raw(key)?.lowercase()) {
+        "true" -> true
+        "false" -> false
+        else -> default
+    }
+    fun int(key: String, default: Int, min: Int, max: Int): Int {
+        val value = raw(key)?.toIntOrNull() ?: default
+        return if (value < min || value > max) default else value
+    }
+    fun <T> named(key: String, entries: List<T>, name: (T) -> String, default: T): T {
+        val value = raw(key)?.lowercase() ?: return default
+        return entries.firstOrNull { name(it) == value } ?: default
+    }
+    val nightRaw = raw(TermuxPropertyKeys.NIGHT_MODE) ?: raw(LEGACY_BLACK_UI)?.lowercase()?.let {
+        when (it) {
+            "true" -> TermuxNightMode.True.value
+            "false" -> TermuxNightMode.False.value
+            else -> null
+        }
+    }
+    val nightMode = nightRaw?.lowercase()?.let { v -> TermuxNightMode.entries.firstOrNull { it.value == v } }
+        ?: TermuxNightMode.System
+    val toolbar = raw(TermuxPropertyKeys.TERMINAL_TOOLBAR_HEIGHT)?.toFloatOrNull() ?: 1f
+    val workDir = raw(TermuxPropertyKeys.DEFAULT_WORKING_DIRECTORY)
+        ?.takeIf { it.isNotEmpty() && directoryUsable(it) } ?: TERMUX_PROPERTIES_HOME
+    val explicit = TermuxPropertyKeys.all.filter { properties.getProperty(it) != null }.toMutableSet()
+    // A converted use-black-ui counts as the file setting night-mode.
+    if (raw(TermuxPropertyKeys.NIGHT_MODE) == null && nightRaw != null) {
+        explicit += TermuxPropertyKeys.NIGHT_MODE
+    }
+    return TermuxProperties(
+        allowExternalApps = bool(TermuxPropertyKeys.ALLOW_EXTERNAL_APPS, false),
+        disableFileShareReceiver = bool(TermuxPropertyKeys.DISABLE_FILE_SHARE_RECEIVER, false),
+        disableFileViewReceiver = bool(TermuxPropertyKeys.DISABLE_FILE_VIEW_RECEIVER, false),
+        disableHardwareKeyboardShortcuts = bool(TermuxPropertyKeys.DISABLE_HARDWARE_KEYBOARD_SHORTCUTS, false),
+        disableTerminalSessionChangeToast = bool(TermuxPropertyKeys.DISABLE_TERMINAL_SESSION_CHANGE_TOAST, false),
+        enforceCharBasedInput = bool(TermuxPropertyKeys.ENFORCE_CHAR_BASED_INPUT, false),
+        extraKeysTextAllCaps = bool(TermuxPropertyKeys.EXTRA_KEYS_TEXT_ALL_CAPS, true),
+        hideSoftKeyboardOnStartup = bool(TermuxPropertyKeys.HIDE_SOFT_KEYBOARD_ON_STARTUP, false),
+        runTermuxAmSocketServer = bool(TermuxPropertyKeys.RUN_TERMUX_AM_SOCKET_SERVER, true),
+        terminalOnclickUrlOpen = bool(TermuxPropertyKeys.TERMINAL_ONCLICK_URL_OPEN, false),
+        ctrlSpaceWorkaround = bool(TermuxPropertyKeys.CTRL_SPACE_WORKAROUND, false),
+        fullscreen = bool(TermuxPropertyKeys.FULLSCREEN, false),
+        useFullscreenWorkaround = bool(TermuxPropertyKeys.USE_FULLSCREEN_WORKAROUND, false),
+        bellCharacter = named(TermuxPropertyKeys.BELL_CHARACTER, TermuxBell.entries, { it.value }, TermuxBell.Vibrate),
+        terminalCursorBlinkRate = int(TermuxPropertyKeys.TERMINAL_CURSOR_BLINK_RATE, 0, 100, 2000),
+        terminalCursorStyle = named(
+            TermuxPropertyKeys.TERMINAL_CURSOR_STYLE, TermuxCursorStyle.entries, { it.value }, TermuxCursorStyle.Block,
+        ),
+        deleteTmpdirFilesOlderThanDaysOnExit =
+            int(TermuxPropertyKeys.DELETE_TMPDIR_FILES_OLDER_THAN_X_DAYS_ON_EXIT, 3, -1, 100000),
+        terminalMarginHorizontal = int(TermuxPropertyKeys.TERMINAL_MARGIN_HORIZONTAL, 3, 0, 100),
+        terminalMarginVertical = int(TermuxPropertyKeys.TERMINAL_MARGIN_VERTICAL, 0, 0, 100),
+        terminalTranscriptRows = int(TermuxPropertyKeys.TERMINAL_TRANSCRIPT_ROWS, 2000, 100, 50000),
+        terminalToolbarHeight = if (toolbar < 0.4f || toolbar > 3f || toolbar.isNaN()) 1f else toolbar,
+        shortcutCreateSession = shortcutCodePoint(raw(TermuxPropertyKeys.SHORTCUT_CREATE_SESSION)),
+        shortcutNextSession = shortcutCodePoint(raw(TermuxPropertyKeys.SHORTCUT_NEXT_SESSION)),
+        shortcutPreviousSession = shortcutCodePoint(raw(TermuxPropertyKeys.SHORTCUT_PREVIOUS_SESSION)),
+        shortcutRenameSession = shortcutCodePoint(raw(TermuxPropertyKeys.SHORTCUT_RENAME_SESSION)),
+        backKey = named(TermuxPropertyKeys.BACK_KEY, TermuxBackKey.entries, { it.value }, TermuxBackKey.Back),
+        defaultWorkingDirectory = workDir,
+        extraKeys = raw(TermuxPropertyKeys.EXTRA_KEYS)?.takeIf { it.isNotEmpty() } ?: DEFAULT_EXTRA_KEYS,
+        extraKeysStyle = raw(TermuxPropertyKeys.EXTRA_KEYS_STYLE)?.takeIf { it.isNotEmpty() } ?: "default",
+        nightMode = nightMode,
+        softKeyboardToggleBehaviour = named(
+            TermuxPropertyKeys.SOFT_KEYBOARD_TOGGLE_BEHAVIOUR, TermuxSoftKeyboardToggle.entries, { it.value },
+            TermuxSoftKeyboardToggle.ShowHide,
+        ),
+        volumeKeys = named(TermuxPropertyKeys.VOLUME_KEYS, TermuxVolumeKeys.entries, { it.value }, TermuxVolumeKeys.Virtual),
+        explicitKeys = explicit,
+        sourcePath = sourcePath,
+    )
+}
+
+private const val LEGACY_BLACK_UI = "use-black-ui"
+
+/**
+ * The code point of an official `Ctrl+<key>` shortcut value (`getCodePointForSessionShortcuts`):
+ * two parts around `+`, the first `ctrl`, the second one char or one surrogate pair.
+ */
+internal fun shortcutCodePoint(value: String?): Int? {
+    if (value == null) return null
+    val parts = value.lowercase().trim().split("+")
+    if (parts.size != 2 || parts[0].trim() != "ctrl") return null
+    val input = parts[1].trim()
+    if (input.isEmpty() || input.length > 2) return null
+    val c = input[0]
+    if (!Character.isLowSurrogate(c)) return c.code
+    // Mirrors the official check, which reads the pair low-surrogate first.
+    if (input.length != 2 || Character.isHighSurrogate(input[1])) return null
+    return Character.toCodePoint(input[1], c)
+}
