@@ -877,7 +877,7 @@ class PluginScriptTest {
         // and precede the session's own binds: a later ancestor mount would cover
         // them, and a later sibling under opt/zerotermux would shadow zt.sh the
         // way PRoot's parent materialization exposed the real rootfs directory.
-        val prefixBind = "$filesDir/environments/7/usr:$prefix"
+        val prefixBind = "$filesDir/environments/7:/data/data/com.termux/files"
         val prefixBindIndex = args.indexOf(prefixBind)
         assertTrue(prefixBindIndex > 0)
         assertEquals(

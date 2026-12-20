@@ -205,7 +205,7 @@ internal fun environmentLaunchSpec(
     start: SessionStart? = null,
 ): LaunchSpec? = when (environment.runtime) {
     RuntimeKind.Termux -> {
-        writeTermuxEnvironmentFile(filesDir, environment.id, paths)
+        prepareTermuxEnvironment(filesDir, environment.id, paths)
         sessionLaunch(
             environment, null, paths,
             rootfsDir = "", homeDir = "/",
@@ -242,15 +242,18 @@ internal fun environmentLaunchSpec(
 }
 
 /**
- * Writes `$PREFIX/etc/termux/termux.env` for [id], the environment every Termux shell and
- * termux-tools script sources for the variables a session gets. Written before each launch so
- * an app update reaches the file; skipped while the prefix is not installed, because creating
- * its directories here would make an uninstalled environment look installed.
+ * Brings [id]'s Termux files up to date before a launch. The default-environment links follow
+ * whichever environment is the default, whatever is launched. The environment's own files are
+ * written only while its prefix is installed: creating them here would make an uninstalled
+ * environment look installed. `$PREFIX/etc/termux/termux.env` is rewritten so an app update
+ * reaches it, and the am socket directory exists before the first session asks for it.
  */
-private fun writeTermuxEnvironmentFile(filesDir: File, id: Long, paths: RuntimePaths) {
+private fun prepareTermuxEnvironment(filesDir: File, id: Long, paths: RuntimePaths) {
+    syncTermuxDefaultLinks(filesDir)
     if (!termuxPrefixDir(filesDir, id).isDirectory) return
     val content = termuxEnvironmentFile(termuxShellEnvironment(id, paths.termuxApp, paths.environment))
     writeIfChanged(File(termuxPrefixDir(filesDir, id), "etc/termux/termux.env"), content)
+    File(termuxEnvDir(filesDir, id), "apps/com.termux/termux-am").mkdirs()
 }
 
 /**

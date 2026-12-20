@@ -99,9 +99,8 @@ class SessionLaunchTest {
         assertEquals(filesDir, spec.workingDirectory)
         val args = spec.arguments
         val binds = bindSpecs(args)
-        // The environment's own directory is bound onto the fixed com.termux paths.
-        assertTrue(binds.contains("$filesDir/environments/7/usr:/data/data/com.termux/files/usr"))
-        assertTrue(binds.contains("$filesDir/environments/7/home:/data/data/com.termux/files/home"))
+        // The environment's own directory is the com.termux files directory; its cache is bound apart.
+        assertTrue(binds.contains("$filesDir/environments/7:/data/data/com.termux/files"))
         assertTrue(binds.contains("$filesDir/environments/7/tcache:/data/data/com.termux/cache"))
         // The probed shell becomes a login shell.
         assertEquals(termuxShell, args[args.size - 2])
@@ -172,6 +171,33 @@ class SessionLaunchTest {
             dir, specPaths(dir), environment(RuntimeKind.Termux), null,
         )
         assertFalse(File(dir, "environments/7/usr").exists())
+    }
+
+    @Test
+    fun launchLinksTheLowestInstalledTermuxEnvironmentAsTheDefault() {
+        val dir = temporaryFolder.newFolder("files")
+        for (id in listOf(3, 7)) {
+            File(dir, "environments/$id/usr/bin").mkdirs()
+            File(dir, "environments/$id/home").mkdirs()
+        }
+        environmentLaunchSpec(dir, specPaths(dir), environment(RuntimeKind.Termux), null)
+        // Environment 3 was created first, so it is the default whatever was launched.
+        assertEquals(File(dir, "environments/3/usr").path, Files.readSymbolicLink(File(dir, "usr").toPath()).toString())
+        assertEquals(File(dir, "environments/3/home").path, Files.readSymbolicLink(File(dir, "home").toPath()).toString())
+        assertEquals(File(dir, "environments/3/apps").path, Files.readSymbolicLink(File(dir, "apps").toPath()).toString())
+
+        // Once the default's prefix is gone, the next launch re-points the links to the next one.
+        File(dir, "environments/3/usr").deleteRecursively()
+        environmentLaunchSpec(dir, specPaths(dir), environment(RuntimeKind.Termux), null)
+        assertEquals(File(dir, "environments/7/usr").path, Files.readSymbolicLink(File(dir, "usr").toPath()).toString())
+    }
+
+    @Test
+    fun launchCreatesTheAmSocketDirectoryOfTheEnvironment() {
+        val dir = temporaryFolder.newFolder("files")
+        File(dir, "environments/7/usr/bin").mkdirs()
+        environmentLaunchSpec(dir, specPaths(dir), environment(RuntimeKind.Termux), null)
+        assertTrue(File(dir, "environments/7/apps/com.termux/termux-am").isDirectory)
     }
 
     @Test

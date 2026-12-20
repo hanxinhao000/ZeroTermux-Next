@@ -6,6 +6,7 @@ import dev.zerotermux.runtime.FAKE_KERNEL_RELEASE
 import dev.zerotermux.runtime.FAKE_KERNEL_VERSION
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
+import dev.zerotermux.runtime.TERMUX_FILES
 import dev.zerotermux.runtime.TERMUX_PREFIX
 
 internal const val TERMUX_HOME = "/data/data/com.termux/files/home"
@@ -19,9 +20,10 @@ internal object ProotLaunch {
 
     /**
      * Termux environment: the official prefix is used as is, and PRoot binds the
-     * environment's own directories onto the fixed com.termux paths the packages
-     * expect — [termuxDir] holds usr/, home/ and tcache/, so several Termux
-     * environments run side by side without sharing files. [program] is a guest
+     * environment's own directory onto the com.termux files directory the packages
+     * expect, so usr/, home/ and apps/ sit where the official layout keeps them, and
+     * the package cache onto the com.termux cache. Several Termux environments run
+     * side by side without sharing files. [program] is a guest
      * path inside the bound prefix. Android su paths are always passed through to
      * the kernel (see [suPassthroughPaths]). [suPath] defaults to a fresh lookup per
      * launch because su availability changes while the app runs (see [findSuPath]).
@@ -55,9 +57,11 @@ internal object ProotLaunch {
 
         val argv = mutableListOf(
             "--kill-on-exit",
-            "-b", "$termuxDir/usr:$TERMUX_PREFIX",
-            "-b", "$termuxDir/home:$TERMUX_HOME",
+            // The cache is outside the files directory, so its bind order does not matter; it
+            // comes first so the files bind is followed directly by the caller's binds, which
+            // must sit under it. The environment directory keeps the app's owner and mode.
             "-b", "$termuxDir/tcache:$TERMUX_CACHE",
+            "-b", "$termuxDir:$TERMUX_FILES",
         )
         for (bind in binds) {
             require(bind.hostPath.startsWith("/")) {
