@@ -168,7 +168,6 @@ internal class FullBackupController private constructor(private val app: Applica
             failure = e.toError()
         } finally {
             release(held)
-            FullBackupKeepAlive.stop(app)
         }
         if (failure != null) {
             discard(destination)
@@ -316,7 +315,6 @@ internal class FullBackupController private constructor(private val app: Applica
         } finally {
             secretsJson?.fill(0)
             release(held)
-            if (state.value !is FullBackupState.ImportDone) FullBackupKeepAlive.stop(app)
         }
     }
 
@@ -510,7 +508,11 @@ internal class FullBackupController private constructor(private val app: Applica
     }
 }
 
-/** Starts and stops [FullBackupService] around a run, so the process outlives the screen. */
+/**
+ * Starts [FullBackupService] for a run, so the process outlives the screen. The service stops
+ * itself when the state says the run ended: a stop sent from here can arrive before the service
+ * has called startForeground, which the system turns into a crash.
+ */
 internal object FullBackupKeepAlive {
     fun start(app: Application) {
         try {
@@ -518,9 +520,5 @@ internal object FullBackupKeepAlive {
         } catch (e: IllegalStateException) {
             Log.w("FullBackup", "the full data package service start was refused", e)
         }
-    }
-
-    fun stop(app: Application) {
-        app.stopService(Intent(app, FullBackupService::class.java))
     }
 }

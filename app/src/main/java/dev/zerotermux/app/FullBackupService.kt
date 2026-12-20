@@ -10,6 +10,13 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import dev.zerotermux.R
+import dev.zerotermux.fullbackup.FullBackupState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * Keeps the process alive while a full data package is written or restored, so leaving the page
@@ -17,6 +24,8 @@ import dev.zerotermux.R
  * starts it when a run begins and stops it when the run ends.
  */
 internal class FullBackupService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -34,7 +43,17 @@ internal class FullBackupService : Service() {
             0
         }
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+        scope.launch {
+            // Stopping here, after startForeground, is the one order the system accepts for a short run.
+            FullBackupController.get(application).state.first { !it.running() }
+            stopSelf(startId)
+        }
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
     }
 
     /** The system's data-sync budget ran out: stopping the run keeps the live data as it was. */
@@ -48,3 +67,9 @@ internal class FullBackupService : Service() {
         const val NOTIFICATION_ID = 7421
     }
 }
+
+/** A run is in progress: the page is locked and the process must stay alive. */
+private fun FullBackupState.running(): Boolean = this is FullBackupState.Exporting ||
+    this is FullBackupState.ImportReading ||
+    this is FullBackupState.Importing ||
+    this is FullBackupState.ImportDone
