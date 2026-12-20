@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
@@ -19,22 +20,26 @@ import dev.zerotermux.BuildConfig
  * ends this process only; the app sees the binding die and lets the chunk through.
  *
  * Every script gets its own runtime, limited in memory and stack, and every call a deadline
- * the engine's interrupt handler enforces. All of it runs on one thread, in arrival order,
- * which keeps each session's chunks in order without locks around the runtimes.
+ * the engine's interrupt handler enforces. Each script runs on a thread of its own, in
+ * arrival order: its chunks stay in order without locks around the runtime, and a script
+ * that runs to its deadline delays only itself, not the other plugins' links.
  */
 internal class JsEngineService : Service() {
-    private val thread = HandlerThread(TAG)
     private lateinit var messenger: Messenger
 
-    /** Script key to native runtime handle; only touched on [thread]. */
-    private val engines = HashMap<String, Long>()
+    private class Slot(val thread: HandlerThread, val handler: Handler) {
+        /** The native runtime; only touched on [thread]. */
+        var engine = 0L
+    }
+
+    /** Script key to its thread and runtime; only touched on the main thread, which routes messages. */
+    private val slots = HashMap<String, Slot>()
 
     override fun onCreate() {
         super.onCreate()
-        thread.start()
         messenger = Messenger(
-            Handler(thread.looper) { message ->
-                handle(message)
+            Handler(Looper.getMainLooper()) { message ->
+                route(message)
                 true
             },
         )
@@ -43,26 +48,47 @@ internal class JsEngineService : Service() {
     override fun onBind(intent: Intent): IBinder = messenger.binder
 
     override fun onDestroy() {
-        Handler(thread.looper).post {
-            engines.values.forEach(JsNative::destroy)
-            engines.clear()
-        }
-        thread.quitSafely()
+        slots.values.forEach(::close)
+        slots.clear()
         super.onDestroy()
     }
 
-    private fun handle(message: Message) {
-        val data = message.data
+    /** Hands [message] to its script's thread; the message is recycled once this returns, so its parts are copied. */
+    private fun route(message: Message) {
+        val data = Bundle(message.data)
+        val replyTo = message.replyTo
         val key = data.getString(JsEngineWire.KEY) ?: return
         when (message.what) {
-            JsEngineWire.LOAD -> reply(message.replyTo, JsEngineWire.LOADED, load(key, data).apply { putString(JsEngineWire.KEY, key) })
-            JsEngineWire.INVOKE -> reply(message.replyTo, JsEngineWire.ANSWER, invoke(key, data).apply { putInt(JsEngineWire.ID, data.getInt(JsEngineWire.ID)) })
-            JsEngineWire.UNLOAD -> engines.remove(key)?.let(JsNative::destroy)
+            JsEngineWire.LOAD -> {
+                val slot = slots.getOrPut(key) {
+                    val thread = HandlerThread("$TAG $key").apply { start() }
+                    Slot(thread, Handler(thread.looper))
+                }
+                slot.handler.post { reply(replyTo, JsEngineWire.LOADED, load(slot, data).apply { putString(JsEngineWire.KEY, key) }) }
+            }
+            JsEngineWire.INVOKE -> {
+                val slot = slots[key]
+                if (slot == null) {
+                    reply(replyTo, JsEngineWire.ANSWER, notLoaded().apply { putInt(JsEngineWire.ID, data.getInt(JsEngineWire.ID)) })
+                } else {
+                    slot.handler.post { reply(replyTo, JsEngineWire.ANSWER, invoke(slot, data).apply { putInt(JsEngineWire.ID, data.getInt(JsEngineWire.ID)) }) }
+                }
+            }
+            JsEngineWire.UNLOAD -> slots.remove(key)?.let(::close)
         }
     }
 
-    private fun load(key: String, data: Bundle): Bundle {
-        engines.remove(key)?.let(JsNative::destroy)
+    private fun close(slot: Slot) {
+        slot.handler.post {
+            if (slot.engine != 0L) JsNative.destroy(slot.engine)
+            slot.engine = 0L
+        }
+        slot.thread.quitSafely()
+    }
+
+    private fun load(slot: Slot, data: Bundle): Bundle {
+        if (slot.engine != 0L) JsNative.destroy(slot.engine)
+        slot.engine = 0L
         val answer = Bundle()
         val source = data.getByteArray(JsEngineWire.SOURCE)
         val name = data.getString(JsEngineWire.NAME)
@@ -74,24 +100,23 @@ internal class JsEngineService : Service() {
             JsNative.destroy(handle)
             answer.putString(JsEngineWire.ERROR, String(problem, Charsets.UTF_8))
         } else {
-            engines[key] = handle
+            slot.engine = handle
         }
         return answer
     }
 
-    private fun invoke(key: String, data: Bundle): Bundle {
-        val answer = Bundle()
-        val handle = engines[key]
+    private fun notLoaded() = Bundle().apply {
+        putString(JsEngineWire.STATUS, JsEngineWire.STATUS_ERROR)
+        putString(JsEngineWire.ERROR, "the script is not loaded")
+    }
+
+    private fun invoke(slot: Slot, data: Bundle): Bundle {
         val call = data.getByteArray(JsEngineWire.CALL)
         val bytes = data.getByteArray(JsEngineWire.BYTES)
-        if (handle == null || call == null || bytes == null) {
-            return answer.apply {
-                putString(JsEngineWire.STATUS, JsEngineWire.STATUS_ERROR)
-                putString(JsEngineWire.ERROR, "the script is not loaded")
-            }
-        }
+        if (slot.engine == 0L || call == null || bytes == null) return notLoaded()
+        val answer = Bundle()
         val begun = System.nanoTime()
-        val result = JsNative.invoke(handle, call, bytes, data.getLong(JsEngineWire.DEADLINE_MS))
+        val result = JsNative.invoke(slot.engine, call, bytes, data.getLong(JsEngineWire.DEADLINE_MS))
         val status = result[0] as String
         // The engine's own share of a link's round trip, for the latency measurement of plan E6.
         if (BuildConfig.DEBUG_TOOLS) Log.d(TAG, "invoke bytes=${bytes.size} us=${(System.nanoTime() - begun) / 1_000} $status")
