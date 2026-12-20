@@ -342,7 +342,8 @@ internal class FullBackupController private constructor(private val app: Applica
             mutableState.value = FullBackupState.ImportFailed(e.toError())
         } finally {
             secretsJson?.fill(0)
-            release(held)
+            // The restart is pending after a finished import, and the gate stays shut until the process ends.
+            if (state.value !is FullBackupState.ImportDone) release(held)
         }
     }
 
@@ -404,12 +405,14 @@ internal class FullBackupController private constructor(private val app: Applica
     private fun holdEnvironments(): Set<Long> {
         val ids = EnvironmentListing.backend(app).snapshot.value.environments.map { it.id }.toSet()
         RealSessions.host(app).blockEnvironments(ids)
+        ExportGate.beginExclusive()
         ids.forEach(ExportGate::begin)
         return ids
     }
 
     private fun release(ids: Set<Long>) {
         ids.forEach(ExportGate::end)
+        ExportGate.endExclusive()
         RealSessions.host(app).unblockEnvironments(ids)
     }
 

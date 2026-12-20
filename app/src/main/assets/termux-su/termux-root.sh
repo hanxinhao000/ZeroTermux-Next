@@ -21,7 +21,10 @@ hand_back() {
 }
 # Root processes can outlive the session and write here after the last hand-back; the
 # marker tells the app to delete this environment through su (handed back like the rest).
+# Created by root, so it is handed back at once rather than only by the walk below.
 : > "$ENV/.root-used"
+chown "$APP_ID:$APP_ID" "$ENV/.root-used"
+chcon "$CONTEXT" "$ENV/.root-used"
 hand_back
 
 # Wait for the shell even when the terminal hangs up, so the files are still handed back.

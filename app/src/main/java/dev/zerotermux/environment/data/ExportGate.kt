@@ -29,4 +29,26 @@ internal object ExportGate {
     }
 
     fun exporting(id: Long): Boolean = id in ids.value
+
+    private val exclusiveHolds = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /**
+     * True while a full data package is written or restored. It reads and then replaces the whole
+     * data directory, so no environment may be created, removed, installed or repaired meanwhile,
+     * whoever asks: a person, an MCP client, remote access or a plugin.
+     */
+    val exclusive: Boolean get() = exclusiveHolds.get() > 0
+
+    fun beginExclusive() {
+        exclusiveHolds.incrementAndGet()
+    }
+
+    fun endExclusive() {
+        exclusiveHolds.decrementAndGet()
+    }
+
+    /** Refuses a structural change to the environment list while [exclusive]. */
+    fun requireIdle() {
+        check(!exclusive) { "a full data package is being written or restored" }
+    }
 }
