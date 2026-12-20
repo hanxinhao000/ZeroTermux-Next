@@ -26,6 +26,7 @@
 
 - `name`、`purpose`（在本项目中的用途，一句说明）、`license`、`source`（上游源码地址）、`homepage`。`purpose` 与 `notes` 是同时含 `en` 与 `zh` 的对象，`list --lang` 按语言取用。
 - `kind`：`termux-package`（Termux 官方源的 .deb）、`release-asset`（GitHub release 附件）、`git-source`（按提交编译）。
+- `packaged`（可选，默认 `true`）：设为 `false` 表示该上游只作为测试对照，不随 APK 分发；它不列入 `licenses.json`，许可清单的覆盖检查跳过它。
 - `version`：锁定的版本。
 - 锁定信息按 kind：
   - `termux-package`、`release-asset` 用 `files`：每个 abi 一个条目，含 `url` 与 `sha256`。abi 用 termux-packages 的架构名；本项目只登记 `aarch64`。
