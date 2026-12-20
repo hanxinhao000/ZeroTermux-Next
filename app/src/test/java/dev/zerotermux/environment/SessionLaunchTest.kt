@@ -114,6 +114,16 @@ class SessionLaunchTest {
     }
 
     @Test
+    fun termuxSessionBindsTheAmWrapperOverAppProcess() {
+        val spec = launch(RuntimeKind.Termux, profile = null, shell = "$TERMUX_PREFIX/bin/bash")
+        val binds = bindSpecs(spec.arguments)
+        // The wrapper goes where /system/bin/app_process leads and the original stays reachable.
+        val real = java.io.File("/system/bin/app_process").canonicalPath
+        assertTrue(binds.contains("$filesDir/zerotermux/bin/zt-app-process:$real"))
+        assertTrue(binds.contains("$real:/system/bin/zt-app-process-real"))
+    }
+
+    @Test
     fun termuxSessionPutsTheSuWrapperFirstOnPath() {
         val spec = launch(RuntimeKind.Termux, profile = null, shell = "$TERMUX_PREFIX/bin/bash")
         val binds = bindSpecs(spec.arguments)

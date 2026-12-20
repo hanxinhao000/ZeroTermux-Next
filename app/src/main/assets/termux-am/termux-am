@@ -1,0 +1,15 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# `termux-am` in a ZeroTermux-Next Termux session (doc/runtime.md, "Runtime engine"). The
+# official one sends the command to the am socket server of the Termux app, which this app
+# does not run, so the command runs as am does: same arguments, same output, same mapping of
+# the target apps. Its own options, and no arguments, still reach the official script.
+case $# in
+	0) exec "$PREFIX/bin/termux-am" ;;
+	*)
+		case $1 in
+			-h|--help|--version) exec "$PREFIX/bin/termux-am" "$@" ;;
+			--am-help) exec "$PREFIX/bin/am" --help ;;
+		esac
+		;;
+esac
+exec "$PREFIX/bin/am" "$@"

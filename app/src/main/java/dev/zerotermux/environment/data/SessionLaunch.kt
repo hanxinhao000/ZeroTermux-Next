@@ -23,6 +23,7 @@ import dev.zerotermux.runtime.data.ChrootNgLaunch
 import dev.zerotermux.runtime.data.FakeProcFiles
 import dev.zerotermux.runtime.data.ProotLaunch
 import dev.zerotermux.runtime.data.TERMUX_HOME
+import dev.zerotermux.runtime.data.TermuxAm
 import dev.zerotermux.runtime.data.TermuxSu
 import dev.zerotermux.runtime.data.ZtLib
 import java.io.File
@@ -164,6 +165,7 @@ internal fun sessionLaunch(
                 // The root wrapper's variables are the host's own and stay whatever a link chose.
                 (start?.variables ?: termuxSessionEnv(environment.id, shell)) + suEnv,
                 binds = listOf(ZtLib.bind(filesDir, termux = true), TermuxSu.bind(filesDir)) +
+                    TermuxAm.binds(filesDir) +
                     SessionAdditions.get(environment.id).binds.map { ChrootBind(it.host, it.guest, it.readOnly) },
                 suPath = paths.suPath,
                 workDir = start?.workingDirectory ?: TERMUX_HOME,
