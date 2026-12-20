@@ -356,11 +356,12 @@ class AccessServerTest {
         // socket on the machine take it between two binds, which says nothing about this.
         repeat(20) {
             val lan = FakeLanSource("127.0.0.1")
-            val server = newServer(lan, mcpPort = freePort())
-            server.mcpStore.setEnabled(true)
-            server.awaitStatus { it.mcp.running }
+            // Remote access: MCP stays up on loopback without a network, so it has no such reason.
+            val server = newServer(lan, remotePort = freePort(), tlsProvider = { SSLContext.getDefault() })
+            server.remoteStore.setEnabled(true)
+            server.awaitStatus { it.remoteAccess.running }
             lan.changeTo()
-            server.awaitStatus { it.mcp.error == AccessListenerError.NoNetwork && !it.mcp.running }
+            server.awaitStatus { it.remoteAccess.error == AccessListenerError.NoNetwork && !it.remoteAccess.running }
             server.close()
         }
     }

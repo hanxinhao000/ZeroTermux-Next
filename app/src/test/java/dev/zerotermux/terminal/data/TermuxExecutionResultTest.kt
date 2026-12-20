@@ -237,7 +237,7 @@ class TermuxExecutionResultTest {
     @Test
     fun resultDirectoryInsideTheEnvironmentIsCreated() {
         val env = temporaryFolder.newFolder()
-        File(env, "home").mkdirs()
+        File(env, "files/home").mkdirs()
         val lookup = dev.zerotermux.environment.data.GuestPathLookup(env)
         val (dir, error) = resultDirectory(lookup, "/data/data/com.termux/files/home/out/deep")
         assertNull(error)
@@ -247,8 +247,8 @@ class TermuxExecutionResultTest {
     @Test
     fun resultDirectoryThatIsAFileIsRefusedWithItsPathAppended() {
         val env = temporaryFolder.newFolder()
-        File(env, "home").mkdirs()
-        File(env, "home/f").writeText("x")
+        File(env, "files/home").mkdirs()
+        File(env, "files/home/f").writeText("x")
         val (dir, error) = resultDirectory(
             dev.zerotermux.environment.data.GuestPathLookup(env), "/data/data/com.termux/files/home/f",
         )

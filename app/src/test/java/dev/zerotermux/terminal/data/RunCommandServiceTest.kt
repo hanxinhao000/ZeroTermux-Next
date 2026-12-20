@@ -94,8 +94,8 @@ class RunCommandServiceTest {
     }
 
     private fun environment(): File = temporaryFolder.newFolder("env").also {
-        File(it, "usr/bin").mkdirs()
-        File(it, "home").mkdirs()
+        File(it, "files/usr/bin").mkdirs()
+        File(it, "files/home").mkdirs()
     }
 
     @Test
@@ -118,7 +118,7 @@ class RunCommandServiceTest {
     @Test
     fun programWithoutTheRunBitGetsItAndPasses() {
         val env = environment()
-        val program = File(env, "usr/bin/tool").apply {
+        val program = File(env, "files/usr/bin/tool").apply {
             writeText("#!/bin/sh\n")
             setExecutable(false, false)
         }
@@ -129,8 +129,8 @@ class RunCommandServiceTest {
     @Test
     fun programThroughALinkInsideTheEnvironmentPasses() {
         val env = environment()
-        File(env, "usr/bin/real").writeText("x")
-        java.nio.file.Files.createSymbolicLink(File(env, "usr/bin/link").toPath(), java.nio.file.Paths.get("$files/usr/bin/real"))
+        File(env, "files/usr/bin/real").writeText("x")
+        java.nio.file.Files.createSymbolicLink(File(env, "files/usr/bin/link").toPath(), java.nio.file.Paths.get("$files/usr/bin/real"))
         assertNull(programProblem(GuestPathLookup(env), "$files/usr/bin/link"))
     }
 
@@ -138,13 +138,13 @@ class RunCommandServiceTest {
     fun workingDirectoryIsCreatedInsideTheEnvironment() {
         val env = environment()
         assertNull(workingDirectoryProblem(GuestPathLookup(env), "$files/home/new/dir"))
-        assertTrue(File(env, "home/new/dir").isDirectory)
+        assertTrue(File(env, "files/home/new/dir").isDirectory)
     }
 
     @Test
     fun workingDirectoryThatIsAFileIsRefused() {
         val env = environment()
-        File(env, "home/file").writeText("x")
+        File(env, "files/home/file").writeText("x")
         val error = workingDirectoryProblem(GuestPathLookup(env), "$files/home/file")
         assertEquals(154, error?.code)
         assertEquals("Non-directory file found at working directory path \"$files/home/file\".", error?.message)

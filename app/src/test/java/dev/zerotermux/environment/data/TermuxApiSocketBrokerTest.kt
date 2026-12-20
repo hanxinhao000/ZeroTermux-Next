@@ -252,7 +252,7 @@ class TermuxApiSocketBrokerTest {
 
     @Test
     fun aSocketFileInsideTheEnvironmentIsConnectedAtTheHostFile() {
-        val run = File(env, "usr/var/run").apply { mkdirs() }
+        val run = File(env, "files/usr/var/run").apply { mkdirs() }
         val socketFile = File(run, "api.sock").apply { writeText("") }
         forwarded(call(output = "/data/data/com.termux/files/usr/var/run/api.sock", input = null))
         connect()
