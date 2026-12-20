@@ -241,6 +241,18 @@ class SyncEngineTest {
         assertEquals(listOf("remote"), localKeys.map { it.key.id })
     }
 
+    /** Answers each pending plan or conflict request, local side first, until [job] ends. */
+    private suspend fun answerUntilDone(job: kotlinx.coroutines.Deferred<*>) {
+        while (!job.isCompleted) {
+            engine.plan.value?.let { engine.confirmPlan() }
+            engine.conflicts.value?.let { request ->
+                engine.resolveConflicts(request.conflicts.associate { it.key to SyncConflictChoice.Local })
+            }
+            delay(5)
+        }
+        job.await()
+    }
+
     private suspend fun restore() {
         coroutineScope {
             lastPlan = null
@@ -604,18 +616,18 @@ class SyncEngineTest {
 
         coroutineScope {
             val job = async { engine.syncNow() }
-            val firstPlan = engine.plan.filterNotNull().first()
+            engine.plan.filterNotNull().first()
 
             // The device's config changes while the confirmation waits.
             localConfig = config(hostsJson(host("h1"), host("h3")))
             engine.confirmPlan()
 
-            // The sync merges again and asks again.
-            // The flow goes null and straight to the next value; a StateFlow collector may never
-            // see the null in between, so wait for a value that is not the first one.
-            engine.plan.filterNotNull().first { it !== firstPlan }
-            engine.confirmPlan()
-            job.await()
+            // The sync merges again and asks again. The second plan equals the first, and a
+            // StateFlow does not emit an equal value to a collector that missed the null in
+            // between, so the second prompt cannot be waited for: answer whatever is pending
+            // until the run ends. An answer to a stale prompt is a no-op. That the change was
+            // merged is checked by the final state below.
+            answerUntilDone(job)
         }
 
         assertEquals(SyncOutcome.Synced, engine.status.value.outcome)
@@ -675,11 +687,9 @@ class SyncEngineTest {
             localConfig = config(hostsJson(host("h1", name = "local"), host("h2", name = "added")))
             engine.resolveConflicts(firstConflicts.conflicts.associate { it.key to SyncConflictChoice.Local })
 
-            // The flow goes null and straight to the next value; a StateFlow collector may never
-            // see the null in between, so wait for a value that is not the first one.
-            val secondConflicts = engine.conflicts.filterNotNull().first { it !== firstConflicts }
-            engine.resolveConflicts(secondConflicts.conflicts.associate { it.key to SyncConflictChoice.Local })
-            job.await()
+            // The second request equals the first, which a StateFlow does not emit again to a
+            // collector that missed the null in between: answer until the run ends instead.
+            answerUntilDone(job)
         }
 
         assertEquals(SyncOutcome.Synced, engine.status.value.outcome)
