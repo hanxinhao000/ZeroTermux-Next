@@ -1,8 +1,8 @@
 diff --git a/lib/src/main/cpp/Terminal.cpp b/lib/src/main/cpp/Terminal.cpp
-index 388aa18..ebfb437 100644
+index dd8d337..41bf5db 100644
 --- a/lib/src/main/cpp/Terminal.cpp
 +++ b/lib/src/main/cpp/Terminal.cpp
-@@ -335,8 +335,7 @@ int Terminal::setPaletteColors(const uint32_t* colors, int count) {
+@@ -341,8 +341,7 @@ int Terminal::setPaletteColors(const uint32_t* colors, int count) {
          return -1;
      }
  
@@ -12,7 +12,7 @@ index 388aa18..ebfb437 100644
  
      for (int i = 0; i < colorCount; i++) {
          VTermColor vtColor;
-@@ -1219,14 +1218,14 @@ Java_org_connectbot_terminal_TerminalNative_nativeSetPaletteColors(JNIEnv* env,
+@@ -1279,14 +1278,14 @@ Java_org_connectbot_terminal_TerminalNative_nativeSetPaletteColors(JNIEnv* env,
      auto* term = reinterpret_cast<Terminal*>(ptr);
      Terminal::CallbackScope scope(*term, env, callbacks);
  
@@ -31,24 +31,25 @@ index 388aa18..ebfb437 100644
      return term->setPaletteColors(palette, count);
  }
 diff --git a/lib/src/main/cpp/libvterm/src/pen.c b/lib/src/main/cpp/libvterm/src/pen.c
-index d65abd2..fdd6292 100644
+index 365dd57..071af1b 100644
 --- a/lib/src/main/cpp/libvterm/src/pen.c
 +++ b/lib/src/main/cpp/libvterm/src/pen.c
-@@ -66,6 +66,10 @@ static bool lookup_colour_palette(const VTermState *state, long index, VTermColo
-     // Normal 8 colours or high intensity - parse as palette 0
-     return lookup_colour_ansi(state, index, col);
+@@ -71,6 +71,11 @@ static bool lookup_colour_palette(const VTermState *state, long index, VTermColo
+     *col = state->termux.palette_ext[index - 16];
+     return true;
    }
 +  else if(index >= 16 && index < 256 && state->palette_overridden[index]) {
++    // Set by the host; below OSC 4 so that OSC 104 resets to the host's colour.
 +    *col = state->palette_override[index];
 +    return true;
 +  }
    else if(index >= 16 && index < 232) {
      // 216-colour cube
      index -= 16;
-@@ -259,6 +263,10 @@ void vterm_state_set_palette_color(VTermState *state, int index, const VTermColo
- {
-   if(index >= 0 && index < 16)
+@@ -281,6 +286,10 @@ void vterm_state_set_palette_color(VTermState *state, int index, const VTermColo
      state->colors[index] = *col;
+     state->termux.base_palette[index] = *col;
+   }
 +  else if(index >= 16 && index < 256) {
 +    state->palette_override[index] = *col;
 +    state->palette_overridden[index] = 1;
@@ -57,10 +58,10 @@ index d65abd2..fdd6292 100644
  
  void vterm_state_convert_color_to_rgb(const VTermState *state, VTermColor *col)
 diff --git a/lib/src/main/cpp/libvterm/src/vterm_internal.h b/lib/src/main/cpp/libvterm/src/vterm_internal.h
-index 03129de..2403418 100644
+index 6361a12..796189e 100644
 --- a/lib/src/main/cpp/libvterm/src/vterm_internal.h
 +++ b/lib/src/main/cpp/libvterm/src/vterm_internal.h
-@@ -142,6 +142,9 @@ struct VTermState
+@@ -170,6 +170,9 @@ struct VTermState
    VTermColor default_fg;
    VTermColor default_bg;
    VTermColor colors[16]; // Store the 8 ANSI and the 8 ANSI high-brights only
@@ -179,10 +180,10 @@ index 1bd26b4..229cee1 100644
                          terminalInversion.draw(drawContext.canvas.nativeCanvas) {
                              drawContent()
 diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
-index 9bd8522..727180a 100644
+index a53095d..c6f23ab 100644
 --- a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
-@@ -840,7 +840,8 @@ internal class TerminalEmulatorImpl(
+@@ -869,7 +869,8 @@ internal class TerminalEmulatorImpl(
          require(ansiColors.size >= 16) {
              "ANSI palette must contain 16 colors"
          }
@@ -314,7 +315,7 @@ index d5520d1..6fbdbb6 100644
      var lead = col.coerceIn(0, (line.cells.size - 1).coerceAtLeast(0))
      while (lead > 0 && line.cells.width(lead) == 0) lead--
 diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt b/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt
-index 39cdecc..72ee1d4 100644
+index 602b9c4..f4d7fb1 100644
 --- a/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt
 @@ -165,17 +165,16 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
