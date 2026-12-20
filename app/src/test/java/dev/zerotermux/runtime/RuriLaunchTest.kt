@@ -14,7 +14,6 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import dev.zerotermux.verify.runTestProcess
 
 class RuriLaunchTest {
 
@@ -421,12 +420,13 @@ class RuriLaunchTest {
         assertEquals("/system/bin/su", spec.executable)
         assertEquals(filesDir, spec.workingDirectory)
         // ruri -U unmounts in the same global namespace the launch used; the
-        // root shell then removes the root-owned umounted marker ruri drops.
+        // root shell then removes the root-owned umounted marker ruri drops, with
+        // our program rather than a toybox rm, and keeps ruri's exit status.
         assertEquals(listOf("--mount-master"), spec.arguments)
         assertEquals(
             "'$nld/libruri.so' -U $rootfs\n" +
                 "s=\$?\n" +
-                "rm -f $rootfs/.ruri_umounted\n" +
+                "'$nld/libztroot.so' rm-tree $rootfs/.ruri_umounted\n" +
                 "exit \$s\n",
             spec.stdinScript,
         )
@@ -438,7 +438,7 @@ class RuriLaunchTest {
         assertEquals(
             "'$nld/libruri.so' -U '/data/my envs/debian/rootfs'\n" +
                 "s=\$?\n" +
-                "rm -f '/data/my envs/debian/rootfs/.ruri_umounted'\n" +
+                "'$nld/libztroot.so' rm-tree '/data/my envs/debian/rootfs/.ruri_umounted'\n" +
                 "exit \$s\n",
             spec.stdinScript,
         )
@@ -545,135 +545,11 @@ class RuriLaunchTest {
     }
 
     @Test
-    fun unmountedSpecMatchesMountsUnderEverySpelling() {
-        // The su-side check must refuse mounts recorded through any alias of
-        // the environment directory, not only the canonical spelling.
-        val spec = ChrootLaunch.unmountedSpec(
-            paths(),
-            "/data/user/0/dev.zerotermux/files/environments/4/rootfs",
-            "exit 0",
-        )
-        val script = spec.stdinScript.orEmpty()
-        assertTrue(script.contains("\"/files/environments/4/rootfs\""))
-        assertTrue(script.contains("\"/files/environments/4/rootfs/\""))
-    }
-
-    // endregion
-
-    // region mountGuardScript
-
-    /**
-     * Runs the generated guard plus a marker command through the real sh: the
-     * marker file exists exactly when the guard let the script continue, which
-     * is the contract every su spec relies on — refuse means nothing after the
-     * guard runs.
-     */
-    private fun runGuard(directory: String, mounts: File): Pair<Int, File> {
-        val marker = File(temporaryFolder.root, "guard-ran-${System.nanoTime()}")
-        val script = ChrootLaunch.mountGuardScript(directory, mounts.path) +
-            "touch ${ChrootLaunch.shellQuote(marker.path)}\n"
-        val result = runTestProcess(listOf("/bin/sh", "-c", script), mergeStderr = true)
-            ?: error("/bin/sh did not start")
-        return result.exitCode to marker
-    }
-
-    private fun mountsFixture(text: String): File =
-        File(temporaryFolder.root, "mounts-${System.nanoTime()}").apply { writeText(text) }
-
-    @Test
-    fun `mount guard refuses a mount at the directory itself`() {
-        val dir = temporaryFolder.newFolder("rootfs")
-        val mounts = mountsFixture("tmpfs ${dir.canonicalPath} tmpfs rw,relatime 0 0\n")
-        val (exit, marker) = runGuard(dir.path, mounts)
-        assertTrue(exit != 0)
-        assertFalse(marker.exists())
-    }
-
-    @Test
-    fun `mount guard refuses a mount under the directory`() {
-        val dir = temporaryFolder.newFolder("rootfs")
-        val mounts = mountsFixture(
-            "tmpfs ${dir.canonicalPath}/sdcard fuse rw,relatime 0 0\n" +
-                "tmpfs /other tmpfs rw,relatime 0 0\n",
-        )
-        val (exit, marker) = runGuard(dir.path, mounts)
-        assertTrue(exit != 0)
-        assertFalse(marker.exists())
-    }
-
-    @Test
-    fun `mount guard matches the octal-escaped spelling`() {
-        // /proc/mounts writes space as \040; a directory whose canonical path
-        // contains one must still be caught, or a spaced env dir reads clean.
-        val dir = temporaryFolder.newFolder("my env")
-        val escaped = ChrootLaunch.procMountsEscape(dir.canonicalPath)
-        val mounts = mountsFixture("tmpfs $escaped/proc proc rw,relatime 0 0\n")
-        val (exit, marker) = runGuard(dir.path, mounts)
-        assertTrue(exit != 0)
-        assertFalse(marker.exists())
-    }
-
-    @Test
-    fun `mount guard matches aliased spellings by path tail`() {
-        // Mount propagation records the same tree under every alias of the app
-        // directory; only the tail below them is common to all spellings.
-        val dir = File(temporaryFolder.root, "files/environments/4/rootfs")
-        dir.mkdirs()
-        val mounts = mountsFixture(
-            "fuse /data/user/0/other.pkg/files/environments/4/rootfs/sdcard fuse rw 0 0\n",
-        )
-        val (exit, marker) = runGuard(dir.path, mounts)
-        assertTrue(exit != 0)
-        assertFalse(marker.exists())
-    }
-
-    @Test
-    fun `mount guard resolves a symlinked directory`() {
-        assumeTrue(
-            "symlinks need a POSIX filesystem",
-            FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
-        )
-        val real = temporaryFolder.newFolder("real")
-        val link = File(temporaryFolder.root, "link")
-        Files.createSymbolicLink(link.toPath(), real.toPath())
-        val mounts = mountsFixture("tmpfs ${real.canonicalPath}/proc proc rw 0 0\n")
-        val (exit, marker) = runGuard(link.path, mounts)
-        assertTrue(exit != 0)
-        assertFalse(marker.exists())
-    }
-
-    @Test
-    fun `mount guard lets unrelated and sibling mounts through`() {
-        val dir = File(temporaryFolder.root, "files/environments/4/rootfs")
-        dir.mkdirs()
-        val canon = dir.canonicalPath
-        val mounts = mountsFixture(
-            "/dev/block/dm-4 / ext4 ro,relatime 0 0\n" +
-                "tmpfs $canon-sibling/proc tmpfs rw 0 0\n" +
-                "tmpfs ${canon}2/data tmpfs rw 0 0\n" +
-                "tmpfs /data/user/0/other.pkg/files/environments/40/rootfs/proc tmpfs rw 0 0\n",
-        )
-        val (exit, marker) = runGuard(dir.path, mounts)
-        assertEquals(0, exit)
-        assertTrue(marker.exists())
-    }
-
-    @Test
-    fun `mount guard refuses when the mounts table is unreadable`() {
-        val dir = temporaryFolder.newFolder("rootfs")
-        val missing = File(temporaryFolder.root, "no-such-mounts")
-        val (exit, marker) = runGuard(dir.path, missing)
-        assertTrue(exit != 0)
-        assertFalse(marker.exists())
-    }
-
-    @Test
-    fun `mount guard lets an empty mounts table through`() {
-        val dir = temporaryFolder.newFolder("rootfs")
-        val mounts = mountsFixture("")
-        val (exit, marker) = runGuard(dir.path, mounts)
-        assertEquals(0, exit)
-        assertTrue(marker.exists())
+    fun guardSpecRunsOneGuardInTheMountMasterNamespace() {
+        val spec = ChrootLaunch.guardSpec(paths(), rootfs)!!
+        assertEquals(listOf("--mount-master"), spec.arguments)
+        assertEquals("exec '$nld/libztroot.so' guard $rootfs\n", spec.stdinScript)
+        assertEquals(null, ChrootLaunch.guardSpec(paths().copy(suPath = null), rootfs))
     }
 
     // endregion
@@ -741,52 +617,24 @@ class RuriLaunchTest {
     // region recoverSpec
 
     @Test
-    fun recoverSpecRunsInTheMountMasterNamespace() {
+    fun recoverSpecRunsTheProgramInTheMountMasterNamespace() {
         val spec = ChrootLaunch.recoverSpec(paths(), rootfs)
         assertEquals("/system/bin/su", spec.executable)
         assertEquals(listOf("--mount-master"), spec.arguments)
         assertEquals(paths().environment, spec.environment)
-        assertTrue(spec.stdinScript.orEmpty().isNotEmpty())
+        // Everything the old script did — the /proc/<pid>/root kill, the alias-aware
+        // mount sweep with octal decoding, the immutable-bit clearing — is the
+        // program's job, tested against it in ZtRootRecoverTest.
+        assertEquals("exec '$nld/libztroot.so' recover $rootfs\n", spec.stdinScript)
     }
 
     @Test
-    fun recoverSpecKillsProcessesRootedAtTheRootfs() {
-        // ruri -U exits before its process sweep when .rurienv is corrupt, so
-        // recovery finds container processes the way ruri's own fallback does:
-        // /proc/<pid>/root resolving to the container directory.
-        val script = ChrootLaunch.recoverSpec(paths(), rootfs).stdinScript.orEmpty()
-        assertTrue(script.contains("/proc/[0-9]*/root"))
-        assertTrue(script.contains("readlink -f"))
-        assertTrue(script.contains("""[ "${'$'}target" = $rootfs ]"""))
-        assertTrue(script.contains("kill -9"))
-    }
-
-    @Test
-    fun recoverSpecUnmountsEverySpellingUnderTheRootfs() {
-        // The mount sweep must see the same aliases unmountedSpec does —
-        // /data/user/0 and /data_mirror spellings carry the same mounts.
-        val script = ChrootLaunch.recoverSpec(paths(), rootfs).stdinScript.orEmpty()
-        assertTrue(script.contains("/proc/mounts"))
-        assertTrue(script.contains("umount"))
-        assertTrue(script.contains("""*"/files/envs/debian/rootfs""""))
-        assertTrue(script.contains("""*"/files/envs/debian/rootfs/"*"""))
-    }
-
-    @Test
-    fun recoverSpecDecodesOctalEscapesBeforeUnmounting() {
-        // /proc/mounts writes space/tab/newline/backslash as \NNN; umount needs
-        // the real path, so the script decodes the field before calling it.
-        val script = ChrootLaunch.recoverSpec(paths(), rootfs).stdinScript.orEmpty()
-        assertTrue(script.contains("printf '%b"))
-    }
-
-    @Test
-    fun recoverSpecRemovesTheTrackingFiles() {
-        // .rurienv is immutable once written; recovery strips the flag before rm,
-        // and takes the .ruri_umounted marker with it.
-        val script = ChrootLaunch.recoverSpec(paths(), rootfs).stdinScript.orEmpty()
-        assertTrue(script.contains("chattr -i $rootfs/${ChrootLaunch.RURI_ENV_FILE}"))
-        assertTrue(script.contains("$rootfs/.ruri_umounted"))
+    fun recoverSpecNormalizesTheRootfs() {
+        assertEquals(
+            "exec '$nld/libztroot.so' recover $rootfs\n",
+            ChrootLaunch.recoverSpec(paths(), "$rootfs/").stdinScript,
+        )
+        expectIllegalArgument { ChrootLaunch.recoverSpec(paths(), "relative/rootfs") }
     }
 
     // endregion
@@ -797,20 +645,13 @@ class RuriLaunchTest {
     fun teardownProbeSpecRefusesWhileTheTrackingFileExists() {
         // ruri deletes .rurienv itself on a successful -U; a surviving file means
         // the unmount never ran, so the probe must fail on it even with clean mounts.
+        // One program run checks both, the mounts under every alias spelling first.
         val spec = ChrootLaunch.teardownProbeSpec(paths(), rootfs)
-        val script = spec.stdinScript.orEmpty()
-        assertTrue(script.contains("/proc/mounts"))
-        assertTrue(script.contains("[ ! -f $rootfs/${ChrootLaunch.RURI_ENV_FILE} ]"))
-        // The file check runs only after the mount scan passed.
-        assertTrue(script.indexOf(".rurienv") > script.indexOf("done < /proc/mounts"))
-    }
-
-    @Test
-    fun teardownProbeSpecMatchesAliasedMounts() {
-        val spec = ChrootLaunch.teardownProbeSpec(paths(), rootfs)
-        val script = spec.stdinScript.orEmpty()
-        assertTrue(script.contains("""*"/files/envs/debian/rootfs""""))
-        assertTrue(script.contains("""*"/files/envs/debian/rootfs/"*"""))
+        assertEquals(listOf("--mount-master"), spec.arguments)
+        assertEquals(
+            "exec '$nld/libztroot.so' guard --guard $rootfs --absent $rootfs/${ChrootLaunch.RURI_ENV_FILE}\n",
+            spec.stdinScript,
+        )
     }
 
     // endregion

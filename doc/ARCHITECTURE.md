@@ -29,7 +29,7 @@ app/                 Android 应用（目前唯一的模块）
   src/main/
     AndroidManifest.xml
     java/dev/zerotermux/   Kotlin 源码，按功能分包，见下一节
-    cpp/                       原生代码：libztpty.so 本地伪终端，terminal/data/PtyProcess 经 JNI 调用
+    cpp/                       原生代码：libztpty.so 本地伪终端（terminal/data/PtyProcess 经 JNI 调用）；ztroot/ 是 root 小程序 libztroot.so 的源码（`prepare` 静态编译，runtime/data/ZtRoot 经 su 调用）
     jniLibs/                   运行核心原生库（prepare 生成，不入库）
     res/                       文案（values、values-zh 及按译表生成的 values-fr/-in/-ja/-ko）、深色资源（values-night）、图标、快捷方式、语言配置
     assets/                    开源许可清单 licenses.json 与各许可证文本（licenses/）

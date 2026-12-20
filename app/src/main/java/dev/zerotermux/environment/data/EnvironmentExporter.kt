@@ -25,6 +25,7 @@ import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.ChrootNgLaunch
 import dev.zerotermux.runtime.data.ProotLaunch
 import dev.zerotermux.runtime.data.ZtLib
+import dev.zerotermux.runtime.data.ZtRoot
 import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.feedStdinScript
@@ -539,11 +540,19 @@ internal class EnvironmentExporter(
                 // the groups to real hard links — the state a chroot rootfs is meant
                 // to be in anyway; PRoot and chroot-ng resolve the groups inside their
                 // engines, so only this runtime needs the host-side pass.
+                val relinkOperations = ChrootHardlinks.plan(rootfs)
+                val relinkList = File(filesDir, "export-$id-relink.list")
+                scratch += relinkList
                 val script = buildString {
-                    ChrootHardlinks.plan(rootfs).takeIf { it.isNotEmpty() }?.let { append(it) }
+                    if (relinkOperations.isNotEmpty()) {
+                        relinkList.writeBytes(ChrootHardlinks.encode(relinkOperations))
+                        append(ZtRoot.commandLine(suPaths, ZtRoot.Command("relink", listOf(relinkList.path))))
+                        append(" || exit $?\n")
+                    }
                     append(
                         chrootExportScript(
-                            envDir, tops, members, guestLibExclude, socketsRaw, socketsXcl, rootfs,
+                            envDir, tops, members, guestLibExclude, socketsRaw, socketsXcl,
+                            ZtRoot.commandLine(suPaths, ZtRoot.Command("guard", listOf(rootfs.path))),
                         ),
                     )
                 }
@@ -715,14 +724,18 @@ internal class EnvironmentExporter(
  * after tar so skipped sockets land in the export log behind tar's own diagnostics;
  * a find or awk failure aborts before tar runs rather than packing a socket blind.
  *
- * Between the socket scan and tar sits the /proc/mounts guard: the plan-time
- * mountsUnder verdict alone leaves a window for a mount to land before the pack
+ * Between the socket scan and tar sits the mount guard (`ztroot guard`, [guardCommand]): the
+ * plan-time mountsUnder verdict alone leaves a window for a mount to land before the pack
  * starts, and whatever it holds — same-device binds included, which no tar option
  * excludes — would be archived. The guard re-takes that verdict inside su,
  * immediately before tar, and fails honestly instead. su keeps the app's mount
  * view — the namespace tar reads through — so the guard sees exactly what the
- * packer would cross; it is the shared ChrootLaunch.mountGuardScript, only the
- * mounts file and the guarded directory differ from the chown/rm checks.
+ * packer would cross; it is the same program check the chown and delete passes run.
+ *
+ * tar is pinned to the option subset every toybox version the app meets accepts, checked on
+ * Android 10 (0.8.0) and 16 (0.8.12): `-cf -`, `-X`, `--exclude=` and member names, with
+ * the directory changed by the script's own `cd`. Nothing else is passed: `--null`,
+ * `--sort`, `--selinux` and `--strip-components` do not exist on the older one.
  */
 internal fun chrootExportScript(
     envDir: File,
@@ -731,7 +744,7 @@ internal fun chrootExportScript(
     guestLibExclude: String,
     socketsRaw: File,
     socketsXcl: File,
-    rootfs: File,
+    guardCommand: String,
 ): String = buildString {
     append("cd ").append(ChrootLaunch.shellQuote(envDir.path)).append('\n')
     if (tops.isEmpty()) {
@@ -748,7 +761,7 @@ internal fun chrootExportScript(
         .append(ChrootLaunch.shellQuote(socketsRaw.path))
         .append(" > ").append(ChrootLaunch.shellQuote(socketsXcl.path))
         .append(" || exit $?").append('\n')
-    append(ChrootLaunch.mountGuardScript(rootfs.path))
+    append(guardCommand).append(" || exit $?\n")
     append("tar --exclude=").append(ChrootLaunch.shellQuote(guestLibExclude))
         .append(" -X ").append(ChrootLaunch.shellQuote(socketsXcl.path))
         .append(" -cf -")

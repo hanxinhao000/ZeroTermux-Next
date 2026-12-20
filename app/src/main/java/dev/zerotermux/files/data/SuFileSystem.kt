@@ -7,19 +7,18 @@ import dev.zerotermux.files.FileKind
 import dev.zerotermux.files.FileOperationException
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
+import dev.zerotermux.runtime.ZtRootError
 import dev.zerotermux.runtime.data.ChrootLaunch
+import dev.zerotermux.runtime.data.ZtRoot
 import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.feedStdinScript
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.charset.StandardCharsets
-import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
@@ -97,24 +96,14 @@ internal class SuFileSystem private constructor(
 
     override suspend fun list(directory: String): List<FileEntry> {
         val normalized = normalizeOrThrow(directory)
-        val paths = requireSuPaths()
-        val script = when (mode) {
-            Mode.Phone -> SuScripts.listPhone(normalized)
-            is Mode.Chroot -> SuScripts.listChroot(mode.rootfs, normalized)
-        }
-        val result = runner.run(ChrootLaunch.suScriptSpec(paths, script, mountMaster = true), DEFAULT_TIMEOUT_MS)
+        val result = runner.run(rootSpec("ls", normalized), DEFAULT_TIMEOUT_MS)
         ensureSuSuccess(result)
         return parseListOutput(normalized, result.stdout)
     }
 
     override suspend fun stat(path: String): FileEntry? {
         val normalized = normalizeOrThrow(path)
-        val paths = requireSuPaths()
-        val script = when (mode) {
-            Mode.Phone -> SuScripts.statPhone(normalized)
-            is Mode.Chroot -> SuScripts.statChroot(mode.rootfs, normalized)
-        }
-        val result = runner.run(ChrootLaunch.suScriptSpec(paths, script, mountMaster = true), DEFAULT_TIMEOUT_MS)
+        val result = runner.run(rootSpec("stat", normalized), DEFAULT_TIMEOUT_MS)
         ensureSuSuccess(result)
         return parseStatOutput(normalized, result.stdout)
     }
@@ -125,13 +114,7 @@ internal class SuFileSystem private constructor(
         if (normalized == "/") {
             throw FileOperationException(FileFailure.AlreadyExists, "root already exists")
         }
-        val paths = requireSuPaths()
-        val script = when (mode) {
-            Mode.Phone -> SuScripts.makeDirectoryPhone(normalized)
-            is Mode.Chroot -> SuScripts.makeDirectoryChroot(mode.rootfs, normalized)
-        }
-        val result = runner.run(ChrootLaunch.suScriptSpec(paths, script, mountMaster = true), DEFAULT_TIMEOUT_MS)
-        ensureSuSuccess(result)
+        ensureSuSuccess(runner.run(rootSpec("mkdir", normalized), DEFAULT_TIMEOUT_MS))
     }
 
     override suspend fun rename(path: String, target: String) {
@@ -144,20 +127,9 @@ internal class SuFileSystem private constructor(
         if (dst == "/") {
             throw FileOperationException(FileFailure.AlreadyExists, "target is root")
         }
-        val paths = requireSuPaths()
-        val hostSrc = resolveHostPathForGuard(paths, src)
-        // Guard probe distinguishes an active mount under the source from other failures.
-        val probeSpec = ChrootLaunch.unmountedSpec(paths, hostSrc, "exit 0")
-        val probeResult = runner.run(probeSpec, DEFAULT_TIMEOUT_MS)
-        checkMountGuardOutcome(probeResult)
-
-        val renameScript = when (mode) {
-            Mode.Phone -> SuScripts.renamePhone(src, dst)
-            is Mode.Chroot -> SuScripts.renameChroot(mode.rootfs, src, dst)
-        }
-        val spec = ChrootLaunch.unmountedSpec(paths, hostSrc, renameScript)
-        val result = runner.run(spec, DEFAULT_TIMEOUT_MS)
-        ensureSuSuccess(result, mountGuardError = true)
+        // The program checks for mounts at or under the source in its own mount namespace
+        // before it moves anything, so the verdict and the move are one process.
+        ensureSuSuccess(runner.run(rootSpec("rename", "--guard-source", src, dst), DEFAULT_TIMEOUT_MS))
     }
 
     override suspend fun delete(path: String, onRemoved: (String) -> Unit) {
@@ -167,15 +139,16 @@ internal class SuFileSystem private constructor(
             throw FileOperationException(FileFailure.MountPoint, "cannot delete root")
         }
         val paths = requireSuPaths()
-        val hostTarget = resolveHostPathForGuard(paths, normalized)
-        val probeSpec = ChrootLaunch.unmountedSpec(paths, hostTarget, "exit 0")
-        val probeResult = runner.run(probeSpec, DEFAULT_TIMEOUT_MS)
-        checkMountGuardOutcome(probeResult)
-
-        val deleteScript = SuScripts.deleteProtected(hostTarget)
-        val deleteSpec = ChrootLaunch.unmountedSpec(paths, hostTarget, deleteScript)
-        val result = runner.run(deleteSpec, DELETE_TIMEOUT_MS)
-        ensureSuSuccess(result, mountGuardError = true)
+        // The device path is resolved by its own call because rm-tree takes real paths;
+        // --exist makes a missing target an error instead of a silent success.
+        val resolved = runner.run(rootSpec("resolve", "--exist", normalized), DEFAULT_TIMEOUT_MS)
+        ensureSuSuccess(resolved)
+        val hostTarget = resolved.stdout.toString(StandardCharsets.UTF_8).trimEnd('\u0000')
+        val deleteSpec = ZtRoot.spec(
+            paths,
+            ZtRoot.Command("rm-tree", listOf(hostTarget), guards = listOf(hostTarget)),
+        ) ?: throw FileOperationException(FileFailure.PermissionDenied, "su not found")
+        ensureSuSuccess(runner.run(deleteSpec, DELETE_TIMEOUT_MS))
         onRemoved(normalized.substringAfterLast('/'))
     }
 
@@ -185,27 +158,12 @@ internal class SuFileSystem private constructor(
         if (normalized == "/") {
             throw FileOperationException(FileFailure.AlreadyExists, "cannot replace root with link")
         }
-        val paths = requireSuPaths()
-        val script = when (mode) {
-            Mode.Phone -> SuScripts.makeLinkPhone(normalized, target)
-            is Mode.Chroot -> SuScripts.makeLinkChroot(mode.rootfs, normalized, target)
-        }
-        val result = runner.run(ChrootLaunch.suScriptSpec(paths, script, mountMaster = true), DEFAULT_TIMEOUT_MS)
-        ensureSuSuccess(result)
+        ensureSuSuccess(runner.run(rootSpec("symlink", target, normalized), DEFAULT_TIMEOUT_MS))
     }
 
     override suspend fun read(path: String, sink: suspend (ByteArray, Int) -> Unit): Long {
         val normalized = normalizeOrThrow(path)
-        val paths = requireSuPaths()
-        val script = when (mode) {
-            Mode.Phone -> SuScripts.readPhone(normalized)
-            is Mode.Chroot -> SuScripts.readChroot(mode.rootfs, normalized)
-        }
-        val result = runner.streamRead(
-            ChrootLaunch.suScriptSpec(paths, script, mountMaster = true),
-            STREAM_IDLE_TIMEOUT_MS,
-            sink,
-        )
+        val result = runner.streamRead(rootSpec("read", normalized), STREAM_IDLE_TIMEOUT_MS, sink)
         if (!result.spawned || result.timedOut) {
             throw FileOperationException(FileFailure.PermissionDenied, result.spawnError ?: "su failed or timed out")
         }
@@ -225,37 +183,13 @@ internal class SuFileSystem private constructor(
         if (normalized == "/") {
             throw FileOperationException(FileFailure.Failed, "cannot write root")
         }
-        val paths = requireSuPaths()
-        val token = UUID.randomUUID().toString().replace("-", "").take(16)
-        val script = when (mode) {
-            Mode.Phone -> SuScripts.writePhone(normalized, executable, token)
-            is Mode.Chroot -> SuScripts.writeChroot(mode.rootfs, normalized, executable, token)
-        }
-        val cleanupScript = when (mode) {
-            Mode.Phone -> SuScripts.cleanupWriteTempPhone(normalized, token)
-            is Mode.Chroot -> SuScripts.cleanupWriteTempChroot(mode.rootfs, normalized, token)
-        }
+        val options = if (executable) arrayOf("--exec") else emptyArray()
         try {
-            val result = runner.streamWrite(
-                ChrootLaunch.suScriptSpec(paths, script, mountMaster = true),
-                STREAM_IDLE_TIMEOUT_MS,
-                source,
-            )
+            // The program removes its temporary file itself when the framed input ends
+            // early, so a cancelled upload needs no cleanup call from here.
+            val result = runner.streamWrite(rootSpec("write", *options, normalized), STREAM_IDLE_TIMEOUT_MS, source)
             ensureSuSuccess(result)
-        } catch (c: CancellationException) {
-            withContext(NonCancellable) {
-                runner.run(ChrootLaunch.suScriptSpec(paths, cleanupScript, mountMaster = true), DEFAULT_TIMEOUT_MS)
-            }
-            throw c
-        } catch (e: FileOperationException) {
-            withContext(NonCancellable) {
-                runner.run(ChrootLaunch.suScriptSpec(paths, cleanupScript, mountMaster = true), DEFAULT_TIMEOUT_MS)
-            }
-            throw e
         } catch (e: IOException) {
-            withContext(NonCancellable) {
-                runner.run(ChrootLaunch.suScriptSpec(paths, cleanupScript, mountMaster = true), DEFAULT_TIMEOUT_MS)
-            }
             throw FileOperationException(FileFailure.Failed, e.message ?: "write failed", e)
         }
     }
@@ -274,42 +208,22 @@ internal class SuFileSystem private constructor(
         return paths
     }
 
-    private suspend fun resolveHostPathForGuard(paths: RuntimePaths, normalizedGuest: String): String {
-        return when (mode) {
-            Mode.Phone -> normalizedGuest
-            is Mode.Chroot -> {
-                val script = SuScripts.resolveHostPathChroot(mode.rootfs, normalizedGuest)
-                val result = runner.run(ChrootLaunch.suScriptSpec(paths, script, mountMaster = true), DEFAULT_TIMEOUT_MS)
-                ensureSuSuccess(result)
-                val resolved = result.stdout.toString(StandardCharsets.UTF_8).trimEnd('\n', '\u0000')
-                if (!isInsideRootfs(mode.rootfs, resolved)) {
-                    throw FileOperationException(FileFailure.NotFound, "path leaves rootfs")
-                }
-                resolved
-            }
+    /** su running `libztroot.so <command> [--root rootfs] <arguments>`, in the mount-master namespace. */
+    private fun rootSpec(command: String, vararg arguments: String): LaunchSpec {
+        val paths = requireSuPaths()
+        val rootArguments = when (mode) {
+            Mode.Phone -> emptyList()
+            is Mode.Chroot -> listOf("--root", mode.rootfs)
         }
+        return ZtRoot.spec(paths, ZtRoot.Command(command, rootArguments + arguments))
+            ?: throw FileOperationException(FileFailure.PermissionDenied, "su not found")
     }
 
-    private fun checkMountGuardOutcome(result: SuCommandResult) {
+    private fun ensureSuSuccess(result: SuCommandResult) {
         if (!result.spawned || result.timedOut) {
             throw FileOperationException(FileFailure.PermissionDenied, result.spawnError ?: "su failed or timed out")
         }
         if (result.exitCode != 0) {
-            if (isSuRejection(result.stderr)) {
-                throw FileOperationException(FileFailure.PermissionDenied, "su denied")
-            }
-            throw FileOperationException(FileFailure.MountPoint, "mount point under target")
-        }
-    }
-
-    private fun ensureSuSuccess(result: SuCommandResult, mountGuardError: Boolean = false) {
-        if (!result.spawned || result.timedOut) {
-            throw FileOperationException(FileFailure.PermissionDenied, result.spawnError ?: "su failed or timed out")
-        }
-        if (result.exitCode != 0) {
-            if (mountGuardError && result.stderr.contains("Mounts remain under")) {
-                throw FileOperationException(FileFailure.MountPoint, "mount point under target")
-            }
             throw mapFailure(result.exitCode, result.stderr)
         }
     }
@@ -461,9 +375,6 @@ internal class SuFileSystem private constructor(
 
         private fun normalizeOrThrow(path: String): String = normalizeDisplayPath(path)
 
-        internal fun isInsideRootfs(rootfs: String, hostPath: String): Boolean =
-            hostPath == rootfs || hostPath.startsWith("$rootfs/")
-
         internal fun splitNulTokens(bytes: ByteArray): List<ByteArray> {
             if (bytes.isEmpty()) return emptyList()
             val out = ArrayList<ByteArray>()
@@ -505,392 +416,28 @@ internal class SuFileSystem private constructor(
             )
         }
 
-        internal fun isSuRejection(stderr: String): Boolean {
-            val lower = stderr.lowercase()
-            if (lower.isBlank()) return true
-            return "not allowed to su" in lower ||
-                "su:" in lower ||
-                "permission denied" in lower && "stat:" !in lower && "rm:" !in lower &&
-                "mv:" !in lower && "mkdir:" !in lower && "ln:" !in lower &&
-                "cat:" !in lower && "cd:" !in lower && "chown:" !in lower && "chmod:" !in lower
-        }
-
+        /**
+         * The failure for a non-zero exit of the program: its own error line says what
+         * happened; without one su refused the program or never ran it, and a usage error
+         * (status 2) is a bug in the caller.
+         */
         internal fun mapFailure(exitCode: Int?, stderr: String): FileOperationException {
-            val lower = stderr.lowercase()
+            val error = ZtRootError.parse(stderr)
+                ?: return if (exitCode == 2) {
+                    FileOperationException(FileFailure.Failed, "usage")
+                } else {
+                    FileOperationException(FileFailure.PermissionDenied, "su refused the program")
+                }
             val failure = when {
-                isSuRejection(stderr) && exitCode != 0 &&
-                    "no such file" !in lower &&
-                    "file exists" !in lower &&
-                    "read-only file system" !in lower &&
-                    "no space" !in lower -> FileFailure.PermissionDenied
-                "no such file" in lower || "not a directory" in lower -> FileFailure.NotFound
-                "file exists" in lower -> FileFailure.AlreadyExists
-                "permission denied" in lower || "read-only file system" in lower -> FileFailure.PermissionDenied
-                "no space" in lower -> FileFailure.NoSpace
+                error.mountsRemain -> FileFailure.MountPoint
+                error.errno == "ENOENT" || error.errno == "ENOTDIR" -> FileFailure.NotFound
+                error.errno == "EEXIST" -> FileFailure.AlreadyExists
+                error.errno == "EACCES" || error.errno == "EPERM" || error.errno == "EROFS" -> FileFailure.PermissionDenied
+                error.errno == "ENOSPC" || error.errno == "EDQUOT" -> FileFailure.NoSpace
                 else -> FileFailure.Failed
             }
-            return FileOperationException(failure, failure.name)
+            return FileOperationException(failure, "${error.errno} at ${error.step}")
         }
-    }
-}
-
-/**
- * Pure shell-script builders for [SuFileSystem]. All paths and names are single-quote escaped.
- */
-internal object SuScripts {
-
-    fun singleQuote(arg: String): String = "'" + arg.replace("'", "'\\''") + "'"
-
-    /**
-     * Resolves a guest path inside [rootfs] following container symlink semantics:
-     * absolute symlink targets map back to [rootfs], and `..` never escapes `/`.
-     * Sets `_RG_GUEST` and `_RG_HOST` without spawning subshells so trailing newlines
-     * in link targets are preserved.
-     */
-    private const val RESOLVE_GUEST_FN = """
-resolve_guest() {
-  _rg_rootfs="$1"
-  _rg_raw="$2"
-  _rg_follow="$3"
-  _rg_old_ifs="${'$'}IFS"
-  case "$-" in
-    *f*) _rg_noglob=1 ;;
-    *) _rg_noglob=0 ;;
-  esac
-  set -f
-  _rg_cur=""
-  _rg_hops=0
-  IFS=/
-  set -- ${'$'}_rg_raw
-  while [ "${'$'}#" -gt 0 ]; do
-    _rg_seg="$1"
-    shift
-    case "${'$'}_rg_seg" in
-      ""|".") continue ;;
-      "..")
-        if [ -n "${'$'}_rg_cur" ] && [ ! -d "${'$'}_rg_rootfs${'$'}_rg_cur" ]; then
-          IFS="${'$'}_rg_old_ifs"; [ "${'$'}_rg_noglob" = 0 ] && set +f
-          printf 'No such file or directory\n' >&2
-          return 1
-        fi
-        _rg_cur="${'$'}{_rg_cur%/*}"
-        continue ;;
-    esac
-    _rg_next="${'$'}_rg_cur/${'$'}_rg_seg"
-    _rg_host="${'$'}_rg_rootfs${'$'}_rg_next"
-    if [ "${'$'}#" -gt 0 ] || [ "${'$'}_rg_follow" = "1" ]; then
-      if [ -L "${'$'}_rg_host" ]; then
-        _rg_hops=$((_rg_hops + 1))
-        if [ "${'$'}_rg_hops" -gt 40 ]; then
-          IFS="${'$'}_rg_old_ifs"; [ "${'$'}_rg_noglob" = 0 ] && set +f
-          printf 'Too many levels of symbolic links\n' >&2
-          return 1
-        fi
-        _rg_tgt=$(readlink -- "${'$'}_rg_host" 2>/dev/null; printf x) || {
-          IFS="${'$'}_rg_old_ifs"; [ "${'$'}_rg_noglob" = 0 ] && set +f
-          printf 'No such file or directory\n' >&2
-          return 1
-        }
-        _rg_tgt="${'$'}{_rg_tgt%?x}"
-        if [ -z "${'$'}_rg_tgt" ]; then
-          IFS="${'$'}_rg_old_ifs"; [ "${'$'}_rg_noglob" = 0 ] && set +f
-          printf 'No such file or directory\n' >&2
-          return 1
-        fi
-        case "${'$'}_rg_tgt" in
-          /*) _rg_cur="" ;;
-        esac
-        IFS=/
-        set -- ${'$'}_rg_tgt "$@"
-        continue
-      fi
-    fi
-    _rg_cur="${'$'}_rg_next"
-  done
-  [ -z "${'$'}_rg_cur" ] && _rg_cur="/"
-  _RG_GUEST="${'$'}_rg_cur"
-  if [ "${'$'}_rg_cur" = "/" ]; then
-    _RG_HOST="${'$'}_rg_rootfs"
-  else
-    _RG_HOST="${'$'}_rg_rootfs${'$'}_rg_cur"
-  fi
-  IFS="${'$'}_rg_old_ifs"; [ "${'$'}_rg_noglob" = 0 ] && set +f
-  return 0
-}
-"""
-
-    fun listPhone(directory: String): String {
-        val dirQ = singleQuote(directory)
-        return """
-            cd -- $dirQ || exit $?
-            cat /proc/mounts || exit 1
-            printf '\0'
-            for f in * .*; do
-              [ "${'$'}f" = . ] || [ "${'$'}f" = .. ] && continue
-              [ -e "${'$'}f" ] || [ -L "${'$'}f" ] || continue
-              meta=$(stat -c '%f|%s|%Y' -- "${'$'}f" 2>/dev/null) || continue
-              printf '%s\0' "${'$'}meta"
-              printf '%s\0' "${'$'}f"
-              if [ -L "${'$'}f" ]; then
-                readlink -z -- "${'$'}f" 2>/dev/null || printf '\0'
-                [ -d "${'$'}f" ] && printf '1\0' || printf '0\0'
-              fi
-            done
-        """.trimIndent() + "\n"
-    }
-
-    fun listChroot(rootfs: String, directory: String): String {
-        val rootQ = singleQuote(rootfs)
-        val dirQ = singleQuote(directory)
-        return RESOLVE_GUEST_FN + """
-            resolve_guest $rootQ $dirQ 1 || exit 1
-            _list_guest="${'$'}_RG_GUEST"
-            _list_host="${'$'}_RG_HOST"
-            [ -d "${'$'}_list_host" ] || { printf 'Not a directory\n' >&2; exit 1; }
-            cd -- "${'$'}_list_host" || exit $?
-            cat /proc/mounts || exit 1
-            printf '\0'
-            for f in * .*; do
-              [ "${'$'}f" = . ] || [ "${'$'}f" = .. ] && continue
-              [ -e "${'$'}f" ] || [ -L "${'$'}f" ] || continue
-              meta=$(stat -c '%f|%s|%Y' -- "${'$'}f" 2>/dev/null) || continue
-              printf '%s\0' "${'$'}meta"
-              printf '%s\0' "${'$'}f"
-              if [ -L "${'$'}f" ]; then
-                readlink -z -- "${'$'}f" 2>/dev/null || printf '\0'
-                if [ "${'$'}_list_guest" = "/" ]; then
-                  _child_guest="/${'$'}f"
-                else
-                  _child_guest="${'$'}_list_guest/${'$'}f"
-                fi
-                if resolve_guest $rootQ "${'$'}_child_guest" 1 2>/dev/null && [ -d "${'$'}_RG_HOST" ]; then
-                  printf '1\0'
-                else
-                  printf '0\0'
-                fi
-              fi
-            done
-        """.trimIndent() + "\n"
-    }
-
-    fun statPhone(path: String): String {
-        val pathQ = singleQuote(path)
-        return """
-            cat /proc/mounts || exit 1
-            printf '\0'
-            if [ ! -e $pathQ ] && [ ! -L $pathQ ]; then
-              exit 0
-            fi
-            meta=$(stat -c '%f|%s|%Y' -- $pathQ) || exit $?
-            printf '%s\0' "${'$'}meta"
-            if [ -L $pathQ ]; then
-              readlink -z -- $pathQ 2>/dev/null || printf '\0'
-              [ -d $pathQ ] && printf '1\0' || printf '0\0'
-            fi
-        """.trimIndent() + "\n"
-    }
-
-    fun statChroot(rootfs: String, path: String): String {
-        val rootQ = singleQuote(rootfs)
-        val pathQ = singleQuote(path)
-        return RESOLVE_GUEST_FN + """
-            cat /proc/mounts || exit 1
-            printf '\0'
-            if ! resolve_guest $rootQ $pathQ 0 2>/dev/null; then
-              exit 0
-            fi
-            _st_guest="${'$'}_RG_GUEST"
-            _st_host="${'$'}_RG_HOST"
-            if [ ! -e "${'$'}_st_host" ] && [ ! -L "${'$'}_st_host" ]; then
-              exit 0
-            fi
-            meta=$(stat -c '%f|%s|%Y' -- "${'$'}_st_host") || exit $?
-            printf '%s\0' "${'$'}meta"
-            if [ -L "${'$'}_st_host" ]; then
-              readlink -z -- "${'$'}_st_host" 2>/dev/null || printf '\0'
-              if resolve_guest $rootQ "${'$'}_st_guest" 1 2>/dev/null && [ -d "${'$'}_RG_HOST" ]; then
-                printf '1\0'
-              else
-                printf '0\0'
-              fi
-            fi
-        """.trimIndent() + "\n"
-    }
-
-    fun resolveHostPathChroot(rootfs: String, path: String): String {
-        val rootQ = singleQuote(rootfs)
-        val pathQ = singleQuote(path)
-        return RESOLVE_GUEST_FN + """
-            resolve_guest $rootQ $pathQ 0 || exit 1
-            printf '%s\n' "${'$'}_RG_HOST"
-        """.trimIndent() + "\n"
-    }
-
-    fun makeDirectoryPhone(path: String): String {
-        val pathQ = singleQuote(path)
-        return "mkdir -- $pathQ\n"
-    }
-
-    fun makeDirectoryChroot(rootfs: String, path: String): String {
-        val parent = parentPath(path)
-        val name = path.substringAfterLast('/')
-        val rootQ = singleQuote(rootfs)
-        val parentQ = singleQuote(parent)
-        val nameQ = singleQuote(name)
-        return RESOLVE_GUEST_FN + """
-            resolve_guest $rootQ $parentQ 1 || exit 1
-            [ -d "${'$'}_RG_HOST" ] || { printf 'No such file or directory\n' >&2; exit 1; }
-            mkdir -- "${'$'}_RG_HOST"/$nameQ
-        """.trimIndent() + "\n"
-    }
-
-    fun renamePhone(src: String, dst: String): String {
-        val srcQ = singleQuote(src)
-        val dstQ = singleQuote(dst)
-        return """
-            [ -e $srcQ ] || [ -L $srcQ ] || { printf 'No such file or directory\n' >&2; exit 1; }
-            if [ -e $dstQ ] || [ -L $dstQ ]; then
-              printf 'File exists\n' >&2
-              exit 1
-            fi
-            mv -- $srcQ $dstQ
-        """.trimIndent()
-    }
-
-    fun renameChroot(rootfs: String, src: String, dst: String): String {
-        val srcParent = parentPath(src)
-        val srcName = src.substringAfterLast('/')
-        val dstParent = parentPath(dst)
-        val dstName = dst.substringAfterLast('/')
-        val rootQ = singleQuote(rootfs)
-        return RESOLVE_GUEST_FN + """
-            resolve_guest $rootQ ${singleQuote(srcParent)} 1 || exit 1
-            _src_dir="${'$'}_RG_HOST"
-            [ -d "${'$'}_src_dir" ] || { printf 'No such file or directory\n' >&2; exit 1; }
-            _src="${'$'}_src_dir"/${singleQuote(srcName)}
-            [ -e "${'$'}_src" ] || [ -L "${'$'}_src" ] || { printf 'No such file or directory\n' >&2; exit 1; }
-            resolve_guest $rootQ ${singleQuote(dstParent)} 1 || exit 1
-            _dst_dir="${'$'}_RG_HOST"
-            [ -d "${'$'}_dst_dir" ] || { printf 'No such file or directory\n' >&2; exit 1; }
-            _dst="${'$'}_dst_dir"/${singleQuote(dstName)}
-            if [ -e "${'$'}_dst" ] || [ -L "${'$'}_dst" ]; then
-              printf 'File exists\n' >&2
-              exit 1
-            fi
-            mv -- "${'$'}_src" "${'$'}_dst"
-        """.trimIndent()
-    }
-
-    fun deleteProtected(hostTarget: String): String {
-        val targetQ = singleQuote(hostTarget)
-        return """
-            [ -e $targetQ ] || [ -L $targetQ ] || { printf 'No such file or directory\n' >&2; exit 1; }
-            rm -rf -- $targetQ || exit $?
-            if [ -e $targetQ ] || [ -L $targetQ ]; then
-              printf 'Permission denied\n' >&2
-              exit 1
-            fi
-        """.trimIndent()
-    }
-
-    fun makeLinkPhone(path: String, target: String): String =
-        "ln -s -- ${singleQuote(target)} ${singleQuote(path)}\n"
-
-    fun makeLinkChroot(rootfs: String, path: String, target: String): String {
-        val parent = parentPath(path)
-        val name = path.substringAfterLast('/')
-        return RESOLVE_GUEST_FN + """
-            resolve_guest ${singleQuote(rootfs)} ${singleQuote(parent)} 1 || exit 1
-            [ -d "${'$'}_RG_HOST" ] || { printf 'No such file or directory\n' >&2; exit 1; }
-            ln -s -- ${singleQuote(target)} "${'$'}_RG_HOST"/${singleQuote(name)}
-        """.trimIndent() + "\n"
-    }
-
-    fun readPhone(path: String): String {
-        val pathQ = singleQuote(path)
-        return """
-            [ -e $pathQ ] || { printf 'No such file or directory\n' >&2; exit 1; }
-            [ ! -d $pathQ ] || { printf 'Is a directory\n' >&2; exit 1; }
-            exec cat -- $pathQ
-        """.trimIndent() + "\n"
-    }
-
-    fun readChroot(rootfs: String, path: String): String =
-        RESOLVE_GUEST_FN + """
-            resolve_guest ${singleQuote(rootfs)} ${singleQuote(path)} 1 || exit 1
-            [ -e "${'$'}_RG_HOST" ] || { printf 'No such file or directory\n' >&2; exit 1; }
-            [ ! -d "${'$'}_RG_HOST" ] || { printf 'Is a directory\n' >&2; exit 1; }
-            exec cat -- "${'$'}_RG_HOST"
-        """.trimIndent() + "\n"
-
-    fun writePhone(path: String, executable: Boolean, token: String): String {
-        val parent = parentPath(path)
-        val name = path.substringAfterLast('/')
-        val parentQ = singleQuote(parent)
-        val targetQ = singleQuote(path)
-        val tmpQ = singleQuote(if (parent == "/") "/.zt-tmp-$token" else "$parent/.zt-tmp-$token")
-        val chmodFlag = if (executable) "u+x" else "u-x"
-        // Wrapped in { ...; } so sh parses the entire script block before emitting READY,
-        // ensuring sh's stdin buffer is empty when binary payload bytes arrive for cat.
-        return """
-            {
-              [ -d $parentQ ] || { printf 'No such file or directory\n' >&2; exit 1; }
-              [ ! -d $targetQ ] || { printf 'Is a directory\n' >&2; exit 1; }
-              : > $tmpQ || exit $?
-              printf 'READY\n'
-              if ! cat > $tmpQ; then
-                rm -f -- $tmpQ
-                exit 1
-              fi
-              _owner=$(stat -c '%u:%g' -- $parentQ 2>/dev/null)
-              if [ -n "${'$'}_owner" ]; then
-                chown "${'$'}_owner" -- $tmpQ 2>/dev/null || true
-              fi
-              chmod $chmodFlag -- $tmpQ || { rm -f -- $tmpQ; exit 1; }
-              mv -f -- $tmpQ $targetQ || { rm -f -- $tmpQ; exit 1; }
-            }
-        """.trimIndent() + "\n"
-    }
-
-    fun writeChroot(rootfs: String, path: String, executable: Boolean, token: String): String {
-        val parent = parentPath(path)
-        val name = path.substringAfterLast('/')
-        val rootQ = singleQuote(rootfs)
-        val parentQ = singleQuote(parent)
-        val nameQ = singleQuote(name)
-        val chmodFlag = if (executable) "u+x" else "u-x"
-        return "{\n" + RESOLVE_GUEST_FN + """
-              resolve_guest $rootQ $parentQ 1 || exit 1
-              _w_dir="${'$'}_RG_HOST"
-              [ -d "${'$'}_w_dir" ] || { printf 'No such file or directory\n' >&2; exit 1; }
-              _w_target="${'$'}_w_dir"/$nameQ
-              [ ! -d "${'$'}_w_target" ] || { printf 'Is a directory\n' >&2; exit 1; }
-              _w_tmp="${'$'}_w_dir/.zt-tmp-$token"
-              : > "${'$'}_w_tmp" || exit $?
-              printf 'READY\n'
-              if ! cat > "${'$'}_w_tmp"; then
-                rm -f -- "${'$'}_w_tmp"
-                exit 1
-              fi
-              chown 0:0 -- "${'$'}_w_tmp" || { rm -f -- "${'$'}_w_tmp"; exit 1; }
-              chmod $chmodFlag -- "${'$'}_w_tmp" || { rm -f -- "${'$'}_w_tmp"; exit 1; }
-              mv -f -- "${'$'}_w_tmp" "${'$'}_w_target" || { rm -f -- "${'$'}_w_tmp"; exit 1; }
-            }
-        """.trimIndent() + "\n"
-    }
-
-    fun cleanupWriteTempPhone(path: String, token: String): String {
-        val parent = parentPath(path)
-        val tmp = if (parent == "/") "/.zt-tmp-$token" else "$parent/.zt-tmp-$token"
-        return "rm -f -- ${singleQuote(tmp)}\n"
-    }
-
-    fun cleanupWriteTempChroot(rootfs: String, path: String, token: String): String {
-        val parent = parentPath(path)
-        return RESOLVE_GUEST_FN + """
-            resolve_guest ${singleQuote(rootfs)} ${singleQuote(parent)} 1 2>/dev/null || exit 0
-            rm -f -- "${'$'}_RG_HOST/.zt-tmp-$token"
-        """.trimIndent() + "\n"
     }
 }
 
@@ -1010,11 +557,15 @@ internal object ProcessSuCommandRunner : SuCommandRunner {
             val ready = readLineFromStream(process.inputStream)
             if (ready == "READY") {
                 try {
+                    // The program takes length-prefixed chunks and commits only after the
+                    // empty one, so an upload that dies half way never replaces the file.
                     source { buf, len ->
                         if (len > 0) {
+                            stdin.write(frameHeader(len))
                             stdin.write(buf, 0, len)
                         }
                     }
+                    stdin.write(frameHeader(0))
                     stdin.flush()
                 } finally {
                     try {
@@ -1047,6 +598,9 @@ internal object ProcessSuCommandRunner : SuCommandRunner {
             }
         }
     }
+
+    private fun frameHeader(length: Int): ByteArray =
+        byteArrayOf((length ushr 24).toByte(), (length ushr 16).toByte(), (length ushr 8).toByte(), length.toByte())
 
     private fun startProcess(spec: LaunchSpec): Process? = try {
         ProcessBuilder(listOf(spec.executable) + spec.arguments).apply {

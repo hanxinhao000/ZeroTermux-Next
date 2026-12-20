@@ -55,6 +55,12 @@ internal data class LaunchSpec(
      * guest path a new session starts in; engines that report none leave it empty.
      */
     val directoryBinds: List<ChrootBind> = emptyList(),
+    /**
+     * Path of libztroot.so on specs that go through su. Callers that must follow or end
+     * the engine as root (the plugin runner's exec-record and kill-session) run it from
+     * the same su, and the app cannot look into a root process itself.
+     */
+    val rootProgram: String? = null,
 )
 
 /** Paths and host facts the launch builders need, all supplied by the caller. */

@@ -16,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 class SuFileSystemTest {
 
@@ -28,14 +29,6 @@ class SuFileSystemTest {
         environment = mapOf("PATH" to "/system/bin"),
         termuxApp = TEST_TERMUX_APP,
     )
-
-    @Test
-    fun singleQuoteEscapesQuotesNewlinesAndSpaces() {
-        assertEquals("'hello world'", SuScripts.singleQuote("hello world"))
-        assertEquals("'it'\\''s'", SuScripts.singleQuote("it's"))
-        assertEquals("'line1\nline2'", SuScripts.singleQuote("line1\nline2"))
-        assertEquals("''", SuScripts.singleQuote(""))
-    }
 
     @Test
     fun normalizeDisplayPathClampsDotDotAtRoot() {
@@ -146,16 +139,46 @@ class SuFileSystemTest {
         assertTrue(entries[0].mountPoint)
     }
 
+    private fun error(errno: String, step: String = "open") =
+        "ztroot-error cmd=x step=$step errno=$errno subject=/x message=text\n"
+
     @Test
-    fun failureMappingCoversSuAndCommandErrors() {
-        assertEquals(FileFailure.NotFound, SuFileSystem.mapFailure(1, "stat: '/x': No such file or directory").failure)
-        assertEquals(FileFailure.AlreadyExists, SuFileSystem.mapFailure(1, "mkdir: '/x': File exists").failure)
-        assertEquals(FileFailure.PermissionDenied, SuFileSystem.mapFailure(1, "cat: '/x': Permission denied").failure)
-        assertEquals(FileFailure.PermissionDenied, SuFileSystem.mapFailure(1, "rm: Read-only file system").failure)
-        assertEquals(FileFailure.NoSpace, SuFileSystem.mapFailure(1, "cat: write error: No space left on device").failure)
-        assertEquals(FileFailure.Failed, SuFileSystem.mapFailure(1, "mv: invalid cross-device link").failure)
-        assertEquals(FileFailure.PermissionDenied, SuFileSystem.mapFailure(1, "su: uid 10214 not allowed to su").failure)
+    fun failureMappingFollowsTheProgramsErrnoName() {
+        assertEquals(FileFailure.NotFound, SuFileSystem.mapFailure(1, error("ENOENT")).failure)
+        assertEquals(FileFailure.NotFound, SuFileSystem.mapFailure(1, error("ENOTDIR")).failure)
+        assertEquals(FileFailure.AlreadyExists, SuFileSystem.mapFailure(1, error("EEXIST", "create")).failure)
+        assertEquals(FileFailure.PermissionDenied, SuFileSystem.mapFailure(1, error("EACCES")).failure)
+        assertEquals(FileFailure.PermissionDenied, SuFileSystem.mapFailure(1, error("EROFS")).failure)
+        assertEquals(FileFailure.PermissionDenied, SuFileSystem.mapFailure(1, error("EPERM")).failure)
+        assertEquals(FileFailure.NoSpace, SuFileSystem.mapFailure(1, error("ENOSPC", "write")).failure)
+        assertEquals(FileFailure.NoSpace, SuFileSystem.mapFailure(1, error("EDQUOT", "write")).failure)
+        assertEquals(FileFailure.Failed, SuFileSystem.mapFailure(1, error("EXDEV", "rename")).failure)
+        assertEquals(FileFailure.Failed, SuFileSystem.mapFailure(1, error("ELOOP", "resolve")).failure)
+        assertEquals(FileFailure.Failed, SuFileSystem.mapFailure(1, error("EISDIR")).failure)
+    }
+
+    @Test
+    fun theWordsOfTheSystemMessageDoNotDecideTheFailure() {
+        // toybox's mv once blamed a missing source on a read-only file system; the program's
+        // errno name is the only thing read.
+        val line = "ztroot-error cmd=rename step=stat errno=ENOENT subject=/x message=Read-only file system\n"
+        assertEquals(FileFailure.NotFound, SuFileSystem.mapFailure(1, line).failure)
+    }
+
+    @Test
+    fun theMountGuardMapsToMountPoint() {
+        val line = "ztroot-error cmd=rm-tree step=mounts errno=EBUSY subject=/r message=Mounts remain under /r\n"
+        assertEquals(FileFailure.MountPoint, SuFileSystem.mapFailure(1, line).failure)
+        // The same errno at another step is an ordinary failure.
+        assertEquals(FileFailure.Failed, SuFileSystem.mapFailure(1, error("EBUSY", "unlink")).failure)
+    }
+
+    @Test
+    fun withoutAnErrorLineSuRefusedTheProgram() {
         assertEquals(FileFailure.PermissionDenied, SuFileSystem.mapFailure(1, "").failure)
+        assertEquals(FileFailure.PermissionDenied, SuFileSystem.mapFailure(1, "su: uid 10214 not allowed to su").failure)
+        assertEquals(FileFailure.PermissionDenied, SuFileSystem.mapFailure(127, "inaccessible or not found").failure)
+        assertEquals(FileFailure.Failed, SuFileSystem.mapFailure(2, "usage: ztroot ls").failure)
     }
 
     @Test
@@ -188,25 +211,101 @@ class SuFileSystemTest {
         expectSuspendFailure(FileFailure.Busy) { fs.write("/a", false) {} }
     }
 
+    private fun commandLine(spec: LaunchSpec): String = spec.stdinScript.orEmpty()
+
     @Test
-    fun deleteFailsWithMountPointBeforeRunningRm() = runBlocking {
+    fun phoneCallsPassPathsAsProgramArguments() = runBlocking {
+        val runner = RecordingRunner()
+        val fs = SuFileSystem.phone(pathsProvider = { testPaths() }, runner = runner)
+        fs.makeDirectory("/data/local/tmp/it's here")
+        fs.makeLink("/data/local/tmp/l", "../target dir")
+        fs.rename("/data/local/tmp/a", "/data/local/tmp/b")
+        val lines = runner.specs.map(::commandLine)
+        val program = "/data/app/lib/arm64/libztroot.so"
+        assertEquals("exec $program mkdir '/data/local/tmp/it'\\''s here'\n", lines[0])
+        assertEquals("exec $program symlink '../target dir' /data/local/tmp/l\n", lines[1])
+        assertEquals("exec $program rename --guard-source /data/local/tmp/a /data/local/tmp/b\n", lines[2])
+        assertTrue(runner.specs.all { it.arguments == listOf("--mount-master") })
+    }
+
+    @Test
+    fun chrootCallsCarryTheRootfs() = runBlocking {
+        val runner = RecordingRunner(onRun = { SuCommandResult(true, false, 0, ByteArray(0), "") })
+        val rootfs = "/data/user/0/dev.zerotermux/files/environments/1/rootfs"
+        val fs = SuFileSystem.chroot(rootfs, busy = { false }, pathsProvider = { testPaths() }, runner = runner)
+        fs.stat("/etc")
+        assertEquals(
+            "exec /data/app/lib/arm64/libztroot.so stat --root ${rootfs.let { File(it).canonicalPath }} /etc\n",
+            commandLine(runner.specs.single()),
+        )
+    }
+
+    @Test
+    fun deleteResolvesThenRemovesUnderTheMountGuard() = runBlocking {
         val runner = RecordingRunner(onRun = { spec ->
-            val script = spec.stdinScript.orEmpty()
-            if ("exit 0" in script) {
-                SuCommandResult(true, false, 1, ByteArray(0), "Mounts remain under /data/local/tmp/t")
+            if (" resolve " in commandLine(spec)) {
+                SuCommandResult(true, false, 0, "/data/local/tmp/t\u0000".toByteArray(), "")
             } else {
-                throw AssertionError("rm script must not run when mount guard fails")
+                SuCommandResult(true, false, 0, ByteArray(0), "")
+            }
+        })
+        val fs = SuFileSystem.phone(pathsProvider = { testPaths() }, runner = runner)
+        var removed: String? = null
+        fs.delete("/data/local/tmp/t") { removed = it }
+        val program = "/data/app/lib/arm64/libztroot.so"
+        assertEquals("exec $program resolve --exist /data/local/tmp/t\n", commandLine(runner.specs[0]))
+        assertEquals(
+            "exec $program rm-tree --guard /data/local/tmp/t /data/local/tmp/t\n",
+            commandLine(runner.specs[1]),
+        )
+        assertEquals("t", removed)
+    }
+
+    @Test
+    fun deleteReportsTheMountsThatBlockIt() = runBlocking {
+        val runner = RecordingRunner(onRun = { spec ->
+            if (" resolve " in commandLine(spec)) {
+                SuCommandResult(true, false, 0, "/data/local/tmp/t\u0000".toByteArray(), "")
+            } else {
+                SuCommandResult(
+                    true, false, 1, ByteArray(0),
+                    "ztroot-error cmd=rm-tree step=mounts errno=EBUSY subject=/data/local/tmp/t message=Mounts remain\n",
+                )
             }
         })
         val fs = SuFileSystem.phone(pathsProvider = { testPaths() }, runner = runner)
         expectSuspendFailure(FileFailure.MountPoint) { fs.delete("/data/local/tmp/t") }
+    }
+
+    @Test
+    fun deleteOfAMissingPathIsNotFound() = runBlocking {
+        val runner = RecordingRunner(onRun = {
+            SuCommandResult(
+                true, false, 1, ByteArray(0),
+                "ztroot-error cmd=resolve step=stat errno=ENOENT subject=/x message=No such file or directory\n",
+            )
+        })
+        val fs = SuFileSystem.phone(pathsProvider = { testPaths() }, runner = runner)
+        expectSuspendFailure(FileFailure.NotFound) { fs.delete("/x") }
         assertEquals(1, runner.specs.size)
     }
 
     @Test
-    fun cancelledWriteRunsTempCleanup() = runBlocking {
+    fun aWriteSendsLengthPrefixedChunksWithoutCleanupCalls() = runBlocking {
         val runner = RecordingRunner(
-            onRun = { SuCommandResult(true, false, 0, ByteArray(0), "") },
+            onStreamWrite = { _, _ -> SuCommandResult(true, false, 0, ByteArray(0), "") },
+        )
+        val fs = SuFileSystem.phone(pathsProvider = { testPaths() }, runner = runner)
+        fs.write("/data/local/tmp/test.bin", executable = true) {}
+        assertEquals(
+            "exec /data/app/lib/arm64/libztroot.so write --exec /data/local/tmp/test.bin\n",
+            commandLine(runner.specs.single()),
+        )
+    }
+
+    @Test
+    fun aCancelledWriteIsLeftToTheProgram() = runBlocking {
+        val runner = RecordingRunner(
             onStreamWrite = { _, _ -> throw CancellationException("cancelled") },
         )
         val fs = SuFileSystem.phone(pathsProvider = { testPaths() }, runner = runner)
@@ -217,7 +316,8 @@ class SuFileSystemTest {
             cancelled = true
         }
         assertTrue(cancelled)
-        assertTrue(runner.specs.any { it.stdinScript?.contains("rm -f -- '/data/local/tmp/.zt-tmp-") == true })
+        // No second su call: the program drops its temporary file when the framed input ends early.
+        assertEquals(1, runner.specs.size)
     }
 
     private class RecordingRunner(

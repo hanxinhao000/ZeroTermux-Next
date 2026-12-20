@@ -62,12 +62,12 @@ internal object ChrootLaunch {
     fun stop(paths: RuntimePaths, rootfs: String): LaunchSpec {
         val normalized = normalizeRootfs(rootfs)
         val command = shellJoin(listOf(ruriPath(paths), "-U", normalized))
-        val marker = shellQuote("$normalized/$RURI_UMOUNTED_FILE")
-        val script = "$command\n" +
-            "s=\$?\n" +
-            "rm -f $marker\n" +
-            "exit \$s\n"
-        return suScriptSpec(paths, script, mountMaster = true)
+        val removal = ZtRoot.commandLine(
+            paths,
+            ZtRoot.Command("rm-tree", listOf("$normalized/$RURI_UMOUNTED_FILE")),
+        )
+        // Shell builtins only: the exit status of ruri is the one to report.
+        return suScriptSpec(paths, "$command\ns=\$?\n$removal\nexit \$s\n", mountMaster = true)
     }
 
     /**
@@ -101,62 +101,37 @@ internal object ChrootLaunch {
      * again.
      */
     fun teardownProbeSpec(paths: RuntimePaths, rootfs: String): LaunchSpec {
-        val info = shellQuote("${normalizeRootfs(rootfs)}/${RURI_ENV_FILE}")
-        return unmountedSpec(paths, rootfs, "[ ! -f $info ]")
+        val root = normalizeRootfs(rootfs)
+        return requireNotNull(
+            ZtRoot.spec(
+                paths,
+                ZtRoot.Command("guard", listOf("--absent", "$root/$RURI_ENV_FILE"), guards = listOf(root)),
+            ),
+        ) { "no su on PATH" }
     }
 
     /**
-     * su script that finishes what `ruri -U` could not, run in the
-     * mount-master namespace like every other teardown call. It does ruri's
-     * job by hand: kill every process rooted at the container directory —
-     * the same `/proc/<pid>/root` realpath check ruri's own fallback uses,
-     * since the cgroup path needs the container id the corrupt file cannot
-     * provide — then detach every mount under it. The mount sweep matches
-     * the same alias spellings [unmountedSpec] does and decodes /proc/mounts'
-     * octal escapes before calling umount; fuse mounts detach without force,
-     * the rest get lazy+force like ruri's MNT_DETACH|MNT_FORCE. Finally it
-     * strips the immutable bit and removes `.rurienv` and the `.ruri_umounted`
-     * marker. The caller judges the result by re-running [teardownProbeSpec],
-     * never by this spec's exit status.
+     * su proving nothing is mounted at or under [directory] — the check every root-side
+     * delete, re-own and pack shares, run in the mount-master namespace where ruri's mounts
+     * live (an app-side read of /proc/mounts cannot see them on KernelSU). The failure line
+     * says `step=mounts`; [dev.zerotermux.runtime.ZtRootError.mountsRemain] reads it. Null
+     * without su.
      */
-    fun recoverSpec(paths: RuntimePaths, rootfs: String): LaunchSpec {
-        val root = normalizeRootfs(rootfs)
-        val mountPoint = procMountsEscape(root)
-        val quoted = shellQuote(mountPoint)
-        val fsPath = shellQuote(root)
-        val anchorArms = mountAnchor(mountPoint)
-            ?.let { "|*\"/$it\"|*\"/$it/\"*" }
-            .orEmpty()
-        val script = """
-            for proc_root in /proc/[0-9]*/root; do
-                target=$(readlink -f "${'$'}proc_root" 2>/dev/null) || continue
-                [ "${'$'}target" = $fsPath ] || continue
-                pid=${'$'}{proc_root%/root}
-                kill -9 "${'$'}{pid#/proc/}" 2>/dev/null
-            done
-            sweep=0
-            while [ "${'$'}sweep" -lt 8 ]; do
-                found=
-                while read -r _dev mnt fstype _rest; do
-                    case "${'$'}mnt" in
-                        $quoted|$quoted/*$anchorArms)
-                            found=1
-                            mp=$(printf '%bX' "${'$'}mnt")
-                            mp=${'$'}{mp%?}
-                            case "${'$'}fstype" in
-                                fuse*) umount -l "${'$'}mp" 2>/dev/null ;;
-                                *) umount -l -f "${'$'}mp" 2>/dev/null || umount -l "${'$'}mp" 2>/dev/null ;;
-                            esac ;;
-                    esac
-                done < /proc/mounts
-                [ -z "${'$'}found" ] && break
-                sweep=$((sweep + 1))
-            done
-            chattr -i $fsPath/${RURI_ENV_FILE} 2>/dev/null
-            rm -f $fsPath/${RURI_ENV_FILE} $fsPath/${RURI_UMOUNTED_FILE} 2>/dev/null || true
-        """.trimIndent() + "\n"
-        return suScriptSpec(paths, script, mountMaster = true)
-    }
+    fun guardSpec(paths: RuntimePaths, directory: String): LaunchSpec? =
+        ZtRoot.spec(paths, ZtRoot.Command("guard", listOf(directory)))
+
+    /**
+     * su running `ztroot recover` in the mount-master namespace like every other
+     * teardown call: it does ruri's job by hand when `ruri -U` could not — kills
+     * every process rooted at the container directory, detaches every mount under
+     * it in any alias spelling, strips the immutable bit and removes `.rurienv`
+     * and the `.ruri_umounted` marker. The caller judges the result by re-running
+     * [teardownProbeSpec], never by this spec's exit status.
+     */
+    fun recoverSpec(paths: RuntimePaths, rootfs: String): LaunchSpec =
+        requireNotNull(ZtRoot.spec(paths, ZtRoot.Command("recover", listOf(normalizeRootfs(rootfs))))) {
+            "no su on PATH"
+        }
 
     /**
      * The ruri command line as separate words, without the su wrapper and
@@ -271,7 +246,7 @@ internal object ChrootLaunch {
     /**
      * Returns guest-relative display paths ("/" or "/proc", etc.) for every mount in
      * [mountsText] that sits at or under [rootfs], using the same canonical-prefix and
-     * [mountAnchor] tail matching as [mountGuardScript].
+     * [mountAnchor] tail matching as the `ztroot guard` check.
      */
     fun mountRelativePaths(rootfs: String, mountsText: String): Set<String> {
         val matcher = mountMatcher(rootfs)
@@ -347,6 +322,7 @@ internal object ChrootLaunch {
             paths.environment,
             paths.filesDir,
             stdinScript = script,
+            rootProgram = ZtRoot.programPath(paths),
         )
 
     /**
@@ -356,57 +332,6 @@ internal object ChrootLaunch {
      */
     fun suSpec(paths: RuntimePaths, command: String, mountMaster: Boolean = false): LaunchSpec =
         suScriptSpec(paths, "exec $command\n", mountMaster)
-
-    /**
-     * The /proc/mounts guard every root-namespace mount check shares, as shell
-     * lines ending in a newline: it scans the table for a mount at [directory]
-     * itself or anywhere under it and exits nonzero — running nothing after it —
-     * when the table cannot be read or a mount is found. The caller appends the
-     * command the guard protects, so the verdict and the dangerous operation
-     * happen inside the same su process and mount namespace; an app-side read
-     * of /proc/mounts cannot stand in for it because su's namespace can hold
-     * mounts the app's does not (KernelSU).
-     *
-     * [directory] is resolved to its canonical path because /proc/mounts lists
-     * resolved paths, and the match covers both the canonical prefix and the
-     * path tail every alias spelling of the app directory shares — mount
-     * propagation records the same mount under /data/data, /data/user/0 and
-     * /data_mirror spellings alike. The kernel writes space, tab, newline and
-     * backslash in mount fields as \NNN octal, so the needle is escaped the
-     * same way rather than the fields being decoded: the comparison then
-     * needs no unescaping step that a minimal sh could get wrong. [mountsFile]
-     * defaults to the real table; tests point it at a fixture.
-     */
-    fun mountGuardScript(directory: String, mountsFile: String = "/proc/mounts"): String {
-        val root = normalizeRootfs(directory)
-        val mountPoint = procMountsEscape(root)
-        val quoted = shellQuote(mountPoint)
-        val anchorArms = mountAnchor(mountPoint)
-            ?.let { "|*\"/$it\"|*\"/$it/\"*" }
-            .orEmpty()
-        return """
-            while read -r _mnt_dev mount _mnt_rest; do
-                case "${'$'}mount" in
-                    $quoted|$quoted/*$anchorArms)
-                        printf '%s\n' ${shellQuote("Mounts remain under $root")} >&2
-                        exit 1 ;;
-                esac
-            done < ${shellQuote(mountsFile)} || exit 1
-        """.trimIndent() + "\n"
-    }
-
-    /**
-     * Check the same mount namespace used by ruri before touching a root-owned
-     * tree: [mountGuardScript] runs inside su with `--mount-master`, so the
-     * verdict covers the global namespace the mounts actually live in, and
-     * [command] — already shell-quoted by the caller — only runs when the
-     * table proves nothing is mounted at or under [directory]. Besides the
-     * canonical spelling, mount fields recorded through the /data/user/0 or
-     * /data_mirror aliases of the app directory are refused via the shared
-     * [mountAnchor] tail — they are the same mounts.
-     */
-    fun unmountedSpec(paths: RuntimePaths, directory: String, command: String): LaunchSpec =
-        suScriptSpec(paths, mountGuardScript(directory) + command + "\n", mountMaster = true)
 
     /**
      * The `no_*_cgroup` feature flags for the controllers [options] leaves
@@ -470,12 +395,7 @@ internal object ChrootLaunch {
     private val OCTAL_ESCAPE = Regex("\\\\([0-7]{3})")
     private const val MOUNT_ANCHOR_PARTS = 4
 
-    /** /proc/mounts escapes space, tab, newline and backslash as \NNN octal. */
-    fun procMountsEscape(path: String): String =
-        path.replace("\\", "\\134").replace(" ", "\\040")
-            .replace("\t", "\\011").replace("\n", "\\012")
-
-    /** Resolves the \NNN octal escapes [procMountsEscape] describes. */
+    /** Resolves the \NNN octal escapes /proc/mounts uses for space, tab, newline and backslash. */
     private fun unescapeMountPoint(field: String): String =
         OCTAL_ESCAPE.replace(field) { match ->
             match.groupValues[1].toInt(8).toChar().toString()
