@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..98e697e
 --- /dev/null
 +++ b/termux-shared/src/main/java/com/termux/shared/zerotermux/ZeroTermuxFiles.java
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,106 @@
 +package com.termux.shared.zerotermux;
 +
 +import android.content.Context;
@@ -45,9 +45,6 @@ index 0000000..98e697e
 +
 +    /** The lease token every brokered command carries; the release report returns it. */
 +    public static final String LEASE_EXTRA = "dev.zerotermux.FILE_LEASE";
-+
-+    /** Sent explicitly to the main app after the device boots; it runs the boot scripts. */
-+    public static final String BOOT_SCRIPTS_ACTION = "dev.zerotermux.action.BOOT_SCRIPTS";
 +
 +    private ZeroTermuxFiles() {
 +    }
