@@ -926,12 +926,6 @@ GIT_SOURCE_BUILD = {
         "build_tools": "34.0.0",
         "apk": "app/build/outputs/apk/release/*.apk",
     },
-    "termux-styling": {
-        "tool": "gradle-app",
-        "libs": [],
-        "build_tools": "34.0.0",
-        "apk": "app/build/outputs/apk/release/*.apk",
-    },
     "termux-tasker": {
         "tool": "gradle-app",
         "libs": ["termux-shared", "termux-am-library"],

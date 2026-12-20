@@ -27,7 +27,7 @@ if str(TOOLS_DIR) not in sys.path:
 import upstream  # noqa: E402
 
 ROOT = TOOLS_DIR.parent
-APPS = ("termux-api", "termux-boot", "termux-float", "termux-styling", "termux-tasker", "termux-widget")
+APPS = ("termux-api", "termux-boot", "termux-float", "termux-tasker", "termux-widget")
 LIBS = ("termux-shared", "termux-am-library")
 
 
@@ -92,8 +92,7 @@ class RegistryTest(unittest.TestCase):
     def test_apps_using_shared_code_get_both_libraries(self):
         for name in ("termux-api", "termux-float", "termux-tasker", "termux-widget"):
             self.assertEqual(sorted(upstream.GIT_SOURCE_BUILD[name]["libs"]), sorted(LIBS))
-        for name in ("termux-boot", "termux-styling"):
-            self.assertEqual(upstream.GIT_SOURCE_BUILD[name]["libs"], [])
+        self.assertEqual(upstream.GIT_SOURCE_BUILD["termux-boot"]["libs"], [])
 
     def test_patches_name_no_official_package_for_the_application_id(self):
         # The application id and the shared user id must be ours; a leftover com.termux id

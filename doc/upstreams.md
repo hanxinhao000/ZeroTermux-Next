@@ -23,7 +23,6 @@
 | termux-bootstrap | release-asset | bootstrap-2026.12.06-r1+apt.android-7 | Termux 官方初始文件包：应用经下载站下载或作为文件导入，并在解压前按锁定的校验值核对 |
 | termux-float | git-source | v0.17.0 | Termux:Float 以应用 ID dev.zerotermux.window 另行构建为独立 APK，与官方版共存；在悬浮窗里显示终端的 Termux 插件 |
 | termux-shared | git-source | v0.118.3+8aca6dbb | Termux 应用与其插件共用的库（termux-shared 以及 terminal-view、terminal-emulator），由源码编进 Termux 插件应用，不走 JitPack |
-| termux-styling | git-source | v0.32.1 | Termux:Styling 以应用 ID dev.zerotermux.styling 另行构建为独立 APK，与官方版共存；更换终端配色与字体的 Termux 插件 |
 | termux-tasker | git-source | v0.9.0 | Termux:Tasker 以应用 ID dev.zerotermux.tasker 另行构建为独立 APK，与官方版共存；从 Tasker 及兼容的自动化应用运行脚本的 Termux 插件 |
 | termux-widget | git-source | v0.15.0 | Termux:Widget 以应用 ID dev.zerotermux.widget 另行构建为独立 APK，与官方版共存；从桌面小组件与快捷方式启动脚本的 Termux 插件 |
 
@@ -71,7 +70,7 @@ python3 tools/upstream.py verify <名称>      # 运行登记的验证，设备�
 
 ## Termux 配套插件应用
 
-官方 Termux 的插件（Termux:API、Boot、Widget、Float、Tasker、Styling）保持独立 APK：`tools/upstream.py prepare` 取固定提交的源码，打上 `upstream/patches/termux-<名称>/` 的补丁，用插件自带的 Gradle wrapper 构建未签名的发布版 APK，产物在 `build/termux-addons/termux-<名称>-unsigned.apk`（不入库）。插件与官方版共存，所以应用 ID 与名称都改了：
+官方 Termux 的插件（Termux:API、Boot、Widget、Float、Tasker）保持独立 APK：`tools/upstream.py prepare` 取固定提交的源码，打上 `upstream/patches/termux-<名称>/` 的补丁，用插件自带的 Gradle wrapper 构建未签名的发布版 APK，产物在 `build/termux-addons/termux-<名称>-unsigned.apk`（不入库）。插件与官方版共存，所以应用 ID 与名称都改了：
 
 | 插件 | 应用 ID | 名称 | 来源提交 | 补丁行数 |
 | --- | --- | --- | --- | --- |
@@ -80,7 +79,6 @@ python3 tools/upstream.py verify <名称>      # 运行登记的验证，设备�
 | termux-widget | `dev.zerotermux.widget` | ZeroTermux:Widget | v0.15.0（289c629） | 887 |
 | termux-float | `dev.zerotermux.window` | ZeroTermux:Float | v0.17.0（b435f4b） | 680 |
 | termux-tasker | `dev.zerotermux.tasker` | ZeroTermux:Tasker | v0.9.0（f08f83b） | 583 |
-| termux-styling | `dev.zerotermux.styling` | ZeroTermux:Styling | v0.32.1（82dcd32） | 207 |
 | termux-shared（含 terminal-view、terminal-emulator） | 库，不单独成包 | | 8aca6dbb | 646 |
 | termux-am-library | 库，不单独成包 | | v2.0.0（d979ee3） | 40 |
 
