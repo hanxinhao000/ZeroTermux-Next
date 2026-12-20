@@ -99,6 +99,13 @@ int ztroot_clear_immutable_fd(int fd);
  */
 char *ztroot_read_file(const char *command, const char *path, size_t *length);
 
+/*
+ * The start time (field 22 of /proc/<pid>/stat, in clock ticks since boot) of [pid], as the
+ * text the kernel wrote, which identifies a process across pid reuse. 0, or -1 when the
+ * process or /proc is not readable.
+ */
+int ztroot_process_start_time(long pid, char *buffer, size_t size);
+
 int cmd_guard(int argc, char **argv);
 int cmd_rm_tree(int argc, char **argv);
 int cmd_recover(int argc, char **argv);

@@ -209,3 +209,48 @@ void ztroot_guard(const char *command, const char *directory)
 	free(line);
 	free(root);
 }
+
+int ztroot_process_start_time(long pid, char *buffer, size_t size)
+{
+	char path[64], text[1024];
+	FILE *file;
+	size_t length;
+	char *cursor;
+	int field = 0;
+
+	snprintf(path, sizeof(path), "/proc/%ld/stat", pid);
+	file = fopen(path, "r");
+	if (file == NULL)
+		return -1;
+	length = fread(text, 1, sizeof(text) - 1, file);
+	fclose(file);
+	text[length] = '\0';
+	/* The comm field may hold spaces and parentheses, so count from the last ')'. */
+	cursor = strrchr(text, ')');
+	if (cursor == NULL)
+		return -1;
+	/* After it: state is field 3, so the start time (field 22) is the 20th word. */
+	for (cursor++; *cursor != '\0'; ) {
+		char *word;
+		size_t word_length;
+
+		while (*cursor == ' ')
+			cursor++;
+		word = cursor;
+		while (*cursor != ' ' && *cursor != '\0' && *cursor != '\n')
+			cursor++;
+		word_length = (size_t)(cursor - word);
+		if (word_length == 0)
+			return -1;
+		if (++field == 20) {
+			if (word_length >= size)
+				return -1;
+			memcpy(buffer, word, word_length);
+			buffer[word_length] = '\0';
+			return 0;
+		}
+		if (*cursor == '\n')
+			break;
+	}
+	return -1;
+}
