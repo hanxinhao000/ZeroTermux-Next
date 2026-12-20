@@ -41,7 +41,7 @@ class TermuxStyleFilesTest {
         assertNull(style.colors)
         assertNull(style.colorsError)
         assertNull(style.fontPath)
-        assertEquals(dev.zerotermux.terminal.TermuxProperties(), style.properties)
+        assertEquals(TermuxProperties(), style.properties)
     }
 
     @Test
