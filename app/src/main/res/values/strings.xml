@@ -1606,4 +1606,76 @@
     <string name="terminal_show_original_hint">What the program wrote, before plugins changed it. Typing is off meanwhile.</string>
     <string name="terminal_original_shown">Showing the original output. Typing is off.</string>
     <string name="terminal_original_back">Show changed output</string>
+
+    <string name="full_backup_group">Full data package</string>
+    <string name="full_backup_export">Export all data</string>
+    <string name="full_backup_export_hint">Environments, plugins, settings, SSH hosts and SSH keys in one encrypted file.</string>
+    <string name="full_backup_import">Import full data package</string>
+    <string name="full_backup_import_hint">Replaces all current data and restarts the app.</string>
+    <string name="full_backup_passphrase_title">Set a package passphrase</string>
+    <string name="full_backup_passphrase_hint">The package is encrypted with this passphrase. The app does not save it, and a forgotten passphrase cannot be recovered.</string>
+    <string name="full_backup_passphrase_label">Passphrase</string>
+    <string name="full_backup_passphrase_confirm_label">Confirm passphrase</string>
+    <string name="full_backup_passphrase_mismatch">The passphrases do not match.</string>
+    <string name="full_backup_exporting">Exporting all data</string>
+    <string name="full_backup_exporting_hint">Keep the app open until the export finishes.</string>
+    <string name="full_backup_cancelling">Cancelling</string>
+    <string name="full_backup_exported">Export complete</string>
+    <string name="full_backup_package_size">Package size: %1$s</string>
+    <string name="full_backup_keep_passphrase">Keep the passphrase. Without it the package cannot be restored.</string>
+    <string name="full_backup_done">Done</string>
+    <string name="full_backup_export_failed">Export failed</string>
+    <string name="full_backup_import_passphrase_title">Enter the package passphrase</string>
+    <string name="full_backup_import_passphrase_hint">Enter the passphrase that was set when the package was exported.</string>
+    <string name="full_backup_passphrase_wrong">Wrong passphrase or damaged package.</string>
+    <string name="full_backup_open_package">Open package</string>
+    <string name="full_backup_reading">Reading the package</string>
+    <string name="full_backup_reading_hint">Opening the package to see what it holds.</string>
+    <string name="full_backup_confirm_title">Replace all data?</string>
+    <string name="full_backup_confirm_body">Everything on this device is replaced with the content of the package. The current data cannot be recovered. The app restarts afterwards.</string>
+    <string name="full_backup_confirm_current">Current data</string>
+    <string name="full_backup_confirm_package">In the package</string>
+    <string name="full_backup_created">Created %1$s</string>
+    <string name="full_backup_app_version">App version %1$s</string>
+    <string name="full_backup_data_size">%1$s of data</string>
+    <string name="full_backup_replace">Replace and restart</string>
+    <string name="full_backup_importing">Importing data</string>
+    <string name="full_backup_stage_unpacking">Unpacking the package</string>
+    <string name="full_backup_stage_verifying">Verifying the data</string>
+    <string name="full_backup_stage_switching">Switching to the imported data</string>
+    <string name="full_backup_import_done">Data replaced</string>
+    <string name="full_backup_import_done_hint">Restarting the app.</string>
+    <string name="full_backup_import_failed">Import failed</string>
+    <string name="full_backup_unchanged">Your current data was not changed.</string>
+    <string name="full_backup_error_not_package">This file is not a full data package. Pick a file made with “%1$s”.</string>
+    <string name="full_backup_error_newer">The package was made by a newer version of the app. Update the app and try again.</string>
+    <string name="full_backup_error_newer_version">The package was made by a newer version of the app and needs version %1$s or later. Update the app and try again.</string>
+    <string name="full_backup_error_passphrase">Wrong passphrase, or the package is damaged.</string>
+    <string name="full_backup_error_truncated">The package is incomplete. The file may not have finished copying.</string>
+    <string name="full_backup_error_damaged">The package is damaged and cannot be read.</string>
+    <string name="full_backup_error_checksum">The content of the package does not match its checksum. The file was changed or damaged.</string>
+    <string name="full_backup_error_unsafe">The package contains a file path that is not allowed, so it was not opened.</string>
+    <string name="full_backup_error_space">Not enough free space. %1$s is needed and %2$s is available.</string>
+    <string name="full_backup_error_root">Some data can only be read or written with root, and root access is not available. Grant root access and try again.</string>
+    <string name="full_backup_error_storage">A file could not be read or written. Check the storage and try again.</string>
+    <plurals name="full_backup_error_running">
+        <item quantity="one">%1$d environment is still running. Stop it first, then try again.</item>
+        <item quantity="other">%1$d environments are still running. Stop them first, then try again.</item>
+    </plurals>
+    <plurals name="full_backup_environments">
+        <item quantity="one">%1$d environment</item>
+        <item quantity="other">%1$d environments</item>
+    </plurals>
+    <plurals name="full_backup_plugins">
+        <item quantity="one">%1$d plugin</item>
+        <item quantity="other">%1$d plugins</item>
+    </plurals>
+    <plurals name="full_backup_ssh_hosts">
+        <item quantity="one">%1$d SSH host</item>
+        <item quantity="other">%1$d SSH hosts</item>
+    </plurals>
+    <plurals name="full_backup_ssh_keys">
+        <item quantity="one">%1$d SSH key</item>
+        <item quantity="other">%1$d SSH keys</item>
+    </plurals>
 </resources>
