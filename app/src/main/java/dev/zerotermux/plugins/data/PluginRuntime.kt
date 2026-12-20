@@ -665,6 +665,7 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
             when (
                 val result = PluginScriptRunner.runPersistent(
                     spec, requestJson, responseTimeoutMs,
+                    mayExitAfterAnswer = kind == PluginKind.UiLoad,
                     onEvent = onEvent, onUi = onUi,
                 )
             ) {

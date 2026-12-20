@@ -711,6 +711,19 @@ class PluginServicesTest {
     }
 
     @Test
+    fun runPersistentAcceptsAnAnswerThenCleanExitForAPageLoad() = runBlocking {
+        val result = PluginScriptRunner.runPersistent(
+            shSpec("""cat >/dev/null; printf '%s\n' '{"ok":true,"text":"page"}'"""),
+            TEST_REQUEST_JSON,
+            responseTimeoutMs = 10_000,
+            mayExitAfterAnswer = true,
+        )
+        val ready = result as PluginScriptRunner.PersistentScriptResult.Ready
+        assertEquals("page", ready.response.text)
+        assertNull(ready.call.close())
+    }
+
+    @Test
     fun runPersistentTimesOutWhenNothingAnswers() = runBlocking {
         val result = PluginScriptRunner.runPersistent(
             shSpec("sleep 30"),

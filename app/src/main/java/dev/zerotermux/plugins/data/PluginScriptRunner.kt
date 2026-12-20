@@ -165,12 +165,15 @@ internal object PluginScriptRunner {
      * [PersistentScriptCall.close]. Event lines — before and after the response — reach
      * [PersistentScriptCall.events]; `{"ui": ...}` page updates reach
      * [PersistentScriptCall.uiEvents], [onUi] and [onEvent]. A process that exits or stays silent
-     * past the deadline is killed like a timed-out call.
+     * past the deadline is killed like a timed-out call. [mayExitAfterAnswer] is for a page load:
+     * the script may answer and end at once (it only keeps running to push updates), so a clean
+     * exit with an answer is a ready call whose process is already gone, not an early exit.
      */
     suspend fun runPersistent(
         spec: LaunchSpec,
         requestJson: String,
         responseTimeoutMs: Long,
+        mayExitAfterAnswer: Boolean = false,
         maxOutput: Int = PluginScriptProtocol.DEFAULT_MAX_OUTPUT,
         onUi: (PluginUiUpdate) -> Unit = {},
         onEvent: (PluginScriptEvent) -> Unit = {},
@@ -254,14 +257,25 @@ internal object PluginScriptRunner {
                         // This branch only runs once isAlive() reported dead, so
                         // exitValue() is safe; anything else would be a bug worth
                         // surfacing instead of papering over with a fake exit code.
-                        PersistentScriptResult.Failed(
-                            PluginScriptProtocol.exitedEarlyFailure(
-                                exitCode = spawned.process.exitValue(),
-                                stdoutOverflowed = pipes.lines.overflowed(),
-                                decoder = decoder,
-                                stderrTail = pipes.stderrTail.text(),
-                            ),
-                        )
+                        val exitCode = spawned.process.exitValue()
+                        if (mayExitAfterAnswer && exitCode == 0 && decoder.responded && decoder.invalid == null &&
+                            !pipes.lines.overflowed()
+                        ) {
+                            ready = true
+                            PersistentScriptResult.Ready(
+                                decoder.response!!,
+                                PersistentScriptCall(spawned, events, uiEvents),
+                            )
+                        } else {
+                            PersistentScriptResult.Failed(
+                                PluginScriptProtocol.exitedEarlyFailure(
+                                    exitCode = exitCode,
+                                    stdoutOverflowed = pipes.lines.overflowed(),
+                                    decoder = decoder,
+                                    stderrTail = pipes.stderrTail.text(),
+                                ),
+                            )
+                        }
                     }
                 }
             } catch (e: CancellationException) {
