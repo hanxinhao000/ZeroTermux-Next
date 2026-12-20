@@ -30,6 +30,9 @@
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
+    <!-- Held by the app that defines it: the plugins' receivers require it of whoever sends them a
+         termux-api call or a boot report. -->
+    <uses-permission android:name="dev.zerotermux.permission.PLUGIN_FILES" />
 
     <!-- Signature permission for the plugins this app signs: the plugin file provider, the file
          release receiver and the socket service of termux-api calls. Other apps cannot hold it, so
