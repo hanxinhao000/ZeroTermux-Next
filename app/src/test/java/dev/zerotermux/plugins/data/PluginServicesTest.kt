@@ -255,6 +255,9 @@ private suspend fun awaitRunning(f: Fixture, serviceKey: PluginServiceKey) {
 
 class PluginServicesTest {
 
+    @get:org.junit.Rule
+    val hostSignals = dev.zerotermux.verify.HostSignals()
+
     // region lifecycle
 
     @Test
