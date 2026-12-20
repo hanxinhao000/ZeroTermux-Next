@@ -14,10 +14,17 @@ internal class LinkTime(val path: String, val seconds: Long)
  */
 internal object LinkTimes {
     private const val BATCH = 2000
+    private val FORMAT = java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmm.ss").withZone(java.time.ZoneOffset.UTC)
 
+    /**
+     * `-t` in UTC, because it is the one time syntax Android's toybox, GNU and BSD `touch` all
+     * read; `-d @seconds` is not understood on macOS, where the unit tests run.
+     */
     fun script(links: List<LinkTime>): String = buildString {
+        append("export TZ=UTC\n")
         for (link in links) {
-            append("touch -h -d @").append(link.seconds).append(" -- ").append(quote(link.path)).append('\n')
+            val stamp = FORMAT.format(java.time.Instant.ofEpochSecond(link.seconds))
+            append("touch -h -t ").append(stamp).append(" -- ").append(quote(link.path)).append('\n')
         }
     }
 

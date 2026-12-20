@@ -304,7 +304,10 @@ class FullBackupTreeTest {
         )
         assertEquals(listOf("a/l"), su.links.map { it.path })
         assertEquals(1_650_000_000L, su.links.single().seconds)
-        assertEquals("touch -h -d @5 -- 'a'\\''b'\n", LinkTimes.script(listOf(LinkTime("a'b", 5))))
+        assertEquals(
+            "export TZ=UTC\ntouch -h -t 197001010000.05 -- 'a'\\''b'\n",
+            LinkTimes.script(listOf(LinkTime("a'b", 5))),
+        )
     }
 
     @Test
