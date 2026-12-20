@@ -120,12 +120,12 @@ class TermuxSuScriptTest {
         assertEquals(listOf("-p", "-c"), suArgs.take(2))
         assertEquals(3, suArgs.size)
         val launcherArgs = recorded(su, "launcher-args")
-        assertEquals(envDir, launcherArgs[0])
+        assertEquals(listOf("nsexec", envDir), launcherArgs.take(2))
         // The caller's directory, which the host may spell through a symbolic link.
-        assertEquals(temporaryFolder.root.canonicalPath, File(launcherArgs[1]).canonicalPath)
+        assertEquals(temporaryFolder.root.canonicalPath, File(launcherArgs[2]).canonicalPath)
         // The PATH termux-tools left for the su, then the su and the caller's arguments.
-        assertEquals(suEnv.getValue("PATH"), launcherArgs[2])
-        assertEquals(listOf(su.path) + args, launcherArgs.drop(3))
+        assertEquals(suEnv.getValue("PATH"), launcherArgs[3])
+        assertEquals(listOf(su.path) + args, launcherArgs.drop(4))
     }
 
     @Test
@@ -133,7 +133,7 @@ class TermuxSuScriptTest {
         val dir = scriptDir()
         val su = fakeSu()
         run(dir, su, emptyList(), suEnv)
-        assertEquals(listOf(su.path), recorded(su, "launcher-args").drop(3))
+        assertEquals(listOf(su.path), recorded(su, "launcher-args").drop(4))
     }
 
     @Test
@@ -153,7 +153,7 @@ class TermuxSuScriptTest {
         // The recorder is the program the command string runs; it ran, so the string named it.
         assertTrue(File(su.parentFile, "launcher-args").exists())
         assertEquals(1, recorded(su, "su-args").count { it.startsWith("exec ") })
-        assertTrue(recorded(su, "su-args").last().startsWith("exec '${rootProgram(su).path}' "))
+        assertTrue(recorded(su, "su-args").last().startsWith("exec '${rootProgram(su).path}' 'nsexec' "))
     }
 
     @Test

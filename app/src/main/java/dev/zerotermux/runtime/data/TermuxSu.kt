@@ -10,7 +10,7 @@ import java.io.File
  * shows them, and a root shell runs outside PRoot. `$PREFIX/bin/su` stays termux-tools' own
  * file and the session's PATH is Termux's; PRoot (the PROOT_SU_LAUNCHER patch), when that
  * script runs the Android su, runs [LAUNCHER_NAME] under /system/bin/sh instead. The launcher
- * runs the same su with the native program `libztroot.so` (`app/src/main/cpp/root/ztroot.c`),
+ * runs the same su with the native program `libztroot.so` (`app/src/main/cpp/ztroot/`, subcommand `nsexec`),
  * which mounts the environment at the com.termux paths in a private mount namespace and runs
  * the same su again with the caller's arguments. The launcher ships as an app asset; [install]
  * writes it under the app's files directory, where the host shell reads it, and [launcherEnv]

@@ -1,8 +1,7 @@
 /*
- * The root side of `su` in a ZeroTermux-Next Termux session (doc/runtime.md, "Runtime
- * engine"), run by the Android su the launcher script termux-su.sh started:
- *
- *     libztroot.so ENVIRONMENT_DIR WORKING_DIR PATH SU [ARGUMENT...]
+ * `libztroot.so nsexec ENVIRONMENT_DIR WORKING_DIR PATH SU [ARGUMENT...]`: the root side of
+ * `su` in a ZeroTermux-Next Termux session (doc/runtime.md, "Runtime engine"), run by the
+ * Android su the launcher script termux-su.sh started.
  *
  * It gives root the com.termux directories, which only PRoot shows to the session, in a
  * private mount namespace, then runs SU there with the caller's arguments and environment,
@@ -10,8 +9,8 @@
  * namespace, and its mounts, end with its last process.
  *
  * It uses system calls only: the toybox mount and unshare of old Android versions lack the
- * options this needs. Every step that fails prints what failed and exits with status 1; a
- * root shell without the directories would look like Termux and not be.
+ * options this needs. Every step that fails is reported with ztroot_fail(); a root shell
+ * without the directories would look like Termux and not be.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -21,28 +20,16 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include "ztroot.h"
+
+#define COMMAND "nsexec"
+
 #ifndef ZTROOT_NO_NAMESPACE
 #include <dirent.h>
 #include <sched.h>
 #include <sys/mount.h>
 #endif
-
-static void die(const char *step, const char *subject)
-{
-	fprintf(stderr, "ztroot: %s %s: %s\n", step, subject, strerror(errno));
-	exit(1);
-}
-
-static char *join(const char *directory, const char *name)
-{
-	size_t size = strlen(directory) + strlen(name) + 2;
-	char *path = malloc(size);
-
-	if (path == NULL)
-		die("allocate", name);
-	snprintf(path, size, "%s/%s", directory, name);
-	return path;
-}
 
 #ifndef ZTROOT_NO_NAMESPACE
 #define TERMUX "/data/data/com.termux"
@@ -66,7 +53,7 @@ static void make_directories(const char *path)
 
 	if (length >= sizeof(partial)) {
 		errno = ENAMETOOLONG;
-		die("create", path);
+		ztroot_fail(COMMAND, "create", path);
 	}
 	memcpy(partial, path, length + 1);
 	for (size_t i = 1; i <= length; i++) {
@@ -74,7 +61,7 @@ static void make_directories(const char *path)
 			continue;
 		partial[i] = '\0';
 		if (mkdir(partial, 0755) != 0 && errno != EEXIST)
-			die("create", partial);
+			ztroot_fail(COMMAND, "create", partial);
 		if (i < length)
 			partial[i] = '/';
 	}
@@ -95,42 +82,42 @@ static void cover_data_directory(void)
 	char via[64];
 
 	if (fd < 0)
-		die("open", "/data/data");
+		ztroot_fail(COMMAND, "open", "/data/data");
 	directory = fdopendir(dup(fd));
 	if (directory == NULL)
-		die("list", "/data/data");
+		ztroot_fail(COMMAND, "list", "/data/data");
 	/* The entries are read before the tmpfs hides them. */
 	while ((entry = readdir(directory)) != NULL) {
 		if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
 			continue;
 		names = realloc(names, (count + 1) * sizeof(*names));
 		if (names == NULL)
-			die("allocate", entry->d_name);
+			ztroot_fail(COMMAND, "allocate", entry->d_name);
 		names[count] = strdup(entry->d_name);
 		if (names[count] == NULL)
-			die("allocate", entry->d_name);
+			ztroot_fail(COMMAND, "allocate", entry->d_name);
 		count++;
 	}
 	closedir(directory);
 
 	if (mount("tmpfs", "/data/data", "tmpfs", MS_NOSUID | MS_NODEV, "mode=0751") != 0)
-		die("mount tmpfs on", "/data/data");
+		ztroot_fail(COMMAND, "mount-tmpfs", "/data/data");
 	snprintf(via, sizeof(via), "/proc/self/fd/%d", fd);
 	for (size_t i = 0; i < count; i++) {
-		char *target = join("/data/data", names[i]);
-		char *source = join(via, names[i]);
+		char *target = ztroot_join(COMMAND, "/data/data", names[i]);
+		char *source = ztroot_join(COMMAND, via, names[i]);
 		struct stat info;
 
 		if (fstatat(fd, names[i], &info, AT_SYMLINK_NOFOLLOW) != 0)
-			die("stat", source);
+			ztroot_fail(COMMAND, "stat", source);
 		if (!S_ISDIR(info.st_mode)) {
 			errno = ENOTDIR;
-			die("bind", source);
+			ztroot_fail(COMMAND, "bind", source);
 		}
 		if (mkdir(target, 0751) != 0)
-			die("create", target);
+			ztroot_fail(COMMAND, "create", target);
 		if (mount(source, target, NULL, MS_BIND | MS_REC, NULL) != 0)
-			die("bind", target);
+			ztroot_fail(COMMAND, "bind", target);
 		free(target);
 		free(source);
 		free(names[i]);
@@ -142,30 +129,30 @@ static void cover_data_directory(void)
 static void enter_namespace(const char *environment)
 {
 	if (unshare(CLONE_NEWNS) != 0)
-		die("unshare", "mount namespace");
+		ztroot_fail(COMMAND, "unshare", "mount-namespace");
 	/* Nothing mounted here may reach the namespace su came from. */
 	if (mount(NULL, "/", NULL, MS_REC | MS_SLAVE, NULL) != 0)
-		die("make slave", "/");
+		ztroot_fail(COMMAND, "make-slave", "/");
 	cover_data_directory();
 	for (size_t i = 0; i < sizeof(BINDS) / sizeof(BINDS[0]); i++) {
-		char *source = join(environment, BINDS[i].source);
+		char *source = ztroot_join(COMMAND, environment, BINDS[i].source);
 
 		make_directories(BINDS[i].target);
 		if (mount(source, BINDS[i].target, NULL, MS_BIND, NULL) != 0)
-			die("bind", source);
+			ztroot_fail(COMMAND, "bind", source);
 		free(source);
 	}
 }
 #endif
 
-int main(int argc, char **argv)
+int cmd_nsexec(int argc, char **argv)
 {
 	const char *environment, *directory, *path, *su;
 	char *marker;
 	int fd;
 
 	if (argc < 5) {
-		fprintf(stderr, "usage: ztroot ENVIRONMENT_DIR WORKING_DIR PATH SU [ARGUMENT...]\n");
+		fprintf(stderr, "usage: ztroot nsexec ENVIRONMENT_DIR WORKING_DIR PATH SU [ARGUMENT...]\n");
 		return 2;
 	}
 	environment = argv[1];
@@ -177,10 +164,10 @@ int main(int argc, char **argv)
 	 * Root can leave files in the environment that the app cannot delete; the marker tells
 	 * the app to delete this environment through su.
 	 */
-	marker = join(environment, ".root-used");
+	marker = ztroot_join(COMMAND, environment, ".root-used");
 	fd = open(marker, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
 	if (fd < 0)
-		die("create", marker);
+		ztroot_fail(COMMAND, "create-marker", marker);
 	close(fd);
 	free(marker);
 
@@ -194,14 +181,14 @@ int main(int argc, char **argv)
 	 * the host directory it already is in.
 	 */
 	if (chdir(directory) != 0 && errno != ENOENT)
-		die("enter", directory);
+		ztroot_fail(COMMAND, "enter", directory);
 
 	/* What termux-tools gave the first su; su itself appends to PATH. */
 	if (setenv("PATH", path, 1) != 0)
-		die("set", "PATH");
+		ztroot_fail(COMMAND, "set", "PATH");
 
 	argv[4] = (char *)su;
 	execv(su, argv + 4);
-	die("run", su);
+	ztroot_fail(COMMAND, "run", su);
 	return 1;
 }

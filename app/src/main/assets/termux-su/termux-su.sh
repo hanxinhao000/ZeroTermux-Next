@@ -6,7 +6,7 @@
 # SU is the Android su termux-tools chose, PTY is -i when it is MagiskSU, ROOT_PROGRAM is the
 # app's libztroot.so, ARGUMENT... is what the caller gave su. In Termux /data/data/com.termux
 # is a real directory; here only PRoot shows it, and root runs outside PRoot. So this runs the
-# Android su with ROOT_PROGRAM, which mounts the environment at the com.termux paths in a
+# Android su with `ROOT_PROGRAM nsexec`, which mounts the environment at the com.termux paths in a
 # private mount namespace and runs the same Android su again with the caller's arguments and
 # environment.
 # Every subprocess costs a full PRoot round trip, so this script uses shell builtins only.
@@ -37,6 +37,7 @@ quote() {
 }
 
 quote "$root_program"
+quote nsexec
 quote "$ENV"
 quote "$PWD"
 quote "$PATH"

@@ -1466,7 +1466,7 @@ PROJECT_PROGRAMS = {
     # that it runs under any su domain without depending on the app's libraries.
     "libztroot.so": {
         "arch": "aarch64",
-        "sources": ["app/src/main/cpp/root/ztroot.c"],
+        "sources": ["app/src/main/cpp/ztroot/*.c"],
         "output": "app/src/main/jniLibs/arm64-v8a/libztroot.so",
         "elf": "static",
     },

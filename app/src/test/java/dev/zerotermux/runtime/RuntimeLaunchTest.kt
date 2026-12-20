@@ -199,7 +199,7 @@ class RuntimeLaunchTest {
     @Test
     fun termuxSuLauncherWritesTheMarkerTheBackendChecks() {
         val program = generateSequence(File("").absoluteFile) { it.parentFile }
-            .map { File(it, "src/main/cpp/root/ztroot.c") }
+            .map { File(it, "src/main/cpp/ztroot/cmd_nsexec.c") }
             .first { it.isFile }
         assertTrue(program.readText().contains("\"${TermuxSu.ROOT_USED_NAME}\""))
     }
