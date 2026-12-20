@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.lazy.rememberLazyListState
+import dev.zerotermux.common.AppDialog
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.FieldSupportingText
 import dev.zerotermux.common.LineMark
@@ -1504,7 +1505,7 @@ private fun PluginSecretDialog(
 ) {
     var value by rememberSaveable(secret.name) { mutableStateOf("") }
     var shown by rememberSaveable(secret.name) { mutableStateOf(false) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text(secret.description.resolve()) },
         text = {
