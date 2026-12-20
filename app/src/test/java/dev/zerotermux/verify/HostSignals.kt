@@ -8,7 +8,7 @@ import org.junit.rules.ExternalResource
  * android.system.Os.kill, which a JVM unit test does not have, so the host's `kill` stands
  * in for the length of the test.
  */
-internal class HostSignals : ExternalResource() {
+class HostSignals : ExternalResource() {
     private val original = PluginScriptRunner.sendSignal
 
     override fun before() {

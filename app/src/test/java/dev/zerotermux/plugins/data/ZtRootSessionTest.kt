@@ -33,6 +33,9 @@ class ZtRootSessionTest {
         it.isFile && it.readText().substringAfterLast(')').trim().first() !in "ZX"
     }
 
+    /** Process.pid() needs a newer API level than the one unit tests compile against; the host JVM has it. */
+    private fun pidOf(process: Process): Long = Process::class.java.getMethod("pid").invoke(process) as Long
+
     private fun spawn(vararg command: String): Process =
         ProcessBuilder(*command).redirectErrorStream(true).start().also { started += it }
 
@@ -133,7 +136,7 @@ class ZtRootSessionTest {
         assumeTrue("/proc is required", File("/proc/self/stat").isFile)
         val engine = spawn("sleep", "60")
         val result = ZtRootHost.run(
-            listOf("kill-session", "--pid", engine.pid().toString(), "--start-time", startTime(engine.pid())),
+            listOf("kill-session", "--pid", pidOf(engine).toString(), "--start-time", startTime(pidOf(engine))),
         )
         assertEquals(0, result.exitCode)
         assertTrue(engine.waitFor(5, TimeUnit.SECONDS))
@@ -144,7 +147,7 @@ class ZtRootSessionTest {
         assumeTrue("/proc is required", File("/proc/self/stat").isFile)
         val other = spawn("sleep", "60")
         val result = ZtRootHost.run(
-            listOf("kill-session", "--pid", other.pid().toString(), "--start-time", "1"),
+            listOf("kill-session", "--pid", pidOf(other).toString(), "--start-time", "1"),
         )
         assertEquals(0, result.exitCode)
         assertTrue("a process with another start time is not the engine", other.isAlive)
@@ -155,7 +158,7 @@ class ZtRootSessionTest {
         assumeTrue("/proc is required", File("/proc/self/stat").isFile)
         val first = spawn("sleep", "60")
         val second = spawn("sleep", "60")
-        val result = ZtRootHost.run(listOf("kill-session", first.pid().toString(), second.pid().toString()))
+        val result = ZtRootHost.run(listOf("kill-session", pidOf(first).toString(), pidOf(second).toString()))
         assertEquals(0, result.exitCode)
         assertTrue(first.waitFor(5, TimeUnit.SECONDS))
         assertTrue(second.waitFor(5, TimeUnit.SECONDS))
@@ -170,7 +173,7 @@ class ZtRootSessionTest {
         val orphan = leader.inputStream.bufferedReader().readLine().trim().toLong()
         assertTrue(alive(orphan))
         val result = ZtRootHost.run(
-            listOf("kill-session", "--verify", "--pid", leader.pid().toString(), "--start-time", startTime(leader.pid())),
+            listOf("kill-session", "--verify", "--pid", pidOf(leader).toString(), "--start-time", startTime(pidOf(leader))),
         )
         assertEquals(result.stderr, 0, result.exitCode)
         waitDead(orphan)
@@ -189,7 +192,7 @@ class ZtRootSessionTest {
         val leader = spawn("/usr/bin/setsid", "/bin/sh", "-c", "trap '' TERM; echo up; while :; do sleep 1; done")
         leader.inputStream.bufferedReader().readLine()
         val result = ZtRootHost.run(
-            listOf("kill-session", "--signal", "15", "--verify", "--pid", leader.pid().toString(), "--start-time", startTime(leader.pid())),
+            listOf("kill-session", "--signal", "15", "--verify", "--pid", pidOf(leader).toString(), "--start-time", startTime(pidOf(leader))),
         )
         assertEquals(1, result.exitCode)
         val error = ZtRootError.parse(result.stderr)!!
