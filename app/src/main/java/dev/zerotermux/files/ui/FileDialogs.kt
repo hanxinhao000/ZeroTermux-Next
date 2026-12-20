@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.AppDialog
 import dev.zerotermux.common.FieldSupportingText
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.keepTogether
@@ -97,7 +98,7 @@ internal fun FileNameDialog(
     val name = value.text
     val valid = nameAllowed(name) && name != initial
     val showInvalid = name.isNotEmpty() && !nameAllowed(name)
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
