@@ -37,6 +37,7 @@ import dev.zerotermux.fullbackup.data.FullBackupWriter
 import dev.zerotermux.fullbackup.data.OsStatSource
 import dev.zerotermux.fullbackup.data.RestoreChecks
 import dev.zerotermux.fullbackup.data.SwapRoot
+import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.ssh.data.AndroidKeyStoreSealer
 import dev.zerotermux.terminal.data.RealSessions
 import java.io.File
@@ -415,8 +416,19 @@ internal class FullBackupController private constructor(private val app: Applica
     /** Environments still running or holding a session; their files change under the reader. */
     private fun runningCount(): Int {
         val live = RealSessions.host(app).liveEnvironmentIds()
-        return EnvironmentListing.backend(app).snapshot.value.environments.count {
-            it.status == EnvironmentStatus.Running || it.status == EnvironmentStatus.Starting || it.id in live
+        val environments = EnvironmentListing.backend(app).snapshot.value.environments
+        // A chroot whose last session closed still has its mounts; the su check later catches them
+        // too, but only after the app-owned data was already written.
+        val mounts = try {
+            java.io.File("/proc/mounts").readText()
+        } catch (e: IOException) {
+            Log.w(TAG, "cannot read the mount table", e)
+            ""
+        }
+        return environments.count {
+            val rootfs = File(app.filesDir, "environments/${it.id}/rootfs")
+            it.status == EnvironmentStatus.Running || it.status == EnvironmentStatus.Starting || it.id in live ||
+                ChrootLaunch.mountsUnder(rootfs.path, mounts).isNotEmpty()
         }
     }
 
@@ -464,7 +476,11 @@ internal class FullBackupController private constructor(private val app: Applica
     private fun Throwable.toError(): FullBackupError = when (this) {
         is FullBackupSpaceException -> FullBackupError.NotEnoughSpace(needed, available)
         is FullBackupNeedsRoot, is FullBackupRestoreNeedsRoot -> FullBackupError.NeedsRoot
-        is FullBackupSuException -> if (mountsRemain) FullBackupError.EnvironmentsRunning(1) else FullBackupError.Storage
+        is FullBackupSuException -> when {
+            mountsRemain -> FullBackupError.EnvironmentsRunning(1)
+            denied -> FullBackupError.NeedsRoot
+            else -> FullBackupError.Storage
+        }
         is FullBackupException -> when (failure) {
             FullBackupFailure.NotFullPackage -> FullBackupError.NotFullPackage
             FullBackupFailure.NewerPackage -> FullBackupError.NewerPackage(requiredAppVersion)

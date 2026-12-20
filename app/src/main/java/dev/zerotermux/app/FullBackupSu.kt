@@ -24,7 +24,12 @@ import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 
 /** A root `tar` failed; [mountsRemain] is set when it refused because something is mounted under the data. */
-internal class FullBackupSuException(message: String, val mountsRemain: Boolean) : IOException(message)
+internal class FullBackupSuException(
+    message: String,
+    val mountsRemain: Boolean,
+    /** su itself refused the command: root is not granted to the app. */
+    val denied: Boolean = false,
+) : IOException(message)
 
 /**
  * The root `tar` the full data package uses for the subtrees the app cannot read or write as
@@ -209,11 +214,14 @@ internal class FullBackupSu(private val context: Context) : SuArchiveSource, SuA
 
         fun failure(code: Int): FullBackupSuException {
             val text = synchronized(buffer) { buffer.toString(Charsets.UTF_8.name()) }
-            return FullBackupSuException("su tar failed ($code): ${text.take(400)}", mountsRemain = "Mounts remain" in text)
+            val denied = code == SU_DENIED_EXIT && "denied" in text.lowercase()
+            return FullBackupSuException("su tar failed ($code): ${text.take(400)}", mountsRemain = "Mounts remain" in text, denied = denied)
         }
 
         private companion object {
             const val MAX_BYTES = 64 * 1024
+            /** The exit status Magisk and KernelSU give a command the manager refused. */
+            const val SU_DENIED_EXIT = 13
         }
     }
 }
