@@ -49,7 +49,7 @@ internal class TerminalRuntime(
     /** The session's plugin stream links; null for sessions no plugin may join (SSH). */
     private val streams: SessionStreams? = null,
     /** What the Termux environment's files say about this view; null for every other environment. */
-    private val termuxView: TermuxSessionView? = null,
+    termuxView: TermuxSessionView? = null,
 ) : AutoCloseable {
 
     /**
