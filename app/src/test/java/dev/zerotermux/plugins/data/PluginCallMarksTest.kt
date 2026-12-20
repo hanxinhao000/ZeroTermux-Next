@@ -32,9 +32,9 @@ class PluginCallMarksTest {
     @Test
     fun `an adjusted, provided and blocked call each leave their mark`() {
         val marks = PluginCallMarks()
-        marks.record(call(start), 3, completed("i1", changedBy = listOf("a", "b")))
-        marks.record(call(open, 9), 3, completed("i2", replacedBy = "r"))
-        marks.record(call(open, 10), 3, RegionCallResult.Cancelled("i3", "c", "no"))
+        marks.record(call(start), completed("i1", changedBy = listOf("a", "b")))
+        marks.record(call(open, 9), completed("i2", replacedBy = "r"))
+        marks.record(call(open, 10), RegionCallResult.Cancelled("i3", "c", "no"))
         val byKind = marks.marks.value.associateBy { it.invocation }
         assertEquals(CallMarkKind.Adjusted, byKind.getValue("i1").kind)
         assertEquals(listOf("a", "b"), byKind.getValue("i1").plugins)
@@ -47,18 +47,18 @@ class PluginCallMarksTest {
     @Test
     fun `a later call replaces the mark and an unchanged one clears it`() {
         val marks = PluginCallMarks()
-        marks.record(call(start), 3, completed("i1", changedBy = listOf("a")))
-        marks.record(call(start), 3, completed("i2", changedBy = listOf("b")))
+        marks.record(call(start), completed("i1", changedBy = listOf("a")))
+        marks.record(call(start), completed("i2", changedBy = listOf("b")))
         assertEquals("i2", marks.marks.value.single().invocation)
-        marks.record(call(start), 3, completed("i3"))
+        marks.record(call(start), completed("i3"))
         assertTrue(marks.marks.value.isEmpty())
     }
 
     @Test
     fun `forgetting an environment drops its marks, a session only its own`() {
         val marks = PluginCallMarks()
-        marks.record(call(start), 3, completed("i1", changedBy = listOf("a")))
-        marks.record(call(open, 9), 3, completed("i2", changedBy = listOf("a")))
+        marks.record(call(start), completed("i1", changedBy = listOf("a")))
+        marks.record(call(open, 9), completed("i2", changedBy = listOf("a")))
         marks.forgetSession(9)
         assertEquals("i1", marks.marks.value.single().invocation)
         marks.forgetEnvironment(3)

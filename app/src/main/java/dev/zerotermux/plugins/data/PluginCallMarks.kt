@@ -23,8 +23,12 @@ internal class PluginCallMarks {
     /** Every current mark. */
     val marks: StateFlow<List<CallMark>> get() = all
 
-    /** Notes how [result] left the call; [subject] is the environment the mark belongs to. */
-    fun record(call: RegionCall, subject: Long, result: RegionCallResult) {
+    /**
+     * Notes how [result] left [call]. A creation is marked on the environment record it was
+     * given, whose id the created environment takes.
+     */
+    fun record(call: RegionCall, result: RegionCallResult) {
+        val subject = call.environment.id
         val mark = when (result) {
             is RegionCallResult.Cancelled -> CallMark(
                 call.region, subject, call.sessionId, result.invocation, CallMarkKind.Blocked, listOf(result.by), result.reason,

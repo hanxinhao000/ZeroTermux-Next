@@ -174,20 +174,9 @@ internal class PluginRegionChains(
         if (call.origin.interceptable) links?.activate(call.region, call.environment.id, budgets.programLinkMs)
         val (chain, byId) = resolve(call.region, call.environment, call.sessionId, call.origin)
         val result = CallRun(call, contract, chain, byId, invocation, implementation).execute()
-        marks.record(call, markSubject(call, result), result)
+        marks.record(call, result)
         return result
     }
-
-    /**
-     * The environment a call's mark belongs to. A creation runs before its record has an id,
-     * so a completed one is marked on the environment it made.
-     */
-    private fun markSubject(call: RegionCall, result: RegionCallResult): Long =
-        if (call.region == RegionContracts.EnvironmentCreate.id && result is RegionCallResult.Completed) {
-            result.result.getJSONObject("environment").getLong("id")
-        } else {
-            call.environment.id
-        }
 
     /**
      * Tells [region]'s links that the work a call set off has completed: the environment
@@ -198,7 +187,7 @@ internal class PluginRegionChains(
         if (repairMode()) return
         scope.launch {
             awaitLoaded()
-            observe(region, Schema2HookMoment.After, environment, session)
+                observe(region, Schema2HookMoment.After, environment, session)
         }
     }
 
