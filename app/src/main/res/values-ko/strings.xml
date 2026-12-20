@@ -1396,6 +1396,19 @@
     <string name="terminal_show_original_hint">플러그인이 바꾸기 전에 프로그램이 쓴 내용입니다. 그동안 입력할 수 없습니다.</string>
     <string name="terminal_original_shown">원본 출력을 표시하는 중입니다. 입력할 수 없습니다.</string>
     <string name="terminal_original_back">변경된 출력 표시</string>
+    <string name="termux_share_label">Termux</string>
+    <string name="termux_share_title">받은 파일</string>
+    <string name="termux_share_name">파일 이름</string>
+    <string name="termux_share_edit">편집</string>
+    <string name="termux_share_open_folder">폴더 열기</string>
+    <string name="termux_share_saving">저장 중</string>
+    <string name="termux_share_no_environment">파일을 공유하기 전에 Termux 환경을 만드세요.</string>
+    <string name="termux_share_no_content">공유된 내용에 저장할 것이 없습니다.</string>
+    <string name="termux_share_no_data">전달된 파일이나 링크가 없습니다.</string>
+    <string name="termux_share_bad_path">파일 경로가 올바르지 않습니다.</string>
+    <string name="termux_share_unsupported">이런 종류의 내용은 받을 수 없습니다.</string>
+    <string name="termux_share_editor_missing">파일 %1$s이(가) 없습니다. 스크립트나 링크로 만드세요. 받은 파일이 유일한 인수로 전달되어 실행됩니다.</string>
+    <string name="termux_share_opener_missing">파일 %1$s이(가) 없습니다. 스크립트나 링크로 만드세요. 공유된 링크가 첫 번째 인수로 전달되어 실행됩니다.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">이 환경에는 열려 있는 터미널 세션이 %1$d개 있습니다. 중지하면 모두 종료됩니다.</item>
     </plurals>

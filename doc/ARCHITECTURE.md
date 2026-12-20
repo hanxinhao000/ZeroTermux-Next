@@ -64,7 +64,7 @@ gradle/, gradlew     Gradle Wrapper
 | `sync` | 同步方式与配置；`data/` 本地保存、配置与私钥加密、同步引擎与 WebDAV、Workers、SFTP 三种传输；`ui/` 设置页 |
 | `report` | 问题报告的模型、组装与脱敏、各失败面的草稿类型；`data/` 崩溃报告的本机保存、上传与崩溃处理；`ui/` 报告预览与发送页 |
 | `settings` | 外观、导航（含底栏页签 `Destination`）、权限、语言的设置模型；`data/` 权限提醒、语言存储、开源许可清单与文本读取；`ui/` 设置首页、权限、关于与开源许可、调试工具 |
-| `files` | 文件管理：位置、条目、失败种类与传输进度的模型；`data/` 统一的文件树接口与三种实现（本机文件、经 su 的文件、SFTP）、跨树的复制与移动、系统分享收到的文件、`termux-open` 的接收器与内容提供者；`ui/` 双栏文件页与“发送到”页 |
+| `files` | 文件管理：位置、条目、失败种类与传输进度的模型；`data/` 统一的文件树接口与三种实现（本机文件、经 su 的文件、SFTP）、跨树的复制与移动、系统分享收到的文件、`termux-open` 的接收器与内容提供者、Termux 分享接收的保存与脚本调用；`ui/` 双栏文件页与“发送到”页、Termux 分享接收的对话框 |
 | `repair` | 修复模式页 |
 | `runtime` | 运行引擎的启动描述（`RootfsEngine`、`LaunchSpec`、`RuntimePaths`、`ChrootOptions`）；`data/` PRoot、chroot-ng 与 ruri 的启动参数（ruri 经 su 调用，另有停止命令与 /proc/mounts 卸载检查）、/proc 替代文件的内容与绑定；原版 ZeroTermux 备份包的识别与 ELF 架构判断、Termux 初始文件包的校验与解包 |
 | `update` | 应用内更新状态模型 `AppUpdate`；`data/` 比较清单中的版本、经下载器下载到缓存目录并核对大小与 SHA-256、通过 `FileProvider` 拉起系统安装或打开未知来源应用授权页 |
@@ -138,7 +138,7 @@ flowchart TD
 6. `SharedPreferences` 只出现在各 `data/` 包和 `PrototypeViewModel.kt`。
 7. 不用 JDK 的进程查询 API（`ProcessHandle`、`Process.toHandle()`）：这些类不在 Android SDK 中，Kotlin 能编译只是因为本机 JDK 提供了它们，低版本设备上第一次调用就会 `NoClassDefFoundError`；进程树清理走进程表加 kill 命令（参考 `plugins/data/PluginScriptRunner.kt`）。
 8. 主程序不用 `runCatching`：它会连 `CancellationException` 与编程错误一起吞掉，常把失败变成默认值，损坏的数据随后被保存覆盖；只捕获具体异常类型，没有数据与数据损坏要分开。
-9. 应用只有一个 Activity（`singleTask`）。Android 13 起切换语言不重建 Activity。
+9. 应用的界面只有一个 Activity（`singleTask`）；另有一个只画对话框的 `app/TermuxShareReceiverActivity`，接收分享到 Termux 环境的文件与链接，不进入导航。Android 13 起切换语言不重建 Activity。
 10. 终端配色在深浅两种主题下都保持深色。
 11. 终端会话按“环境的文件是否真的在设备上”分界：文件在的环境（装完 Termux 基础包的 Termux 环境、已安装的 rootfs 环境）接真实 pty 进程，由前台服务 `terminal/data/TerminalSessionService` 托管；没有文件的环境没有可启动的进程，后端保持它停止并在启动时报环境不支持。
 12. SSH 会话由 `ssh/data/SshSessionHost` 托管：每个会话一个 `SshClientSession` 和一个 `SshSessionTransport`，后者在重连时换入新通道、对界面保持同一个 `TerminalTransport`，屏幕内容不丢；前台服务的存活计数把本地 pty 与 SSH 会话相加。

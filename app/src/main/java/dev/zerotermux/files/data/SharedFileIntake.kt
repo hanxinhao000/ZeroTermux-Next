@@ -87,29 +87,41 @@ internal fun resolveSharedFiles(
     val resolved = mutableListOf<SharedFile>()
     var index = 0
     for (stream in streams) {
-        val scheme = stream.scheme?.lowercase() ?: continue
-        when (scheme) {
-            "content" -> Unit
-            "file" -> {
-                val path = stream.filePath ?: continue
-                if (!isPathUnderAllowedRoots(path, allowedFileRoots)) continue
-            }
-            else -> continue
-        }
+        val file = resolveSharedStream(stream, allowedFileRoots, queryMeta, index + 1, fallbackName = null)
+            ?: continue
         index++
-        val meta = queryMeta(stream)
-        val name = sanitizeSharedName(
-            displayName = meta?.displayName,
-            lastPathSegment = stream.lastPathSegment,
-            fallbackIndex = index,
-        )
-        resolved += SharedFile(
-            uri = stream.uri,
-            name = name,
-            sizeBytes = meta?.sizeBytes,
-        )
+        resolved += file
     }
     return if (resolved.isEmpty()) null else SharedFiles(resolved)
+}
+
+/**
+ * One shared stream as a [SharedFile], or null when its scheme or location is not one the app
+ * reads. [fallbackName] stands in for a provider that reports no display name, ahead of the Uri's
+ * last segment.
+ */
+internal fun resolveSharedStream(
+    stream: RawSharedStream,
+    allowedFileRoots: List<String>,
+    queryMeta: (RawSharedStream) -> QueriedStreamMeta?,
+    fallbackIndex: Int,
+    fallbackName: String?,
+): SharedFile? {
+    when (stream.scheme?.lowercase() ?: return null) {
+        "content" -> Unit
+        "file" -> {
+            val path = stream.filePath ?: return null
+            if (!isPathUnderAllowedRoots(path, allowedFileRoots)) return null
+        }
+        else -> return null
+    }
+    val meta = queryMeta(stream)
+    val name = sanitizeSharedName(
+        displayName = meta?.displayName ?: fallbackName,
+        lastPathSegment = stream.lastPathSegment,
+        fallbackIndex = fallbackIndex,
+    )
+    return SharedFile(uri = stream.uri, name = name, sizeBytes = meta?.sizeBytes)
 }
 
 internal fun sanitizeSharedName(
@@ -147,7 +159,7 @@ internal fun isPathUnderAllowedRoots(filePath: String, allowedRoots: List<String
     }
 }
 
-private fun buildAllowedFileRoots(context: Context): List<String> = buildList {
+internal fun buildAllowedFileRoots(context: Context): List<String> = buildList {
     add(context.dataDir.absolutePath)
     add(context.filesDir.absolutePath)
     add(context.cacheDir.absolutePath)
@@ -158,7 +170,7 @@ private fun buildAllowedFileRoots(context: Context): List<String> = buildList {
     Environment.getExternalStorageDirectory()?.absolutePath?.let(::add)
 }.distinct()
 
-private fun queryStreamMeta(context: Context, uri: Uri, raw: RawSharedStream): QueriedStreamMeta? {
+internal fun queryStreamMeta(context: Context, uri: Uri, raw: RawSharedStream): QueriedStreamMeta? {
     if (raw.scheme.equals("file", ignoreCase = true)) {
         val file = raw.filePath?.let(::File)
         val size = if (file != null && file.isFile) file.length() else null

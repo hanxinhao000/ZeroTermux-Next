@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Build
 import android.os.Process
 import dev.zerotermux.common.CrashGuard
+import dev.zerotermux.files.data.updateFileReceiverComponentStates
 import java.io.File
 
 /**
@@ -19,6 +20,8 @@ internal class ZeroTermuxApplication : Application() {
         // nothing the crash guard watches; its exits are not the app's.
         if (isolatedProcess()) return
         CrashGuard.install(File(filesDir, CrashGuard.DIRECTORY))
+        // Reads the Termux properties file, so it stays off the main thread; the official app does the same.
+        Thread { updateFileReceiverComponentStates(this) }.start()
     }
 
     private fun isolatedProcess(): Boolean =
