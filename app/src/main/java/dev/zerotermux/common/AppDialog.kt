@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -57,18 +59,21 @@ internal fun AppDialog(
         properties = DialogProperties(
             dismissOnBackPress = dismissOnBackPress,
             dismissOnClickOutside = dismissOnClickOutside,
-            // The window is edge to edge and is not resized by the keyboard; imePadding below does that.
+            // The window is edge to edge and is not resized by the keyboard; the insets padding below does that.
             decorFitsSystemWindows = false,
             // The platform's own width is a fraction of the screen that shrinks to a third in landscape.
             usePlatformDefaultWidth = false,
         ),
     ) {
-        // Before Android 11 the keyboard's height reaches imePadding only when the dialog window is
+        // The panel is held inside the keyboard, system bars and cutouts, not just the keyboard: a panel
+        // taller than that is centred and its top, the title, ended up under the status bar. Its own
+        // scroll then starts at the title and reaches the buttons.
+        // Before Android 11 the keyboard's height reaches the insets only when the dialog window is
         // set to resize for it; newer systems report it either way.
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect { window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE) }
         Surface(
-            modifier = modifier.padding(horizontal = 24.dp).imePadding()
+            modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 24.dp, vertical = 16.dp)
                 .widthIn(min = 280.dp, max = 560.dp).fillMaxWidth(),
             shape = AlertDialogDefaults.shape,
             color = AlertDialogDefaults.containerColor,
