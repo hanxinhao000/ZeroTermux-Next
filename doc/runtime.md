@@ -281,6 +281,6 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 
 - 同步完成必须通过构建、架构检查、单元测试和该上游登记的验证；涉及运行核心的上游还要在设备上执行实测清单。
 - 上游会删除旧版本（Termux 源通常只保留最新版），同步流程把锁定版本的产物存到本项目的发布页，构建优先使用存档；GPL 要求的对应源码也因此有固定位置。
-- Termux 官方插件（API、Boot、Widget、Float、Tasker、Styling）不并入应用，保持独立 APK：`prepare` 取固定提交的源码、打 `upstream/patches/termux-<名称>/` 的补丁（应用 ID 改为 `dev.zerotermux.*`、名称与图标换成我们的）、用各自的 Gradle 构建未签名 APK，与官方 `com.termux.*` 共存；签名在发布流程里做。细节见 [upstreams.md](upstreams.md)。
+- Termux 官方插件（API、Boot、Widget、Float、Tasker、Styling）不并入应用，保持独立 APK：`prepare` 取固定提交的源码、打 `upstream/patches/termux-<名称>/` 的补丁（应用 ID 改为 `dev.zerotermux.*`、名称与图标换成我们的）、用各自的 Gradle 构建未签名 APK，与官方 `com.termux.*` 共存；签名在发布流程里做。插件在环境外运行，不能直接读写终端环境的文件：文件经主程序转交，termux-api 的文件命令用 `ZeroTermuxFiles` 打开主程序授予的 content URI，Widget 与 Tasker 的脚本目录经 `listDirectory` 列出，Boot 开机后向主程序发 `dev.zerotermux.action.BOOT_SCRIPTS` 由主程序执行，Float 不自带终端而经主程序启动会话；错误通知的 PendingIntent 用插件自己的包名创建。细节见 [upstreams.md](upstreams.md)。
 - 新增上游时，同一个提交里加上登记文件。
 - 不采用：每个上游各写各的脚本（入口分散）；只用 Renovate、Dependabot（覆盖不了 Termux 包、初始文件包和 rootfs，可以以后与本流程并存，用于标准依赖）。

@@ -75,13 +75,13 @@ python3 tools/upstream.py verify <名称>      # 运行登记的验证，设备�
 
 | 插件 | 应用 ID | 名称 | 来源提交 | 补丁行数 |
 | --- | --- | --- | --- | --- |
-| termux-api | `dev.zerotermux.api` | ZeroTermux:API | v0.54.1（7d907a4） | 260 |
-| termux-boot | `dev.zerotermux.boot` | ZeroTermux:Boot | v0.8.1（613dc98） | 225 |
-| termux-widget | `dev.zerotermux.widget` | ZeroTermux:Widget | v0.15.0（289c629） | 253 |
-| termux-float | `dev.zerotermux.window` | ZeroTermux:Float | v0.17.0（b435f4b） | 232 |
-| termux-tasker | `dev.zerotermux.tasker` | ZeroTermux:Tasker | v0.9.0（f08f83b） | 237 |
+| termux-api | `dev.zerotermux.api` | ZeroTermux:API | v0.54.1（7d907a4） | 808 |
+| termux-boot | `dev.zerotermux.boot` | ZeroTermux:Boot | v0.8.1（613dc98） | 386 |
+| termux-widget | `dev.zerotermux.widget` | ZeroTermux:Widget | v0.15.0（289c629） | 736 |
+| termux-float | `dev.zerotermux.window` | ZeroTermux:Float | v0.17.0（b435f4b） | 1668 |
+| termux-tasker | `dev.zerotermux.tasker` | ZeroTermux:Tasker | v0.9.0（f08f83b） | 461 |
 | termux-styling | `dev.zerotermux.styling` | ZeroTermux:Styling | v0.32.1（82dcd32） | 207 |
-| termux-shared（含 terminal-view、terminal-emulator） | 库，不单独成包 | | 8aca6dbb | 291 |
+| termux-shared（含 terminal-view、terminal-emulator） | 库，不单独成包 | | 8aca6dbb | 452 |
 | termux-am-library | 库，不单独成包 | | v2.0.0（d979ee3） | 40 |
 
 补丁只改这些：`TermuxConstants` 的包名与应用名（`TERMUX_PACKAGE_NAME` 为 `dev.zerotermux`，各插件的类名常量仍指向它们的 Java 包 `com.termux.*`，因为只有应用 ID 变了）、各插件的 `applicationId`、清单占位符与含包名的字符串、去掉清单里的共享用户 ID、名称、启动图标（换成应用图标，只有矢量文件），以及让 termux-shared 从本地模块引用（`settings.gradle` 把 `../termux-shared-src` 等同级源码树加进构建，不走 JitPack，termux-shared 依赖的 termux-am-library 同样从源码编译）。termux-shared 取插件自己经 JitPack 解析的提交 8aca6dbb，而不是更早的 v0.118.3 发布，后者缺少插件已在用的改动。

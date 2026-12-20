@@ -75,13 +75,13 @@ The official Termux plugins (Termux:API, Boot, Widget, Float, Tasker, Styling) s
 
 | Plugin | Application id | Name | Source commit | Patch lines |
 | --- | --- | --- | --- | --- |
-| termux-api | `dev.zerotermux.api` | ZeroTermux:API | v0.54.1 (7d907a4) | 260 |
-| termux-boot | `dev.zerotermux.boot` | ZeroTermux:Boot | v0.8.1 (613dc98) | 225 |
-| termux-widget | `dev.zerotermux.widget` | ZeroTermux:Widget | v0.15.0 (289c629) | 253 |
-| termux-float | `dev.zerotermux.window` | ZeroTermux:Float | v0.17.0 (b435f4b) | 232 |
-| termux-tasker | `dev.zerotermux.tasker` | ZeroTermux:Tasker | v0.9.0 (f08f83b) | 237 |
+| termux-api | `dev.zerotermux.api` | ZeroTermux:API | v0.54.1 (7d907a4) | 808 |
+| termux-boot | `dev.zerotermux.boot` | ZeroTermux:Boot | v0.8.1 (613dc98) | 386 |
+| termux-widget | `dev.zerotermux.widget` | ZeroTermux:Widget | v0.15.0 (289c629) | 736 |
+| termux-float | `dev.zerotermux.window` | ZeroTermux:Float | v0.17.0 (b435f4b) | 1668 |
+| termux-tasker | `dev.zerotermux.tasker` | ZeroTermux:Tasker | v0.9.0 (f08f83b) | 461 |
 | termux-styling | `dev.zerotermux.styling` | ZeroTermux:Styling | v0.32.1 (82dcd32) | 207 |
-| termux-shared (with terminal-view, terminal-emulator) | library, no package of its own | | 8aca6dbb | 291 |
+| termux-shared (with terminal-view, terminal-emulator) | library, no package of its own | | 8aca6dbb | 452 |
 | termux-am-library | library, no package of its own | | v2.0.0 (d979ee3) | 40 |
 
 The patches change only these: the package and application names in `TermuxConstants` (`TERMUX_PACKAGE_NAME` becomes `dev.zerotermux`; the class-name constants of the plugins still point to their Java packages `com.termux.*`, because only the application id changed), each plugin's `applicationId`, manifest placeholders and strings that carry the package name, the shared user id removed from the manifest, the names, the launcher icon (replaced by the app icon, vector files only), and termux-shared coming from local modules (`settings.gradle` adds the sibling source trees such as `../termux-shared-src` to the build instead of JitPack, and the termux-am-library that termux-shared depends on is compiled from source too). termux-shared is pinned to commit 8aca6dbb, the one the plugins themselves resolve through JitPack, not to the earlier v0.118.3 release, which lacks changes the plugins already use.
