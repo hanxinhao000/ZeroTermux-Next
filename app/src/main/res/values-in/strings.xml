@@ -1352,6 +1352,39 @@
     <string name="plugin_region_terminal_toolbar">Bilah alat terminal</string>
     <string name="plugin_region_terminal_decorations">Dekorasi terminal</string>
     <string name="plugin_region_terminal_render">Tampilan terminal</string>
+    <string name="plugin_paused_person">Dijeda oleh Anda</string>
+    <string name="plugin_pause">Jeda</string>
+    <string name="plugin_pause_in">Jeda %1$s di %2$s</string>
+    <string name="plugin_resume_in">Lanjutkan %1$s di %2$s</string>
+    <string name="plugin_replacer_undecided_short">Belum dipilih</string>
+    <string name="plugin_behaviors_title">Perubahan perilaku</string>
+    <string name="plugin_behaviors_entry_summary">Lihat di mana plugin mengubah cara kerja aplikasi</string>
+    <string name="plugin_behaviors_note">Plugin ini dapat mengubah cara kerja aplikasi. Menjeda hanya berlaku di tempat itu.</string>
+    <string name="plugin_behaviors_provides">Menyediakannya saat ini</string>
+    <string name="plugin_behaviors_passed_over">Plugin lain dipilih</string>
+    <string name="plugin_behaviors_position">Bertindak ke-%1$d dari %2$d</string>
+    <string name="plugin_mark_adjusted">Disesuaikan oleh plugin “%1$s”</string>
+    <string name="plugin_mark_adjusted_many">Disesuaikan oleh %1$d plugin</string>
+    <string name="plugin_mark_open">Lihat sebelum dan sesudah</string>
+    <string name="plugin_mark_gone">Catatan panggilan ini tidak lagi disimpan.</string>
+    <string name="details_plugin_changes">Diubah oleh plugin</string>
+    <string name="terminal_plugins_one">Plugin “%1$s” bekerja pada sesi ini</string>
+    <string name="terminal_plugins_many">%1$d plugin bekerja pada sesi ini</string>
+    <string name="terminal_plugins_open">Lihat apa yang dilakukan plugin</string>
+    <string name="terminal_plugins_reading">Sebuah plugin sedang membaca isi terminal ini</string>
+    <string name="terminal_plugins_title">Plugin di sesi ini</string>
+    <string name="terminal_plugin_paused">Dijeda di sesi ini</string>
+    <string name="terminal_plugin_pause">Jeda di sesi ini</string>
+    <string name="terminal_plugin_pause_in">Jeda %1$s di sesi ini</string>
+    <string name="terminal_plugin_resume_in">Lanjutkan %1$s di sesi ini</string>
+    <string name="terminal_plugin_opened_adjusted">Menyesuaikan cara sesi ini dibuka</string>
+    <string name="terminal_plugin_opened_provided">Menyediakan cara sesi ini dibuka</string>
+    <string name="terminal_plugin_changes">Mengubah: %1$s</string>
+    <string name="terminal_plugin_reads">Membaca isi terminal</string>
+    <string name="terminal_show_original">Tampilkan keluaran asli</string>
+    <string name="terminal_show_original_hint">Apa yang ditulis program, sebelum diubah plugin. Pengetikan dimatikan selama itu.</string>
+    <string name="terminal_original_shown">Menampilkan keluaran asli. Pengetikan dimatikan.</string>
+    <string name="terminal_original_back">Tampilkan keluaran yang diubah</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>
@@ -1480,5 +1513,14 @@
     </plurals>
     <plurals name="share_sent_body">
         <item quantity="other">%1$d file dikirim ke %2$s.</item>
+    </plurals>
+    <plurals name="terminal_plugin_input_rewritten">
+        <item quantity="other">Menulis ulang %d masukan</item>
+    </plurals>
+    <plurals name="terminal_plugin_input_cancelled">
+        <item quantity="other">Memblokir %d masukan</item>
+    </plurals>
+    <plurals name="terminal_plugin_output_rewritten">
+        <item quantity="other">Menulis ulang %d bagian keluaran</item>
     </plurals>
 </resources>

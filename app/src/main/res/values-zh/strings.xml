@@ -1492,4 +1492,46 @@
     <string name="plugin_region_terminal_toolbar">终端工具栏</string>
     <string name="plugin_region_terminal_decorations">终端装饰</string>
     <string name="plugin_region_terminal_render">终端渲染</string>
+    <string name="plugin_paused_person">已由你暂停</string>
+    <string name="plugin_pause">暂停</string>
+    <string name="plugin_pause_in">在%2$s中暂停%1$s</string>
+    <string name="plugin_resume_in">在%2$s中恢复%1$s</string>
+    <string name="plugin_replacer_undecided_short">尚未选用</string>
+    <string name="plugin_behaviors_title">行为修改</string>
+    <string name="plugin_behaviors_entry_summary">查看插件在哪些地方改动了应用的行为</string>
+    <string name="plugin_behaviors_note">以下插件可以改动应用的行为。暂停只在该处生效，不影响它的其他位置。</string>
+    <string name="plugin_behaviors_provides">当前由它提供</string>
+    <string name="plugin_behaviors_passed_over">已选用其他插件</string>
+    <string name="plugin_behaviors_position">第 %1$d 个执行，共 %2$d 个</string>
+    <string name="plugin_mark_adjusted">插件“%1$s”调整过</string>
+    <string name="plugin_mark_adjusted_many">%1$d 个插件调整过</string>
+    <string name="plugin_mark_open">查看改前改后</string>
+    <string name="plugin_mark_gone">这次调用的记录已不再保留。</string>
+    <string name="details_plugin_changes">插件改动</string>
+    <string name="terminal_plugins_one">插件“%1$s”作用于此会话</string>
+    <string name="terminal_plugins_many">%1$d 个插件作用于此会话</string>
+    <string name="terminal_plugins_open">查看插件做了什么</string>
+    <string name="terminal_plugins_reading">有插件正在读取此终端显示的内容</string>
+    <string name="terminal_plugins_title">此会话中的插件</string>
+    <string name="terminal_plugin_paused">已在本会话暂停</string>
+    <string name="terminal_plugin_pause">在本会话暂停</string>
+    <string name="terminal_plugin_pause_in">在本会话暂停%1$s</string>
+    <string name="terminal_plugin_resume_in">在本会话恢复%1$s</string>
+    <string name="terminal_plugin_opened_adjusted">调整了此会话的打开方式</string>
+    <string name="terminal_plugin_opened_provided">提供了此会话的打开方式</string>
+    <string name="terminal_plugin_changes">改动：%1$s</string>
+    <string name="terminal_plugin_reads">读取终端显示的内容</string>
+    <plurals name="terminal_plugin_input_rewritten">
+        <item quantity="other">改写了 %d 次输入</item>
+    </plurals>
+    <plurals name="terminal_plugin_input_cancelled">
+        <item quantity="other">阻止了 %d 次输入</item>
+    </plurals>
+    <plurals name="terminal_plugin_output_rewritten">
+        <item quantity="other">改写了 %d 段输出</item>
+    </plurals>
+    <string name="terminal_show_original">显示原始输出</string>
+    <string name="terminal_show_original_hint">程序写出的内容，不含插件的改写。期间无法输入。</string>
+    <string name="terminal_original_shown">正在显示原始输出，无法输入。</string>
+    <string name="terminal_original_back">显示改写后的输出</string>
 </resources>

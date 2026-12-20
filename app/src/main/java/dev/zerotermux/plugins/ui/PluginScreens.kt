@@ -184,6 +184,8 @@ internal fun PluginMarket(
     card: PluginMarketCard?,
     /** Opens the behavior order page; null while no region has two plugins to order. */
     onOpenOrder: (() -> Unit)? = null,
+    /** Opens the behavior changes overview; null while no plugin changes anything. */
+    onOpenBehaviors: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var showUploadSteps by rememberSaveable { mutableStateOf(false) }
@@ -308,6 +310,17 @@ internal fun PluginMarket(
                         label = stringResource(R.string.plugin_order_title),
                         supporting = stringResource(R.string.plugin_order_entry_summary),
                         onClick = onOpenOrder,
+                        modifier = Modifier.animateItem(),
+                        trailing = { AppIcon(R.drawable.ic_chevron, Modifier.size(TRAILING_ICON_SIZE)) },
+                    )
+                }
+            }
+            if (onOpenBehaviors != null) {
+                item(key = "behaviors") {
+                    AppActionRow(
+                        label = stringResource(R.string.plugin_behaviors_title),
+                        supporting = stringResource(R.string.plugin_behaviors_entry_summary),
+                        onClick = onOpenBehaviors,
                         modifier = Modifier.animateItem(),
                         trailing = { AppIcon(R.drawable.ic_chevron, Modifier.size(TRAILING_ICON_SIZE)) },
                     )

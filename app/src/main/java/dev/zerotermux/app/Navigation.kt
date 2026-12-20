@@ -19,7 +19,7 @@ internal enum class Page {
     About, Licenses, LicenseDetail, Ai, Details, Terminal, SshTerminal, Creation, PluginHome, PluginDetail, PluginImport,
     RuntimeProfiles, RuntimeProfileDetail, TerminalSettings, ProblemReport, Community, Appearance, TerminalColors,
     AccessTemplates, AccessTemplateDetail, Mcp, McpService, McpServicePermission, RemoteAccess, RemoteAccessPermission,
-    Files, SendTo, RepairRuns, PluginOrder,
+    Files, SendTo, RepairRuns, PluginOrder, PluginBehaviors,
 }
 
 /** Identifies one screen; a change of key is a page transition, anything else updates in place. */

@@ -106,8 +106,13 @@ internal class TerminalRuntime(
      * keeps per-cell palette indices, so swapping the palette recolors the live screen.
      */
     fun applyColors(colors: PluginTerminalColors) {
+        appliedColors = colors
         emulator.applyColorScheme(colors.ansi.toIntArray(), colors.foreground, colors.background)
+        realEmulatorOrNull?.applyColorScheme(colors.ansi.toIntArray(), colors.foreground, colors.background)
     }
+
+    /** The scheme the last [applyColors] set, which the original-output emulator gets when it is made. */
+    private var appliedColors: PluginTerminalColors? = null
 
     /** Sticky CTRL/ALT state for the extra keys row; termlib reads it for typed input too. */
     val modifierManager = SessionModifierManager()
@@ -150,6 +155,16 @@ internal class TerminalRuntime(
      */
     val realEmulator: TerminalEmulator? get() = realEmulatorOrNull
 
+    /**
+     * Whether the screen shows the session's original output instead of what plugins made of
+     * it (plan E7): the real emulator's screen, read-only. Ends by itself when no link rewrites
+     * output any more, because the original screen then stops moving.
+     */
+    var showingOriginal by mutableStateOf(false)
+
+    /** The emulator the surface draws: the original output while [showingOriginal] and one exists. */
+    val shownEmulator: TerminalEmulator get() = if (showingOriginal) realEmulatorOrNull ?: emulator else emulator
+
     private fun realEmulator(): TerminalEmulator = realEmulatorOrNull ?: TerminalEmulatorFactory.create(
         initialRows = size?.first ?: DEFAULT_ROWS,
         initialCols = size?.second ?: DEFAULT_COLUMNS,
@@ -158,6 +173,7 @@ internal class TerminalRuntime(
         onClipboardCopy = { text -> onClipboardCopy?.invoke(text) },
     ).also {
         TermlibScrollback.set(it, scrollback)
+        appliedColors?.let { colors -> it.applyColorScheme(colors.ansi.toIntArray(), colors.foreground, colors.background) }
         realEmulatorOrNull = it
     }
 
@@ -209,6 +225,7 @@ internal class TerminalRuntime(
                             // What the other path still holds goes out first, so nothing overtakes it.
                             awaitDrained(if (rewrite) listOf(pending) else listOf(real, shown))
                             rewriting = rewrite
+                            if (!rewrite) mainHandler.post { showingOriginal = false }
                         }
                         if (rewrite && pipe != null) {
                             enqueueAll(real, chunk)
@@ -307,7 +324,7 @@ internal class TerminalRuntime(
      * input link takes part they go through the session's input queue first (plan E2).
      */
     private fun send(bytes: ByteArray) {
-        if (!connected || userPaused) return
+        if (!connected || userPaused || showingOriginal) return
         val gate = streams
         if (gate != null && gate.interceptsInput()) {
             gate.submitInput(bytes, RegionCallOrigin.Person) { settled -> transport.offer(settled) }

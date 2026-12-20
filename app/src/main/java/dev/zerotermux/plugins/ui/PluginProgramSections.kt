@@ -196,7 +196,7 @@ private fun TraceList(
 }
 
 @Composable
-private fun TraceDetails(trace: PluginHookTrace, pluginNames: Map<String, LocalizedText>) {
+internal fun TraceDetails(trace: PluginHookTrace, pluginNames: Map<String, LocalizedText>) {
     // resolve() reads the UI language, so the names are looked up here and the helpers get plain strings.
     val resolved = (trace.links.map { it.plugin } + listOfNotNull(trace.final.by, *trace.links.mapNotNull { it.by }.toTypedArray()))
         .distinct().associateWith { id -> pluginNames[id]?.resolve() ?: id }

@@ -154,8 +154,16 @@ import dev.zerotermux.common.RepairMode
 import dev.zerotermux.common.RepairSession
 import dev.zerotermux.plugins.RepairPlugin
 import dev.zerotermux.plugins.region.RegionId
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flow
+import dev.zerotermux.plugins.region.SessionPluginMarks
+import dev.zerotermux.plugins.data.sessionPluginMarks
+import dev.zerotermux.plugins.region.CallMark
+import dev.zerotermux.plugins.OverviewGroup
 import dev.zerotermux.plugins.RegionPlan
 import dev.zerotermux.plugins.ReplacerContest
+import dev.zerotermux.plugins.buildBehaviorOverview
 import dev.zerotermux.plugins.buildRegionPlan
 import dev.zerotermux.plugins.data.regionDeclarations
 import dev.zerotermux.plugins.region.RegionSuspension
@@ -381,12 +389,52 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         pluginRegionBreaker.resume(pluginId, region)
     }
 
+    /** The person holds [pluginId] back in [region] from the behavior overview. */
+    fun pausePluginRegion(pluginId: String, region: RegionId) {
+        pluginRegionBreaker.pause(pluginId, region)
+    }
+
+    /** The in-place marks of the latest environment and session calls; results are labeled with them. */
+    val pluginCallMarks: StateFlow<List<CallMark>> = PluginHosts.callMarks.marks
+
+    /** The recorded call [invocation] of [region], for the sheet that shows what plugins changed in it. */
+    suspend fun pluginCall(region: RegionId, invocation: String): PluginHookTrace? = pluginHookTraces.find(region, invocation)
+
+    /**
+     * The plugin marks of one session, refreshed as registrations, pauses and marks change and
+     * once a second for the stream counts, which only the live session knows.
+     */
+    fun pluginMarksOfSession(environmentId: Long, sessionId: Long): Flow<SessionPluginMarks> {
+        val streams = PluginHosts.programs?.streams ?: return flowOf(SessionPluginMarks())
+        val ticks = flow { while (true) { emit(Unit); delay(SESSION_MARKS_REFRESH_MS) } }
+        return combine(
+            pluginRegionRegistry.revision, streams.sessionPauses, streams.suspensions, PluginHosts.callMarks.marks, ticks,
+        ) { _, _, _, marks, _ ->
+            sessionPluginMarks(environmentId, sessionId, pluginRegionRegistry, streams, marks, plugins.plugins.value)
+        }.distinctUntilChanged()
+    }
+
+    /** Holds [pluginId] back in one session only: its stream links and observation stop there. */
+    fun pausePluginInSession(pluginId: String, sessionId: Long) {
+        PluginHosts.programs?.streams?.pauseInSession(pluginId, sessionId)
+    }
+
+    fun resumePluginInSession(pluginId: String, sessionId: Long) {
+        PluginHosts.programs?.streams?.resumeInSession(pluginId, sessionId)
+    }
+
     private val pluginRegionRegistry = PluginHosts.regionRegistry(application.filesDir)
 
     /** Region orders and replacer contests among the enabled plugins, rebuilt when plugins or the person's choices change. */
     val pluginRegionPlan: StateFlow<RegionPlan> = combine(plugins.plugins, pluginRegionRegistry.choicesFlow) { installed, choices ->
         buildRegionPlan(enabledRegionDeclarations(installed), choices)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, RegionPlan())
+
+    /** Where enabled plugins change what the app does, by area; empty while nothing does. */
+    val pluginBehaviorOverview: StateFlow<List<OverviewGroup>> =
+        combine(plugins.plugins, pluginRegionRegistry.choicesFlow, pluginRegionBreaker.suspensions) { installed, choices, held ->
+            buildBehaviorOverview(enabledRegionDeclarations(installed), choices, held)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private fun enabledRegionDeclarations(installed: List<InstalledPlugin>) =
         installed.filter { it.enabled }.associate { it.id to it.manifest.regionDeclarations() }
@@ -2023,3 +2071,6 @@ private const val REPAIR_REPORT_RECORDS = 5
 private const val COPY_BUFFER_BYTES = 64 * 1024
 
 private const val BACKUP_IO_TAG = "BackupIO"
+
+/** How often a session's plugin marks are read again for the counts no flow announces. */
+private const val SESSION_MARKS_REFRESH_MS = 1_000L

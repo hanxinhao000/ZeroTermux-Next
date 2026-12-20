@@ -144,7 +144,13 @@ import dev.zerotermux.plugins.ProgramKey
 import dev.zerotermux.plugins.ui.PluginImportConfirm
 import dev.zerotermux.plugins.ui.PluginImportErrorDialog
 import dev.zerotermux.plugins.ui.PluginMarket
+import dev.zerotermux.plugins.ui.PluginBehaviorOverviewPage
 import dev.zerotermux.plugins.ui.PluginOrderPage
+import dev.zerotermux.plugins.ui.pluginMarkText
+import dev.zerotermux.plugins.ui.PluginCallSheet
+import dev.zerotermux.plugins.region.SessionPluginMarks
+import dev.zerotermux.plugins.region.CallMarkKind
+import dev.zerotermux.plugins.region.RegionId
 import dev.zerotermux.plugins.ui.PluginRegionDetail
 import dev.zerotermux.plugins.ui.ReplacerEnable
 import dev.zerotermux.plugins.ui.PluginMarketCard
@@ -239,7 +245,11 @@ internal fun ZeroTermuxApp(
     val installedPlugins by model.plugins.installed.collectAsStateWithLifecycle()
     val realPlugins by model.plugins.plugins.collectAsStateWithLifecycle()
     val regionPlan by model.pluginRegionPlan.collectAsStateWithLifecycle()
+    val behaviorOverview by model.pluginBehaviorOverview.collectAsStateWithLifecycle()
     val regionSuspensions by model.pluginRegionSuspensions.collectAsStateWithLifecycle()
+    val callMarks by model.pluginCallMarks.collectAsStateWithLifecycle()
+    // The call whose before and after a mark opened; the sheet reads it from the call history.
+    var openedCall by remember { mutableStateOf<Pair<RegionId, String>?>(null) }
     val pluginEntryOffers by model.pluginEntryOffers.collectAsStateWithLifecycle()
     val pluginBootOffers by model.pluginBootOffers.collectAsStateWithLifecycle()
     val pluginBootEnabled by model.pluginBootEnabled.collectAsStateWithLifecycle()
@@ -1032,7 +1042,7 @@ internal fun ZeroTermuxApp(
     LaunchedEffect(nav.page, environment) {
         if (nav.page == Page.Details && environment == null) closePage()
     }
-    LaunchedEffect(nav.page, nav.pluginId, realPlugins, catalogPluginItems, regionPlan) {
+    LaunchedEffect(nav.page, nav.pluginId, realPlugins, catalogPluginItems, regionPlan, behaviorOverview) {
         if (nav.page == Page.PluginDetail &&
             catalogPluginItems.none { it.id == nav.pluginId } && realPlugins.none { it.id == nav.pluginId }
         ) {
@@ -1043,6 +1053,8 @@ internal fun ZeroTermuxApp(
         if (nav.page == Page.PluginHome && realPlugins.none { it.id == nav.pluginId }) closePage()
         // With fewer than two plugins left in every region there is nothing to order.
         if (nav.page == Page.PluginOrder && regionPlan.orders.isEmpty()) closePage()
+        // The page is only reachable while a plugin changes something, and closes when the last one goes.
+        if (nav.page == Page.PluginBehaviors && behaviorOverview.isEmpty()) closePage()
         if (nav.page == Page.PluginDetail && nav.pluginDetailFromHome && realPlugins.none { it.id == nav.pluginId }) {
             nav.pluginDetailFromHome = false
         }
@@ -1107,6 +1119,7 @@ internal fun ZeroTermuxApp(
                 Page.PluginHome -> realPlugins.find { it.id == key.itemId }?.manifest?.name?.resolve().orEmpty()
                 Page.PluginImport -> stringResource(R.string.plugin_import_title)
                 Page.PluginOrder -> stringResource(R.string.plugin_order_title)
+                Page.PluginBehaviors -> stringResource(R.string.plugin_behaviors_title)
                 Page.ProblemReport -> stringResource(R.string.problem_report)
                 Page.Terminal -> environment?.displayName()
                     ?: stringResource(parentTitle)
@@ -1159,6 +1172,9 @@ internal fun ZeroTermuxApp(
                 val interaction = remember(realPlugins, terminalEnvironment) {
                     terminalInteractionFor(realPlugins, terminalEnvironment, model::surfaceOrdered)
                 }
+                val sessionMarks by remember(terminalEnvironment.id, terminalSession.id) {
+                    model.pluginMarksOfSession(terminalEnvironment.id, terminalSession.id)
+                }.collectAsStateWithLifecycle(SessionPluginMarks())
                 TerminalPageTheme(barDark, appearance.color) {
                     TerminalScreen(
                         pluginLayout = layoutState as? TerminalLayoutState.Applied,
@@ -1201,6 +1217,14 @@ internal fun ZeroTermuxApp(
                         aiApproval = ai.approval,
                         onReportAi = if (reportConfigured) { failure -> openReport(aiReportDraft(failure.name.lowercase())) } else null,
                         workspace = model.workspace,
+                        sessionMarks = sessionMarks,
+                        pluginNames = pluginNames,
+                        onPauseInSession = { model.pausePluginInSession(it, terminalSession.id) },
+                        onResumeInSession = { model.resumePluginInSession(it, terminalSession.id) },
+                        onOpenPluginCall = { region, invocation -> openedCall = region to invocation },
+                        blockedOpen = callMarks.firstOrNull {
+                            it.region == RegionContracts.SessionOpen.id && it.sessionId == terminalSession.id && it.kind == CallMarkKind.Blocked
+                        }?.let { pluginMarkText(it.kind, it.plugins.map { id -> pluginNames[id]?.resolve() ?: id }, it.reason) },
                         aiWaiting = model.workspace.asking,
                         title = terminalEnvironment.displayName(),
                         leading = { DistributionIcon(terminalEnvironment.distribution) },
@@ -1685,6 +1709,12 @@ internal fun ZeroTermuxApp(
                             ),
                             onPluginAction = { pluginHost.start(it.request(environment), model, profiles) },
                             pluginActionRunning = { it.request(environment).key == pluginHost.running },
+                            // A stopped start shows as the start's own failure; the rest is labeled here.
+                            pluginMarks = callMarks.filter {
+                                it.environmentId == environment.id && it.sessionId == null && it.kind != CallMarkKind.Blocked
+                            },
+                            pluginNames = pluginNames,
+                            onOpenPluginMark = { openedCall = it.region to it.invocation },
                             onPrimary = { primaryAction(environment) },
                             onNewSession = { model.backend.newSession(environment.id)?.let { showTerminal(environment.id, it) } },
                             onOpenSession = ::resume,
@@ -1760,6 +1790,13 @@ internal fun ZeroTermuxApp(
                         plan = regionPlan,
                         names = pluginNames,
                         onOrder = model::setPluginRegionOrder,
+                        modifier = modifier,
+                    )
+                    Page.PluginBehaviors -> PluginBehaviorOverviewPage(
+                        groups = behaviorOverview,
+                        names = pluginNames,
+                        onPause = model::pausePluginRegion,
+                        onResume = model::resumePluginRegion,
                         modifier = modifier,
                     )
                     Page.PluginImport -> latestNonNull(pendingPluginImport)?.let {
@@ -2047,6 +2084,7 @@ internal fun ZeroTermuxApp(
                             onRefreshCatalog = model.catalogRepository::refresh,
                             card = marketCard,
                             onOpenOrder = if (regionPlan.orders.isNotEmpty()) ({ nav.page = Page.PluginOrder }) else null,
+                            onOpenBehaviors = if (behaviorOverview.isNotEmpty()) ({ nav.page = Page.PluginBehaviors }) else null,
                             modifier = modifier,
                         )
                     } } }
@@ -2200,6 +2238,15 @@ internal fun ZeroTermuxApp(
                 }
             },
             onDismiss = { showNewTemplate = false },
+        )
+    }
+    openedCall?.let { (region, invocation) ->
+        PluginCallSheet(
+            region = region,
+            invocation = invocation,
+            load = model::pluginCall,
+            names = pluginNames,
+            onDismiss = { openedCall = null },
         )
     }
     if (showNewMcpService) {
