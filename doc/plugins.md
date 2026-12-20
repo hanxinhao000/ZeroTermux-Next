@@ -378,7 +378,7 @@ mirror.ztplugin
 | `summary` | 文本对象 | 一句话简介 |
 | `description` | 文本对象 | 详情页的完整介绍 |
 | `developer` | 字符串 | 开发者名称，非空 |
-| `license` | 字符串 | 许可证，非空，写 SPDX 标识，如 `Apache-2.0`、`MIT`、`GPL-3.0-only` |
+| `license` | 字符串 | 许可证，非空，写 SPDX 标识，如 `Apache-2.0`、`MIT`、`GPL-3.0-only`；用到 JS 引擎的插件必须与 GPL-3.0 兼容（见“JS 拦截”） |
 | `source` | 字符串 | 源码或主页地址，必须是完整的 https 链接 |
 | `feedback` | 字符串 | 可选。问题反馈或工单页面地址，必须是完整的 https 链接；详情页只在提供时显示反馈入口 |
 | `icon` | 字符串 | 可选。指向包内单色 SVG 图标的相对路径（如 `icon.svg`）；须为 `viewBox="0 0 24 24"` 且只含 `<path d="…">`（可带 `fill-rule="evenodd"`），不含颜色、`<style>`、`<script>`、外部引用与其他元素，由应用按主题色着色；不合格式时清单检查报出具体问题，插件仍可安装但显示首字头像；老版本应用忽略未知顶层字段，无需提高 `minAppVersion` |
@@ -1001,9 +1001,10 @@ schema 2 冻结，永久支持（见“schema 2 已冻结”）。schema 3 继�
 | `order` | 否 | `early`、`normal`、`late` 之一，缺省 `normal`。 |
 | `experimental` | 否 | 试验区域或试验行为必须为 `true`。对稳定区域写 `true` 不报错，也不改变什么。 |
 | `script` | 否 | 包内路径。由一次性脚本处理，只能用于阻塞型与通知型区域。 |
-| `phases` | 有 `script` 时必填 | `before`、`after` 的非空子集。`may` 含 `modify-args`、`cancel` 或 `replace` 时必须含 `before`；含 `modify-result` 时必须含 `after`；通知型区域只能是 `["after"]`。 |
+| `phases` | 有 `script` 且没有 `engine` 时必填 | `before`、`after` 的非空子集。`may` 含 `modify-args`、`cancel` 或 `replace` 时必须含 `before`；含 `modify-result` 时必须含 `after`；通知型区域只能是 `["after"]`。 |
+| `engine` | 否 | 只能是 `js`：`script` 由应用内的 JavaScript 引擎运行，只能用于流式区域，见“JS 拦截”。 |
 
-同一区域在 `intercepts` 里只能出现一次。没有 `script` 的项由程序处理，或是界面区域的静态键；两者都不满足时报 `NoHandler`。流式区域（`session.output@1`、`session.input@1`）只能由程序参与。
+同一区域在 `intercepts` 里只能出现一次。没有 `script` 的项由程序处理，或是界面区域的静态键；两者都不满足时报 `NoHandler`。流式区域（`session.output@1`、`session.input@1`）由程序或写了 `engine` 的项参与。
 
 `contributes.program` 是插件的常驻程序，一个插件最多一个：
 
@@ -1228,6 +1229,43 @@ def tag_start(args, next):
 - 整链预算用尽：尚未调用的环跳过，记为 `chain-budget`；正在执行的环按超时处理。
 - 跳过不计入熔断，原因包括 `not-ready`（冷启动未在本环预算内完成）、`unavailable`、`paused`、`background`（应用在后台而插件没有声明 `background`）、`person-paused`（用户在本会话暂停了该插件）、`suspended`、`chain-budget`、`superseded`（被替换者取代）、`undecided`（替换者尚未选定）和 `inside-replacer`（位于生效的替换者内侧）。
 - 熔断：同一插件在同一区域连续 3 次，或 10 分钟内 5 次，发生失败或超时，宿主暂停它在该区域的全部注册，其他区域不受影响。插件收到 `region/suspended`，详情页可以恢复。
+
+### JS 拦截
+
+终端的输入（`session.input@1`）与输出（`session.output@1`）每个按键、每块输出都要经过拦截，环境里的程序来回一次太慢，打字会感到迟滞，所以这两个区域也可以交给应用内的 JavaScript 引擎（QuickJS-ng）处理。`intercepts` 项写 `"engine": "js"` 和 `script`，不需要 `contributes.program`：
+
+```json
+{"region": "session.output@1", "may": ["modify-args"], "experimental": true,
+ "engine": "js", "script": "hooks/output.js"}
+```
+
+脚本在加载时运行一次顶层代码，必须定义全局函数 `intercept`。之后每块数据调用它一次，参数与程序收到的 `hook/invoke` 相同（`invocation`、`region`、`args`、`context`、`deadlineMs`），只是 `args.bytes` 是 `Uint8Array`，不是 base64。返回值与 `hook/invoke` 的回应相同；`args` 里只读 `bytes`，可以是 `Uint8Array`、`ArrayBuffer` 或字符串（按 UTF-8 编码）：
+
+```js
+function intercept(call) {
+  const text = zt.decode(call.args.bytes);
+  if (!text.includes("error")) return { outcome: "proceed" };
+  return { outcome: "proceed", args: { bytes: text.replaceAll("error", "ERROR") } };
+}
+```
+
+宿主只提供下面几项：
+
+| 名称 | 作用 |
+| --- | --- |
+| `zt.decode(bytes)` | 把 `Uint8Array` 按 UTF-8 解成字符串 |
+| `zt.encode(text)` | 把字符串按 UTF-8 编成 `Uint8Array` |
+| `zt.log(...values)`，`console.log` | 写一行日志，系统日志标签为 `ZtPluginJs`；每次调用最多 32 行，每行最多 1024 字节 |
+
+限制：
+
+- 只能用于 `session.input@1` 与 `session.output@1`，`may` 至少含 `modify-args` 或 `cancel`（只观察输出用程序的 `stream/chunk`），不写 `phases`。不符合时分别报 `EngineNotAllowed` 与 `InvalidPhases`。
+- 引擎在单独的隔离进程中运行，没有任何权限：不能读写文件、联网、启动进程或调用其他插件，也读不到密钥和存储。没有 `std`、`os` 模块，脚本按普通脚本运行，不能 `import`。需要这些的插件改用程序。
+- 每块的时间与程序的流式改写相同（每块 40 毫秒，超过就原样放行）。每个脚本内存上限 16 MiB、栈 256 KiB，加载时顶层代码限 1 秒，脚本文件不超过 256 KiB。`intercept` 必须同步返回，返回 Promise 视为失败。
+- 抛出异常、返回值不合规则、超时、引擎进程崩溃，都按“该环放行、原样”处理并计入熔断。引擎进程崩溃只结束这个进程，应用随后重启它并重新加载脚本。引擎启动或脚本加载完成之前的数据原样通过，记为跳过，不计入熔断。脚本加载失败或调用失败的原因写进系统日志 `ZtPluginJs`。
+- 同一个插件版本只有一份脚本状态：全局变量跨块、跨会话保留，需要按会话区分时用 `context.sessionId`。插件更新、停用或卸载后状态清空。插件只在它适用的环境（`environments` 与用户选择的作用环境）里生效。
+- 用到 JS 引擎的插件，`license` 必须是与 GPL-3.0 兼容的 SPDX 标识，例如 `MIT`、`Apache-2.0`、`BSD-3-Clause`、`MPL-2.0`、`GPL-3.0-or-later`，`GPL-2.0-only` 不行。可以写 `A OR B`（其中一个兼容即可）或 `A AND B`（每个都要兼容），不支持括号与 `WITH`。不符合时报 `LicenseNotGplCompatible`。原因是脚本经应用内的绑定调用宿主，与应用构成同一个程序。
+- 与程序一样：AI 助手、MCP 客户端与插件 `run: "session"` 发出的输入不经过 `session.input@1`；改写后的输出只影响用户屏幕和读屏软件，AI 读屏、MCP 与远程网页看到的是真实输出。拦截不提供安全保证。
 
 ### 终端区域
 
