@@ -254,3 +254,75 @@ int ztroot_process_start_time(long pid, char *buffer, size_t size)
 	}
 	return -1;
 }
+
+static char **mount_points;
+static size_t mount_count;
+
+static const char *mount_table_path(void)
+{
+#ifdef ZTROOT_HOST_TEST
+	if (getenv("ZTROOT_MOUNTS_FILE") != NULL)
+		return getenv("ZTROOT_MOUNTS_FILE");
+#endif
+	return "/proc/self/mounts";
+}
+
+static void load_mount_points(const char *command)
+{
+	const char *table = mount_table_path();
+	char *line = NULL;
+	size_t capacity = 0, reserved = 0;
+	FILE *file = fopen(table, "r");
+
+	if (file == NULL)
+		ztroot_fail(command, "read-mounts", table);
+	while (getline(&line, &capacity, file) > 0) {
+		char *device = strtok(line, " ");
+		char *mount_point = device != NULL ? strtok(NULL, " ") : NULL;
+
+		if (mount_point == NULL)
+			continue;
+		if (mount_count == reserved) {
+			reserved = reserved == 0 ? 64 : reserved * 2;
+			mount_points = realloc(mount_points, reserved * sizeof(*mount_points));
+			if (mount_points == NULL)
+				ztroot_fail(command, "allocate", table);
+		}
+		unescape_mount_point(mount_point);
+		mount_points[mount_count] = strdup(mount_point);
+		if (mount_points[mount_count] == NULL)
+			ztroot_fail(command, "allocate", table);
+		mount_count++;
+	}
+	if (ferror(file))
+		ztroot_fail(command, "read-mounts", table);
+	fclose(file);
+	free(line);
+}
+
+int ztroot_fd_is_mount_point(const char *command, int fd)
+{
+#ifdef __linux__
+	static int loaded;
+	char link[64], real[PATH_MAX];
+	ssize_t length;
+
+	if (!loaded) {
+		load_mount_points(command);
+		loaded = 1;
+	}
+	snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
+	length = readlink(link, real, sizeof(real) - 1);
+	if (length < 0)
+		ztroot_fail(command, "resolve-fd", link);
+	real[length] = '\0';
+	for (size_t i = 0; i < mount_count; i++) {
+		if (strcmp(real, mount_points[i]) == 0)
+			return 1;
+	}
+#else
+	(void)command;
+	(void)fd;
+#endif
+	return 0;
+}

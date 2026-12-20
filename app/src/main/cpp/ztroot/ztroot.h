@@ -106,6 +106,13 @@ char *ztroot_read_file(const char *command, const char *path, size_t *length);
  */
 int ztroot_process_start_time(long pid, char *buffer, size_t size);
 
+/*
+ * Whether the open directory [fd] is the root of a mount in the process's mount table. A bind
+ * mount of the same filesystem keeps st_dev, so comparing devices cannot see it; a recursive
+ * delete that goes into one removes the files of what is mounted there.
+ */
+int ztroot_fd_is_mount_point(const char *command, int fd);
+
 int cmd_guard(int argc, char **argv);
 int cmd_rm_tree(int argc, char **argv);
 int cmd_recover(int argc, char **argv);

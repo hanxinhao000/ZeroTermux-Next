@@ -5,7 +5,10 @@
  * symlink (a link is unlinked, never entered) and without leaving the filesystem the PATH
  * lives on: a directory on another device (a mount a killed session left) fails with
  * step=cross-device errno=EXDEV instead of being emptied, because a recursive delete that
- * follows a bind mount has destroyed internal storage before. Pair it with `--guard DIR`
+ * follows a bind mount has destroyed internal storage before. A bind mount of the same
+ * filesystem keeps its device number, so a directory that is the root of a mount in the
+ * process's mount table is refused as well (step=mount-point errno=EBUSY), before anything
+ * inside it is touched. Pair it with `--guard DIR`
  * so the mount check and the delete share one process.
  *
  * Immutable and append-only bits (the guest's root can set them on anything, and ruri sets
@@ -75,6 +78,8 @@ static void remove_entry(int parent, const char *name, char *path, size_t length
 		/* The directory could have been swapped for another between the stat and the open. */
 		if (fstat(fd, &opened) != 0 || opened.st_dev != st.st_dev || opened.st_ino != st.st_ino)
 			ztroot_fail_errno("rm-tree", "open", path, ESTALE);
+		if (ztroot_fd_is_mount_point("rm-tree", fd))
+			ztroot_fail_errno("rm-tree", "mount-point", path, EBUSY);
 		remove_children(fd, path, length, device, depth + 1);
 		if (unlinkat(parent, name, AT_REMOVEDIR) != 0 && errno != ENOENT)
 			ztroot_fail("rm-tree", "rmdir", path);
@@ -149,6 +154,8 @@ int cmd_rm_tree(int argc, char **argv)
 				ztroot_fail("rm-tree", "open", path);
 			if (fstat(fd, &opened) != 0 || opened.st_dev != st.st_dev || opened.st_ino != st.st_ino)
 				ztroot_fail_errno("rm-tree", "open", path, ESTALE);
+			if (ztroot_fd_is_mount_point("rm-tree", fd))
+				ztroot_fail_errno("rm-tree", "mount-point", path, EBUSY);
 			remove_children(fd, path, length, st.st_dev, 1);
 			if (rmdir(path) != 0 && errno != ENOENT)
 				ztroot_fail("rm-tree", "rmdir", path);

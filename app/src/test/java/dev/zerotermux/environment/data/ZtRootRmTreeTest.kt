@@ -162,4 +162,27 @@ class ZtRootRmTreeTest {
         assertEquals(0, again.exitCode)
         assertEquals("REMOVED 0\n", again.text)
     }
+
+    @Test
+    fun refusesTheRootOfAMountOnTheSameDevice() {
+        // A bind mount of the same filesystem keeps st_dev, so only the mount table gives it away.
+        val root = tree()
+        val table = ZtRootFixtures.mountTable(temporaryFolder.root, "${root.canonicalPath}/a/b")
+        val result = remove(root.path, environment = table)
+        assertEquals(1, result.exitCode)
+        val error = ZtRootFixtures.error(result.stderr)
+        assertEquals("mount-point", error.step)
+        assertEquals("EBUSY", error.errno)
+        assertTrue("what the mount shows is still there", File(root, "a/b/c/file").isFile)
+    }
+
+    @Test
+    fun refusesAGivenPathThatIsAMountPoint() {
+        val root = tree()
+        val table = ZtRootFixtures.mountTable(temporaryFolder.root, root.canonicalPath)
+        val result = remove(root.path, environment = table)
+        assertEquals(1, result.exitCode)
+        assertEquals("mount-point", ZtRootFixtures.error(result.stderr).step)
+        assertTrue(File(root, "a/b/c/file").isFile)
+    }
 }
