@@ -5,11 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.IBinder
 import android.util.Log
-import dev.zerotermux.environment.data.termuxHomeDir
 import java.io.File
-import java.io.IOException
-import java.nio.file.Files
-import java.util.Properties
 
 /**
  * The RUN_COMMAND service of the official Termux app, under this app's package. Another app
@@ -26,6 +22,8 @@ internal object RunCommandIntents {
     const val EXTRA_BACKGROUND = "dev.zerotermux.RUN_COMMAND_BACKGROUND"
     const val EXTRA_RUNNER = "dev.zerotermux.RUN_COMMAND_RUNNER"
     const val EXTRA_PENDING_INTENT = "dev.zerotermux.RUN_COMMAND_PENDING_INTENT"
+    const val EXTRA_STDIN = "dev.zerotermux.RUN_COMMAND_STDIN"
+    const val EXTRA_COMMAND_LABEL = "dev.zerotermux.RUN_COMMAND_COMMAND_LABEL"
 }
 
 /**
@@ -47,27 +45,6 @@ internal fun runCommandProblem(action: String?, path: String?, runnerName: Strin
 /** The refusal the official service gives when `allow-external-apps` is not true. */
 internal const val EXTERNAL_APPS_REFUSED =
     "ZeroTermux-Next requires `allow-external-apps` property to be set to `true` in `~/.termux/termux.properties` file."
-
-/**
- * Whether the environment whose home is [home] allows other apps to run commands in it: its
- * `termux.properties` (in `~/.termux` or `~/.config/termux`) sets `allow-external-apps` to true.
- * A symbolic link is not followed, so the setting must be the environment's own file. Missing
- * or unreadable means not allowed.
- */
-internal fun allowExternalAppsIn(home: File): Boolean {
-    val file = listOf(
-        File(home, ".termux/termux.properties"),
-        File(home, ".config/termux/termux.properties"),
-    ).firstOrNull { it.isFile && !Files.isSymbolicLink(it.toPath()) } ?: return false
-    val properties = Properties()
-    return try {
-        file.inputStream().use { properties.load(it) }
-        properties.getProperty("allow-external-apps")?.trim()?.equals("true", ignoreCase = true) == true
-    } catch (e: IOException) {
-        Log.w(TAG, "termux.properties of the environment could not be read", e)
-        false
-    }
-}
 
 private const val TAG = "RunCommandService"
 
@@ -95,13 +72,13 @@ internal class RunCommandService : Service() {
             refuse(problem ?: MANDATORY_PATH)
             return
         }
-        val place = environmentFor(path)
+        val place = placeOfProgram(this, path)
         if (place == null) {
             refuse(NOT_IN_ENVIRONMENT)
             return
         }
         // The policy belongs to the environment the program runs in, like its other settings.
-        if (!allowExternalAppsIn(termuxHomeDir(filesDir, place.environmentId))) {
+        if (!readTermuxProperties(filesDir, place.environmentId).allowExternalApps) {
             refuse(EXTERNAL_APPS_REFUSED)
             return
         }
@@ -113,18 +90,14 @@ internal class RunCommandService : Service() {
             .putExtra(TermuxServiceActions.EXTRA_BACKGROUND, intent.getBooleanExtra(RunCommandIntents.EXTRA_BACKGROUND, false))
             .putExtra(TermuxServiceActions.EXTRA_RUNNER, runnerName)
             .putExtra(TermuxServiceActions.EXTRA_PENDING_INTENT, pending)
+            .putExtra(TermuxServiceActions.EXTRA_STDIN, intent.getStringExtra(RunCommandIntents.EXTRA_STDIN))
+            .putExtra(TermuxServiceActions.EXTRA_LABEL, intent.getStringExtra(RunCommandIntents.EXTRA_COMMAND_LABEL))
         try {
             startService(forward)
         } catch (e: IllegalStateException) {
             // The system refused a background start of the service that runs the program.
             refuse("the terminal service could not be started: ${e.message}")
         }
-    }
-
-    /** The environment an executable path is inside, by its canonical location. */
-    private fun environmentFor(executable: String): EnvironmentPath? {
-        val root = File(filesDir, "environments").canonicalPath
-        return environmentPathOf(root, File(executable).canonicalPath)
     }
 
     private companion object {

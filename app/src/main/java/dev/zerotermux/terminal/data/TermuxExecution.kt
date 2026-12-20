@@ -6,6 +6,8 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import dev.zerotermux.environment.data.EnvironmentListing
+import dev.zerotermux.environment.data.defaultTermuxEnvironment
 import dev.zerotermux.runtime.LaunchSpec
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -19,6 +21,28 @@ import java.util.concurrent.atomic.AtomicLong
  * the host, so a host path under it maps to the same relative path under this one.
  */
 internal const val GUEST_FILES_DIR = "/data/data/com.termux/files"
+
+/**
+ * Where a program lives. A host path inside an environment maps as [environmentPathOf] says; a
+ * guest path (`/data/data/com.termux/files/...`, the form other apps and the official packages
+ * use) names the file in the default Termux environment, [defaultEnvironmentId], since that is
+ * the environment those apps act in. Null when neither form applies.
+ */
+internal fun programPlace(environmentsDir: String, defaultEnvironmentId: Long?, canonicalPath: String): EnvironmentPath? {
+    if (canonicalPath == GUEST_FILES_DIR || canonicalPath.startsWith("$GUEST_FILES_DIR/")) {
+        val id = defaultEnvironmentId ?: return null
+        val inside = canonicalPath.removePrefix(GUEST_FILES_DIR)
+        return if (inside.length > 1) EnvironmentPath(id, canonicalPath) else null
+    }
+    return environmentPathOf(environmentsDir, canonicalPath)
+}
+
+/** The place of the program [executable] names, resolved against the default Termux environment for guest paths. */
+internal fun placeOfProgram(context: Context, executable: String): EnvironmentPath? {
+    val root = File(context.filesDir, "environments").canonicalPath
+    val defaultId = defaultTermuxEnvironment(EnvironmentListing.backend(context).snapshot.value.environments)?.id
+    return programPlace(root, defaultId, File(executable).canonicalPath)
+}
 
 /** A host path inside a Termux environment, with the guest path of the same file. */
 internal data class EnvironmentPath(val environmentId: Long, val guestPath: String)
@@ -57,7 +81,11 @@ private const val TAG = "TermuxExecution"
  * the way a background command reports. Blocks until the process ends; callers run it on an
  * IO dispatcher. The process gets the spec's variables only, like a session does.
  */
-internal fun runBackgroundCommand(spec: LaunchSpec, outputLimit: Int = TERMUX_OUTPUT_LIMIT): TermuxCommandResult {
+internal fun runBackgroundCommand(
+    spec: LaunchSpec,
+    outputLimit: Int = TERMUX_OUTPUT_LIMIT,
+    stdin: String? = null,
+): TermuxCommandResult {
     val process = ProcessBuilder(listOf(spec.executable) + spec.arguments).apply {
         environment().clear()
         environment().putAll(spec.environment)
@@ -70,7 +98,7 @@ internal fun runBackgroundCommand(spec: LaunchSpec, outputLimit: Int = TERMUX_OU
     process.outputStream.use { stream ->
         // No script means the command reads an empty stdin, not an open pipe it waits on.
         try {
-            spec.stdinScript?.let { stream.write(it.toByteArray(Charsets.UTF_8)) }
+            (stdin ?: spec.stdinScript)?.let { stream.write(it.toByteArray(Charsets.UTF_8)) }
         } catch (e: IOException) {
             // The command exited before reading its script; its exit code is the answer, not this write.
             Log.w(TAG, "background command ${spec.executable} ended before its script was written", e)

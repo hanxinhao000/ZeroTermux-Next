@@ -94,4 +94,22 @@ class TermuxExecutionTest {
         assertEquals(100L, result.stdoutLength)
         assertEquals(10, result.stdout.length)
     }
+
+    @Test
+    fun guestPathNamesTheDefaultEnvironmentOnlyWhenThereIsOne() {
+        assertEquals(
+            EnvironmentPath(5, "$GUEST_FILES_DIR/usr/bin/ls"),
+            programPlace(root, 5, "$GUEST_FILES_DIR/usr/bin/ls"),
+        )
+        assertNull(programPlace(root, null, "$GUEST_FILES_DIR/usr/bin/ls"))
+        assertNull(programPlace(root, 5, GUEST_FILES_DIR))
+    }
+
+    @Test
+    fun hostPathInsideAnEnvironmentIgnoresTheDefault() {
+        assertEquals(
+            EnvironmentPath(8, "$GUEST_FILES_DIR/usr/bin/zsh"),
+            programPlace(root, 5, "$root/8/usr/bin/zsh"),
+        )
+    }
 }

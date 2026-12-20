@@ -126,4 +126,16 @@ while [ "$n" -gt 0 ]; do
 	esac
 	set -- "$@" "$mapped"
 done
-exec "$real" "$@"
+# The command runs in the app's own process, not as am.apk here: the official client sends
+# the whole command line to the am socket of this environment, which the app serves (the
+# socket server tokenizes it the way the quoting below expects).
+line=
+after=
+for a in "$@"; do
+	if [ -n "$after" ]; then
+		quoted=$(printf '%s' "$a" | sed "s/'/'\\\\''/g")
+		line="$line'$quoted' "
+	fi
+	[ "$a" = com.termux.termuxam.Am ] && after=1
+done
+exec "$PREFIX/bin/termux-am-socket" "$line"

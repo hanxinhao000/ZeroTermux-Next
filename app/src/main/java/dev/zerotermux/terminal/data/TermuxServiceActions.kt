@@ -21,6 +21,8 @@ internal object TermuxServiceActions {
     const val EXTRA_BACKGROUND = "dev.zerotermux.execute.background"
     const val EXTRA_RUNNER = "dev.zerotermux.execute.runner"
     const val EXTRA_PENDING_INTENT = "dev.zerotermux.execute.pending_intent"
+    const val EXTRA_STDIN = "dev.zerotermux.execute.stdin"
+    const val EXTRA_LABEL = "dev.zerotermux.execute.command_label"
 
     /** Key of the result bundle a background command sends back through its PendingIntent. */
     const val RESULT_EXTRA = "result"
@@ -41,6 +43,10 @@ internal data class TermuxExecuteRequest(
     val arguments: List<String>,
     val workingDirectory: String?,
     val runner: TermuxRunner,
+    /** The text the program reads on its standard input, for a background command. */
+    val stdin: String? = null,
+    /** The title of the terminal session the program opens in; null for the default title. */
+    val label: String? = null,
 )
 
 /** The outcome of reading an execute intent: a request to run, or the reason it was refused. */
@@ -61,6 +67,8 @@ internal fun parseTermuxExecute(
     workingDirectory: String?,
     background: Boolean,
     runnerName: String?,
+    stdin: String? = null,
+    label: String? = null,
 ): TermuxExecuteParse {
     if (dataPath.isNullOrBlank()) return TermuxExecuteParse.Refused("no executable was given")
     if (!dataPath.startsWith("/")) return TermuxExecuteParse.Refused("the executable path is not absolute")
@@ -74,6 +82,6 @@ internal fun parseTermuxExecute(
         else -> return TermuxExecuteParse.Refused("the runner is not one the service knows")
     }
     return TermuxExecuteParse.Accepted(
-        TermuxExecuteRequest(dataPath, arguments.orEmpty(), workingDirectory, runner),
+        TermuxExecuteRequest(dataPath, arguments.orEmpty(), workingDirectory, runner, stdin, label),
     )
 }

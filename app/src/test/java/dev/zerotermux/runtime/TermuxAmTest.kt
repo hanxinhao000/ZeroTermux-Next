@@ -42,9 +42,18 @@ class TermuxAmTest {
         val pointed = text.replace("real=/system/bin/zt-app-process-real", "real=${real.absolutePath}")
         assertTrue("the script names the real program", pointed != text)
         val script = File(temporaryFolder.root, "app_process").apply { writeText(pointed) }
+        // A command reaches the official socket client as one line; this stand-in splits it the
+        // way the server does and prints the arguments as the real program would.
+        val prefix = temporaryFolder.newFolder()
+        File(prefix, "bin/termux-am-socket").apply {
+            parentFile?.mkdirs()
+            writeText("#!${shellPath()}\nprintf '%s\\n' \"real\"\neval \"set -- \$1\"\nfor a in \"\$@\"; do printf '[%s]\\n' \"\$a\"; done\n")
+            setExecutable(true)
+        }
         val result = runTestProcess(
             listOf(shellPath(), script.absolutePath) + args,
             mergeStderr = true,
+            environment = mapOf("PREFIX" to prefix.absolutePath),
         )
             ?: error("sh did not start")
         assertEquals(result.stdout, 0, result.exitCode)

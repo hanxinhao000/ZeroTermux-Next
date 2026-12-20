@@ -150,6 +150,8 @@ internal class TerminalSessionService : Service() {
             workingDirectory = intent.getStringExtra(TermuxServiceActions.EXTRA_CWD),
             background = intent.getBooleanExtra(TermuxServiceActions.EXTRA_BACKGROUND, false),
             runnerName = intent.getStringExtra(TermuxServiceActions.EXTRA_RUNNER),
+            stdin = intent.getStringExtra(TermuxServiceActions.EXTRA_STDIN),
+            label = intent.getStringExtra(TermuxServiceActions.EXTRA_LABEL),
         )
         val request = when (parsed) {
             is TermuxExecuteParse.Accepted -> parsed.request
@@ -161,7 +163,7 @@ internal class TerminalSessionService : Service() {
         }
         // Both runners start from the same launch: the guest program in the environment its
         // host path names. The environment is the one the executable lives in, not a setting.
-        val place = environmentFor(request.executable)
+        val place = placeOfProgram(this, request.executable)
         if (place == null) {
             Log.w(TAG, "execute refused: the executable is not inside a Termux environment")
             pending?.let { sendTermuxResult(this, it, termuxFailureBundle(NOT_IN_ENVIRONMENT)) }
@@ -179,7 +181,7 @@ internal class TerminalSessionService : Service() {
             withContext<Unit>(Dispatchers.IO) {
                 val backend = EnvironmentListing.backend(this@TerminalSessionService)
                 val environment = environmentOf(place.environmentId) ?: return@withContext
-                val sessionId = backend.newSession(environment.id, null, RegionCallOrigin.Plugin) ?: return@withContext
+                val sessionId = backend.newSession(environment.id, request.label, RegionCallOrigin.Plugin) ?: return@withContext
                 val record = backend.snapshot.value.terminals.firstOrNull { it.id == sessionId } ?: return@withContext
                 val spec = launchFor(environment, request, place) ?: return@withContext
                 val host = RealSessions.host(this@TerminalSessionService)
@@ -201,7 +203,7 @@ internal class TerminalSessionService : Service() {
                         ?: return@withContext termuxFailureBundle(NOT_IN_ENVIRONMENT)
                     val spec = launchFor(environment, request, place)
                         ?: return@withContext termuxFailureBundle("the environment cannot run programs")
-                    termuxResultBundle(runBackgroundCommand(spec))
+                    termuxResultBundle(runBackgroundCommand(spec, stdin = request.stdin))
                 } catch (e: IOException) {
                     Log.w(TAG, "background command ${request.executable} could not run", e)
                     termuxFailureBundle(e.message ?: "the command could not run")
@@ -238,12 +240,6 @@ internal class TerminalSessionService : Service() {
     private fun environmentOf(id: Long): LinuxEnvironment? =
         EnvironmentListing.backend(this).snapshot.value.environments
             .firstOrNull { it.id == id && it.runtime == RuntimeKind.Termux }
-
-    /** The environment an executable path is inside, by its canonical location. */
-    private fun environmentFor(executable: String): EnvironmentPath? {
-        val root = File(filesDir, "environments").canonicalPath
-        return environmentPathOf(root, File(executable).canonicalPath)
-    }
 
     /** Ends every terminal session and releases the wake lock: the service's own "exit". */
     private fun stopTerminalSessions() {
