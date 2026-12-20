@@ -200,6 +200,24 @@ internal class PtyProcess private constructor(
             System.loadLibrary("ztpty")
         }
 
+        /** Prefix of the root shell script files; [PtyProcess.close] deletes the session's own. */
+        private const val STARTUP_SCRIPT_PREFIX = ".zt-su-"
+
+        /** Directories already swept in this process: its sessions die with it, so the first launch finds only leftovers. */
+        private val sweptDirectories = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+        /**
+         * Deletes the script files an earlier app process left behind when it died with
+         * sessions open. The scripts used to remove themselves through the device's `rm` once
+         * su had read them, a command whose behaviour differs between toybox versions; the
+         * app owns the files, so it cleans them up.
+         */
+        private fun sweepStartupScripts(directory: File) {
+            if (!sweptDirectories.add(directory.path)) return
+            directory.listFiles { file -> file.name.startsWith(STARTUP_SCRIPT_PREFIX) }
+                ?.forEach { it.delete() }
+        }
+
         fun start(spec: LaunchSpec, size: TerminalSize): PtyProcess {
             require(size.columns in 1..MAX_WINDOW_SIZE && size.rows in 1..MAX_WINDOW_SIZE) {
                 "window size out of range: ${size.columns}x${size.rows}"
@@ -210,9 +228,10 @@ internal class PtyProcess private constructor(
             // su implementations may rebuild the PTY and flush input during startup.
             // Run the script as the requested root shell so the PTY carries only guest input.
             val startupScript = spec.stdinScript?.let { body ->
-                File.createTempFile(".zt-su-", ".sh", File(spec.workingDirectory)).also { script ->
+                sweepStartupScripts(File(spec.workingDirectory))
+                File.createTempFile(STARTUP_SCRIPT_PREFIX, ".sh", File(spec.workingDirectory)).also { script ->
                     try {
-                        script.writeText("#!/system/bin/sh\n/system/bin/rm -f -- \"$0\"\n$body")
+                        script.writeText("#!/system/bin/sh\n$body")
                         if (!script.setExecutable(true, true)) throw IOException("Cannot mark su script executable")
                     } catch (e: Exception) {
                         script.delete()
