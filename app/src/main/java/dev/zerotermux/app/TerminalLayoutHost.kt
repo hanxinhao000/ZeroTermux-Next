@@ -92,15 +92,19 @@ internal fun terminalLayoutFor(
 /**
  * The enabled plugins' gesture, key and toolbar changes for a terminal in [environment].
  * [ordered] gives each region's plugins in chain order, outermost first (the person's order,
- * then install time); they apply innermost first, so the outermost wins a conflict.
+ * then install time); they apply innermost first, so the outermost wins a conflict. A plugin
+ * held back in a region, by the breaker or by the person, contributes nothing there.
  */
 internal fun terminalInteractionFor(
     plugins: List<InstalledPlugin>,
     environment: LinuxEnvironment?,
+    suspensions: List<RegionSuspension>,
     ordered: (RegionId, List<InstalledPlugin>) -> List<InstalledPlugin>,
 ): TerminalInteraction {
     val applicable = plugins.filter { it.enabled && (environment == null || it.appliesTo(environment)) }
-    fun changes(region: RegionId) = ordered(region, applicable).asReversed().map { plugin ->
+    fun changes(region: RegionId) = ordered(region, applicable.filter { plugin ->
+        suspensions.none { it.pluginId == plugin.id && it.region == region }
+    }).asReversed().map { plugin ->
         val contributions = plugin.manifest.contributions
         TerminalInteractionChanges(plugin.id, contributions.terminalGestures, contributions.terminalKeyboard, contributions.terminalToolbar)
     }
@@ -110,6 +114,50 @@ internal fun terminalInteractionFor(
         toolbar = changes(RegionContracts.TerminalToolbar.id),
     )
 }
+
+/**
+ * What a plugin changes in the terminal that "Restore default terminal" can put back: the
+ * picked layout and key layout (selections the person made) and the regions where its
+ * contributions apply on their own, each until the plugin is held back there.
+ */
+internal data class TerminalChanges(
+    val layout: Boolean,
+    val keyLayout: Boolean,
+    val regions: List<RegionId>,
+) {
+    val any: Boolean get() = layout || keyLayout || regions.isNotEmpty()
+}
+
+/** The regions whose contributions change the terminal without the person picking them. */
+private fun InstalledPlugin.terminalRegions(): List<RegionId> {
+    val contributions = manifest.contributions
+    return listOfNotNull(
+        RegionContracts.TerminalGesture.id.takeIf { contributions.terminalGestures != null },
+        RegionContracts.TerminalKeyboard.id.takeIf { contributions.terminalKeyboard != null },
+        RegionContracts.TerminalToolbar.id.takeIf { contributions.terminalToolbar != null },
+        RegionContracts.TerminalDecorations.id.takeIf { contributions.terminalDecorations.isNotEmpty() },
+    )
+}
+
+/**
+ * Where [plugin] changes the terminal now. Picks count whether or not the plugin is enabled,
+ * as the settings page keeps showing them; contributions count only while the plugin is
+ * enabled and not held back in their region.
+ */
+internal fun terminalChangesOf(
+    plugin: InstalledPlugin,
+    layoutSelection: String?,
+    keySelection: String?,
+    suspensions: List<RegionSuspension>,
+): TerminalChanges = TerminalChanges(
+    layout = parseTerminalLayoutKey(layoutSelection)?.pluginId == plugin.id,
+    keyLayout = keySelection?.substringBefore('/', "") == plugin.id,
+    regions = if (plugin.enabled) {
+        plugin.terminalRegions().filter { region -> suspensions.none { it.pluginId == plugin.id && it.region == region } }
+    } else {
+        emptyList()
+    },
+)
 
 /** A gesture, key or toolbar item's run-action or open-page as the request a menu entry makes. */
 internal fun TerminalAction.request(

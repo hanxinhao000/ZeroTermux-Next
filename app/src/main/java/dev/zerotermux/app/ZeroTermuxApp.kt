@@ -1194,8 +1194,8 @@ internal fun ZeroTermuxApp(
                     layoutSelection, terminalLayouts, realPlugins, terminalEnvironment,
                     regionSuspensions, terminalLayoutFailure, pluginsRepairing,
                 )
-                val interaction = remember(realPlugins, terminalEnvironment) {
-                    terminalInteractionFor(realPlugins, terminalEnvironment, model::surfaceOrdered)
+                val interaction = remember(realPlugins, terminalEnvironment, regionSuspensions) {
+                    terminalInteractionFor(realPlugins, terminalEnvironment, regionSuspensions, model::surfaceOrdered)
                 }
                 val sessionMarks by remember(terminalEnvironment.id, terminalSession.id) {
                     model.pluginMarksOfSession(terminalEnvironment.id, terminalSession.id)
@@ -1989,11 +1989,10 @@ internal fun ZeroTermuxApp(
                                 model.plugins.affectedByUninstall(entry.id).map { it.pluginId }
                             }.map { pluginNames[it]?.resolve() ?: it },
                             traces = callHistory,
-                            onRestoreDefaultTerminal = if (parseTerminalLayoutKey(layoutSelection)?.pluginId == entry.id) {
-                                { model.selectTerminalLayout(null) }
-                            } else {
-                                null
-                            },
+                            onRestoreDefaultTerminal = realPlugins.firstOrNull { it.id == entry.id }
+                                ?.let { terminalChangesOf(it, layoutSelection, keySelection, regionSuspensions) }
+                                ?.takeIf { it.any }
+                                ?.let { changes -> { model.restoreDefaultTerminal(entry.id, changes) } },
                             programs = programRows,
                             onProgramRestart = { environmentId -> model.restartProgram(entry.id, environmentId) },
                             regions = PluginRegionDetail(

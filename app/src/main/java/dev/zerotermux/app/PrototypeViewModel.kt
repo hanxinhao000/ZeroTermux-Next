@@ -484,6 +484,17 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     }
 
     /**
+     * Puts the terminal back to its default where [pluginId] changes it: its picked layout and
+     * key layout are dropped, and it is held back in the regions whose contributions apply on
+     * their own. Resuming is in the behavior overview.
+     */
+    fun restoreDefaultTerminal(pluginId: String, changes: TerminalChanges) {
+        if (changes.layout) selectTerminalLayout(null)
+        if (changes.keyLayout) plugins.selectKeyLayout(null)
+        changes.regions.forEach { pluginRegionBreaker.pause(pluginId, it) }
+    }
+
+    /**
      * How a page drawn inside the picked layout loaded: failures and timeouts count toward
      * suspending the plugin's part in terminal.layout@1, which puts the default terminal back.
      */
