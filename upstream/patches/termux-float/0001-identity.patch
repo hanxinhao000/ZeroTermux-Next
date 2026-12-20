@@ -1,0 +1,67 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index 82357ab..f207408 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -8,7 +8,7 @@ android {
+     def apkVersionTag = System.getenv("TERMUX_FLOAT_APP__BUILD__APK_VERSION_TAG") ?: ""
+ 
+     defaultConfig {
+-        applicationId "com.termux.window"
++        applicationId "dev.zerotermux.window"
+         minSdk project.properties.minSdkVersion.toInteger()
+         targetSdk project.properties.targetSdkVersion.toInteger()
+         versionCode 1001
+@@ -17,9 +17,9 @@ android {
+         if (appVersionName) versionName = appVersionName
+         validateVersionName(versionName)
+ 
+-        manifestPlaceholders.TERMUX_PACKAGE_NAME = "com.termux"
+-        manifestPlaceholders.TERMUX_APP_NAME = "Termux"
+-        manifestPlaceholders.TERMUX_FLOAT_APP_NAME = "Termux:Float"
++        manifestPlaceholders.TERMUX_PACKAGE_NAME = "dev.zerotermux"
++        manifestPlaceholders.TERMUX_APP_NAME = "ZeroTermux"
++        manifestPlaceholders.TERMUX_FLOAT_APP_NAME = "ZeroTermux:Float"
+     }
+ 
+     signingConfigs {
+@@ -72,8 +72,8 @@ dependencies {
+ 
+     implementation "androidx.annotation:annotation:1.9.1"
+ 
+-    implementation "com.termux.termux-app:termux-shared:7bceab88e2"
+-    implementation "com.termux.termux-app:terminal-view:7bceab88e2"
++    implementation project(":termux-shared")
++    implementation project(":terminal-view")
+ 
+     // Use if below libraries are published locally by termux-app with `./gradlew publishReleasePublicationToMavenLocal` and used with `mavenLocal()`.
+     // If updates are done, republish there and sync project with gradle files here
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index b3aed65..acfa0b6 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -1,7 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:tools="http://schemas.android.com/tools"
+-    android:sharedUserId="${TERMUX_PACKAGE_NAME}">
++    xmlns:tools="http://schemas.android.com/tools">
+ 
+     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+ 
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 8530161..9e69e8d 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,9 +1,9 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ 
+ <!DOCTYPE resources [
+-    <!ENTITY TERMUX_PACKAGE_NAME "com.termux">
+-    <!ENTITY TERMUX_APP_NAME "Termux">
+-    <!ENTITY TERMUX_FLOAT_APP_NAME "Termux:Float">
++    <!ENTITY TERMUX_PACKAGE_NAME "dev.zerotermux">
++    <!ENTITY TERMUX_APP_NAME "ZeroTermux">
++    <!ENTITY TERMUX_FLOAT_APP_NAME "ZeroTermux:Float">
+     ]>
+ 
+ <resources>

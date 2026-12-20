@@ -1,0 +1,77 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index 92675c8..3ae6d01 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -8,7 +8,7 @@ android {
+     def apkVersionTag = System.getenv("TERMUX_TASKER_APP__BUILD__APK_VERSION_TAG") ?: ""
+ 
+     defaultConfig {
+-        applicationId "com.termux.tasker"
++        applicationId "dev.zerotermux.tasker"
+         minSdk project.properties.minSdkVersion.toInteger()
+         targetSdk project.properties.targetSdkVersion.toInteger()
+         versionCode 1002
+@@ -17,9 +17,9 @@ android {
+         if (appVersionName) versionName = appVersionName
+         validateVersionName(versionName)
+ 
+-        manifestPlaceholders.TERMUX_PACKAGE_NAME = "com.termux"
+-        manifestPlaceholders.TERMUX_APP_NAME = "Termux"
+-        manifestPlaceholders.TERMUX_TASKER_APP_NAME = "Termux:Tasker"
++        manifestPlaceholders.TERMUX_PACKAGE_NAME = "dev.zerotermux"
++        manifestPlaceholders.TERMUX_APP_NAME = "ZeroTermux"
++        manifestPlaceholders.TERMUX_TASKER_APP_NAME = "ZeroTermux:Tasker"
+     }
+ 
+     signingConfigs {
+@@ -79,7 +79,7 @@ dependencies {
+     implementation "com.google.android.material:material:1.12.0"
+     implementation "com.google.guava:guava:24.1-jre"
+ 
+-    implementation "com.termux.termux-app:termux-shared:7bceab88e2"
++    implementation project(":termux-shared")
+     // Use if below libraries are published locally by termux-app with `./gradlew publishReleasePublicationToMavenLocal` and used with `mavenLocal()`.
+     // If updates are done, republish there and sync project with gradle files here
+     // https://github.com/termux/termux-app/wiki/Termux-Libraries
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index c5c7255..1d9bd28 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -1,8 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:tools="http://schemas.android.com/tools"
+-    android:sharedUserId="${TERMUX_PACKAGE_NAME}"
+-    android:sharedUserLabel="@string/shared_user_label">
++    xmlns:tools="http://schemas.android.com/tools">
+ 
+     <application
+         android:name=".TermuxTaskerApplication"
+@@ -53,7 +51,7 @@
+         <!-- If you see "Unresolved package" errors for TextIOActivity with manifest placeholder, ignore it.
+         Android Studio linter is broken and correct package name will be used at build time." -->
+         <activity
+-            android:name="${TERMUX_PACKAGE_NAME}.shared.activities.TextIOActivity"
++            android:name="com.termux.shared.activities.TextIOActivity"
+             android:exported="false"
+             android:theme="@style/Theme.BaseActivity.Light.NoActionBar"
+             tools:ignore="MissingClass" />
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 2a6b959..b146a0f 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,10 +1,10 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ 
+ <!DOCTYPE resources [
+-    <!ENTITY TERMUX_PACKAGE_NAME "com.termux">
+-    <!ENTITY TERMUX_APP_NAME "Termux">
+-    <!ENTITY TERMUX_TASKER_APP_NAME "Termux:Tasker">
+-    <!ENTITY TERMUX_PREFIX_DIR_PATH "/data/data/com.termux/files/usr">
++    <!ENTITY TERMUX_PACKAGE_NAME "dev.zerotermux">
++    <!ENTITY TERMUX_APP_NAME "ZeroTermux">
++    <!ENTITY TERMUX_TASKER_APP_NAME "ZeroTermux:Tasker">
++    <!ENTITY TERMUX_PREFIX_DIR_PATH "/data/data/dev.zerotermux/files/usr">
+     <!ENTITY TERMUX_TASKER_SCRIPTS_DIR_PATH_SHORT "~/.termux/tasker">
+     <!ENTITY TERMUX_PROPERTIES_PRIMARY_PATH_SHORT "~/.termux/termux.properties">
+     ]>

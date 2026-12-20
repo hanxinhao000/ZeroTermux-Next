@@ -1,0 +1,129 @@
+diff --git a/terminal-emulator/build.gradle b/terminal-emulator/build.gradle
+index afc57e9f..574ab2cf 100644
+--- a/terminal-emulator/build.gradle
++++ b/terminal-emulator/build.gradle
+@@ -1,7 +1,8 @@
+ apply plugin: 'com.android.library'
+-apply plugin: 'maven-publish'
+ 
+ android {
++    namespace "com.termux.terminal"
++
+     compileSdkVersion project.properties.compileSdkVersion.toInteger()
+     ndkVersion = System.getenv("JITPACK_NDK_VERSION") ?: project.properties.ndkVersion
+ 
+@@ -16,7 +17,7 @@ android {
+         }
+ 
+         ndk {
+-            abiFilters 'x86', 'x86_64', 'armeabi-v7a', 'arm64-v8a'
++            abiFilters 'x86_64', 'arm64-v8a'
+         }
+     }
+ 
+@@ -54,22 +55,4 @@ dependencies {
+     testImplementation "junit:junit:4.13.2"
+ }
+ 
+-task sourceJar(type: Jar) {
+-    from android.sourceSets.main.java.srcDirs
+-    classifier "sources"
+-}
+ 
+-afterEvaluate {
+-    publishing {
+-        publications {
+-            // Creates a Maven publication called "release".
+-            release(MavenPublication) {
+-                from components.release
+-                groupId = 'com.termux'
+-                artifactId = 'terminal-emulator'
+-                version = '0.118.0'
+-                artifact(sourceJar)
+-            }
+-        }
+-    }
+-}
+diff --git a/terminal-view/build.gradle b/terminal-view/build.gradle
+index d603da28..91d05302 100644
+--- a/terminal-view/build.gradle
++++ b/terminal-view/build.gradle
+@@ -1,7 +1,8 @@
+ apply plugin: 'com.android.library'
+-apply plugin: 'maven-publish'
+ 
+ android {
++    namespace "com.termux.view"
++
+     compileSdkVersion project.properties.compileSdkVersion.toInteger()
+ 
+     dependencies {
+@@ -32,22 +33,4 @@ dependencies {
+     testImplementation "junit:junit:4.13.2"
+ }
+ 
+-task sourceJar(type: Jar) {
+-    from android.sourceSets.main.java.srcDirs
+-    classifier "sources"
+-}
+ 
+-afterEvaluate {
+-    publishing {
+-        publications {
+-            // Creates a Maven publication called "release".
+-            release(MavenPublication) {
+-                from components.release
+-                groupId = 'com.termux'
+-                artifactId = 'terminal-view'
+-                version = '0.118.0'
+-                artifact(sourceJar)
+-            }
+-        }
+-    }
+-}
+diff --git a/termux-shared/build.gradle b/termux-shared/build.gradle
+index 30e95362..12962653 100644
+--- a/termux-shared/build.gradle
++++ b/termux-shared/build.gradle
+@@ -1,7 +1,8 @@
+ apply plugin: 'com.android.library'
+-apply plugin: 'maven-publish'
+ 
+ android {
++    namespace "com.termux.shared"
++
+     compileSdkVersion project.properties.compileSdkVersion.toInteger()
+     ndkVersion = System.getenv("JITPACK_NDK_VERSION") ?: project.properties.ndkVersion
+ 
+@@ -28,7 +29,7 @@ android {
+ 
+         implementation project(":terminal-view")
+ 
+-        implementation "com.termux:termux-am-library:v2.0.0"
++        implementation project(":termux-am-library")
+     }
+ 
+     defaultConfig {
+@@ -70,22 +71,4 @@ dependencies {
+     coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:1.1.5"
+ }
+ 
+-task sourceJar(type: Jar) {
+-    from android.sourceSets.main.java.srcDirs
+-    classifier "sources"
+-}
+ 
+-afterEvaluate {
+-    publishing {
+-        publications {
+-            // Creates a Maven publication called "release".
+-            release(MavenPublication) {
+-                from components.release
+-                groupId = 'com.termux'
+-                artifactId = 'termux-shared'
+-                version = '0.118.0'
+-                artifact(sourceJar)
+-            }
+-        }
+-    }
+-}

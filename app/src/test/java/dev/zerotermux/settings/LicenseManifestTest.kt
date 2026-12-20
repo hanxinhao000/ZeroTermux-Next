@@ -46,7 +46,10 @@ class LicenseManifestTest {
     }
 
     private fun upstreamNames(): Set<String> = upstreamDir().listFiles { file -> file.extension == "json" }
-        ?.map { JSONObject(it.readText()).getString("name") }
+        ?.map { JSONObject(it.readText()) }
+        // The Termux plugin apps and their libraries are separate APKs, not part of this APK.
+        ?.filter { it.optBoolean("shipped_in_app", true) }
+        ?.map { it.getString("name") }
         ?.toSet()
         ?: emptySet()
 
