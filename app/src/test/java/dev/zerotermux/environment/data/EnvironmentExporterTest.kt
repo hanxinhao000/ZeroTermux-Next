@@ -9,7 +9,6 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.runtime.ElfArchitecture
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
-import dev.zerotermux.runtime.data.ChrootLaunch
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -431,19 +430,17 @@ class EnvironmentExporterTest {
         // The mount check runs inside the same su script, immediately before
         // tar: the plan-time mountsUnder verdict alone leaves a window for a
         // mount to land before the pack starts, and whatever it holds would
-        // be archived.
+        // be archived. It is the program's guard, which knows every alias
+        // spelling of the app directory.
         val tarLine = lines.indexOfFirst { it.startsWith("tar --exclude=") }
         assertTrue("no tar line in:\n$script", tarLine > 2)
-        val guardEnd = lines.indexOfFirst { it.startsWith("done < /proc/mounts") }
-        assertTrue("no mounts guard in:\n$script", guardEnd in 3 until tarLine)
-        assertEquals("guard must sit immediately before tar", tarLine, guardEnd + 1)
-        assertTrue(script.contains("case \"\$mount\" in"))
-        assertTrue(script.contains("Mounts remain"))
-        // The guard names the rootfs by its escaped canonical path plus the
-        // path-tail anchor every /proc/mounts alias spelling shares.
-        val rootfsPath = File(filesDir, "environments/98/rootfs").canonicalPath
-        assertTrue(script.contains(ChrootLaunch.procMountsEscape(rootfsPath)))
-        assertTrue(script.contains("files/environments/98/rootfs"))
+        val rootfsPath = File(filesDir, "environments/98/rootfs").path
+        assertEquals(
+            "guard must sit immediately before tar",
+            "/nonexistent/libztroot.so guard $rootfsPath || exit ${'$'}?",
+            lines[tarLine - 1],
+        )
+        assertFalse(script.contains("/proc/mounts"))
         assertEquals(
             "tar --exclude=rootfs/opt/zerotermux/lib -X ${filesDir.path}/export-98-sockets.xcl" +
                 " -cf - zerotermux-next.json rootfs/bin rootfs/etc",
@@ -541,7 +538,7 @@ class EnvironmentExporterTest {
             guestLibExclude = "rootfs/opt/zerotermux/lib",
             socketsRaw = File("/data/data/dev.zerotermux/files/export-7-sockets.txt"),
             socketsXcl = File("/data/data/dev.zerotermux/files/export-7-sockets.xcl"),
-            rootfs = File("/data/data/dev.zerotermux/files/environments/7/rootfs"),
+            guardCommand = "guard /data/data/dev.zerotermux/files/environments/7/rootfs",
         )
         val awkLine = script.lines().first { it.startsWith("awk '") }
         // The program escapes * ? [ ] and backslash by prepending a backslash to each.

@@ -1,6 +1,6 @@
 package dev.zerotermux.environment.data
 
-import dev.zerotermux.runtime.data.ChrootLaunch
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.file.FileVisitResult
@@ -16,11 +16,12 @@ import java.nio.file.attribute.BasicFileAttributes
  * unpacker writes PRoot's `.l2s.` shape instead; a real chroot resolves none of those
  * absolute host paths, which leaves every grouped name dangling — dpkg's perl is the
  * canonical casualty. The chroot first-start su pass is the one place link(2) works, so
- * [plan] scans the tree and emits the shell lines that turn each group back into ordinary
- * hard links: every member name is re-linked onto the backing file's inode, then the
- * `.l2s.` indirection and backing names are removed.
+ * [plan] scans the tree and lists the operations that turn each group back into ordinary
+ * hard links — every member name is re-linked onto the backing file's inode, then the
+ * `.l2s.` indirection and backing names are removed — and [encode] writes them in the form
+ * `ztroot relink` runs.
  *
- * The emitted order keeps every intermediate state re-derivable, so a kill mid-script is
+ * The listed order keeps every intermediate state re-derivable, so a kill mid-script is
  * repaired by the next run's scan: members are linked while the backing file still exists,
  * the backing name is removed before the indirection, and the `.l2s.` names are only
  * removed after every member is a real link. A kill can therefore leave at most one
@@ -36,6 +37,38 @@ internal object ChrootHardlinks {
     /** `.l2s.<base><SSSS>` — the indirection's name shape (no ".CCCC" suffix). */
     private val INDIRECTION_NAME = Regex("""^\.l2s\..+\d{4}$""")
 
+    /** One step of the restore, in the order `ztroot relink` runs them. */
+    sealed interface Operation {
+        /** [member] becomes a hard link to [backing], replacing what is there. */
+        data class Link(val backing: Path, val member: Path) : Operation
+
+        /** [path] is removed; it already being gone is fine. */
+        data class Remove(val path: Path) : Operation
+    }
+
+    /** The `ztroot relink` list for [operations]: NUL-terminated letter and path fields. */
+    fun encode(operations: List<Operation>): ByteArray {
+        val out = ByteArrayOutputStream()
+        fun field(text: String) {
+            out.write(text.toByteArray(Charsets.UTF_8))
+            out.write(0)
+        }
+        for (operation in operations) {
+            when (operation) {
+                is Operation.Link -> {
+                    field("L")
+                    field(operation.backing.toString())
+                    field(operation.member.toString())
+                }
+                is Operation.Remove -> {
+                    field("R")
+                    field(operation.path.toString())
+                }
+            }
+        }
+        return out.toByteArray()
+    }
+
     private class Indirection(
         val path: Path,
         val backing: Path,
@@ -43,15 +76,15 @@ internal object ChrootHardlinks {
     )
 
     /**
-     * Scans [rootfsDir] for link2symlink groups and returns the shell lines that restore
-     * them, followed by lines removing the dangling indirections a crashed earlier run
+     * Scans [rootfsDir] for link2symlink groups and returns the operations that restore
+     * them, followed by removals of the dangling indirections a crashed earlier run
      * could leave. Every member symlink found is re-linked onto the backing file: the
      * ".CCCC" count suffix is PRoot's own bookkeeping and plays no part in the restore.
      * [mountPoints] are the canonical paths from the mount table: a mounted directory
      * holds another filesystem's files, so the scan does not enter it — an ln/rm line
      * aimed through a bind mount would rewrite files that are not the environment's.
      */
-    fun plan(rootfsDir: File, mountPoints: Set<String> = procMountPoints()): String {
+    fun plan(rootfsDir: File, mountPoints: Set<String> = procMountPoints()): List<Operation> {
         val root = rootfsDir.toPath().toAbsolutePath().normalize()
         val canonicalRoot = rootfsDir.canonicalFile.toPath()
         val indirections = mutableListOf<Indirection>()
@@ -130,23 +163,20 @@ internal object ChrootHardlinks {
                 FileVisitResult.SKIP_SUBTREE
         })
 
-        val script = StringBuilder()
+        val operations = mutableListOf<Operation>()
         indirections.sortedBy { it.path.toString() }.forEach { ind ->
             memberTargets[ind.key].orEmpty().sortedBy { it.toString() }.forEach { member ->
-                script.append("ln -f ").append(quote(ind.backing))
-                    .append(' ').append(quote(member)).append('\n')
+                operations += Operation.Link(ind.backing, member)
             }
             // The backing name goes first: a kill between the two removals leaves only a
             // dangling indirection, the single leftover form the rescan cleans up.
-            script.append("rm -f ").append(quote(ind.backing)).append('\n')
-            script.append("rm -f ").append(quote(ind.path)).append('\n')
+            operations += Operation.Remove(ind.backing)
+            operations += Operation.Remove(ind.path)
         }
         dangling.sortedBy { it.first.toString() }.forEach { (path, key) ->
-            if (memberTargets[key].isNullOrEmpty()) {
-                script.append("rm -f ").append(quote(path)).append('\n')
-            }
+            if (memberTargets[key].isNullOrEmpty()) operations += Operation.Remove(path)
         }
-        return script.toString()
+        return operations
     }
 
     /** The canonical absolute path members' link texts spell for indirection [path]. */
@@ -155,6 +185,4 @@ internal object ChrootHardlinks {
 
     private fun isBackingName(name: String): Boolean = BACKING_NAME.matches(name)
     private fun isIndirectionName(name: String): Boolean = INDIRECTION_NAME.matches(name)
-
-    private fun quote(path: Path): String = ChrootLaunch.shellQuote(path.toString())
 }
