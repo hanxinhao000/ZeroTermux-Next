@@ -1,5 +1,6 @@
 package dev.zerotermux.environment
 
+import dev.zerotermux.runtime.TEST_TERMUX_APP
 import dev.zerotermux.environment.data.environmentLaunchSpec
 import dev.zerotermux.environment.data.sessionDnsContent
 import dev.zerotermux.environment.data.sessionLaunch
@@ -40,6 +41,7 @@ class SessionLaunchTest {
         chrootNgTempDir = "$filesDir/cng-tmp",
         suPath = "/system/bin/su",
         environment = mapOf("PATH" to "/system/bin:/system/xbin"),
+        termuxApp = TEST_TERMUX_APP,
     )
 
     private fun environment(runtime: RuntimeKind, distribution: Distribution? = null) =
@@ -108,9 +110,22 @@ class SessionLaunchTest {
         val env = envMap(args)
         assertEquals("/data/data/com.termux/files/home", env["HOME"])
         assertEquals(termuxShell, env["SHELL"])
-        // The helper library binds inside the prefix and names itself for scripts.
+        // The helper library stays bound inside the prefix, but an interactive shell does not
+        // name it: ZT_* variables belong to plugin scripts only.
         assertTrue(binds.contains("$filesDir/zerotermux/lib:$TERMUX_PREFIX/opt/zerotermux/lib"))
-        assertEquals("$TERMUX_PREFIX/opt/zerotermux/lib/zt.sh", env["ZT_PLUGIN_LIB"])
+        assertNull(env["ZT_PLUGIN_LIB"])
+    }
+
+    @Test
+    fun termuxSessionCarriesTheTermuxShellEnvironment() {
+        val spec = launch(RuntimeKind.Termux, profile = null, shell = "$TERMUX_PREFIX/bin/bash")
+        val env = envMap(spec.arguments)
+        assertEquals("0.118.0", env["TERMUX_VERSION"])
+        assertEquals("dev.zerotermux", env["TERMUX_APP__PACKAGE_NAME"])
+        assertEquals("$TERMUX_PREFIX", env["PREFIX"])
+        assertEquals("$TERMUX_PREFIX/tmp", env["TMPDIR"])
+        assertEquals("truecolor", env["COLORTERM"])
+        assertNull(env["LD_LIBRARY_PATH"])
     }
 
     @Test
@@ -125,6 +140,29 @@ class SessionLaunchTest {
         // The wrapper looks su up in termux-tools' own list, not in a list the app passes.
         assertNull(env["ZT_ANDROID_SU_PATHS"])
         assertNull(env["ZT_ANDROID_SU_PTY"])
+    }
+
+    @Test
+    fun launchWritesTheTermuxEnvironmentFileIntoAnInstalledPrefix() {
+        val dir = temporaryFolder.newFolder("files")
+        File(dir, "environments/7/usr/bin").mkdirs()
+        File(dir, "environments/7/usr/bin/bash").writeText("")
+        environmentLaunchSpec(
+            dir, specPaths(dir), environment(RuntimeKind.Termux), null,
+        )
+        val file = File(dir, "environments/7/usr/etc/termux/termux.env")
+        val text = file.readText()
+        assertTrue(text.contains("export TERMUX_APP__PACKAGE_NAME=\"dev.zerotermux\"\n"))
+        assertTrue(text.contains("export PREFIX=\"$TERMUX_PREFIX\"\n"))
+    }
+
+    @Test
+    fun launchDoesNotCreateThePrefixWhenItIsNotInstalled() {
+        val dir = temporaryFolder.newFolder("files")
+        environmentLaunchSpec(
+            dir, specPaths(dir), environment(RuntimeKind.Termux), null,
+        )
+        assertFalse(File(dir, "environments/7/usr").exists())
     }
 
     @Test
@@ -549,6 +587,7 @@ class SessionLaunchTest {
         chrootNgTempDir = "${dir.path}/cng-tmp",
         suPath = null,
         environment = mapOf("PATH" to "/system/bin:/system/xbin"),
+        termuxApp = TEST_TERMUX_APP,
     )
 
     @Test

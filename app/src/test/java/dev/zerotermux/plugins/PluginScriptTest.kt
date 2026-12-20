@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins
 
+import dev.zerotermux.runtime.TEST_TERMUX_APP
 import java.io.File
 import java.nio.file.FileSystems
 import java.nio.file.Files
@@ -55,6 +56,7 @@ class PluginScriptTest {
         chrootNgTempDir = "$filesDir/cng-tmp",
         suPath = "/system/bin/su",
         environment = mapOf("PATH" to "/system/bin:/system/xbin"),
+        termuxApp = TEST_TERMUX_APP,
     )
 
     private fun plugin() = PluginScriptLaunch.PluginFiles(

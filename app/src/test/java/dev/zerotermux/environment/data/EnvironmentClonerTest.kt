@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import dev.zerotermux.runtime.TEST_TERMUX_APP
 import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.environment.CloneJob
 import dev.zerotermux.environment.Distribution
@@ -231,6 +232,7 @@ class EnvironmentClonerTest {
         chrootNgTempDir = File(filesDir, "cng-tmp").path,
         suPath = null,
         environment = mapOf("PATH" to "/system/bin:/system/xbin"),
+        termuxApp = TEST_TERMUX_APP,
     )
 
     private fun prootEnv(id: Long = 10L) = LinuxEnvironment(

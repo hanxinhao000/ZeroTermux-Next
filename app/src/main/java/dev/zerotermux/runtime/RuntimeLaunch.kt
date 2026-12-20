@@ -68,6 +68,8 @@ internal data class RuntimePaths(
      * root shell must see the app's real PATH.
      */
     val environment: Map<String, String>,
+    /** This app's identity as the Termux shell environment describes it (TERMUX_APP__* variables). */
+    val termuxApp: TermuxAppInfo,
 )
 
 // The fake kernel identity is shared by PRoot's --kernel-release and the fake

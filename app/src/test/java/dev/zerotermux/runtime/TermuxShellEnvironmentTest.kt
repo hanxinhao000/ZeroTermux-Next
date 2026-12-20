@@ -1,7 +1,6 @@
 package dev.zerotermux.runtime
 
 import dev.zerotermux.runtime.data.TERMUX_OFFICIAL_VERSION
-import dev.zerotermux.runtime.data.TermuxAppInfo
 import dev.zerotermux.runtime.data.termuxEnvironmentFile
 import dev.zerotermux.runtime.data.termuxShellEnvironment
 import org.junit.Assert.assertEquals

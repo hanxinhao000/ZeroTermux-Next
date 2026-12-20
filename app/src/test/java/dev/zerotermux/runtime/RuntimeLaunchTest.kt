@@ -28,6 +28,7 @@ class RuntimeLaunchTest {
         chrootNgTempDir = "$filesDir/cng-tmp",
         suPath = "/system/bin/su",
         environment = mapOf("PATH" to "/system/bin:/system/xbin"),
+        termuxApp = TEST_TERMUX_APP,
     )
 
     /** The "spec" argument of every -b/--bind option, in order. */

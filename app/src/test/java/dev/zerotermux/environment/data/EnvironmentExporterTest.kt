@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import dev.zerotermux.runtime.TEST_TERMUX_APP
 import com.github.luben.zstd.ZstdInputStream
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentStatus
@@ -60,6 +61,7 @@ class EnvironmentExporterTest {
         chrootNgTempDir = File(filesDir, "cng-tmp").path,
         suPath = suPath,
         environment = mapOf("PATH" to "/system/bin:/system/xbin"),
+        termuxApp = TEST_TERMUX_APP,
     )
 
     private fun environment(id: Long = 99L) = LinuxEnvironment(
