@@ -27,6 +27,8 @@ import dev.zerotermux.runtime.data.TermuxBootstrap
 import dev.zerotermux.runtime.data.runtimePaths
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
@@ -607,13 +609,25 @@ private fun logWarn(message: String, error: Throwable? = null) {
 
 /**
  * One Termux environment's directory: the same `environments/<id>` every environment owns,
- * holding its prefix (usr/), home, package cache (tcache/) and installer state (termux/,
- * usr.bootstrap/, .termux-import/). Deleting the environment removes the whole tree.
+ * holding the files directory the guest sees (files/), its package cache (tcache/) and the
+ * app's own state (termux/, usr.bootstrap/, .termux-import/, .root-used). Deleting the
+ * environment removes the whole tree.
  */
 internal fun termuxEnvDir(filesDir: File, id: Long): File = File(filesDir, "environments/$id")
 
-/** The unpacked Termux prefix, bound to the guest's com.termux prefix at launch. */
-internal fun termuxPrefixDir(filesDir: File, id: Long): File = File(termuxEnvDir(filesDir, id), "usr")
+/**
+ * The guest's `/data/data/com.termux/files`: the launch binds this whole directory, so usr, home
+ * and apps are ordinary directories in it. A bind of usr alone would make the official
+ * `termux-restore`, which removes and recreates `usr`, delete the host directory and then fail
+ * to recreate the bind point. Nothing of the app's own state lives here.
+ */
+internal fun termuxFilesDir(filesDir: File, id: Long): File = File(termuxEnvDir(filesDir, id), "files")
+
+/** The unpacked Termux prefix: `usr` of the guest's files directory. */
+internal fun termuxPrefixDir(filesDir: File, id: Long): File = File(termuxFilesDir(filesDir, id), "usr")
+
+/** The guest's `files/apps`: where add-ons, and the app's own `dev.zerotermux`, keep their files. */
+internal fun termuxAppsDir(filesDir: File, id: Long): File = File(termuxFilesDir(filesDir, id), "apps")
 
 /**
  * Where an interrupted delete parks the prefix until the whole environment tree is gone;
@@ -622,8 +636,8 @@ internal fun termuxPrefixDir(filesDir: File, id: Long): File = File(termuxEnvDir
 internal fun termuxDeletingDir(filesDir: File, id: Long): File =
     File(termuxEnvDir(filesDir, id), "usr.deleting")
 
-/** The environment's guest home; the launch binds it to com.termux's files/home. */
-internal fun termuxHomeDir(filesDir: File, id: Long): File = File(termuxEnvDir(filesDir, id), "home")
+/** The environment's guest home: `home` of the guest's files directory. */
+internal fun termuxHomeDir(filesDir: File, id: Long): File = File(termuxFilesDir(filesDir, id), "home")
 
 /** The environment's package cache; the launch binds it to com.termux's cache. */
 internal fun termuxCacheDir(filesDir: File, id: Long): File = File(termuxEnvDir(filesDir, id), "tcache")
@@ -649,6 +663,44 @@ internal fun termuxImportAsideDir(filesDir: File, id: Long): File = File(termuxE
  */
 internal fun termuxImportRestoredMarker(filesDir: File, id: Long): File = File(termuxEnvDir(filesDir, id), ".termux-restored")
 
+/** The three directories the guest's files directory holds, which older layouts kept in the environment directory. */
+private val TERMUX_FILES_MEMBERS = listOf("usr", "home", "apps")
+
+/**
+ * Moves the directories of the layout that bound usr, home and apps one by one into
+ * `<envDir>/files`, for every environment directory that still has them. Each is a rename
+ * inside one file system, so the owner of what is inside does not matter and a tree is never
+ * half-moved; a launch killed between two renames finds the remaining ones on the next run,
+ * which finishes the move. An environment without the old layout is left alone. Returns the
+ * ids whose move failed; their old directories stay where they were.
+ */
+internal fun migrateTermuxLayouts(filesDir: File): List<Long> {
+    val failed = mutableListOf<Long>()
+    val environments = File(filesDir, "environments").listFiles { file -> file.isDirectory }.orEmpty()
+    for (envDir in environments) {
+        val target = File(envDir, "files")
+        // A Termux environment has a prefix in one of the two places; a rootfs one has neither.
+        val isTermux = File(envDir, "usr").isDirectory || File(target, "usr").isDirectory
+        if (!isTermux) continue
+        val ok = try {
+            target.mkdirs()
+            for (name in TERMUX_FILES_MEMBERS) {
+                val source = File(envDir, name)
+                val destination = File(target, name)
+                if (source.exists() && !destination.exists()) {
+                    Files.move(source.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                }
+            }
+            true
+        } catch (e: IOException) {
+            logWarn("termux layout migration of ${envDir.path} failed", e)
+            false
+        }
+        if (!ok) envDir.name.toLongOrNull()?.let { failed += it }
+    }
+    return failed
+}
+
 /**
  * The one-time move of the pre-multi-Termux layout: the single environment used to keep
  * usr/, home/, tcache/ and its installer state at the files root. They become
@@ -670,7 +722,9 @@ internal fun migrateTermuxFiles(filesDir: File, id: Long) {
     for ((from, to) in moves) {
         val source = File(filesDir, from)
         val target = File(envDir, to)
-        if (!source.isDirectory || target.exists()) continue
+        // The default-environment links of the app's files directory are symbolic links to
+        // directories: only a real directory is an old layout's tree.
+        if (!source.isDirectory || Files.isSymbolicLink(source.toPath()) || target.exists()) continue
         // Only a rename moves the tree: a copy fallback could leave a half-moved
         // environment, so a failure keeps the source for the next launch's retry.
         if (!source.renameTo(target)) {

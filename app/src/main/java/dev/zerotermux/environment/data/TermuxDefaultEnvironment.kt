@@ -18,7 +18,7 @@ private val TERMUX_DEFAULT_LINKS = listOf("usr", "home", "apps")
 
 /**
  * Points the app's files directory at the default Termux environment: `files/usr`, `files/home`
- * and `files/apps` link into `environments/<id>/`, the places the official layout keeps them.
+ * and `files/apps` link into `environments/<id>/files/`, the places the official layout keeps them.
  * Plugins built against the official TermuxConstants look for these names under the app's own
  * files directory. The default is the Termux environment whose session was opened last (decision
  * D5); the links are re-pointed on every Termux launch. Until a session has been opened, or when
@@ -27,9 +27,9 @@ private val TERMUX_DEFAULT_LINKS = listOf("usr", "home", "apps")
  */
 internal fun syncTermuxDefaultLinks(filesDir: File) {
     val id = defaultTermuxId(filesDir) ?: return
-    val envDir = termuxEnvDir(filesDir, id)
+    val guestFiles = termuxFilesDir(filesDir, id)
     for (name in TERMUX_DEFAULT_LINKS) {
-        val target = File(envDir, name)
+        val target = File(guestFiles, name)
         try {
             target.mkdirs()
             relinkDefault(File(filesDir, name), target)
@@ -50,7 +50,7 @@ private fun defaultTermuxId(filesDir: File): Long? {
 /** Ids of the environments whose prefix is installed; their directory names are the ids. */
 private fun installedTermuxIds(filesDir: File): List<Long> =
     File(filesDir, "environments").listFiles()
-        ?.filter { it.isDirectory && File(it, "usr").isDirectory }
+        ?.filter { it.isDirectory && File(it, "files/usr").isDirectory }
         ?.mapNotNull { it.name.toLongOrNull() }
         ?: emptyList()
 

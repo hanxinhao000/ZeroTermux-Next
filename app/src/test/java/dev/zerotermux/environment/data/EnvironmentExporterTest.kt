@@ -83,9 +83,9 @@ class EnvironmentExporterTest {
     /** The on-disk shape a usable Termux environment has: prefix with tar plus a home. */
     private fun termuxEnv(id: Long = 98L) {
         val envDir = File(filesDir, "environments/$id")
-        File(envDir, "usr/bin").mkdirs()
-        File(envDir, "usr/bin/tar").writeText("#!/bin/sh\n")
-        File(envDir, "home").mkdirs()
+        File(envDir, "files/usr/bin").mkdirs()
+        File(envDir, "files/usr/bin/tar").writeText("#!/bin/sh\n")
+        File(envDir, "files/home").mkdirs()
     }
 
     /** An input stream that serves [payload] then either ends or blocks until closed. */
@@ -763,7 +763,7 @@ class EnvironmentExporterTest {
     fun termuxExportLeavesTheAppsDirectoryOut() = runBlocking {
         termuxEnv()
         // The helper library and plugin mountpoints live in apps, which the archive never lists.
-        File(filesDir, "environments/98/apps/dev.zerotermux/lib").mkdirs()
+        File(filesDir, "environments/98/files/apps/dev.zerotermux/lib").mkdirs()
         var spec: LaunchSpec? = null
         val recording = exporter(
             launch = { s -> spec = s; FakeProcess(byteArrayOf(1, 2, 3), eof = true) },

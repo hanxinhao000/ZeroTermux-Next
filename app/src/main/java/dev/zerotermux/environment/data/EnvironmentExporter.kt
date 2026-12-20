@@ -612,17 +612,17 @@ internal class EnvironmentExporter(
     // ---- the Termux environment -------------------------------------------------
 
     /**
-     * usr/ and home/ are bound into the guest at their fixed com.termux paths. PRoot's "/"
-     * cannot be listed under this bind layout, so tar cannot -C there; instead envDir is
-     * bound at the com.termux files dir and tar packs usr/, home/ and the manifest with
-     * relative member names, while --transform restores the data/data/com.termux/files/
-     * prefix the original backup layout needs. The manifest sits next to usr/ and home/
-     * so it keeps its root-level name.
+     * The environment's files/ is bound into the guest at its fixed com.termux path. PRoot's "/"
+     * cannot be listed under this bind layout, so tar cannot -C there; instead tar runs in
+     * the com.termux files dir and packs usr/, home/ and the manifest with relative member
+     * names, while --transform restores the data/data/com.termux/files/ prefix the original
+     * backup layout needs. The manifest, which lives in the environment directory, is bound
+     * next to usr/ and home/ so it keeps its root-level name.
      */
     private fun termuxPlan(environment: LinuxEnvironment, displayName: String): ExportPlan? {
         val envDir = termuxEnvDir(filesDir, environment.id)
-        val usr = File(envDir, "usr")
-        val home = File(envDir, "home")
+        val usr = termuxPrefixDir(filesDir, environment.id)
+        val home = termuxHomeDir(filesDir, environment.id)
         if (!usr.isDirectory || !home.isDirectory) return null
         if (!File(usr, "bin/tar").isFile) return null
         val manifest = File(envDir, MANIFEST_NAME)
@@ -641,7 +641,7 @@ internal class EnvironmentExporter(
                 "-C", TERMUX_FILES, "usr", "home", MANIFEST_NAME,
             ),
             extraEnv = emptyMap(),
-            binds = listOf(ChrootBind(envDir.path, TERMUX_FILES)),
+            binds = listOf(ChrootBind(manifest.path, "$TERMUX_FILES/$MANIFEST_NAME")),
         )
         return ExportPlan(spec, listOf(manifest))
     }

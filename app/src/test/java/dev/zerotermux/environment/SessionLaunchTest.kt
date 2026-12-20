@@ -101,12 +101,12 @@ class SessionLaunchTest {
         assertEquals(filesDir, spec.workingDirectory)
         val args = spec.arguments
         val binds = bindSpecs(args)
-        // usr, home and apps are bound onto their com.termux paths; the cache apart. The rest of
-        // the environment directory is not shown to the session.
-        assertTrue(binds.contains("$filesDir/environments/7/usr:$TERMUX_PREFIX"))
-        assertTrue(binds.contains("$filesDir/environments/7/home:/data/data/com.termux/files/home"))
-        assertTrue(binds.contains("$filesDir/environments/7/apps:/data/data/com.termux/files/apps"))
+        // The environment's files/ is the guest's files directory, whole; the cache apart. The
+        // rest of the environment directory is not shown to the session, and usr, home and
+        // apps are plain directories, so a restore that removes and recreates usr works.
+        assertTrue(binds.contains("$filesDir/environments/7/files:/data/data/com.termux/files"))
         assertTrue(binds.contains("$filesDir/environments/7/tcache:/data/data/com.termux/cache"))
+        assertFalse(binds.any { it.endsWith(":$TERMUX_PREFIX") || it.endsWith("/files/home") })
         assertFalse(binds.contains("$filesDir/environments/7:/data/data/com.termux/files"))
         // The probed shell becomes a login shell.
         assertEquals(termuxShell, args[args.size - 2])
@@ -167,12 +167,12 @@ class SessionLaunchTest {
     @Test
     fun launchWritesTheTermuxEnvironmentFileIntoAnInstalledPrefix() {
         val dir = temporaryFolder.newFolder("files")
-        File(dir, "environments/7/usr/bin").mkdirs()
-        File(dir, "environments/7/usr/bin/bash").writeText("")
+        File(dir, "environments/7/files/usr/bin").mkdirs()
+        File(dir, "environments/7/files/usr/bin/bash").writeText("")
         environmentLaunchSpec(
             dir, specPaths(dir), environment(RuntimeKind.Termux), null,
         )
-        val file = File(dir, "environments/7/usr/etc/termux/termux.env")
+        val file = File(dir, "environments/7/files/usr/etc/termux/termux.env")
         val text = file.readText()
         assertTrue(text.contains("export TERMUX_APP__PACKAGE_NAME=\"dev.zerotermux\"\n"))
         assertTrue(text.contains("export PREFIX=\"$TERMUX_PREFIX\"\n"))
@@ -184,15 +184,15 @@ class SessionLaunchTest {
         environmentLaunchSpec(
             dir, specPaths(dir), environment(RuntimeKind.Termux), null,
         )
-        assertFalse(File(dir, "environments/7/usr").exists())
+        assertFalse(File(dir, "environments/7/files/usr").exists())
     }
 
     @Test
     fun launchLinksTheLastOpenedTermuxEnvironmentAsTheDefault() {
         val dir = temporaryFolder.newFolder("files")
         for (id in listOf(3L, 7L)) {
-            File(dir, "environments/$id/usr/bin").mkdirs()
-            File(dir, "environments/$id/home").mkdirs()
+            File(dir, "environments/$id/files/usr/bin").mkdirs()
+            File(dir, "environments/$id/files/home").mkdirs()
         }
         fun open(id: Long) = environmentLaunchSpec(
             dir, specPaths(dir), environment(RuntimeKind.Termux).copy(id = id), null,
@@ -200,24 +200,24 @@ class SessionLaunchTest {
         fun linkedTo(name: String) = Files.readSymbolicLink(File(dir, name).toPath()).toString()
 
         open(3L)
-        assertEquals(File(dir, "environments/3/usr").path, linkedTo("usr"))
+        assertEquals(File(dir, "environments/3/files/usr").path, linkedTo("usr"))
         // Opening a session makes its environment the default, whatever was linked before.
         open(7L)
-        assertEquals(File(dir, "environments/7/usr").path, linkedTo("usr"))
-        assertEquals(File(dir, "environments/7/home").path, linkedTo("home"))
-        assertEquals(File(dir, "environments/7/apps").path, linkedTo("apps"))
+        assertEquals(File(dir, "environments/7/files/usr").path, linkedTo("usr"))
+        assertEquals(File(dir, "environments/7/files/home").path, linkedTo("home"))
+        assertEquals(File(dir, "environments/7/files/apps").path, linkedTo("apps"))
         open(3L)
-        assertEquals(File(dir, "environments/3/usr").path, linkedTo("usr"))
+        assertEquals(File(dir, "environments/3/files/usr").path, linkedTo("usr"))
         // Once the recorded default is gone, the links fall back to the lowest installed id.
-        File(dir, "environments/3/usr").deleteRecursively()
+        File(dir, "environments/3/files/usr").deleteRecursively()
         open(7L)
-        assertEquals(File(dir, "environments/7/usr").path, linkedTo("usr"))
+        assertEquals(File(dir, "environments/7/files/usr").path, linkedTo("usr"))
     }
 
     @Test
     fun launchRemovesTheDirectoriesTheEarlierLayoutMountedInThePrefix() {
         val dir = temporaryFolder.newFolder("files")
-        val prefix = File(dir, "environments/7/usr")
+        val prefix = File(dir, "environments/7/files/usr")
         File(prefix, "bin").mkdirs()
         val lib = File(prefix, "opt/zerotermux/lib").apply { mkdirs() }
         File(prefix, "var/lib/zerotermux/plugins/p").mkdirs()
@@ -233,18 +233,18 @@ class SessionLaunchTest {
     @Test
     fun launchLeavesAPrefixWithoutTheEarlierLayoutAlone() {
         val dir = temporaryFolder.newFolder("files")
-        File(dir, "environments/7/usr/bin").mkdirs()
+        File(dir, "environments/7/files/usr/bin").mkdirs()
         environmentLaunchSpec(dir, specPaths(dir), environment(RuntimeKind.Termux), null)
-        assertTrue(File(dir, "environments/7/usr/bin").isDirectory)
-        assertFalse(File(dir, "environments/7/usr/opt").exists())
+        assertTrue(File(dir, "environments/7/files/usr/bin").isDirectory)
+        assertFalse(File(dir, "environments/7/files/usr/opt").exists())
     }
 
     @Test
     fun launchCreatesTheAmSocketDirectoryOfTheEnvironment() {
         val dir = temporaryFolder.newFolder("files")
-        File(dir, "environments/7/usr/bin").mkdirs()
+        File(dir, "environments/7/files/usr/bin").mkdirs()
         environmentLaunchSpec(dir, specPaths(dir), environment(RuntimeKind.Termux), null)
-        assertTrue(File(dir, "environments/7/apps/com.termux/termux-am").isDirectory)
+        assertTrue(File(dir, "environments/7/files/apps/com.termux/termux-am").isDirectory)
     }
 
     @Test

@@ -147,8 +147,8 @@ class TermuxInstallTest {
         assertEquals(TermuxInstaller.State.Installed, fixture.installer.stateOf(7))
         assertEquals(1, fixture.fetchCalls.size)
         val envDir = termuxEnvDir(filesDir, 7)
-        assertTrue(File(envDir, "usr/bin/real-tool").isFile)
-        assertTrue(java.nio.file.Files.isSymbolicLink(File(envDir, "usr/bin/tool").toPath()))
+        assertTrue(File(envDir, "files/usr/bin/real-tool").isFile)
+        assertTrue(java.nio.file.Files.isSymbolicLink(File(envDir, "files/usr/bin/tool").toPath()))
         assertEquals(listOf(7L), fixture.secondStageCalls)
         assertEquals("test-1", File(envDir, "termux/second-stage.done").readText())
         assertFalse(stagedZip().exists())
@@ -352,7 +352,7 @@ class TermuxInstallTest {
         assertEquals(TermuxInstaller.State.Installed, fixture.installer.stateOf(7))
         assertTrue(fixture.fetchCalls.isEmpty())
         assertEquals(1, fixture.secondStageCalls.size)
-        assertTrue(File(termuxEnvDir(filesDir, 7), "usr/bin/real-tool").isFile)
+        assertTrue(File(termuxEnvDir(filesDir, 7), "files/usr/bin/real-tool").isFile)
         assertFalse(stagedZip().exists())
     }
 
@@ -396,7 +396,7 @@ class TermuxInstallTest {
             "Files:SecondStage",
             File(termuxEnvDir(filesDir, 7), "termux/.install-failed").readText(),
         )
-        assertTrue(File(termuxEnvDir(filesDir, 7), "usr/bin/real-tool").isFile) // prefix stays
+        assertTrue(File(termuxEnvDir(filesDir, 7), "files/usr/bin/real-tool").isFile) // prefix stays
         stageResult = true
         fixture.installer.install(7)
         assertEquals(TermuxInstaller.State.Installed, fixture.installer.stateOf(7))
@@ -500,13 +500,13 @@ class TermuxInstallTest {
         // An install killed between the prefix rename and the directory creation must not
         // leave a prefix whose binds point at missing directories: install() recreates them.
         val envDir = termuxEnvDir(filesDir, 7)
-        File(envDir, "usr").mkdirs()
+        File(envDir, "files/usr").mkdirs()
         File(envDir, "termux").mkdirs()
         File(envDir, "termux/second-stage.done").writeText("test-1")
         val fixture = fixture()
         fixture.installer.install(7)
         assertEquals(TermuxInstaller.State.Installed, fixture.installer.stateOf(7))
-        assertTrue(File(envDir, "home").isDirectory)
+        assertTrue(File(envDir, "files/home").isDirectory)
         assertTrue(File(envDir, "tcache").isDirectory)
         assertTrue(fixture.fetchCalls.isEmpty())
     }
@@ -581,8 +581,8 @@ class TermuxInstallTest {
         installer.install(8)
         assertEquals(TermuxInstaller.State.Installed, installer.stateOf(7))
         assertEquals(TermuxInstaller.State.Installed, installer.stateOf(8))
-        assertTrue(File(termuxEnvDir(filesDir, 7), "usr/bin/real-tool").isFile)
-        assertTrue(File(termuxEnvDir(filesDir, 8), "usr/bin/real-tool").isFile)
+        assertTrue(File(termuxEnvDir(filesDir, 7), "files/usr/bin/real-tool").isFile)
+        assertTrue(File(termuxEnvDir(filesDir, 8), "files/usr/bin/real-tool").isFile)
         // Deleting one environment's directory leaves the other's install intact.
         deleteTree(termuxEnvDir(filesDir, 7).toPath())
         assertFalse(installer.installed(7))
@@ -655,7 +655,7 @@ class TermuxInstallTest {
         val fixture = fixture()
         fixture.installer.install(7)
         assertEquals(TermuxInstaller.State.Installed, fixture.installer.stateOf(7))
-        assertTrue(File(envDir, "usr/bin/real-tool").isFile)
+        assertTrue(File(envDir, "files/usr/bin/real-tool").isFile)
         assertFalse("the dead prefix residue is swept", File(envDir, "usr.deleting").exists())
     }
 

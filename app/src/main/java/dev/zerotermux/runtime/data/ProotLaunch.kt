@@ -20,7 +20,7 @@ internal object ProotLaunch {
 
     /**
      * Termux environment: the official prefix is used as is, and PRoot binds the
-     * environment's usr/, home/ and apps/ onto the com.termux paths the packages
+     * environment's files/ onto the com.termux files directory the packages
      * expect, and the package cache onto the com.termux cache. Several Termux
      * environments run side by side without sharing files. [program] is a guest
      * path inside the bound prefix. Android su paths are always passed through to
@@ -58,12 +58,12 @@ internal object ProotLaunch {
 
         val argv = mutableListOf(
             "--kill-on-exit",
-            // Only usr, home and apps are shown under the files directory, never the environment
-            // directory's own state. The prefix comes before the binds the caller adds beneath it.
+            // The environment's files directory is the guest's, whole: usr, home and apps are plain
+            // directories in it, so what removes and recreates one (termux-restore) works. The
+            // environment directory's own state stays outside it. The files directory comes before
+            // the binds the caller adds beneath it.
             "-b", "$termuxDir/tcache:$TERMUX_CACHE",
-            "-b", "$termuxDir/usr:$TERMUX_PREFIX",
-            "-b", "$termuxDir/home:$TERMUX_HOME",
-            "-b", "$termuxDir/apps:$TERMUX_FILES/apps",
+            "-b", "$termuxDir/files:$TERMUX_FILES",
         )
         for (bind in binds) {
             require(bind.hostPath.startsWith("/")) {

@@ -39,9 +39,7 @@ static const struct {
 	const char *source;
 	const char *target;
 } BINDS[] = {
-	{ "usr", TERMUX "/files/usr" },
-	{ "home", TERMUX "/files/home" },
-	{ "apps", TERMUX "/files/apps" },
+	{ "files", TERMUX "/files" },
 	{ "tcache", TERMUX "/cache" },
 };
 

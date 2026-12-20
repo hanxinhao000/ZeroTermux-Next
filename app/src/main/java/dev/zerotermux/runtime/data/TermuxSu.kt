@@ -37,7 +37,7 @@ internal object TermuxSu {
 
     /**
      * PRoot's variables for a Termux session. [environmentDir] is the host directory holding
-     * the environment's usr/, home/, apps/ and tcache/, [nativeLibraryDir] the app's. [magiskSu] says that su is MagiskSU:
+     * the environment's files/ and tcache/, [nativeLibraryDir] the app's. [magiskSu] says that su is MagiskSU:
      * its second su runs outside the caller's terminal session, so for a call MagiskSU gives
      * a pseudo-terminal the first su needs -i to pass window size changes on. KernelSU rejects
      * that option and runs both su in place on the caller's terminal.

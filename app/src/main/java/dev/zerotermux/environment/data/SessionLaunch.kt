@@ -131,7 +131,7 @@ internal fun rootfsShell(rootfsDir: File): String =
  * guest-absolute home directory the shell starts in and gets as HOME.
  * [rootfsDir] is the host path of the environment's rootfs; Termux ignores it
  * together with [homeDir] and [profile] because its prefix layout is fixed — its
- * own `environments/<id>` directory supplies the bound usr/, home/ and tcache/.
+ * own `environments/<id>` directory supplies the bound files/ and tcache/.
  *
  * A non-empty [sessionDnsContent] result means the caller must write it to
  * [ChrootLaunch.resolvConfPath] before launch: every engine binds that file
@@ -255,7 +255,7 @@ private fun prepareTermuxEnvironment(filesDir: File, id: Long, paths: RuntimePat
     if (!termuxPrefixDir(filesDir, id).isDirectory) return
     val content = termuxEnvironmentFile(termuxShellEnvironment(id, paths.termuxApp, paths.environment))
     writeIfChanged(File(termuxPrefixDir(filesDir, id), "etc/termux/termux.env"), content)
-    File(termuxEnvDir(filesDir, id), "apps/com.termux/termux-am").mkdirs()
+    File(termuxAppsDir(filesDir, id), "com.termux/termux-am").mkdirs()
     ZtLib.ensureTermuxDirectories(termuxEnvDir(filesDir, id))
     ZtLib.removeLegacyPrefixDirectories(termuxPrefixDir(filesDir, id))
 }

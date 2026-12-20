@@ -874,11 +874,11 @@ class PluginScriptTest {
         val guestPlugin = "$appDir/plugins/dev.example.mirror"
         val guestData = "$appDir/data/dev.example.mirror"
 
-        // The plugin binds follow the bind containing them — the Termux apps directory —
+        // The plugin binds follow the bind containing them — the Termux files directory —
         // and precede the session's own binds: a later ancestor mount would cover
         // them, and a later sibling under the app directory would shadow zt.sh the
         // way PRoot's parent materialization exposed the real rootfs directory.
-        val prefixBind = "$filesDir/environments/7/apps:/data/data/com.termux/files/apps"
+        val prefixBind = "$filesDir/environments/7/files:/data/data/com.termux/files"
         val prefixBindIndex = args.indexOf(prefixBind)
         assertTrue(prefixBindIndex > 0)
         assertEquals(
@@ -1056,9 +1056,9 @@ class PluginScriptTest {
                 listOf("-l"),
             )
             prootPluginLaunchSpec(tempFilesDir, termuxBase, termuxEnv, plugin(), "scripts/switch.sh")
-            val termuxPluginMp = File(tempFilesDir, "environments/7/apps/dev.zerotermux/plugins/dev.example.mirror")
-            val termuxDataMp = File(tempFilesDir, "environments/7/apps/dev.zerotermux/data/dev.example.mirror")
-            assertFalse("nothing is made in the prefix", File(tempFilesDir, "environments/7/usr").exists())
+            val termuxPluginMp = File(tempFilesDir, "environments/7/files/apps/dev.zerotermux/plugins/dev.example.mirror")
+            val termuxDataMp = File(tempFilesDir, "environments/7/files/apps/dev.zerotermux/data/dev.example.mirror")
+            assertFalse("nothing is made in the prefix", File(tempFilesDir, "environments/7/files/usr").exists())
             assertTrue(termuxPluginMp.isDirectory)
             assertTrue(termuxDataMp.isDirectory)
             assertEquals(ownerRwx, Files.getPosixFilePermissions(termuxPluginMp.toPath()))
@@ -1109,8 +1109,8 @@ class PluginScriptTest {
                 storageBytes = 1_000_000_000L,
                 status = EnvironmentStatus.Stopped,
             )
-            val pluginMp = File(tempFilesDir, "environments/9/apps/dev.zerotermux/plugins/dev.example.mirror")
-            val dataMp = File(tempFilesDir, "environments/9/apps/dev.zerotermux/data/dev.example.mirror")
+            val pluginMp = File(tempFilesDir, "environments/9/files/apps/dev.zerotermux/plugins/dev.example.mirror")
+            val dataMp = File(tempFilesDir, "environments/9/files/apps/dev.zerotermux/data/dev.example.mirror")
             pluginMp.mkdirs()
             dataMp.mkdirs()
             // Simulate 000 placeholder directories left by an earlier PRoot session,
@@ -1195,11 +1195,11 @@ class PluginScriptTest {
         try {
             ZtLib.ensureTermuxDirectories(envDir)
             PluginScriptLaunch.ensureMountPoints(envDir, RuntimeKind.Termux, "dev.example.mirror")
-            val app = File(envDir, "apps/dev.zerotermux")
+            val app = File(envDir, "files/apps/dev.zerotermux")
             assertTrue(File(app, "lib").isDirectory)
             assertTrue(File(app, "plugins/dev.example.mirror").isDirectory)
             assertTrue(File(app, "data/dev.example.mirror").isDirectory)
-            assertEquals(listOf("apps"), envDir.list()!!.toList())
+            assertEquals(listOf("files"), envDir.list()!!.toList())
 
             PluginScriptLaunch.removeMountPoints(envDir, RuntimeKind.Termux, "dev.example.mirror")
             assertFalse(File(app, "plugins/dev.example.mirror").exists())

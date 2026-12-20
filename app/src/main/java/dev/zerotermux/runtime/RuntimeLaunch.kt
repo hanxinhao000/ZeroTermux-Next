@@ -23,8 +23,8 @@ internal const val TERMUX_FILES = "/data/data/com.termux/files"
  */
 internal const val TERMUX_ZT_APPS = "/data/data/com.termux/files/apps/dev.zerotermux"
 
-/** [TERMUX_ZT_APPS] under the environment directory on the host, where `apps` is bound. */
-internal const val TERMUX_ZT_APPS_RELATIVE = "apps/dev.zerotermux"
+/** [TERMUX_ZT_APPS] under the environment directory on the host. */
+internal const val TERMUX_ZT_APPS_RELATIVE = "files/apps/dev.zerotermux"
 
 /** Engines a rootfs environment can run under; the Termux environment always uses PRoot. */
 internal enum class RootfsEngine { PRoot, ChrootNg }

@@ -323,11 +323,11 @@ internal class BackupImports(
             // supersedes whatever the old trees held.
             deleteTree(asideDir.toPath())
             restoredMarker.delete()
-            // usr/ and home/ move under the environment's own directory, so a member's
+            // usr/ and home/ move under the environment's files directory, so a member's
             // rel path ("usr/bin/x", "home/y") resolves under it once the import lands —
             // the unpacker spells hard-link groups against that final root, and absolute
             // links inside the com.termux files prefix resolve into the tree.
-            val result = unpack(archive, staging, envDir, source, TERMUX_FILES, null) { bytes ->
+            val result = unpack(archive, staging, termuxFilesDir(filesDir, id), source, TERMUX_FILES, null) { bytes ->
                 checkActive()
                 setState(
                     id,
@@ -369,7 +369,7 @@ internal class BackupImports(
                 setState(id, RootfsInstall.Failed(EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack))
                 return false
             }
-            envDir.mkdirs()
+            termuxFilesDir(filesDir, id).mkdirs()
             // The restore replaces prefix and home as one set: each old tree steps aside
             // first and only a fully landed set deletes them, so an interrupted or failed
             // swap always leaves the pre-import trees recoverable.
