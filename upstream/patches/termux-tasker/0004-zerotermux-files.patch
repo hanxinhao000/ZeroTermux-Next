@@ -1,0 +1,224 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 8cb7de0..17d65ca 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -2,6 +2,7 @@
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+     xmlns:tools="http://schemas.android.com/tools">
+ 
++    <uses-permission android:name="dev.zerotermux.permission.PLUGIN_FILES" />
+     <application
+         android:name=".TermuxTaskerApplication"
+         android:label="@string/application_name"
+diff --git a/app/src/main/java/com/termux/tasker/EditConfigurationActivity.java b/app/src/main/java/com/termux/tasker/EditConfigurationActivity.java
+index e0fbdd8..bf32076 100644
+--- a/app/src/main/java/com/termux/tasker/EditConfigurationActivity.java
++++ b/app/src/main/java/com/termux/tasker/EditConfigurationActivity.java
+@@ -18,6 +18,7 @@ import com.termux.shared.termux.TermuxConstants.TERMUX_APP.TERMUX_SERVICE;
+ import com.termux.shared.file.FileUtils;
+ import com.termux.shared.termux.TermuxUtils;
+ import com.termux.shared.termux.file.TermuxFileUtils;
++import com.termux.shared.zerotermux.ZeroTermuxFiles;
+ import com.termux.shared.termux.theme.TermuxThemeUtils;
+ import com.termux.shared.theme.NightMode;
+ import com.termux.tasker.utils.LoggerUtils;
+@@ -386,7 +387,7 @@ public final class EditConfigurationActivity extends AbstractPluginActivity {
+             executableDefined = false;
+         }
+ 
+-        executable = TermuxFileUtils.getCanonicalPath(executable, TermuxConstants.TERMUX_TASKER_SCRIPTS_DIR_PATH, true);
++        if (executableDefined) executable = PluginUtils.getPseudoExecutablePath(executable);
+ 
+         // If executable text contains a variable, then no need to set absolute path or validate the path
+         if (PluginUtils.isPluginHostAppVariableContainingString(executable)) {
+@@ -398,19 +399,6 @@ public final class EditConfigurationActivity extends AbstractPluginActivity {
+         }
+ 
+         if (validate) {
+-            // If executable is not a file, cannot be read or be executed, then show warning
+-            // Missing permissions (but not existence) checks are to be ignored if path is in
+-            // TermuxConstants#TERMUX_TASKER_SCRIPTS_DIR_PATH since FireReceiver
+-            // will automatically set permissions on execution.
+-            Error error = FileUtils.validateRegularFileExistenceAndPermissions("executable", executable,
+-                    TermuxConstants.TERMUX_TASKER_SCRIPTS_DIR_PATH,
+-                    FileUtils.APP_EXECUTABLE_FILE_PERMISSIONS,false, false,
+-                    true);
+-            if (error != null) {
+-                Error shortError = FileUtils.getShortFileUtilsError(error);
+-                mExecutablePathTextLayout.setError(shortError.getMessage());
+-            }
+-
+             // If executable is not in TermuxConstants#TERMUX_TASKER_SCRIPTS_DIR_PATH and
+             // "allow-external-apps" property to not set to "true", then show warning
+             String errmsg = PluginUtils.checkIfTermuxTaskerAllowExternalAppsPolicyIsViolated(this, executable);
+@@ -420,73 +408,31 @@ public final class EditConfigurationActivity extends AbstractPluginActivity {
+             }
+         }
+ 
+-        setExecutablePathTextDropdownList(executable);
++        setExecutablePathTextDropdownList();
+     }
+ 
+-    private void setExecutablePathTextDropdownList(String executable) {
++    private void setExecutablePathTextDropdownList() {
+         if (mExecutablePathText == null) return;
+ 
+-        File executableFile = null;
+-        File executableParentFile = null;
+-        File[] files;
+-
+-        if (executable != null && !executable.isEmpty()) {
+-            executableFile = new File(executable);
+-            executableParentFile = executableFile.getParentFile();
+-        }
++        // The scripts are listed through the main app, since this plugin cannot read the environment
++        List<String> fileNames = ZeroTermuxFiles.listDirectory(this, "tasker");
+ 
+         String executablePathText = mExecutablePathText.getText().toString();
+ 
+-        // If executable is null, empty or executable parent is not a directory, then show files
+-        // in TermuxConstants.TERMUX_TASKER_SCRIPTS_DIR
+-        if (executable == null || executable.isEmpty() || executableParentFile == null || !executableParentFile.isDirectory()) {
+-            files = TermuxConstants.TERMUX_TASKER_SCRIPTS_DIR.listFiles();
+-        }
+-        // If executable is a substring of TermuxConstants.TERMUX_FILES_DIR_PATH, then show
+-        // files in TermuxConstants.TERMUX_FILES_DIR_PATH
+-        else if (TermuxConstants.TERMUX_FILES_DIR_PATH.contains(executable)) {
+-            executableParentFile = new File(TermuxConstants.TERMUX_FILES_DIR_PATH);
+-            files = executableParentFile.listFiles();
+-        }
+-        // If executable path in text field ends with "/", then show files in current directory instead of parent directory
+-        else if (executablePathText.endsWith("/")) {
+-            executableParentFile = executableFile;
+-            files = executableParentFile.listFiles();
+-        }
+-        // Else show files in parent directory
+-        else {
+-            files = executableParentFile.listFiles();
+-        }
+-
+-        //Logger.logVerbose(LOG_TAG, "executable: " + executable);
+-        //Logger.logVerbose(LOG_TAG, "executablePathText: " + executablePathText);
+-
+-        if (files != null && files.length > 0) {
+-            Arrays.sort(files);
+-            String executableFileNamesPrefix = "";
+-            // If executable is not null, empty or executable parent is not null
+-            if (executable != null && !executable.isEmpty() && executableParentFile != null) {
+-                String executableParentPath = executableParentFile.getAbsolutePath();
+-                //Logger.logVerbose(LOG_TAG, "executableParentPath: " + executableParentPath);
+-
+-                // If executable path in text field starts with "/", then prefix file names with the
+-                // parent directory in the drop down list
+-                if (executablePathText.startsWith("/"))
+-                    executableFileNamesPrefix = executableParentPath + "/";
+-                    // If executable path in text field starts with "$PREFIX/" or "~/", then prefix file names
+-                    // with the unexpanded path in the drop down list
+-                else if (executablePathText.startsWith("$PREFIX/") || executablePathText.startsWith("~/")) {
+-                    executableFileNamesPrefix = TermuxFileUtils.getUnExpandedTermuxPath(executableParentPath + "/");
+-                }
+-            }
+-
+-            // Create a string array of filenames with the optional prefix for the drop down list
+-            mExecutableFileNamesList = new String[files.length];
+-            for (int i = 0; i < files.length; i++) {
+-                mExecutableFileNamesList[i] = executableFileNamesPrefix + files[i].getName();
+-            }
+-        } else {
+-            mExecutableFileNamesList = new String[0];
++        String executableFileNamesPrefix = "";
++        // If executable path in text field starts with "/", then prefix file names with the
++        // scripts directory in the drop down list
++        if (executablePathText.startsWith("/"))
++            executableFileNamesPrefix = PluginUtils.TASKER_SCRIPTS_PSEUDO_DIR_PATH + "/";
++        // If executable path in text field starts with "$PREFIX/" or "~/", then prefix file names
++        // with the unexpanded path in the drop down list
++        else if (executablePathText.startsWith("$PREFIX/") || executablePathText.startsWith("~/"))
++            executableFileNamesPrefix = TermuxFileUtils.getUnExpandedTermuxPath(TermuxConstants.TERMUX_TASKER_SCRIPTS_DIR_PATH + "/");
++
++        // Create a string array of filenames with the optional prefix for the drop down list
++        mExecutableFileNamesList = new String[fileNames.size()];
++        for (int i = 0; i < fileNames.size(); i++) {
++            mExecutableFileNamesList[i] = executableFileNamesPrefix + fileNames.get(i);
+         }
+ 
+         //Logger.logVerbose(LOG_TAG, "mExecutableFileNamesList: " + Arrays.toString(mExecutableFileNamesList));
+diff --git a/app/src/main/java/com/termux/tasker/FireReceiver.java b/app/src/main/java/com/termux/tasker/FireReceiver.java
+index dd0e3c5..4e5c920 100644
+--- a/app/src/main/java/com/termux/tasker/FireReceiver.java
++++ b/app/src/main/java/com/termux/tasker/FireReceiver.java
+@@ -102,8 +102,8 @@ public final class FireReceiver extends BroadcastReceiver {
+             return;
+         }
+ 
+-        // Get canonical path of executable
+-        executionCommand.executable = TermuxFileUtils.getCanonicalPath(executionCommand.executable, TermuxConstants.TERMUX_TASKER_SCRIPTS_DIR_PATH, true);
++        // The executable is a path inside the environment, see PluginUtils#getPseudoExecutablePath
++        executionCommand.executable = PluginUtils.getPseudoExecutablePath(executionCommand.executable);
+ 
+ 
+         // If executable is not in TermuxConstants#TERMUX_TASKER_SCRIPTS_DIR_PATH and
+@@ -118,21 +118,6 @@ public final class FireReceiver extends BroadcastReceiver {
+         }
+ 
+ 
+-        // If executable is not a regular file, or is not readable or executable, then return
+-        // RESULT_CODE_FAILED to plugin host app
+-        // Setting of read and execute permissions are only done if executable is under TermuxConstants#TERMUX_TASKER_SCRIPTS_DIR_PATH
+-        error = FileUtils.validateRegularFileExistenceAndPermissions("executable", executionCommand.executable,
+-                TermuxConstants.TERMUX_TASKER_SCRIPTS_DIR_PATH,
+-                FileUtils.APP_EXECUTABLE_FILE_PERMISSIONS,
+-                true, true,
+-                false);
+-        if (error != null) {
+-            executionCommand.setStateFailed(error);
+-            PluginUtils.processPluginExecutionCommandError(context, this, intent, LOG_TAG, executionCommand, TaskerPlugin.Setting.RESULT_CODE_FAILED);
+-            return;
+-        }
+-
+-
+         // If workingDirectory is not null or empty
+         if (executionCommand.workingDirectory != null && !executionCommand.workingDirectory.isEmpty()) {
+             // Get canonical path of workingDirectory
+diff --git a/app/src/main/java/com/termux/tasker/utils/PluginUtils.java b/app/src/main/java/com/termux/tasker/utils/PluginUtils.java
+index 0386079..1ef64ec 100644
+--- a/app/src/main/java/com/termux/tasker/utils/PluginUtils.java
++++ b/app/src/main/java/com/termux/tasker/utils/PluginUtils.java
+@@ -497,6 +497,28 @@ public class PluginUtils {
+         return errmsg;
+     }
+ 
++    /**
++     * The home directory and the tasker scripts directory of the default environment, as paths
++     * inside the environment. This plugin runs apart from the environment and cannot read it, so it
++     * only names the scripts; the main app runs them and checks that they exist.
++     */
++    public static final String TERMUX_HOME_PSEUDO_DIR_PATH = "/data/data/com.termux/files/home";
++    public static final String TASKER_SCRIPTS_PSEUDO_DIR_PATH = TERMUX_HOME_PSEUDO_DIR_PATH + "/.termux/tasker";
++
++    /**
++     * Returns the path inside the environment of an executable typed by the user: "~/" and "$PREFIX/"
++     * are expanded, and a relative name is taken from the tasker scripts directory.
++     *
++     * @param executable The executable as typed or as stored in the task.
++     * @return The path inside the environment.
++     */
++    public static String getPseudoExecutablePath(final String executable) {
++        if (executable.startsWith("~/")) return TERMUX_HOME_PSEUDO_DIR_PATH + executable.substring(1);
++        if (executable.startsWith("$PREFIX/")) return "/data/data/com.termux/files/usr" + executable.substring(7);
++        if (executable.startsWith("/")) return executable;
++        return TASKER_SCRIPTS_PSEUDO_DIR_PATH + "/" + executable;
++    }
++
+     /**
+      * Check if executable is not under {@link TermuxConstants#TERMUX_TASKER_SCRIPTS_DIR_PATH} and
+      * {@link TermuxConstants#PROP_ALLOW_EXTERNAL_APPS} property is not set to "true".
+@@ -510,7 +532,7 @@ public class PluginUtils {
+ 
+         String errmsg = null;
+ 
+-        if (!FileUtils.isPathInDirPath(executable, TermuxConstants.TERMUX_TASKER_SCRIPTS_DIR_PATH, true) &&
++        if (!FileUtils.isPathInDirPath(executable, TASKER_SCRIPTS_PSEUDO_DIR_PATH, true) &&
+                 !SharedProperties.isPropertyValueTrue(context,
+                         SharedProperties.getPropertiesFileFromList(TermuxConstants.TERMUX_PROPERTIES_FILE_PATHS_LIST, LOG_TAG),
+                         TermuxConstants.PROP_ALLOW_EXTERNAL_APPS, true)) {
