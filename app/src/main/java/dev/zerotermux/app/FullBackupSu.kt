@@ -115,8 +115,11 @@ internal class FullBackupSu(private val context: Context) : SuArchiveSource, SuA
             "printf 'READY\\n'\n" +
             "tar -xpf -\n" +
             "rc=\$?\n" +
-            // tar as root creates files with the su domain's category; the app's own labels carry its categories.
-            "restorecon -RF -- ${roots.joinToString(" ") { ChrootLaunch.shellQuote(it) }} >&2 || echo 'restorecon failed' >&2\n" +
+            // tar as root gives new files the su domain's level without the app's categories, and restorecon
+            // does not reset a level on a file whose type already matches. The staging directory, created
+            // by the app, carries the right context, so it is copied onto each extracted subtree.
+            "ctx=\$(ls -dZ -- ${ChrootLaunch.shellQuote(base.toString())} | awk '{print \$1}')\n" +
+            "chcon -hR \"\$ctx\" -- ${roots.joinToString(" ") { ChrootLaunch.shellQuote(it) }} >&2 || echo 'chcon failed' >&2\n" +
             "exit \$rc\n" +
             "}\n"
         val spec = ChrootLaunch.suScriptSpec(paths, script)
