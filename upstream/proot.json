@@ -17,6 +17,7 @@
   ],
   "verify": [
     "unittest:dev.zerotermux.runtime.RuntimeLaunchTest",
+    "PRoot tests/test-cd3d1ac5.sh：guest 里 cd 后 /proc/<pid>/cwd 为宿主路径",
     "设备实测清单第 4 条至第 6 条（PRoot 发行版环境）"
   ],
   "notes": {
