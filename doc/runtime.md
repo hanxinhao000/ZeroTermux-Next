@@ -246,6 +246,10 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 
 termlib 的字符宽度与官方 Termux 的 `WcWidth.width` 逐码位一致：两者用同一张表（`upstream/patches/termlib/13-termux-wcwidth.patch` 把它复制进 libvterm），零宽字符并入前一格，控制字符不占格。`TermlibWidthParityTest` 对全部可打印码位逐一核对，对照基准是 `upstream/termux-app.json` 锁定的官方提交。JVM 把哪些码位判为未分配取决于 JDK 的 Unicode 数据，那部分码位在官方一侧会被换成 U+FFFD，测试只比较其余码位。
 
+## 终端应答
+
+termlib 对程序查询的应答与官方 Termux 逐字节一致的部分：DA1（`ESC[c`、`ESC[0c`）、DA2（`ESC[>c`）、DECXCPR、模式 12、47、1049 的 DECRQM，以及 DECRQSS 的 DECSCL。`TermlibResponseParityTest` 把这些查询同时发给官方模拟器与 termlib 并比较原始字节。其余应答（DECSET 1003、1005、1015 的 DECRQM 与行为、DECRQSS SGR、CSI t 的窗口报告、标题栈、OSC 颜色查询、焦点与移动事件）依赖 Termux 会话开关，尚未对齐，发行版环境的行为保持不变。
+
 ## 终端会话观察者
 
 会话输出不只给应用界面一个消费者：实现 `ObservableTransport` 的传输（本地 `PtyProcess`、SSH 会话）把每个输出块交给 `SessionFanout`，由它同时分发给各路观察者，代码在 `terminal/SessionFanout.kt`。这是以后网页与 MCP 远程访问的底层能力，本单不含任何服务端。

@@ -246,6 +246,10 @@ Not adopted:
 
 termlib's character width matches the official Termux `WcWidth.width` code point by code point: both use the same table (`upstream/patches/termlib/13-termux-wcwidth.patch` copies it into libvterm), zero-width characters join the cell before them, and control characters take no cell. `TermlibWidthParityTest` checks every printable code point against the official source pinned in `upstream/termux-app.json`. Which code points the JVM counts as unassigned depends on the JDK's Unicode data; the official emulator substitutes U+FFFD for those, so the test compares the rest.
 
+## Terminal responses
+
+Of termlib's replies to program queries, these match the official Termux emulator byte for byte: DA1 (`ESC[c`, `ESC[0c`), DA2 (`ESC[>c`), DECXCPR, the DECRQM answers for modes 12, 47 and 1049, and DECRQSS DECSCL. `TermlibResponseParityTest` sends the same queries to the official emulator and to termlib and compares the raw bytes. The rest (DECSET 1003, 1005 and 1015 as modes and in their behaviour, DECRQSS SGR, CSI t window reports, the title stack, OSC colour queries, focus and motion events) depend on the Termux session switch, which is not in place yet; distribution environments keep their current behaviour.
+
 ## Terminal session observers
 
 Session output has more than the app surface as its consumer: transports implementing `ObservableTransport` (the local `PtyProcess`, SSH sessions) hand every output chunk to `SessionFanout`, which mirrors it to each attached observer; the code is in `terminal/SessionFanout.kt`. This is the bottom layer for the future web and MCP remote access; this change ships no server.

@@ -1,0 +1,63 @@
+diff --git a/lib/src/main/cpp/libvterm/src/state.c b/lib/src/main/cpp/libvterm/src/state.c
+index 475ed83..2b99fa2 100644
+--- a/lib/src/main/cpp/libvterm/src/state.c
++++ b/lib/src/main/cpp/libvterm/src/state.c
+@@ -878,10 +878,6 @@ static void request_dec_mode(VTermState *state, int num)
+       reply = state->mode.autowrap;
+       break;
+ 
+-    case 12:
+-      reply = state->mode.cursor_blink;
+-      break;
+-
+     case 25:
+       reply = state->mode.cursor_visible;
+       break;
+@@ -918,7 +914,9 @@ static void request_dec_mode(VTermState *state, int num)
+       reply = state->mouse_protocol == MOUSE_RXVT;
+       break;
+ 
++    case 47:
+     case 1047:
++    case 1049:
+       reply = state->mode.alt_screen;
+       break;
+ 
+@@ -1273,11 +1271,11 @@ static int on_csi(const char *leader, const long args[], int argcount, const cha
+     val = CSI_ARG_OR(args[0], 0);
+     if(val == 0)
+       // DEC VT100 response
+-      vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "?1;2c");
++      vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "?64;1;2;4;6;9;15;18;21;22c");
+     break;
+ 
+   case LEADER('>', 0x63): // DEC secondary Device Attributes
+-    vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, ">%d;%d;%dc", 0, 100, 0);
++    vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, ">41;320;0c");
+     break;
+ 
+   case 0x64: // VPA - ECMA-48 8.3.158
+@@ -1407,7 +1405,10 @@ static int on_csi(const char *leader, const long args[], int argcount, const cha
+         vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "%s0n", qmark);
+         break;
+       case 6: // CPR - cursor position report
+-        vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "%s%d;%dR", qmark, state->pos.row + 1, state->pos.col + 1);
++        if(qmark[0])
++          vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "%s%d;%d;1R", qmark, state->pos.row + 1, state->pos.col + 1);
++        else
++          vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "%d;%dR", state->pos.row + 1, state->pos.col + 1);
+         break;
+       }
+     }
+@@ -1912,6 +1913,11 @@ static void request_status_string(VTermState *state, VTermStringFragment frag)
+       vterm_push_output_sprintf_str(vt, C1_DCS, true,
+           "1$r%d\"q", state->protected_cell ? 1 : 2);
+       return;
++
++    case '\"'|('p'<<8):
++      // Query DECSCL: the conformance level the official Termux emulator reports (VT420, 7-bit).
++      vterm_push_output_sprintf_str(vt, C1_DCS, true, "1$r64;1\"p");
++      return;
+   }
+ 
+   vterm_push_output_sprintf_str(state->vt, C1_DCS, true, "0$r");
