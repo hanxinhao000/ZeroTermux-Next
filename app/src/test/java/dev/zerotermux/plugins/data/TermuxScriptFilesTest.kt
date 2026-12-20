@@ -96,7 +96,7 @@ class TermuxScriptFilesTest {
         val icons = File(env, "home/.shortcuts/icons").apply { mkdirs() }
         File(icons, "build.sh.png").writeText("png")
         File(env, "outside.png").writeText("secret")
-        Files.createSymbolicLink(File(icons, "escape.png").toPath(), Paths.get("../../../outside.png"))
+        Files.createSymbolicLink(File(icons, "escape.png").toPath(), Paths.get("../../../../outside.png"))
 
         assertEquals(listOf("build.sh.png"), listTermuxScripts(env, TermuxScriptDirectory.ShortcutIcons).map { it.name })
         assertEquals(
