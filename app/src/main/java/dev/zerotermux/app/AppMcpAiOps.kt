@@ -38,7 +38,6 @@ import dev.zerotermux.terminal.TerminalTransport
 import dev.zerotermux.terminal.TerminalWorkspace
 import dev.zerotermux.terminal.data.RealSessions
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -161,7 +160,6 @@ internal class AppMcpAiOps(
         // Start the screen runtime if no UI surface has opened this session yet.
         ensureRuntime(sessionKey)
 
-        val priorEntries = workspace.existingAgent(sessionKey)?.chatState?.value?.entries?.size ?: 0
         workspace.start(
             key = sessionKey,
             task = text,
@@ -170,7 +168,7 @@ internal class AppMcpAiOps(
         )
         val agent = workspace.existingAgent(sessionKey)
         if (agent != null) {
-            awaitSettled(agent, requireProgressAfter = priorEntries)
+            awaitSettled(agent)
         }
         return McpOpResult.Ok(chatSnapshot(sessionKey))
     }
@@ -184,30 +182,21 @@ internal class AppMcpAiOps(
         }
         val priorEntries = agent.chatState.value.entries.size
         agent.answer(approved)
-        awaitSettled(agent, requireProgressAfter = priorEntries, requireEntryAdvance = true)
+        awaitSettled(agent, entriesBefore = priorEntries)
         return McpOpResult.Ok(chatSnapshot(sessionKey))
     }
 
     /**
      * Waits until the agent reaches an interactive pause (`Asking`) or finishes the turn
      * (`!active`), bounded by [waitSettleMs] so an HTTP tool call never hangs indefinitely.
+     * [entriesBefore] is set when the agent was already paused: the stale pause in the
+     * published chat must not settle the wait before the answer has added an entry.
      */
-    private suspend fun awaitSettled(
-        agent: TerminalAgent,
-        requireProgressAfter: Int,
-        requireEntryAdvance: Boolean = false,
-    ) {
+    private suspend fun awaitSettled(agent: TerminalAgent, entriesBefore: Int? = null) {
         if (waitSettleMs <= 0L) return
         withTimeoutOrNull(waitSettleMs) {
-            // Give the launched agent coroutine a moment to flip `active` / append the new turn
-            // before checking `!agent.active`, otherwise we might return before `start()` runs.
-            var waitedForStart = 0L
-            while (!agent.active && agent.chatState.value.entries.size <= requireProgressAfter && waitedForStart < START_GRACE_MS) {
-                delay(POLL_MS)
-                waitedForStart += POLL_MS
-            }
             agent.chatState.first { state ->
-                val advanced = !requireEntryAdvance || state.entries.size > requireProgressAfter
+                val advanced = entriesBefore == null || state.entries.size > entriesBefore
                 advanced && (
                     state.status == AiChatStatus.AwaitingConfirmation ||
                         (state.status == AiChatStatus.Idle && !agent.active)
@@ -348,8 +337,6 @@ internal class AppMcpAiOps(
 
     companion object {
         private const val CHAT_WAIT_SETTLE_MS = 30_000L
-        private const val START_GRACE_MS = 250L
-        private const val POLL_MS = 10L
 
         fun create(context: Context): AppMcpAiOps {
             val app = context.applicationContext

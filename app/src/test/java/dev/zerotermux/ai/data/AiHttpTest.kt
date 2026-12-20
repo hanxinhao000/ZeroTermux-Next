@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpServer
 import dev.zerotermux.ai.AiFailure
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -36,7 +37,12 @@ class AiHttpTest {
                 exchange.sendResponseHeaders(200, 0)
                 val out = exchange.responseBody
                 try {
-                    repeat(DRIBBLE_CHUNKS) {
+                    // The dribble ends by the wall clock, not by a count of sleeps: the JDK's
+                    // disconnect() cannot cut a chunked read short (its close() waits for the
+                    // lock the blocked reader keeps), so the call only returns once this
+                    // handler ends, and a count of sleeps stretches with machine load.
+                    val end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(DRIBBLE_MS)
+                    while (System.nanoTime() < end) {
                         out.write(DRIBBLE_BYTE)
                         out.flush()
                         Thread.sleep(DRIBBLE_INTERVAL_MS)
@@ -157,7 +163,7 @@ class AiHttpTest {
         // AiHttp refuses bodies past 4 MiB; the test sends one byte more.
         const val MAX_BODY_BYTES = 4 * 1024 * 1024
         const val DRIBBLE_INTERVAL_MS = 50L
-        const val DRIBBLE_CHUNKS = 200
+        const val DRIBBLE_MS = 3_000L
         val DRIBBLE_BYTE = byteArrayOf('x'.code.toByte())
     }
 }

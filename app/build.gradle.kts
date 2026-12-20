@@ -692,11 +692,12 @@ val licenseAssets = fileTree("src/main/assets") {
 tasks.withType<Test>().configureEach {
     dependsOn(generateShippedDependencies)
     inputs.files(shippedDependenciesFile, licenseAssets)
-    // The whole suite's JUnit time sums to ~216 s (~3.6 min, 1993 tests) on the
-    // Linux CI runner; 12 minutes is ~3x that. A hung test must fail the task —
-    // on 2026-12-14 one waited 3h18m on a child process and blocked every queued
-    // CI run behind it.
-    timeout = Duration.ofMinutes(12)
+    // The whole suite takes ~3.6 min (1993 tests) on an idle Linux CI runner, but 11 min
+    // 50 s on a 6-vCPU runner kept saturated by eight busy processes, and a run on a loaded
+    // runner was killed at the old 12-minute limit: the test worker then exited with code 1
+    // and no failed test name. 20 minutes leaves that case room and still ends a hung test
+    // (on 2026-12-14 one waited 3h18m on a child process and blocked every queued CI run).
+    timeout = Duration.ofMinutes(20)
     // RegionContractDocumentsTest rewrites doc/schema/regions from the code when asked.
     System.getProperty("zt.exportRegions")?.let { systemProperty("zt.exportRegions", it) }
     // Parity tests load termlib's host build, which tools/upstream.py prepare writes here.

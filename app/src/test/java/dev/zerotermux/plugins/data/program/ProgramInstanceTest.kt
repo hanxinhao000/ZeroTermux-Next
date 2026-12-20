@@ -17,15 +17,14 @@ import dev.zerotermux.plugins.region.RegionDeclaration
 import dev.zerotermux.plugins.region.RegionId
 import dev.zerotermux.plugins.region.RegionOrder
 import dev.zerotermux.plugins.region.RegionSource
+import dev.zerotermux.verify.VirtualTime
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
@@ -75,7 +74,10 @@ private class FakeProgram(private val script: FakeProgram.(RpcMessage) -> Unit) 
 }
 
 class ProgramInstanceTest {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Every delay and timeout of the instance runs on this virtual clock; with
+    // real time the 60 ms to 400 ms limits below were races against the machine's load.
+    private val time = VirtualTime()
+    private val scope = CoroutineScope(SupervisorJob() + time)
     private val open = RegionId("session.open", 1)
     private val key = ProgramKey("dev.example.p", 7)
     private val registry = PluginRegionRegistry()
@@ -90,6 +92,8 @@ class ProgramInstanceTest {
         backoffMs = listOf(60, 120, 240), crashWindowMs = 5_000, stableRunMs = 5_000,
         maxViolations = 3, maxConsecutiveTimeouts = 2,
     )
+
+    private fun test(body: suspend () -> Unit) = time.run(body)
 
     @After
     fun tearDown() = scope.coroutineContext[Job]!!.cancel()
@@ -126,10 +130,12 @@ class ProgramInstanceTest {
         return ProgramInstance(
             key, scope, launcher, registry, api, limits, dev.zerotermux.plugins.region.RegionContracts.catalog,
             blocker = { blocked }, scriptRegion = scriptRegion, listener = { runs += it },
+            clock = { time.now },
         )
     }
 
-    private fun awaitState(instance: ProgramInstance, what: String, check: (ProgramState) -> Boolean) = runBlocking {
+    /** Waits in virtual time, so a loaded machine cannot make a deadline come early. */
+    private suspend fun awaitState(instance: ProgramInstance, what: String, check: (ProgramState) -> Boolean) {
         try {
             withTimeout(4000) { while (!check(instance.state.value)) delay(5) }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
@@ -140,7 +146,7 @@ class ProgramInstanceTest {
     private fun registered() = registry.registrations(open).map { it.environmentId }
 
     @Test
-    fun `handshake starts the instance registers its links and sends initialized`() = runBlocking {
+    fun `handshake starts the instance registers its links and sends initialized`() = test {
         val p = instance()
         assertEquals(ProgramStart.Ready, p.ensureRunning(ProgramStartReason.Call))
         assertEquals(ProgramState.Running, p.state.value)
@@ -152,7 +158,7 @@ class ProgramInstanceTest {
     }
 
     @Test
-    fun `a request goes through and the answer comes back`() = runBlocking {
+    fun `a request goes through and the answer comes back`() = test {
         makeProcess = {
             FakeProgram { m ->
                 if (m is RpcMessage.Request && m.method == "action/run") {
@@ -168,25 +174,25 @@ class ProgramInstanceTest {
     }
 
     @Test
-    fun `a wrong protocol or silence fails the handshake and cleans up`() {
+    fun `a wrong protocol or silence fails the handshake and cleans up`() = test {
         makeProcess = { good(protocol = 2) }
         val p = instance()
-        assertEquals(ProgramStart.Failed, runBlocking { p.ensureRunning(ProgramStartReason.Call) })
+        assertEquals(ProgramStart.Failed, p.ensureRunning(ProgramStartReason.Call))
         assertEquals(ProgramEnd.HandshakeFailed, runs.single().end)
         assertTrue(processes.single().terminated)
         assertEquals(ProgramState.Stopped, p.state.value)
 
         runs.clear()
         makeProcess = { FakeProgram { } }
-        assertEquals(ProgramStart.Failed, runBlocking { p.ensureRunning(ProgramStartReason.Call) })
+        assertEquals(ProgramStart.Failed, p.ensureRunning(ProgramStartReason.Call))
         assertEquals(ProgramEnd.HandshakeFailed, runs.single().end)
         assertEquals("fake stderr", runs.single().stderrTail)
     }
 
     @Test
-    fun `an instance in use restarts with backoff and pauses after three crashes`() {
+    fun `an instance in use restarts with backoff and pauses after three crashes`() = test {
         val p = instance()
-        runBlocking { p.ensureRunning(ProgramStartReason.Call) }
+        p.ensureRunning(ProgramStartReason.Call)
         repeat(2) {
             processes.last().exit(1)
             awaitState(p, "backoff") { it is ProgramState.Backoff }
@@ -196,38 +202,38 @@ class ProgramInstanceTest {
         assertEquals(3, launches.get())
         processes.last().exit(1)
         awaitState(p, "paused") { it == ProgramState.Paused }
-        assertEquals(ProgramStart.Paused, runBlocking { p.ensureRunning(ProgramStartReason.Call) })
+        assertEquals(ProgramStart.Paused, p.ensureRunning(ProgramStartReason.Call))
         assertEquals(3, launches.get())
         assertEquals(3, runs.count { it.end == ProgramEnd.Exited })
         assertEquals(ProgramStartReason.Restart, runs[1].reason)
     }
 
     @Test
-    fun `a crash with nothing registered returns to stopped without restarting`() {
+    fun `a crash with nothing registered returns to stopped without restarting`() = test {
         makeProcess = { good(registrations = JSONArray()) }
         val p = instance()
-        runBlocking { p.ensureRunning(ProgramStartReason.Call) }
+        p.ensureRunning(ProgramStartReason.Call)
         processes.last().exit(2)
         awaitState(p, "stopped") { it == ProgramState.Stopped }
-        runBlocking { delay(250) }
+        delay(250)
         assertEquals(1, launches.get())
     }
 
     @Test
-    fun `a person's restart clears the pause`() {
+    fun `a person's restart clears the pause`() = test {
         makeProcess = { good(registrations = JSONArray()) }
         val p = instance(limits.copy(maxCrashesInWindow = 1))
-        runBlocking { p.ensureRunning(ProgramStartReason.Call) }
+        p.ensureRunning(ProgramStartReason.Call)
         processes.last().exit(1)
         awaitState(p, "paused") { it == ProgramState.Paused }
-        assertEquals(ProgramStart.Ready, runBlocking { p.restart() })
+        assertEquals(ProgramStart.Ready, p.restart())
         assertEquals(ProgramState.Running, p.state.value)
     }
 
     @Test
-    fun `an idle instance shuts down in order and removes its links`() {
+    fun `an idle instance shuts down in order and removes its links`() = test {
         val p = instance(limits.copy(idleStopMs = 150))
-        runBlocking { p.ensureRunning(ProgramStartReason.Call) }
+        p.ensureRunning(ProgramStartReason.Call)
         awaitState(p, "idle stop") { it == ProgramState.Stopped }
         val fake = processes.single()
         assertEquals(listOf("initialize", "initialized", "shutdown", "exit"), fake.methods())
@@ -238,18 +244,18 @@ class ProgramInstanceTest {
     }
 
     @Test
-    fun `an open page or a request in flight keeps the instance alive`() {
+    fun `an open page or a request in flight keeps the instance alive`() = test {
         val p = instance(limits.copy(idleStopMs = 150))
-        runBlocking { p.ensureRunning(ProgramStartReason.Call) }
+        p.ensureRunning(ProgramStartReason.Call)
         p.viewOpened()
-        runBlocking { delay(500) }
+        delay(500)
         assertEquals(ProgramState.Running, p.state.value)
         p.viewClosed()
         awaitState(p, "idle stop after page closed") { it == ProgramState.Stopped }
     }
 
     @Test
-    fun `a program that ignores shutdown is killed after the grace`() {
+    fun `a program that ignores shutdown is killed after the grace`() = test {
         makeProcess = {
             FakeProgram { m ->
                 if (m is RpcMessage.Request && m.method == "initialize") {
@@ -258,53 +264,51 @@ class ProgramInstanceTest {
             }
         }
         val p = instance()
-        runBlocking { p.ensureRunning(ProgramStartReason.Call); p.stop() }
+        p.ensureRunning(ProgramStartReason.Call); p.stop()
         assertTrue(processes.single().terminated)
         assertEquals(ProgramState.Stopped, p.state.value)
     }
 
     @Test
-    fun `too many garbage lines count as a protocol error crash`() {
+    fun `too many garbage lines count as a protocol error crash`() = test {
         val p = instance(limits)
-        runBlocking { p.ensureRunning(ProgramStartReason.Call) }
+        p.ensureRunning(ProgramStartReason.Call)
         repeat(5) { processes.last().say("%%% not json %%%") }
         awaitState(p, "crash") { it != ProgramState.Running }
         assertEquals(ProgramEnd.ProtocolError, runs.first().end)
     }
 
     @Test
-    fun `consecutive unanswered host requests count as a hang`() {
+    fun `consecutive unanswered host requests count as a hang`() = test {
         val p = instance(limits)
-        runBlocking {
-            p.ensureRunning(ProgramStartReason.Call)
-            repeat(2) { assertEquals(ProgramCall.Answered(RpcResult.TimedOut), p.call("info/get", JSONObject(), 60)) }
-        }
+        p.ensureRunning(ProgramStartReason.Call)
+        repeat(2) { assertEquals(ProgramCall.Answered(RpcResult.TimedOut), p.call("info/get", JSONObject(), 60)) }
         awaitState(p, "hang crash") { it != ProgramState.Running }
         assertEquals(ProgramEnd.Hung, runs.first().end)
     }
 
     @Test
-    fun `an unavailable instance does not launch`() {
+    fun `an unavailable instance does not launch`() = test {
         blocked = ProgramUnavailableReason.RepairMode
         val p = instance()
         assertEquals(
             ProgramStart.Unavailable(ProgramUnavailableReason.RepairMode),
-            runBlocking { p.ensureRunning(ProgramStartReason.Call) },
+            p.ensureRunning(ProgramStartReason.Call),
         )
         assertEquals(0, launches.get())
         assertEquals(ProgramState.Unavailable(ProgramUnavailableReason.RepairMode), p.state.value)
     }
 
     @Test
-    fun `a launcher that cannot start the program counts as a failed start`() {
+    fun `a launcher that cannot start the program counts as a failed start`() = test {
         makeProcess = { null }
         val p = instance()
-        assertEquals(ProgramStart.Failed, runBlocking { p.ensureRunning(ProgramStartReason.Call) })
+        assertEquals(ProgramStart.Failed, p.ensureRunning(ProgramStartReason.Call))
         assertEquals(ProgramEnd.LaunchFailed, runs.single().end)
     }
 
     @Test
-    fun `registering beyond the declaration is refused in initialized`() {
+    fun `registering beyond the declaration is refused in initialized`() = test {
         makeProcess = {
             good(
                 JSONArray().put(
@@ -314,7 +318,7 @@ class ProgramInstanceTest {
             )
         }
         val p = instance()
-        runBlocking { p.ensureRunning(ProgramStartReason.Call) }
+        p.ensureRunning(ProgramStartReason.Call)
         val entry = (processes.single().received[1] as RpcMessage.Notification).params
             .getJSONArray("registrations").getJSONObject(0)
         assertEquals("refused", entry.getString("status"))
@@ -323,9 +327,9 @@ class ProgramInstanceTest {
     }
 
     @Test
-    fun `a program cannot register for a region declared with a script`() {
+    fun `a program cannot register for a region declared with a script`() = test {
         val p = instance(scriptRegion = { _, region -> region == open })
-        runBlocking { p.ensureRunning(ProgramStartReason.Call) }
+        p.ensureRunning(ProgramStartReason.Call)
         val entry = (processes.single().received[1] as RpcMessage.Notification).params
             .getJSONArray("registrations").getJSONObject(0)
         assertEquals("refused", entry.getString("status"))

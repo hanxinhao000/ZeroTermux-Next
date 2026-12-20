@@ -144,6 +144,13 @@ internal class TerminalAgent(
         // actually has input outstanding — never at an idle prompt.
         val interruptFirst = stepInFlight || lineDirty
         job?.cancel()
+        // The task counts as running from this call on, not from whenever the dispatcher
+        // gets to the launched coroutine: a caller that checks [active] right after start
+        // (the MCP chat tools do) would otherwise see the previous task's idle state and
+        // take the new task for finished.
+        state = AgentState.Working(task, null)
+        chatStatus = AiChatStatus.Thinking
+        publishChat()
         job = scope.launch {
             // The session watcher is this task's own child coroutine: it dies with the
             // job, so a finishing task can never cancel the watcher a newer start()

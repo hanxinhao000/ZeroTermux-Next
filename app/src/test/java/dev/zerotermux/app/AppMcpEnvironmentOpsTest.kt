@@ -51,10 +51,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
@@ -67,6 +67,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+
+/** Longest a test waits for an event it has already made certain will happen; only a hang reaches it. */
+private const val HANG_GUARD_SECONDS = 60L
 
 /** The app-side MCP environment mapping: list and details read the backend snapshot verbatim. */
 class AppMcpEnvironmentOpsTest {
@@ -164,6 +167,8 @@ class AppMcpEnvironmentOpsTest {
     private var exportStderr = ""
     private var exportBlock = false
     private var exportTrickleMs = 0L
+    // Counted down when a pack's stdout is first read: the job is registered and the packer launched.
+    private val packerReading = CountDownLatch(1)
 
     private val exporter: EnvironmentExporter by lazy {
         EnvironmentExporter(
@@ -184,7 +189,7 @@ class AppMcpEnvironmentOpsTest {
             startService = {},
             readMounts = { "" },
             launch = {
-                FakeTarProcess(exportPayload, exportExitCode, exportStderr, exportBlock, exportTrickleMs)
+                FakeTarProcess(exportPayload, exportExitCode, exportStderr, exportBlock, exportTrickleMs, packerReading)
             },
             dispatcher = Dispatchers.IO,
         )
@@ -505,14 +510,16 @@ class AppMcpEnvironmentOpsTest {
         exportPayload = ByteArray(1024)
         exportBlock = true
         val first = async { ops.export(7, null) }
-        withTimeout(10_000) {
-            while (!exporter.exporting(7)) delay(10)
-        }
+        // Waits for the packer to be reading rather than polling the clock: how long the
+        // plan and launch take depends on the machine, the order of events does not. The
+        // bound only guards against a hang.
+        assertTrue(withContext(Dispatchers.IO) { packerReading.await(HANG_GUARD_SECONDS, TimeUnit.SECONDS) })
+        assertTrue(exporter.exporting(7))
         val second = ops.export(7, null)
         val error = (second as McpOpResult.Failed).error as McpToolError.Failed
         assertEquals(McpFailReason.Busy, error.reason)
         exporter.cancel(7)
-        assertTrue(withTimeout(10_000) { first.await() } is McpOpResult.Failed)
+        assertTrue(withTimeout(HANG_GUARD_SECONDS * 1_000) { first.await() } is McpOpResult.Failed)
     }
 
     @Test
@@ -809,6 +816,7 @@ class AppMcpEnvironmentOpsTest {
         private val payload: ByteArray,
         private val block: Boolean,
         private val trickleMs: Long,
+        private val reading: CountDownLatch,
     ) : InputStream() {
         private var pos = 0
         @Volatile var closed = false
@@ -820,6 +828,7 @@ class AppMcpEnvironmentOpsTest {
         }
 
         override fun read(b: ByteArray, off: Int, len: Int): Int {
+            reading.countDown()
             while (!closed && pos >= payload.size && block) Thread.sleep(5)
             if (closed || pos >= payload.size) return -1
             if (trickleMs > 0) Thread.sleep(trickleMs)
@@ -841,8 +850,9 @@ class AppMcpEnvironmentOpsTest {
         stderrText: String,
         block: Boolean,
         trickleMs: Long,
+        reading: CountDownLatch,
     ) : Process() {
-        private val input = FakeInput(payload, block, trickleMs)
+        private val input = FakeInput(payload, block, trickleMs, reading)
         private val stdin = ByteArrayOutputStream()
         private val stderr = ByteArrayInputStream(stderrText.toByteArray(Charsets.UTF_8))
         private val done = CountDownLatch(1)

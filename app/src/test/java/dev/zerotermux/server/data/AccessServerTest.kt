@@ -349,6 +349,23 @@ class AccessServerTest {
     }
 
     @Test
+    fun networkLossAlwaysSettlesOnTheReason() {
+        // Each unbind publishes from the runtime collector while reconcile publishes the
+        // reason; whichever publishes last, the settled status must carry the reason. A
+        // fresh server per round: rebinding the same port over and over lets another
+        // socket on the machine take it between two binds, which says nothing about this.
+        repeat(20) {
+            val lan = FakeLanSource("127.0.0.1")
+            val server = newServer(lan, mcpPort = freePort())
+            server.mcpStore.setEnabled(true)
+            server.awaitStatus { it.mcp.running }
+            lan.changeTo()
+            server.awaitStatus { it.mcp.error == AccessListenerError.NoNetwork && !it.mcp.running }
+            server.close()
+        }
+    }
+
+    @Test
     fun repairModeHoldsAnEnabledListenerUntilItEnds() {
         val repairMode = MutableStateFlow<RepairSession?>(RepairSession.Manual)
         val server = newServer(FakeLanSource("127.0.0.1"), mcpPort = freePort(), repairMode = repairMode)
