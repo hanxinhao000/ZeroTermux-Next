@@ -168,13 +168,13 @@ internal fun relayComponent(command: AmCommand): String? {
     return "$plugin/${TermuxApiForeground.RELAY_CLASS}"
 }
 
-/** The activity start that carries [intent]'s extras to the relay, or null when the call is not relayed. */
+/** The activity start that carries [intent] to the relay, or null when the call is not relayed. */
 private fun relayIntent(command: AmCommand, intent: Intent): Intent? {
     val component = relayComponent(command) ?: return null
-    return Intent()
+    // The whole intent travels, not only its extras: some methods take their command from the action.
+    return Intent(intent)
         .setComponent(ComponentName.unflattenFromString(component))
-        .putExtras(intent)
-        .addFlags(
+        .setFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS,
         )
 }
