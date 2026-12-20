@@ -25,7 +25,6 @@ import dev.zerotermux.runtime.data.ProotLaunch
 import dev.zerotermux.runtime.data.TERMUX_HOME
 import dev.zerotermux.runtime.data.TermuxSu
 import dev.zerotermux.runtime.data.ZtLib
-import dev.zerotermux.runtime.data.suPassthroughPaths
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -156,12 +155,7 @@ internal fun sessionLaunch(
         RuntimeKind.Termux -> {
             val filesDir = File(paths.filesDir)
             val envDir = termuxEnvDir(filesDir, environment.id)
-            // The wrapper looks su up among the paths PRoot passes through, so both come
-            // from the same lookup.
-            val suEnv = TermuxSu.env(
-                filesDir, envDir, suPassthroughPaths(paths.suPath),
-                magiskSu = rootManager == MAGISK_ROOT_MANAGER,
-            )
+            val suEnv = TermuxSu.env(filesDir, envDir, magiskSu = rootManager == MAGISK_ROOT_MANAGER)
             ProotLaunch.termuxLaunch(
                 paths,
                 envDir.path,

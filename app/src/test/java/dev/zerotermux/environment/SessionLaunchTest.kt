@@ -122,8 +122,8 @@ class SessionLaunchTest {
         assertEquals("$TERMUX_PREFIX/opt/zerotermux/bin:$TERMUX_PREFIX/bin", env["PATH"])
         assertEquals("$filesDir/environments/7", env["ZT_TERMUX_ENV_DIR"])
         assertEquals("$filesDir/zerotermux/bin/termux-root.sh", env["ZT_TERMUX_ROOT"])
-        // The wrapper picks su from the same list PRoot passes through.
-        assertEquals(spec.environment["PROOT_PASSTHROUGH_EXEC"], env["ZT_ANDROID_SU_PATHS"])
+        // The wrapper looks su up in termux-tools' own list, not in a list the app passes.
+        assertNull(env["ZT_ANDROID_SU_PATHS"])
         assertNull(env["ZT_ANDROID_SU_PTY"])
     }
 

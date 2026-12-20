@@ -156,15 +156,12 @@ class RuntimeLaunchTest {
 
     @Test
     fun termuxSuPutsTheWrapperFirstOnPathAndNamesTheHostPaths() {
-        val env = TermuxSu.env(
-            File(filesDir), File(termuxDir), BUILTIN_SU_PASSTHROUGH_PATHS, magiskSu = false,
-        )
+        val env = TermuxSu.env(File(filesDir), File(termuxDir), magiskSu = false)
         assertEquals(
             mapOf(
                 "PATH" to "/data/data/com.termux/files/usr/opt/zerotermux/bin:/data/data/com.termux/files/usr/bin",
                 "ZT_TERMUX_ENV_DIR" to termuxDir,
                 "ZT_TERMUX_ROOT" to "$filesDir/zerotermux/bin/termux-root.sh",
-                "ZT_ANDROID_SU_PATHS" to BUILTIN_SU_PASSTHROUGH_PATHS.joinToString(":"),
             ),
             env,
         )
@@ -172,9 +169,9 @@ class RuntimeLaunchTest {
 
     @Test
     fun termuxSuAsksMagiskSuForAPseudoTerminalOnly() {
-        val magisk = TermuxSu.env(File(filesDir), File(termuxDir), emptyList(), magiskSu = true)
+        val magisk = TermuxSu.env(File(filesDir), File(termuxDir), magiskSu = true)
         assertEquals("-i", magisk["ZT_ANDROID_SU_PTY"])
-        val other = TermuxSu.env(File(filesDir), File(termuxDir), emptyList(), magiskSu = false)
+        val other = TermuxSu.env(File(filesDir), File(termuxDir), magiskSu = false)
         assertFalse(other.containsKey("ZT_ANDROID_SU_PTY"))
     }
 
