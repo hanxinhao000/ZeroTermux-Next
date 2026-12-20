@@ -347,6 +347,8 @@
     <string name="session_ended">Session terminée</string>
     <string name="notification_channel_sessions">Sessions de terminal</string>
     <string name="notification_channel_installs">Téléchargements d\'environnements</string>
+    <string name="notification_channel_full_backup">Paquet de données complet</string>
+    <string name="full_backup_notification">Traitement du paquet de données complet</string>
     <string name="paste">Coller</string>
     <string name="more_options">Plus d\'options</string>
     <string name="show_keyboard">Afficher le clavier</string>

@@ -347,6 +347,8 @@
     <string name="session_ended">Sesi berakhir</string>
     <string name="notification_channel_sessions">Sesi terminal</string>
     <string name="notification_channel_installs">Unduhan lingkungan</string>
+    <string name="notification_channel_full_backup">Paket data lengkap</string>
+    <string name="full_backup_notification">Memproses paket data lengkap</string>
     <string name="paste">Tempel</string>
     <string name="more_options">Opsi lainnya</string>
     <string name="show_keyboard">Tampilkan keyboard</string>

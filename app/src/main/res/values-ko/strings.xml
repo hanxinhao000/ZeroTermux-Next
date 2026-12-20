@@ -347,6 +347,8 @@
     <string name="session_ended">세션이 종료되었습니다</string>
     <string name="notification_channel_sessions">터미널 세션</string>
     <string name="notification_channel_installs">환경 다운로드</string>
+    <string name="notification_channel_full_backup">전체 데이터 패키지</string>
+    <string name="full_backup_notification">전체 데이터 패키지 처리 중</string>
     <string name="paste">붙여넣기</string>
     <string name="more_options">더보기</string>
     <string name="show_keyboard">키보드 표시</string>
