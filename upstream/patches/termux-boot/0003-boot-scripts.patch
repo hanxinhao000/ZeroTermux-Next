@@ -1,0 +1,206 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 25b58d3..e2cf7e0 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -4,6 +4,15 @@
+ 
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+     <uses-permission android:name="android.permission.WAKE_LOCK" />
++    <!-- Signature permissions of ZeroTermux: its plugin files provider lists the boot scripts and
++         its terminal service runs them. -->
++    <uses-permission android:name="dev.zerotermux.permission.PLUGIN_FILES" />
++    <uses-permission android:name="dev.zerotermux.permission.TERMINAL_SERVICE" />
++
++    <!-- The main app has to be visible to be addressed on Android 11 and later. -->
++    <queries>
++        <package android:name="dev.zerotermux" />
++    </queries>
+ 
+     <application
+         android:allowBackup="false"
+@@ -24,9 +33,6 @@
+                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+             </intent-filter>
+         </receiver>
+-        <service
+-            android:name=".BootJobService"
+-            android:permission="android.permission.BIND_JOB_SERVICE" />
+     </application>
+ 
+ </manifest>
+diff --git a/app/src/main/java/com/termux/boot/BootJobService.java b/app/src/main/java/com/termux/boot/BootJobService.java
+deleted file mode 100644
+index 479b9d5..0000000
+--- a/app/src/main/java/com/termux/boot/BootJobService.java
++++ /dev/null
+@@ -1,51 +0,0 @@
+-package com.termux.boot;
+-
+-import android.app.job.JobParameters;
+-import android.app.job.JobService;
+-import android.content.Context;
+-import android.content.Intent;
+-import android.net.Uri;
+-import android.os.Build;
+-import android.os.PersistableBundle;
+-import android.util.Log;
+-
+-public class BootJobService extends JobService {
+-
+-    public static final String SCRIPT_FILE_PATH = "com.termux.boot.script_path";
+-
+-    private static final String TAG = "termux";
+-
+-    // Constants from TermuxService.
+-    private static final String TERMUX_SERVICE = "dev.zerotermux.app.TermuxService";
+-    private static final String ACTION_EXECUTE = "dev.zerotermux.service_execute";
+-    private static final String EXTRA_EXECUTE_IN_BACKGROUND = "dev.zerotermux.execute.background";
+-
+-    @Override
+-    public boolean onStartJob(JobParameters params) {
+-        Log.i(TAG, "Executing job " + params.getJobId() + ".");
+-
+-        PersistableBundle extras = params.getExtras();
+-        String filePath = extras.getString(SCRIPT_FILE_PATH);
+-
+-        Uri scriptUri = new Uri.Builder().scheme("dev.zerotermux.file").path(filePath).build();
+-        Intent executeIntent = new Intent(ACTION_EXECUTE, scriptUri);
+-        executeIntent.setClassName("dev.zerotermux", TERMUX_SERVICE);
+-        executeIntent.putExtra(EXTRA_EXECUTE_IN_BACKGROUND, true);
+-
+-        Context context = getApplicationContext();
+-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+-            // https://developer.android.com/about/versions/oreo/background.html
+-            context.startForegroundService(executeIntent);
+-        } else {
+-            context.startService(executeIntent);
+-        }
+-
+-        return false; // offloaded to Termux; job is done
+-    }
+-
+-    @Override
+-    public boolean onStopJob(JobParameters params) {
+-        Log.i(TAG, "Execution of job " + params.getJobId() + " has been cancelled.");
+-        return false; // do not reschedule
+-    }
+-}
+diff --git a/app/src/main/java/com/termux/boot/BootReceiver.java b/app/src/main/java/com/termux/boot/BootReceiver.java
+index 2d57b4f..802711c 100644
+--- a/app/src/main/java/com/termux/boot/BootReceiver.java
++++ b/app/src/main/java/com/termux/boot/BootReceiver.java
+@@ -1,68 +1,74 @@
+ package com.termux.boot;
+ 
+-import android.annotation.SuppressLint;
+-import android.app.job.JobInfo;
+-import android.app.job.JobScheduler;
+ import android.content.BroadcastReceiver;
+-import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.Intent;
+-import android.os.PersistableBundle;
++import android.database.Cursor;
++import android.net.Uri;
++import android.os.Build;
++import android.provider.OpenableColumns;
+ import android.util.Log;
+ 
+-import java.io.File;
+-import java.util.Arrays;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
+ 
+ public class BootReceiver extends BroadcastReceiver {
+ 
+-    public static final int TERMUX_BOOT_JOB_ID_BASE = 1000;
+-    static int jobId = TERMUX_BOOT_JOB_ID_BASE;
++    private static final String TAG = "termux";
++
++    // The main app lists the scripts of the default Termux environment through its plugin files
++    // provider (the same one ZeroTermuxFiles in termux-shared reads, which this app does not use)
++    // and runs them through its terminal service, whose names are the ones of the official service.
++    private static final String MAIN_APP_PACKAGE = "dev.zerotermux";
++    private static final Uri BOOT_SCRIPTS = Uri.parse("content://" + MAIN_APP_PACKAGE + ".pluginfiles/boot");
++    private static final String TERMINAL_SERVICE = MAIN_APP_PACKAGE + ".terminal.data.TerminalSessionService";
++    private static final String ACTION_EXECUTE = MAIN_APP_PACKAGE + ".service_execute";
++    private static final String EXTRA_EXECUTE_IN_BACKGROUND = MAIN_APP_PACKAGE + ".execute.background";
++    private static final String FILE_SCHEME = MAIN_APP_PACKAGE + ".file";
++    // A path inside the environment, as its shell sees it; the main app resolves it.
++    private static final String BOOT_DIR = "/data/data/com.termux/files/home/.termux/boot/";
+ 
+     @Override
+     public void onReceive(Context context, Intent intent) {
+         if (!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
+ 
+-        @SuppressLint("SdCardPath") final String BOOT_SCRIPT_PATH = "/data/data/dev.zerotermux/files/home/.termux/boot";
+-        final File BOOT_SCRIPT_DIR = new File(BOOT_SCRIPT_PATH);
+-        File[] files = BOOT_SCRIPT_DIR.listFiles();
+-        if (files == null) files = new File[0];
+-
+-        // Sort files so that they get executed in a repeatable and logical order.
+-        Arrays.sort(files, (f1, f2) -> f1.getName().compareTo(f2.getName()));
++        // Sorted so that the scripts run in a repeatable and logical order.
++        List<String> names = listScripts(context);
++        Collections.sort(names);
+ 
+         StringBuilder logMessage = new StringBuilder();
+-        for (File file : files) {
+-            if (!file.isFile()) return;
+-
++        for (String name : names) {
+             if (logMessage.length() > 0) logMessage.append(", ");
+-            logMessage.append(file.getName());
++            logMessage.append(name);
+ 
+-            ensureFileReadableAndExecutable(file);
+-
+-            PersistableBundle extras = new PersistableBundle();
+-            extras.putString(BootJobService.SCRIPT_FILE_PATH, file.getAbsolutePath());
+-
+-            ComponentName serviceComponent = new ComponentName(context, BootJobService.class);
+-            JobInfo job = new JobInfo.Builder(jobId++, serviceComponent)
+-                    .setExtras(extras)
+-                    .setOverrideDeadline(3 * 1000)
+-                    .build();
+-            JobScheduler jobScheduler = (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+-            assert jobScheduler != null;
+-            jobScheduler.schedule(job);
++            Uri scriptUri = new Uri.Builder().scheme(FILE_SCHEME).path(BOOT_DIR + name).build();
++            Intent executeIntent = new Intent(ACTION_EXECUTE, scriptUri);
++            executeIntent.setClassName(MAIN_APP_PACKAGE, TERMINAL_SERVICE);
++            executeIntent.putExtra(EXTRA_EXECUTE_IN_BACKGROUND, true);
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++                // This receiver is allowed to start a foreground service because it handles BOOT_COMPLETED.
++                context.startForegroundService(executeIntent);
++            } else {
++                context.startService(executeIntent);
++            }
+         }
+ 
+         if (logMessage.length() > 0) {
+-            Log.i("termux", "Executed files at boot: " + logMessage);
++            Log.i(TAG, "Executed files at boot: " + logMessage);
+         } else {
+-            Log.i("termux", "No files to execute at boot");
++            Log.i(TAG, "No files to execute at boot");
+         }
+     }
+ 
+-    /** Ensure readable and executable file if user forgot to do so. */
+-    @SuppressWarnings("ResultOfMethodCallIgnored")
+-    private static void ensureFileReadableAndExecutable(File file) {
+-        if (!file.canRead()) file.setReadable(true);
+-        if (!file.canExecute()) file.setExecutable(true);
++    private static List<String> listScripts(Context context) {
++        List<String> names = new ArrayList<>();
++        try (Cursor cursor = context.getContentResolver().query(
++                BOOT_SCRIPTS, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
++            if (cursor == null) return names;
++            int column = cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME);
++            while (cursor.moveToNext()) names.add(cursor.getString(column));
++        }
++        return names;
+     }
+ }

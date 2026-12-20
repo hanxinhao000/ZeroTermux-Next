@@ -1,0 +1,159 @@
+diff --git a/terminal-emulator/src/main/java/com/termux/terminal/TerminalSession.java b/terminal-emulator/src/main/java/com/termux/terminal/TerminalSession.java
+index b068be2..af3319d 100644
+--- a/terminal-emulator/src/main/java/com/termux/terminal/TerminalSession.java
++++ b/terminal-emulator/src/main/java/com/termux/terminal/TerminalSession.java
+@@ -30,6 +30,23 @@ import java.util.UUID;
+  */
+ public final class TerminalSession extends TerminalOutput {
+ 
++    /**
++     * The other end of a session whose process runs in another app (ZeroTermux): input and size
++     * changes go there instead of to a pty of this process, and its output arrives through
++     * {@link #appendRemoteOutput(byte[], int)}.
++     */
++    public interface RemoteLink {
++        void write(byte[] data, int offset, int count);
++
++        void resize(int columns, int rows, int cellWidthPixels, int cellHeightPixels);
++
++        /** The person closed the session here; the other app ends the process. */
++        void close();
++    }
++
++    /** Stands in for the pid of a remote session so that {@link #write} and {@link #isRunning} work. */
++    private static final int REMOTE_PID = 1;
++
+     private static final int MSG_NEW_INPUT = 1;
+     private static final int MSG_PROCESS_EXITED = 4;
+ 
+@@ -76,10 +93,26 @@ public final class TerminalSession extends TerminalOutput {
+     private final String[] mEnv;
+     private final Integer mTranscriptRows;
+ 
++    /** Not null for a session whose process runs in another app. */
++    private final RemoteLink mRemote;
++
++    /** Output that arrived before the view reported a size, which the emulator needs first. */
++    private java.io.ByteArrayOutputStream mRemotePending;
++
+ 
+     private static final String LOG_TAG = "TerminalSession";
+ 
+     public TerminalSession(String shellPath, String cwd, String[] args, String[] env, Integer transcriptRows, TerminalSessionClient client) {
++        this(shellPath, cwd, args, env, transcriptRows, client, null);
++    }
++
++    /** A session whose process runs in another app and is reached through [remote]. */
++    public TerminalSession(Integer transcriptRows, TerminalSessionClient client, RemoteLink remote) {
++        this(null, null, null, null, transcriptRows, client, remote);
++    }
++
++    private TerminalSession(String shellPath, String cwd, String[] args, String[] env, Integer transcriptRows, TerminalSessionClient client, RemoteLink remote) {
++        this.mRemote = remote;
+         this.mShellPath = shellPath;
+         this.mCwd = cwd;
+         this.mArgs = args;
+@@ -104,7 +137,11 @@ public final class TerminalSession extends TerminalOutput {
+         if (mEmulator == null) {
+             initializeEmulator(columns, rows, cellWidthPixels, cellHeightPixels);
+         } else {
+-            JNI.setPtyWindowSize(mTerminalFileDescriptor, rows, columns, cellWidthPixels, cellHeightPixels);
++            if (mRemote != null) {
++                mRemote.resize(columns, rows, cellWidthPixels, cellHeightPixels);
++            } else {
++                JNI.setPtyWindowSize(mTerminalFileDescriptor, rows, columns, cellWidthPixels, cellHeightPixels);
++            }
+             mEmulator.resize(columns, rows, cellWidthPixels, cellHeightPixels);
+         }
+     }
+@@ -123,6 +160,18 @@ public final class TerminalSession extends TerminalOutput {
+     public void initializeEmulator(int columns, int rows, int cellWidthPixels, int cellHeightPixels) {
+         mEmulator = new TerminalEmulator(this, columns, rows, cellWidthPixels, cellHeightPixels, mTranscriptRows, mClient);
+ 
++        if (mRemote != null) {
++            mShellPid = REMOTE_PID;
++            mRemote.resize(columns, rows, cellWidthPixels, cellHeightPixels);
++            if (mRemotePending != null) {
++                byte[] pending = mRemotePending.toByteArray();
++                mRemotePending = null;
++                mEmulator.append(pending, pending.length);
++                notifyScreenUpdate();
++            }
++            return;
++        }
++
+         int[] processId = new int[1];
+         mTerminalFileDescriptor = JNI.createSubprocess(mShellPath, mCwd, mArgs, mEnv, processId, rows, columns, cellWidthPixels, cellHeightPixels);
+         mShellPid = processId[0];
+@@ -176,7 +225,9 @@ public final class TerminalSession extends TerminalOutput {
+     /** Write data to the shell process. */
+     @Override
+     public void write(byte[] data, int offset, int count) {
+-        if (mShellPid > 0) mTerminalToProcessIOQueue.write(data, offset, count);
++        if (mShellPid <= 0) return;
++        if (mRemote != null) mRemote.write(data, offset, count);
++        else mTerminalToProcessIOQueue.write(data, offset, count);
+     }
+ 
+     /** Write the Unicode code point to the terminal encoded in UTF-8. */
+@@ -233,6 +284,10 @@ public final class TerminalSession extends TerminalOutput {
+ 
+     /** Finish this terminal session by sending SIGKILL to the shell. */
+     public void finishIfRunning() {
++        if (mRemote != null) {
++            if (isRunning()) mRemote.close();
++            return;
++        }
+         if (isRunning()) {
+             try {
+                 Os.kill(mShellPid, OsConstants.SIGKILL);
+@@ -295,7 +350,7 @@ public final class TerminalSession extends TerminalOutput {
+ 
+     /** Returns the shell's working directory or null if it was unavailable. */
+     public String getCwd() {
+-        if (mShellPid < 1) {
++        if (mShellPid < 1 || mRemote != null) {
+             return null;
+         }
+         try {
+@@ -314,6 +369,40 @@ public final class TerminalSession extends TerminalOutput {
+         return null;
+     }
+ 
++    /** Feeds output of the remote process to the emulator; call on the main thread. */
++    public void appendRemoteOutput(byte[] data, int length) {
++        if (mRemote == null) throw new IllegalStateException("not a remote session");
++        if (mEmulator == null) {
++            if (mRemotePending == null) mRemotePending = new java.io.ByteArrayOutputStream();
++            mRemotePending.write(data, 0, length);
++            return;
++        }
++        mEmulator.append(data, length);
++        notifyScreenUpdate();
++    }
++
++    /** The remote process ended with [exitStatus]; call on the main thread after its last output. */
++    public void finishRemote(int exitStatus) {
++        if (mRemote == null) throw new IllegalStateException("not a remote session");
++        synchronized (this) {
++            mShellPid = -1;
++            mShellExitStatus = exitStatus;
++        }
++        if (mEmulator != null) {
++            byte[] notice = remoteExitNotice(exitStatus).getBytes(StandardCharsets.UTF_8);
++            mEmulator.append(notice, notice.length);
++            notifyScreenUpdate();
++        }
++        mClient.onSessionFinished(this);
++    }
++
++    private static String remoteExitNotice(int exitCode) {
++        String text = "\r\n[Process completed";
++        if (exitCode > 0) text += " (code " + exitCode + ")";
++        else if (exitCode < 0) text += " (signal " + (-exitCode) + ")";
++        return text + " - press Enter]";
++    }
++
+     private static FileDescriptor wrapFileDescriptor(int fileDescriptor, TerminalSessionClient client) {
+         FileDescriptor result = new FileDescriptor();
+         try {

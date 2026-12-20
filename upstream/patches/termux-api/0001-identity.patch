@@ -1,0 +1,98 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index 414a0d8..aa71189 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -8,7 +8,7 @@ android {
+     def apkVersionTag = System.getenv("TERMUX_API_APP__BUILD__APK_VERSION_TAG") ?: ""
+ 
+     defaultConfig {
+-        applicationId "com.termux.api"
++        applicationId "dev.zerotermux.api"
+         minSdk project.properties.minSdkVersion.toInteger()
+         targetSdk project.properties.targetSdkVersion.toInteger()
+         versionCode 1004
+@@ -17,9 +17,9 @@ android {
+         if (appVersionName) versionName = appVersionName
+         validateVersionName(versionName)
+ 
+-        manifestPlaceholders.TERMUX_PACKAGE_NAME = "com.termux"
+-        manifestPlaceholders.TERMUX_APP_NAME = "Termux"
+-        manifestPlaceholders.TERMUX_API_APP_NAME = "Termux:API"
++        manifestPlaceholders.TERMUX_PACKAGE_NAME = "dev.zerotermux"
++        manifestPlaceholders.TERMUX_APP_NAME = "ZeroTermux"
++        manifestPlaceholders.TERMUX_API_APP_NAME = "ZeroTermux:API"
+     }
+ 
+     signingConfigs {
+@@ -73,7 +73,7 @@ dependencies {
+     implementation "androidx.media:media:1.7.0"
+     implementation "androidx.preference:preference:1.2.1"
+ 
+-    implementation "com.termux.termux-app:termux-shared:8aca6dbbf4"
++    implementation project(":termux-shared")
+     // Use if below libraries are published locally by termux-app with `./gradlew publishReleasePublicationToMavenLocal` and used with `mavenLocal()`.
+     // If updates are done, republish there and sync project with gradle files here
+     // https://github.com/termux/termux-app/wiki/Termux-Libraries
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 69fc9ca..161d9e7 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -1,7 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:tools="http://schemas.android.com/tools"
+-    android:sharedUserId="${TERMUX_PACKAGE_NAME}">
++    xmlns:tools="http://schemas.android.com/tools">
+ 
+ 
+ 
+@@ -142,7 +141,7 @@
+         <!-- If you see "Unresolved package" errors for ReportActivity with manifest placeholder,
+              ignore it. Android Studio linter is broken and correct package name will be used at build time. -->
+         <activity
+-            android:name="${TERMUX_PACKAGE_NAME}.shared.activities.ReportActivity"
++            android:name="com.termux.shared.activities.ReportActivity"
+             android:exported="false"
+             android:documentLaunchMode="intoExisting"
+             android:theme="@style/Theme.MarkdownViewActivity.DayNight"
+@@ -163,7 +162,7 @@
+             android:exported="false" />
+ 
+         <receiver
+-            android:name="${TERMUX_PACKAGE_NAME}.shared.activities.ReportActivity$ReportActivityBroadcastReceiver"
++            android:name="com.termux.shared.activities.ReportActivity$ReportActivityBroadcastReceiver"
+             android:exported="false"
+             tools:ignore="MissingClass" />
+ 
+diff --git a/app/src/main/java/com/termux/api/TermuxAPIConstants.java b/app/src/main/java/com/termux/api/TermuxAPIConstants.java
+index e27e5b9..f51fbcc 100644
+--- a/app/src/main/java/com/termux/api/TermuxAPIConstants.java
++++ b/app/src/main/java/com/termux/api/TermuxAPIConstants.java
+@@ -9,7 +9,7 @@ public class TermuxAPIConstants {
+     /**
+      * Termux:API Receiver name.
+      */
+-    public static final String TERMUX_API_RECEIVER_NAME = TERMUX_API_PACKAGE_NAME + ".TermuxApiReceiver"; // Default to "com.termux.api.TermuxApiReceiver"
++    public static final String TERMUX_API_RECEIVER_NAME = "com.termux.api.TermuxApiReceiver"; // Default to "com.termux.api.TermuxApiReceiver"
+ 
+     /** The Uri authority for Termux:API app file shares */
+     public static final String TERMUX_API_FILE_SHARE_URI_AUTHORITY = TERMUX_PACKAGE_NAME + ".sharedfiles"; // Default: "com.termux.sharedfiles"
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index dd2ac5b..6378420 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,10 +1,10 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ 
+ <!DOCTYPE resources [
+-    <!ENTITY TERMUX_PACKAGE_NAME "com.termux">
+-    <!ENTITY TERMUX_APP_NAME "Termux">
+-    <!ENTITY TERMUX_API_APP_NAME "Termux:API">
+-    <!ENTITY TERMUX_PREFIX_DIR_PATH "/data/data/com.termux/files/usr">
++    <!ENTITY TERMUX_PACKAGE_NAME "dev.zerotermux">
++    <!ENTITY TERMUX_APP_NAME "ZeroTermux">
++    <!ENTITY TERMUX_API_APP_NAME "ZeroTermux:API">
++    <!ENTITY TERMUX_PREFIX_DIR_PATH "/data/data/dev.zerotermux/files/usr">
+     ]>
+ 
+ <resources>

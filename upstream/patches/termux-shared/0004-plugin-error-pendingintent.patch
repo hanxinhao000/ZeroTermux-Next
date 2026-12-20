@@ -1,0 +1,46 @@
+diff --git a/termux-shared/src/main/java/com/termux/shared/termux/crash/TermuxCrashUtils.java b/termux-shared/src/main/java/com/termux/shared/termux/crash/TermuxCrashUtils.java
+index 1cd4ce0..de9b412 100644
+--- a/termux-shared/src/main/java/com/termux/shared/termux/crash/TermuxCrashUtils.java
++++ b/termux-shared/src/main/java/com/termux/shared/termux/crash/TermuxCrashUtils.java
+@@ -339,14 +339,16 @@ public class TermuxCrashUtils implements CrashHandler.CrashHandlerClient {
+         ReportActivity.NewInstanceResult result = ReportActivity.newInstance(termuxPackageContext, reportInfo);
+         if (result.contentIntent == null) return;
+ 
++        // Created with currentPackageContext, not termuxPackageContext: a plugin process cannot send a
++        // PendingIntent as the Termux package, so using its context fails with a SecurityException.
+         // Must ensure result code for PendingIntents and id for notification are unique otherwise will override previous
+         int nextNotificationId = TermuxNotificationUtils.getNextNotificationId(termuxPackageContext);
+ 
+-        PendingIntent contentIntent = PendingIntent.getActivity(termuxPackageContext, nextNotificationId, result.contentIntent, PendingIntent.FLAG_UPDATE_CURRENT);
++        PendingIntent contentIntent = PendingIntent.getActivity(currentPackageContext, nextNotificationId, result.contentIntent, PendingIntent.FLAG_UPDATE_CURRENT);
+ 
+         PendingIntent deleteIntent = null;
+         if (result.deleteIntent != null)
+-            deleteIntent = PendingIntent.getBroadcast(termuxPackageContext, nextNotificationId, result.deleteIntent, PendingIntent.FLAG_UPDATE_CURRENT);
++            deleteIntent = PendingIntent.getBroadcast(currentPackageContext, nextNotificationId, result.deleteIntent, PendingIntent.FLAG_UPDATE_CURRENT);
+ 
+         // Setup the notification channel if not already set up
+         setupCrashReportsNotificationChannel(termuxPackageContext);
+diff --git a/termux-shared/src/main/java/com/termux/shared/termux/plugins/TermuxPluginUtils.java b/termux-shared/src/main/java/com/termux/shared/termux/plugins/TermuxPluginUtils.java
+index cb37ddc..dbb93bb 100644
+--- a/termux-shared/src/main/java/com/termux/shared/termux/plugins/TermuxPluginUtils.java
++++ b/termux-shared/src/main/java/com/termux/shared/termux/plugins/TermuxPluginUtils.java
+@@ -377,14 +377,16 @@ public class TermuxPluginUtils {
+         ReportActivity.NewInstanceResult result = ReportActivity.newInstance(termuxPackageContext, reportInfo);
+         if (result.contentIntent == null) return;
+ 
++        // Created with currentPackageContext, not termuxPackageContext: a plugin process cannot send a
++        // PendingIntent as the Termux package, so using its context fails with a SecurityException.
+         // Must ensure result code for PendingIntents and id for notification are unique otherwise will override previous
+         int nextNotificationId = TermuxNotificationUtils.getNextNotificationId(termuxPackageContext);
+ 
+-        PendingIntent contentIntent = PendingIntent.getActivity(termuxPackageContext, nextNotificationId, result.contentIntent, PendingIntent.FLAG_UPDATE_CURRENT);
++        PendingIntent contentIntent = PendingIntent.getActivity(currentPackageContext, nextNotificationId, result.contentIntent, PendingIntent.FLAG_UPDATE_CURRENT);
+ 
+         PendingIntent deleteIntent = null;
+         if (result.deleteIntent != null)
+-            deleteIntent = PendingIntent.getBroadcast(termuxPackageContext, nextNotificationId, result.deleteIntent, PendingIntent.FLAG_UPDATE_CURRENT);
++            deleteIntent = PendingIntent.getBroadcast(currentPackageContext, nextNotificationId, result.deleteIntent, PendingIntent.FLAG_UPDATE_CURRENT);
+ 
+         // Setup the notification channel if not already set up
+         setupPluginCommandErrorsNotificationChannel(termuxPackageContext);

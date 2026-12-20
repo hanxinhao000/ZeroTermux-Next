@@ -1,0 +1,26 @@
+{
+  "name": "termux-tasker",
+  "purpose": {
+    "en": "Termux:Tasker built as a separate APK with the application id dev.zerotermux.tasker, next to the official one; a Termux plugin that runs scripts from Tasker and compatible automation apps",
+    "zh": "Termux:Tasker 以应用 ID dev.zerotermux.tasker 另行构建为独立 APK，与官方版共存；从 Tasker 及兼容的自动化应用运行脚本的 Termux 插件"
+  },
+  "license": "GPL-3.0-only",
+  "source": "https://github.com/termux/termux-tasker",
+  "homepage": "https://github.com/termux/termux-tasker",
+  "kind": "git-source",
+  "shipped_in_app": false,
+  "version": "v0.9.0",
+  "commit": "f08f83b5830c1273916d96d1ebcc70e14e520f1b",
+  "tarball_sha256": "0c54a455f450e78bda490317ce5bc4f536b042fc8a007d07231d6ad6575edee5",
+  "outputs": [
+    "build/termux-addons/termux-tasker-unsigned.apk"
+  ],
+  "verify": [
+    "run:python3 tools/test_upstream_addons.py",
+    "设备实测清单第 15 条与第 16 条"
+  ],
+  "notes": {
+    "en": "Commit f08f83b is the v0.9.0 release. The plugin is not packaged in the app: prepare builds the unsigned release APK to build/termux-addons/termux-tasker-unsigned.apk with the plugin's own Gradle wrapper (JDK 17, Android SDK platform and build-tools named in doc/upstreams.md), checks the 16 KB alignment of every packaged .so and leaves the signature to the release flow. Its libraries termux-shared (with terminal-view and terminal-emulator) and termux-am-library are included as local modules, not from JitPack. Patches (596 lines): 0001 changes the application id, the manifest placeholders and the strings that carry the package name and the application name to dev.zerotermux and ZeroTermux:{short}, and removes the manifest's shared user id (the plugins keep their own uid until the owner decides how files are handed over); manifest class names that were built from the package name stay on the Java package com.termux.shared. 0002 replaces the JitPack dependencies with the local modules in the plugin's settings.gradle and build.gradle. The last patch replaces the launcher icon with the app icon (vector files only). Patches 0004 and 0005 list scripts through the main app and drop the working directory checks. Patch 0006 declares the terminal service permission.",
+    "zh": "提交 f08f83b 即 v0.9.0 发布。插件不打包进应用：prepare 用插件自带的 Gradle wrapper 构建未签名的发布版 APK 到 build/termux-addons/termux-tasker-unsigned.apk（需要 JDK 17 以及 doc/upstreams.md 写明的 Android SDK 平台与 build-tools），检查打包的每个 .so 都按 16 KB 对齐，签名交给发布流程。它的库 termux-shared（含 terminal-view、terminal-emulator）与 termux-am-library 作为本地模块引入，不走 JitPack。补丁（596 行）：0001 把应用 ID、清单占位符、含包名的字符串、应用名改为 dev.zerotermux 与 ZeroTermux:Tasker，并去掉清单里的共享用户 ID（仓库主定下文件如何交接之前，插件保持自己的 uid），清单里原由包名拼成的类名保持在 Java 包 com.termux.shared；0002 在插件的 settings.gradle 与 build.gradle 中用本地模块替换 JitPack 依赖。最后一个补丁把启动图标换成应用图标（只有矢量文件）。 补丁 0004 与 0005 经主程序列出脚本，并去掉工作目录检查。 补丁 0006 声明终端服务权限。"
+  }
+}

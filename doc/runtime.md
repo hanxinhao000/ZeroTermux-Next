@@ -266,15 +266,6 @@ Termux 环境的 `~/.termux/termux.properties` 与官方 Termux 一致：文件�
 - `explicitKeys` 记录文件里真正写了的键：应用设置里同名的项只在这些键上让位于文件，没写的键仍用应用设置。解析器本身只给出文件的有效值，不读写应用设置。
 - 示例文件由初始文件包的 profile.d 脚本在首次登录时复制到 `~/.termux/termux.properties`，应用不复制。
 
-## Termux 属性文件
-
-Termux 环境的 `~/.termux/termux.properties` 与官方 Termux 一致：文件为准，会话启动与 `termux-reload-settings` 时实时读取，不缓存。对齐的官方版本是 termux-app 固定提交 `e61a5be`（0.119 系）的 `TermuxPropertyConstants` 与 `TermuxSharedProperties`。
-
-- 结果类型 `TermuxProperties` 在 `terminal/TermuxProperties.kt`（纯数据，页面可直接用），含 32 个键的有效值；读文件在 `terminal/data/TermuxPropertiesFile.kt`（`readTermuxProperties(filesDir, 环境 id)`），按顺序找 `~/.termux/termux.properties`、`~/.config/termux/termux.properties`，只认不跟随链接的普通文件，第一个可读的生效；两个都没有或无法解析时全部取默认值。
-- 取值规则照官方：布尔与枚举不分大小写，非 `true`/`false` 或不在枚举内取默认值；整数与小数不去空白（`Properties` 保留行尾空白，`5 ` 因此是非法值），无法解析或越界取默认值，不夹取边界：`terminal-cursor-blink-rate` 为 0 或 100 到 2000，`terminal-margin-horizontal`、`terminal-margin-vertical` 为 0 到 100，`terminal-transcript-rows` 为 100 到 50000，`terminal-toolbar-height` 为 0.4 到 3，`delete-tmpdir-files-older-than-x-days-on-exit` 为 -1 到 100000；`extra-keys`、`extra-keys-style` 为空取默认值，原文交给按键组件解析；`shortcut.*` 须为 `Ctrl+<一个字符>`，否则为未设；`default-working-directory` 须是存在且可读的目录（路径是环境内的路径，按绑定映射到宿主目录检查），否则取 Termux 的 home；已弃用的 `use-black-ui` 只在没有 `night-mode` 时转为它。
-- `explicitKeys` 记录文件里真正写了的键：应用设置里同名的项只在这些键上让位于文件，没写的键仍用应用设置。解析器本身只给出文件的有效值，不读写应用设置。
-- 示例文件由初始文件包的 profile.d 脚本在首次登录时复制到 `~/.termux/termux.properties`，应用不复制。
-
 ## Termux 存储链接
 
 `termux-setup-storage` 在 Termux 环境里重建 `~/storage`，行为照官方 `TermuxInstaller.setupStorageSymlinks`（termux-app 固定提交 `e61a5be`）：先清空 `~/storage`，再建 `shared`（共享存储根）、`documents`、`downloads`、`dcim`、`pictures`、`music`、`movies`、`podcasts`、`audiobooks`（Android 10 起）以及每个应用专属目录的 `external-N`（`Android/data/<包名>/files`）与 `media-N`（`Android/media/<包名>`）；没有挂载的卷不建链接但保留编号。链接目标是手机上的真实路径，Termux 环境不换根，在会话里直接可读写。
@@ -353,6 +344,14 @@ Termux 环境的会话按 `~/.termux/` 下的文件调整终端视图，对齐 t
 - `font.ttf`：`~/.termux/font.ttf` 存在且非空时替换终端字体，无法读取时仍用应用字体。
 - `disable-terminal-session-change-toast`：照收不报错。本应用切换会话没有官方那种提示，不加。
 - 读取时机：会话开始与重载（`TerminalWorkspace.reloadTermuxViews`，`termux-reload-settings` 的接收器调用它）时从磁盘读取。重载后配色、光标、边距、响铃、字体、night-mode、fullscreen 立即生效。
+## 插件的会话接入
+
+Termux:Float 的悬浮窗和终端视图在插件里，会话（pty 与 shell）在主程序里运行。主程序的 `TerminalSessionAccessService`（`terminal/data/`）是绑定服务（Messenger），受签名级权限 `dev.zerotermux.permission.PLUGIN_SESSIONS` 保护，只有同一把密钥签名的插件能绑定，清单里 `exported="true"` 但没有这把权限的应用绑不上。它只做 Binder 包装，会话本身与应用里其他会话一样是 `SessionHost` 的会话，输出与输入走上一节的会话观察者（`SessionAccessBridge` 接 `attachObserver()`）。
+
+- 消息（`SessionAccessProtocol`，数字只增不改）：插件发 `MSG_OPEN`（1，`arg1` 列数、`arg2` 行数，`replyTo` 为插件自己的 Messenger）、`MSG_RESIZE`（2）、`MSG_CLOSE`（3）；服务回 `MSG_OPENED`（101，数据里的 `stream` 是一对套接字的远端）、`MSG_FAILED`（102，`arg1` 为 1 没有默认的 Termux 环境、2 环境不能启动会话）、`MSG_EXITED`（103，`arg1` 为退出状态，最后一个输出字节写完之后才发）。尺寸夹在 4×2 到 1000×1000 之间。
+- 字节流：服务端先写保留的屏幕（观察者的快照），再写此后每个输出字节；插件写进去的字节经观察者的有序写入进到会话，与应用界面、AI 的输入同一条队列。流是阻塞的套接字，插件读得慢就推回到观察者的有界缓冲，缓冲溢出只切断这一个插件（服务发 `MSG_EXITED`，状态 1，并关闭这个会话），不阻塞会话。
+- 会话建在默认 Termux 环境（最近有会话的 Termux 环境，`defaultTermuxEnvironment`）里，登录 shell 与应用里新开的会话一致；它不出现在应用的会话列表里，id 取 2 的 52 次方以上的区间，不与应用的会话相撞。每个插件同时一个会话，再发 `MSG_OPEN` 会换掉前一个；插件关闭（`MSG_CLOSE`）、进程消失、流关闭或会话退出时，主程序关闭会话并收回观察者。
+- 插件侧：`MainAppSession`（Float 的补丁 0004）绑定服务、收发字节流；termux-shared 的 `TerminalSession` 在远程模式下（补丁 0005）不创建子进程，输入与尺寸交给 `RemoteLink`，输出经 `appendRemoteOutput` 喂进模拟器，屏幕尺寸出来之前收到的输出先缓存。悬浮窗的字体、颜色与 `termux.properties` 读不到环境里的文件，用插件自己的默认值。
 
 ## 问题报告
 
@@ -384,5 +383,6 @@ Termux 环境的会话按 `~/.termux/` 下的文件调整终端视图，对齐 t
 
 - 同步完成必须通过构建、架构检查、单元测试和该上游登记的验证；涉及运行核心的上游还要在设备上执行实测清单。
 - 上游会删除旧版本（Termux 源通常只保留最新版），同步流程把锁定版本的产物存到本项目的发布页，构建优先使用存档；GPL 要求的对应源码也因此有固定位置。
+- Termux 官方插件（API、Boot、Widget、Float、Tasker）不并入应用，保持独立 APK：`prepare` 取固定提交的源码、打 `upstream/patches/termux-<名称>/` 的补丁（应用 ID 改为 `dev.zerotermux.*`、名称与图标换成我们的）、用各自的 Gradle 构建未签名 APK，与官方 `com.termux.*` 共存；签名在发布流程里做。插件在环境外运行，不能直接读写终端环境的文件：文件经主程序转交，termux-api 的文件命令用 `ZeroTermuxFiles` 打开主程序授予的 content URI，Widget 与 Tasker 的脚本目录经 `listDirectory` 列出，Widget 的图标经 `shortcut-icons` 取，Tasker 不检查工作目录（由主程序在任务运行时解析），Boot 开机后经主程序的提供者列出 `~/.termux/boot/`，对每个脚本向终端服务发后台 `service_execute`，Float 的悬浮窗与终端视图留在插件里，会话在主程序里运行，插件经会话接入服务收发（见“插件的会话接入”）；错误通知的 PendingIntent 用插件自己的包名创建。细节见 [upstreams.md](upstreams.md)。
 - 新增上游时，同一个提交里加上登记文件。
 - 不采用：每个上游各写各的脚本（入口分散）；只用 Renovate、Dependabot（覆盖不了 Termux 包、初始文件包和 rootfs，可以以后与本流程并存，用于标准依赖）。

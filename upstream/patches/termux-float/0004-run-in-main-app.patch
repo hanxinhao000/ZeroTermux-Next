@@ -1,0 +1,448 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 6c6c2d2..e3296ab 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -8,6 +8,12 @@
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+     <uses-permission android:name="android.permission.VIBRATE" />
++    <!-- Signature permission of ZeroTermux: the terminal session shown here runs in the main app. -->
++    <uses-permission android:name="dev.zerotermux.permission.PLUGIN_SESSIONS" />
++
++    <queries>
++        <package android:name="dev.zerotermux" />
++    </queries>
+ 
+     <application
+         android:name=".TermuxFloatApplication"
+diff --git a/app/src/main/java/com/termux/window/MainAppSession.java b/app/src/main/java/com/termux/window/MainAppSession.java
+new file mode 100644
+index 0000000..1ea2512
+--- /dev/null
++++ b/app/src/main/java/com/termux/window/MainAppSession.java
+@@ -0,0 +1,259 @@
++package com.termux.window;
++
++import android.content.ComponentName;
++import android.content.Context;
++import android.content.Intent;
++import android.content.ServiceConnection;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.IBinder;
++import android.os.Looper;
++import android.os.Message;
++import android.os.Messenger;
++import android.os.ParcelFileDescriptor;
++import android.os.RemoteException;
++
++import com.termux.shared.logger.Logger;
++import com.termux.terminal.TerminalSession;
++
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++
++/**
++ * The link between the terminal view of this plugin and a session that runs in ZeroTermux. The
++ * main app owns the process; this class binds its session access service (signature permission),
++ * asks for a session in the default Termux environment and then moves one byte stream: output
++ * into the view's emulator, typed input back. The numbers below repeat
++ * dev.zerotermux.terminal.data.SessionAccessProtocol of the main app and never change.
++ */
++final class MainAppSession implements ServiceConnection, TerminalSession.RemoteLink {
++
++    interface Listener {
++        /** The session could not be opened; {@code reason} is a FAILED_* value. */
++        void onFailed(int reason);
++    }
++
++    static final int FAILED_MAIN_APP_UNAVAILABLE = 0;
++    static final int FAILED_NO_ENVIRONMENT = 1;
++    static final int FAILED_CANNOT_START = 2;
++
++    private static final String MAIN_APP_PACKAGE = "dev.zerotermux";
++    private static final String ACCESS_SERVICE = "dev.zerotermux.terminal.data.TerminalSessionAccessService";
++
++    private static final int MSG_OPEN = 1;
++    private static final int MSG_RESIZE = 2;
++    private static final int MSG_CLOSE = 3;
++    private static final int MSG_OPENED = 101;
++    private static final int MSG_FAILED = 102;
++    private static final int MSG_EXITED = 103;
++
++    private static final String KEY_STREAM = "stream";
++    private static final String KEY_CELL_WIDTH = "cell_width";
++    private static final String KEY_CELL_HEIGHT = "cell_height";
++
++    private static final String LOG_TAG = "MainAppSession";
++
++    private final Context mContext;
++    private final Listener mListener;
++    private final Handler mMain = new Handler(Looper.getMainLooper());
++    private final Messenger mReplies = new Messenger(new Handler(Looper.getMainLooper(), this::handleReply));
++    private final ExecutorService mWriter = Executors.newSingleThreadExecutor();
++
++    private TerminalSession mSession;
++    private Messenger mService;
++    private boolean mBound;
++    private boolean mOpened;
++    private boolean mClosed;
++
++    // The last size the view reported; the session opens with it and learns every later one.
++    private int mColumns = 80;
++    private int mRows = 24;
++    private int mCellWidth;
++    private int mCellHeight;
++
++    private ParcelFileDescriptor mStream;
++    private FileOutputStream mOut;
++    private Integer mExitStatus;
++    private boolean mEndOfStream;
++    private boolean mFinished;
++
++    MainAppSession(Context context, Listener listener) {
++        mContext = context;
++        mListener = listener;
++    }
++
++    void attach(TerminalSession session) {
++        mSession = session;
++    }
++
++    /** Binds the main app's service; false when it is missing or refuses this plugin. */
++    boolean connect() {
++        Intent intent = new Intent().setComponent(new ComponentName(MAIN_APP_PACKAGE, ACCESS_SERVICE));
++        try {
++            mBound = mContext.bindService(intent, this, Context.BIND_AUTO_CREATE);
++        } catch (SecurityException e) {
++            Logger.logStackTraceWithMessage(LOG_TAG, "The session access service refused this plugin", e);
++            mBound = false;
++        }
++        return mBound;
++    }
++
++    @Override
++    public void onServiceConnected(ComponentName name, IBinder binder) {
++        mService = new Messenger(binder);
++        Message open = Message.obtain(null, MSG_OPEN, mColumns, mRows);
++        open.setData(cellBundle());
++        send(open);
++    }
++
++    @Override
++    public void onServiceDisconnected(ComponentName name) {
++        // The main app's process went away with the session.
++        mService = null;
++        if (mExitStatus == null) mExitStatus = 1;
++        finishIfDone();
++    }
++
++    private boolean handleReply(Message message) {
++        switch (message.what) {
++            case MSG_OPENED:
++                Bundle data = message.getData();
++                data.setClassLoader(ParcelFileDescriptor.class.getClassLoader());
++                startStream(data.getParcelable(KEY_STREAM));
++                // The view may have measured while the session was opening.
++                sendResize();
++                break;
++            case MSG_FAILED:
++                mListener.onFailed(message.arg1);
++                break;
++            case MSG_EXITED:
++                mExitStatus = message.arg1;
++                finishIfDone();
++                break;
++            default:
++                Logger.logWarn(LOG_TAG, "Unknown message " + message.what);
++                break;
++        }
++        return true;
++    }
++
++    private void startStream(ParcelFileDescriptor stream) {
++        if (stream == null) {
++            Logger.logError(LOG_TAG, "The main app sent no stream");
++            mListener.onFailed(FAILED_CANNOT_START);
++            return;
++        }
++        mStream = stream;
++        mOut = new FileOutputStream(stream.getFileDescriptor());
++        mOpened = true;
++        Thread reader = new Thread(this::readOutput, "MainAppSessionReader");
++        reader.start();
++    }
++
++    private void readOutput() {
++        byte[] buffer = new byte[8192];
++        // Not closed here: the descriptor belongs to mStream, which release() closes.
++        FileInputStream in = new FileInputStream(mStream.getFileDescriptor());
++        try {
++            while (true) {
++                int read = in.read(buffer);
++                if (read < 0) break;
++                byte[] chunk = new byte[read];
++                System.arraycopy(buffer, 0, chunk, 0, read);
++                mMain.post(() -> {
++                    if (!mClosed && mSession != null) mSession.appendRemoteOutput(chunk, chunk.length);
++                });
++            }
++        } catch (IOException e) {
++            // The stream closes when the session or this plugin ends; that is the end of the output.
++        }
++        mMain.post(() -> {
++            mEndOfStream = true;
++            finishIfDone();
++        });
++    }
++
++    /** The emulator is told the session ended only after both the status and the last output arrived. */
++    private void finishIfDone() {
++        if (mFinished || mClosed || mExitStatus == null) return;
++        if (!mEndOfStream && mService != null) return;
++        mFinished = true;
++        if (mSession != null) mSession.finishRemote(mExitStatus);
++    }
++
++    @Override
++    public void write(byte[] data, int offset, int count) {
++        if (!mOpened) return;
++        byte[] copy = new byte[count];
++        System.arraycopy(data, offset, copy, 0, count);
++        // Writing may wait for the main app to read, so it never runs on the main thread.
++        mWriter.execute(() -> {
++            try {
++                mOut.write(copy);
++            } catch (IOException e) {
++                Logger.logStackTraceWithMessage(LOG_TAG, "Could not send input to the main app", e);
++            }
++        });
++    }
++
++    @Override
++    public void resize(int columns, int rows, int cellWidthPixels, int cellHeightPixels) {
++        mColumns = columns;
++        mRows = rows;
++        mCellWidth = cellWidthPixels;
++        mCellHeight = cellHeightPixels;
++        if (mOpened) sendResize();
++    }
++
++    private void sendResize() {
++        if (!mOpened) return;
++        Message resize = Message.obtain(null, MSG_RESIZE, mColumns, mRows);
++        resize.setData(cellBundle());
++        send(resize);
++    }
++
++    private Bundle cellBundle() {
++        Bundle cells = new Bundle();
++        cells.putInt(KEY_CELL_WIDTH, mCellWidth);
++        cells.putInt(KEY_CELL_HEIGHT, mCellHeight);
++        return cells;
++    }
++
++    /** The person closed the session here: the main app ends the process. */
++    @Override
++    public void close() {
++        send(Message.obtain(null, MSG_CLOSE));
++    }
++
++    /** Lets go of the binding and the stream; the window is going away. */
++    void release() {
++        if (mClosed) return;
++        mClosed = true;
++        send(Message.obtain(null, MSG_CLOSE));
++        mWriter.shutdown();
++        if (mStream != null) {
++            try {
++                mStream.close();
++            } catch (IOException e) {
++                Logger.logStackTraceWithMessage(LOG_TAG, "Could not close the session stream", e);
++            }
++        }
++        if (mBound) {
++            mContext.unbindService(this);
++            mBound = false;
++        }
++    }
++
++    private void send(Message message) {
++        if (mService == null) return;
++        message.replyTo = mReplies;
++        try {
++            mService.send(message);
++        } catch (RemoteException e) {
++            Logger.logStackTraceWithMessage(LOG_TAG, "The main app is gone", e);
++        }
++    }
++}
+diff --git a/app/src/main/java/com/termux/window/TermuxFloatService.java b/app/src/main/java/com/termux/window/TermuxFloatService.java
+index ee01978..7798ef4 100644
+--- a/app/src/main/java/com/termux/window/TermuxFloatService.java
++++ b/app/src/main/java/com/termux/window/TermuxFloatService.java
+@@ -11,25 +11,24 @@ import android.content.res.Resources;
+ import android.os.Build;
+ import android.os.IBinder;
+ 
+-import androidx.annotation.Nullable;
+ import android.view.LayoutInflater;
+ import android.view.View;
+ 
+ import com.termux.shared.data.IntentUtils;
+ import com.termux.shared.logger.Logger;
+ import com.termux.shared.notification.NotificationUtils;
+-import com.termux.shared.shell.command.ExecutionCommand;
+ import com.termux.shared.termux.TermuxConstants;
+ import com.termux.shared.termux.TermuxConstants.TERMUX_FLOAT_APP.TERMUX_FLOAT_SERVICE;
+-import com.termux.shared.termux.shell.command.environment.TermuxShellEnvironment;
+-import com.termux.shared.termux.shell.command.runner.terminal.TermuxSession;
+ import com.termux.terminal.TerminalSession;
+ 
+ public class TermuxFloatService extends Service {
+ 
+     private TermuxFloatView mFloatingWindow;
+ 
+-    private TermuxSession mSession;
++    // The session runs in ZeroTermux; this view shows it through mMainApp.
++    private TerminalSession mSession;
++
++    private MainAppSession mMainApp;
+ 
+     private boolean mVisibleWindow = true;
+ 
+@@ -95,6 +94,9 @@ public class TermuxFloatService extends Service {
+         if (mFloatingWindow != null)
+             mFloatingWindow.closeFloatingWindow();
+ 
++        if (mMainApp != null)
++            mMainApp.release();
++
+         runStopForeground();
+     }
+     /** Request to stop service. */
+@@ -107,7 +109,7 @@ public class TermuxFloatService extends Service {
+     /** Process action to stop service. */
+     private void actionStopService() {
+         if (mSession != null)
+-            mSession.killIfExecuting(this, false);
++            mSession.finishIfRunning();
+         requestStopService();
+     }
+ 
+@@ -182,11 +184,17 @@ public class TermuxFloatService extends Service {
+ 
+         mFloatingWindow.initFloatView(this);
+ 
+-        mSession = createTermuxSession(
+-                new ExecutionCommand(0, null, null, null, mFloatingWindow.getProperties().getDefaultWorkingDirectory(), ExecutionCommand.Runner.TERMINAL_SESSION.getName(), false), null);
+-        if (mSession == null)
++        mMainApp = new MainAppSession(this, this::onMainAppFailed);
++        mSession = new TerminalSession(mFloatingWindow.getProperties().getTerminalTranscriptRows(),
++                mFloatingWindow.getTermuxFloatSessionClient(), mMainApp);
++        mMainApp.attach(mSession);
++        mFloatingWindow.getTerminalView().attachSession(mSession);
++        mFloatingWindow.reloadViewStyling();
++
++        if (!mMainApp.connect()) {
++            onMainAppFailed(MainAppSession.FAILED_MAIN_APP_UNAVAILABLE);
+             return false;
+-        mFloatingWindow.getTerminalView().attachSession(mSession.getTerminalSession());
++        }
+ 
+         try {
+             mFloatingWindow.launchFloatingWindow();
+@@ -213,43 +221,25 @@ public class TermuxFloatService extends Service {
+ 
+ 
+ 
+-    /** Create a {@link TermuxSession}. */
+-    @Nullable
+-    public synchronized TermuxSession createTermuxSession(ExecutionCommand executionCommand, String sessionName) {
+-        if (executionCommand == null) return null;
+-
+-        Logger.logDebug(LOG_TAG, "Creating \"" + executionCommand.getCommandIdAndLabelLogString() + "\" TermuxSession");
+-
+-        if (ExecutionCommand.Runner.APP_SHELL.getName().equals(executionCommand.runner)) {
+-            Logger.logDebug(LOG_TAG, "Ignoring a background execution command passed to createTermuxSession()");
+-            return null;
+-        }
+-
+-        if (Logger.getLogLevel() >= Logger.LOG_LEVEL_VERBOSE)
+-            Logger.logVerboseExtended(LOG_TAG, executionCommand.toString());
+-
+-        executionCommand.shellName = sessionName;
+-        executionCommand.terminalTranscriptRows = mFloatingWindow.getProperties().getTerminalTranscriptRows();
+-        TermuxSession newTermuxSession = TermuxSession.execute(this, executionCommand,
+-                mFloatingWindow.getTermuxFloatSessionClient(), null, new TermuxShellEnvironment(),
+-                null, executionCommand.isPluginExecutionCommand);
+-        if (newTermuxSession == null) {
+-            Logger.logError(LOG_TAG, "Failed to execute new TermuxSession command for:\n" + executionCommand.getCommandIdAndLabelLogString());
+-            return null;
++    private void onMainAppFailed(int reason) {
++        int message;
++        switch (reason) {
++            case MainAppSession.FAILED_NO_ENVIRONMENT:
++                message = R.string.main_app_no_environment;
++                break;
++            case MainAppSession.FAILED_CANNOT_START:
++                message = R.string.main_app_cannot_start;
++                break;
++            default:
++                message = R.string.main_app_unavailable;
++                break;
+         }
+-
+-        // Emulator won't be set at this point so colors won't be set by TermuxFloatSessionClient.checkForFontAndColors()
+-        mFloatingWindow.reloadViewStyling();
+-
+-        return newTermuxSession;
+-    }
+-
+-    public TermuxSession getTermuxSession() {
+-        return mSession;
++        Logger.showToast(this, getString(message), true);
++        requestStopService();
+     }
+ 
+     public TerminalSession getCurrentSession() {
+-        return mSession != null ? mSession.getTerminalSession() : null;
++        return mSession;
+     }
+ 
+ }
+diff --git a/app/src/main/res/values-zh/strings.xml b/app/src/main/res/values-zh/strings.xml
+new file mode 100644
+index 0000000..1f16bba
+--- /dev/null
++++ b/app/src/main/res/values-zh/strings.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++
++<!DOCTYPE resources [
++    <!ENTITY TERMUX_APP_NAME "ZeroTermux">
++    ]>
++
++<resources>
++    <string name="main_app_unavailable">&TERMUX_APP_NAME; 未安装，或它与本插件的签名不同。</string>
++    <string name="main_app_no_environment">请先在 &TERMUX_APP_NAME; 中打开一个 Termux 环境。</string>
++    <string name="main_app_cannot_start">&TERMUX_APP_NAME; 无法在它的 Termux 环境里启动会话。</string>
++</resources>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 9e69e8d..73aa786 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -14,6 +14,10 @@
+     <string name="draw_overlay_permission_explanation">This app requires permission to draw overlays.</string>
+     <string name="grant_permission">Grant permission</string>
+ 
++    <string name="main_app_unavailable">&TERMUX_APP_NAME; is not installed, or it is signed with a different key than this plugin.</string>
++    <string name="main_app_no_environment">Open a Termux environment in &TERMUX_APP_NAME; first.</string>
++    <string name="main_app_cannot_start">&TERMUX_APP_NAME; could not start a session in its Termux environment.</string>
++
+     <string name="notification_action_exit">Exit</string>
+     <string name="notification_message_visible">Touch to hide window.</string>
+     <string name="notification_message_hidden">Touch to show window.</string>

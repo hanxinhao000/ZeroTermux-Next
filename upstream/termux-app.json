@@ -8,7 +8,7 @@
   "source": "https://github.com/termux/termux-app",
   "homepage": "https://github.com/termux/termux-app",
   "kind": "git-source",
-  "packaged": false,
+  "shipped_in_app": false,
   "version": "master e61a5bec9c (0.119 line)",
   "commit": "e61a5bec9cb0a4b69476c35d08381a3ab94c6c4d",
   "tarball_sha256": "04597670ba1c4bbbf4913a1b50fc58d9d3e5e290a65c1fc20841a4da6ca7da82",

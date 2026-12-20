@@ -1,0 +1,23 @@
+{
+  "name": "termux-shared",
+  "purpose": {
+    "en": "Shared library of the Termux app and its plugins (termux-shared with terminal-view and terminal-emulator), compiled into the Termux plugin apps from source instead of coming from JitPack",
+    "zh": "Termux 应用与其插件共用的库（termux-shared 以及 terminal-view、terminal-emulator），由源码编进 Termux 插件应用，不走 JitPack"
+  },
+  "license": "LicenseRef-Mixed",
+  "source": "https://github.com/termux/termux-app",
+  "homepage": "https://github.com/termux/termux-app",
+  "kind": "git-source",
+  "shipped_in_app": false,
+  "version": "v0.118.3+8aca6dbb",
+  "commit": "8aca6dbbf475576bb2d0554041c047f279958b9e",
+  "tarball_sha256": "5354fccd5f22a7f0281c5404cf90e0fc02fd8bc23c204a4b7b7128589629a5d7",
+  "verify": [
+    "run:python3 tools/test_upstream_addons.py",
+    "设备实测清单第 15 条与第 16 条"
+  ],
+  "notes": {
+    "en": "Not shipped on its own: prepare unpacks the whole termux-app tree to build/termux-addons/termux-shared-src and the plugin apps include the termux-shared, terminal-view and terminal-emulator modules from it. The commit is the one the released plugins themselves resolve through JitPack (termux-api 8aca6dbbf4, the others 7bceab88e2, whose termux-shared sources are identical); it is after the v0.118.3 release (5b657c6), which lacks changes the plugins already use. Licenses: termux-shared is MIT with GPL-3.0-only for com/termux/shared/termux/*, GPL-2.0-only with the Classpath exception for com/termux/shared/file/filesystem/* and Apache-2.0 for StreamGobbler.java; terminal-view and terminal-emulator are Apache-2.0. Eight patches (719 lines): 0001 sets TERMUX_PACKAGE_NAME to dev.zerotermux, the app names to ZeroTermux and ZeroTermux:<plugin>, and keeps the class-name constants of the plugins in their Java packages (com.termux.api and so on), because only the application id changes; 0002 gives the three modules a namespace, removes the Maven publishing blocks, uses the local termux-am-library module and builds only arm64-v8a and x86_64; 0003 adds com.termux.shared.zerotermux.ZeroTermuxFiles, through which plugins open the files of Termux environments that the main app grants; 0004 creates the PendingIntents of plugin error notifications with the plugin's own context, since a plugin cannot send as the Termux package; 0005 gives TerminalSession a remote mode for a session whose process runs in the main app (output in through appendRemoteOutput, input and size out through RemoteLink); 0006 adds ZeroTermuxFiles.openListedFile for a file of a listed directory. The native libraries come from the NDK pinned in app/build.gradle.kts, passed to Gradle as ndkVersion. 0007 makes isTermuxAppAccessible check only that the main app is installed and lets the plugins see it with a queries entry. 0008 points the class names of the terminal and run command services to those of the main app.",
+    "zh": "不单独发布：prepare 把整个 termux-app 源码树解到 build/termux-addons/termux-shared-src，插件应用从中引入 termux-shared、terminal-view、terminal-emulator 三个模块。提交取已发布插件自己经 JitPack 解析的那一个（termux-api 用 8aca6dbbf4，其余用 7bceab88e2，两者的 termux-shared 源码相同）；它晚于 v0.118.3 发布（5b657c6），该发布缺少插件已在用的改动。许可证：termux-shared 为 MIT，其中 com/termux/shared/termux/* 为 GPL-3.0-only，com/termux/shared/file/filesystem/* 为带 Classpath 例外的 GPL-2.0-only，StreamGobbler.java 为 Apache-2.0；terminal-view 与 terminal-emulator 为 Apache-2.0。四个补丁（719 行）：0001 把 TERMUX_PACKAGE_NAME 改为 dev.zerotermux，应用名改为 ZeroTermux 与 ZeroTermux:<插件>，并让各插件的类名常量保持在它们的 Java 包（com.termux.api 等）里，因为只有应用 ID 变了；0002 给三个模块补 namespace，去掉 Maven 发布段，改用本地的 termux-am-library 模块，并只编 arm64-v8a 与 x86_64；0003 新增 com.termux.shared.zerotermux.ZeroTermuxFiles，插件经它打开主程序授予的终端环境文件；0004 让插件错误通知的 PendingIntent 用插件自己的 Context 创建，因为插件不能以 Termux 包名发送；0005 让 TerminalSession 有远程模式，用于进程在主程序里运行的会话（输出经 appendRemoteOutput 进入，输入与尺寸经 RemoteLink 发出）；0006 新增 ZeroTermuxFiles.openListedFile，打开已列出目录里的一个文件。原生库用 app/build.gradle.kts 固定的 NDK，经 ndkVersion 传给 Gradle。 0007 让 isTermuxAppAccessible 只检查主程序是否已安装，并用 queries 声明让插件看得见它。 0008 把终端服务与 RUN_COMMAND 服务的类名指向主程序的类。"
+  }
+}

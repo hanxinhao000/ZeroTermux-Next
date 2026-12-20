@@ -1,0 +1,50 @@
+diff --git a/termux-shared/src/main/AndroidManifest.xml b/termux-shared/src/main/AndroidManifest.xml
+index 81789f3..a196836 100644
+--- a/termux-shared/src/main/AndroidManifest.xml
++++ b/termux-shared/src/main/AndroidManifest.xml
+@@ -2,4 +2,9 @@
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+     package="com.termux.shared">
+     <uses-permission android:name="android.permission.VIBRATE" />
++
++    <!-- The plugins find the main app, its provider and its services only if the system lets them see it. -->
++    <queries>
++        <package android:name="dev.zerotermux" />
++    </queries>
+ </manifest>
+diff --git a/termux-shared/src/main/java/com/termux/shared/termux/TermuxUtils.java b/termux-shared/src/main/java/com/termux/shared/termux/TermuxUtils.java
+index 8ac94da..1d0ab22 100644
+--- a/termux-shared/src/main/java/com/termux/shared/termux/TermuxUtils.java
++++ b/termux-shared/src/main/java/com/termux/shared/termux/TermuxUtils.java
+@@ -196,27 +196,14 @@ public class TermuxUtils {
+      * {@link TermuxConstants#TERMUX_PREFIX_DIR_PATH} is accessible, otherwise {@code null}.
+      */
+     public static String isTermuxAppAccessible(@NonNull final Context currentPackageContext) {
++        // The plugins run apart from the environment: neither the app's code nor its prefix
++        // directory can be opened from here, and the main app checks what it runs itself, so only
++        // its presence is checked.
+         String errmsg = isTermuxAppInstalled(currentPackageContext);
+-        if (errmsg == null) {
+-            Context termuxPackageContext = TermuxUtils.getTermuxPackageContext(currentPackageContext);
+-            // If failed to get Termux app package context
+-            if (termuxPackageContext == null)
+-                errmsg = currentPackageContext.getString(R.string.error_termux_app_package_context_not_accessible);
+-
+-            if (errmsg == null) {
+-                // If TermuxConstants.TERMUX_PREFIX_DIR_PATH is not a directory or does not have required permissions
+-                Error error = TermuxFileUtils.isTermuxPrefixDirectoryAccessible(false, false);
+-                if (error != null)
+-                    errmsg = currentPackageContext.getString(R.string.error_termux_prefix_dir_path_not_accessible,
+-                        PackageUtils.getAppNameForPackage(currentPackageContext));
+-            }
+-        }
+-
+         if (errmsg != null)
+             return errmsg + " " + currentPackageContext.getString(R.string.msg_termux_app_required_by_app,
+                 PackageUtils.getAppNameForPackage(currentPackageContext));
+-        else
+-            return null;
++        return null;
+     }
+ 
+ 

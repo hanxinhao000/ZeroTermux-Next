@@ -1,0 +1,22 @@
+{
+  "name": "termux-am-library",
+  "purpose": {
+    "en": "Activity manager client library that termux-shared depends on; compiled into the Termux plugin apps from source instead of coming from JitPack",
+    "zh": "termux-shared 依赖的 Activity Manager 客户端库；由源码编进 Termux 插件应用，不走 JitPack"
+  },
+  "license": "Apache-2.0",
+  "source": "https://github.com/termux/termux-am-library",
+  "homepage": "https://github.com/termux/termux-am-library",
+  "kind": "git-source",
+  "shipped_in_app": false,
+  "version": "v2.0.0",
+  "commit": "d979ee308d52c59c6265ed9d9e254c97702ee4fb",
+  "tarball_sha256": "4e53ac944af2d65c110b1cf28bf941dd2f215e147763d72d84cbd35127554d6b",
+  "verify": [
+    "run:python3 tools/test_upstream_addons.py"
+  ],
+  "notes": {
+    "en": "Not shipped on its own: prepare unpacks it to build/termux-addons/termux-am-library-src and the Termux plugin apps include its module. One patch (40 lines) gives the module a namespace for the Android Gradle plugin 8 and drops the Maven publishing block.",
+    "zh": "不单独发布：prepare 把它解到 build/termux-addons/termux-am-library-src，由 Termux 插件应用引入它的模块。一个补丁（40 行）为 Android Gradle 插件 8 补上 namespace，并去掉 Maven 发布段。"
+  }
+}

@@ -17,8 +17,15 @@
 | quickjs-ng | git-source | v0.18.0 | 插件对终端输入输出做拦截所用的 JavaScript 引擎，在隔离进程中运行，打包为 arm64 原生库 |
 | ruri | git-source | v3.9.5 | 已 root 设备上发行版环境可选的 ruri chroot 运行引擎，打包为 arm64 原生库 |
 | termlib | git-source | 0.4.0 | 终端模拟库（libvterm 加 Compose 界面），由源码编译进应用 |
+| termux-am-library | git-source | v2.0.0 | termux-shared 依赖的 Activity Manager 客户端库；由源码编进 Termux 插件应用，不走 JitPack |
+| termux-api | git-source | v0.54.1 | Termux:API 以应用 ID dev.zerotermux.api 另行构建为独立 APK，与官方版共存；让环境里的命令（termux-battery-status、termux-clipboard-get、termux-camera-photo 等）使用手机功能的 Termux 插件 |
 | termux-app | git-source | master e61a5bec9c (0.119 line) | 官方 Termux 终端模拟器在固定 master 提交的源码，只作为 JVM 单元测试的对照基准（逐字节比较应答、逐码位比较宽度），不打包进 APK |
+| termux-boot | git-source | v0.8.1 | Termux:Boot 以应用 ID dev.zerotermux.boot 另行构建为独立 APK，与官方版共存；在设备启动时运行脚本的 Termux 插件 |
 | termux-bootstrap | release-asset | bootstrap-2026.12.06-r1+apt.android-7 | Termux 官方初始文件包：应用经下载站下载或作为文件导入，并在解压前按锁定的校验值核对 |
+| termux-float | git-source | v0.17.0 | Termux:Float 以应用 ID dev.zerotermux.window 另行构建为独立 APK，与官方版共存；在悬浮窗里显示终端的 Termux 插件 |
+| termux-shared | git-source | v0.118.3+8aca6dbb | Termux 应用与其插件共用的库（termux-shared 以及 terminal-view、terminal-emulator），由源码编进 Termux 插件应用，不走 JitPack |
+| termux-tasker | git-source | v0.9.0 | Termux:Tasker 以应用 ID dev.zerotermux.tasker 另行构建为独立 APK，与官方版共存；从 Tasker 及兼容的自动化应用运行脚本的 Termux 插件 |
+| termux-widget | git-source | v0.15.0 | Termux:Widget 以应用 ID dev.zerotermux.widget 另行构建为独立 APK，与官方版共存；从桌面小组件与快捷方式启动脚本的 Termux 插件 |
 
 ## 登记格式
 
@@ -26,13 +33,13 @@
 
 - `name`、`purpose`（在本项目中的用途，一句说明）、`license`、`source`（上游源码地址）、`homepage`。`purpose` 与 `notes` 是同时含 `en` 与 `zh` 的对象，`list --lang` 按语言取用。
 - `kind`：`termux-package`（Termux 官方源的 .deb）、`release-asset`（GitHub release 附件）、`git-source`（按提交编译）。
-- `packaged`（可选，默认 `true`）：设为 `false` 表示该上游只作为测试对照，不随 APK 分发；它不列入 `licenses.json`，许可清单的覆盖检查跳过它。
 - `version`：锁定的版本。
 - 锁定信息按 kind：
   - `termux-package`、`release-asset` 用 `files`：每个 abi 一个条目，含 `url` 与 `sha256`。abi 用 termux-packages 的架构名；本项目只登记 `aarch64`。
   - `git-source` 用 `commit`（完整 40 位提交哈希）与 `tarball_sha256`（该提交源码包的 sha256）。
 - `archive`（可选）：本项目发布页上的存档地址，每个 abi 一个。填写后生成产物只用存档地址，sha256 校验不变。见「存档到发行页」。
 - `source_archive`：对应源码包用的上游源码归档，含 `url` 与 `sha256`；`termux-package` 与 `release-asset` 必填，`source` 子命令据此打包。`git-source` 不需要，直接用 `commit` 对应的 codeload 源码包。
+- `shipped_in_app`（可选，默认真）：为假表示该上游不进本应用的安装包（Termux 插件应用与它们的库，以及只作单元测试对照的 termux-app 源码），许可证页与 `licenses.json` 不登记它，许可清单的覆盖检查跳过它；Termux 插件应用另行构建，普通 prepare 不做，要加 `--plugins` 或指定名称，对照用的源码照常准备。
 - `outputs`：生成到仓库相对路径的产物路径。产物可以不入库：`app/src/main/assets/upstream/` 在 `.gitignore` 中排除，`prepare` 每次重新生成。当前没有上游把文件打进 APK assets——Termux 初始文件包不再随包分发，`termux-bootstrap` 的登记不声明 `outputs`，`prepare` 只把锁定版本下载到缓存并校验 sha256。
 - `verify`：验证条目，写法见下。
 - `notes`：特殊情况，同样是 `en`/`zh` 对象。
@@ -61,6 +68,35 @@ python3 tools/upstream.py verify <名称>      # 运行登记的验证，设备�
 6. 提交：每个上游一个提交，只提交该上游的改动，标题格式 `Sync <名称> to <版本>`（英文），例如 `Sync proot to 5.1.108.1`。
 
 `update` 在写登记文件之前先获取校验值：Termux `Packages` 索引条目缺 SHA256、release 资产缺 sha256 digest、InRelease 验签失败或索引哈希与签名不符时直接报错退出，写明是哪个上游的哪个文件，不写入半成品登记；git-source 的新提交上游不公布校验值，下载所得哈希直接成为新登记值，同一提交重复执行时与登记值核对。
+
+## Termux 配套插件应用
+
+官方 Termux 的插件（Termux:API、Boot、Widget、Float、Tasker）保持独立 APK：`tools/upstream.py prepare` 取固定提交的源码，打上 `upstream/patches/termux-<名称>/` 的补丁，用插件自带的 Gradle wrapper 构建未签名的发布版 APK，产物在 `build/termux-addons/termux-<名称>-unsigned.apk`（不入库）。插件与官方版共存，所以应用 ID 与名称都改了：
+
+| 插件 | 应用 ID | 名称 | 来源提交 | 补丁行数 |
+| --- | --- | --- | --- | --- |
+| termux-api | `dev.zerotermux.api` | ZeroTermux:API | v0.54.1（7d907a4） | 1138 |
+| termux-boot | `dev.zerotermux.boot` | ZeroTermux:Boot | v0.8.1（613dc98） | 431 |
+| termux-widget | `dev.zerotermux.widget` | ZeroTermux:Widget | v0.15.0（289c629） | 900 |
+| termux-float | `dev.zerotermux.window` | ZeroTermux:Float | v0.17.0（b435f4b） | 680 |
+| termux-tasker | `dev.zerotermux.tasker` | ZeroTermux:Tasker | v0.9.0（f08f83b） | 596 |
+| termux-shared（含 terminal-view、terminal-emulator） | 库，不单独成包 | | 8aca6dbb | 719 |
+| termux-am-library | 库，不单独成包 | | v2.0.0（d979ee3） | 40 |
+
+补丁只改这些：`TermuxConstants` 的包名与应用名（`TERMUX_PACKAGE_NAME` 为 `dev.zerotermux`，各插件的类名常量仍指向它们的 Java 包 `com.termux.*`，因为只有应用 ID 变了）、各插件的 `applicationId`、清单占位符与含包名的字符串、去掉清单里的共享用户 ID、名称、启动图标（换成应用图标，只有矢量文件），以及让 termux-shared 从本地模块引用（`settings.gradle` 把 `../termux-shared-src` 等同级源码树加进构建，不走 JitPack，termux-shared 依赖的 termux-am-library 同样从源码编译）。termux-shared 取插件自己经 JitPack 解析的提交 8aca6dbb，而不是更早的 v0.118.3 发布，后者缺少插件已在用的改动。
+
+另有一组补丁让插件不碰终端环境的路径：termux-shared 的 `ZeroTermuxFiles` 经主程序授予的 URI 打开文件、列出目录（0003、0006）；Termux:API 的 Share 与 Download 只用主程序授予的 URI，删掉按路径打开文件的 `ShareAPI.ContentProvider` 及其清单声明，Download 先把下载写到应用自己的外部目录，在发起下载之前就注册完成接收器（用应用上下文），下载在登记之前已完成时也会复制；Widget 的图标经主程序取（`shortcut-icons`），Tasker 不再检查和列出工作目录（目录在环境里，由主程序在任务运行时解析）；Boot 开机时经主程序的提供者列出 `~/.termux/boot/` 并向终端服务逐个发后台执行请求，与官方一致。Termux:Float 的悬浮窗与终端视图保留在插件里，会话在主程序里运行：termux-shared 的 `TerminalSession` 新增远程模式（0005：输出由 `appendRemoteOutput` 喂入、输入与尺寸经 `RemoteLink` 发出），Float 的补丁（0004）新增 `MainAppSession`，绑定主程序的会话接入服务，经一条字节流收发，详见 [runtime.md](runtime.md) 的“插件的会话接入”。另外，termux-shared 的 `isTermuxAppAccessible` 只检查主程序是否已安装（插件打不开它的代码与前缀目录，主程序自己检查要运行的内容），termux-shared 的清单声明 `queries`（Boot 在自己的清单里声明） 让插件在 Android 11 以上看得见主程序（0007）。termux-shared 里官方 `TermuxService` 与 `RunCommandService` 的类名常量改指主程序的 `TerminalSessionService` 与 `RunCommandService`（0008），Widget 与 Tasker 声明签名权限 `dev.zerotermux.permission.TERMINAL_SERVICE`（各自的 0006），否则它们发出的执行请求到不了主程序的终端服务。
+
+构建机需要：JDK 17；`ANDROID_HOME` 指向的 Android SDK 含 `platforms;android-34`、`platforms;android-35`、`build-tools;34.0.0`；使用 termux-shared 的插件还要 `app/build.gradle.kts` 固定的 NDK（terminal-emulator 的原生库）。缺少时 `prepare` 对每个插件单独报错并写明 `sdkmanager` 命令，其余上游照常生成，退出码非 0；没有 SDK 的 Windows 机器上就是这样。构建后 `prepare` 检查 APK 里每个 `.so` 的 LOAD 段按 16 KB 对齐，且未压缩存放的 `.so` 位于 16 KB 偏移。直接运行 `prepare` 只生成应用打包的产物，不构建插件（每个要几分钟，还要更多 SDK 组件）；构建全部插件用 `python3 tools/upstream.py prepare --plugins`，只构建一个用 `python3 tools/upstream.py prepare termux-api`。
+
+发布时的签名：构建产物未签名，签名交给发布流程，用发布密钥（与主程序同一把，调试测试时用主程序的调试密钥）：
+
+```bash
+apksigner sign --ks <发布密钥库> --out dev.zerotermux.api.apk build/termux-addons/termux-api-unsigned.apk
+apksigner verify --print-certs dev.zerotermux.api.apk
+```
+
+AGP 已对齐未签名的 APK，`apksigner` 不改变对齐。这些插件是 GPL-3.0-only，发布 APK 时要同时上传对应源码：对每个插件及 `termux-shared`、`termux-am-library` 运行 `python3 tools/upstream.py source <名称>`。
 
 ## Gradle 依赖校验
 
@@ -92,6 +128,8 @@ NDK 版本只在 `app/build.gradle.kts` 的 `ndkVersion` 改一处：Gradle 的 
 12. 在 ruri chroot 环境里用 gcc 编译并运行一个程序。期望：编译无错误，程序输出预期内容。
 13. 打开一个终端会话（本地 shell 或 SSH 连接），确认终端正常渲染、输入、缩放与回滚。期望：无 JNI 崩溃或 `UnsatisfiedLinkError`；`adb shell am instrument -w dev.zerotermux.test/dev.zerotermux.terminal.NativeChecksInstrumentation` 通过，覆盖 pty 与 libvterm 鼠标上报、终端模式状态的 JNI。
 14. 安装一个 schema 3 插件，它对 `session.output@1` 的 `intercepts` 项写 `"engine": "js"`，把 `error` 改写为 `ERROR`；在本机会话里运行 `echo error`。期望：屏幕显示 `ERROR`；logcat 里 `:js` 进程没有 `UnsatisfiedLinkError`，调试版在 `ZtStreamLinks` 下逐块记录。
+15. 把某个插件 APK（用主程序的调试密钥签名）与官方 F-Droid 版 Termux 及其插件装在同一台设备上。期望：安装成功，两套应用并存，互不覆盖；官方应用仍能启动。
+16. 在 Termux 环境里装好 termux-api 软件包，并让它的客户端指向 `dev.zerotermux.api` 后，运行 `termux-battery-status`、`termux-clipboard-set` 与 `termux-clipboard-get`、`termux-camera-photo ~/a.jpg`。期望：命令返回结果，照片文件落在环境的 home 里。
 
 ## 存档到发行页
 

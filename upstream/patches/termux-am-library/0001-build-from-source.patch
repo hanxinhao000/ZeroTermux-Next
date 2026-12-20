@@ -1,0 +1,40 @@
+diff --git a/termux-am-library/build.gradle b/termux-am-library/build.gradle
+index 1bb8321..65bd195 100644
+--- a/termux-am-library/build.gradle
++++ b/termux-am-library/build.gradle
+@@ -1,9 +1,10 @@
+ plugins {
+     id 'com.android.library'
+-    id 'maven-publish'
+ }
+ 
+ android {
++    namespace "com.termux.am"
++
+     compileSdk project.properties.compileSdkVersion.toInteger()
+ 
+     defaultConfig {
+@@ -34,22 +35,4 @@ dependencies {
+     androidTestImplementation 'androidx.test.espresso:espresso-core:3.4.0'
+ }
+ 
+-task sourceJar(type: Jar) {
+-    from android.sourceSets.main.java.srcDirs
+-    classifier "sources"
+-}
+ 
+-afterEvaluate {
+-    publishing {
+-        publications {
+-            // Creates a Maven publication called "release".
+-            release(MavenPublication) {
+-                from components.release
+-                groupId = 'com.termux'
+-                artifactId = 'termux-am'
+-                version = '2.0.0'
+-                artifact(sourceJar)
+-            }
+-        }
+-    }
+-}
+\ No newline at end of file

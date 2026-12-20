@@ -45,10 +45,11 @@ class LicenseManifestTest {
         return parsed!!
     }
 
-    /** Registries the APK ships; a registry marked "packaged": false is a test reference only. */
+    /** Registries the APK ships; a registry marked "shipped_in_app": false is not in the APK. */
     private fun upstreamNames(): Set<String> = upstreamDir().listFiles { file -> file.extension == "json" }
         ?.map { JSONObject(it.readText()) }
-        ?.filter { it.optBoolean("packaged", true) }
+        // The Termux plugin apps and their libraries are separate APKs, not part of this APK.
+        ?.filter { it.optBoolean("shipped_in_app", true) }
         ?.map { it.getString("name") }
         ?.toSet()
         ?: emptySet()

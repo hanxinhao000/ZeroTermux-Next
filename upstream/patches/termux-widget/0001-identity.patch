@@ -1,0 +1,92 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index 0f676d4..76ffe4f 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -8,7 +8,7 @@ android {
+     def apkVersionTag = System.getenv("TERMUX_WIDGET_APP__BUILD__APK_VERSION_TAG") ?: ""
+ 
+     defaultConfig {
+-        applicationId "com.termux.widget"
++        applicationId "dev.zerotermux.widget"
+         minSdk project.properties.minSdkVersion.toInteger()
+         targetSdk project.properties.targetSdkVersion.toInteger()
+         versionCode 1001
+@@ -17,9 +17,9 @@ android {
+         if (appVersionName) versionName = appVersionName
+         validateVersionName(versionName)
+ 
+-        manifestPlaceholders.TERMUX_PACKAGE_NAME = "com.termux"
+-        manifestPlaceholders.TERMUX_APP_NAME = "Termux"
+-        manifestPlaceholders.TERMUX_WIDGET_APP_NAME = "Termux:Widget"
++        manifestPlaceholders.TERMUX_PACKAGE_NAME = "dev.zerotermux"
++        manifestPlaceholders.TERMUX_APP_NAME = "ZeroTermux"
++        manifestPlaceholders.TERMUX_WIDGET_APP_NAME = "ZeroTermux:Widget"
+     }
+ 
+     signingConfigs {
+@@ -45,6 +45,8 @@ android {
+     }
+ 
+     compileOptions {
++        coreLibraryDesugaringEnabled true
++
+         sourceCompatibility JavaVersion.VERSION_11
+         targetCompatibility JavaVersion.VERSION_11
+     }
+@@ -63,6 +65,8 @@ android {
+ }
+ 
+ dependencies {
++    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:1.1.5"
++
+     // required for TermuxWidgetControlsProviderService
+     implementation "org.reactivestreams:reactive-streams:1.0.3"
+     implementation "io.reactivex.rxjava2:rxjava:2.2.10"
+@@ -71,7 +75,7 @@ dependencies {
+     implementation "com.google.android.material:material:1.12.0"
+     implementation "com.google.guava:guava:24.1-jre"
+ 
+-    implementation 'com.termux.termux-app:termux-shared:7bceab88e2'
++    implementation project(":termux-shared")
+     // Use if below libraries are published locally by termux-app with `./gradlew publishReleasePublicationToMavenLocal` and used with `mavenLocal()`.
+     // If updates are done, republish there and sync project with gradle files here
+     // https://github.com/termux/termux-app/wiki/Termux-Libraries
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 0c74788..0a6624a 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -1,7 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:tools="http://schemas.android.com/tools"
+-    android:sharedUserId="${TERMUX_PACKAGE_NAME}">
++    xmlns:tools="http://schemas.android.com/tools">
+ 
+     <uses-feature
+         android:name="android.hardware.touchscreen"
+@@ -67,7 +66,7 @@
+         <!-- If you see "Unresolved package" errors for ReportActivity with manifest placeholder,
+              ignore it. Android Studio linter is broken and correct package name will be used at build time. -->
+         <activity
+-            android:name="${TERMUX_PACKAGE_NAME}.shared.activities.ReportActivity"
++            android:name="com.termux.shared.activities.ReportActivity"
+             android:exported="false"
+             android:documentLaunchMode="intoExisting"
+             android:theme="@style/Theme.MarkdownViewActivity.DayNight"
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 3071bcf..4752bdd 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,9 +1,9 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ 
+ <!DOCTYPE resources [
+-    <!ENTITY TERMUX_PACKAGE_NAME "com.termux">
+-    <!ENTITY TERMUX_APP_NAME "Termux">
+-    <!ENTITY TERMUX_WIDGET_APP_NAME "Termux:Widget">
++    <!ENTITY TERMUX_PACKAGE_NAME "dev.zerotermux">
++    <!ENTITY TERMUX_APP_NAME "ZeroTermux">
++    <!ENTITY TERMUX_WIDGET_APP_NAME "ZeroTermux:Widget">
+     <!ENTITY TERMUX_SHORTCUT_SCRIPTS_DIR_PATH_SHORT "~/.shortcuts/">
+     <!ENTITY TERMUX_SHORTCUT_SCRIPT_ICONS_DIR_PATH_SHORT "~/.shortcuts/icons">
+     ]>

@@ -1,0 +1,483 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 2edef9a..47e2bea 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -6,6 +6,7 @@
+         android:name="android.hardware.touchscreen"
+         android:required="false" />
+ 
++    <uses-permission android:name="dev.zerotermux.permission.PLUGIN_FILES" />
+     <application
+         android:name=".TermuxWidgetApplication"
+         android:allowBackup="false"
+diff --git a/app/src/main/java/com/termux/widget/TermuxCreateShortcutActivity.java b/app/src/main/java/com/termux/widget/TermuxCreateShortcutActivity.java
+index c3074a6..c052a02 100644
+--- a/app/src/main/java/com/termux/widget/TermuxCreateShortcutActivity.java
++++ b/app/src/main/java/com/termux/widget/TermuxCreateShortcutActivity.java
+@@ -19,14 +19,13 @@ import com.termux.shared.termux.TermuxConstants;
+ import com.termux.shared.termux.TermuxUtils;
+ import com.termux.widget.utils.ShortcutUtils;
+ 
+-import java.io.File;
+ import java.util.Arrays;
++import java.util.List;
+ 
+ public class TermuxCreateShortcutActivity extends AppCompatActivity {
+ 
+     private ListView mListView;
+-    private File mCurrentDirectory;
+-    private File[] mCurrentFiles;
++    private List<ShortcutFile> mCurrentFiles;
+ 
+     private static final String LOG_TAG = "TermuxCreateShortcutActivity";
+ 
+@@ -50,61 +49,40 @@ public class TermuxCreateShortcutActivity extends AppCompatActivity {
+             return;
+         }
+ 
+-        updateListview(TermuxConstants.TERMUX_SHORTCUT_SCRIPTS_DIR);
++        updateListview();
+ 
+         mListView.setOnItemClickListener((parent, view, position, id) -> {
+             final Context context = TermuxCreateShortcutActivity.this;
+-            File clickedFile = mCurrentFiles[position];
+-            if (clickedFile.isDirectory()) {
+-                updateListview(clickedFile);
+-            } else {
+-                createShortcut(context, clickedFile);
+-                finish();
+-            }
++            createShortcut(context, mCurrentFiles.get(position));
++            finish();
+         });
+     }
+ 
+-    private void updateListview(File directory) {
+-        mCurrentDirectory = directory;
+-        mCurrentFiles = directory.listFiles(ShortcutUtils.SHORTCUT_FILES_FILTER);
+-
+-        if (mCurrentFiles == null) mCurrentFiles = new File[0];
+-
+-        Arrays.sort(mCurrentFiles, (f1, f2) -> f1.getName().compareTo(f2.getName()));
++    /**
++     * Lists the shortcut scripts through the main app. There are no sub-directories to browse:
++     * the background scripts are listed with their {@code tasks/} label.
++     */
++    private void updateListview() {
++        mCurrentFiles = ShortcutUtils.listShortcutFiles(this);
+ 
+-        final boolean isTopDir = directory.equals(TermuxConstants.TERMUX_SHORTCUT_SCRIPTS_DIR);
+-        AppCompatActivityUtils.setShowBackButtonInActionBar(this, !isTopDir);
+-
+-        if (isTopDir && mCurrentFiles.length == 0) {
+-            // Create if necessary so user can more easily add.
+-            TermuxConstants.TERMUX_SHORTCUT_SCRIPTS_DIR.mkdirs();
++        if (mCurrentFiles.isEmpty()) {
+             new AlertDialog.Builder(this)
+                     .setMessage(R.string.msg_no_shortcut_scripts)
+                     .setOnDismissListener(dialog -> finish()).show();
+             return;
+         }
+ 
+-        final String[] values = new String[mCurrentFiles.length];
++        final String[] values = new String[mCurrentFiles.size()];
+         for (int i = 0; i < values.length; i++)
+-            values[i] = mCurrentFiles[i].getName() +
+-                    (mCurrentFiles[i].isDirectory() ? "/" : "");
++            values[i] = mCurrentFiles.get(i).getLabel();
+ 
+         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, android.R.id.text1, values);
+         mListView.setAdapter(adapter);
+     }
+ 
+-    @Override
+-    public boolean onOptionsItemSelected(MenuItem item) {
+-        if (item.getItemId() == android.R.id.home) {
+-            updateListview(DataUtils.getDefaultIfNull(mCurrentDirectory.getParentFile(), mCurrentDirectory));
+-            return true;
+-        }
+-        return super.onOptionsItemSelected(item);
+-    }
+ 
+ 
+-
+-    private void createShortcut(Context context, File clickedFile) {
++    private void createShortcut(Context context, ShortcutFile shortcutFile) {
+         boolean isPinnedShortcutSupported = false;
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+             ShortcutManager shortcutManager = ShortcutUtils.getShortcutManager(context, LOG_TAG, true);
+@@ -112,8 +90,6 @@ public class TermuxCreateShortcutActivity extends AppCompatActivity {
+                 isPinnedShortcutSupported = true;
+         }
+ 
+-        ShortcutFile shortcutFile = new ShortcutFile(clickedFile);
+-
+         try {
+             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isPinnedShortcutSupported)
+                 createPinnedShortcut(context, shortcutFile);
+diff --git a/app/src/main/java/com/termux/widget/TermuxWidgetControlsProviderService.java b/app/src/main/java/com/termux/widget/TermuxWidgetControlsProviderService.java
+index 03a3c50..bde23bd 100644
+--- a/app/src/main/java/com/termux/widget/TermuxWidgetControlsProviderService.java
++++ b/app/src/main/java/com/termux/widget/TermuxWidgetControlsProviderService.java
+@@ -15,7 +15,6 @@ import android.service.controls.templates.StatelessTemplate;
+ 
+ import androidx.annotation.RequiresApi;
+ 
+-import com.termux.shared.termux.TermuxConstants;
+ import com.termux.shared.termux.TermuxConstants.TERMUX_APP.TERMUX_SERVICE;
+ import com.termux.shared.termux.TermuxConstants.TERMUX_WIDGET_APP;
+ import com.termux.shared.termux.settings.preferences.TermuxWidgetAppSharedPreferences;
+@@ -23,10 +22,11 @@ import com.termux.widget.utils.ShortcutUtils;
+ 
+ import org.reactivestreams.FlowAdapters;
+ 
+-import java.io.File;
+ import java.util.ArrayList;
+ import java.util.Collections;
++import java.util.HashSet;
+ import java.util.List;
++import java.util.Set;
+ import java.util.concurrent.Flow;
+ import java.util.function.Consumer;
+ 
+@@ -54,11 +54,10 @@ public class TermuxWidgetControlsProviderService extends ControlsProviderService
+      */
+     @Override
+     public Flow.Publisher<Control> createPublisherForAllAvailable() {
+-        List<File> shortcutFiles = createShortcutFilesList();
+         List<Control> controlList = new ArrayList<>();
+ 
+-        for (File shortcutFile : shortcutFiles) {
+-            Control control = createDefaultSelectableWidgetControl(shortcutFile);
++        for (ShortcutFile shortcutFile : createShortcutFilesList()) {
++            Control control = createDefaultSelectableWidgetControl(shortcutFile.getPath());
+             controlList.add(control);
+         }
+         return FlowAdapters.toFlowPublisher(Flowable.fromIterable(controlList));
+@@ -73,14 +72,19 @@ public class TermuxWidgetControlsProviderService extends ControlsProviderService
+      */
+     @Override
+     public Flow.Publisher<Control> createPublisherFor(List<String> list) {
++        // A shortcut is valid while the main app still lists it; the main app checks the script itself
++        Set<String> listedPaths = new HashSet<>();
++        for (ShortcutFile shortcutFile : ShortcutUtils.listShortcutFiles(this)) {
++            listedPaths.add(shortcutFile.getPath());
++        }
++
+         for (String shortcutFilePath : list) {
+-            File shortcutFile = new File(shortcutFilePath);
+             Control control;
+ 
+-            if (!shortcutFile.isFile() || !shortcutFile.exists()) {
+-                control = createWidgetControlForInvalidShortcutFile(shortcutFile);
++            if (!listedPaths.contains(shortcutFilePath)) {
++                control = createWidgetControlForInvalidShortcutFile(shortcutFilePath);
+             } else {
+-                control = createWidgetControlForValidShortcutFile(shortcutFile);
++                control = createWidgetControlForValidShortcutFile(shortcutFilePath);
+             }
+             mReplayProcessor.onNext(control);
+         }
+@@ -104,27 +108,24 @@ public class TermuxWidgetControlsProviderService extends ControlsProviderService
+         }
+     }
+ 
+-    private void performWidgetCommandAction(String filePath) {
+-        File file = new File(filePath);
+-        if (file.isFile() && file.exists()) {
+-            // run via BroadcastReceiver instead of Activity so we don't have
+-            // the BottomSheet briefly appearing
+-            Intent intent = createBroadcastIntentForShortcutFile(file);
+-            sendBroadcast(intent);
+-        }
++    private void performWidgetCommandAction(String shortcutFilePath) {
++        // run via BroadcastReceiver instead of Activity so we don't have
++        // the BottomSheet briefly appearing
++        Intent intent = createBroadcastIntentForShortcutFile(shortcutFilePath);
++        sendBroadcast(intent);
+     }
+ 
+     /**
+      * Creates Control Widget that user can add, but is not already added
+-     * @param shortcutFile
++     * @param shortcutFilePath
+      * @return Control
+      */
+-    private Control createDefaultSelectableWidgetControl(File shortcutFile) {
++    private Control createDefaultSelectableWidgetControl(String shortcutFilePath) {
+         PendingIntent emptyPendingIntent = createNoopPendingIntent();
+ 
+-        return new Control.StatelessBuilder(shortcutFile.getAbsolutePath(), emptyPendingIntent)
+-                .setTitle(shortcutFile.getName())
+-                .setSubtitle(createSubtitle(shortcutFile))
++        return new Control.StatelessBuilder(shortcutFilePath, emptyPendingIntent)
++                .setTitle(getFileName(shortcutFilePath))
++                .setSubtitle(createSubtitle(shortcutFilePath))
+                 .setCustomIcon(createDefaultIcon())
+                 .setDeviceType(DeviceTypes.TYPE_UNKNOWN)
+                 .build();
+@@ -133,16 +134,16 @@ public class TermuxWidgetControlsProviderService extends ControlsProviderService
+     /**
+      * Creates Control widget that will display an error when interacted with (indicating
+      * that shortcut is invalid / missing).
+-     * @param shortcutFile
++     * @param shortcutFilePath
+      * @return Control
+      */
+-    private Control createWidgetControlForInvalidShortcutFile(File shortcutFile) {
++    private Control createWidgetControlForInvalidShortcutFile(String shortcutFilePath) {
+         // If user taps "Open App" in error popup, it will display the error in Termux session
+-        PendingIntent pendingIntent = createPendingIntentForShortcutFile(shortcutFile);
++        PendingIntent pendingIntent = createPendingIntentForShortcutFile(shortcutFilePath);
+ 
+-        return new Control.StatefulBuilder(shortcutFile.getAbsolutePath(), pendingIntent)
+-                .setTitle(shortcutFile.getName())
+-                .setSubtitle(createSubtitle(shortcutFile))
++        return new Control.StatefulBuilder(shortcutFilePath, pendingIntent)
++                .setTitle(getFileName(shortcutFilePath))
++                .setSubtitle(createSubtitle(shortcutFilePath))
+                 .setCustomIcon(createDefaultIcon())
+                 .setDeviceType(DeviceTypes.TYPE_UNKNOWN)
+                 .setStatus(Control.STATUS_NOT_FOUND) // will show native error popup on user interaction
+@@ -151,15 +152,15 @@ public class TermuxWidgetControlsProviderService extends ControlsProviderService
+ 
+     /**
+      * Creates Control widget that will fire off commands from the shortcutFile.
+-     * @param shortcutFile
++     * @param shortcutFilePath
+      * @return Control
+      */
+-    private Control createWidgetControlForValidShortcutFile(File shortcutFile) {
++    private Control createWidgetControlForValidShortcutFile(String shortcutFilePath) {
+         PendingIntent pendingIntent = createNoopPendingIntent();
+ 
+-        return new Control.StatefulBuilder(shortcutFile.getAbsolutePath(), pendingIntent)
+-                .setTitle(shortcutFile.getName())
+-                .setSubtitle(createSubtitle(shortcutFile))
++        return new Control.StatefulBuilder(shortcutFilePath, pendingIntent)
++                .setTitle(getFileName(shortcutFilePath))
++                .setSubtitle(createSubtitle(shortcutFilePath))
+                 .setCustomIcon(createDefaultIcon())
+                 .setControlTemplate(createDefaultStatelessTemplate())
+                 .setDeviceType(DeviceTypes.TYPE_UNKNOWN)
+@@ -168,12 +169,17 @@ public class TermuxWidgetControlsProviderService extends ControlsProviderService
+     }
+ 
+     /**
+-     * Display shortcut file parent name as subtitle
+-     * @param file
++     * Display the name of the shortcut's directory (".shortcuts" or "tasks") as subtitle
++     * @param shortcutFilePath
+      * @return String
+      */
+-    private String createSubtitle(File file) {
+-        return file.getParentFile() != null ? file.getParentFile().getName() : "???";
++    private String createSubtitle(String shortcutFilePath) {
++        String parentPath = shortcutFilePath.substring(0, shortcutFilePath.lastIndexOf('/'));
++        return parentPath.substring(parentPath.lastIndexOf('/') + 1);
++    }
++
++    private static String getFileName(String shortcutFilePath) {
++        return shortcutFilePath.substring(shortcutFilePath.lastIndexOf('/') + 1);
+     }
+ 
+     /**
+@@ -200,69 +206,40 @@ public class TermuxWidgetControlsProviderService extends ControlsProviderService
+ 
+     /**
+      * Creates PendingIntent to run our widget shortcut file which will run via {@link TermuxLaunchShortcutActivity}
+-     * @param file
++     * @param shortcutFilePath
+      * @return PendingIntent
+      */
+-    private PendingIntent createPendingIntentForShortcutFile(File file) {
++    private PendingIntent createPendingIntentForShortcutFile(String shortcutFilePath) {
+         Intent intent = new Intent(getBaseContext(), TermuxLaunchShortcutActivity.class);
+         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+-        addShortcutFileExtrasToIntent(file, intent);
++        addShortcutFileExtrasToIntent(shortcutFilePath, intent);
+ 
+         return PendingIntent.getActivity(getBaseContext(), WIDGET_REQUEST_CODE, intent, PendingIntent.FLAG_UPDATE_CURRENT);
+     }
+ 
+-    private void addShortcutFileExtrasToIntent(File file, Intent intent) {
++    private void addShortcutFileExtrasToIntent(String shortcutFilePath, Intent intent) {
+         intent.putExtra(TERMUX_WIDGET_APP.EXTRA_TOKEN_NAME, TermuxWidgetAppSharedPreferences.getGeneratedToken(getBaseContext()));
+ 
+-        Uri scriptUri = new Uri.Builder().scheme(TERMUX_SERVICE.URI_SCHEME_SERVICE_EXECUTE).path(file.getAbsolutePath()).build();
++        Uri scriptUri = new Uri.Builder().scheme(TERMUX_SERVICE.URI_SCHEME_SERVICE_EXECUTE).path(shortcutFilePath).build();
+         intent.setData(scriptUri);
+     }
+ 
+-    private Intent createBroadcastIntentForShortcutFile(File file) {
++    private Intent createBroadcastIntentForShortcutFile(String shortcutFilePath) {
+         Intent intent = new Intent(getBaseContext(), TermuxWidgetControlExecutorReceiver.class);
+-        addShortcutFileExtrasToIntent(file, intent);
++        addShortcutFileExtrasToIntent(shortcutFilePath, intent);
+         return intent;
+     }
+ 
+     /**
+-     * Recursively finds shortcut files starting from {@link TermuxConstants#TERMUX_SHORTCUT_SCRIPTS_DIR}
+-     * @return List<File>
++     * Lists the shortcut files through the main app, sorted by file name
++     * @return List<ShortcutFile>
+      */
+-    private List<File> createShortcutFilesList() {
+-        File shortcutDir = TermuxConstants.TERMUX_SHORTCUT_SCRIPTS_DIR;
+-
+-        List<File> shortcutFiles = new ArrayList<>();
+-        addShortcutFile(shortcutDir, shortcutFiles, 0);
++    private List<ShortcutFile> createShortcutFilesList() {
++        List<ShortcutFile> shortcutFiles = ShortcutUtils.listShortcutFiles(this);
+ 
+         // sort by file name
+-        Collections.sort(shortcutFiles, (lhs, rhs) -> NaturalOrderComparator.compare(lhs.getName(), rhs.getName()));
++        Collections.sort(shortcutFiles, (lhs, rhs) -> NaturalOrderComparator.compare(getFileName(lhs.getPath()), getFileName(rhs.getPath())));
+         return shortcutFiles;
+     }
+ 
+-    /**
+-     * Helper for recursively adding shortcut files.
+-     * @param dir
+-     * @param shortcutFiles
+-     * @param depth
+-     */
+-    private void addShortcutFile(File dir, List<File> shortcutFiles, int depth) {
+-        if (depth > 5) {
+-            // max depth defined from TermuxWidgetService so using same here
+-            return;
+-        }
+-        File[] files = dir.listFiles(ShortcutUtils.SHORTCUT_FILES_FILTER);
+-
+-        if (files == null) {
+-            return;
+-        }
+-
+-        for (File file : files) {
+-            if (file.isDirectory()) {
+-                addShortcutFile(file, shortcutFiles, depth + 1);
+-            } else {
+-                shortcutFiles.add(file);
+-            }
+-        }
+-    }
+-
+ }
+diff --git a/app/src/main/java/com/termux/widget/TermuxWidgetProvider.java b/app/src/main/java/com/termux/widget/TermuxWidgetProvider.java
+index 8c483da..6665a4f 100644
+--- a/app/src/main/java/com/termux/widget/TermuxWidgetProvider.java
++++ b/app/src/main/java/com/termux/widget/TermuxWidgetProvider.java
+@@ -281,38 +281,9 @@ public final class TermuxWidgetProvider extends AppWidgetProvider {
+             return;
+         }
+ 
+-        // Get canonical path of executable
+-        executionCommand.executable = FileUtils.getCanonicalPath(executionCommand.executable, null);
+-
+-        // If executable is not under SHORTCUT_FILES_ALLOWED_PATHS_LIST
+-        if (!FileUtils.isPathInDirPaths(executionCommand.executable, ShortcutUtils.SHORTCUT_FILES_ALLOWED_PATHS_LIST, true)) {
+-            errmsg = context.getString(R.string.error_executable_not_under_shortcuts_directories,
+-                    Joiner.on(", ").skipNulls().join(TermuxFileUtils.getUnExpandedTermuxPaths(ShortcutUtils.SHORTCUT_FILES_ALLOWED_PATHS_LIST))) +
+-                    "\n" + context.getString(R.string.msg_executable_absolute_path, executionCommand.executable);
+-            Logger.logErrorAndShowToast(context, logTag, errmsg);
+-            return;
+-        }
+-
+-        // If executable is not a regular file, or is not readable or executable, then return
+-        // RESULT_CODE_FAILED to plugin host app
+-        // Setting of read and execute permissions are only done if executable is under TermuxConstants#TERMUX_SHORTCUT_SCRIPTS_DIR_PATH
+-        error = FileUtils.validateRegularFileExistenceAndPermissions("executable", executionCommand.executable,
+-                TermuxConstants.TERMUX_SHORTCUT_SCRIPTS_DIR_PATH,
+-                FileUtils.APP_EXECUTABLE_FILE_PERMISSIONS,
+-                true, true,
+-                false);
+-        if (error != null) {
+-            error.appendMessage("\n" + context.getString(R.string.msg_executable_absolute_path, executionCommand.executable));
+-            executionCommand.setStateFailed(error);
+-            Logger.logErrorAndShowToast(context, logTag, ResultData.getErrorsListMinimalString(executionCommand.resultData));
+-            return;
+-        }
+-
+-
+-        // If executable is under a directory with the basename matching TermuxConstants#TERMUX_SHORTCUT_TASKS_SCRIPTS_DIR_BASENAME
+-        File shortcutFile = new File(executionCommand.executable);
+-        File shortcutParentDirFile = shortcutFile.getParentFile();
+-        if (shortcutParentDirFile != null && shortcutParentDirFile.getName().equals(TermuxConstants.TERMUX_SHORTCUT_TASKS_SCRIPTS_DIR_BASENAME)) {
++        // The executable is a path inside the environment, which this app cannot read, so existence
++        // and permissions are checked by the main app. Scripts in the tasks directory run in the background.
++        if (executionCommand.executable.startsWith(ShortcutUtils.SHORTCUT_TASKS_PSEUDO_DIR_PATH + "/")) {
+             executionCommand.runner = Runner.APP_SHELL.getName();
+             // Show feedback for background task
+             Toast toast = Toast.makeText(context, context.getString(R.string.msg_executing_task,
+diff --git a/app/src/main/java/com/termux/widget/TermuxWidgetService.java b/app/src/main/java/com/termux/widget/TermuxWidgetService.java
+index 06ab1d6..a01c057 100644
+--- a/app/src/main/java/com/termux/widget/TermuxWidgetService.java
++++ b/app/src/main/java/com/termux/widget/TermuxWidgetService.java
+@@ -93,10 +93,7 @@ public final class TermuxWidgetService extends RemoteViewsService {
+             // in its current state while work is being done here, so you don't need to worry about
+             // locking up the widget.
+             shortcutFiles.clear();
+-            // Create directory if necessary so user more easily finds where to put shortcuts:
+-            TermuxConstants.TERMUX_SHORTCUT_SCRIPTS_DIR.mkdirs();
+-
+-            ShortcutUtils.enumerateShortcutFiles(shortcutFiles, true);
++            shortcutFiles.addAll(ShortcutUtils.listShortcutFiles(mContext));
+         }
+     }
+ 
+diff --git a/app/src/main/java/com/termux/widget/utils/ShortcutUtils.java b/app/src/main/java/com/termux/widget/utils/ShortcutUtils.java
+index 7227565..03780b8 100644
+--- a/app/src/main/java/com/termux/widget/utils/ShortcutUtils.java
++++ b/app/src/main/java/com/termux/widget/utils/ShortcutUtils.java
+@@ -9,6 +9,7 @@ import androidx.annotation.RequiresApi;
+ 
+ import com.termux.shared.file.FileUtils;
+ import com.termux.shared.logger.Logger;
++import com.termux.shared.zerotermux.ZeroTermuxFiles;
+ import com.termux.shared.termux.TermuxConstants;
+ import com.termux.shared.termux.TermuxUtils;
+ import com.termux.widget.NaturalOrderComparator;
+@@ -17,6 +18,7 @@ import com.termux.widget.ShortcutFile;
+ 
+ import java.io.File;
+ import java.io.FileFilter;
++import java.util.ArrayList;
+ import java.util.Arrays;
+ import java.util.List;
+ 
+@@ -34,6 +36,12 @@ public class ShortcutUtils {
+             TermuxConstants.TERMUX_SHORTCUT_SCRIPT_ICONS_DIR_PATH,
+             TermuxConstants.TERMUX_DATA_HOME_DIR_PATH);
+ 
++    /* The environment's script directories. This app runs apart from the environment, so it names
++       them by their paths inside the environment and never reads them: the main app runs and checks them. */
++    public static final String TERMUX_HOME_PSEUDO_DIR_PATH = "/data/data/com.termux/files/home";
++    public static final String SHORTCUT_SCRIPTS_PSEUDO_DIR_PATH = TERMUX_HOME_PSEUDO_DIR_PATH + "/.shortcuts";
++    public static final String SHORTCUT_TASKS_PSEUDO_DIR_PATH = SHORTCUT_SCRIPTS_PSEUDO_DIR_PATH + "/" + TermuxConstants.TERMUX_SHORTCUT_TASKS_SCRIPTS_DIR_BASENAME;
++
+     public static final FileFilter SHORTCUT_FILES_FILTER = new FileFilter() {
+         public boolean accept(File file) {
+             if (file.getName().startsWith(".")) {
+@@ -54,8 +62,19 @@ public class ShortcutUtils {
+         }
+     };
+ 
+-    public static void enumerateShortcutFiles(List<ShortcutFile> files, boolean sorted) {
+-        enumerateShortcutFiles(files, TermuxConstants.TERMUX_SHORTCUT_SCRIPTS_DIR, sorted, 0);
++    /**
++     * Lists the front (~/.shortcuts/) and background (~/.shortcuts/tasks/) shortcut scripts through
++     * the main app. Sorted by name within each directory; the background scripts are labelled
++     * {@code tasks/<name>}, as the directory listing labels them.
++     */
++    @NonNull
++    public static List<ShortcutFile> listShortcutFiles(@NonNull Context context) {
++        List<ShortcutFile> files = new ArrayList<>();
++        for (String name : ZeroTermuxFiles.listDirectory(context, "shortcuts"))
++            files.add(new ShortcutFile(SHORTCUT_SCRIPTS_PSEUDO_DIR_PATH + "/" + name));
++        for (String name : ZeroTermuxFiles.listDirectory(context, "shortcut-tasks"))
++            files.add(new ShortcutFile(SHORTCUT_TASKS_PSEUDO_DIR_PATH + "/" + name, "tasks/" + name));
++        return files;
+     }
+ 
+     public static void enumerateShortcutFiles(List<ShortcutFile> files, File dir, boolean sorted) {

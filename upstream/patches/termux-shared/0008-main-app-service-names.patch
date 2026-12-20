@@ -1,0 +1,23 @@
+diff --git a/termux-shared/src/main/java/com/termux/shared/termux/TermuxConstants.java b/termux-shared/src/main/java/com/termux/shared/termux/TermuxConstants.java
+index 0e08e7f..dcedbc6 100644
+--- a/termux-shared/src/main/java/com/termux/shared/termux/TermuxConstants.java
++++ b/termux-shared/src/main/java/com/termux/shared/termux/TermuxConstants.java
+@@ -976,7 +976,8 @@ public final class TermuxConstants {
+ 
+ 
+         /** Termux app core service name. */
+-        public static final String TERMUX_SERVICE_NAME = TERMUX_PACKAGE_NAME + ".app.TermuxService"; // Default: "com.termux.app.TermuxService"
++        // The terminal service of the main app answers the intents of the official TermuxService.
++        public static final String TERMUX_SERVICE_NAME = TERMUX_PACKAGE_NAME + ".terminal.data.TerminalSessionService"; // Default: "com.termux.app.TermuxService"
+ 
+         /**
+          * Termux app core service.
+@@ -1120,7 +1121,7 @@ public final class TermuxConstants {
+ 
+ 
+         /** Termux app run command service name. */
+-        public static final String RUN_COMMAND_SERVICE_NAME = TERMUX_PACKAGE_NAME + ".app.RunCommandService"; // Termux app service to receive commands from 3rd party apps "com.termux.app.RunCommandService"
++        public static final String RUN_COMMAND_SERVICE_NAME = TERMUX_PACKAGE_NAME + ".terminal.data.RunCommandService"; // Termux app service to receive commands from 3rd party apps "com.termux.app.RunCommandService"
+ 
+         /**
+          * Termux app run command service to receive commands sent by 3rd party apps.

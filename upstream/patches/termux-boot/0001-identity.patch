@@ -1,0 +1,77 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index 249bc53..6090cd4 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -9,7 +9,7 @@ android {
+     def apkVersionTag = System.getenv("TERMUX_BOOT_APP_BUILD__APK_VERSION_TAG") ?: ""
+ 
+     defaultConfig {
+-        applicationId "com.termux.boot"
++        applicationId "dev.zerotermux.boot"
+         minSdk project.properties.minSdkVersion.toInteger()
+         targetSdk project.properties.targetSdkVersion.toInteger()
+         versionCode 1000
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 73422a6..25b58d3 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -1,7 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:tools="http://schemas.android.com/tools"
+-    android:sharedUserId="com.termux">
++    xmlns:tools="http://schemas.android.com/tools">
+ 
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+     <uses-permission android:name="android.permission.WAKE_LOCK" />
+diff --git a/app/src/main/java/com/termux/boot/BootJobService.java b/app/src/main/java/com/termux/boot/BootJobService.java
+index 55474d2..479b9d5 100644
+--- a/app/src/main/java/com/termux/boot/BootJobService.java
++++ b/app/src/main/java/com/termux/boot/BootJobService.java
+@@ -16,9 +16,9 @@ public class BootJobService extends JobService {
+     private static final String TAG = "termux";
+ 
+     // Constants from TermuxService.
+-    private static final String TERMUX_SERVICE = "com.termux.app.TermuxService";
+-    private static final String ACTION_EXECUTE = "com.termux.service_execute";
+-    private static final String EXTRA_EXECUTE_IN_BACKGROUND = "com.termux.execute.background";
++    private static final String TERMUX_SERVICE = "dev.zerotermux.app.TermuxService";
++    private static final String ACTION_EXECUTE = "dev.zerotermux.service_execute";
++    private static final String EXTRA_EXECUTE_IN_BACKGROUND = "dev.zerotermux.execute.background";
+ 
+     @Override
+     public boolean onStartJob(JobParameters params) {
+@@ -27,9 +27,9 @@ public class BootJobService extends JobService {
+         PersistableBundle extras = params.getExtras();
+         String filePath = extras.getString(SCRIPT_FILE_PATH);
+ 
+-        Uri scriptUri = new Uri.Builder().scheme("com.termux.file").path(filePath).build();
++        Uri scriptUri = new Uri.Builder().scheme("dev.zerotermux.file").path(filePath).build();
+         Intent executeIntent = new Intent(ACTION_EXECUTE, scriptUri);
+-        executeIntent.setClassName("com.termux", TERMUX_SERVICE);
++        executeIntent.setClassName("dev.zerotermux", TERMUX_SERVICE);
+         executeIntent.putExtra(EXTRA_EXECUTE_IN_BACKGROUND, true);
+ 
+         Context context = getApplicationContext();
+diff --git a/app/src/main/java/com/termux/boot/BootReceiver.java b/app/src/main/java/com/termux/boot/BootReceiver.java
+index 89ee518..2d57b4f 100644
+--- a/app/src/main/java/com/termux/boot/BootReceiver.java
++++ b/app/src/main/java/com/termux/boot/BootReceiver.java
+@@ -22,7 +22,7 @@ public class BootReceiver extends BroadcastReceiver {
+     public void onReceive(Context context, Intent intent) {
+         if (!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
+ 
+-        @SuppressLint("SdCardPath") final String BOOT_SCRIPT_PATH = "/data/data/com.termux/files/home/.termux/boot";
++        @SuppressLint("SdCardPath") final String BOOT_SCRIPT_PATH = "/data/data/dev.zerotermux/files/home/.termux/boot";
+         final File BOOT_SCRIPT_DIR = new File(BOOT_SCRIPT_PATH);
+         File[] files = BOOT_SCRIPT_DIR.listFiles();
+         if (files == null) files = new File[0];
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 6ab2107..a15e2c5 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,3 +1,3 @@
+ <resources>
+-    <string name="app_name">Termux:Boot</string>
++    <string name="app_name">ZeroTermux:Boot</string>
+ </resources>

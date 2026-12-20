@@ -1,0 +1,151 @@
+diff --git a/app/src/main/java/com/termux/widget/ShortcutFile.java b/app/src/main/java/com/termux/widget/ShortcutFile.java
+index 1c3d150..29d27ae 100644
+--- a/app/src/main/java/com/termux/widget/ShortcutFile.java
++++ b/app/src/main/java/com/termux/widget/ShortcutFile.java
+@@ -3,37 +3,39 @@ package com.termux.widget;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.content.pm.ShortcutInfo;
+-import android.graphics.drawable.BitmapDrawable;
+-import android.graphics.drawable.Drawable;
++import android.graphics.Bitmap;
++import android.graphics.BitmapFactory;
+ import android.graphics.drawable.Icon;
+ import android.net.Uri;
+ import android.os.Build;
++import android.os.ParcelFileDescriptor;
+ import android.widget.RemoteViews;
+ 
+ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+ import androidx.annotation.RequiresApi;
+ 
+-import com.google.common.base.Joiner;
+ import com.termux.shared.data.DataUtils;
+ import com.termux.shared.file.FileUtils;
+-import com.termux.shared.file.filesystem.FileType;
+ import com.termux.shared.logger.Logger;
+ import com.termux.shared.shell.ShellUtils;
+ import com.termux.shared.termux.TermuxConstants.TERMUX_APP.TERMUX_SERVICE;
+ import com.termux.shared.termux.TermuxConstants.TERMUX_WIDGET_APP.TERMUX_WIDGET_PROVIDER;
+ import com.termux.shared.termux.TermuxConstants.TERMUX_WIDGET_APP;
+-import com.termux.shared.termux.TermuxConstants;
+ import com.termux.shared.termux.file.TermuxFileUtils;
+ import com.termux.shared.termux.settings.preferences.TermuxWidgetAppSharedPreferences;
+-import com.termux.widget.utils.ShortcutUtils;
++import com.termux.shared.zerotermux.ZeroTermuxFiles;
+ 
+ import java.io.File;
++import java.io.IOException;
+ 
+ public final class ShortcutFile {
+ 
+     private static final String LOG_TAG = "ShortcutFile";
+ 
++    // Where the icons are in the environment; only named in messages, never opened.
++    private static final String TERMUX_SHORTCUT_ICONS_PSEUDO_DIR_PATH = "~/.shortcuts/icons";
++
+     public final String mPath;
+     public String mLabel;
+ 
+@@ -99,9 +101,9 @@ public final class ShortcutFile {
+         builder.setShortLabel(getLabel());
+ 
+         // Set icon if existent.
+-        File shortcutIconFile = getIconFile(context, showToastForIconUsed);
+-        if (shortcutIconFile != null)
+-            builder.setIcon(Icon.createWithBitmap(((BitmapDrawable) Drawable.createFromPath(shortcutIconFile.getAbsolutePath())).getBitmap()));
++        Bitmap shortcutIcon = getIconBitmap(context, showToastForIconUsed);
++        if (shortcutIcon != null)
++            builder.setIcon(Icon.createWithBitmap(shortcutIcon));
+         else
+             builder.setIcon(Icon.createWithResource(context, R.drawable.ic_launcher));
+ 
+@@ -114,9 +116,9 @@ public final class ShortcutFile {
+         intent.putExtra(Intent.EXTRA_SHORTCUT_NAME, getLabel());
+ 
+         // Set icon if existent.
+-        File shortcutIconFile = getIconFile(context, true);
+-        if (shortcutIconFile != null)
+-            intent.putExtra(Intent.EXTRA_SHORTCUT_ICON, ((BitmapDrawable) Drawable.createFromPath(shortcutIconFile.getAbsolutePath())).getBitmap());
++        Bitmap shortcutIcon = getIconBitmap(context, true);
++        if (shortcutIcon != null)
++            intent.putExtra(Intent.EXTRA_SHORTCUT_ICON, shortcutIcon);
+         else
+             intent.putExtra(Intent.EXTRA_SHORTCUT_ICON_RESOURCE, Intent.ShortcutIconResource.fromContext(context, R.drawable.ic_launcher));
+ 
+@@ -137,38 +139,35 @@ public final class ShortcutFile {
+         return remoteViews;
+     }
+ 
++    /**
++     * The icon the script has in ~/.shortcuts/icons (its name plus ".png"), or null. The main app
++     * lists and opens it: this app runs apart from the environment and cannot read its files.
++     */
+     @Nullable
+-    private File getIconFile(Context context, boolean showToastForIconUsed) {
+-        String errmsg;
+-        String shortcutIconFilePath = TermuxConstants.TERMUX_SHORTCUT_SCRIPT_ICONS_DIR_PATH +
+-                "/" + ShellUtils.getExecutableBasename(getPath()) + ".png";
+-
+-        FileType fileType = FileUtils.getFileType(shortcutIconFilePath, true);
+-        //  Ensure file or symlink points to a regular file that exists
+-        if (fileType != FileType.REGULAR) {
+-            if (fileType != FileType.NO_EXIST) {
+-                errmsg = context.getString(R.string.error_icon_not_a_regular_file, fileType.getName()) +
+-                        "\n" + context.getString(R.string.msg_icon_absolute_path, shortcutIconFilePath);
+-                Logger.logErrorAndShowToast(context, LOG_TAG, errmsg);
+-            }
++    private Bitmap getIconBitmap(Context context, boolean showToastForIconUsed) {
++        String iconName = ShellUtils.getExecutableBasename(getPath()) + ".png";
++        if (!ZeroTermuxFiles.listDirectory(context, "shortcut-icons").contains(iconName))
+             return null;
+-        }
+ 
+-        // Do not allow shortcut icons files not under SHORTCUT_ICONS_FILES_ALLOWED_PATHS_LIST
+-        if (!FileUtils.isPathInDirPaths(shortcutIconFilePath, ShortcutUtils.SHORTCUT_ICONS_FILES_ALLOWED_PATHS_LIST, true)) {
+-            errmsg = context.getString(R.string.error_icon_not_under_shortcut_icons_directories,
+-                    Joiner.on(", ").skipNulls().join(TermuxFileUtils.getUnExpandedTermuxPaths(ShortcutUtils.SHORTCUT_ICONS_FILES_ALLOWED_PATHS_LIST))) +
+-                    "\n" + context.getString(R.string.msg_icon_absolute_path, shortcutIconFilePath);
+-            Logger.logErrorAndShowToast(context, LOG_TAG, errmsg);
++        Bitmap bitmap;
++        try (ParcelFileDescriptor descriptor = ZeroTermuxFiles.openListedFile(context, "shortcut-icons", iconName)) {
++            bitmap = BitmapFactory.decodeFileDescriptor(descriptor.getFileDescriptor());
++        } catch (IOException e) {
++            Logger.logStackTraceWithMessage(LOG_TAG, "Failed to read shortcut icon \"" + iconName + "\"", e);
++            return null;
++        }
++        if (bitmap == null) {
++            Logger.logError(LOG_TAG, "The shortcut icon \"" + iconName + "\" is not an image");
+             return null;
+         }
+ 
+-        Logger.logInfo(LOG_TAG, "Using file at \"" + shortcutIconFilePath + "\" as shortcut icon file");
++        String iconPath = TERMUX_SHORTCUT_ICONS_PSEUDO_DIR_PATH + "/" + iconName;
++        Logger.logInfo(LOG_TAG, "Using file at \"" + iconPath + "\" as shortcut icon file");
+         if (showToastForIconUsed) {
+-            Logger.showToast(context, context.getString(R.string.msg_shortcut_icon_file_used, shortcutIconFilePath), true);
++            Logger.showToast(context, context.getString(R.string.msg_shortcut_icon_file_used, iconPath), true);
+         }
+ 
+-        return new File(shortcutIconFilePath);
++        return bitmap;
+     }
+ 
+ }
+diff --git a/app/src/main/java/com/termux/widget/utils/ShortcutUtils.java b/app/src/main/java/com/termux/widget/utils/ShortcutUtils.java
+index 9f61264..2dc4c55 100644
+--- a/app/src/main/java/com/termux/widget/utils/ShortcutUtils.java
++++ b/app/src/main/java/com/termux/widget/utils/ShortcutUtils.java
+@@ -31,11 +31,6 @@ public class ShortcutUtils {
+             TermuxConstants.TERMUX_SHORTCUT_SCRIPTS_DIR_PATH,
+             TermuxConstants.TERMUX_DATA_HOME_DIR_PATH);
+ 
+-    /* Allowed paths under which shortcut icons files can exist. */
+-    public static final List<String> SHORTCUT_ICONS_FILES_ALLOWED_PATHS_LIST = Arrays.asList(
+-            TermuxConstants.TERMUX_SHORTCUT_SCRIPT_ICONS_DIR_PATH,
+-            TermuxConstants.TERMUX_DATA_HOME_DIR_PATH);
+-
+     /* The environment's script directories. This app runs apart from the environment, so it names
+        them by their paths inside the environment and never reads them: the main app runs and checks them. */
+     public static final String TERMUX_HOME_PSEUDO_DIR_PATH = "/data/data/com.termux/files/home";

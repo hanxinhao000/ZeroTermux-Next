@@ -1,0 +1,35 @@
+diff --git a/termux-shared/src/main/java/com/termux/shared/zerotermux/ZeroTermuxFiles.java b/termux-shared/src/main/java/com/termux/shared/zerotermux/ZeroTermuxFiles.java
+index 98e697e..d5b11c6 100644
+--- a/termux-shared/src/main/java/com/termux/shared/zerotermux/ZeroTermuxFiles.java
++++ b/termux-shared/src/main/java/com/termux/shared/zerotermux/ZeroTermuxFiles.java
+@@ -60,7 +60,7 @@ public final class ZeroTermuxFiles {
+ 
+     /**
+      * The names of the regular files in one of the default environment's script directories:
+-     * {@code shortcuts}, {@code shortcut-tasks}, {@code tasker} or {@code boot}. Sorted by name;
++     * {@code shortcuts}, {@code shortcut-icons}, {@code shortcut-tasks}, {@code tasker} or {@code boot}. Sorted by name;
+      * empty when the main app has no default Termux environment.
+      */
+     public static List<String> listDirectory(Context context, String which) {
+@@ -77,6 +77,21 @@ public final class ZeroTermuxFiles {
+         return names;
+     }
+ 
++    /**
++     * Opens, for reading, one file of a directory {@link #listDirectory} lists, such as an icon in
++     * {@code shortcut-icons}. The main app only serves names from that listing.
++     */
++    public static ParcelFileDescriptor openListedFile(Context context, String which, String name)
++            throws FileNotFoundException {
++        Uri uri = Uri.parse("content://" + MAIN_PACKAGE + PROVIDER_SUFFIX).buildUpon()
++                .appendPath(which).appendPath(name).build();
++        ParcelFileDescriptor descriptor = context.getContentResolver().openFileDescriptor(uri, "r");
++        if (descriptor == null) {
++            throw new FileNotFoundException(uri.toString());
++        }
++        return descriptor;
++    }
++
+     private static ParcelFileDescriptor open(Context context, Intent intent, String extra, String mode)
+             throws FileNotFoundException {
+         String value = intent.getStringExtra(extra);

@@ -28,6 +28,12 @@
         android:name="dev.zerotermux.permission.PLUGIN_FILES"
         android:protectionLevel="signature" />
 
+    <!-- Signature permission for the plugins this app signs: Termux:Float binds the session access
+         service with it. Other apps cannot hold it, so they cannot open or read a session. -->
+    <permission
+        android:name="dev.zerotermux.permission.PLUGIN_SESSIONS"
+        android:protectionLevel="signature" />
+
     <!-- Package visibility (Android 11+): only the known root managers, never QUERY_ALL_PACKAGES. -->
     <queries>
         <package android:name="me.weishu.kernelsu" />
@@ -176,6 +182,10 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Running terminal sessions the person started in local Linux environments and SSH sessions the person opened" />
         </service>
+        <service
+            android:name=".terminal.data.TerminalSessionAccessService"
+            android:exported="true"
+            android:permission="dev.zerotermux.permission.PLUGIN_SESSIONS" />
         <service
             android:name=".app.AccessServerService"
             android:exported="false"
