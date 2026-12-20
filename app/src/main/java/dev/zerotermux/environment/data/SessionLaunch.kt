@@ -109,7 +109,8 @@ internal object SessionAdditions {
 /**
  * The default shell of a Termux environment — the guest path of bash when the bootstrap
  * installed it, sh otherwise. The prefix location inside the guest is fixed by
- * [ProotLaunch.termuxLaunch]. Sessions prefer [termuxLoginShell]'s ~/.termux/shell choice.
+ * [ProotLaunch.termuxLaunch]. Sessions start [termuxLoginShell]'s program, which is login
+ * whenever the prefix has it, and login applies the ~/.termux/shell choice itself.
  */
 internal fun termuxShell(filesDir: File, id: Long): String {
     return if (File(termuxPrefixDir(filesDir, id), "bin/bash").isFile) {

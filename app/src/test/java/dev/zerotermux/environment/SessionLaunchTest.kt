@@ -117,6 +117,15 @@ class SessionLaunchTest {
     }
 
     @Test
+    fun termuxSessionRunsLoginWithoutAShellArgument() {
+        // login runs the shell as a login shell itself, so it takes no -l of its own.
+        val login = "$TERMUX_PREFIX/bin/login"
+        val spec = launch(RuntimeKind.Termux, profile = null, shell = login)
+        assertEquals(login, spec.arguments.last())
+        assertFalse(spec.arguments.contains("-l"))
+    }
+
+    @Test
     fun termuxSessionCarriesTheTermuxShellEnvironment() {
         val spec = launch(RuntimeKind.Termux, profile = null, shell = "$TERMUX_PREFIX/bin/bash")
         val env = envMap(spec.arguments)

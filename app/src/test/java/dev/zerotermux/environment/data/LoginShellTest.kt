@@ -465,14 +465,39 @@ class LoginShellTest {
     // region Termux
 
     @Test
-    fun `termux shell link selects its target`() = runBlocking {
+    fun `termux session starts the login script when the prefix has one`() {
+        val prefix = termuxPrefix()
+        executable(File(prefix, "bin/login"))
+        executable(File(prefix, "bin/bash"))
+
+        assertEquals("$TERMUX_PREFIX/bin/login", termuxLoginShell(filesDir, 7))
+        assertEquals("$TERMUX_PREFIX/bin/bash", termuxReportedShell(filesDir, 7))
+    }
+
+    @Test
+    fun `termux without login starts the first shell and ignores the link`() {
         val prefix = termuxPrefix()
         executable(File(prefix, "bin/zsh"))
         executable(File(prefix, "bin/bash"))
         termuxShellLink().parentFile?.mkdirs()
         Files.createSymbolicLink(termuxShellLink().toPath(), File("$TERMUX_PREFIX/bin/zsh").toPath())
 
-        assertEquals("$TERMUX_PREFIX/bin/zsh", termuxLoginShell(filesDir, 7))
+        // termux-app has no link handling of its own; only login reads ~/.termux/shell.
+        assertEquals("$TERMUX_PREFIX/bin/bash", termuxLoginShell(filesDir, 7))
+        assertEquals("$TERMUX_PREFIX/bin/bash", termuxReportedShell(filesDir, 7))
+    }
+
+    @Test
+    fun `termux shell link selects the reported shell behind login`() = runBlocking {
+        val prefix = termuxPrefix()
+        executable(File(prefix, "bin/login"))
+        executable(File(prefix, "bin/zsh"))
+        executable(File(prefix, "bin/bash"))
+        termuxShellLink().parentFile?.mkdirs()
+        Files.createSymbolicLink(termuxShellLink().toPath(), File("$TERMUX_PREFIX/bin/zsh").toPath())
+
+        assertEquals("$TERMUX_PREFIX/bin/login", termuxLoginShell(filesDir, 7))
+        assertEquals("$TERMUX_PREFIX/bin/zsh", termuxReportedShell(filesDir, 7))
         assertEquals(
             listOf("$TERMUX_PREFIX/bin/bash", "$TERMUX_PREFIX/bin/zsh"),
             termuxAvailableShells(filesDir, 7),
@@ -480,8 +505,8 @@ class LoginShellTest {
     }
 
     @Test
-    fun `termux defaults to bash then sh without a usable link`() {
-        // No link at all, no bash: sh.
+    fun `termux defaults to bash then sh without login`() {
+        // Nothing installed: sh.
         assertEquals("$TERMUX_PREFIX/bin/sh", termuxLoginShell(filesDir, 7))
 
         // bash installed: the default order picks it.
@@ -500,43 +525,47 @@ class LoginShellTest {
 
         // A link to a file that is not there falls back to the default.
         Files.createSymbolicLink(termuxShellLink().toPath(), File("$TERMUX_PREFIX/bin/fish").toPath())
-        assertEquals("$TERMUX_PREFIX/bin/bash", termuxLoginShell(filesDir, 7))
+        assertEquals("$TERMUX_PREFIX/bin/bash", termuxReportedShell(filesDir, 7))
 
         // The prefix's own login script would recurse; termux-tools rejects it by identity.
         Files.delete(termuxShellLink().toPath())
         Files.createSymbolicLink(termuxShellLink().toPath(), File("$TERMUX_PREFIX/bin/login").toPath())
-        assertEquals("$TERMUX_PREFIX/bin/bash", termuxLoginShell(filesDir, 7))
+        assertEquals("$TERMUX_PREFIX/bin/bash", termuxReportedShell(filesDir, 7))
 
         // A differently-spelled link resolving to the same file is rejected the same way.
         Files.createSymbolicLink(File(prefix, "bin/login-alias").toPath(), File("$TERMUX_PREFIX/bin/login").toPath())
         Files.delete(termuxShellLink().toPath())
         Files.createSymbolicLink(termuxShellLink().toPath(), File("$TERMUX_PREFIX/bin/login-alias").toPath())
-        assertEquals("$TERMUX_PREFIX/bin/bash", termuxLoginShell(filesDir, 7))
+        assertEquals("$TERMUX_PREFIX/bin/bash", termuxReportedShell(filesDir, 7))
     }
 
     @Test
     fun `termux busybox target runs as ash`() {
         val prefix = termuxPrefix()
+        executable(File(prefix, "bin/login"))
         executable(File(prefix, "bin/busybox"))
         executable(File(prefix, "bin/ash"))
         termuxShellLink().parentFile?.mkdirs()
         Files.createSymbolicLink(termuxShellLink().toPath(), File("$TERMUX_PREFIX/bin/busybox").toPath())
 
-        assertEquals("$TERMUX_PREFIX/bin/ash", termuxLoginShell(filesDir, 7))
+        assertEquals("$TERMUX_PREFIX/bin/ash", termuxReportedShell(filesDir, 7))
     }
 
     @Test
     fun `termux executable file at the link path is itself the shell`() {
+        executable(File(termuxPrefix(), "bin/login"))
         val link = termuxShellLink()
         link.parentFile?.mkdirs()
         executable(link)
 
-        assertEquals("$TERMUX_HOME/.termux/shell", termuxLoginShell(filesDir, 7))
+        assertEquals("$TERMUX_HOME/.termux/shell", termuxReportedShell(filesDir, 7))
     }
 
     @Test
     fun `setLoginShell writes the termux shell link`() = runBlocking {
+        // The link only takes effect behind login, which the bootstrap always ships.
         val prefix = termuxPrefix()
+        executable(File(prefix, "bin/login"))
         executable(File(prefix, "bin/bash"))
         executable(File(prefix, "bin/zsh"))
         val env = environment(RuntimeKind.Termux)
