@@ -75,16 +75,16 @@ python3 tools/upstream.py verify <名称>      # 运行登记的验证，设备�
 | 插件 | 应用 ID | 名称 | 来源提交 | 补丁行数 |
 | --- | --- | --- | --- | --- |
 | termux-api | `dev.zerotermux.api` | ZeroTermux:API | v0.54.1（7d907a4） | 1138 |
-| termux-boot | `dev.zerotermux.boot` | ZeroTermux:Boot | v0.8.1（613dc98） | 386 |
+| termux-boot | `dev.zerotermux.boot` | ZeroTermux:Boot | v0.8.1（613dc98） | 402 |
 | termux-widget | `dev.zerotermux.widget` | ZeroTermux:Widget | v0.15.0（289c629） | 887 |
 | termux-float | `dev.zerotermux.window` | ZeroTermux:Float | v0.17.0（b435f4b） | 680 |
 | termux-tasker | `dev.zerotermux.tasker` | ZeroTermux:Tasker | v0.9.0（f08f83b） | 583 |
-| termux-shared（含 terminal-view、terminal-emulator） | 库，不单独成包 | | 8aca6dbb | 646 |
+| termux-shared（含 terminal-view、terminal-emulator） | 库，不单独成包 | | 8aca6dbb | 696 |
 | termux-am-library | 库，不单独成包 | | v2.0.0（d979ee3） | 40 |
 
 补丁只改这些：`TermuxConstants` 的包名与应用名（`TERMUX_PACKAGE_NAME` 为 `dev.zerotermux`，各插件的类名常量仍指向它们的 Java 包 `com.termux.*`，因为只有应用 ID 变了）、各插件的 `applicationId`、清单占位符与含包名的字符串、去掉清单里的共享用户 ID、名称、启动图标（换成应用图标，只有矢量文件），以及让 termux-shared 从本地模块引用（`settings.gradle` 把 `../termux-shared-src` 等同级源码树加进构建，不走 JitPack，termux-shared 依赖的 termux-am-library 同样从源码编译）。termux-shared 取插件自己经 JitPack 解析的提交 8aca6dbb，而不是更早的 v0.118.3 发布，后者缺少插件已在用的改动。
 
-另有一组补丁让插件不碰终端环境的路径：termux-shared 的 `ZeroTermuxFiles` 经主程序授予的 URI 打开文件、列出目录（0003、0006）；Termux:API 的 Share 与 Download 只用主程序授予的 URI，删掉按路径打开文件的 `ShareAPI.ContentProvider` 及其清单声明，Download 先把下载写到应用自己的外部目录，在发起下载之前就注册完成接收器（用应用上下文），下载在登记之前已完成时也会复制；Widget 的图标经主程序取（`shortcut-icons`），Tasker 不再检查和列出工作目录（目录在环境里，由主程序在任务运行时解析）；Boot 把开机脚本交给主程序。Termux:Float 的悬浮窗与终端视图保留在插件里，会话在主程序里运行：termux-shared 的 `TerminalSession` 新增远程模式（0005：输出由 `appendRemoteOutput` 喂入、输入与尺寸经 `RemoteLink` 发出），Float 的补丁（0004）新增 `MainAppSession`，绑定主程序的会话接入服务，经一条字节流收发，详见 [runtime.md](runtime.md) 的“插件的会话接入”。
+另有一组补丁让插件不碰终端环境的路径：termux-shared 的 `ZeroTermuxFiles` 经主程序授予的 URI 打开文件、列出目录（0003、0006）；Termux:API 的 Share 与 Download 只用主程序授予的 URI，删掉按路径打开文件的 `ShareAPI.ContentProvider` 及其清单声明，Download 先把下载写到应用自己的外部目录，在发起下载之前就注册完成接收器（用应用上下文），下载在登记之前已完成时也会复制；Widget 的图标经主程序取（`shortcut-icons`），Tasker 不再检查和列出工作目录（目录在环境里，由主程序在任务运行时解析）；Boot 把开机脚本交给主程序。Termux:Float 的悬浮窗与终端视图保留在插件里，会话在主程序里运行：termux-shared 的 `TerminalSession` 新增远程模式（0005：输出由 `appendRemoteOutput` 喂入、输入与尺寸经 `RemoteLink` 发出），Float 的补丁（0004）新增 `MainAppSession`，绑定主程序的会话接入服务，经一条字节流收发，详见 [runtime.md](runtime.md) 的“插件的会话接入”。另外，termux-shared 的 `isTermuxAppAccessible` 只检查主程序是否已安装（插件打不开它的代码与前缀目录，主程序自己检查要运行的内容），termux-shared 与 Boot 的清单声明 `queries` 让插件在 Android 11 以上看得见主程序（0007，Boot 的 0004）。
 
 构建机需要：JDK 17；`ANDROID_HOME` 指向的 Android SDK 含 `platforms;android-34`、`platforms;android-35`、`build-tools;34.0.0`；使用 termux-shared 的插件还要 `app/build.gradle.kts` 固定的 NDK（terminal-emulator 的原生库）。缺少时 `prepare` 对每个插件单独报错并写明 `sdkmanager` 命令，其余上游照常生成，退出码非 0；没有 SDK 的 Windows 机器上就是这样。构建后 `prepare` 检查 APK 里每个 `.so` 的 LOAD 段按 16 KB 对齐，且未压缩存放的 `.so` 位于 16 KB 偏移。直接运行 `prepare` 只生成应用打包的产物，不构建插件（每个要几分钟，还要更多 SDK 组件）；构建全部插件用 `python3 tools/upstream.py prepare --plugins`，只构建一个用 `python3 tools/upstream.py prepare termux-api`。
 
