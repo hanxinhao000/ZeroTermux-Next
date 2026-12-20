@@ -242,6 +242,10 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 - `colors.properties` 读 `foreground`、`background`、`cursor`、`color0`–`color15`，颜色写法同 Termux（`#rgb` 到 `#rrrrggggbbbb`、`rgb:r/g/b`）。文件没写的颜色项用当前生效配色补齐，应用后成为自定义配色并被选中。`cursor`（termlib 用文字颜色画光标）与 `color16`–`color255` 列为不支持；`color256` 起、未知属性与坏颜色值按格式错误处理。
 - 任一文件有格式错误只拒绝该文件，错误带文件名与行号；两个文件都不存在时返回“没有配置文件”，菜单据此不显示入口。
 
+## 终端字符宽度
+
+termlib 的字符宽度与官方 Termux 的 `WcWidth.width` 逐码位一致：两者用同一张表（`upstream/patches/termlib/13-termux-wcwidth.patch` 把它复制进 libvterm），零宽字符并入前一格，控制字符不占格。`TermlibWidthParityTest` 对全部可打印码位逐一核对，对照基准是 `upstream/termux-app.json` 锁定的官方提交。JVM 把哪些码位判为未分配取决于 JDK 的 Unicode 数据，那部分码位在官方一侧会被换成 U+FFFD，测试只比较其余码位。
+
 ## 终端会话观察者
 
 会话输出不只给应用界面一个消费者：实现 `ObservableTransport` 的传输（本地 `PtyProcess`、SSH 会话）把每个输出块交给 `SessionFanout`，由它同时分发给各路观察者，代码在 `terminal/SessionFanout.kt`。这是以后网页与 MCP 远程访问的底层能力，本单不含任何服务端。

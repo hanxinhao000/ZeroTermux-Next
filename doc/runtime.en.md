@@ -242,6 +242,10 @@ Not adopted:
 - `colors.properties` reads `foreground`, `background`, `cursor`, and `color0`–`color15`, with Termux's color syntax (`#rgb` through `#rrrrggggbbbb`, `rgb:r/g/b`). Colors the file omits are filled from the scheme in effect, and applying them selects the custom scheme. `cursor` (the terminal draws it in the text color) and `color16`–`color255` are listed as unsupported; `color256` and beyond, unknown properties, and bad color values count as format errors.
 - A format error rejects only the file it sits in and is reported with the file name and line number; when neither file exists the result is "no configuration" and the menu shows no entry.
 
+## Terminal character width
+
+termlib's character width matches the official Termux `WcWidth.width` code point by code point: both use the same table (`upstream/patches/termlib/13-termux-wcwidth.patch` copies it into libvterm), zero-width characters join the cell before them, and control characters take no cell. `TermlibWidthParityTest` checks every printable code point against the official source pinned in `upstream/termux-app.json`. Which code points the JVM counts as unassigned depends on the JDK's Unicode data; the official emulator substitutes U+FFFD for those, so the test compares the rest.
+
 ## Terminal session observers
 
 Session output has more than the app surface as its consumer: transports implementing `ObservableTransport` (the local `PtyProcess`, SSH sessions) hand every output chunk to `SessionFanout`, which mirrors it to each attached observer; the code is in `terminal/SessionFanout.kt`. This is the bottom layer for the future web and MCP remote access; this change ships no server.
