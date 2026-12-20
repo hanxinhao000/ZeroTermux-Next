@@ -399,7 +399,11 @@ internal fun SettingsRoute(
                 service = service,
                 templates = accessTemplates,
                 addresses = accessStatus.mcp.takeIf { it.running }?.let { mcp ->
-                    mcp.addresses.map { "http://$it:${mcp.port}/mcp/${service.pathSegment}" }
+                    // An IPv6 loopback host needs brackets in a URL; its colons would read as a port.
+                    mcp.addresses.map { address ->
+                        val host = if (':' in address) "[$address]" else address
+                        "http://$host:${mcp.port}/mcp/${service.pathSegment}"
+                    }
                 }.orEmpty(),
                 tokenStatus = tokenStatus,
                 onRename = { model.mcpServices.updateService(service.copy(name = it)) },

@@ -19,6 +19,7 @@ import dev.zerotermux.server.AccessListenerError
 import dev.zerotermux.server.AccessListenerStatus
 import dev.zerotermux.server.AccessServerStatus
 import dev.zerotermux.server.McpEndpointHandler
+import java.net.InetAddress
 import javax.net.ssl.SSLContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +46,16 @@ import kotlinx.coroutines.sync.withLock
  * values and the reconcile-time blocker combine into [AccessServerStatus] on every
  * emission, so a client connecting or a socket dying shows up without a reconcile.
  */
+/**
+ * The loopback addresses the MCP listener binds on top of the LAN set. IPv6 is listed
+ * where the device has it: a bind it refuses is skipped by [SocketListener.bind] like any
+ * other refused address. Byte-array construction never resolves a name.
+ */
+private val LOOPBACK_ADDRESSES: List<InetAddress> = listOf(
+    InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)),
+    InetAddress.getByAddress(ByteArray(16).also { it[15] = 1 }),
+)
+
 internal class AccessServer(
     val mcpStore: McpServiceStore,
     val remoteStore: RemoteAccessStore,
@@ -196,12 +207,10 @@ internal class AccessServer(
                 mcpListener.close()
                 AccessListenerError.RepairMode
             }
-            lan.isEmpty() -> {
-                mcpListener.close()
-                AccessListenerError.NoNetwork
-            }
+            // Loopback is bound even with no network: a client on this device reaches MCP
+            // without one, so there is no NoNetwork state for MCP.
             else -> {
-                val bound = mcpListener.bind(lan, mcpSettings.port, null)
+                val bound = mcpListener.bind((lan + LOOPBACK_ADDRESSES).distinct(), mcpSettings.port, null)
                 if (bound == 0) AccessListenerError.BindFailed else null
             }
         }
