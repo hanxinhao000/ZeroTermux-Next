@@ -128,4 +128,16 @@ class TermuxAmCommandTest {
         assertNull(parseAmFlags("0xZZ"))
         assertNull(parseAmFlags("x"))
     }
+
+    @Test
+    fun componentGivenAsTheLastArgumentIsTheComponent() {
+        val command = ok(listOf("startservice", "--user", "0", "-a", "x.wake", "dev.zerotermux/dev.zerotermux.app.TermuxService"))
+        assertEquals("dev.zerotermux/dev.zerotermux.app.TermuxService", command.component)
+        assertEquals("x.wake", command.action)
+    }
+
+    @Test
+    fun aBareArgumentWithoutASlashIsStillAnUnknownOption() {
+        assertEquals("Error: Unknown option: stray", refused(listOf("start", "stray")))
+    }
 }

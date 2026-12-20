@@ -146,7 +146,12 @@ internal fun parseAmCommand(args: List<String>): AmParse {
             "--ecn" -> extras += extraOf(option, AmExtraType.COMPONENT, ::next) ?: return missingPair(option)
             // The user is always the app's own; the option names one and changes nothing here.
             "--user" -> next() ?: return missing
-            else -> return AmParse.Refused("Error: Unknown option: $option")
+            // The official termux scripts name the component as the last argument, not with -n.
+            else -> if (!option.startsWith("-") && option.contains('/') && component == null) {
+                component = option
+            } else {
+                return AmParse.Refused("Error: Unknown option: $option")
+            }
         }
     }
     return AmParse.Ok(
