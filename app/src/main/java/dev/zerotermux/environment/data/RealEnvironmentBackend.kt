@@ -62,6 +62,7 @@ import dev.zerotermux.plugins.region.RegionContracts
 import dev.zerotermux.runtime.ChrootTeardownStep
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
+import dev.zerotermux.runtime.ZtRootProgress
 import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.OutputBuffer
 import dev.zerotermux.runtime.data.ProcessOutputDrain
@@ -944,7 +945,8 @@ internal class RealEnvironmentBackend(
         val freshPaths = suPaths()
         val spec = ChrootOwnership.deleteSpec(freshPaths, dir.absolutePath)
             ?: return EnvironmentFailure.Delete.Files
-        val mountsClear = ChrootLaunch.unmountedSpec(freshPaths, dir.absolutePath, "exit 0")
+        val mountsClear = ChrootLaunch.guardSpec(freshPaths, dir.absolutePath)
+            ?: return EnvironmentFailure.Delete.Files
         if (!runLaunchSpec(mountsClear, DELETE_TIMEOUT_MS).ok) {
             return EnvironmentFailure.Delete.Mounts
         }
@@ -1000,11 +1002,10 @@ internal class RealEnvironmentBackend(
             failStart(env.id, EnvironmentFailure.Storage)
             return false
         }
-        val spec = ChrootOwnership.restoreSpec(
-            suPaths(),
-            File(dir, ChrootOwnership.SCRIPT_NAME).absolutePath,
-            rootfsDir.absolutePath,
-        )
+        val ownersList = File(dir, ChrootOwnership.LIST_NAME)
+        val relinkOperations = withContext(Dispatchers.IO) { ChrootHardlinks.plan(rootfsDir) }
+        val relinkList = File(dir, ChrootOwnership.RELINK_LIST_NAME).takeIf { relinkOperations.isNotEmpty() }
+        val spec = ChrootOwnership.restoreSpec(suPaths(), rootfsDir.absolutePath, ownersList, relinkList)
         if (spec == null) {
             failStart(env.id, EnvironmentFailure.RuntimeCheck(
                 RuntimeSupport.RootFailed, ownershipDiagnostics(null),
@@ -1014,19 +1015,15 @@ internal class RealEnvironmentBackend(
         val failure = withContext(Dispatchers.IO) {
             try {
                 dir.mkdirs()
-                // The script runs as root on the host; entries that no longer name a
-                // plain file inside the rootfs — a session can have replaced one with an
-                // absolute link — are dropped here rather than followed there.
-                val plan = ChrootOwnership.planRestore(rootfsDir, entries)
-                plan.dropped.forEach {
-                    Log.w(TAG, "ownership restore skips '${it.path}': not a plain file inside the rootfs")
-                }
+                // Entries that no longer name a plain file inside the rootfs — a session
+                // can have replaced one with an absolute link — are skipped by the program
+                // itself, which walks them without following links, and reported below.
+                ownersList.writeBytes(ChrootOwnership.manifestList(entries))
                 // The same su pass also turns every link2symlink group back into real hard
                 // links — the only place link(2) is permitted under /data is as root.
-                File(dir, ChrootOwnership.SCRIPT_NAME)
-                    .writeText(plan.script + ChrootHardlinks.plan(rootfsDir))
+                relinkList?.writeBytes(ChrootHardlinks.encode(relinkOperations))
             } catch (e: Exception) {
-                Log.w(TAG, "ownership restore script for environment ${env.id} could not be written", e)
+                Log.w(TAG, "ownership restore lists for environment ${env.id} could not be written", e)
                 return@withContext EnvironmentFailure.Storage
             }
             val outcome = runLaunchSpec(spec, RESTORE_TIMEOUT_MS)
@@ -1034,6 +1031,9 @@ internal class RealEnvironmentBackend(
                 return@withContext EnvironmentFailure.RuntimeCheck(
                     RuntimeSupport.RootFailed, ownershipDiagnostics(outcome),
                 )
+            }
+            outcome.output.orEmpty().lineSequence().filter { it.startsWith("SKIP ") }.forEach {
+                Log.w(TAG, "ownership restore skipped an entry (${it.removePrefix("SKIP ")})")
             }
             try {
                 File(dir, ChrootOwnership.RESTORED_NAME).writeText("")
@@ -1122,31 +1122,21 @@ internal class RealEnvironmentBackend(
             Log.w(TAG, "ownership marker for environment $id could not be deleted")
             return EnvironmentFailure.Storage
         }
-        val failure = withContext(Dispatchers.IO) { runHandbackScript(dir, rootfsDir) }
+        val failure = withContext(Dispatchers.IO) { runHandbackScript(rootfsDir) }
         if (failure != null) return failure
         updateRecord(id) { it.copy(runtime = target, profileId = null, pluginRuntime = null) }
         return null
     }
 
     /**
-     * Writes [ChrootHandback.script] into the environment directory and runs it through
-     * su under the mount guard; a failed run reports the outcome's diagnostics. The
-     * script may already have chowned part of the tree — the caller dropped the restore
-     * marker, so the next chroot start redoes the ownership pass.
+     * Runs [ChrootHandback.handbackSpec] through su under the mount guard; a failed run
+     * reports the outcome's diagnostics. The pass may already have chowned part of the
+     * tree — the caller dropped the restore marker, so the next chroot start redoes the
+     * ownership pass.
      */
-    private suspend fun runHandbackScript(dir: File, rootfsDir: File): EnvironmentFailure? {
-        val script = File(dir, ChrootHandback.SCRIPT_NAME)
-        try {
-            dir.mkdirs()
-            script.writeText(
-                ChrootHandback.script(rootfsDir.path, Os.getuid(), Os.getgid()),
-            )
-        } catch (e: Exception) {
-            Log.w(TAG, "ownership handback script could not be written", e)
-            return EnvironmentFailure.Storage
-        }
+    private suspend fun runHandbackScript(rootfsDir: File): EnvironmentFailure? {
         val spec = ChrootHandback.handbackSpec(
-            suPaths(), script.absolutePath, rootfsDir.path,
+            suPaths(), rootfsDir.path, Os.getuid(), Os.getgid(),
         ) ?: return EnvironmentFailure.RuntimeCheck(
             RuntimeSupport.RootFailed, ownershipDiagnostics(null),
         )
@@ -2060,240 +2050,109 @@ internal data class LaunchOutcome(
  * bounded — merged stdout and stderr — because a failed su run's first lines are what
  * the problem report needs; a run that succeeds quietly captures nothing.
  *
- * A spec fed to a shell on stdin gets a progress watchdog prepended: the script's own
- * shell dumps every /proc/<pid>/stat row's pid, ppid and utime+stime into a table file
- * every few seconds while it lives. Long passes — deleting or re-owning a whole rootfs —
- * can legitimately outlive [timeoutMs] on a big tree, so the wait ends on the work
- * going quiet instead of on the clock: every new jiffies reading buys another
- * [timeoutMs], while a run that never reports still dies on schedule. The app cannot
- * read the root processes' /proc entries itself (SELinux), which is why the signal has
- * to come from inside the script; where /proc is absent the table stays empty and the
- * fixed timeout applies unchanged.
+ * Long passes — deleting or re-owning a whole rootfs — can legitimately outlive
+ * [timeoutMs] on a big tree, so the wait ends on the work going quiet instead of on the
+ * clock: `libztroot.so` reports `PROGRESS <done> <total>` lines (ztroot.h) and every new
+ * count buys another [timeoutMs], while a run that never reports still dies on schedule.
+ * The app cannot read root processes' /proc entries itself (SELinux), which is why the
+ * signal comes through the output. The progress lines are not part of the captured text.
  */
 internal suspend fun runLaunchSpec(spec: LaunchSpec, timeoutMs: Long): LaunchOutcome =
     withContext(Dispatchers.IO) {
-        val stdinScript = spec.stdinScript
-        val progress = stdinScript?.let { launchProgressFiles(spec) }
-        val effectiveSpec = if (progress != null && stdinScript != null) {
-            spec.copy(stdinScript = launchProgressPreamble(progress) + stdinScript)
-        } else {
-            spec
+        val process = try {
+            ProcessBuilder(listOf(spec.executable) + spec.arguments).apply {
+                environment().clear()
+                environment().putAll(spec.environment)
+                directory(File(spec.workingDirectory))
+                redirectErrorStream(true)
+            }.start()
+        } catch (e: Exception) {
+            return@withContext LaunchOutcome(spec.executable, false, false, null, e.toString())
         }
-        try {
-            val process = try {
-                ProcessBuilder(listOf(spec.executable) + spec.arguments).apply {
-                    environment().clear()
-                    environment().putAll(spec.environment)
-                    directory(File(spec.workingDirectory))
-                    redirectErrorStream(true)
-                }.start()
-            } catch (e: Exception) {
-                return@withContext LaunchOutcome(spec.executable, false, false, null, e.toString())
-            }
-            process.feedStdinScript(effectiveSpec)
-            val output = OutputBuffer(LAUNCH_OUTPUT_LIMIT)
-            val drain = ProcessOutputDrain(process.inputStream, output::accept)
-            drain.start()
-            val finished = if (progress != null) {
-                awaitLaunchProgress(process, progress.meta, progress.table, timeoutMs)
-            } else {
-                process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-            }
-            if (!finished) {
-                process.destroyForcibly()
-                process.waitFor(10, TimeUnit.SECONDS)
-            }
-            drain.finish()
-            LaunchOutcome(
-                suPath = spec.executable,
-                spawned = true,
-                timedOut = !finished,
-                exitCode = if (finished) process.exitValue() else null,
-                output = output.text().ifEmpty { null },
-            )
-        } finally {
-            progress?.awaitCleanup()
+        process.feedStdinScript(spec)
+        val output = OutputBuffer(LAUNCH_OUTPUT_LIMIT)
+        val progress = ProgressFilter(output::accept)
+        val drain = ProcessOutputDrain(process.inputStream, progress::accept)
+        drain.start()
+        val finished = awaitLaunchProgress(process, progress, timeoutMs)
+        if (!finished) {
+            process.destroyForcibly()
+            process.waitFor(10, TimeUnit.SECONDS)
         }
-    }
-
-/** The three files a progress-watched launch shares with its script; [delete] removes them. */
-private class LaunchProgress(
-    val meta: File,
-    val table: File,
-    val tmp: File,
-) {
-    fun delete() {
-        meta.delete()
-        table.delete()
-        tmp.delete()
-    }
-
-    /**
-     * The watchdog removes its own files once it notices the script is gone, but it can
-     * still be mid-scan when the launch returns and a late write would recreate them
-     * after [delete]; give it a moment to finish first. A watchdog that never wakes —
-     * its loop is bounded but the shell may be wedged — only costs the wait.
-     */
-    suspend fun awaitCleanup() {
-        val deadline = System.currentTimeMillis() + LAUNCH_CLEANUP_WAIT_MS
-        while (System.currentTimeMillis() < deadline &&
-            (meta.exists() || table.exists() || tmp.exists())
-        ) {
-            delay(LAUNCH_CLEANUP_POLL_MS)
-        }
-        delete()
-    }
-}
-
-/** Unique progress paths inside the spec's working directory; null when they cannot be made. */
-private fun launchProgressFiles(spec: LaunchSpec): LaunchProgress? {
-    val dir = File(spec.workingDirectory)
-    return try {
-        LaunchProgress(
-            File.createTempFile("zt-launch-meta-", ".txt", dir),
-            File.createTempFile("zt-launch-table-", ".txt", dir),
-            File.createTempFile("zt-launch-tmp-", ".txt", dir),
+        drain.finish()
+        progress.flush()
+        LaunchOutcome(
+            suPath = spec.executable,
+            spawned = true,
+            timedOut = !finished,
+            exitCode = if (finished) process.exitValue() else null,
+            output = output.text().ifEmpty { null },
         )
-    } catch (e: IOException) {
-        Log.w(RealEnvironmentBackend.TAG, "Failed to create launch progress files in ${dir.absolutePath}", e)
-        null
     }
-}
 
 /**
- * The shell preamble prepended to a stdin-fed spec: a background subshell rewrites
- * [LaunchProgress.table] every five seconds with one `pid ppid jiffies` row per
- * /proc/<pid>/stat until the script's shell exits, and the script records its own pid
- * plus the watchdog's into [LaunchProgress.meta]. The dump uses only POSIX builtins —
- * read, set, printf — so it runs wherever /proc exists; without /proc the table stays
- * empty and the caller's fixed timeout applies. The meta write is best-effort: under
- * `set -e` a failed redirect must not keep the real script from running.
- *
- * The watchdog is orphaned when the script's shell exits, so it re-checks `kill -0`
- * per stat row, before each table swap and inside its sleep: once the script is gone
- * it stops writing and removes the three files within about a second, which is what
- * [LaunchProgress.awaitCleanup] waits for before deleting them itself.
+ * Splits a process' output into lines as it arrives, hands every line that is not a
+ * [ZtRootProgress] line on to [sink] unchanged, and remembers the newest progress count.
+ * A last line without a newline reaches [sink] on [flush].
  */
-private fun launchProgressPreamble(progress: LaunchProgress): String {
-    val meta = ChrootLaunch.shellQuote(progress.meta.absolutePath)
-    val table = ChrootLaunch.shellQuote(progress.table.absolutePath)
-    val tmp = ChrootLaunch.shellQuote(progress.tmp.absolutePath)
-    return """
-        (
-          i=0
-          while [ ${'$'}i -lt 7200 ] && kill -0 ${'$'}${'$'} 2>/dev/null; do
-            : > $tmp
-            for f in /proc/[0-9]*/stat; do
-              kill -0 ${'$'}${'$'} 2>/dev/null || break
-              IFS=' ' read -r pid rest0 2>/dev/null < ${'$'}f || continue
-              rest=${'$'}{rest0##*) }
-              set -- ${'$'}rest
-              [ ${'$'}# -ge 13 ] || continue
-              printf '%s %s %s\n' ${'$'}pid ${'$'}2 "$(( ${'$'}{12} + ${'$'}{13} ))" >> $tmp
-            done
-            kill -0 ${'$'}${'$'} 2>/dev/null && mv -f $tmp $table
-            s=0
-            while [ ${'$'}s -lt 5 ] && kill -0 ${'$'}${'$'} 2>/dev/null; do
-              sleep 1
-              s=$((s + 1))
-            done
-            i=$((i + 1))
-          done
-          rm -f $meta $table $tmp
-        ) &
-        printf '%s %s\n' ${'$'}${'$'} "$!" > $meta || true
-    """.trimIndent() + "\n"
-}
+internal class ProgressFilter(private val sink: (ByteArray, Int, Int) -> Unit) {
+    private val line = java.io.ByteArrayOutputStream()
 
-/**
- * The CPU jiffies (utime+stime) of every process in [table]'s `pid ppid jiffies` rows
- * that descends from [rootPid] without passing through [watcherPid] — the watchdog's
- * own subtree is excluded so its sampling cannot fake progress.
- */
-internal fun launchProgressJiffies(table: String, rootPid: Long, watcherPid: Long): Long {
-    val procs = HashMap<Long, Pair<Long, Long>>()
-    for (line in table.lineSequence()) {
-        val parts = line.trim().split(' ')
-        if (parts.size != 3) continue
-        val pid = parts[0].toLongOrNull() ?: continue
-        val ppid = parts[1].toLongOrNull() ?: continue
-        val jiffies = parts[2].toLongOrNull() ?: continue
-        procs[pid] = ppid to jiffies
-    }
-    var total = 0L
-    for ((pid, stat) in procs) {
-        var cur = pid
-        var hops = 0
-        var inTree = false
-        while (hops++ < 64) {
-            if (cur == watcherPid) break
-            if (cur == rootPid) {
-                inTree = true
-                break
-            }
-            val parent = procs[cur]?.first ?: break
-            cur = parent
+    /** The newest `done` count reported, or -1 before the first progress line. */
+    @Volatile var done: Long = -1L
+        private set
+
+    @Synchronized
+    fun accept(chunk: ByteArray, offset: Int, length: Int) {
+        for (index in offset until offset + length) {
+            val byte = chunk[index]
+            line.write(byte.toInt())
+            if (byte == '\n'.code.toByte()) emitLine()
         }
-        if (inTree) total += stat.second
     }
-    return total
+
+    @Synchronized
+    fun flush() {
+        if (line.size() > 0) emitLine()
+    }
+
+    private fun emitLine() {
+        val bytes = line.toByteArray()
+        line.reset()
+        val text = String(bytes, Charsets.UTF_8).trimEnd('\n')
+        val progress = ZtRootProgress.parseLine(text)
+        if (progress != null) done = progress.done else sink(bytes, 0, bytes.size)
+    }
 }
 
 /**
- * Waits for [process] like [timeoutMs] does, but lets the script's own progress
- * readings extend the deadline: before the first reading the full [timeoutMs] applies,
- * and every new jiffies total buys another [timeoutMs] — a run that keeps reporting
- * CPU time is never cut off for being slow, only for going quiet. [metaFile] carries
- * the script shell's pid and the watchdog's, which bound the tree
- * [launchProgressJiffies] sums over; until it lands the fixed deadline stands.
+ * Waits for [process] like [timeoutMs] does, but lets the program's own progress
+ * extend the deadline: the full [timeoutMs] applies until the first report, and every
+ * new count in [progress] buys another [timeoutMs] — a run that keeps reporting is
+ * never cut off for being slow, only for going quiet.
  */
 internal suspend fun awaitLaunchProgress(
     process: Process,
-    metaFile: File,
-    tableFile: File,
+    progress: ProgressFilter,
     timeoutMs: Long,
     pollMs: Long = LAUNCH_PROGRESS_POLL_MS,
 ): Boolean {
-    var rootPid = -1L
-    var watcherPid = -1L
-    var lastJiffies = -1L
+    var lastDone = -1L
     var deadline = System.currentTimeMillis() + timeoutMs
     while (true) {
         if (process.waitFor(pollMs, TimeUnit.MILLISECONDS)) return true
         val now = System.currentTimeMillis()
-        if (rootPid < 0) {
-            val meta = try {
-                metaFile.takeIf { it.isFile }?.readText()?.trim()
-            } catch (_: IOException) {
-                null
-            }
-            val fields = meta?.split(' ')
-            if (fields != null && fields.size >= 2) {
-                rootPid = fields[0].toLongOrNull() ?: -1L
-                watcherPid = fields[1].toLongOrNull() ?: -1L
-            }
-        }
-        if (rootPid > 0 && watcherPid > 0) {
-            val jiffies = try {
-                tableFile.takeIf { it.isFile }?.readText()?.let {
-                    launchProgressJiffies(it, rootPid, watcherPid)
-                }
-            } catch (_: IOException) {
-                null
-            }
-            if (jiffies != null && jiffies != lastJiffies) {
-                lastJiffies = jiffies
-                deadline = now + timeoutMs
-            }
+        val done = progress.done
+        if (done != lastDone) {
+            lastDone = done
+            deadline = now + timeoutMs
         }
         if (now >= deadline) return false
     }
 }
 
 private const val LAUNCH_OUTPUT_LIMIT = 64 * 1024
-private const val LAUNCH_PROGRESS_POLL_MS = 1_000L
-private const val LAUNCH_CLEANUP_WAIT_MS = 5_000L
-private const val LAUNCH_CLEANUP_POLL_MS = 50L
+private const val LAUNCH_PROGRESS_POLL_MS = 200L
 
 /**
  * The environments a foreground chroot sweep may tear down: only ones that
