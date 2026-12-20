@@ -215,6 +215,31 @@ class SessionLaunchTest {
     }
 
     @Test
+    fun launchRemovesTheDirectoriesTheEarlierLayoutMountedInThePrefix() {
+        val dir = temporaryFolder.newFolder("files")
+        val prefix = File(dir, "environments/7/usr")
+        File(prefix, "bin").mkdirs()
+        val lib = File(prefix, "opt/zerotermux/lib").apply { mkdirs() }
+        File(prefix, "var/lib/zerotermux/plugins/p").mkdirs()
+        File(prefix, "opt/other").mkdirs()
+        // PRoot's placeholder for a bind target has no permissions at all.
+        lib.setReadable(false); lib.setWritable(false); lib.setExecutable(false)
+        environmentLaunchSpec(dir, specPaths(dir), environment(RuntimeKind.Termux), null)
+        assertFalse(File(prefix, "opt/zerotermux").exists())
+        assertFalse(File(prefix, "var/lib/zerotermux").exists())
+        assertTrue("other packages' files stay", File(prefix, "opt/other").isDirectory)
+    }
+
+    @Test
+    fun launchLeavesAPrefixWithoutTheEarlierLayoutAlone() {
+        val dir = temporaryFolder.newFolder("files")
+        File(dir, "environments/7/usr/bin").mkdirs()
+        environmentLaunchSpec(dir, specPaths(dir), environment(RuntimeKind.Termux), null)
+        assertTrue(File(dir, "environments/7/usr/bin").isDirectory)
+        assertFalse(File(dir, "environments/7/usr/opt").exists())
+    }
+
+    @Test
     fun launchCreatesTheAmSocketDirectoryOfTheEnvironment() {
         val dir = temporaryFolder.newFolder("files")
         File(dir, "environments/7/usr/bin").mkdirs()

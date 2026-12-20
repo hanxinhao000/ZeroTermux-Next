@@ -1,6 +1,7 @@
 package dev.zerotermux.runtime.data
 
 import android.content.Context
+import dev.zerotermux.common.deleteTree
 import dev.zerotermux.common.writeFileAtomic
 import dev.zerotermux.runtime.ChrootBind
 import dev.zerotermux.runtime.TERMUX_ZT_APPS
@@ -35,6 +36,19 @@ internal object ZtLib {
      */
     fun ensureTermuxDirectories(envDir: File) {
         for (name in listOf("plugins", "data", "lib")) File(envDir, "$TERMUX_ZT_APPS_RELATIVE/$name").mkdirs()
+    }
+
+    /**
+     * Removes what the earlier layout left in the prefix: the app's directories were mounted
+     * there (`opt/zerotermux`, `var/lib/zerotermux`), and PRoot's placeholders for them, which
+     * can have no permissions at all, stop `termux-restore` from clearing `usr`. Nothing else
+     * of Termux uses these names. [prefixDir] is the environment's `usr`.
+     */
+    fun removeLegacyPrefixDirectories(prefixDir: File) {
+        for (relative in listOf("opt/zerotermux", "var/lib/zerotermux")) {
+            val dir = File(prefixDir, relative)
+            if (dir.exists()) deleteTree(dir.toPath())
+        }
     }
 
     /** The ZT_PLUGIN_LIB value inside a Termux or rootfs guest. */

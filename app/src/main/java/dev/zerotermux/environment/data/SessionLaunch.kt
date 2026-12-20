@@ -257,6 +257,7 @@ private fun prepareTermuxEnvironment(filesDir: File, id: Long, paths: RuntimePat
     writeIfChanged(File(termuxPrefixDir(filesDir, id), "etc/termux/termux.env"), content)
     File(termuxEnvDir(filesDir, id), "apps/com.termux/termux-am").mkdirs()
     ZtLib.ensureTermuxDirectories(termuxEnvDir(filesDir, id))
+    ZtLib.removeLegacyPrefixDirectories(termuxPrefixDir(filesDir, id))
 }
 
 /**
