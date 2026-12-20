@@ -815,7 +815,7 @@ esac
 | `ZT_VALUE_<键>` | `values` 里标量值（字符串、数字、布尔）的副本，键名限 `[A-Za-z0-9_]+`；对象与数组不导出 |
 | `ZT_REQUEST` | 仅 `run: "session"`：请求 JSON 所在的临时文件路径，会话结束后删除 |
 
-`ZT_PLUGIN_DIR` 在 rootfs 环境（Debian、Ubuntu 等）里是 `/opt/zerotermux/plugins/<插件标识>`，在 Termux 环境里是 `/data/data/com.termux/files/apps/dev.zerotermux/plugins/<插件标识>`；`ZT_PLUGIN_DATA` 对应 `/var/lib/zerotermux/plugins/<插件标识>` 与 `/data/data/com.termux/files/apps/dev.zerotermux/data/<插件标识>`。Termux 环境里应用的挂载点都在 `apps/dev.zerotermux/` 下（`plugins/`、`data/`、`lib/` 三个子目录，在环境目录的 `apps/` 里），不在 `$PREFIX` 里，官方的 `termux-restore` 清空 `usr` 时不受影响。脚本不要写死这些路径，用 `ZT_PLUGIN_*` 变量。
+`ZT_PLUGIN_DIR` 在 rootfs 环境（Debian、Ubuntu 等）里是 `/opt/zerotermux/plugins/<插件标识>`，在 Termux 环境里是 `/data/data/com.termux/files/apps/dev.zerotermux/plugins/<插件标识>`；`ZT_PLUGIN_DATA` 对应 `/var/lib/zerotermux/plugins/<插件标识>` 与 `/data/data/com.termux/files/apps/dev.zerotermux/data/<插件标识>`。Termux 环境里应用的挂载点都在 `apps/dev.zerotermux/` 下（`plugins/`、`data/`、`lib/` 三个子目录，在环境目录的 `files/apps/` 里），不在 `$PREFIX` 里，官方的 `termux-restore` 清空 `usr` 时不受影响。脚本不要写死这些路径，用 `ZT_PLUGIN_*` 变量。
 
 `ZT_PLUGIN_DIR` 是插件包文件的挂载点，按只读对待：chroot-ng 与 chroot 下它是真只读挂载；PRoot 没有只读绑定，环境默认的假根会让权限检查按 root 通过，安装时去掉的写权限位无法阻止写入，文件改动在下次启动被完整性核对发现，插件随即停用。需要持久化的数据写 `ZT_PLUGIN_DATA`，它对插件可写，卸载插件时随插件一起删除。插件包升级后 `ZT_PLUGIN_DIR` 的内容就是新版本，数据目录保持不变。
 
