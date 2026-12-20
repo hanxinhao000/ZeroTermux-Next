@@ -168,7 +168,7 @@
     <string name="local_first">本机环境优先</string>
     <string name="ssh_first">SSH 主机优先</string>
     <string name="start_page">默认打开页</string>
-    <string name="sync">同步</string>
+    <string name="sync">数据与同步</string>
     <string name="sync_group_method">同步方式</string>
     <string name="sync_group_connection">连接</string>
     <string name="sync_group_status">同步状态</string>
@@ -1534,4 +1534,71 @@
     <string name="terminal_show_original_hint">程序写出的内容，不含插件的改写。期间无法输入。</string>
     <string name="terminal_original_shown">正在显示原始输出，无法输入。</string>
     <string name="terminal_original_back">显示改写后的输出</string>
+
+    <string name="full_backup_group">完整数据包</string>
+    <string name="full_backup_export">导出所有数据</string>
+    <string name="full_backup_export_hint">把环境、插件、设置、SSH 主机与 SSH 密钥存入一个加密文件。</string>
+    <string name="full_backup_import">导入完整数据包</string>
+    <string name="full_backup_import_hint">替换当前的全部数据并重启应用。</string>
+    <string name="full_backup_passphrase_title">设置数据包口令</string>
+    <string name="full_backup_passphrase_hint">数据包用这个口令加密。应用不保存口令，忘记后无法恢复。</string>
+    <string name="full_backup_passphrase_label">口令</string>
+    <string name="full_backup_passphrase_confirm_label">确认口令</string>
+    <string name="full_backup_passphrase_mismatch">两次输入的口令不一致。</string>
+    <string name="full_backup_exporting">正在导出所有数据</string>
+    <string name="full_backup_exporting_hint">导出完成前请保持应用打开。</string>
+    <string name="full_backup_cancelling">正在取消</string>
+    <string name="full_backup_exported">导出完成</string>
+    <string name="full_backup_package_size">数据包大小：%1$s</string>
+    <string name="full_backup_keep_passphrase">请保管好口令，没有口令无法恢复数据包。</string>
+    <string name="full_backup_done">完成</string>
+    <string name="full_backup_export_failed">导出失败</string>
+    <string name="full_backup_import_passphrase_title">输入数据包口令</string>
+    <string name="full_backup_import_passphrase_hint">输入导出这个数据包时设置的口令。</string>
+    <string name="full_backup_passphrase_wrong">口令错误或数据包已损坏。</string>
+    <string name="full_backup_open_package">打开数据包</string>
+    <string name="full_backup_reading">正在读取数据包</string>
+    <string name="full_backup_reading_hint">正在打开数据包，查看其中的内容。</string>
+    <string name="full_backup_confirm_title">替换所有数据？</string>
+    <string name="full_backup_confirm_body">本机的全部数据会被替换为数据包中的内容，当前的数据不可恢复。替换后应用会重启。</string>
+    <string name="full_backup_confirm_current">当前数据</string>
+    <string name="full_backup_confirm_package">数据包中</string>
+    <string name="full_backup_created">创建于 %1$s</string>
+    <string name="full_backup_app_version">应用版本 %1$s</string>
+    <string name="full_backup_data_size">数据 %1$s</string>
+    <string name="full_backup_replace">替换并重启</string>
+    <string name="full_backup_importing">正在导入数据</string>
+    <string name="full_backup_stage_unpacking">正在解包</string>
+    <string name="full_backup_stage_verifying">正在校验数据</string>
+    <string name="full_backup_stage_switching">正在切换到导入的数据</string>
+    <string name="full_backup_import_done">数据已替换</string>
+    <string name="full_backup_import_done_hint">正在重启应用。</string>
+    <string name="full_backup_import_failed">导入失败</string>
+    <string name="full_backup_unchanged">当前的数据没有改动。</string>
+    <string name="full_backup_error_not_package">这不是完整数据包。请选择用“%1$s”生成的文件。</string>
+    <string name="full_backup_error_newer">数据包由更新版本的应用生成。请先更新应用，再重试。</string>
+    <string name="full_backup_error_newer_version">数据包由更新版本的应用生成，需要 %1$s 或更高版本。请先更新应用，再重试。</string>
+    <string name="full_backup_error_passphrase">口令错误，或数据包已损坏。</string>
+    <string name="full_backup_error_truncated">数据包不完整，文件可能没有复制完。</string>
+    <string name="full_backup_error_damaged">数据包已损坏，无法读取。</string>
+    <string name="full_backup_error_checksum">数据包的内容与校验值不符，文件已被改动或损坏。</string>
+    <string name="full_backup_error_unsafe">数据包含有不允许的文件路径，已拒绝打开。</string>
+    <string name="full_backup_error_space">存储空间不足：需要 %1$s，可用 %2$s。</string>
+    <string name="full_backup_error_root">部分数据需要 root 才能读写，当前没有 root 权限。请授予 root 权限后重试。</string>
+    <string name="full_backup_error_storage">无法读取或写入文件。请检查存储后重试。</string>
+    <plurals name="full_backup_error_running">
+        <item quantity="other">还有 %1$d 个环境在运行。请先停止环境，再重试。</item>
+    </plurals>
+    <plurals name="full_backup_environments">
+        <item quantity="other">%1$d 个环境</item>
+    </plurals>
+    <plurals name="full_backup_plugins">
+        <item quantity="other">%1$d 个插件</item>
+    </plurals>
+    <plurals name="full_backup_ssh_hosts">
+        <item quantity="other">%1$d 个 SSH 主机</item>
+    </plurals>
+    <plurals name="full_backup_ssh_keys">
+        <item quantity="other">%1$d 个 SSH 密钥</item>
+    </plurals>
 </resources>

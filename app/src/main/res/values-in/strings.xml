@@ -166,7 +166,7 @@
     <string name="local_first">Lingkungan lokal lebih dulu</string>
     <string name="ssh_first">Host SSH lebih dulu</string>
     <string name="start_page">Halaman awal</string>
-    <string name="sync">Sinkronisasi</string>
+    <string name="sync">Data dan sinkronisasi</string>
     <string name="sync_group_method">Metode sinkronisasi</string>
     <string name="sync_group_connection">Koneksi</string>
     <string name="sync_group_status">Status sinkronisasi</string>
@@ -1396,6 +1396,57 @@
     <string name="terminal_show_original_hint">Apa yang ditulis program, sebelum diubah plugin. Pengetikan dimatikan selama itu.</string>
     <string name="terminal_original_shown">Menampilkan keluaran asli. Pengetikan dimatikan.</string>
     <string name="terminal_original_back">Tampilkan keluaran yang diubah</string>
+    <string name="full_backup_group">Paket data lengkap</string>
+    <string name="full_backup_export">Ekspor semua data</string>
+    <string name="full_backup_export_hint">Lingkungan, plugin, pengaturan, host SSH, dan kunci SSH dalam satu berkas terenkripsi.</string>
+    <string name="full_backup_import">Impor paket data lengkap</string>
+    <string name="full_backup_import_hint">Mengganti semua data saat ini dan memulai ulang aplikasi.</string>
+    <string name="full_backup_passphrase_title">Atur frasa sandi paket</string>
+    <string name="full_backup_passphrase_hint">Paket dienkripsi dengan frasa sandi ini. Aplikasi tidak menyimpannya, dan frasa yang terlupa tidak dapat dipulihkan.</string>
+    <string name="full_backup_passphrase_label">Frasa sandi</string>
+    <string name="full_backup_passphrase_confirm_label">Konfirmasi frasa sandi</string>
+    <string name="full_backup_passphrase_mismatch">Kedua frasa sandi tidak sama.</string>
+    <string name="full_backup_exporting">Mengekspor semua data</string>
+    <string name="full_backup_exporting_hint">Biarkan aplikasi tetap terbuka sampai ekspor selesai.</string>
+    <string name="full_backup_cancelling">Membatalkan</string>
+    <string name="full_backup_exported">Ekspor selesai</string>
+    <string name="full_backup_package_size">Ukuran paket: %1$s</string>
+    <string name="full_backup_keep_passphrase">Simpan frasa sandi. Tanpa frasa sandi, paket tidak dapat dipulihkan.</string>
+    <string name="full_backup_done">Selesai</string>
+    <string name="full_backup_export_failed">Ekspor gagal</string>
+    <string name="full_backup_import_passphrase_title">Masukkan frasa sandi paket</string>
+    <string name="full_backup_import_passphrase_hint">Masukkan frasa sandi yang diatur saat paket diekspor.</string>
+    <string name="full_backup_passphrase_wrong">Frasa sandi salah atau paket rusak.</string>
+    <string name="full_backup_open_package">Buka paket</string>
+    <string name="full_backup_reading">Membaca paket</string>
+    <string name="full_backup_reading_hint">Membuka paket untuk melihat isinya.</string>
+    <string name="full_backup_confirm_title">Ganti semua data?</string>
+    <string name="full_backup_confirm_body">Semua isi perangkat ini diganti dengan isi paket. Data saat ini tidak dapat dipulihkan. Aplikasi dimulai ulang setelahnya.</string>
+    <string name="full_backup_confirm_current">Data saat ini</string>
+    <string name="full_backup_confirm_package">Dalam paket</string>
+    <string name="full_backup_created">Dibuat %1$s</string>
+    <string name="full_backup_app_version">Versi aplikasi %1$s</string>
+    <string name="full_backup_data_size">Data %1$s</string>
+    <string name="full_backup_replace">Ganti dan mulai ulang</string>
+    <string name="full_backup_importing">Mengimpor data</string>
+    <string name="full_backup_stage_unpacking">Mengekstrak paket</string>
+    <string name="full_backup_stage_verifying">Memverifikasi data</string>
+    <string name="full_backup_stage_switching">Beralih ke data yang diimpor</string>
+    <string name="full_backup_import_done">Data telah diganti</string>
+    <string name="full_backup_import_done_hint">Memulai ulang aplikasi.</string>
+    <string name="full_backup_import_failed">Impor gagal</string>
+    <string name="full_backup_unchanged">Data Anda saat ini tidak diubah.</string>
+    <string name="full_backup_error_not_package">Berkas ini bukan paket data lengkap. Pilih berkas yang dibuat dengan “%1$s”.</string>
+    <string name="full_backup_error_newer">Paket dibuat oleh versi aplikasi yang lebih baru. Perbarui aplikasi lalu coba lagi.</string>
+    <string name="full_backup_error_newer_version">Paket dibuat oleh versi aplikasi yang lebih baru dan memerlukan versi %1$s atau lebih baru. Perbarui aplikasi lalu coba lagi.</string>
+    <string name="full_backup_error_passphrase">Frasa sandi salah, atau paket rusak.</string>
+    <string name="full_backup_error_truncated">Paket tidak lengkap. Berkas mungkin belum selesai disalin.</string>
+    <string name="full_backup_error_damaged">Paket rusak dan tidak dapat dibaca.</string>
+    <string name="full_backup_error_checksum">Isi paket tidak cocok dengan checksum-nya. Berkas telah diubah atau rusak.</string>
+    <string name="full_backup_error_unsafe">Paket berisi jalur berkas yang tidak diizinkan, sehingga tidak dibuka.</string>
+    <string name="full_backup_error_space">Ruang kosong tidak cukup. Dibutuhkan %1$s, tersedia %2$s.</string>
+    <string name="full_backup_error_root">Sebagian data hanya dapat dibaca atau ditulis dengan root, dan akses root tidak tersedia. Berikan akses root lalu coba lagi.</string>
+    <string name="full_backup_error_storage">Berkas tidak dapat dibaca atau ditulis. Periksa penyimpanan lalu coba lagi.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>
@@ -1533,5 +1584,20 @@
     </plurals>
     <plurals name="terminal_plugin_output_rewritten">
         <item quantity="other">Menulis ulang %d bagian keluaran</item>
+    </plurals>
+    <plurals name="full_backup_error_running">
+        <item quantity="other">%1$d lingkungan masih berjalan. Hentikan terlebih dahulu, lalu coba lagi.</item>
+    </plurals>
+    <plurals name="full_backup_environments">
+        <item quantity="other">%1$d lingkungan</item>
+    </plurals>
+    <plurals name="full_backup_plugins">
+        <item quantity="other">%1$d plugin</item>
+    </plurals>
+    <plurals name="full_backup_ssh_hosts">
+        <item quantity="other">%1$d host SSH</item>
+    </plurals>
+    <plurals name="full_backup_ssh_keys">
+        <item quantity="other">%1$d kunci SSH</item>
     </plurals>
 </resources>
