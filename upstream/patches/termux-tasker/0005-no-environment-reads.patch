@@ -1,0 +1,122 @@
+diff --git a/app/src/main/java/com/termux/tasker/EditConfigurationActivity.java b/app/src/main/java/com/termux/tasker/EditConfigurationActivity.java
+index cbafe22..5f29656 100644
+--- a/app/src/main/java/com/termux/tasker/EditConfigurationActivity.java
++++ b/app/src/main/java/com/termux/tasker/EditConfigurationActivity.java
+@@ -83,8 +83,6 @@ public final class EditConfigurationActivity extends AbstractPluginActivity {
+ 
+     private String[] mExecutableFileNamesList = new String[0];
+     ArrayAdapter<String> mExecutableFileNamesAdaptor;
+-    private String[] mWorkingDirectoriesNamesList = new String[0];
+-    ArrayAdapter<String> mWorkingDirectoriesNamesAdaptor;
+ 
+     public static final String ACTION_GET_STDIN = "ACTION_GET_STDIN";
+ 
+@@ -249,8 +247,6 @@ public final class EditConfigurationActivity extends AbstractPluginActivity {
+             }
+         });
+ 
+-        mWorkingDirectoriesNamesAdaptor = new ArrayAdapter<>(this, android.R.layout.simple_dropdown_item_1line, new ArrayList<>(Arrays.asList(mWorkingDirectoriesNamesList)));
+-        mWorkingDirectoryPathText.setAdapter(mWorkingDirectoriesNamesAdaptor);
+     }
+ 
+ 
+@@ -472,97 +468,8 @@ public final class EditConfigurationActivity extends AbstractPluginActivity {
+             mWorkingDirectoryAbsolutePathText.setText(this.getString(R.string.msg_absolute_path, workingDirectory));
+             mWorkingDirectoryAbsolutePathText.setVisibility(View.VISIBLE);
+         }
+-
+-        if (validate) {
+-            // If workingDirectory is not a directory or cannot be read, then show warning
+-            // Existence and missing permissions checks are to be ignored if path is under allowed
+-            // termux working directory paths since FireReceiver will automatically create and set
+-            // permissions on execution.
+-            Error error = TermuxFileUtils.validateDirectoryFileExistenceAndPermissions("working", workingDirectory,
+-                    false, false, false,
+-                    false, true);
+-            if (error != null) {
+-                Error shortError = FileUtils.getShortFileUtilsError(error);
+-                mWorkingDirectoryPathTextLayout.setError(shortError.getMessage());
+-            }
+-        }
+-
+-        setWorkingDirectoryPathTextDropdownList(workingDirectory);
+-    }
+-
+-    private void setWorkingDirectoryPathTextDropdownList(String workingDirectory) {
+-        if (mWorkingDirectoryPathText == null) return;
+-
+-        File workingDirectoryFile = null;
+-        File workingDirectoryParentFile = null;
+-        File[] files;
+-
+-        if (workingDirectory != null && !workingDirectory.isEmpty()) {
+-            workingDirectoryFile = new File(workingDirectory);
+-            workingDirectoryParentFile = workingDirectoryFile.getParentFile();
+-        }
+-
+-        String workingDirectoryPathText = mWorkingDirectoryPathText.getText().toString();
+-
+-        // If workingDirectory is null, empty or workingDirectory parent is not a directory, then show nothing
+-        if (workingDirectory == null || workingDirectory.isEmpty() ||
+-                workingDirectoryParentFile == null || !workingDirectoryParentFile.isDirectory()) {
+-            files = new File[0];
+-        }
+-        // If workingDirectory is a substring of FILES_PATH, then show files in FILES_PATH
+-        else if (TermuxConstants.TERMUX_FILES_DIR_PATH.contains(workingDirectory)) {
+-            workingDirectoryParentFile = TermuxConstants.TERMUX_FILES_DIR;
+-            files = workingDirectoryParentFile.listFiles();
+-        }
+-        // If workingDirectory path in text field ends with "/", then show files in current directory
+-        // instead of parent directory
+-        else if (workingDirectoryPathText.endsWith("/")) {
+-            workingDirectoryParentFile = workingDirectoryFile;
+-            files = workingDirectoryParentFile.listFiles();
+-        }
+-        // Else show files in parent directory
+-        else {
+-            files = workingDirectoryParentFile.listFiles();
+-        }
+-
+-        //Logger.logVerbose(LOG_TAG, "workingDirectory: " + workingDirectory);
+-        //Logger.logVerbose(LOG_TAG, "workingDirectoryPathText: " + workingDirectoryPathText);
+-
+-        if (files != null && files.length > 0) {
+-            Arrays.sort(files);
+-            String workingDirectoryFileNamesPrefix = "";
+-
+-            // If workingDirectory is not null, empty or workingDirectory parent is not null
+-            String workingDirectoryParentPath = workingDirectoryParentFile.getAbsolutePath();
+-            //Logger.logVerbose(LOG_TAG, "workingDirectoryParentPath: " + workingDirectoryParentPath);
+-
+-            // If workingDirectory path in text field starts with "/", then prefix file names with the
+-            // parent directory in the drop down list
+-            if (workingDirectoryPathText.startsWith("/"))
+-                workingDirectoryFileNamesPrefix = workingDirectoryParentPath + "/";
+-                // If workingDirectory path in text field starts with "$PREFIX/" or "~/", then prefix
+-                // file names with the unexpanded path in the drop down list
+-            else if (workingDirectoryPathText.startsWith("$PREFIX/") || workingDirectoryPathText.startsWith("~/")) {
+-                workingDirectoryFileNamesPrefix = TermuxFileUtils.getUnExpandedTermuxPath(workingDirectoryParentPath + "/");
+-            }
+-
+-            // Create a string array of filenames with the optional prefix for the drop down list
+-            mWorkingDirectoriesNamesList = new String[files.length];
+-            for (int i = 0; i < files.length; i++) {
+-                mWorkingDirectoriesNamesList[i] = workingDirectoryFileNamesPrefix + files[i].getName();
+-            }
+-        } else {
+-            mWorkingDirectoriesNamesList = new String[0];
+-        }
+-
+-        //Logger.logVerbose(LOG_TAG, "mWorkingDirectoriesNamesList: " + Arrays.toString(mWorkingDirectoriesNamesList));
+-
+-        // Update drop down list and show it
+-        mWorkingDirectoriesNamesAdaptor.clear();
+-        mWorkingDirectoriesNamesAdaptor.addAll(new ArrayList<>(Arrays.asList(mWorkingDirectoriesNamesList)));
+-        mWorkingDirectoriesNamesAdaptor.notifyDataSetChanged();
+-        if (mWorkingDirectoryPathText.isFocused() && mWorkingDirectoryPathText.getWindowToken() != null)
+-            mWorkingDirectoryPathText.showDropDown();
++        // The directory is not checked or listed here: it is inside the Termux environment, which this
++        // plugin cannot read. The main app resolves it when the task runs.
+     }
+ 
+     private void processSessionAction(String sessionActionString) {

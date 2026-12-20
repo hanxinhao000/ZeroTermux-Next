@@ -1,0 +1,157 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 0dced11..6388198 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -39,9 +39,6 @@
+     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+     <uses-permission android:name="dev.zerotermux.permission.PLUGIN_FILES" />
+ 
+-    <!-- This permission is not used, but a permission is needed on the sharedfiles contentprovider,
+-         which will always use FLAG_GRANT_READ_URI_PERMISSION. -->
+-    <permission android:name="${TERMUX_PACKAGE_NAME}.sharedfiles.READ_WRITE" android:protectionLevel="signature" />
+ 
+ 
+ 
+@@ -150,13 +147,6 @@
+ 
+ 
+ 
+-        <provider
+-            android:name=".apis.ShareAPI$ContentProvider"
+-            android:authorities="${TERMUX_PACKAGE_NAME}.sharedfiles"
+-            android:permission="${TERMUX_PACKAGE_NAME}.sharedfiles.READ_WRITE"
+-            android:grantUriPermissions="true"
+-            android:exported="true" />
+-
+ 
+ 
+         <receiver android:name=".TermuxApiReceiver"
+diff --git a/app/src/main/java/com/termux/api/TermuxAPIConstants.java b/app/src/main/java/com/termux/api/TermuxAPIConstants.java
+index 613ad54..bf66e40 100644
+--- a/app/src/main/java/com/termux/api/TermuxAPIConstants.java
++++ b/app/src/main/java/com/termux/api/TermuxAPIConstants.java
+@@ -11,7 +11,5 @@ public class TermuxAPIConstants {
+      */
+     public static final String TERMUX_API_RECEIVER_NAME = "com.termux.api.TermuxApiReceiver"; // Default to "com.termux.api.TermuxApiReceiver"
+ 
+-    /** The Uri authority for Termux:API app file shares */
+-    public static final String TERMUX_API_FILE_SHARE_URI_AUTHORITY = TERMUX_PACKAGE_NAME + ".sharedfiles"; // Default: "com.termux.sharedfiles"
+ 
+ }
+diff --git a/app/src/main/java/com/termux/api/apis/ShareAPI.java b/app/src/main/java/com/termux/api/apis/ShareAPI.java
+index a41bdbe..5ae85c1 100644
+--- a/app/src/main/java/com/termux/api/apis/ShareAPI.java
++++ b/app/src/main/java/com/termux/api/apis/ShareAPI.java
+@@ -1,13 +1,9 @@
+ package com.termux.api.apis;
+ 
+-import android.content.ContentValues;
+ import android.content.Context;
+ import android.content.Intent;
+-import android.database.Cursor;
+-import android.database.MatrixCursor;
+ import android.net.Uri;
+ import android.os.ParcelFileDescriptor;
+-import android.provider.MediaStore;
+ import android.text.TextUtils;
+ import android.webkit.MimeTypeMap;
+ 
+@@ -17,9 +13,7 @@ import com.termux.api.util.ResultReturner;
+ import com.termux.shared.logger.Logger;
+ import com.termux.shared.zerotermux.ZeroTermuxFiles;
+ 
+-import java.io.File;
+ import java.io.FileNotFoundException;
+-import java.io.IOException;
+ import java.io.PrintWriter;
+ 
+ public class ShareAPI {
+@@ -125,88 +119,4 @@ public class ShareAPI {
+             });
+         }
+     }
+-
+-    public static class ContentProvider extends android.content.ContentProvider {
+-
+-        private static final String LOG_TAG = "ContentProvider";
+-
+-        @Override
+-        public boolean onCreate() {
+-            return true;
+-        }
+-
+-        @Override
+-        public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
+-            File file = new File(uri.getPath());
+-            String fileName = file.getName();
+-
+-            if (projection == null) {
+-                projection = new String[]{
+-                        MediaStore.MediaColumns.DISPLAY_NAME,
+-                        MediaStore.MediaColumns.SIZE,
+-                        MediaStore.MediaColumns._ID
+-                };
+-            }
+-
+-            Object[] row = new Object[projection.length];
+-            for (int i = 0; i < projection.length; i++) {
+-                String column = projection[i];
+-                Object value;
+-                switch (column) {
+-                    case MediaStore.MediaColumns.DISPLAY_NAME:
+-                        value = file.getName();
+-                        break;
+-                    case MediaStore.MediaColumns.SIZE:
+-                        value = (int) file.length();
+-                        break;
+-                    case MediaStore.MediaColumns._ID:
+-                        value = 1;
+-                        break;
+-                    default:
+-                        value = null;
+-                }
+-                row[i] = value;
+-            }
+-
+-            MatrixCursor cursor = new MatrixCursor(projection);
+-            cursor.addRow(row);
+-            return cursor;
+-        }
+-
+-        @Override
+-        public String getType(Uri uri) {
+-            return null;
+-        }
+-
+-        @Override
+-        public Uri insert(Uri uri, ContentValues values) {
+-            return null;
+-        }
+-
+-        @Override
+-        public int delete(Uri uri, String selection, String[] selectionArgs) {
+-            return 0;
+-        }
+-
+-        @Override
+-        public int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {
+-            return 0;
+-        }
+-
+-        @Override
+-        public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+-            File file = new File(uri.getPath());
+-
+-            try {
+-                String path = file.getCanonicalPath();
+-                String callingPackageName = getCallingPackage();
+-                Logger.logDebug(LOG_TAG, "Open file request received from " + callingPackageName + " for \"" + path + "\" with mode \"" + mode + "\"");
+-            } catch (IOException e) {
+-                throw new IllegalArgumentException(e);
+-            }
+-
+-            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+-        }
+-    }
+-
+ }
