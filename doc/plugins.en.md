@@ -1031,7 +1031,7 @@ A minimal schema 3 manifest (taken from the SDK hello example):
   "schema": 3,
   "id": "dev.example.hello-python",
   "version": "1.0.0",
-  "minAppVersion": 5,
+  "minAppVersion": 6,
   "name": {"en": "Hello (python SDK)"},
   "summary": {"en": "Smallest protocol 3 example: a counter action and two interceptions."},
   "developer": "Example",
