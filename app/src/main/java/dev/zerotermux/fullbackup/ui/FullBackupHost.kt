@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -111,7 +112,14 @@ private fun FullBackupDialog(
     }
     AlertDialog(
         onDismissRequest = { if (closable) onClose() },
-        properties = DialogProperties(dismissOnBackPress = closable, dismissOnClickOutside = false),
+        // The window is edge to edge and does not resize for the keyboard by itself, so the dialog takes the
+        // keyboard's height off its own room; the body scrolls and the buttons stay in view above it.
+        modifier = Modifier.imePadding(),
+        properties = DialogProperties(
+            dismissOnBackPress = closable,
+            dismissOnClickOutside = false,
+            decorFitsSystemWindows = false,
+        ),
         title = {
             StateSwap(targetState = shown, contentKey = ::panelKey, label = "full backup title") { panel ->
                 Text(titleText(panel))
