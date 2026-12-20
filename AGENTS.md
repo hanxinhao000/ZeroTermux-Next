@@ -4,7 +4,7 @@
 
 ## 项目
 
-ZeroTermux‑Next 是 Android 上的 Linux 环境管理工具，由 ZeroTermux 重新设计而来。当前处于开发阶段：界面已完整；运行核心已接真实实现（PRoot、chroot-ng、ruri chroot、Termux 原生环境、SSH、下载站与签名清单、插件、同步、AI、MCP 服务、远程访问、问题报告）；没有模拟数据，调试工具只保留调试版的运行方式开关；正式版尚未发布。技术栈：Kotlin、Jetpack Compose、Material 3。
+ZeroTermux‑Next 是 Android 上的 Linux 环境管理工具，由 ZeroTermux 重新设计而来。当前处于开发阶段：界面已完整；运行核心已接真实实现（PRoot、chroot-ng、ruri chroot、Termux 原生环境、SSH、下载站与签名清单、插件、同步、AI、MCP 服务、远程访问、问题报告）；没有模拟数据，调试工具只保留调试版的运行方式开关；已发布 1.0.0 正式版。技术栈：Kotlin、Jetpack Compose、Material 3。
 
 ## 必读
 
