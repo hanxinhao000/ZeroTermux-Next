@@ -38,7 +38,8 @@ import dev.zerotermux.environment.ui.RuntimeProfileDetailPage
 import dev.zerotermux.environment.ui.RuntimeProfilesPage
 import dev.zerotermux.environment.ui.displayName
 import dev.zerotermux.fullbackup.FullBackupActions
-import dev.zerotermux.fullbackup.FullBackupState
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import dev.zerotermux.fullbackup.ui.FullBackupHost
 import dev.zerotermux.plugins.PluginSettingsRow
 import dev.zerotermux.plugins.ui.resolve
@@ -553,11 +554,29 @@ internal fun SettingsRoute(
             val unreadableSecrets by model.syncSecrets.unreadable.collectAsStateWithLifecycle()
             val keySyncEnabled by model.sync.keySyncEnabled.collectAsStateWithLifecycle()
             val autoSyncEnabled by model.sync.autoSyncEnabled.collectAsStateWithLifecycle()
-            // TEMPORARY: replace with the controller's state and actions (for example model.fullBackup)
-            // once it exists; until then the page shows the idle group and its actions do nothing.
+            val fullBackup = model.fullBackup
+            val fullBackupState by fullBackup.state.collectAsStateWithLifecycle()
+            val createPackage = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument("application/octet-stream"),
+                fullBackup::startExport,
+            )
+            val openPackage = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument(),
+                fullBackup::pickPackage,
+            )
             FullBackupHost(
-                state = FullBackupState.Idle,
-                actions = FullBackupActions({}, {}, {}, {}, {}, {}),
+                state = fullBackupState,
+                actions = FullBackupActions(
+                    onExport = { passphrase ->
+                        fullBackup.prepareExport(passphrase)
+                        createPackage.launch(fullBackup.exportFileName())
+                    },
+                    onPickPackage = { openPackage.launch(arrayOf("*/*")) },
+                    onImportPassphrase = fullBackup::submitPassphrase,
+                    onConfirmImport = fullBackup::confirmImport,
+                    onCancel = fullBackup::cancel,
+                    onDismiss = fullBackup::dismiss,
+                ),
                 modifier = modifier,
             ) { pageModifier, fullBackupItems ->
                 SyncSettingsPage(

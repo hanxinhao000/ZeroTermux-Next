@@ -385,6 +385,8 @@
     <string name="session_ended">会话已结束</string>
     <string name="notification_channel_sessions">终端会话</string>
     <string name="notification_channel_installs">环境下载</string>
+    <string name="notification_channel_full_backup">完整数据包</string>
+    <string name="full_backup_notification">正在处理完整数据包</string>
     <plurals name="sessions_running">
         <item quantity="other">%d 个会话正在运行</item>
     </plurals>

@@ -275,6 +275,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val rootfsInstalls = RootfsInstalls.installer(application)
     /** The process-wide key store the SSH backend and the sync engine share. */
     val sshKeys = SshKeyStore.shared(application)
+
+    /** The full data package; process-wide because its work must outlive this screen. */
+    val fullBackup = FullBackupController.get(application)
     /**
      * Who may reach the app from outside (MCP services and remote access) and the templates
      * they share: the running access server's own stores, so an edit here is what it serves.

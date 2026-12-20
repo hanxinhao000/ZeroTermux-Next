@@ -279,8 +279,14 @@ internal class FullBackupEntry(
     val modifiedSeconds: Long,
     /** Byte length of a regular file; 0 for the other types. */
     val size: Long = 0,
-    /** Target of a symbolic link; null for the other types. */
+    /**
+     * Target of a symbolic link, or the archive path of the first name of a hard link; null for
+     * the other types.
+     */
     val linkTarget: String? = null,
+    /** Device numbers of a character or block device; 0 for the other types. */
+    val deviceMajor: Int = 0,
+    val deviceMinor: Int = 0,
     /** Opens a regular file's content. Must yield exactly [size] bytes. */
     val open: () -> InputStream = { error("only regular files have content") },
 ) {
@@ -289,13 +295,24 @@ internal class FullBackupEntry(
         require(modifiedSeconds >= 0) { "modification times before 1970 are not archived" }
         when (type) {
             FullBackupEntryType.File -> require(size >= 0 && linkTarget == null)
-            FullBackupEntryType.Directory -> require(size == 0L && linkTarget == null)
+            FullBackupEntryType.Directory, FullBackupEntryType.Fifo ->
+                require(size == 0L && linkTarget == null)
+            FullBackupEntryType.CharDevice, FullBackupEntryType.BlockDevice ->
+                require(size == 0L && linkTarget == null && deviceMajor >= 0 && deviceMinor >= 0)
             FullBackupEntryType.Symlink -> require(size == 0L && !linkTarget.isNullOrEmpty())
+            FullBackupEntryType.Hardlink -> {
+                require(size == 0L && !linkTarget.isNullOrEmpty())
+                FullBackupPaths.requireSafe(linkTarget!!)
+            }
         }
     }
 }
 
-internal enum class FullBackupEntryType { File, Directory, Symlink }
+/**
+ * Sockets are not an entry type: they are runtime objects the program re-creates, the same as
+ * tar leaves them out. Hard links, devices and named pipes only occur in trees read through su.
+ */
+internal enum class FullBackupEntryType { File, Directory, Symlink, Hardlink, CharDevice, BlockDevice, Fifo }
 
 internal data class FullBackupSummary(val entries: Int, val plainBytes: Long, val sha256: String)
 

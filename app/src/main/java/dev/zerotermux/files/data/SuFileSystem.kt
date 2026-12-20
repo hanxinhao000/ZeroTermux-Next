@@ -1048,7 +1048,7 @@ internal object ProcessSuCommandRunner : SuCommandRunner {
         }
     }
 
-    private fun startProcess(spec: LaunchSpec): Process? = try {
+    internal fun startProcess(spec: LaunchSpec): Process? = try {
         ProcessBuilder(listOf(spec.executable) + spec.arguments).apply {
             environment().clear()
             environment().putAll(spec.environment)

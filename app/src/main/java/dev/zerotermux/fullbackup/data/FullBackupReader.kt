@@ -34,18 +34,36 @@ internal class FullBackupReader(private val currentAppVersion: String) {
     fun inspect(input: InputStream): FullBackupHeader = readFullBackupPrefix(input, currentAppVersion).header
 
     fun restore(input: InputStream, passphrase: String, staging: Path): FullBackupRestoreSummary {
+        val tree = TreeRestorer(staging)
+        return restore(input, passphrase, object : EntrySink {
+            override fun accept(header: TarHeader, tar: TarReader) = tree.restore(header, tar)
+            override fun finish() = tree.finish()
+        })
+    }
+
+    /**
+     * Restores through [sink], which decides where each entry goes. [EntrySink.finish] runs
+     * only after the trailer and checksum are verified, so a sink applies nothing final before then.
+     * [onProgress] receives the uncompressed archive bytes read so far.
+     */
+    fun restore(
+        input: InputStream,
+        passphrase: String,
+        sink: EntrySink,
+        onProgress: (Long) -> Unit = {},
+    ): FullBackupRestoreSummary {
         val prefix = readFullBackupPrefix(input, currentAppVersion)
         val header = prefix.header
         val key = FullBackupCipher.deriveKey(passphrase, header.salt, header.iterations)
         val plain = ChunkDecryptor(input, key, header.noncePrefix, prefix.raw)
         val tapped = DigestingInputStream(plain, MessageDigest.getInstance("SHA-256"))
         val tar = TarReader(tapped)
-        val tree = TreeRestorer(staging)
         var entries = 0
         while (true) {
             val entry = tar.next() ?: break
-            tree.restore(entry, tar)
+            sink.accept(entry, tar)
             entries++
+            onProgress(tapped.count)
         }
         val tarBytes = tapped.count
         val sha256 = tapped.digestHex()
@@ -62,9 +80,17 @@ internal class FullBackupReader(private val currentAppVersion: String) {
         if (tapped.read() >= 0) {
             throw FullBackupException(FullBackupFailure.Damaged, "the package has data after its trailer")
         }
-        tree.finish()
+        sink.finish()
         return FullBackupRestoreSummary(header, entries, tarBytes)
     }
+}
+
+/** Receives each archive entry in order; [accept] must consume the entry's content from [TarReader]. */
+internal interface EntrySink {
+    fun accept(header: TarHeader, tar: TarReader)
+
+    /** Called once after the whole archive verified. */
+    fun finish()
 }
 
 /** Passes bytes through while folding the ones that belong to the tar stream into a digest. */
@@ -139,6 +165,22 @@ internal class TreeRestorer(private val root: Path) {
                 }
                 Files.createSymbolicLink(target, Paths.get(link))
             }
+            TarFormat.TYPE_HARDLINK -> {
+                val first = header.linkTarget
+                if (first.isNullOrEmpty()) {
+                    throw FullBackupException(FullBackupFailure.Damaged, "the hard link $path has no target")
+                }
+                // The first name was restored earlier in this tree; resolving it the same way
+                // keeps a link from reaching a file outside the restore directory.
+                val existing = resolveParents(FullBackupPaths.segments(first))
+                if (!Files.isRegularFile(existing, LinkOption.NOFOLLOW_LINKS)) {
+                    throw FullBackupException(FullBackupFailure.Damaged, "the hard link $path names a missing file")
+                }
+                Files.createLink(target, existing)
+            }
+            // A device or a named pipe can only be created by root; the router sends those
+            // through su, so one reaching this plain restorer means the package is inconsistent.
+            else -> throw FullBackupException(FullBackupFailure.Damaged, "$path needs root to restore")
         }
     }
 

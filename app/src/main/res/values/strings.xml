@@ -417,6 +417,8 @@
     <string name="session_ended">Session ended</string>
     <string name="notification_channel_sessions">Terminal sessions</string>
     <string name="notification_channel_installs">Environment downloads</string>
+    <string name="notification_channel_full_backup">Full data package</string>
+    <string name="full_backup_notification">Working on the full data package</string>
     <plurals name="sessions_running">
         <item quantity="one">%d session running</item>
         <item quantity="other">%d sessions running</item>

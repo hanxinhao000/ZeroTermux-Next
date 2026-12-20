@@ -13,8 +13,9 @@ import java.io.OutputStream
 
 /**
  * POSIX ustar with PAX extended records, written and read by hand because the JDK has no tar.
- * Only what a full package needs is supported: regular files, directories, and symbolic links.
- * Hard links and device or socket files are not archived; the caller decides what to do with them.
+ * Only what a full package needs is supported: regular files, directories, symbolic links, hard
+ * links, character and block devices and named pipes. Sockets are runtime objects and are never
+ * archived.
  * Names, link targets, sizes and IDs that do not fit the ustar fields go into a PAX record, so
  * long paths and large files round-trip instead of being truncated.
  */
@@ -27,8 +28,14 @@ internal object TarFormat {
     const val MAX_PAX_BYTES = 64 * 1024
 
     val TYPE_FILE: Byte = '0'.code.toByte()
+    val TYPE_HARDLINK: Byte = '1'.code.toByte()
     val TYPE_SYMLINK: Byte = '2'.code.toByte()
+    val TYPE_CHAR: Byte = '3'.code.toByte()
+    val TYPE_BLOCK: Byte = '4'.code.toByte()
     val TYPE_DIRECTORY: Byte = '5'.code.toByte()
+    val TYPE_FIFO: Byte = '6'.code.toByte()
+    /** Largest device number the ustar octal fields hold. */
+    const val MAX_DEVICE = 0x1FFFFF
     val TYPE_PAX: Byte = 'x'.code.toByte()
     val TYPE_GLOBAL_PAX: Byte = 'g'.code.toByte()
 
@@ -68,6 +75,13 @@ internal class TarWriter(private val out: OutputStream) {
             FullBackupEntryType.File -> TarFormat.TYPE_FILE
             FullBackupEntryType.Directory -> TarFormat.TYPE_DIRECTORY
             FullBackupEntryType.Symlink -> TarFormat.TYPE_SYMLINK
+            FullBackupEntryType.Hardlink -> TarFormat.TYPE_HARDLINK
+            FullBackupEntryType.CharDevice -> TarFormat.TYPE_CHAR
+            FullBackupEntryType.BlockDevice -> TarFormat.TYPE_BLOCK
+            FullBackupEntryType.Fifo -> TarFormat.TYPE_FIFO
+        }
+        require(entry.deviceMajor <= TarFormat.MAX_DEVICE && entry.deviceMinor <= TarFormat.MAX_DEVICE) {
+            "a device number does not fit ustar"
         }
         writeHeader(
             name = name,
@@ -78,6 +92,8 @@ internal class TarWriter(private val out: OutputStream) {
             gid = entry.gid,
             size = if (size > TarFormat.MAX_OCTAL_SIZE) 0 else size,
             mtime = entry.modifiedSeconds,
+            deviceMajor = entry.deviceMajor,
+            deviceMinor = entry.deviceMinor,
         )
         if (entry.type == FullBackupEntryType.File) {
             copyContent(entry, size)
@@ -91,6 +107,8 @@ internal class TarWriter(private val out: OutputStream) {
     }
 
     private fun copyContent(entry: FullBackupEntry, size: Long) {
+        // An empty file needs no read, and a mode-000 placeholder cannot be opened.
+        if (size == 0L) return
         entry.open().use { input ->
             val buffer = ByteArray(64 * 1024)
             var remaining = size
@@ -114,6 +132,8 @@ internal class TarWriter(private val out: OutputStream) {
         gid: Int,
         size: Long,
         mtime: Long,
+        deviceMajor: Int = 0,
+        deviceMinor: Int = 0,
     ) {
         val block = ByteArray(TarFormat.BLOCK)
         putString(block, 0, 100, name)
@@ -127,8 +147,8 @@ internal class TarWriter(private val out: OutputStream) {
         putString(block, 157, 100, linkName)
         "ustar\u0000".toByteArray(Charsets.US_ASCII).copyInto(block, 257)
         "00".toByteArray(Charsets.US_ASCII).copyInto(block, 263)
-        putOctal(block, 329, 8, 0)
-        putOctal(block, 337, 8, 0)
+        putOctal(block, 329, 8, deviceMajor.toLong())
+        putOctal(block, 337, 8, deviceMinor.toLong())
         var sum = 0L
         for (b in block) sum += b.toInt() and 0xFF
         // Six octal digits, a NUL, then a space: the layout ustar readers expect.
@@ -187,6 +207,8 @@ internal class TarHeader(
     val size: Long,
     val modifiedSeconds: Long,
     val linkTarget: String?,
+    val deviceMajor: Int = 0,
+    val deviceMinor: Int = 0,
 )
 
 /**
@@ -218,7 +240,8 @@ internal class TarReader(private val input: InputStream) {
                 TarFormat.TYPE_GLOBAL_PAX -> {
                     skipContent(header.size)
                 }
-                TarFormat.TYPE_FILE, TarFormat.TYPE_DIRECTORY, TarFormat.TYPE_SYMLINK -> {
+                TarFormat.TYPE_FILE, TarFormat.TYPE_DIRECTORY, TarFormat.TYPE_SYMLINK, TarFormat.TYPE_HARDLINK,
+                TarFormat.TYPE_CHAR, TarFormat.TYPE_BLOCK, TarFormat.TYPE_FIFO -> {
                     val size = pax["size"]?.toLongOrNull() ?: header.size
                     val uid = pax["uid"]?.toIntOrNull() ?: header.uid
                     val gid = pax["gid"]?.toIntOrNull() ?: header.gid
@@ -231,6 +254,8 @@ internal class TarReader(private val input: InputStream) {
                         size = size,
                         modifiedSeconds = header.modifiedSeconds,
                         linkTarget = pax["linkpath"] ?: header.linkTarget,
+                        deviceMajor = header.deviceMajor,
+                        deviceMinor = header.deviceMinor,
                     )
                 }
                 else -> throw damaged("an archive entry has an unsupported type")
@@ -286,6 +311,8 @@ internal class TarReader(private val input: InputStream) {
             size = parseOctal(block, 124, 12),
             modifiedSeconds = parseOctal(block, 136, 12),
             linkTarget = readString(block, 157, 100),
+            deviceMajor = parseOctal(block, 329, 8).toInt(),
+            deviceMinor = parseOctal(block, 337, 8).toInt(),
         )
     }
 
@@ -319,6 +346,8 @@ internal class TarReader(private val input: InputStream) {
         val size: Long,
         val modifiedSeconds: Long,
         val linkTarget: String,
+        val deviceMajor: Int,
+        val deviceMinor: Int,
     )
 
     private fun damaged(message: String) =
