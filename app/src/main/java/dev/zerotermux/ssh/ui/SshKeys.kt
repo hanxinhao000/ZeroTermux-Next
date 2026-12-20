@@ -1,5 +1,6 @@
 package dev.zerotermux.ssh.ui
 
+import dev.zerotermux.common.AppDialog
 import dev.zerotermux.common.StoredDataUnreadableNotice
 import dev.zerotermux.common.rememberCopyConfirmation
 import androidx.compose.animation.animateContentSize
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -204,7 +204,7 @@ internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onF
 
     val passphraseUri = importUri
     if (passphraseUri != null) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { importUri = null; onFinished(null) },
             title = { Text(stringResource(R.string.ssh_passphrase_prompt)) },
             text = {
@@ -252,7 +252,7 @@ private fun GenerateKeyDialog(onDismiss: () -> Unit, onGenerate: (String, SshKey
     var type by rememberSaveable { mutableStateOf(SshKeyType.EcdsaP384) }
     // The passphrase must not end up in saved instance state, so it uses remember rather than rememberSaveable.
     var passphrase by remember { mutableStateOf("") }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ssh_key_generate)) },
         text = {
@@ -481,7 +481,7 @@ internal fun SshKeyDetailPage(
 
     if (renaming) {
         var name by rememberSaveable { mutableStateOf(key.name) }
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { renaming = false },
             title = { Text(stringResource(R.string.rename)) },
             text = {

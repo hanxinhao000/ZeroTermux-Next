@@ -25,9 +25,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ListItem
@@ -44,6 +42,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
+import dev.zerotermux.common.AppDialog
 import dev.zerotermux.common.SelectionMark
 import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.rowBleed
@@ -126,12 +125,11 @@ internal fun SshHostDialog(
         hosts.hasSameEndpoint(host?.id, endpoint, user, portNumber)
     val field = Modifier.fillMaxWidth()
 
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(if (host == null) R.string.add_ssh_host else R.string.edit_ssh_host)) },
         text = {
             Column(
-                modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // The port sits beside the address, so it is always in view and never needs a reveal step.
