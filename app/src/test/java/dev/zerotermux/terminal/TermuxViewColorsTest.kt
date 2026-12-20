@@ -44,10 +44,17 @@ class TermuxViewColorsTest {
     }
 
     @Test
-    fun paletteStaysSixteenWithoutOverrides() {
+    fun otherEnvironmentsKeepTheSixteenAnsiColors() {
         val ansi = List(16) { 0xFF000000.toInt() or it }
         assertArrayEquals(ansi.toIntArray(), TermuxViewColors.palette(ansi, null))
-        assertArrayEquals(ansi.toIntArray(), TermuxViewColors.palette(ansi, TermuxViewStyle(cursorColor = 1)))
+    }
+
+    @Test
+    fun aTermuxSessionWithoutOverridesGetsXtermBackSoADroppedColorIsRestored() {
+        val ansi = List(16) { 0xFF000000.toInt() or it }
+        val palette = TermuxViewColors.palette(ansi, TermuxViewStyle(cursorColor = 1))
+        assertEquals(256, palette.size)
+        assertEquals(TermuxViewColors.xtermColor(100), palette[100])
     }
 
     @Test

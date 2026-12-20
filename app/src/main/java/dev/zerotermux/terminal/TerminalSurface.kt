@@ -355,12 +355,12 @@ private const val TWO_FINGER_LANDING_MS = 120L
 /** termlib's own length of one cursor blink phase. */
 private const val CURSOR_BLINK_DEFAULT_MS = 500L
 
-/** The environment's font file as a typeface, or null when the system cannot read it as a font. */
-private fun loadTermuxFont(file: java.io.File): android.graphics.Typeface? = try {
-    android.graphics.Typeface.createFromFile(file)
-} catch (_: RuntimeException) {
-    null
-}
+/**
+ * The environment's font file as a typeface, or null when it is not a font: `createFromFile` would
+ * hand back the proportional system font for a broken file, which cannot hold the cell grid.
+ */
+private fun loadTermuxFont(file: java.io.File): android.graphics.Typeface? =
+    android.graphics.Typeface.Builder(file).build()
 
 /** Opens http/https links tapped in the terminal; other schemes are ignored to keep untrusted output safe. */
 private fun openTerminalUrl(context: Context, url: String) {

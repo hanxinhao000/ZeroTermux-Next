@@ -44,12 +44,13 @@ internal object TermuxViewColors {
     }
 
     /**
-     * The palette to give the emulator: the 16 ANSI colors alone when the file replaces nothing,
-     * otherwise all 256 with the file's entries over xterm's own, since libvterm takes entries
-     * above 15 as a whole range.
+     * The palette to give the emulator. A Termux session always gets all 256 entries, the file's
+     * over xterm's own, because libvterm keeps what the host set above entry 15: after the file
+     * drops a color, only writing xterm's value back restores it. Other sessions get the 16 ANSI
+     * colors alone.
      */
     fun palette(ansi: List<Int>, style: TermuxViewStyle?): IntArray {
-        if (style == null || style.palette.isEmpty()) return ansi.toIntArray()
+        if (style == null) return ansi.toIntArray()
         val all = IntArray(256)
         for (i in 0 until 16) all[i] = ansi[i]
         for (i in CUBE_START..255) all[i] = style.palette[i] ?: xtermColor(i)
