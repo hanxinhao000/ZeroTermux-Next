@@ -496,7 +496,11 @@ internal class FullBackupController private constructor(private val app: Applica
         private const val ARCHIVE_OVERHEAD = 1.06f
 
         /** Top-level names of the data directory left alone: the platform's, the system-rebuilt cache, and this feature's own. */
-        val DATA_RESERVED: Set<String> = setOf("lib", "code_cache", SwapRoot.CONTROL_NAME)
+        val DATA_RESERVED: Set<String> = setOf(
+            "lib", "code_cache", SwapRoot.CONTROL_NAME,
+            // Names the export documents still being written; restored, it would delete the package it came from.
+            "files/pending-export-documents",
+        )
         val EXTERNAL_RESERVED: Set<String> = setOf(SwapRoot.CONTROL_NAME)
 
         @Volatile

@@ -58,10 +58,10 @@ internal class FullBackupExporter(
     )
 
     fun plan(sources: FullBackupSources): Plan {
-        val data = DataTreeWalker(stat, sources.appUid, FullBackupLayout.DATA) { topName(it) in sources.dataExcludes }
+        val data = DataTreeWalker(stat, sources.appUid, FullBackupLayout.DATA) { it in sources.dataExcludes || topName(it) in sources.dataExcludes }
             .scan(sources.dataDir)
         val external = sources.externalDir?.let { dir ->
-            DataTreeWalker(stat, null, FullBackupLayout.EXTERNAL) { topName(it) in sources.externalExcludes }.scan(dir)
+            DataTreeWalker(stat, null, FullBackupLayout.EXTERNAL) { it in sources.externalExcludes || topName(it) in sources.externalExcludes }.scan(dir)
         }
         val suBytes = if (data.suRoots.isEmpty()) 0L else sources.su?.estimateBytes(sources.dataDir, data.suRoots) ?: 0L
         val manifest = FullBackupManifest(
@@ -101,9 +101,9 @@ internal class FullBackupExporter(
             }
         }
 
-        val dataTree = DataTreeWalker(stat, sources.appUid, FullBackupLayout.DATA) { topName(it) in sources.dataExcludes }
+        val dataTree = DataTreeWalker(stat, sources.appUid, FullBackupLayout.DATA) { it in sources.dataExcludes || topName(it) in sources.dataExcludes }
         val externalTree = sources.externalDir?.let {
-            DataTreeWalker(stat, null, FullBackupLayout.EXTERNAL) { topName(it) in sources.externalExcludes }
+            DataTreeWalker(stat, null, FullBackupLayout.EXTERNAL) { it in sources.externalExcludes || topName(it) in sources.externalExcludes }
         }
         var suArchive: SuArchive? = null
         try {

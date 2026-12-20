@@ -148,7 +148,7 @@ internal class FullBackupImporter(private val currentAppVersion: String) {
         private fun manifestRoots(known: FullBackupManifest) = known.suRoots.map { it.removePrefix(FullBackupLayout.DATA) }
 
         private fun requireUnreserved(relative: String, reserved: Set<String>) {
-            if (relative.substringBefore('/') in reserved) {
+            if (relative in reserved || relative.substringBefore('/') in reserved) {
                 throw FullBackupException(FullBackupFailure.UnsafeEntry, "an entry names a directory the app keeps")
             }
         }

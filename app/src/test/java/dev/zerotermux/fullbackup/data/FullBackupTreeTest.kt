@@ -412,6 +412,40 @@ class FullBackupTreeTest {
     }
 
     @Test
+    fun `an excluded relative path stays out of the package and cannot be planted by one`() {
+        unixOnly()
+        val data = temp.newFolder("relx").toPath()
+        Files.createDirectories(data.resolve("files"))
+        Files.write(data.resolve("files/pending"), "uri".toByteArray())
+        Files.write(data.resolve("files/keep"), "k".toByteArray())
+        val sources = FullBackupSources(
+            "dev.zerotermux", "1.1.1", ownUid(), data, setOf("files/pending"), null, emptySet(),
+            FullBackupContents(0, 0, 0, 0, 0), null, null,
+        )
+        val plan = exporter.plan(sources)
+        val out = ByteArrayOutputStream()
+        exporter.write(sources, plan, out, passphrase, { _, _ -> }, { false })
+        val staging = temp.newFolder("relx-restore").toPath()
+        importer.restore(
+            ByteArrayInputStream(out.toByteArray()), passphrase, staging, null, null, checks = { },
+            dataReserved = emptySet(), externalReserved = emptySet(), onProgress = { }, isCancelled = { false },
+        )
+        assertTrue(Files.exists(staging.resolve("files/keep")))
+        assertFalse(Files.exists(staging.resolve("files/pending")))
+        // A package that carries it anyway is refused.
+        val planted = packageOf(manifest(), listOf(dir("data/files"), fileEntry("data/files/pending", "x")))
+        try {
+            importer.restore(
+                ByteArrayInputStream(planted), passphrase, temp.newFolder("relx-planted").toPath(), null, null, checks = { },
+                dataReserved = setOf("files/pending"), externalReserved = emptySet(), onProgress = { }, isCancelled = { false },
+            )
+            fail("planted")
+        } catch (e: FullBackupException) {
+            assertEquals(FullBackupFailure.UnsafeEntry, e.failure)
+        }
+    }
+
+    @Test
     fun `an import with root data and no su is refused before anything is written`() {
         val package_ = packageOf(manifest(suRoots = listOf("data/files")), listOf(fileEntry("data/files/x", "1")))
         val staging = temp.newFolder("nosu").toPath()
