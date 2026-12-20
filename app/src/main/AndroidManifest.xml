@@ -32,8 +32,8 @@
         android:maxSdkVersion="29" />
 
     <!-- Signature permission for the plugins this app signs: the plugin file provider, the file
-         release receiver. Other apps cannot hold it, so they cannot reach
-         the environment's files through them. -->
+         release receiver and the socket service of termux-api calls. Other apps cannot hold it, so
+         they cannot reach the environment's files through them. -->
     <permission
         android:name="dev.zerotermux.permission.PLUGIN_FILES"
         android:protectionLevel="signature" />
@@ -173,6 +173,12 @@
              files of a lease, and the grants of that lease are revoked. -->
         <receiver
             android:name=".environment.data.TermuxFileReleaseReceiver"
+            android:exported="true"
+            android:permission="dev.zerotermux.permission.PLUGIN_FILES" />
+        <!-- The Termux:API plugin binds it to receive the sockets of a termux-api call; only plugins
+             signed with this app's key hold the permission. -->
+        <service
+            android:name=".plugins.data.PluginApiSocketService"
             android:exported="true"
             android:permission="dev.zerotermux.permission.PLUGIN_FILES" />
         <service

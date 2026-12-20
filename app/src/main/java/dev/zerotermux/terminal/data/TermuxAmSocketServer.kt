@@ -13,6 +13,7 @@ import android.system.ErrnoException
 import android.system.Os
 import android.util.Log
 import androidx.core.content.ContextCompat
+import dev.zerotermux.environment.data.TermuxApiSocketBrokers
 import dev.zerotermux.environment.data.TermuxFileBroker
 import dev.zerotermux.environment.data.TermuxFileBrokers
 import dev.zerotermux.environment.data.termuxEnvDir
@@ -74,8 +75,9 @@ internal fun planAmLine(
 
 /**
  * Runs one command line from the environment whose directory is [environmentDir]. File arguments
- * go through the file broker first; the guest's home is the working directory the broker sees,
- * since the socket does not carry the client's own.
+ * go through the file broker first, then a termux-api call to a plugin gets its socket lease; the
+ * guest's home is the working directory the broker sees, since the socket does not carry the
+ * client's own.
  */
 internal fun runAmLine(
     context: Context,
@@ -84,8 +86,12 @@ internal fun runAmLine(
     mapArguments: (List<String>) -> List<String>,
 ): AmResult {
     val broker = TermuxFileBrokers.get(context)
+    val sockets = TermuxApiSocketBrokers.get(context)
     return when (val plan = planAmLine(line, mapArguments) { args ->
-        broker.forward(args, environmentDir, "$GUEST_FILES_DIR/home")
+        when (val files = broker.forward(args, environmentDir, "$GUEST_FILES_DIR/home")) {
+            is TermuxFileBroker.Forwarded.Ready -> sockets.forward(files.args, environmentDir)
+            is TermuxFileBroker.Forwarded.Refused -> files
+        }
     }) {
         is AmLinePlan.Done -> plan.result
         is AmLinePlan.Run -> executeAm(context, plan.command)
