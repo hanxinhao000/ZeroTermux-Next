@@ -51,6 +51,8 @@ internal class FullBackupReader(private val currentAppVersion: String) {
         passphrase: String,
         sink: EntrySink,
         onProgress: (Long) -> Unit = {},
+        /** Called when the last entry is read: from here the trailer, the checksum and the sink's own finishing remain. */
+        onVerifying: () -> Unit = {},
     ): FullBackupRestoreSummary {
         val prefix = readFullBackupPrefix(input, currentAppVersion)
         val header = prefix.header
@@ -65,6 +67,7 @@ internal class FullBackupReader(private val currentAppVersion: String) {
             entries++
             onProgress(tapped.count)
         }
+        onVerifying()
         val tarBytes = tapped.count
         val sha256 = tapped.digestHex()
 

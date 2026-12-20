@@ -61,11 +61,15 @@ internal object ChrootLaunch {
         val body = script.trimEnd('\n').removePrefix("exec ")
         val dir = shellQuote(directory)
         val ref = shellQuote(reference)
-        return body + "\n" +
+        // The braces make the shell parse the whole block before it runs anything, so the command's
+        // standard input starts right after the block: without them the shell would read these
+        // lines one at a time and the command would swallow them, along with the plugin's request.
+        return "{\n" + body + "\n" +
             "s=\$?\n" +
             "chown -hR \"\$(stat -c %u:%g $ref)\" -- $dir\n" +
             "chcon -hR \"\$(ls -dZ -- $ref | awk '{print \$1}')\" -- $dir\n" +
-            "exit \$s\n"
+            "exit \$s\n" +
+            "}\n"
     }
 
     /**

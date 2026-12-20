@@ -748,6 +748,15 @@ class FullBackupTreeTest {
     }
 
     @Test
+    fun `only a chroot rootfs keeps the owners the package recorded`() {
+        assertTrue(keepsRecordedOwner("files/environments/5/rootfs"))
+        assertFalse(keepsRecordedOwner("files/environments/5/.root-used"))
+        assertFalse(keepsRecordedOwner("files/plugin-data/p/hooks.log"))
+        assertFalse(keepsRecordedOwner("files/environments/5/rootfs/etc"))
+        assertFalse(keepsRecordedOwner("files/environments/5/rootfs2"))
+    }
+
+    @Test
     fun `no journal means nothing to switch`() {
         val root = SwapRoot(temp.newFolder("nj").toPath())
         assertFalse(DataSwap(listOf(root)).hasJournal())

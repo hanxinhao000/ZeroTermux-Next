@@ -68,10 +68,11 @@ internal class FullBackupImporter(private val currentAppVersion: String) {
         externalReserved: Set<String>,
         onProgress: (done: Long) -> Unit,
         isCancelled: () -> Boolean,
+        onVerifying: () -> Unit = {},
     ): RestoredPackage {
         val router = RouterSink(dataStaging, externalStaging, su, checks, dataReserved, externalReserved, isCancelled)
         try {
-            val summary = reader.restore(input, passphrase, router, onProgress)
+            val summary = reader.restore(input, passphrase, router, onProgress, onVerifying)
             return RestoredPackage(summary, router.requireManifest(), router.secrets)
         } catch (e: Throwable) {
             router.abort()

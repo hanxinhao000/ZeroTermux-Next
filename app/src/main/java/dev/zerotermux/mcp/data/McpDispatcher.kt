@@ -76,6 +76,12 @@ internal class McpDispatcher(
         if (!caller.effectivePermission.allows(tool.zone, tool.level, target)) {
             return McpToolCall.Done(McpToolResult.Err(McpToolError.PermissionDenied).toCallResultJson())
         }
+        val maintenance = backend.maintenance()
+        if (maintenance != null && tool.annotations?.optBoolean("readOnlyHint") != true) {
+            return McpToolCall.Done(
+                McpToolResult.Err(McpToolError.Failed(McpFailReason.Busy, maintenance)).toCallResultJson(),
+            )
+        }
         val result = try {
             tool.call(ctx)
         } catch (ce: CancellationException) {

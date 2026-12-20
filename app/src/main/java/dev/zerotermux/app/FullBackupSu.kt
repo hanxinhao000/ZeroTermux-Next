@@ -125,6 +125,7 @@ internal class FullBackupSu(private val context: Context) : SuArchiveSource, SuA
             // by the app, carries the right context, so it is copied onto each extracted subtree.
             "ctx=\$(ls -dZ -- ${ChrootLaunch.shellQuote(base.toString())} | awk '{print \$1}')\n" +
             "chcon -hR \"\$ctx\" -- ${roots.joinToString(" ") { ChrootLaunch.shellQuote(it) }} >&2 || echo 'chcon failed' >&2\n" +
+            handBack(base, roots) +
             "exit \$rc\n" +
             "}\n"
         val spec = ChrootLaunch.suScriptSpec(paths, script)
@@ -171,6 +172,17 @@ internal class FullBackupSu(private val context: Context) : SuArchiveSource, SuA
             if (result.exitCode != 0) throw FullBackupSuException("link times failed: ${result.stderr.take(300)}", mountsRemain = false)
         }
     }
+
+    /**
+     * Only a chroot environment's rootfs keeps the owners the package recorded; anything else root
+     * wrote into the app's data (a marker file, a log) belongs to the app again, as it must on a
+     * fresh install where no root session ever ran.
+     */
+    private fun handBack(base: Path, roots: List<String>): String =
+        roots.filterNot(::keepsRecordedOwner).joinToString("") { root ->
+            "chown -hR \"\$(stat -c %u:%g ${ChrootLaunch.shellQuote(base.toString())})\" -- ${ChrootLaunch.shellQuote(root)} >&2 " +
+                "|| echo 'chown failed' >&2\n"
+        }
 
     /** The roots, one per line, in a file under the data directory's own scratch folder where su can read it. */
     private fun writeList(base: Path, roots: List<String>): File {

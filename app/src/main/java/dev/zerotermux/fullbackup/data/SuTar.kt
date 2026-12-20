@@ -33,6 +33,15 @@ internal interface SuArchiveSource {
     fun open(base: Path, roots: List<String>): SuArchive
 }
 
+private val ROOTFS_ROOT = Regex("^files/environments/[^/]+/rootfs$")
+
+/**
+ * Whether a restored root-owned subtree keeps the owners the package recorded. Only a chroot
+ * environment's rootfs does: its files belong to guest users. Anything else root wrote into the
+ * app's own data goes back to the app.
+ */
+internal fun keepsRecordedOwner(root: String): Boolean = ROOTFS_ROOT.matches(root)
+
 /** A root `tar -x` that writes into [base]; the stream is closed by [finish]. */
 internal interface SuArchiveSink {
     val output: OutputStream
