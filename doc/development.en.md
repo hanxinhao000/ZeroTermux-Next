@@ -93,7 +93,6 @@ The corpus lives in `app/src/test/resources/plugin-compat/`: `official/` holds t
 | `dev.zerotermux.locale` | 1.0.3 | debian, alpine, arch, fedora, rocky, openeuler, opensuse, void; ubuntu and kali match debian through `ID_LIKE` | PRoot, ruri chroot; the manifest says it does not appear in Termux or chroot-ng |
 | `dev.zerotermux.mirrors` | 1.2.1 | termux, debian, ubuntu, kali, alpine, arch, fedora, rocky, openeuler, opensuse, void | All four |
 | `dev.zerotermux.shell` | 1.0.1 | The manifest omits `environments`, so every environment | All four |
-| `dev.zerotermux.termux-config` | 1.0.1 | The manifest omits `environments`, so every environment | All four |
 | `dev.zerotermux.test.everything` and `dev.zerotermux.test.dependency` | 1.0.0 | The manifest omits `environments`, so every environment; the two are installed together | All four |
 
 The runtime columns follow these rules. An environment running under PRoot, chroot-ng, or ruri chroot matches the manifest by the `ID` and `ID_LIKE` values in its `/etc/os-release`. The Termux environment corresponds only to the `termux` row. chroot-ng supports AArch64 only, so its column needs an arm64 device. A "not applicable" cell comes from the manifest and is not a skipped test. A cell that cannot be built, for example when an environment for that distribution cannot be created under that runtime, must state the reason in the record.
@@ -147,25 +146,9 @@ A checked cell means that the common steps and the plugin-specific steps have bo
 | opensuse | ☐ | ☐ | ☐ | Not applicable |
 | void | ☐ | ☐ | ☐ | Not applicable |
 
-#### dev.zerotermux.termux-config
-
-| Environment | PRoot | chroot-ng | ruri chroot | Termux |
-| --- | --- | --- | --- | --- |
-| termux | Not applicable | Not applicable | Not applicable | ☐ |
-| debian | ☐ | ☐ | ☐ | Not applicable |
-| ubuntu | ☐ | ☐ | ☐ | Not applicable |
-| kali | ☐ | ☐ | ☐ | Not applicable |
-| alpine | ☐ | ☐ | ☐ | Not applicable |
-| arch | ☐ | ☐ | ☐ | Not applicable |
-| fedora | ☐ | ☐ | ☐ | Not applicable |
-| rocky | ☐ | ☐ | ☐ | Not applicable |
-| openeuler | ☐ | ☐ | ☐ | Not applicable |
-| opensuse | ☐ | ☐ | ☐ | Not applicable |
-| void | ☐ | ☐ | ☐ | Not applicable |
-
 #### dev.zerotermux.test.everything and dev.zerotermux.test.dependency
 
-The combinations of the two regression plugins are the same as `dev.zerotermux.termux-config`, so they share one table. Install dependency first, then everything, and set the plugin secret `test-token` to any value on the plugin details page. The plugin-specific steps are in the table below.
+The two regression plugins share one table. Install dependency first, then everything, and set the plugin secret `test-token` to any value on the plugin details page. The plugin-specific steps are in the table below.
 
 | Environment | PRoot | chroot-ng | ruri chroot | Termux |
 | --- | --- | --- | --- | --- |
@@ -208,7 +191,6 @@ Each plugin also runs the operations below, in addition to the common steps.
 | `dev.zerotermux.mirrors` | In the "Mirror switcher" page, list the mirrors, measure them, and switch. | The package manager's source configuration points to the selected mirror, and the index update succeeds. | When the switch fails (for example the chosen mirror is unreachable), the reason is shown and the source configuration is byte-identical to its state before the switch. | No source configuration is written. |
 | `dev.zerotermux.mirrors` | Undo the last switch. | The source configuration returns to its content before the switch. | When the undo fails, the reason is shown and the source configuration keeps its current value. | No source configuration is written. |
 | `dev.zerotermux.shell` | In the "Default shell" panel, select a shell and save it. | A newly opened session uses the selected shell. A rootfs environment writes the login shell in `/etc/passwd` for the session user, and Termux writes `~/.termux/shell`. Open sessions are unchanged. | When the write fails (for example `/etc/passwd` is not writable), the reason is shown and the previous value is kept. | Nothing is written. |
-| `dev.zerotermux.termux-config` | Choose "Load terminal config" from the terminal menu. | After reading `~/.termux`, the confirmation dialog lists the key and color items to apply. After confirming, the terminal key row and colors update. The source files and skipped items are reported correctly. | A format error shows the file name and the starting line number. Only the file with the error is rejected, and valid entries in the other file can still be applied. | After cancelling the confirmation dialog, the terminal settings are unchanged. |
 | `dev.zerotermux.test.everything` | Run the terminal action "Host tour" and the environment action "Host file tour", then open the dashboard page and the form and list panels. | Each item returns the result listed in `regression/README.md`, including the correct result of the `echo` call into the dependency. | Without the notification permission, Host tour stops at `notify` and shows a permission prompt. | After cancelling the panels and file pickers, nothing has changed. |
 
 ### Records

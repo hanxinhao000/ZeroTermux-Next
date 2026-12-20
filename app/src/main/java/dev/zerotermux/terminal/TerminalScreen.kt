@@ -668,25 +668,8 @@ internal fun TerminalScreen(
             sendKeys(listOf(SessionModifierManager.CTRL, character.toString()))
             return true
         }
-        // The chords and shortcuts belong to a Termux setup: without a termux.properties nothing changes.
-        if (termuxProperties.sourcePath == null || termuxProperties.disableHardwareKeyboardShortcuts) return false
-        if (event.isCtrlPressed && event.isAltPressed) {
-            val ordered = tabs.sortedBy { it.number }
-            when {
-                event.key == Key.DirectionDown || character == 'n' -> switchSession(1)
-                event.key == Key.DirectionUp || character == 'p' -> switchSession(-1)
-                event.key == Key.DirectionRight -> showSessions = true
-                character == 'k' -> toggleKeyboard()
-                character == 'm' -> showMenu = true
-                character == 'c' -> onNew()
-                character == 'v' -> paste(current.key)
-                character == '+' || native.getUnicodeChar(android.view.KeyEvent.META_SHIFT_ON) == '+'.code ->
-                    onFontSize((fontSize + 1).coerceIn(TERMINAL_FONT_SIZES))
-                character == '-' -> onFontSize((fontSize - 1).coerceIn(TERMINAL_FONT_SIZES))
-                character in '1'..'9' -> ordered.getOrNull(character - '1')?.let { if (it.key != current.key) onSelect(it.key) }
-            }
-            return true
-        }
+        // shortcut.* only answers when the file wrote it: an unwritten key is null here.
+        if (termuxProperties.disableHardwareKeyboardShortcuts) return false
         if (event.isCtrlPressed) {
             val code = character.lowercaseChar().code
             when {
