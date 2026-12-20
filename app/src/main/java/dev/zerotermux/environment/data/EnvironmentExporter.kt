@@ -24,7 +24,6 @@ import dev.zerotermux.runtime.TERMUX_PREFIX
 import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.ChrootNgLaunch
 import dev.zerotermux.runtime.data.ProotLaunch
-import dev.zerotermux.runtime.data.TERMUX_INFO_JSON_ENTRY
 import dev.zerotermux.runtime.data.ZtLib
 import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.data.runtimePaths
@@ -37,9 +36,6 @@ import java.io.FilterOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.zip.GZIPOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -622,12 +618,11 @@ internal class EnvironmentExporter(
     /**
      * The package the original ZeroTermux writes: `tar -zcvf <time>.tar.gz /data/data/com.termux/files`
      * run in Termux, so every member sits under data/data/com.termux/files without a leading
-     * slash or "./", and the files tree carries usr/, home/ and xinhao_system.infoJson. PRoot's
-     * "/" cannot be listed under this bind layout, so tar cannot -C there; instead envDir is
-     * bound at the com.termux files dir and --transform restores the prefix. The info file
-     * names the environment the way the original app records it, and replaces this app's own
-     * manifest: the original restore ignores unknown members, but a package that differs from
-     * the original's is not the original's package.
+     * slash or "./". PRoot's "/" cannot be listed under this bind layout, so tar cannot -C
+     * there; instead envDir is bound at the com.termux files dir and --transform restores the
+     * prefix. Only usr/ and home/ go in: envDir also holds this app's own state (tcache, the
+     * installer's directory), and the original's restore keeps just those two anyway. Nothing
+     * this app needs to read back is added; the name is not part of the package.
      */
     private fun termuxPlan(environment: LinuxEnvironment, displayName: String): ExportPlan? {
         val envDir = termuxEnvDir(filesDir, environment.id)
@@ -635,10 +630,11 @@ internal class EnvironmentExporter(
         val home = File(envDir, "home")
         if (!usr.isDirectory || !home.isDirectory) return null
         if (!File(usr, "bin/tar").isFile) return null
-        val info = File(envDir, TERMUX_INFO_JSON_ENTRY.substringAfterLast('/'))
-        info.writeText(termuxInfoJson(displayName, System.currentTimeMillis()))
         val prefix = TERMUX_FILES.removePrefix("/")
+        // Both helper binds (the zt.sh library and the su wrappers) are PRoot mount points in
+        // opt/zerotermux; the original's package never held them, so the whole directory stays out.
         val guestLibExclude = ZtLib.guestDir(termux = true).removePrefix("$TERMUX_FILES/")
+            .removeSuffix("/lib")
         val spec = ProotLaunch.termuxLaunch(
             paths = paths,
             termuxDir = envDir.path,
@@ -647,14 +643,13 @@ internal class EnvironmentExporter(
                 "--exclude=$guestLibExclude",
                 "--transform", "s,^usr,$prefix/usr,",
                 "--transform", "s,^home,$prefix/home,",
-                "--transform", "s,^${info.name},$prefix/${info.name},",
                 "-cf", "-",
-                "-C", TERMUX_FILES, "usr", "home", info.name,
+                "-C", TERMUX_FILES, "usr", "home",
             ),
             extraEnv = emptyMap(),
             binds = listOf(ChrootBind(envDir.path, TERMUX_FILES)),
         )
-        return ExportPlan(spec, listOf(info), ExportCodec.Gzip)
+        return ExportPlan(spec, emptyList(), ExportCodec.Gzip)
     }
 
     private fun readStderrHead(stderr: File): String? = try {
@@ -833,34 +828,6 @@ internal fun distroManifestJson(
     .put("createdAt", createdAt)
     .put("appVersion", appVersion)
     .toString()
-
-/**
- * xinhao_system.infoJson as the original app writes it for the active system: Gson of
- * {systemName, dir, time} with the time as "yyyy-MM-dd HH:mm:ss" in the device's zone.
- */
-internal fun termuxInfoJson(name: String, createdAt: Long): String {
-    val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date(createdAt))
-    return "{\"systemName\":${gsonString(name)},\"dir\":${gsonString(TERMUX_FILES)},\"time\":${gsonString(time)}}"
-}
-
-/** A JSON string spelled like Gson's default (HTML-safe) writer: the original app's file is byte-for-byte that. */
-private fun gsonString(value: String): String {
-    val out = StringBuilder("\"")
-    for (c in value) {
-        when {
-            c == '"' -> out.append("\\\"")
-            c == '\\' -> out.append("\\\\")
-            c == '\n' -> out.append("\\n")
-            c == '\r' -> out.append("\\r")
-            c == '\t' -> out.append("\\t")
-            c == '\b' -> out.append("\\b")
-            c == '\u000c' -> out.append("\\f")
-            c < ' ' || c in "<>&='\u2028\u2029" -> out.append("\\u%04x".format(c.code))
-            else -> out.append(c)
-        }
-    }
-    return out.append('"').toString()
-}
 
 /** What the export package is compressed with: the original ZeroTermux restores only gzip, bzip2 and xz. */
 internal enum class ExportCodec {
