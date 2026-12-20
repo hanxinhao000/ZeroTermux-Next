@@ -833,12 +833,26 @@ GIT_SOURCE_BUILD = {
         "ldflags": ["-Wl,-z,max-page-size=16384", "-static-libstdc++"],
         "output": "libjni_cb_term.so",
         "elf": "shared",
+        # The same sources built for the host JVM, so the unit tests can run
+        # termlib's libvterm against the official emulator (see build_host_shared).
+        "host_output": "app/build/termlib-host/",
         # The app compiles termlib's Kotlin sources and merges its resources
         # itself; prepare copies the patched tree into this gitignored dir.
         "sources_out": {
             "java": "lib/src/main/java",
             "res": "lib/src/main/res",
             "dest": "app/build/upstream-src/termlib",
+        },
+    },
+    # Source-only reference for the JVM parity tests: nothing is compiled or
+    # packaged, prepare only copies the emulator's Java sources for the unit-test
+    # source set (no NDK needed).
+    "termux-app": {
+        "tool": "sources",
+        "arches": [],
+        "sources_out": {
+            "java": "terminal-emulator/src/main/java",
+            "dest": "app/build/upstream-src/termux-app-emulator",
         },
     },
     "quickjs-ng": {
@@ -1163,6 +1177,64 @@ def build_clang_source(src_dir, clang, arch, spec, name):
     return binary
 
 
+def build_host_shared(src_dir, spec, name):
+    """Build the shared library for the host JVM that the unit tests load.
+
+    Same C and C++ sources as the Android build, compiled with the host
+    compiler against this JDK's JNI headers. The Android-only libraries are
+    left out; Terminal.cpp selects its logging by __ANDROID__ itself.
+    """
+    cc = os.environ.get("CC") or shutil.which("clang") or shutil.which("cc")
+    cxx = os.environ.get("CXX") or shutil.which("clang++") or shutil.which("c++")
+    javac = shutil.which("javac")
+    if not cc or not cxx:
+        fail(f"{name}: host build needs a C and a C++ compiler (clang/cc and clang++/c++)")
+    java_home = os.environ.get("JAVA_HOME")
+    if not java_home:
+        if not javac:
+            fail(f"{name}: host build needs JAVA_HOME or javac on PATH for the JNI headers")
+        java_home = str(Path(os.path.realpath(javac)).parents[1])
+    jni_include = Path(java_home) / "include"
+    platform = {"darwin": "darwin", "linux": "linux", "win32": "win32"}.get(sys.platform)
+    if platform is None or not jni_include.is_dir():
+        fail(f"{name}: no JNI headers under {jni_include} for platform {sys.platform}")
+    c_sources = glob_sources(src_dir, name, spec["sources"])
+    cpp_sources = glob_sources(src_dir, name, spec["cpp_sources"])
+    build_dir = src_dir / "build" / "host"
+    build_dir.mkdir(parents=True, exist_ok=True)
+    common = [
+        "-O2", "-DNDEBUG", "-w", "-fPIC",
+        *(f"-D{define}" for define in spec.get("defines", [])),
+        *(f"-I{src_dir / include}" for include in spec.get("includes", [])),
+        f"-I{jni_include}", f"-I{jni_include / platform}",
+    ]
+    objects = []
+    for index, source in enumerate(c_sources):
+        obj = build_dir / f"{source.stem}.{index}.o"
+        result = subprocess.run([cc, *common, "-c", str(source), "-o", str(obj)], cwd=src_dir)
+        if result.returncode != 0:
+            fail(f"{cc} exited with status {result.returncode} for host build: {source.name}")
+        objects.append(obj)
+    for index, source in enumerate(cpp_sources):
+        obj = build_dir / f"{source.stem}.cpp{index}.o"
+        cmd = [cxx, *common, "-std=c++17", "-c", str(source), "-o", str(obj)]
+        result = subprocess.run(cmd, cwd=src_dir)
+        if result.returncode != 0:
+            fail(f"{cxx} exited with status {result.returncode} for host build: {source.name}")
+        objects.append(obj)
+    # The JVM looks for the platform's own file name (libX.dylib on macOS), so the output
+    # follows sys.platform; the folder is what the Gradle test task points java.library.path at.
+    host_dir = ROOT / spec["host_output"]
+    host_out = host_dir / ("libjni_cb_term.dylib" if sys.platform == "darwin" else "libjni_cb_term.so")
+    host_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [cxx, "-shared", "-o", str(host_out), *(str(obj) for obj in objects)]
+    result = subprocess.run(cmd, cwd=src_dir)
+    if result.returncode != 0:
+        fail(f"{cxx} exited with status {result.returncode} linking the host library")
+    print(f"{name}: host library for the unit tests at {host_out.relative_to(ROOT)}")
+    return host_out
+
+
 def build_shared_source(src_dir, clang, clangxx, arch, spec, name):
     """Compile [spec]'s C sources with clang and C++ sources with clang++
     into one shared library below build/<arch>/."""
@@ -1346,8 +1418,10 @@ def emit_source_outputs(name, src_dir, emit):
         fail(f"{name}: unsafe sources_out dest {emit['dest']!r}")
     target = ROOT / dest
     java_src = src_dir / emit["java"]
-    res_src = src_dir / emit["res"]
+    res_src = src_dir / emit["res"] if "res" in emit else None
     for label, src in (("java", java_src), ("res", res_src)):
+        if src is None:
+            continue
         if not src.is_dir():
             fail(f"{name}: sources_out {label} path {src} is not a directory")
     if target.exists():
@@ -1356,7 +1430,8 @@ def emit_source_outputs(name, src_dir, emit):
         except OSError as error:
             fail(f"cannot clean {target}: {error}")
     shutil.copytree(java_src, target / "java")
-    shutil.copytree(res_src, target / "res")
+    if res_src is not None:
+        shutil.copytree(res_src, target / "res")
     # Upstream uses region-qualified or modern ISO codes (values-zh-rCN, values-id) while
     # the app packages values-zh and values-in and filters qualifiers via resourceConfigurations.
     for old_qual, new_qual in (("values-zh-rCN", "values-zh"), ("values-id", "values-in")):
@@ -1365,8 +1440,9 @@ def emit_source_outputs(name, src_dir, emit):
         if src_qual.is_dir() and not dst_qual.exists():
             src_qual.rename(dst_qual)
     kotlin = len(list((target / "java").rglob("*.kt")))
-    resources = len(list((target / "res").rglob("*.xml")))
-    print(f"{name}: emitted {kotlin} Kotlin sources and {resources} resource files to {dest}")
+    java = len(list((target / "java").rglob("*.java")))
+    resources = len(list((target / "res").rglob("*.xml"))) if res_src is not None else 0
+    print(f"{name}: emitted {kotlin} Kotlin and {java} Java sources and {resources} resource files to {dest}")
 
 
 def prepare_git_source(reg):
@@ -1384,9 +1460,11 @@ def prepare_git_source(reg):
             "add its layout when registering it"
         )
     # The NDK is checked before downloading so a missing toolchain fails fast.
-    ndk = find_ndk()
-    clang = find_clang(ndk)
-    clangxx = find_clangxx(ndk)
+    source_only = GIT_SOURCE_BUILD[name]["tool"] == "sources"
+    if not source_only:
+        ndk = find_ndk()
+        clang = find_clang(ndk)
+        clangxx = find_clangxx(ndk)
     repo = github_repo(reg["source"])
     tarball = download(
         codeload_tarball_url(repo, commit),
@@ -1398,7 +1476,14 @@ def prepare_git_source(reg):
     spec = GIT_SOURCE_BUILD[name]
     if spec.get("sources_out"):
         emit_source_outputs(name, src_dir, spec["sources_out"])
+    if source_only:
+        if reg.get("outputs"):
+            fail(f"{name}: a source-only upstream cannot declare outputs")
+        print(f"{name} {reg.get('version', '')} ({commit[:12]}) sources emitted, nothing compiled")
+        return
     binaries = build_git_source(src_dir, clang, clangxx, name, reg.get("version", ""))
+    if spec.get("host_output"):
+        build_host_shared(src_dir, spec, name)
     by_arch = {}
     for output in reg.get("outputs", []):
         by_arch.setdefault(output_arch(output), []).append(output)

@@ -241,11 +241,26 @@ android {
             kotlin.directories += "build/upstream-src/termlib/java"
             res.srcDir("build/upstream-src/termlib/res")
         }
+        getByName("test") {
+            // The official Termux emulator at the pinned commit (upstream/termux-app.json),
+            // the reference the parity tests compare against. Unit tests only: nothing
+            // from this folder reaches the APK.
+            java.srcDir("build/upstream-src/termux-app-emulator/java")
+        }
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    testOptions {
+        unitTests {
+            // The official Termux emulator (upstream/termux-app.json) reads SystemClock and
+            // android.util on paths the parity tests run; on the JVM those stubs would throw
+            // "not mocked", so they return defaults instead.
+            isReturnDefaultValues = true
+        }
     }
 }
 
@@ -693,6 +708,12 @@ tasks.withType<Test>().configureEach {
     timeout = Duration.ofMinutes(12)
     // RegionContractDocumentsTest rewrites doc/schema/regions from the code when asked.
     System.getProperty("zt.exportRegions")?.let { systemProperty("zt.exportRegions", it) }
+    // Parity tests load termlib's host build, which tools/upstream.py prepare writes here.
+    // It is a plain folder path, not a task input, so a rebuilt library is picked up on the
+    // next run only if the test classes rerun; prepare changes the sources the tests read.
+    val termlibHost = layout.buildDirectory.dir("termlib-host").get().asFile.absolutePath
+    systemProperty("zt.termlibHostDir", termlibHost)
+    systemProperty("java.library.path", termlibHost)
 }
 
 abstract class GenerateUpstreamAssetsTask : DefaultTask() {

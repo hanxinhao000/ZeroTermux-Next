@@ -17,6 +17,7 @@
 | quickjs-ng | git-source | v0.18.0 | 插件对终端输入输出做拦截所用的 JavaScript 引擎，在隔离进程中运行，打包为 arm64 原生库 |
 | ruri | git-source | v3.9.5 | 已 root 设备上发行版环境可选的 ruri chroot 运行引擎，打包为 arm64 原生库 |
 | termlib | git-source | 0.4.0 | 终端模拟库（libvterm 加 Compose 界面），由源码编译进应用 |
+| termux-app | git-source | master e61a5bec9c (0.119 line) | 官方 Termux 终端模拟器在固定 master 提交的源码，只作为 JVM 单元测试的对照基准（逐字节比较应答、逐码位比较宽度），不打包进 APK |
 | termux-bootstrap | release-asset | bootstrap-2026.12.06-r1+apt.android-7 | Termux 官方初始文件包：应用经下载站下载或作为文件导入，并在解压前按锁定的校验值核对 |
 
 ## 登记格式
