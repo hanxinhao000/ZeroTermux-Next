@@ -34,6 +34,7 @@ import dev.zerotermux.access.AccessZone
 import dev.zerotermux.access.BuiltInAccessTemplate
 import dev.zerotermux.access.TemplateUser
 import dev.zerotermux.access.UserAccessTemplate
+import dev.zerotermux.common.AppDialog
 import dev.zerotermux.common.FullAccessMark
 import dev.zerotermux.common.FullAccessRiskDialog
 import dev.zerotermux.common.ActionIconButton
@@ -311,7 +312,7 @@ internal fun NewAccessTemplateDialog(
     confirmFull?.let { id ->
         FullAccessRiskDialog(onConfirm = { from = id; confirmFull = null }, onDismiss = { confirmFull = null })
     }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.access_template_new)) },
         text = {
@@ -354,7 +355,7 @@ private fun TemplateNameDialog(
     onDismiss: () -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf(initial) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
