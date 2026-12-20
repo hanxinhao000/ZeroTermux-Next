@@ -36,9 +36,11 @@
 #ifndef ZTROOT_H
 #define ZTROOT_H
 
-#include <ftw.h>
 #include <stddef.h>
 #include <sys/stat.h>
+
+/* Only named here: ftw.h defines it for the files that walk. */
+struct FTW;
 
 /* The errno name of [number]; "E<number>" in [buffer] when the table lacks it. */
 const char *ztroot_errno_name(int number, char *buffer, size_t size);
