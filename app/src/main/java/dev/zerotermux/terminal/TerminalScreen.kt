@@ -212,10 +212,6 @@ internal fun TerminalScreen(
     onBack: () -> Unit,
     onSelect: (String) -> Unit,
     onNew: () -> Unit,
-    /** False while the environment is at its session limit (Termux: 8); the new-session entries then go away. */
-    canNew: Boolean = true,
-    /** Whether Enter on an ended session closes it, as in official Termux, whose exit line says so. */
-    closeOnEnterWhenEnded: Boolean = false,
     onClose: (String) -> Unit,
     /** Opens the AI conversation as the page appears, for an AI session picked on the sessions page. */
     openAiOnStart: Boolean = false,
@@ -613,7 +609,7 @@ internal fun TerminalScreen(
             is TerminalAction.SendText -> if (!commandRunning && sessionConnected) runtime?.sendTyped(action.text)
             is TerminalAction.HostCommand -> when (action.command) {
                 "paste" -> paste(current.key)
-                "new-session" -> if (canNew) onNew()
+                "new-session" -> onNew()
                 "switch-session" -> {
                     val ordered = tabs.sortedBy { it.number }
                     val next = ordered.getOrNull((ordered.indexOfFirst { it.key == current.key } + 1) % ordered.size)
@@ -733,7 +729,7 @@ internal fun TerminalScreen(
                 copiedKey = clipboard.copied,
                 onBack = onBack,
                 onSelect = onSelect,
-                onNew = onNew.takeIf { canNew },
+                onNew = onNew,
                 onClose = ::requestClose,
                 hardwareKeyboard = hardwareKeyboard,
                 imeVisible = imeVisible,
@@ -764,7 +760,7 @@ internal fun TerminalScreen(
             }
             is TerminalLayoutNode.PluginStatus -> PluginStatusRows(pluginStatuses, pluginStatusOpens, onPluginStatus, modifier)
             is TerminalLayoutNode.SessionTabs -> Reveal(visible = showTabStrip, modifier = modifier) {
-                SessionTabStrip(tabs, current.key, waitingBadges, clipboard.copied, onSelect = onSelect, onNew = onNew.takeIf { canNew }, onClose = ::requestClose)
+                SessionTabStrip(tabs, current.key, waitingBadges, clipboard.copied, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
             }
             is TerminalLayoutNode.TerminalView -> terminalViews(modifier) { viewsModifier ->
                 SessionViews(
@@ -772,9 +768,6 @@ internal fun TerminalScreen(
                     workspace = workspace,
                     terminalColors = terminalColors,
                     sessionConnected = sessionConnected,
-                    tabs = tabs,
-                    closeOnEnterWhenEnded = closeOnEnterWhenEnded,
-                    onClose = onClose,
                     hardwareKeyboard = hardwareKeyboard,
                     bellVibrate = bellVibrate,
                     fontSize = fontSize,
@@ -961,14 +954,12 @@ internal fun TerminalScreen(
                         modifier = Modifier.weight(1f).padding(start = 16.dp),
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    if (canNew) {
-                        ActionTextButton(onClick = {
-                            showSessions = false
-                            onNew()
-                        }) {
-                            AppIcon(R.drawable.ic_add, modifier = Modifier.padding(end = 4.dp).size(INLINE_ICON_SIZE))
-                            Text(stringResource(R.string.new_session))
-                        }
+                    ActionTextButton(onClick = {
+                        showSessions = false
+                        onNew()
+                    }) {
+                        AppIcon(R.drawable.ic_add, modifier = Modifier.padding(end = 4.dp).size(INLINE_ICON_SIZE))
+                        Text(stringResource(R.string.new_session))
                     }
                 }
                 tabs.forEach { tab ->
@@ -1173,8 +1164,7 @@ private fun SessionTabStrip(
     aiWaiting: Set<String>,
     copiedKey: String? = null,
     onSelect: (String) -> Unit,
-    /** Null when no session may be added; the button is then not shown. */
-    onNew: (() -> Unit)?,
+    onNew: () -> Unit,
     onClose: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1235,10 +1225,8 @@ private fun SessionTabStrip(
                 }
                 }
             }
-            if (onNew != null) {
-                ActionIconButton(onClick = onNew) {
-                    AppIcon(R.drawable.ic_add, description = stringResource(R.string.new_session))
-                }
+            ActionIconButton(onClick = onNew) {
+                AppIcon(R.drawable.ic_add, description = stringResource(R.string.new_session))
             }
         }
     }
@@ -1255,9 +1243,6 @@ private fun SessionViews(
     workspace: TerminalWorkspace,
     terminalColors: PluginTerminalColors,
     sessionConnected: Boolean,
-    tabs: List<TerminalTab>,
-    closeOnEnterWhenEnded: Boolean,
-    onClose: (String) -> Unit,
     hardwareKeyboard: Boolean,
     bellVibrate: Boolean,
     fontSize: Int,
@@ -1297,23 +1282,16 @@ private fun SessionViews(
             // connection keeps the screen but takes no input.
             val shownAgentActive = workspace.chatState(key)?.collectAsState()?.value?.status == AiChatStatus.RunningCommand
             val requester = remember(key) { FocusRequester() }
-            val enterCloses = closeOnEnterWhenEnded && tabs.find { it.key == key }?.ended == true
             DisposableEffect(key) {
                 onDispose {
                     focusRequests.remove(key)
                     shownRuntime.onBell = null
-                    shownRuntime.onEnterWhenEnded = null
                     shownRuntime.onClipboardCopy = null
                 }
             }
             SideEffect {
                 shownRuntime.userPaused = shownAgentActive
                 shownRuntime.connected = sessionConnected
-                shownRuntime.onEnterWhenEnded = if (enterCloses) {
-                    { onClose(key) }
-                } else {
-                    null
-                }
                 shownRuntime.onBell = if (bellVibrate) {
                     { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
                 } else {
@@ -1328,8 +1306,8 @@ private fun SessionViews(
             }
             TerminalSurface(
                 runtime = shownRuntime,
-                inputEnabled = (sessionConnected || enterCloses) && !shownAgentActive && !shownRuntime.showingOriginal,
-                showSoftKeyboard = (sessionConnected || enterCloses) && !shownAgentActive && !shownRuntime.showingOriginal && !hardwareKeyboard && !keyboardHeld,
+                inputEnabled = sessionConnected && !shownAgentActive && !shownRuntime.showingOriginal,
+                showSoftKeyboard = sessionConnected && !shownAgentActive && !shownRuntime.showingOriginal && !hardwareKeyboard && !keyboardHeld,
                 focusRequester = requester,
                 // A tap is the terminal's own request for input: the keyboard comes back
                 // even after it was dismissed, as long as the session can take input. A
@@ -1386,7 +1364,7 @@ private fun TerminalTopBar(
     copiedKey: String?,
     onBack: () -> Unit,
     onSelect: (String) -> Unit,
-    onNew: (() -> Unit)?,
+    onNew: () -> Unit,
     onClose: (String) -> Unit,
     hardwareKeyboard: Boolean,
     imeVisible: Boolean,

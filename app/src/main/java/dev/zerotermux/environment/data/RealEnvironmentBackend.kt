@@ -71,8 +71,6 @@ import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.feedStdinScript
 import dev.zerotermux.terminal.data.RealSessions
 import dev.zerotermux.terminal.data.newSessionDirectory
-import dev.zerotermux.terminal.termuxClosesOnExit
-import dev.zerotermux.terminal.termuxMaySpawnSession
 import dev.zerotermux.terminal.data.SessionHost
 import java.io.File
 import java.io.IOException
@@ -267,11 +265,6 @@ internal class RealEnvironmentBackend(
                 terminals += session.copy(title = title)
                 refresh()
             }
-        }
-        // Official closes a Termux session by itself when its shell ends with status 0 or 130;
-        // any other ending leaves the tab with the "[Process completed ...]" line.
-        sessions.onTermuxSessionEnded = { sessionId, code, signal ->
-            if (termuxClosesOnExit(code, signal)) closeSession(sessionId)
         }
         scope.launch { clearTermuxTmpWhenSessionsEnd() }
         sessions.onSessionOpened = { sessionId, envId ->
@@ -584,7 +577,6 @@ internal class RealEnvironmentBackend(
         if (ExportGate.exporting(id)) return null
         val env = currentEnvironment(id) ?: return null
         if (env.status !in setOf(EnvironmentStatus.Running, EnvironmentStatus.Ready)) return null
-        if (env.runtime == RuntimeKind.Termux && !termuxMaySpawnSession(terminalsOf(id).size)) return null
         // No session record before the chroot ownership restore: SessionHost.transport
         // spawns ruri straight from the record and never passes through start().
         if (chrootRestorePending(environmentDir(env), env.runtime)) return null

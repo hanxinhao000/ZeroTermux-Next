@@ -183,12 +183,6 @@ internal class TerminalRuntime(
     /** Set by the surface: a disconnected session keeps its screen but takes no input. */
     var connected = true
 
-    /**
-     * Set for a Termux session whose shell has ended: official prints "press Enter" and closes
-     * the session on it, so Enter is the one input an ended session still takes.
-     */
-    var onEnterWhenEnded: (() -> Unit)? = null
-
     /** Set by the visible terminal screen: haptic feedback on BEL when enabled in Appearance. */
     var onBell: (() -> Unit)? = null
 
@@ -330,11 +324,6 @@ internal class TerminalRuntime(
      * input link takes part they go through the session's input queue first (plan E2).
      */
     private fun send(bytes: ByteArray) {
-        val enterCloses = onEnterWhenEnded
-        if (!connected && enterCloses != null) {
-            if (isEnter(bytes)) enterCloses()
-            return
-        }
         if (!connected || userPaused || showingOriginal) return
         val gate = streams
         if (gate != null && gate.interceptsInput()) {
@@ -345,8 +334,6 @@ internal class TerminalRuntime(
         // were produced; a launched write would race its siblings into the queue.
         transport.offer(bytes)
     }
-
-    private fun isEnter(bytes: ByteArray) = bytes.size == 1 && bytes[0] == '\r'.code.toByte()
 
     /** The terminal's own answer to a query in the real output; gated like typing, but no input link sees it. */
     private fun answer(bytes: ByteArray) {

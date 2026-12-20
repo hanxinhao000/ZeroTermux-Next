@@ -7,7 +7,6 @@ import dev.zerotermux.terminal.data.ptyEnv
 import dev.zerotermux.terminal.data.pumpPtyInput
 import dev.zerotermux.terminal.data.pumpPtyOutput
 import dev.zerotermux.terminal.data.waitStatusExitCode
-import dev.zerotermux.terminal.data.waitStatusSignal
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -116,28 +115,6 @@ class PtyProcessTest {
         // SIGKILL(9) and SIGSEGV(11), the latter with the core-dump bit set.
         assertEquals(137, waitStatusExitCode(9))
         assertEquals(139, waitStatusExitCode(11 or 0x80))
-    }
-
-    @Test
-    fun waitStatusSignalNamesTheKillingSignalOnly() {
-        assertNull(waitStatusSignal(0))
-        assertNull(waitStatusSignal(3 shl 8))
-        assertNull(waitStatusSignal(255 shl 8))
-        assertEquals(1, waitStatusSignal(1))
-        assertEquals(9, waitStatusSignal(9))
-        // The core-dump bit is not part of the signal.
-        assertEquals(11, waitStatusSignal(11 or 0x80))
-        assertNull(waitStatusSignal(-1))
-        assertNull(waitStatusSignal(0x7F or (19 shl 8)))
-    }
-
-    @Test
-    fun anExitOf130IsNotASignal() {
-        // `exit 130` and a SIGINT death share 130 as a status; only the signal check tells them apart.
-        assertEquals(130, waitStatusExitCode(130 shl 8))
-        assertNull(waitStatusSignal(130 shl 8))
-        assertEquals(130, waitStatusExitCode(2))
-        assertEquals(2, waitStatusSignal(2))
     }
 
     @Test

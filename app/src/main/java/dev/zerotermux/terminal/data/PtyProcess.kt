@@ -20,8 +20,6 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -77,10 +75,6 @@ internal fun waitStatusExitCode(status: Int): Int? = when {
     status and 0x7F != 0x7F -> 128 + (status and 0x7F)
     else -> null
 }
-
-/** The signal that terminated a waitpid(2) status, or null when the process exited by itself. */
-internal fun waitStatusSignal(status: Int): Int? =
-    if (status >= 0 && status and 0x7F != 0 && status and 0x7F != 0x7F) status and 0x7F else null
 
 /**
  * The reader's park/drain cycle with the OS edges injected, so tests can count how
@@ -143,12 +137,6 @@ internal class PtyProcess private constructor(
     /** The child's pid; the environment backend reads it for /proc run stats. */
     val pid: Int,
     private val startupScript: File?,
-    /**
-     * What to print into the terminal once the process has ended, from its exit code and
-     * terminating signal; null prints nothing. Termux sessions use it for official's
-     * "[Process completed ...]" line.
-     */
-    private val exitNotice: ((code: Int, signal: Int?) -> ByteArray)? = null,
     /** The engine's bind table, to map the foreground directory back to a guest path. */
     private val directoryBinds: List<ChrootBind> = emptyList(),
 ) : ObservableTransport {
@@ -162,9 +150,6 @@ internal class PtyProcess private constructor(
     private val scope = CoroutineScope(SupervisorJob() + ptyDispatcher)
     private val outputChannel = Channel<ByteArray>(OUTPUT_CHANNEL_CAPACITY)
     private val exitStatusFlow = MutableStateFlow<Int?>(null)
-    /** The signal that killed the process, set before [exitStatusFlow] publishes; null for a normal exit. */
-    @Volatile private var terminationSignal: Int? = null
-    private val noticeSent = AtomicBoolean(false)
     /** Serializes whole write() calls so one call's bytes cannot interleave with another's. */
     private val writeMutex = Mutex()
     /** Serializes every raw-fd use that can race the reader thread's final close. */
@@ -208,9 +193,6 @@ internal class PtyProcess private constructor(
 
     override val exitStatus: StateFlow<Int?> = exitStatusFlow
 
-    /** The signal that killed the process, or null while it runs or when it exited by itself. */
-    val exitSignal: Int? get() = terminationSignal
-
     init {
         scope.launch { readOutput() }
         scope.launch { waitForExit() }
@@ -226,7 +208,6 @@ internal class PtyProcess private constructor(
         private const val OUTPUT_CHANNEL_CAPACITY = 64
         private const val WRITE_RETRY_DELAY_MS = 10L
         private const val FORCE_KILL_DELAY_MS = 2_000L
-        private const val EXIT_NOTICE_WAIT_MS = 2_000L
         private const val READ_CLOSED = -1
         private const val READ_AGAIN = -2
         private const val READ_INTERRUPTED = -3
@@ -238,11 +219,7 @@ internal class PtyProcess private constructor(
             System.loadLibrary("ztpty")
         }
 
-        fun start(
-            spec: LaunchSpec,
-            size: TerminalSize,
-            exitNotice: ((code: Int, signal: Int?) -> ByteArray)? = null,
-        ): PtyProcess {
+        fun start(spec: LaunchSpec, size: TerminalSize): PtyProcess {
             require(size.columns in 1..MAX_WINDOW_SIZE && size.rows in 1..MAX_WINDOW_SIZE) {
                 "window size out of range: ${size.columns}x${size.rows}"
             }
@@ -280,7 +257,7 @@ internal class PtyProcess private constructor(
                 )
                 if (fd < 0) throw IOException(Os.strerror(-fd))
                 return try {
-                    PtyProcess(fd, pidOut[0], startupScript, exitNotice, launch.directoryBinds)
+                    PtyProcess(fd, pidOut[0], startupScript, launch.directoryBinds)
                 } catch (t: Throwable) {
                     // The child is running but its master fd could not be wrapped.
                     nativeKill(pidOut[0], OsConstants.SIGKILL)
@@ -355,32 +332,8 @@ internal class PtyProcess private constructor(
                 }
             }
             poller.close()
-            // The hangup can come before waitpid reports; give the exit a moment so the
-            // notice still follows the final output.
-            try {
-                if (exitNotice != null && !closing) {
-                    withTimeoutOrNull(EXIT_NOTICE_WAIT_MS) { exitStatusFlow.first { it != null } }
-                    sendExitNotice()
-                }
-            } finally {
-                outputChannel.close()
-                fanout.end()
-            }
-        }
-    }
-
-    /** Prints the exit notice once, after the process has ended; a no-op before that and without a notice. */
-    private suspend fun sendExitNotice() {
-        val notice = exitNotice ?: return
-        val code = exitStatusFlow.value ?: return
-        if (closing || !noticeSent.compareAndSet(false, true)) return
-        val signal = terminationSignal
-        val chunk = notice(if (signal != null) 0 else code, signal)
-        fanout.publish(chunk)
-        try {
-            outputChannel.send(chunk)
-        } catch (_: ClosedSendChannelException) {
-            // close() ended the channel first; observers already have the notice.
+            outputChannel.close()
+            fanout.end()
         }
     }
 
@@ -408,12 +361,7 @@ internal class PtyProcess private constructor(
             }
             when {
                 n == READ_INTERRUPTED -> continue
-                n == READ_AGAIN -> {
-                    // The pty is empty; if the process has ended, its last output is out and
-                    // the notice goes after it, even while a background child keeps the pty open.
-                    sendExitNotice()
-                    return true
-                }
+                n == READ_AGAIN -> return true
                 n == READ_CLOSED || n == 0 -> return false
                 else -> {
                     val chunk = buffer.copyOf(n)
@@ -430,10 +378,7 @@ internal class PtyProcess private constructor(
     private suspend fun waitForExit() {
         val status = nativeWaitPid(pid)
         startupScript?.delete()
-        terminationSignal = waitStatusSignal(status)
         exitStatusFlow.value = waitStatusExitCode(status)
-        // Wakes the reader so the notice follows the output already in the pty.
-        if (exitNotice != null) poller.ring()
     }
 
     override suspend fun write(bytes: ByteArray) {

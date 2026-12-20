@@ -93,7 +93,6 @@ import dev.zerotermux.environment.ExportJob
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RuntimeKind
-import dev.zerotermux.terminal.termuxMaySpawnSession
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.profileFor
 import dev.zerotermux.environment.ui.CreateEnvironmentScreen
@@ -1273,9 +1272,6 @@ internal fun ZeroTermuxApp(
                             model.backend.newSession(terminalEnvironment.id, fromSession = nav.terminalSessionId)
                                 ?.let { nav.terminalSessionId = it }
                         },
-                        canNew = terminalEnvironment.runtime != RuntimeKind.Termux ||
-                            termuxMaySpawnSession(snapshot.terminalsOf(terminalEnvironment.id).size),
-                        closeOnEnterWhenEnded = terminalEnvironment.runtime == RuntimeKind.Termux,
                         sessionRunningProgram = { key ->
                             key.toLongOrNull()?.let { model.backend.sessionRunningProgram(it) }
                         },
