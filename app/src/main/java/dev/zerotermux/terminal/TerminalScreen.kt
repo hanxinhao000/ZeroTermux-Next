@@ -97,6 +97,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import android.view.InputDevice
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
@@ -144,7 +145,11 @@ import dev.zerotermux.common.rememberNow
 import dev.zerotermux.common.stringResource
 import android.util.Log
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import dev.zerotermux.common.CrashGuarded
 import dev.zerotermux.common.GuardKind
@@ -575,6 +580,8 @@ internal fun TerminalScreen(
         val imeOpen = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) ?: imeVisible
         when {
             showMenu -> showMenu = false
+            // back-key=escape: Back reaches the terminal as Escape and does not leave the page, as in Termux.
+            termuxProperties.backKey == TermuxBackKey.Escape -> if (!commandRunning && sessionConnected) runtime?.pressExtraKeys(listOf("ESC"))
             imeOpen -> hideKeyboard()
             else -> onBack()
         }
@@ -599,22 +606,22 @@ internal fun TerminalScreen(
         if (imeVisible) hideKeyboard() else showKeyboard()
     }
 
+    // Every key the bar or a hardware shortcut sends is input to the session, paging included: while
+    // the AI works the line or the link is down, nothing the person presses may reach the transport.
+    fun sendKeys(names: List<String>) {
+        if (names.isEmpty() || commandRunning || !sessionConnected) return
+        if (keyVibrate) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        runtime?.pressExtraKeys(names)
+    }
+
     // A key or macro runs in order. An app key (KEYBOARD, DRAWER, PASTE) runs where it stands, and
     // the input keys around it go to the session as runs of their own.
     fun pressKey(key: TermuxExtraKey) {
         val input = mutableListOf<String>()
-        fun sendInput() {
-            // Every extra key is input to the session, paging included: while the AI works the line
-            // or the link is down, nothing the person presses may reach the transport.
-            if (input.isNotEmpty() && !commandRunning && sessionConnected) {
-                if (keyVibrate) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                runtime?.pressExtraKeys(input.toList())
-            }
-            input.clear()
-        }
         for (name in key.keys) {
             if (name in AppExtraKeys) {
-                sendInput()
+                sendKeys(input.toList())
+                input.clear()
                 when (name) {
                     "KEYBOARD" -> toggleKeyboard()
                     "DRAWER" -> showSessions = true
@@ -625,7 +632,62 @@ internal fun TerminalScreen(
                 input += name
             }
         }
-        sendInput()
+        sendKeys(input.toList())
+    }
+
+    fun switchSession(step: Int) {
+        val ordered = tabs.sortedBy { it.number }
+        val index = ordered.indexOfFirst { it.key == current.key }
+        val next = ordered.getOrNull(Math.floorMod(index + step, ordered.size))
+        if (next != null && next.key != current.key) onSelect(next.key)
+    }
+
+    // The volume-down key held acts as Ctrl for the key pressed with it (termux-app's virtual volume
+    // keys). A full external keyboard keeps its own volume keys.
+    var volumeCtrlHeld by remember { mutableStateOf(false) }
+    // The hardware keys the app answers itself: the virtual volume key, then Ctrl+Alt shortcuts and the
+    // shortcut.* keys unless the file turns shortcuts off. Anything else goes on to the terminal.
+    fun handleHardwareKey(event: KeyEvent): Boolean {
+        val native = event.nativeKeyEvent
+        val externalKeyboard = native.device?.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+        if (event.key == Key.VolumeDown && termuxProperties.volumeKeys == TermuxVolumeKeys.Virtual && !externalKeyboard) {
+            volumeCtrlHeld = event.type == KeyEventType.KeyDown
+            return true
+        }
+        if (event.type != KeyEventType.KeyDown) return false
+        // The unmodified character, as termux-app reads it for its shortcuts.
+        val character = native.getUnicodeChar(0).toChar()
+        if (volumeCtrlHeld && character >= ' ') {
+            sendKeys(listOf(SessionModifierManager.CTRL, character.toString()))
+            return true
+        }
+        if (termuxProperties.disableHardwareKeyboardShortcuts) return false
+        if (event.isCtrlPressed && event.isAltPressed) {
+            val ordered = tabs.sortedBy { it.number }
+            when {
+                event.key == Key.DirectionDown || character == 'n' -> switchSession(1)
+                event.key == Key.DirectionUp || character == 'p' -> switchSession(-1)
+                event.key == Key.DirectionRight -> showSessions = true
+                character == 'k' -> toggleKeyboard()
+                character == 'm' -> showMenu = true
+                character == 'c' -> onNew()
+                character == 'v' -> paste(current.key)
+                character == '+' || native.getUnicodeChar(android.view.KeyEvent.META_SHIFT_ON) == '+'.code ->
+                    onFontSize((fontSize + 1).coerceIn(TERMINAL_FONT_SIZES))
+                character == '-' -> onFontSize((fontSize - 1).coerceIn(TERMINAL_FONT_SIZES))
+                character in '1'..'9' -> ordered.getOrNull(character - '1')?.let { if (it.key != current.key) onSelect(it.key) }
+            }
+            return true
+        }
+        if (event.isCtrlPressed) {
+            val code = character.lowercaseChar().code
+            when {
+                code == termuxProperties.shortcutCreateSession -> onNew()
+                code == termuxProperties.shortcutNextSession -> switchSession(1)
+                code == termuxProperties.shortcutPreviousSession -> switchSession(-1)
+            }
+        }
+        return false
     }
     // A plugin's gesture, key or toolbar item: only the host's fixed actions (spec 6.5).
     fun runBinding(binding: TerminalBinding) {
@@ -634,11 +696,7 @@ internal fun TerminalScreen(
             is TerminalAction.HostCommand -> when (action.command) {
                 "paste" -> paste(current.key)
                 "new-session" -> onNew()
-                "switch-session" -> {
-                    val ordered = tabs.sortedBy { it.number }
-                    val next = ordered.getOrNull((ordered.indexOfFirst { it.key == current.key } + 1) % ordered.size)
-                    if (next != null && next.key != current.key) onSelect(next.key)
-                }
+                "switch-session" -> switchSession(1)
                 "toggle-keyboard" -> toggleKeyboard()
                 "font-larger" -> onFontSize((fontSize + 1).coerceIn(TERMINAL_FONT_SIZES))
                 "font-smaller" -> onFontSize((fontSize - 1).coerceIn(TERMINAL_FONT_SIZES))
@@ -646,15 +704,11 @@ internal fun TerminalScreen(
             is TerminalAction.RunAction, is TerminalAction.OpenPage -> onPluginTerminalAction(binding.pluginId, action)
         }
     }
-    val onKey: ((KeyEvent) -> Boolean)? = if (interaction.keys.isEmpty()) {
-        null
-    } else {
-        { event ->
-            val binding = event.bindingName()?.let(interaction.keys::get)
-            // Both halves of a bound press are the binding's, so the terminal sees neither.
-            if (binding != null && event.type == KeyEventType.KeyDown) runBinding(binding)
-            binding != null
-        }
+    val onKey: (KeyEvent) -> Boolean = { event ->
+        val binding = if (interaction.keys.isEmpty()) null else event.bindingName()?.let(interaction.keys::get)
+        // Both halves of a bound press are the binding's, so the terminal sees neither.
+        if (binding != null && event.type == KeyEventType.KeyDown) runBinding(binding)
+        binding != null || handleHardwareKey(event)
     }
 
     // Plugin keys follow the layout in manifest order. Portrait puts them on rows of their own,

@@ -239,6 +239,7 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 
 - home 按会话用户算，与文档提供器同一个解析：Termux 环境是它绑定的 home，rootfs 环境是会话 home（fake root 时是 rootfs 里的 /root，否则是 rootfs 本身），插件运行时取 /root；AVF 没有保存在本机的文件，没有可读目录。
 - `termux.properties` 的 `extra-keys` 按 termux-app e61a5be 的 `ExtraKeysInfo` 解析：JSON 数组的数组，元素是按键名字符串或 `{key|macro, display, popup}` 对象；按键名先过别名表（ESCAPE、PAGEUP 等），宏按空格切分，显示文字按 `extra-keys-style` 取、`display` 可覆盖。弹出键在按键上向上滑动时发送，宏按顺序发送，CTRL/ALT/SHIFT/FN 在宏里作用于其后的键，单独点按修饰键武装下一个键、长按锁定。KEYBOARD、DRAWER（打开会话列表）、PASTE 执行应用里对应的动作；`extra-keys-text-all-caps` 与 `terminal-toolbar-height` 生效。选中的插件按键布局整条替换它。SCROLL 尚未实现，属 termlib 的自动滚动接口，待 TP-INPUT 或 termlib 补丁一并处理。解析失败时按官方退回默认布局。
+- `termux.properties` 的输入项：`back-key=escape` 时返回键发送 Escape 而不离开页面；`volume-keys=virtual` 时按住音量下键作为 Ctrl 作用于同时按下的字符键（外接全键盘的音量键不拦截）；Ctrl+Alt 快捷键（n、p 切换会话，方向右打开会话列表，k 软键盘，m 菜单，c 新建会话，v 粘贴，+、- 字号，1 到 9 切换会话）与 `shortcut.create-session`、`shortcut.next-session`、`shortcut.previous-session` 在 `disable-hardware-keyboard-shortcuts` 关闭时生效。未实现：音量上键的 Fn 组合、`enforce-char-based-input`、`ctrl-space-workaround`、`soft-keyboard-toggle-behaviour`、`hide-soft-keyboard-on-startup`、`shortcut.rename-session` 与 Ctrl+Alt+r、Ctrl+Alt+u。
 - `colors.properties` 读 `foreground`、`background`、`cursor`、`color0`–`color15`，颜色写法同 Termux（`#rgb` 到 `#rrrrggggbbbb`、`rgb:r/g/b`）。文件没写的颜色项用当前生效配色补齐，应用后成为自定义配色并被选中。`cursor`（termlib 用文字颜色画光标）与 `color16`–`color255` 列为不支持；`color256` 起、未知属性与坏颜色值按格式错误处理。
 - 任一文件有格式错误只拒绝该文件，错误带文件名与行号；两个文件都不存在时返回“没有配置文件”，菜单据此不显示入口。
 
