@@ -11,6 +11,7 @@ import dev.zerotermux.R
 import dev.zerotermux.environment.TermuxGuestPaths
 import dev.zerotermux.environment.data.GuestLookup
 import dev.zerotermux.environment.data.GuestPathLookup
+import dev.zerotermux.environment.data.readTermuxProperties
 import dev.zerotermux.environment.data.termuxEnvDir
 import java.io.File
 

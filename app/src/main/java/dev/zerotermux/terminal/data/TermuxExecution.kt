@@ -6,7 +6,6 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import dev.zerotermux.environment.TermuxGuestPaths
-import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.environment.data.GuestLookup
 import dev.zerotermux.environment.data.GuestPathLookup
 import dev.zerotermux.environment.data.defaultTermuxEnvironment
@@ -42,13 +41,13 @@ internal fun programPlace(environmentsDir: String, defaultEnvironmentId: Long?, 
 /** The place of the program [executable] names, resolved against the default Termux environment for guest paths. */
 internal fun placeOfProgram(context: Context, executable: String): EnvironmentPath? {
     val root = File(context.filesDir, "environments").canonicalPath
-    val defaultId = defaultTermuxEnvironment(EnvironmentListing.backend(context).snapshot.value.environments)?.id
+    val defaultId = defaultTermuxEnvironment(context)?.id
     return programPlace(root, defaultId, File(executable).canonicalPath)
 }
 
 /** The Termux environment requests act in when they name none: the one whose session was used last. */
 internal fun defaultTermuxEnvironmentId(context: Context): Long? =
-    defaultTermuxEnvironment(EnvironmentListing.backend(context).snapshot.value.environments)?.id
+    defaultTermuxEnvironment(context)?.id
 
 /**
  * Where a request's result goes: its PendingIntent first, then its result directory, the order
