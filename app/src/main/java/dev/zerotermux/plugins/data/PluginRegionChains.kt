@@ -187,7 +187,7 @@ internal class PluginRegionChains(
         if (repairMode()) return
         scope.launch {
             awaitLoaded()
-                observe(region, Schema2HookMoment.After, environment, session)
+            observe(region, Schema2HookMoment.After, environment, session)
         }
     }
 

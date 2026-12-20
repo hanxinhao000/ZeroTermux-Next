@@ -15,8 +15,10 @@ import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.data.rpc.RpcResult
 import dev.zerotermux.plugins.region.RegionBehavior
+import dev.zerotermux.plugins.region.RegionBehavior.Cancel
 import dev.zerotermux.plugins.region.RegionBehavior.ModifyArgs
 import dev.zerotermux.plugins.region.RegionBehavior.Observe
+import dev.zerotermux.plugins.region.CallMarkKind
 import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.plugins.region.RegionContracts
 import dev.zerotermux.plugins.region.RegionId
@@ -113,7 +115,9 @@ class PluginSessionRegionsTest {
         val runner = Runner()
         val traces = CopyOnWriteArrayList<PluginHookTrace>()
         val registry = PluginRegionRegistry()
+        val marks = PluginCallMarks()
         val chains = PluginRegionChains(
+            marks = marks,
             plugins = MutableStateFlow(plugins.toList()),
             profiles = MutableStateFlow(emptyList()),
             hooks = PluginLifecycleHooks(HookScript { _, _, _, _, _, _, _ -> PluginCallResult.Responded(PluginResponse(ok = true)) }),
@@ -178,6 +182,29 @@ class PluginSessionRegionsTest {
         }
         assertEquals(listOf("person", "remote"), setup.runner.invoked.map { it.getJSONObject("context").getString("origin") })
         assertTrue(RegionContracts.SessionOpen.id in setup.runner.activated)
+    }
+
+    @Test
+    fun `a cancelled open says who stopped it and why, for the terminal to show`() {
+        val canceller = plugin(
+            "dev.example.cancel",
+            InterceptDeclaration(RegionContracts.SessionOpen.id, setOf(Cancel), RegionOrder.Normal, experimental = false),
+        )
+        val setup = Setup(canceller)
+        setup.register(canceller.id, RegionContracts.SessionOpen.id, Cancel)
+        setup.runner.answer = { RpcResult.Ok(JSONObject().put("outcome", "cancel").put("reason", "Not today")) }
+        val (result, ran) = open(setup, RegionCallOrigin.Person)
+        assertTrue(result is RegionCallResult.Cancelled)
+        assertEquals(null, ran)
+        val mark = setup.marks.marks.value.single()
+        assertEquals(CallMarkKind.Blocked, mark.kind)
+        assertEquals(listOf(canceller.id), mark.plugins)
+        assertEquals("Not today", mark.reason)
+        assertEquals(12L, mark.sessionId)
+        // The retry opens again: a call nobody stops clears the mark.
+        setup.runner.answer = { RpcResult.Ok(JSONObject().put("outcome", "proceed")) }
+        open(setup, RegionCallOrigin.Person)
+        assertTrue(setup.marks.marks.value.isEmpty())
     }
 
     @Test
