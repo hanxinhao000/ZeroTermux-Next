@@ -1,447 +1,364 @@
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 6c6c2d2..eb4c255 100644
+index 6c6c2d2..e3296ab 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -29,10 +29,6 @@
-             </intent-filter>
-         </activity>
+@@ -8,6 +8,12 @@
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+     <uses-permission android:name="android.permission.VIBRATE" />
++    <!-- Signature permission of ZeroTermux: the terminal session shown here runs in the main app. -->
++    <uses-permission android:name="dev.zerotermux.permission.PLUGIN_SESSIONS" />
++
++    <queries>
++        <package android:name="dev.zerotermux" />
++    </queries>
  
--        <activity
--            android:theme="@android:style/Theme.Material"
--            android:name=".TermuxFloatPermissionActivity" />
--
-         <service android:name=".TermuxFloatService" android:exported="false"/>
-     </application>
- 
-diff --git a/app/src/main/java/com/termux/window/FloatingBubbleManager.java b/app/src/main/java/com/termux/window/FloatingBubbleManager.java
-deleted file mode 100644
-index 31e8e58..0000000
---- a/app/src/main/java/com/termux/window/FloatingBubbleManager.java
-+++ /dev/null
-@@ -1,149 +0,0 @@
--package com.termux.window;
--
--import android.graphics.Outline;
--import android.graphics.drawable.Drawable;
--import android.view.View;
--import android.view.ViewGroup;
--import android.view.ViewOutlineProvider;
--import android.view.WindowManager;
--
--import com.termux.shared.view.ViewUtils;
--import com.termux.view.TerminalView;
--
--/**
-- * Handles displaying our TermuxFloatView as a collapsed bubble and restoring back
-- * to its original display.
-- */
--public class FloatingBubbleManager {
--    private static final int DEFAULT_BUBBLE_SIZE_DP = 56;
--
--    private TermuxFloatView mTermuxFloatView;
--    private final int BUBBLE_SIZE_PX;
--
--    private boolean mIsMinimized;
--
--    // preserve original layout values so we can restore to normal window
--    // from our bubble
--    private int mOriginalLayoutWidth;
--    private int mOriginalLayoutHeight;
--    private boolean mDidCaptureOriginalValues;
--    private Drawable mOriginalTerminalViewBackground;
--    private Drawable mOriginalFloatViewBackground;
--
--    public FloatingBubbleManager(TermuxFloatView termuxFloatView) {
--        mTermuxFloatView = termuxFloatView;
--        BUBBLE_SIZE_PX = (int) ViewUtils.dpToPx(mTermuxFloatView.getContext(), DEFAULT_BUBBLE_SIZE_DP);
--    }
--
--    public void toggleBubble() {
--        if (isMinimized()) {
--            displayAsFloatingWindow();
--        } else {
--            displayAsFloatingBubble();
--        }
--    }
--
--    public void updateLongPressBackgroundResource(boolean isInLongPressState) {
--        if (isMinimized()) {
--            return;
--        }
--        mTermuxFloatView.setBackgroundResource(isInLongPressState ? R.drawable.floating_window_background_resize : R.drawable.floating_window_background);
--    }
--
--    public void displayAsFloatingBubble() {
--        captureOriginalLayoutValues();
--
--        WindowManager.LayoutParams layoutParams = getLayoutParams();
--
--        layoutParams.width = BUBBLE_SIZE_PX;
--        layoutParams.height = BUBBLE_SIZE_PX;
--
--        TerminalView terminalView = getTerminalView();
--        final int strokeWidth = (int) terminalView.getResources().getDimension(R.dimen.bubble_outline_stroke_width);
--        terminalView.setOutlineProvider(new ViewOutlineProvider() {
--            @SuppressWarnings("SuspiciousNameCombination")
--            @Override
--            public void getOutline(View view, Outline outline) {
--                // shrink TerminalView clipping a bit so it doesn't cut off our bubble outline
--                outline.setOval(strokeWidth, strokeWidth, view.getWidth() - strokeWidth, view.getHeight() - strokeWidth);
--            }
--        });
--        terminalView.setClipToOutline(true);
--
--        TermuxFloatView termuxFloatView = getTermuxFloatView();
--        termuxFloatView.setBackgroundResource(R.drawable.round_button_with_outline);
--        termuxFloatView.setClipToOutline(true);
--        termuxFloatView.hideTouchKeyboard();
--        termuxFloatView.changeFocus(false);
--
--        ViewGroup windowControls = termuxFloatView.findViewById(R.id.window_controls);
--        windowControls.setVisibility(View.GONE);
--
--        getWindowManager().updateViewLayout(termuxFloatView, layoutParams);
--        mIsMinimized = true;
--    }
--
--    public void displayAsFloatingWindow() {
--        WindowManager.LayoutParams layoutParams = getLayoutParams();
--
--        // restore back to previous values
--        layoutParams.width = mOriginalLayoutWidth;
--        layoutParams.height = mOriginalLayoutHeight;
--
--        TerminalView terminalView = getTerminalView();
--        terminalView.setBackground(mOriginalTerminalViewBackground);
--        terminalView.setOutlineProvider(null);
--        terminalView.setClipToOutline(false);
--
--        TermuxFloatView termuxFloatView = getTermuxFloatView();
--        termuxFloatView.setBackground(mOriginalFloatViewBackground);
--        termuxFloatView.setClipToOutline(false);
--
--        ViewGroup windowControls = termuxFloatView.findViewById(R.id.window_controls);
--        windowControls.setVisibility(View.VISIBLE);
--
--        getWindowManager().updateViewLayout(termuxFloatView, layoutParams);
--        mIsMinimized = false;
--
--        // clear so we can capture proper values on next minimize
--        mDidCaptureOriginalValues = false;
--    }
--
--    public boolean isMinimized() {
--        return mIsMinimized;
--    }
--
--    private void captureOriginalLayoutValues() {
--        if (!mDidCaptureOriginalValues) {
--            WindowManager.LayoutParams layoutParams = getLayoutParams();
--            mOriginalLayoutWidth = layoutParams.width;
--            mOriginalLayoutHeight = layoutParams.height;
--
--            mOriginalTerminalViewBackground = getTerminalView().getBackground();
--            mOriginalFloatViewBackground = getTermuxFloatView().getBackground();
--            mDidCaptureOriginalValues = true;
--        }
--    }
--
--    public void cleanup() {
--        mTermuxFloatView = null;
--        mOriginalFloatViewBackground = null;
--        mOriginalTerminalViewBackground = null;
--    }
--
--    private TermuxFloatView getTermuxFloatView() {
--        return mTermuxFloatView;
--    }
--
--    private TerminalView getTerminalView() {
--        return mTermuxFloatView.getTerminalView();
--    }
--
--    private WindowManager getWindowManager() {
--        return mTermuxFloatView.mWindowManager;
--    }
--
--    private WindowManager.LayoutParams getLayoutParams() {
--        return (WindowManager.LayoutParams) mTermuxFloatView.getLayoutParams();
--    }
--}
-diff --git a/app/src/main/java/com/termux/window/TermuxFloatPermissionActivity.java b/app/src/main/java/com/termux/window/TermuxFloatPermissionActivity.java
-deleted file mode 100644
-index 00736ea..0000000
---- a/app/src/main/java/com/termux/window/TermuxFloatPermissionActivity.java
-+++ /dev/null
-@@ -1,34 +0,0 @@
--package com.termux.window;
--
--import android.annotation.TargetApi;
--import android.app.Activity;
--import android.content.Intent;
--import android.net.Uri;
--import android.os.Bundle;
--import android.provider.Settings;
--import android.view.View;
--
--@TargetApi(23)
--public class TermuxFloatPermissionActivity extends Activity {
--
--    public static int OVERLAY_PERMISSION_REQ_CODE = 1234;
--
--    @Override
--    protected void onCreate(Bundle savedInstanceState) {
--        super.onCreate(savedInstanceState);
--        setContentView(R.layout.activity_permission);
--    }
--
--    public void onOkButton(View view) {
--        Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
--        startActivityForResult(intent, OVERLAY_PERMISSION_REQ_CODE);
--    }
--
--    @Override
--    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
--        if (requestCode == OVERLAY_PERMISSION_REQ_CODE) {
--            startService(new Intent(this, TermuxFloatService.class));
--            finish();
--        }
--    }
--}
+     <application
+         android:name=".TermuxFloatApplication"
+diff --git a/app/src/main/java/com/termux/window/MainAppSession.java b/app/src/main/java/com/termux/window/MainAppSession.java
+new file mode 100644
+index 0000000..1ea2512
+--- /dev/null
++++ b/app/src/main/java/com/termux/window/MainAppSession.java
+@@ -0,0 +1,259 @@
++package com.termux.window;
++
++import android.content.ComponentName;
++import android.content.Context;
++import android.content.Intent;
++import android.content.ServiceConnection;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.IBinder;
++import android.os.Looper;
++import android.os.Message;
++import android.os.Messenger;
++import android.os.ParcelFileDescriptor;
++import android.os.RemoteException;
++
++import com.termux.shared.logger.Logger;
++import com.termux.terminal.TerminalSession;
++
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++
++/**
++ * The link between the terminal view of this plugin and a session that runs in ZeroTermux. The
++ * main app owns the process; this class binds its session access service (signature permission),
++ * asks for a session in the default Termux environment and then moves one byte stream: output
++ * into the view's emulator, typed input back. The numbers below repeat
++ * dev.zerotermux.terminal.data.SessionAccessProtocol of the main app and never change.
++ */
++final class MainAppSession implements ServiceConnection, TerminalSession.RemoteLink {
++
++    interface Listener {
++        /** The session could not be opened; {@code reason} is a FAILED_* value. */
++        void onFailed(int reason);
++    }
++
++    static final int FAILED_MAIN_APP_UNAVAILABLE = 0;
++    static final int FAILED_NO_ENVIRONMENT = 1;
++    static final int FAILED_CANNOT_START = 2;
++
++    private static final String MAIN_APP_PACKAGE = "dev.zerotermux";
++    private static final String ACCESS_SERVICE = "dev.zerotermux.terminal.data.TerminalSessionAccessService";
++
++    private static final int MSG_OPEN = 1;
++    private static final int MSG_RESIZE = 2;
++    private static final int MSG_CLOSE = 3;
++    private static final int MSG_OPENED = 101;
++    private static final int MSG_FAILED = 102;
++    private static final int MSG_EXITED = 103;
++
++    private static final String KEY_STREAM = "stream";
++    private static final String KEY_CELL_WIDTH = "cell_width";
++    private static final String KEY_CELL_HEIGHT = "cell_height";
++
++    private static final String LOG_TAG = "MainAppSession";
++
++    private final Context mContext;
++    private final Listener mListener;
++    private final Handler mMain = new Handler(Looper.getMainLooper());
++    private final Messenger mReplies = new Messenger(new Handler(Looper.getMainLooper(), this::handleReply));
++    private final ExecutorService mWriter = Executors.newSingleThreadExecutor();
++
++    private TerminalSession mSession;
++    private Messenger mService;
++    private boolean mBound;
++    private boolean mOpened;
++    private boolean mClosed;
++
++    // The last size the view reported; the session opens with it and learns every later one.
++    private int mColumns = 80;
++    private int mRows = 24;
++    private int mCellWidth;
++    private int mCellHeight;
++
++    private ParcelFileDescriptor mStream;
++    private FileOutputStream mOut;
++    private Integer mExitStatus;
++    private boolean mEndOfStream;
++    private boolean mFinished;
++
++    MainAppSession(Context context, Listener listener) {
++        mContext = context;
++        mListener = listener;
++    }
++
++    void attach(TerminalSession session) {
++        mSession = session;
++    }
++
++    /** Binds the main app's service; false when it is missing or refuses this plugin. */
++    boolean connect() {
++        Intent intent = new Intent().setComponent(new ComponentName(MAIN_APP_PACKAGE, ACCESS_SERVICE));
++        try {
++            mBound = mContext.bindService(intent, this, Context.BIND_AUTO_CREATE);
++        } catch (SecurityException e) {
++            Logger.logStackTraceWithMessage(LOG_TAG, "The session access service refused this plugin", e);
++            mBound = false;
++        }
++        return mBound;
++    }
++
++    @Override
++    public void onServiceConnected(ComponentName name, IBinder binder) {
++        mService = new Messenger(binder);
++        Message open = Message.obtain(null, MSG_OPEN, mColumns, mRows);
++        open.setData(cellBundle());
++        send(open);
++    }
++
++    @Override
++    public void onServiceDisconnected(ComponentName name) {
++        // The main app's process went away with the session.
++        mService = null;
++        if (mExitStatus == null) mExitStatus = 1;
++        finishIfDone();
++    }
++
++    private boolean handleReply(Message message) {
++        switch (message.what) {
++            case MSG_OPENED:
++                Bundle data = message.getData();
++                data.setClassLoader(ParcelFileDescriptor.class.getClassLoader());
++                startStream(data.getParcelable(KEY_STREAM));
++                // The view may have measured while the session was opening.
++                sendResize();
++                break;
++            case MSG_FAILED:
++                mListener.onFailed(message.arg1);
++                break;
++            case MSG_EXITED:
++                mExitStatus = message.arg1;
++                finishIfDone();
++                break;
++            default:
++                Logger.logWarn(LOG_TAG, "Unknown message " + message.what);
++                break;
++        }
++        return true;
++    }
++
++    private void startStream(ParcelFileDescriptor stream) {
++        if (stream == null) {
++            Logger.logError(LOG_TAG, "The main app sent no stream");
++            mListener.onFailed(FAILED_CANNOT_START);
++            return;
++        }
++        mStream = stream;
++        mOut = new FileOutputStream(stream.getFileDescriptor());
++        mOpened = true;
++        Thread reader = new Thread(this::readOutput, "MainAppSessionReader");
++        reader.start();
++    }
++
++    private void readOutput() {
++        byte[] buffer = new byte[8192];
++        // Not closed here: the descriptor belongs to mStream, which release() closes.
++        FileInputStream in = new FileInputStream(mStream.getFileDescriptor());
++        try {
++            while (true) {
++                int read = in.read(buffer);
++                if (read < 0) break;
++                byte[] chunk = new byte[read];
++                System.arraycopy(buffer, 0, chunk, 0, read);
++                mMain.post(() -> {
++                    if (!mClosed && mSession != null) mSession.appendRemoteOutput(chunk, chunk.length);
++                });
++            }
++        } catch (IOException e) {
++            // The stream closes when the session or this plugin ends; that is the end of the output.
++        }
++        mMain.post(() -> {
++            mEndOfStream = true;
++            finishIfDone();
++        });
++    }
++
++    /** The emulator is told the session ended only after both the status and the last output arrived. */
++    private void finishIfDone() {
++        if (mFinished || mClosed || mExitStatus == null) return;
++        if (!mEndOfStream && mService != null) return;
++        mFinished = true;
++        if (mSession != null) mSession.finishRemote(mExitStatus);
++    }
++
++    @Override
++    public void write(byte[] data, int offset, int count) {
++        if (!mOpened) return;
++        byte[] copy = new byte[count];
++        System.arraycopy(data, offset, copy, 0, count);
++        // Writing may wait for the main app to read, so it never runs on the main thread.
++        mWriter.execute(() -> {
++            try {
++                mOut.write(copy);
++            } catch (IOException e) {
++                Logger.logStackTraceWithMessage(LOG_TAG, "Could not send input to the main app", e);
++            }
++        });
++    }
++
++    @Override
++    public void resize(int columns, int rows, int cellWidthPixels, int cellHeightPixels) {
++        mColumns = columns;
++        mRows = rows;
++        mCellWidth = cellWidthPixels;
++        mCellHeight = cellHeightPixels;
++        if (mOpened) sendResize();
++    }
++
++    private void sendResize() {
++        if (!mOpened) return;
++        Message resize = Message.obtain(null, MSG_RESIZE, mColumns, mRows);
++        resize.setData(cellBundle());
++        send(resize);
++    }
++
++    private Bundle cellBundle() {
++        Bundle cells = new Bundle();
++        cells.putInt(KEY_CELL_WIDTH, mCellWidth);
++        cells.putInt(KEY_CELL_HEIGHT, mCellHeight);
++        return cells;
++    }
++
++    /** The person closed the session here: the main app ends the process. */
++    @Override
++    public void close() {
++        send(Message.obtain(null, MSG_CLOSE));
++    }
++
++    /** Lets go of the binding and the stream; the window is going away. */
++    void release() {
++        if (mClosed) return;
++        mClosed = true;
++        send(Message.obtain(null, MSG_CLOSE));
++        mWriter.shutdown();
++        if (mStream != null) {
++            try {
++                mStream.close();
++            } catch (IOException e) {
++                Logger.logStackTraceWithMessage(LOG_TAG, "Could not close the session stream", e);
++            }
++        }
++        if (mBound) {
++            mContext.unbindService(this);
++            mBound = false;
++        }
++    }
++
++    private void send(Message message) {
++        if (mService == null) return;
++        message.replyTo = mReplies;
++        try {
++            mService.send(message);
++        } catch (RemoteException e) {
++            Logger.logStackTraceWithMessage(LOG_TAG, "The main app is gone", e);
++        }
++    }
++}
 diff --git a/app/src/main/java/com/termux/window/TermuxFloatService.java b/app/src/main/java/com/termux/window/TermuxFloatService.java
-index ee01978..740781f 100644
+index ee01978..7798ef4 100644
 --- a/app/src/main/java/com/termux/window/TermuxFloatService.java
 +++ b/app/src/main/java/com/termux/window/TermuxFloatService.java
-@@ -1,39 +1,40 @@
- package com.termux.window;
- 
--import android.annotation.SuppressLint;
- import android.app.Notification;
- import android.app.NotificationManager;
--import android.app.PendingIntent;
- import android.app.Service;
- import android.content.Context;
- import android.content.Intent;
--import android.content.res.Resources;
-+import android.net.Uri;
+@@ -11,25 +11,24 @@ import android.content.res.Resources;
  import android.os.Build;
  import android.os.IBinder;
  
 -import androidx.annotation.Nullable;
--import android.view.LayoutInflater;
--import android.view.View;
--
--import com.termux.shared.data.IntentUtils;
+ import android.view.LayoutInflater;
+ import android.view.View;
+ 
+ import com.termux.shared.data.IntentUtils;
  import com.termux.shared.logger.Logger;
  import com.termux.shared.notification.NotificationUtils;
 -import com.termux.shared.shell.command.ExecutionCommand;
  import com.termux.shared.termux.TermuxConstants;
--import com.termux.shared.termux.TermuxConstants.TERMUX_FLOAT_APP.TERMUX_FLOAT_SERVICE;
+ import com.termux.shared.termux.TermuxConstants.TERMUX_FLOAT_APP.TERMUX_FLOAT_SERVICE;
 -import com.termux.shared.termux.shell.command.environment.TermuxShellEnvironment;
 -import com.termux.shared.termux.shell.command.runner.terminal.TermuxSession;
--import com.termux.terminal.TerminalSession;
+ import com.termux.terminal.TerminalSession;
  
-+/**
-+ * Opens a terminal session in the main app and stops. The floating terminal window is gone: the
-+ * session is run by the terminal service of ZeroTermux, so it lives in the same place as every
-+ * other session.
-+ */
  public class TermuxFloatService extends Service {
  
--    private TermuxFloatView mFloatingWindow;
-+    private static final String LOG_TAG = "TermuxFloatService";
+     private TermuxFloatView mFloatingWindow;
  
 -    private TermuxSession mSession;
-+    // Same values as TERMUX_SERVICE.ACTION_SERVICE_EXECUTE and the execute extras of
-+    // TermuxConstants in termux-shared, with the application id dev.zerotermux.
-+    private static final String ACTION_SERVICE_EXECUTE = "dev.zerotermux.service_execute";
-+    private static final String EXTRA_EXECUTE_IN_BACKGROUND = "dev.zerotermux.execute.background";
-+    private static final String EXTRA_EXECUTE_RUNNER = "dev.zerotermux.execute.runner";
-+    private static final String RUNNER_TERMINAL_SESSION = "terminal_session";
++    // The session runs in ZeroTermux; this view shows it through mMainApp.
++    private TerminalSession mSession;
++
++    private MainAppSession mMainApp;
  
--    private boolean mVisibleWindow = true;
-+    // Declared by the main app; it starts the session in the default Termux environment.
-+    private static final String MAIN_APP_PACKAGE = "dev.zerotermux";
-+    private static final String TERMINAL_SESSION_SERVICE = "dev.zerotermux.terminal.data.TerminalSessionService";
+     private boolean mVisibleWindow = true;
  
--    private static final String LOG_TAG = "TermuxFloatService";
-+    // A pseudo path: the main app resolves it to the login shell of the default environment.
-+    private static final String LOGIN_SHELL_PATH = "/data/data/com.termux/files/usr/bin/login";
+@@ -95,6 +94,9 @@ public class TermuxFloatService extends Service {
+         if (mFloatingWindow != null)
+             mFloatingWindow.closeFloatingWindow();
  
-     @Override
-     public IBinder onBind(Intent intent) {
-@@ -54,37 +55,10 @@ public class TermuxFloatService extends Service {
-         // Run again in case service is already started and onCreate() is not called
-         runStartForeground();
- 
--        if (mFloatingWindow == null && !initializeFloatView())
--            return Service.START_NOT_STICKY;
--
--        String action = null;
--        if (intent != null) {
--            Logger.logVerboseExtended(LOG_TAG, "Received intent:\n" + IntentUtils.getIntentString(intent));
--            action = intent.getAction();
--        }
--
--        if (action != null) {
--            switch (action) {
--                case TERMUX_FLOAT_SERVICE.ACTION_STOP_SERVICE:
--                    actionStopService();
--                    break;
--                case TERMUX_FLOAT_SERVICE.ACTION_SHOW:
--                    setVisible(true);
--                    break;
--                case TERMUX_FLOAT_SERVICE.ACTION_HIDE:
--                    setVisible(false);
--                    break;
--                default:
--                    Logger.logError(LOG_TAG, "Invalid action: \"" + action + "\"");
--                    break;
--            }
--        } else if (!mVisibleWindow) {
--            // Show window if hidden when launched through launcher icon.
--            setVisible(true);
--        }
-+        openTerminalInMainApp();
-+        requestStopService();
- 
-         return Service.START_NOT_STICKY;
--
-     }
- 
-     @Override
-@@ -92,11 +66,9 @@ public class TermuxFloatService extends Service {
-         super.onDestroy();
-         Logger.logVerbose(LOG_TAG, "onDestroy");
- 
--        if (mFloatingWindow != null)
--            mFloatingWindow.closeFloatingWindow();
--
++        if (mMainApp != null)
++            mMainApp.release();
++
          runStopForeground();
      }
-+
      /** Request to stop service. */
-     public void requestStopService() {
-         Logger.logDebug(LOG_TAG, "Requesting to stop service");
-@@ -104,11 +76,19 @@ public class TermuxFloatService extends Service {
-         stopSelf();
-     }
- 
--    /** Process action to stop service. */
--    private void actionStopService() {
--        if (mSession != null)
+@@ -107,7 +109,7 @@ public class TermuxFloatService extends Service {
+     /** Process action to stop service. */
+     private void actionStopService() {
+         if (mSession != null)
 -            mSession.killIfExecuting(this, false);
--        requestStopService();
-+    /** Ask the terminal service of the main app to open a login shell session. */
-+    private void openTerminalInMainApp() {
-+        Uri loginUri = new Uri.Builder().scheme("dev.zerotermux.file").path(LOGIN_SHELL_PATH).build();
-+        Intent executeIntent = new Intent(ACTION_SERVICE_EXECUTE, loginUri);
-+        executeIntent.setClassName(MAIN_APP_PACKAGE, TERMINAL_SESSION_SERVICE);
-+        executeIntent.putExtra(EXTRA_EXECUTE_RUNNER, RUNNER_TERMINAL_SESSION);
-+        executeIntent.putExtra(EXTRA_EXECUTE_IN_BACKGROUND, false);
-+
-+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-+            startForegroundService(executeIntent);
-+        } else {
-+            startService(executeIntent);
-+        }
++            mSession.finishIfRunning();
+         requestStopService();
      }
  
-     /** Make service run in foreground mode. */
-@@ -122,8 +102,6 @@ public class TermuxFloatService extends Service {
-         stopForeground(true);
-     }
+@@ -182,11 +184,17 @@ public class TermuxFloatService extends Service {
  
--
--
-     private void setupNotificationChannel() {
-         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+         mFloatingWindow.initFloatView(this);
  
-@@ -132,20 +110,11 @@ public class TermuxFloatService extends Service {
-     }
- 
-     private Notification buildNotification() {
--        final Resources res = getResources();
--
--        final String notificationText = res.getString(mVisibleWindow ? R.string.notification_message_visible : R.string.notification_message_hidden);
--
--        final String intentAction = mVisibleWindow ? TERMUX_FLOAT_SERVICE.ACTION_HIDE : TERMUX_FLOAT_SERVICE.ACTION_SHOW;
--        Intent notificationIntent = new Intent(this, TermuxFloatService.class).setAction(intentAction);
--        PendingIntent contentIntent = PendingIntent.getService(this, 0, notificationIntent,
--                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
--
--        // Build the notification
--        Notification.Builder builder =  NotificationUtils.geNotificationBuilder(this,
-+        // Shown only while the service hands the session over to the main app.
-+        Notification.Builder builder = NotificationUtils.geNotificationBuilder(this,
-                 TermuxConstants.TERMUX_FLOAT_APP_NOTIFICATION_CHANNEL_ID, Notification.PRIORITY_LOW,
--                TermuxConstants.TERMUX_FLOAT_APP_NAME, notificationText, null,
--                contentIntent, null, NotificationUtils.NOTIFICATION_MODE_SILENT);
-+                TermuxConstants.TERMUX_FLOAT_APP_NAME, null, null,
-+                null, null, NotificationUtils.NOTIFICATION_MODE_SILENT);
-         if (builder == null)  return null;
- 
-         // No need to show a timestamp:
-@@ -157,99 +126,9 @@ public class TermuxFloatService extends Service {
-         // Set background color for small notification icon
-         builder.setColor(0xFF000000);
- 
--        // TermuxSessions are always ongoing
-         builder.setOngoing(true);
- 
--        // Set Exit button action
--        Intent exitIntent = new Intent(this, TermuxFloatService.class).setAction(TERMUX_FLOAT_SERVICE.ACTION_STOP_SERVICE);
--        builder.addAction(android.R.drawable.ic_delete, res.getString(R.string.notification_action_exit),
--                PendingIntent.getService(this, 0, exitIntent,
--                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0));
--
-         return builder.build();
-     }
- 
--
--
--    @SuppressLint("InflateParams")
--    private boolean initializeFloatView() {
--        boolean floatWindowWasNull = false;
--        if (mFloatingWindow == null) {
--            mFloatingWindow = (TermuxFloatView) ((LayoutInflater)
--                    getSystemService(Context.LAYOUT_INFLATER_SERVICE)).inflate(R.layout.activity_main, null);
--            floatWindowWasNull = true;
--        }
--
--        mFloatingWindow.initFloatView(this);
--
 -        mSession = createTermuxSession(
 -                new ExecutionCommand(0, null, null, null, mFloatingWindow.getProperties().getDefaultWorkingDirectory(), ExecutionCommand.Runner.TERMINAL_SESSION.getName(), false), null);
 -        if (mSession == null)
--            return false;
++        mMainApp = new MainAppSession(this, this::onMainAppFailed);
++        mSession = new TerminalSession(mFloatingWindow.getProperties().getTerminalTranscriptRows(),
++                mFloatingWindow.getTermuxFloatSessionClient(), mMainApp);
++        mMainApp.attach(mSession);
++        mFloatingWindow.getTerminalView().attachSession(mSession);
++        mFloatingWindow.reloadViewStyling();
++
++        if (!mMainApp.connect()) {
++            onMainAppFailed(MainAppSession.FAILED_MAIN_APP_UNAVAILABLE);
+             return false;
 -        mFloatingWindow.getTerminalView().attachSession(mSession.getTerminalSession());
--
--        try {
--            mFloatingWindow.launchFloatingWindow();
--        } catch (Exception e) {
--            Logger.logStackTrace(LOG_TAG, e);
--            // Settings.canDrawOverlays() does not work (always returns false, perhaps due to sharedUserId?).
--            // So instead we catch the exception and prompt here.
--            startActivity(new Intent(this, TermuxFloatPermissionActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
--            requestStopService();
--            return false;
--        }
--
--        if (floatWindowWasNull)
--            Logger.showToast(this, getString(R.string.initial_instruction_toast), true);
--
--        return true;
--    }
--
--    private void setVisible(boolean newVisibility) {
--        mVisibleWindow = newVisibility;
--        mFloatingWindow.setVisibility(newVisibility ? View.VISIBLE : View.GONE);
--        ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(TermuxConstants.TERMUX_FLOAT_APP_NOTIFICATION_ID, buildNotification());
--    }
--
--
--
++        }
+ 
+         try {
+             mFloatingWindow.launchFloatingWindow();
+@@ -213,43 +221,25 @@ public class TermuxFloatService extends Service {
+ 
+ 
+ 
 -    /** Create a {@link TermuxSession}. */
 -    @Nullable
 -    public synchronized TermuxSession createTermuxSession(ExecutionCommand executionCommand, String sessionName) {
@@ -465,7 +382,19 @@ index ee01978..740781f 100644
 -        if (newTermuxSession == null) {
 -            Logger.logError(LOG_TAG, "Failed to execute new TermuxSession command for:\n" + executionCommand.getCommandIdAndLabelLogString());
 -            return null;
--        }
++    private void onMainAppFailed(int reason) {
++        int message;
++        switch (reason) {
++            case MainAppSession.FAILED_NO_ENVIRONMENT:
++                message = R.string.main_app_no_environment;
++                break;
++            case MainAppSession.FAILED_CANNOT_START:
++                message = R.string.main_app_cannot_start;
++                break;
++            default:
++                message = R.string.main_app_unavailable;
++                break;
+         }
 -
 -        // Emulator won't be set at this point so colors won't be set by TermuxFloatSessionClient.checkForFontAndColors()
 -        mFloatingWindow.reloadViewStyling();
@@ -475,962 +404,45 @@ index ee01978..740781f 100644
 -
 -    public TermuxSession getTermuxSession() {
 -        return mSession;
--    }
--
--    public TerminalSession getCurrentSession() {
++        Logger.showToast(this, getString(message), true);
++        requestStopService();
+     }
+ 
+     public TerminalSession getCurrentSession() {
 -        return mSession != null ? mSession.getTerminalSession() : null;
--    }
--
++        return mSession;
+     }
+ 
  }
-diff --git a/app/src/main/java/com/termux/window/TermuxFloatSessionClient.java b/app/src/main/java/com/termux/window/TermuxFloatSessionClient.java
-deleted file mode 100644
-index 135fc4f..0000000
---- a/app/src/main/java/com/termux/window/TermuxFloatSessionClient.java
-+++ /dev/null
-@@ -1,191 +0,0 @@
--package com.termux.window;
--
--import android.content.ClipData;
--import android.content.ClipboardManager;
--import android.content.Context;
--import android.graphics.Typeface;
--import android.media.AudioAttributes;
--import android.media.SoundPool;
--import android.text.TextUtils;
--
--import com.termux.shared.logger.Logger;
--import com.termux.shared.termux.TermuxConstants;
--import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
--import com.termux.shared.termux.terminal.TermuxTerminalSessionClientBase;
--import com.termux.shared.termux.terminal.io.BellHandler;
--import com.termux.terminal.TerminalColors;
--import com.termux.terminal.TerminalSession;
--import com.termux.terminal.TextStyle;
--
--import java.io.File;
--import java.io.FileInputStream;
--import java.io.InputStream;
--import java.util.Properties;
--
--public class TermuxFloatSessionClient extends TermuxTerminalSessionClientBase {
--
--    private final TermuxFloatService mService;
--    private final TermuxFloatView mView;
--
--    private SoundPool mBellSoundPool;
--
--    private int mBellSoundId;
--
--    private static final String LOG_TAG = "TermuxFloatSessionClient";
--
--    public TermuxFloatSessionClient(TermuxFloatService service, TermuxFloatView view) {
--        mService = service;
--        mView = view;
--    }
--
--    /**
--     * Should be called when TermuxFloatView.onAttachedToWindow() is called
--     */
--    public void onAttachedToWindow() {
--        // Just initialize the mBellSoundPool and load the sound, otherwise bell might not run
--        // the first time bell key is pressed and play() is called, since sound may not be loaded
--        // quickly enough before the call to play(). https://stackoverflow.com/questions/35435625
--        loadBellSoundPool();
--    }
--
--    /**
--     * Should be called when TermuxFloatView.onDetachedFromWindow() is called
--     */
--    public void onDetachedFromWindow() {
--        // Release mBellSoundPool resources, specially to prevent exceptions like the following to be thrown
--        // java.util.concurrent.TimeoutException: android.media.SoundPool.finalize() timed out after 10 seconds
--        // Bell is not played in background anyways
--        // Related: https://stackoverflow.com/a/28708351/14686958
--        releaseBellSoundPool();
--    }
--
--    /**
--     * Should be called when TermuxFloatView.onReload() is called
--     */
--    public void onReload() {
--        checkForFontAndColors();
--    }
--
--
--
--    @Override
--    public void onTextChanged(TerminalSession changedSession) {
--        if (!mView.isVisible()) return;
--
--        mView.getTerminalView().onScreenUpdated();
--    }
--
--    @Override
--    public void onSessionFinished(TerminalSession finishedSession) {
--        mService.requestStopService();
--    }
--
--    @Override
--    public void onCopyTextToClipboard(TerminalSession pastingSession, String text) {
--        ClipboardManager clipboard = (ClipboardManager) mService.getSystemService(Context.CLIPBOARD_SERVICE);
--        clipboard.setPrimaryClip(new ClipData(null, new String[]{"text/plain"}, new ClipData.Item(text)));
--    }
--
--    @Override
--    public void onPasteTextFromClipboard(TerminalSession session) {
--        if (!mView.isVisible()) return;
--
--        ClipboardManager clipboard = (ClipboardManager) mService.getSystemService(Context.CLIPBOARD_SERVICE);
--        ClipData clipData = clipboard.getPrimaryClip();
--        if (clipData != null) {
--            CharSequence paste = clipData.getItemAt(0).coerceToText(mService);
--            if (!TextUtils.isEmpty(paste)) mView.getTerminalView().mEmulator.paste(paste.toString());
--        }
--    }
--
--    @Override
--    public void onBell(TerminalSession session) {
--        if (!mView.isVisible()) return;
--
--        int bellBehaviour = mView.getProperties().getBellBehaviour();
--        if (bellBehaviour == TermuxPropertyConstants.IVALUE_BELL_BEHAVIOUR_VIBRATE) {
--            BellHandler.getInstance(mService).doBell();
--        } else if (bellBehaviour == TermuxPropertyConstants.IVALUE_BELL_BEHAVIOUR_BEEP) {
--            loadBellSoundPool();
--            if (mBellSoundPool != null)
--                mBellSoundPool.play(mBellSoundId, 1.f, 1.f, 1, 0, 1.f);
--        } else if (bellBehaviour == TermuxPropertyConstants.IVALUE_BELL_BEHAVIOUR_IGNORE) {
--            // Ignore the bell character.
--        }
--    }
--
--    @Override
--    public void onColorsChanged(TerminalSession changedSession) {
--        updateBackgroundColor();
--    }
--
--
--    @Override
--    public Integer getTerminalCursorStyle() {
--        return mView.getProperties().getTerminalCursorStyle();
--    }
--
--
--    /** Load mBellSoundPool */
--    private synchronized void loadBellSoundPool() {
--        if (mBellSoundPool == null) {
--            mBellSoundPool = new SoundPool.Builder().setMaxStreams(1).setAudioAttributes(
--                    new AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
--                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build()).build();
--
--            try {
--                mBellSoundId = mBellSoundPool.load(mService, com.termux.shared.R.raw.bell, 1);
--            } catch (Exception e){
--                // Catch java.lang.RuntimeException: Unable to resume activity {com.termux/com.termux.app.TermuxActivity}: android.content.res.Resources$NotFoundException: File res/raw/bell.ogg from drawable resource ID
--                Logger.logStackTraceWithMessage(LOG_TAG, "Failed to load bell sound pool", e);
--            }
--        }
--    }
--
--    /** Release mBellSoundPool resources */
--    private synchronized void releaseBellSoundPool() {
--        if (mBellSoundPool != null) {
--            mBellSoundPool.release();
--            mBellSoundPool = null;
--        }
--    }
--
--
--
--    public void checkForFontAndColors() {
--        try {
--            File colorsFile = TermuxConstants.TERMUX_COLOR_PROPERTIES_FILE;
--            File fontFile = TermuxConstants.TERMUX_FONT_FILE;
--
--            final Properties props = new Properties();
--            if (colorsFile.isFile()) {
--                try (InputStream in = new FileInputStream(colorsFile)) {
--                    props.load(in);
--                }
--            }
--
--            TerminalColors.COLOR_SCHEME.updateWith(props);
--            TerminalSession session = mService.getCurrentSession();
--            if (session != null && session.getEmulator() != null) {
--                session.getEmulator().mColors.reset();
--            }
--
--            updateBackgroundColor();
--
--            final Typeface newTypeface = (fontFile.exists() && fontFile.length() > 0) ? Typeface.createFromFile(fontFile) : Typeface.MONOSPACE;
--            mView.getTerminalView().setTypeface(newTypeface);
--        } catch (Exception e) {
--            Logger.logStackTraceWithMessage(LOG_TAG, "Error in checkForFontAndColors()", e);
--        }
--    }
--
--    public void updateBackgroundColor() {
--        //if (!mView.isVisible()) return;
--
--        TerminalSession session = mService.getCurrentSession();
--        if (session != null && session.getEmulator() != null) {
--            mView.getTerminalView().setBackgroundColor(session.getEmulator().mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND]);
--        }
--    }
--
--}
-diff --git a/app/src/main/java/com/termux/window/TermuxFloatView.java b/app/src/main/java/com/termux/window/TermuxFloatView.java
-deleted file mode 100644
-index dff9e46..0000000
---- a/app/src/main/java/com/termux/window/TermuxFloatView.java
-+++ /dev/null
-@@ -1,363 +0,0 @@
--package com.termux.window;
--
--import android.annotation.SuppressLint;
--import android.content.Context;
--import android.content.Intent;
--import android.graphics.PixelFormat;
--import android.graphics.Point;
--import android.os.Build;
--import android.util.AttributeSet;
--import android.view.Gravity;
--import android.view.MotionEvent;
--import android.view.ScaleGestureDetector;
--import android.view.ScaleGestureDetector.OnScaleGestureListener;
--import android.view.View;
--import android.view.ViewGroup;
--import android.view.WindowManager;
--import android.widget.Button;
--import android.widget.LinearLayout;
--
--import com.termux.shared.logger.Logger;
--import com.termux.shared.termux.TermuxConstants;
--import com.termux.shared.termux.settings.preferences.TermuxFloatAppSharedPreferences;
--import com.termux.shared.view.KeyboardUtils;
--import com.termux.terminal.TerminalSession;
--import com.termux.terminal.TerminalSessionClient;
--import com.termux.view.TerminalView;
--import com.termux.view.TerminalViewClient;
--import com.termux.window.settings.properties.TermuxFloatAppSharedProperties;
--
--public class TermuxFloatView extends LinearLayout {
--
--    public static final float ALPHA_FOCUS = 0.9f;
--    public static final float ALPHA_NOT_FOCUS = 0.7f;
--    public static final float ALPHA_MOVING = 0.5f;
--
--    private int DISPLAY_WIDTH, DISPLAY_HEIGHT;
--
--    final WindowManager.LayoutParams layoutParams = new WindowManager.LayoutParams();
--    WindowManager mWindowManager;
--
--    private TerminalView mTerminalView;
--    ViewGroup mWindowControls;
--    FloatingBubbleManager mFloatingBubbleManager;
--
--    /**
--     *  The {@link TerminalViewClient} interface implementation to allow for communication between
--     *  {@link TerminalView} and {@link TermuxFloatView}.
--     */
--    TermuxFloatViewClient mTermuxFloatViewClient;
--
--    /**
--     *  The {@link TerminalSessionClient} interface implementation to allow for communication between
--     *  {@link TerminalSession} and {@link TermuxFloatService}.
--     */
--    TermuxFloatSessionClient mTermuxFloatSessionClient;
--
--    /**
--     * Termux Float app shared preferences manager.
--     */
--    private TermuxFloatAppSharedPreferences mPreferences;
--
--    /**
--     * Termux app shared properties manager, loaded from termux.properties
--     */
--    private TermuxFloatAppSharedProperties mProperties;
--
--    private boolean withFocus = true;
--    int initialX;
--    int initialY;
--    float initialTouchX;
--    float initialTouchY;
--
--    boolean isInLongPressState;
--
--    final int[] location = new int[2];
--
--    final int[] windowControlsLocation = new int[2];
--
--    private static final String LOG_TAG = "TermuxFloatView";
--
--    final ScaleGestureDetector mScaleDetector = new ScaleGestureDetector(getContext(), new OnScaleGestureListener() {
--        private static final int MIN_SIZE = 50;
--
--        @Override
--        public boolean onScaleBegin(ScaleGestureDetector detector) {
--            return true;
--        }
--
--        @Override
--        public boolean onScale(ScaleGestureDetector detector) {
--            int widthChange = (int) (detector.getCurrentSpanX() - detector.getPreviousSpanX());
--            int heightChange = (int) (detector.getCurrentSpanY() - detector.getPreviousSpanY());
--            layoutParams.width += widthChange;
--            layoutParams.height += heightChange;
--            layoutParams.width = Math.max(MIN_SIZE, layoutParams.width);
--            layoutParams.height = Math.max(MIN_SIZE, layoutParams.height);
--            mWindowManager.updateViewLayout(TermuxFloatView.this, layoutParams);
--            if (mPreferences != null) {
--                mPreferences.setWindowWidth(layoutParams.width);
--                mPreferences.setWindowHeight(layoutParams.height);
--            }
--            return true;
--        }
--
--        @Override
--        public void onScaleEnd(ScaleGestureDetector detector) {
--            // Do nothing.
--        }
--    });
--
--    public TermuxFloatView(Context context, AttributeSet attrs) {
--        super(context, attrs);
--        setAlpha(ALPHA_FOCUS);
--    }
--
--    private static int computeLayoutFlags(boolean withFocus) {
--        if (withFocus) {
--            return 0;
--        } else {
--            return WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
--        }
--    }
--
--    public void initFloatView(TermuxFloatService service) {
--        Logger.logDebug(LOG_TAG, "initFloatView");
--
--        // Load termux shared properties
--        mProperties = new TermuxFloatAppSharedProperties(getContext());
--
--        // Load termux float shared preferences
--        // This will also fail if TermuxConstants.TERMUX_FLOAT_PACKAGE_NAME does not equal applicationId
--        mPreferences = TermuxFloatAppSharedPreferences.build(getContext(), true);
--        if (mPreferences == null) {
--            return;
--        }
--
--        mTermuxFloatSessionClient = new TermuxFloatSessionClient(service, this);
--
--        mTerminalView = findViewById(R.id.terminal_view);
--        mTermuxFloatViewClient = new TermuxFloatViewClient(this, mTermuxFloatSessionClient);
--        mTerminalView.setTerminalViewClient(mTermuxFloatViewClient);
--        mTermuxFloatViewClient.initFloatView();
--
--        mFloatingBubbleManager = new FloatingBubbleManager(this);
--        initWindowControls();
--    }
--
--    private void initWindowControls() {
--        mWindowControls = findViewById(R.id.window_controls);
--        mWindowControls.setOnClickListener(v -> changeFocus(true));
--
--        Button minimizeButton = findViewById(R.id.minimize_button);
--        minimizeButton.setOnClickListener(v -> mFloatingBubbleManager.toggleBubble());
--
--        Button exitButton = findViewById(R.id.exit_button);
--        exitButton.setOnClickListener(v -> exit());
--    }
--
--    @Override
--    protected void onAttachedToWindow() {
--        super.onAttachedToWindow();
--
--        Point displaySize = new Point();
--        getDisplay().getSize(displaySize);
--        DISPLAY_WIDTH = displaySize.x;
--        DISPLAY_HEIGHT = displaySize.y;
--
--        if (mTermuxFloatSessionClient != null)
--            mTermuxFloatSessionClient.onAttachedToWindow();
--    }
--
--    @Override
--    protected void onDetachedFromWindow() {
--        super.onDetachedFromWindow();
--
--        if (mTermuxFloatSessionClient != null)
--            mTermuxFloatSessionClient.onDetachedFromWindow();
--    }
--
--    @SuppressLint("RtlHardcoded")
--    public void launchFloatingWindow() {
--        int widthAndHeight = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
--        layoutParams.flags = computeLayoutFlags(true);
--        layoutParams.width = widthAndHeight;
--        layoutParams.height = widthAndHeight;
--        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
--            layoutParams.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
--        } else {
--            layoutParams.type = WindowManager.LayoutParams.TYPE_PHONE;
--        }
--        layoutParams.format = PixelFormat.RGBA_8888;
--
--        layoutParams.gravity = Gravity.TOP | Gravity.LEFT;
--
--        if (mPreferences != null) {
--            layoutParams.x = mPreferences.getWindowX();
--            layoutParams.y = mPreferences.getWindowY();
--            layoutParams.width = mPreferences.getWindowWidth();
--            layoutParams.height = mPreferences.getWindowHeight();
--        }
--
--        mWindowManager = (WindowManager) getContext().getSystemService(Context.WINDOW_SERVICE);
--        if (getWindowToken() == null)
--            mWindowManager.addView(this, layoutParams);
--        showTouchKeyboard();
--    }
--
--    /**
--     * Intercept touch events to obtain and loose focus on touch events.
--     */
--    @Override
--    public boolean onInterceptTouchEvent(MotionEvent event) {
--        if (isInLongPressState) return true;
--
--        getLocationOnScreen(location);
--        int x = location[0];
--        int y = location[1];
--        float touchX = event.getRawX();
--        float touchY = event.getRawY();
--
--        if (didClickInsideWindowControls(touchX, touchY)) {
--            // avoid unintended focus event if we are tapping on our window controls
--            // so that keyboard doesn't possibly show briefly
--            return false;
--        }
--
--        boolean clickedInside = (touchX >= x) && (touchX <= (x + layoutParams.width)) && (touchY >= y) && (touchY <= (y + layoutParams.height));
--
--        switch (event.getAction()) {
--            case MotionEvent.ACTION_DOWN:
--                if (!clickedInside) changeFocus(false);
--                break;
--            case MotionEvent.ACTION_UP:
--                if (clickedInside) {
--                    changeFocus(true);
--                    showTouchKeyboard();
--                }
--                break;
--        }
--        return false;
--    }
--
--    private boolean didClickInsideWindowControls(float touchX, float touchY) {
--        if (mWindowControls.getVisibility() == View.GONE) {
--            return false;
--        }
--        mWindowControls.getLocationOnScreen(windowControlsLocation);
--        int controlsX = windowControlsLocation[0];
--        int controlsY = windowControlsLocation[1];
--
--        return (touchX >= controlsX && touchX <= controlsX + mWindowControls.getWidth()) &&
--                (touchY >= controlsY && touchY <= controlsY + mWindowControls.getHeight());
--    }
--
--    void showTouchKeyboard() {
--        mTerminalView.post(() -> KeyboardUtils.showSoftKeyboard(getContext(), mTerminalView));
--
--    }
--
--    void hideTouchKeyboard() {
--        mTerminalView.post(() -> KeyboardUtils.hideSoftKeyboard(getContext(), mTerminalView));
--    }
--
--    void updateLongPressMode(boolean newValue) {
--        isInLongPressState = newValue;
--        mFloatingBubbleManager.updateLongPressBackgroundResource(isInLongPressState);
--        setAlpha(newValue ? ALPHA_MOVING : (withFocus ? ALPHA_FOCUS : ALPHA_NOT_FOCUS));
--        if (newValue && !mFloatingBubbleManager.isMinimized())
--            Logger.showToast(getContext(), getContext().getString(R.string.after_long_press), false);
--    }
--
--    /**
--     * Motion events should only be dispatched here when {@link #onInterceptTouchEvent(MotionEvent)} returns true.
--     */
--    @SuppressLint("ClickableViewAccessibility")
--    @Override
--    public boolean onTouchEvent(MotionEvent event) {
--        if (isInLongPressState) {
--            mScaleDetector.onTouchEvent(event);
--            if (mScaleDetector.isInProgress()) return true;
--            switch (event.getAction()) {
--                case MotionEvent.ACTION_MOVE:
--                    layoutParams.x = Math.min(DISPLAY_WIDTH - layoutParams.width, Math.max(0, initialX + (int) (event.getRawX() - initialTouchX)));
--                    layoutParams.y = Math.min(DISPLAY_HEIGHT - layoutParams.height, Math.max(0, initialY + (int) (event.getRawY() - initialTouchY)));
--                    mWindowManager.updateViewLayout(TermuxFloatView.this, layoutParams);
--                    if (mPreferences != null) {
--                        mPreferences.setWindowX(layoutParams.x);
--                        mPreferences.setWindowY(layoutParams.y);
--                    }
--                    break;
--                case MotionEvent.ACTION_UP:
--                    updateLongPressMode(false);
--                    break;
--            }
--            return true;
--        }
--        return super.onTouchEvent(event);
--    }
--
--    /**
--     * Visually indicate focus and show the soft input as needed.
--     */
--    void changeFocus(boolean newFocus) {
--        if (newFocus && mFloatingBubbleManager.isMinimized()) {
--            mFloatingBubbleManager.displayAsFloatingWindow();
--        }
--        if (newFocus == withFocus) {
--            if (newFocus) showTouchKeyboard();
--            return;
--        }
--        withFocus = newFocus;
--        layoutParams.flags = computeLayoutFlags(withFocus);
--        if (getWindowToken() != null)
--            mWindowManager.updateViewLayout(this, layoutParams);
--        setAlpha(newFocus ? ALPHA_FOCUS : ALPHA_NOT_FOCUS);
--    }
--
--    public void closeFloatingWindow() {
--        if (getWindowToken() != null)
--            mWindowManager.removeView(this);
--
--        mFloatingBubbleManager.cleanup();
--        mFloatingBubbleManager = null;
--    }
--
--    private void exit() {
--        Intent exitIntent = new Intent(getContext(), TermuxFloatService.class).setAction(TermuxConstants.TERMUX_FLOAT_APP.TERMUX_FLOAT_SERVICE.ACTION_STOP_SERVICE);
--        getContext().startService(exitIntent);
--    }
--
--
--
--    public boolean isVisible() {
--        return isAttachedToWindow() && isShown();
--    }
--
--    public TerminalView getTerminalView() {
--        return mTerminalView;
--    }
--
--    public TermuxFloatViewClient getTermuxFloatViewClient() {
--        return mTermuxFloatViewClient;
--    }
--
--    public TermuxFloatSessionClient getTermuxFloatSessionClient() {
--        return mTermuxFloatSessionClient;
--    }
--
--    public TermuxFloatAppSharedPreferences getPreferences() {
--        return mPreferences;
--    }
--
--    public TermuxFloatAppSharedProperties getProperties() {
--        return mProperties;
--    }
--
--
--    public void reloadViewStyling() {
--        // Leaving here for future support for termux-reload-settings
--        if (mTermuxFloatSessionClient != null)
--            mTermuxFloatSessionClient.onReload();
--    }
--}
-diff --git a/app/src/main/java/com/termux/window/TermuxFloatViewClient.java b/app/src/main/java/com/termux/window/TermuxFloatViewClient.java
-deleted file mode 100644
-index ad814ed..0000000
---- a/app/src/main/java/com/termux/window/TermuxFloatViewClient.java
-+++ /dev/null
-@@ -1,263 +0,0 @@
--package com.termux.window;
--
--import android.content.Context;
--import android.media.AudioManager;
--import android.view.InputDevice;
--import android.view.KeyEvent;
--import android.view.MotionEvent;
--
--import com.termux.shared.termux.terminal.TermuxTerminalViewClientBase;
--import com.termux.shared.view.KeyboardUtils;
--import com.termux.terminal.KeyHandler;
--import com.termux.terminal.TerminalEmulator;
--import com.termux.terminal.TerminalSession;
--
--public class TermuxFloatViewClient extends TermuxTerminalViewClientBase {
--
--    private final TermuxFloatView mView;
--    private final TermuxFloatSessionClient mTermuxFloatSessionClient;
--
--    /**
--     * Keeping track of the special keys acting as Ctrl and Fn for the soft keyboard and other hardware keys.
--     */
--    boolean mVirtualControlKeyDown, mVirtualFnKeyDown;
--
--    public TermuxFloatViewClient(TermuxFloatView view, TermuxFloatSessionClient termuxFloatSessionClient) {
--        mView = view;
--        mTermuxFloatSessionClient = termuxFloatSessionClient;
--    }
--
--    /**
--     * Should be called when TermuxFloatView.initFloatView() is called
--     */
--    public void initFloatView() {
--        mView.getTerminalView().setTextSize(mView.getPreferences().getFontSize());
--
--        // Set {@link TerminalView#TERMINAL_VIEW_KEY_LOGGING_ENABLED} value
--        boolean isTerminalViewKeyLoggingEnabled = mView.getPreferences().isTerminalViewKeyLoggingEnabled(true);
--        mView.getTerminalView().setIsTerminalViewKeyLoggingEnabled(isTerminalViewKeyLoggingEnabled);
--    }
--
--    /**
--     * Should be called when {@link com.termux.view.TerminalView#mEmulator} is set
--     */
--    @Override
--    public void onEmulatorSet() {
--        // This is being called every time float bubble is maximized
--        mTermuxFloatSessionClient.checkForFontAndColors();
--    }
--
--
--
--    @Override
--    public float onScale(float scale) {
--        if (scale < 0.9f || scale > 1.1f) {
--            boolean increase = scale > 1.f;
--            changeFontSize(increase);
--            return 1.0f;
--        }
--        return scale;
--    }
--
--    @Override
--    public boolean onLongPress(MotionEvent event) {
--        mView.updateLongPressMode(true);
--        mView.getLocationOnScreen(mView.location);
--        mView.initialX = mView.location[0];
--        mView.initialY = mView.location[1];
--        mView.initialTouchX = event.getRawX();
--        mView.initialTouchY = event.getRawY();
--        return true;
--    }
--
--    @Override
--    public boolean shouldBackButtonBeMappedToEscape() {
--        return mView.getProperties().isBackKeyTheEscapeKey();
--    }
--
--    @Override
--    public boolean shouldEnforceCharBasedInput() {
--        return mView.getProperties().isEnforcingCharBasedInput();
--    }
--
--    @Override
--    public boolean shouldUseCtrlSpaceWorkaround() {
--        return mView.getProperties().isUsingCtrlSpaceWorkaround();
--    }
--
--    @Override
--    public void copyModeChanged(boolean copyMode) {
--
--    }
--
--    @Override
--    public boolean onKeyDown(int keyCode, KeyEvent e, TerminalSession session) {
--        if (handleVirtualKeys(keyCode, e, true)) return true;
--
--        if (!mView.getProperties().areHardwareKeyboardShortcutsDisabled() &&
--                e.isCtrlPressed() && e.isAltPressed()) {
--            // Get the unmodified code point:
--            int unicodeChar = e.getUnicodeChar(0);
--
--            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN || unicodeChar == 'n'/* next */) {
--                // TODO: Toggle minimized or not.
--            } else if (unicodeChar == 'f'/* full screen */) {
--                // TODO: Toggle full screen.
--            } else if (unicodeChar == 'k'/* keyboard */) {
--                KeyboardUtils.toggleSoftKeyboard(mView.getContext());
--            } else if (unicodeChar == '+' || e.getUnicodeChar(KeyEvent.META_SHIFT_ON) == '+') {
--                // We also check for the shifted char here since shift may be required to produce '+',
--                // see https://github.com/termux/termux-api/issues/2
--                changeFontSize(true);
--            } else if (unicodeChar == '-') {
--                changeFontSize(false);
--            }
--            return true;
--        }
--
--        return false;
--    }
--
--    @Override
--    public boolean onKeyUp(int keyCode, KeyEvent e) {
--        return handleVirtualKeys(keyCode, e, false);
--    }
--
--
--    @Override
--    public boolean readControlKey() {
--        return mVirtualControlKeyDown;
--    }
--
--    @Override
--    public boolean readAltKey() {
--        return false;
--    }
--
--    @Override
--    public boolean onCodePoint(int codePoint, boolean ctrlDown, TerminalSession session) {
--        if (mVirtualFnKeyDown) {
--            int resultingKeyCode = -1;
--            int resultingCodePoint = -1;
--            boolean altDown = false;
--            int lowerCase = Character.toLowerCase(codePoint);
--            switch (lowerCase) {
--                // Arrow keys.
--                case 'w':
--                    resultingKeyCode = KeyEvent.KEYCODE_DPAD_UP;
--                    break;
--                case 'a':
--                    resultingKeyCode = KeyEvent.KEYCODE_DPAD_LEFT;
--                    break;
--                case 's':
--                    resultingKeyCode = KeyEvent.KEYCODE_DPAD_DOWN;
--                    break;
--                case 'd':
--                    resultingKeyCode = KeyEvent.KEYCODE_DPAD_RIGHT;
--                    break;
--
--                // Page up and down.
--                case 'p':
--                    resultingKeyCode = KeyEvent.KEYCODE_PAGE_UP;
--                    break;
--                case 'n':
--                    resultingKeyCode = KeyEvent.KEYCODE_PAGE_DOWN;
--                    break;
--
--                // Some special keys:
--                case 't':
--                    resultingKeyCode = KeyEvent.KEYCODE_TAB;
--                    break;
--                case 'i':
--                    resultingKeyCode = KeyEvent.KEYCODE_INSERT;
--                    break;
--                case 'h':
--                    resultingCodePoint = '~';
--                    break;
--
--                // Special characters to input.
--                case 'u':
--                    resultingCodePoint = '_';
--                    break;
--                case 'l':
--                    resultingCodePoint = '|';
--                    break;
--
--                // Function keys.
--                case '1':
--                case '2':
--                case '3':
--                case '4':
--                case '5':
--                case '6':
--                case '7':
--                case '8':
--                case '9':
--                    resultingKeyCode = (codePoint - '1') + KeyEvent.KEYCODE_F1;
--                    break;
--                case '0':
--                    resultingKeyCode = KeyEvent.KEYCODE_F10;
--                    break;
--
--                // Other special keys.
--                case 'e':
--                    resultingCodePoint = /*Escape*/ 27;
--                    break;
--                case '.':
--                    resultingCodePoint = /*^.*/ 28;
--                    break;
--
--                case 'b': // alt+b, jumping backward in readline.
--                case 'f': // alf+f, jumping forward in readline.
--                case 'x': // alt+x, common in emacs.
--                    resultingCodePoint = lowerCase;
--                    altDown = true;
--                    break;
--
--                // Volume control.
--                case 'v':
--                    resultingCodePoint = -1;
--                    AudioManager audio = (AudioManager) mView.getContext().getSystemService(Context.AUDIO_SERVICE);
--                    audio.adjustSuggestedStreamVolume(AudioManager.ADJUST_SAME, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI);
--                    break;
--            }
--
--            if (resultingKeyCode != -1) {
--                TerminalEmulator term = session.getEmulator();
--                session.write(KeyHandler.getCode(resultingKeyCode, 0, term.isCursorKeysApplicationMode(), term.isKeypadApplicationMode()));
--            } else if (resultingCodePoint != -1) {
--                session.writeCodePoint(altDown, resultingCodePoint);
--            }
--            return true;
--        }
--
--        return false;
--    }
--
--    /**
--     * Handle dedicated volume buttons as virtual keys if applicable.
--     */
--    private boolean handleVirtualKeys(int keyCode, KeyEvent event, boolean down) {
--        InputDevice inputDevice = event.getDevice();
--        if (mView.getProperties().areVirtualVolumeKeysDisabled()) {
--            return false;
--        } else if (inputDevice != null && inputDevice.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC) {
--            // Do not steal dedicated buttons from a full external keyboard.
--            return false;
--        } else if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
--            mVirtualControlKeyDown = down;
--            return true;
--        } else if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
--            mVirtualFnKeyDown = down;
--            return true;
--        }
--        return false;
--    }
--
--
--
--    public void changeFontSize(boolean increase) {
--        mView.getPreferences().changeFontSize(increase);
--        mView.getTerminalView().setTextSize(mView.getPreferences().getFontSize());
--    }
--}
-diff --git a/app/src/main/java/com/termux/window/settings/properties/TermuxFloatAppSharedProperties.java b/app/src/main/java/com/termux/window/settings/properties/TermuxFloatAppSharedProperties.java
-deleted file mode 100644
-index 0986af8..0000000
---- a/app/src/main/java/com/termux/window/settings/properties/TermuxFloatAppSharedProperties.java
-+++ /dev/null
-@@ -1,22 +0,0 @@
--package com.termux.window.settings.properties;
--
--import android.content.Context;
--
--import androidx.annotation.NonNull;
--
--import com.termux.shared.termux.TermuxConstants;
--import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
--import com.termux.shared.termux.settings.properties.TermuxSharedProperties;
--
--public class TermuxFloatAppSharedProperties extends TermuxSharedProperties {
--
--    private static final String LOG_TAG = "TermuxFloatAppSharedProperties";
--
--    public TermuxFloatAppSharedProperties(@NonNull Context context) {
--        super(context, TermuxConstants.TERMUX_FLOAT_APP_NAME,
--                TermuxConstants.TERMUX_FLOAT_PROPERTIES_FILE_PATHS_LIST,
--                TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST,
--                new SharedPropertiesParserClient());
--    }
--
--}
-diff --git a/app/src/main/res/layout/activity_main.xml b/app/src/main/res/layout/activity_main.xml
-deleted file mode 100644
-index 65b0b10..0000000
---- a/app/src/main/res/layout/activity_main.xml
-+++ /dev/null
-@@ -1,48 +0,0 @@
--<?xml version="1.0" encoding="utf-8"?>
--<com.termux.window.TermuxFloatView xmlns:android="http://schemas.android.com/apk/res/android"
--    android:id="@+id/window_layout"
--    android:layout_width="fill_parent"
--    android:layout_height="fill_parent"
--    android:background="@drawable/floating_window_background"
--    android:orientation="vertical"
--    android:padding="1px" >
--
--    <LinearLayout
--        android:id="@+id/window_controls"
--        android:layout_width="match_parent"
--        android:layout_height="wrap_content"
--        android:background="#ff333333">
--        <Button
--            android:id="@+id/minimize_button"
--            android:layout_width="22dp"
--            android:layout_height="22dp"
--            android:background="@drawable/ic_minimize_icon"
--            android:layout_marginTop="4dp"
--            android:layout_marginBottom="4dp"
--            android:layout_marginStart="8dp"
--            android:layout_marginEnd="8dp" />
--        <Space
--            android:layout_width="0dp"
--            android:layout_height="0dp"
--            android:layout_weight="1" />
--        <Button
--            android:id="@+id/exit_button"
--            android:layout_width="22dp"
--            android:layout_height="22dp"
--            android:background="@drawable/ic_exit_icon"
--            android:layout_marginTop="4dp"
--            android:layout_marginBottom="4dp"
--            android:layout_marginStart="8dp"
--            android:layout_marginEnd="8dp"/>
--    </LinearLayout>
--
--    <com.termux.view.TerminalView
--        android:id="@+id/terminal_view"
--        android:layout_width="match_parent"
--        android:layout_height="wrap_content"
--        android:layout_weight="1"
--        android:focusable="true"
--        android:focusableInTouchMode="true"
--        android:scrollbars="vertical" />
--
--</com.termux.window.TermuxFloatView>
-\ No newline at end of file
-diff --git a/app/src/main/res/layout/activity_permission.xml b/app/src/main/res/layout/activity_permission.xml
-deleted file mode 100644
-index 54009e0..0000000
---- a/app/src/main/res/layout/activity_permission.xml
-+++ /dev/null
-@@ -1,27 +0,0 @@
--<?xml version="1.0" encoding="utf-8"?>
--<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
--    android:layout_width="match_parent"
--    android:layout_height="match_parent"
--    android:gravity="center"
--    android:orientation="vertical">
--
--    <TextView
--        android:layout_gravity="center"
--        android:text="@string/draw_overlay_permission_explanation"
--        android:layout_width="wrap_content"
--        android:layout_height="wrap_content"/>
--
--    <LinearLayout
--        android:layout_gravity="center_horizontal"
--        android:gravity="center_horizontal"
--        android:layout_width="match_parent"
--        android:layout_height="wrap_content">
--    <Button
--        android:layout_marginTop="24dp"
--        android:text="@string/grant_permission"
--        android:layout_width="wrap_content"
--        android:layout_height="wrap_content"
--        android:onClick="onOkButton"/>
--    </LinearLayout>
--
--</LinearLayout>
-\ No newline at end of file
+diff --git a/app/src/main/res/values-zh/strings.xml b/app/src/main/res/values-zh/strings.xml
+new file mode 100644
+index 0000000..1f16bba
+--- /dev/null
++++ b/app/src/main/res/values-zh/strings.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++
++<!DOCTYPE resources [
++    <!ENTITY TERMUX_APP_NAME "ZeroTermux">
++    ]>
++
++<resources>
++    <string name="main_app_unavailable">&TERMUX_APP_NAME; 未安装，或它与本插件的签名不同。</string>
++    <string name="main_app_no_environment">请先在 &TERMUX_APP_NAME; 中打开一个 Termux 环境。</string>
++    <string name="main_app_cannot_start">&TERMUX_APP_NAME; 无法在它的 Termux 环境里启动会话。</string>
++</resources>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 9e69e8d..73aa786 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -14,6 +14,10 @@
+     <string name="draw_overlay_permission_explanation">This app requires permission to draw overlays.</string>
+     <string name="grant_permission">Grant permission</string>
+ 
++    <string name="main_app_unavailable">&TERMUX_APP_NAME; is not installed, or it is signed with a different key than this plugin.</string>
++    <string name="main_app_no_environment">Open a Termux environment in &TERMUX_APP_NAME; first.</string>
++    <string name="main_app_cannot_start">&TERMUX_APP_NAME; could not start a session in its Termux environment.</string>
++
+     <string name="notification_action_exit">Exit</string>
+     <string name="notification_message_visible">Touch to hide window.</string>
+     <string name="notification_message_hidden">Touch to show window.</string>
