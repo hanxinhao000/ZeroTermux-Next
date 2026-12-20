@@ -36,10 +36,10 @@ index 82357ab..f207408 100644
      // Use if below libraries are published locally by termux-app with `./gradlew publishReleasePublicationToMavenLocal` and used with `mavenLocal()`.
      // If updates are done, republish there and sync project with gradle files here
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index b3aed65..acfa0b6 100644
+index b3aed65..6c6c2d2 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -1,7 +1,6 @@
+@@ -1,11 +1,11 @@
  <?xml version="1.0" encoding="utf-8"?>
  <manifest xmlns:android="http://schemas.android.com/apk/res/android"
 -    xmlns:tools="http://schemas.android.com/tools"
@@ -47,6 +47,11 @@ index b3aed65..acfa0b6 100644
 +    xmlns:tools="http://schemas.android.com/tools">
  
      <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+ 
+     <uses-permission android:name="android.permission.INTERNET" />
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+     <uses-permission android:name="android.permission.VIBRATE" />
  
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
 index 8530161..9e69e8d 100644
