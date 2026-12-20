@@ -165,7 +165,8 @@ internal fun sessionLaunch(
                 envDir.path,
                 start?.command?.first() ?: shell,
                 start?.command?.drop(1) ?: loginShellArgs(shell),
-                start?.variables ?: termuxSessionEnv(paths, environment.id, shell),
+                // A start's variables are added to the session's own, as SessionStart documents.
+                termuxSessionEnv(paths, environment.id, shell) + start?.variables.orEmpty(),
                 binds = listOf(ZtLib.bind(filesDir, termux = true)) +
                     TermuxAm.binds(filesDir) +
                     SessionAdditions.get(environment.id).binds.map { ChrootBind(it.host, it.guest, it.readOnly) },
@@ -335,7 +336,7 @@ private fun pluginRuntimeLaunch(
         rootfs = rootfs,
         program = program,
         args = args,
-        extraEnv = start?.variables ?: rootfsSessionEnv(environment.id, "/root", shell),
+        extraEnv = rootfsSessionEnv(environment.id, "/root", shell) + (start?.variables.orEmpty()),
         fakeRoot = true,
         binds = listOf(ZtLib.bind(filesDir, termux = false)) +
             added.binds.map { ChrootBind(it.host, it.guest, it.readOnly) },
@@ -435,7 +436,7 @@ private fun rootfsSession(
     // Every shell and plugin script gets the helper library bound and named, so
     // `. "$ZT_PLUGIN_LIB"` works the same in sessions and in script calls.
     val added = SessionAdditions.get(environment.id)
-    val guestEnv = start?.variables ?: rootfsSessionEnv(environment.id, homeDir, shell)
+    val guestEnv = rootfsSessionEnv(environment.id, homeDir, shell) + (start?.variables.orEmpty())
     val ztBind = ZtLib.bind(File(paths.filesDir), termux = false)
     val addedBinds = added.binds.map { ChrootBind(it.host, it.guest, it.readOnly) }
     // A link that left the login shell alone keeps Arch's one-shot keyring init in front of it.
