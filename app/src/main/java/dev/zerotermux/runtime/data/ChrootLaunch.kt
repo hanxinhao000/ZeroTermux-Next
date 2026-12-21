@@ -71,7 +71,9 @@ internal object ChrootLaunch {
         // lines one at a time and the command would swallow them, along with the plugin's request.
         return "{\n" + body + "\n" +
             "s=\$?\n" +
-            handBackLine(program, directory, reference) + "\n" +
+            // chown-tree reports "CHOWNED n" on standard output, which would trail the plugin's
+            // response and make the call invalid; only the command's own output may reach the pipe.
+            handBackLine(program, directory, reference) + " >/dev/null\n" +
             "exit \$s\n" +
             "}\n"
     }

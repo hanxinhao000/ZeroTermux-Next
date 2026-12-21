@@ -30,7 +30,7 @@ class ChrootHandBackAfterTest {
                 "{",
                 "ruri /x 'a b'",
                 "s=\$?",
-                "/data/app/lib/libztroot.so chown-tree '/data/plugin data/it'\\''s' --like /data/app",
+                "/data/app/lib/libztroot.so chown-tree '/data/plugin data/it'\\''s' --like /data/app >/dev/null",
                 "exit \$s",
                 "}",
             ),
