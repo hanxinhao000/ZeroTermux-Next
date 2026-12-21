@@ -57,27 +57,27 @@ internal object ChrootLaunch {
      * it get the owner and SELinux label of [reference] again.
      */
     fun handBackIfPresent(paths: RuntimePaths, directory: String, reference: String): String =
-        "if [ -d ${shellQuote(directory)} ]; then\n" + handBackLine(paths, directory, reference) + "\nfi\n"
+        "if [ -d ${shellQuote(directory)} ]; then\n" + handBackLine(ZtRoot.programPath(paths), directory, reference) + "\nfi\n"
 
     /**
      * Runs [script] (an `exec ...` line) and then gives everything under [directory] back to the
      * owner and SELinux context of [reference], the app's own directory. The script's exit status
      * stays the result: the hand-back is bookkeeping and never changes how the run is judged.
      */
-    fun handBackAfter(paths: RuntimePaths, script: String, directory: String, reference: String): String {
+    fun handBackAfter(program: String, script: String, directory: String, reference: String): String {
         val body = script.trimEnd('\n').removePrefix("exec ")
         // The braces make the shell parse the whole block before it runs anything, so the command's
         // standard input starts right after the block: without them the shell would read these
         // lines one at a time and the command would swallow them, along with the plugin's request.
         return "{\n" + body + "\n" +
             "s=\$?\n" +
-            handBackLine(paths, directory, reference) + "\n" +
+            handBackLine(program, directory, reference) + "\n" +
             "exit \$s\n" +
             "}\n"
     }
 
-    private fun handBackLine(paths: RuntimePaths, directory: String, reference: String): String =
-        ZtRoot.commandLine(paths, ZtRoot.Command("chown-tree", listOf(directory, "--like", reference)))
+    private fun handBackLine(program: String, directory: String, reference: String): String =
+        ZtRoot.commandLine(program, ZtRoot.Command("chown-tree", listOf(directory, "--like", reference)))
 
     /**
      * su running `libruri.so -U <rootfs>` on stdin — kills the container's

@@ -34,6 +34,7 @@ import dev.zerotermux.plugins.PluginUiUpdate
 import dev.zerotermux.plugins.ScriptFailure
 import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.runtime.LaunchSpec
+import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.OutputBuffer
 import dev.zerotermux.runtime.data.ProcessOutputDrain
 import dev.zerotermux.runtime.data.ZtRoot
@@ -687,8 +688,12 @@ internal object PluginScriptRunner {
         try {
             val stdinSpec = if (readyFile != null) {
                 val program = requireNotNull(spec.rootProgram) { "a su spec names libztroot.so" }
+                // The hand-back wraps the recorded script, so the exec line it records is still the last one.
+                val recorded = ZtRoot.recordExec(program, spec.stdinScript!!, enginePidFile!!, readyFile)
                 spec.copy(
-                    stdinScript = ZtRoot.recordExec(program, spec.stdinScript!!, enginePidFile!!, readyFile),
+                    stdinScript = spec.handBack?.let {
+                        ChrootLaunch.handBackAfter(program, recorded, it.directory, it.reference)
+                    } ?: recorded,
                 )
             } else {
                 spec

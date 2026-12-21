@@ -11,6 +11,7 @@ import dev.zerotermux.environment.data.sessionDnsContent
 import dev.zerotermux.environment.data.writeIfChanged
 import dev.zerotermux.plugins.PLUGIN_ID
 import dev.zerotermux.runtime.ChrootBind
+import dev.zerotermux.runtime.HandBack
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.TERMUX_PREFIX
@@ -251,9 +252,7 @@ internal object PluginScriptLaunch {
         )
         // The script runs as root and may write into the writable data directory; those files must
         // belong to the app again afterwards or the data directory stops being readable by it.
-        return launch.copy(
-            stdinScript = ChrootLaunch.handBackAfter(paths, launch.stdinScript.orEmpty(), plugin.dataDir, filesDir.path),
-        )
+        return launch.copy(handBack = HandBack(plugin.dataDir, filesDir.path))
     }
 
     /**

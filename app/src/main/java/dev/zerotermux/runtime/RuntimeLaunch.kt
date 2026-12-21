@@ -61,7 +61,16 @@ internal data class LaunchSpec(
      * the same su, and the app cannot look into a root process itself.
      */
     val rootProgram: String? = null,
+    /**
+     * Directory the script's root processes write into, to be given back to [HandBack.reference]'s
+     * owner once the engine ends. Kept apart from [stdinScript] so the script still ends in its
+     * `exec` line while the runner routes it through exec-record; the runner wraps the result.
+     */
+    val handBack: HandBack? = null,
 )
+
+/** The directory to give back and the app directory whose owner and SELinux label it takes. */
+internal data class HandBack(val directory: String, val reference: String)
 
 /** Paths and host facts the launch builders need, all supplied by the caller. */
 internal data class RuntimePaths(
