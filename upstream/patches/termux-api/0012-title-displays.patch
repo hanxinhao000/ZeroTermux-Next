@@ -1,0 +1,58 @@
+--- a/app/src/main/java/com/termux/api/TermuxApiReceiver.java	2026-12-21 12:31:55
++++ b/app/src/main/java/com/termux/api/TermuxApiReceiver.java	2026-12-21 12:32:30
+@@ -77,7 +77,7 @@
+ 
+             // Only add header to notification text.
+             TermuxPluginUtils.sendPluginCommandErrorNotification(context, LOG_TAG,
+-                TermuxConstants.TERMUX_API_APP_NAME + " Error", header,
++                context.getString(com.termux.api.R.string.app_title) + " Error", header,
+                 MarkdownUtils.getMarkdownCodeForString(Logger.getMessageAndStackTraceString(message, t), true),
+                 false, false, true);
+ 
+--- a/app/src/main/java/com/termux/api/activities/TermuxAPIMainActivity.java	2026-12-21 12:31:56
++++ b/app/src/main/java/com/termux/api/activities/TermuxAPIMainActivity.java	2026-12-21 12:32:30
+@@ -46,7 +46,7 @@
+         AppCompatActivityUtils.setNightMode(this, NightMode.getAppNightMode().getName(), true);
+ 
+         AppCompatActivityUtils.setToolbar(this, com.termux.shared.R.id.toolbar);
+-        AppCompatActivityUtils.setToolbarTitle(this, com.termux.shared.R.id.toolbar, TermuxConstants.TERMUX_API_APP_NAME, 0);
++        AppCompatActivityUtils.setToolbarTitle(this, com.termux.shared.R.id.toolbar, getString(R.string.app_title), 0);
+ 
+         TextView pluginInfo = findViewById(R.id.textview_plugin_info);
+         pluginInfo.setText(getString(R.string.plugin_info, TermuxConstants.TERMUX_GITHUB_REPO_URL,
+@@ -164,11 +164,11 @@
+         changeLauncherActivityStateButton.setAlpha(1f);
+         if (currentlyDisabled) {
+             changeLauncherActivityStateButton.setText(com.termux.shared.R.string.action_enable_launcher_icon);
+-            stateChangeMessage = getString(com.termux.shared.R.string.msg_enabling_launcher_icon, TermuxConstants.TERMUX_API_APP_NAME);
++            stateChangeMessage = getString(com.termux.shared.R.string.msg_enabling_launcher_icon, getString(R.string.app_title));
+             newState = true;
+         } else {
+             changeLauncherActivityStateButton.setText(com.termux.shared.R.string.action_disable_launcher_icon);
+-            stateChangeMessage = getString(com.termux.shared.R.string.msg_disabling_launcher_icon, TermuxConstants.TERMUX_API_APP_NAME);
++            stateChangeMessage = getString(com.termux.shared.R.string.msg_disabling_launcher_icon, getString(R.string.app_title));
+             newState = false;
+         }
+ 
+--- a/app/src/main/java/com/termux/api/apis/LocationAPI.java	2026-12-21 12:31:56
++++ b/app/src/main/java/com/termux/api/apis/LocationAPI.java	2026-12-21 12:32:30
+@@ -84,7 +84,7 @@
+                     out.beginObject()
+                         .name("API_ERROR")
+                         .value("Background location permission not granted." +
+-                                " Grant it manually from Android Settings -> Apps -> " + TermuxConstants.TERMUX_API_APP_NAME + " -> Permissions -> Location -> Allow all the time").endObject();
++                                " Grant it manually from Android Settings -> Apps -> " + LocationService.this.getString(com.termux.api.R.string.app_title) + " -> Permissions -> Location -> Allow all the time").endObject();
+                     return;
+                 }
+ 
+--- a/app/src/main/java/com/termux/api/util/ResultReturner.java	2026-12-21 12:31:56
++++ b/app/src/main/java/com/termux/api/util/ResultReturner.java	2026-12-21 12:32:30
+@@ -414,7 +414,7 @@
+                 if (sendNotification) {
+                     // Only add header to notification text.
+                     TermuxPluginUtils.sendPluginCommandErrorNotification(ResultReturner.context, LOG_TAG,
+-                        TermuxConstants.TERMUX_API_APP_NAME + " Error", header,
++                        ResultReturner.context.getString(com.termux.api.R.string.app_title) + " Error", header,
+                         MarkdownUtils.getMarkdownCodeForString(Logger.getMessageAndStackTraceString(message, t), true),
+                         false, false, true);
+                 }

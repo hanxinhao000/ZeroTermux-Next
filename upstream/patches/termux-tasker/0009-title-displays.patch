@@ -1,0 +1,36 @@
+--- a/app/src/main/java/com/termux/tasker/EditConfigurationActivity.java	2026-12-21 12:32:00
++++ b/app/src/main/java/com/termux/tasker/EditConfigurationActivity.java	2026-12-21 12:32:30
+@@ -99,7 +99,7 @@
+         setContentView(R.layout.activity_edit_configuration);
+ 
+         AppCompatActivityUtils.setToolbar(this, com.termux.shared.R.id.toolbar);
+-        AppCompatActivityUtils.setToolbarTitle(this, com.termux.shared.R.id.toolbar, TermuxConstants.TERMUX_TASKER_APP_NAME, 0);
++        AppCompatActivityUtils.setToolbarTitle(this, com.termux.shared.R.id.toolbar, getString(R.string.app_title), 0);
+         AppCompatActivityUtils.setShowBackButtonInActionBar(this, true);
+ 
+         setStartTextIOActivityForResult();
+--- a/app/src/main/java/com/termux/tasker/activities/TermuxTaskerMainActivity.java	2026-12-21 12:32:00
++++ b/app/src/main/java/com/termux/tasker/activities/TermuxTaskerMainActivity.java	2026-12-21 12:32:30
+@@ -30,7 +30,7 @@
+         AppCompatActivityUtils.setNightMode(this, NightMode.getAppNightMode().getName(), true);
+ 
+         AppCompatActivityUtils.setToolbar(this, com.termux.shared.R.id.toolbar);
+-        AppCompatActivityUtils.setToolbarTitle(this, com.termux.shared.R.id.toolbar, TermuxConstants.TERMUX_TASKER_APP_NAME, 0);
++        AppCompatActivityUtils.setToolbarTitle(this, com.termux.shared.R.id.toolbar, getString(R.string.app_title), 0);
+ 
+         TextView pluginInfo = findViewById(R.id.textview_plugin_info);
+         pluginInfo.setText(getString(R.string.plugin_info, TermuxConstants.TERMUX_GITHUB_REPO_URL,
+@@ -78,11 +78,11 @@
+         changeLauncherActivityStateButton.setAlpha(1f);
+         if (currentlyDisabled) {
+             changeLauncherActivityStateButton.setText(com.termux.shared.R.string.action_enable_launcher_icon);
+-            stateChangeMessage = getString(com.termux.shared.R.string.msg_enabling_launcher_icon, TermuxConstants.TERMUX_TASKER_APP_NAME);
++            stateChangeMessage = getString(com.termux.shared.R.string.msg_enabling_launcher_icon, getString(R.string.app_title));
+             newState = true;
+         } else {
+             changeLauncherActivityStateButton.setText(com.termux.shared.R.string.action_disable_launcher_icon);
+-            stateChangeMessage = getString(com.termux.shared.R.string.msg_disabling_launcher_icon, TermuxConstants.TERMUX_TASKER_APP_NAME);
++            stateChangeMessage = getString(com.termux.shared.R.string.msg_disabling_launcher_icon, getString(R.string.app_title));
+             newState = false;
+         }
+ 
