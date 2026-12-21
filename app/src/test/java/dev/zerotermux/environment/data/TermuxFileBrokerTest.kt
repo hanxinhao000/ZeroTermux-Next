@@ -116,6 +116,35 @@ class TermuxFileBrokerTest {
     }
 
     @Test
+    fun theNamedPathRidesAlongWithTheGrantForThePluginToPrint() {
+        val args = camera("$home/new.jpg")
+        val rewritten = ready(broker.forward(args, env, home))
+
+        // The plugin prints the path the user wrote, so the rewrite keeps it next to the URI.
+        val index = rewritten.indexOf(TermuxFileIntents.PATH_EXTRA_PREFIX + "file")
+        assertEquals("$home/new.jpg", rewritten[index + 1])
+        assertEquals("--es", rewritten[index - 1])
+    }
+
+    @Test
+    fun aRelativeNameIsKeptAsTheUserWroteIt() {
+        val args = listOf(
+            "broadcast", "-n", "$plugin/.TermuxApiReceiver",
+            "--es", "api_method", "Share",
+            "--es", "file", "shot.jpg",
+        )
+        val rewritten = ready(broker.forward(args, env, home))
+        assertEquals("shot.jpg", rewritten[rewritten.indexOf(TermuxFileIntents.PATH_EXTRA_PREFIX + "file") + 1])
+    }
+
+    @Test
+    fun aRefusedCallGrantsNothing() {
+        val output = refusal(broker.forward(camera("$home/missing/new.jpg"), env, home))
+        assertTrue(output.startsWith("ERROR: "))
+        assertTrue(grants.granted.isEmpty())
+    }
+
+    @Test
     fun relativePathResolvesAgainstTheWorkingDirectory() {
         val args = listOf(
             "broadcast", "-n", "$plugin/.TermuxApiReceiver",

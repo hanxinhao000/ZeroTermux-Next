@@ -57,6 +57,13 @@ internal object TermuxFileIntents {
     /** The lease token: one per forwarded call, carried by every brokered command. */
     const val LEASE_EXTRA = "dev.zerotermux.FILE_LEASE"
 
+    /**
+     * The prefix of the extra that carries the path the command named for a file extra, as the
+     * user wrote it (the file extra's key follows). The plugin prints this path, never the
+     * content URI, as the official client prints the path it was given.
+     */
+    const val PATH_EXTRA_PREFIX = "dev.zerotermux.FILE_PATH."
+
     /** The signature permission guarding the release receiver, and the file provider. */
     const val PLUGIN_FILES_PERMISSION = "dev.zerotermux.permission.PLUGIN_FILES"
 }

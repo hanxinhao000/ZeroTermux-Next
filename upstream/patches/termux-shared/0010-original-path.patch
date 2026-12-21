@@ -1,0 +1,37 @@
+diff --git a/termux-shared/src/main/java/com/termux/shared/zerotermux/ZeroTermuxFiles.java b/termux-shared/src/main/java/com/termux/shared/zerotermux/ZeroTermuxFiles.java
+--- a/termux-shared/src/main/java/com/termux/shared/zerotermux/ZeroTermuxFiles.java
++++ b/termux-shared/src/main/java/com/termux/shared/zerotermux/ZeroTermuxFiles.java
+@@ -45,9 +45,23 @@
+     /** The lease token every brokered command carries; the release report returns it. */
+     public static final String LEASE_EXTRA = "dev.zerotermux.FILE_LEASE";
+ 
++    /**
++     * The prefix of the extra that carries the path the command named for a file extra, as the
++     * user wrote it. Messages print this path; the content URI means nothing to the user.
++     */
++    public static final String PATH_EXTRA_PREFIX = "dev.zerotermux.FILE_PATH.";
++
+     private ZeroTermuxFiles() {
+     }
+ 
++    /**
++     * The path the command named for the file in {@code extra}, as the user wrote it; null when
++     * the main app did not broker the file.
++     */
++    public static String originalPath(Intent intent, String extra) {
++        return intent.getStringExtra(PATH_EXTRA_PREFIX + extra);
++    }
++
+     /** Opens, for reading, the file the main app granted in {@code extra} of {@code intent}. */
+     public static ParcelFileDescriptor openForRead(Context context, Intent intent, String extra)
+             throws FileNotFoundException {
+@@ -136,7 +150,8 @@
+         }
+         ParcelFileDescriptor descriptor = context.getContentResolver().openFileDescriptor(uri, mode);
+         if (descriptor == null) {
+-            throw new FileNotFoundException(value);
++            // Name the file as the user wrote it, not as the grant's URI.
++            throw new FileNotFoundException(originalPath(intent, extra));
+         }
+         // The descriptor keeps the file open after the grant is revoked, so the main app can
+         // drop the grant now rather than when the lease times out.
