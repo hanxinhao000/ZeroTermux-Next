@@ -381,6 +381,58 @@ class PinnedSourceTest(unittest.TestCase):
             self.skipTest("no pinned source archive is cached; run prepare first")
 
 
+class MainAppSignatureGateTest(unittest.TestCase):
+    """The plugins check the main app's signature before any call the signature permission guards."""
+
+    def materialized_shared(self, tmp):
+        reg = registry("termux-shared")
+        cached = upstream.CACHE_DIR / f"termux-shared-{reg['commit'][:12]}.tar.gz"
+        if not cached.is_file():
+            self.skipTest("no pinned source archive is cached; run prepare first")
+        upstream._MATERIALIZED.clear()
+        with mock.patch.object(upstream, "ADDONS_DIR", Path(tmp)), \
+                mock.patch.object(upstream, "download", return_value=cached):
+            root = upstream.materialize_gradle_source(reg)
+        upstream._MATERIALIZED.clear()
+        return root / "termux-shared" / "src" / "main"
+
+    def test_the_gate_compares_signatures_after_the_presence_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            main = self.materialized_shared(tmp)
+            utils = (main / "java/com/termux/shared/termux/TermuxUtils.java").read_text(encoding="utf-8")
+            presence = utils.index("String errmsg = isTermuxAppInstalled(currentPackageContext);")
+            signature = utils.index("return isTermuxAppSignatureSame(currentPackageContext);")
+            self.assertLess(presence, signature)
+            self.assertIn("checkSignatures(", utils)
+            self.assertIn("SIGNATURE_MATCH", utils)
+
+    def test_every_call_into_the_main_app_checks_the_gate_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            main = self.materialized_shared(tmp)
+            files = (main / "java/com/termux/shared/zerotermux/ZeroTermuxFiles.java").read_text(encoding="utf-8")
+            for definition in ("public static List<String> listDirectory(",
+                               "public static ParcelFileDescriptor openListedFile(",
+                               "public static File fetchConfigFile(",
+                               "private static ParcelFileDescriptor open("):
+                body = files[files.index(definition):]
+                body = body[: body.index("\n    }\n")]
+                self.assertIn("mainAppError(context)", body, definition)
+
+    def test_the_english_and_chinese_messages_take_the_same_arguments(self):
+        import re
+        with tempfile.TemporaryDirectory() as tmp:
+            main = self.materialized_shared(tmp)
+            en = (main / "res/values/strings.xml").read_text(encoding="utf-8")
+            zh = (main / "res/values-zh/strings.xml").read_text(encoding="utf-8")
+            for name in ("error_termux_app_signature_mismatch", "error_app_not_installed_or_disabled_warning",
+                         "msg_termux_app_required_by_app"):
+                pattern = rf'<string name="{name}">(.*?)</string>'
+                en_text = re.search(pattern, en, re.S).group(1)
+                zh_text = re.search(pattern, zh, re.S).group(1)
+                self.assertEqual(sorted(re.findall(r"%\d\$s", en_text)),
+                                 sorted(re.findall(r"%\d\$s", zh_text)), name)
+
+
 class FloatSessionAccessTest(unittest.TestCase):
     """The Termux:Float patch and the main app's session access service must agree on the contract."""
 
