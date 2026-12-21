@@ -52,6 +52,7 @@ import dev.zerotermux.common.SegmentedChoice
 import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.stringResource
+import dev.zerotermux.common.fieldError
 import dev.zerotermux.ssh.AuthStep
 import dev.zerotermux.ssh.KeyRequest
 import dev.zerotermux.ssh.SshAuthMethod
@@ -394,7 +395,7 @@ private fun SecretField(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fieldError(error).fillMaxWidth(),
         label = { Text(label) },
         isError = error != null,
         supportingText = { FieldSupportingText(error) },

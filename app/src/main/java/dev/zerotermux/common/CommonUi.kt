@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -785,9 +786,18 @@ internal fun Reveal(
 @Composable
 internal fun FieldSupportingText(text: String?) {
     StateSwap(targetState = text, label = "field supporting") { shown ->
-        Text(shown ?: " ")
+        // The blank only holds the line; a reader would announce it as "Space".
+        if (shown == null) Text(" ", Modifier.clearAndSetSemantics {}) else Text(shown)
     }
 }
+
+/**
+ * Gives a field the reason it is in error as its error semantics. Material only knows the
+ * generic "Invalid input", so a reader would stop at that and never reach the supporting text
+ * below the field. Put it first in the field's modifier chain so it wins over Material's own.
+ */
+internal fun Modifier.fieldError(message: String?): Modifier =
+    if (message == null) this else semantics { error(message) }
 
 /**
  * A row's supporting line that may change while shown, such as a root check going from

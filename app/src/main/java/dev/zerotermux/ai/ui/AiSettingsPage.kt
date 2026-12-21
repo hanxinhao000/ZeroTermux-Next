@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.ai.AiApproval
@@ -72,6 +73,7 @@ import dev.zerotermux.common.SegmentedChoice
 import dev.zerotermux.common.StatusGreen
 import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.stringResource
+import dev.zerotermux.common.fieldError
 import kotlinx.coroutines.launch
 
 /**
@@ -324,7 +326,9 @@ private fun ConnectionForm(
         OutlinedTextField(
             value = address,
             onValueChange = { address = it.trim() },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fieldError(
+                if (address.isNotEmpty() && !addressValid) stringResource(R.string.ai_address_invalid) else null,
+            ).fillMaxWidth(),
             label = { Text(stringResource(R.string.ai_address)) },
             placeholder = { Text(stringResource(format.addressHint)) },
             isError = address.isNotEmpty() && !addressValid,
@@ -394,7 +398,7 @@ private fun ConnectionForm(
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.ai_api_key)) },
             supportingText = { FieldSupportingText(null) },
-            placeholder = if (prior?.apiKeySet == true) { { Text("••••••••••••") } } else null,
+            placeholder = if (prior?.apiKeySet == true) { { Text("••••••••••••", Modifier.clearAndSetSemantics {}) } } else null,
             singleLine = true,
             visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),

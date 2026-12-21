@@ -50,6 +50,7 @@ import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
+import dev.zerotermux.common.fieldError
 import dev.zerotermux.environment.DirectoryBind
 import dev.zerotermux.environment.ROOTFS_RUNTIMES
 import dev.zerotermux.environment.RuntimeKind
@@ -373,7 +374,9 @@ internal fun RuntimeProfileDetailPage(
                 OutlinedTextField(
                     value = dnsText,
                     onValueChange = { dnsText = it },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fieldError(
+                        if (dnsText.isNotBlank() && dnsServers == null) stringResource(R.string.profile_dns_invalid) else null,
+                    ).fillMaxWidth(),
                     label = { Text(stringResource(R.string.profile_dns)) },
                     placeholder = { Text(stringResource(R.string.profile_dns_hint)) },
                     isError = dnsText.isNotBlank() && dnsServers == null,
@@ -493,7 +496,9 @@ private fun BindDialog(storageUsable: Boolean, onDismiss: () -> Unit, onAdd: (Di
                 OutlinedTextField(
                     value = host,
                     onValueChange = { host = it },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fieldError(
+                        stringResource(R.string.profile_bind_host_needs_storage).takeIf { hostUnreadable },
+                    ).fillMaxWidth(),
                     label = { Text(stringResource(R.string.profile_bind_host)) },
                     isError = hostUnreadable,
                     supportingText = {
@@ -505,7 +510,9 @@ private fun BindDialog(storageUsable: Boolean, onDismiss: () -> Unit, onAdd: (Di
                 OutlinedTextField(
                     value = guest,
                     onValueChange = { guest = it },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fieldError(
+                        if (guest.isNotBlank() && !guestValid) stringResource(R.string.profile_bind_guest_invalid) else null,
+                    ).fillMaxWidth(),
                     label = { Text(stringResource(R.string.profile_bind_guest)) },
                     placeholder = { Text("/root/projects") },
                     isError = guest.isNotBlank() && !guestValid,

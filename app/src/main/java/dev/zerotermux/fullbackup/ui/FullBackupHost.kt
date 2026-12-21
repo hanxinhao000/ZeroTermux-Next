@@ -3,6 +3,7 @@ package dev.zerotermux.fullbackup.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +37,7 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppDialog
 import dev.zerotermux.common.FieldLabel
 import dev.zerotermux.common.FieldSupportingText
+import dev.zerotermux.common.fieldError
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.bringIntoViewOnFocus
@@ -82,13 +84,31 @@ internal fun FullBackupHost(
     }
 }
 
+/**
+ * The panels that replace the one whose button was pressed with an outcome or a decision. The
+ * passphrase panels are left out because their field takes the focus, and the progress panels
+ * announce themselves line by line.
+ */
+internal fun takesReaderFocus(panel: FullBackupState?): Boolean = when (panel) {
+    is FullBackupState.Exported, is FullBackupState.ExportFailed,
+    is FullBackupState.ImportConfirm, is FullBackupState.ImportFailed -> true
+    null, is FullBackupState.Idle, is FullBackupState.Exporting, is FullBackupState.ImportPassphrase,
+    is FullBackupState.ImportReading, is FullBackupState.Importing, is FullBackupState.ImportDone -> false
+}
+
 /** What a dialog panel is keyed by: the prompt, or the kind of state, so progress updates do not re-animate. */
 private fun panelKey(shown: FullBackupState?): KClass<*>? = shown?.let { it::class }
 
 private class Typed {
     var passphrase by mutableStateOf("")
     var confirm by mutableStateOf("")
+
+    /** Set by typing after a submit; the refusal of the earlier text no longer applies once it is true. */
+    var edited by mutableStateOf(false)
 }
+
+/** The refusal belongs to what was submitted, so it goes away as soon as the field is edited. */
+internal fun wrongPassphraseShown(wrong: Boolean, edited: Boolean): Boolean = wrong && !edited
 
 @Composable
 private fun FullBackupDialog(
@@ -113,12 +133,27 @@ private fun FullBackupDialog(
         dismissOnClickOutside = false,
         title = {
             StateSwap(targetState = shown, contentKey = ::panelKey, label = "full backup title") { panel ->
-                Text(titleText(panel))
+                // The button that was pressed is gone with the old panel, so the reader's focus
+                // would be lost; it goes to the new panel's title, which names what happened.
+                val focus = remember { FocusRequester() }
+                val takesFocus = takesReaderFocus(panel)
+                if (takesFocus) LaunchedEffect(Unit) { focus.requestFocus() }
+                Text(
+                    titleText(panel),
+                    modifier = if (takesFocus) Modifier.focusRequester(focus).focusable() else Modifier,
+                )
             }
         },
         text = {
             StateSwap(targetState = shown, contentKey = ::panelKey, label = "full backup body") { panel ->
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = if (takesReaderFocus(panel)) {
+                        Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                    } else {
+                        Modifier
+                    },
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Body(panel, typed, actions, onSubmitExport = onExportAsked)
                 }
             }
@@ -217,10 +252,17 @@ private fun Body(
                 value = typed.passphrase,
                 label = R.string.full_backup_passphrase_label,
                 modifier = Modifier.focusRequester(focus),
-                error = if (panel.wrong) stringResource(R.string.full_backup_passphrase_wrong) else null,
+                error = if (wrongPassphraseShown(panel.wrong, typed.edited)) {
+                    stringResource(R.string.full_backup_passphrase_wrong)
+                } else {
+                    null
+                },
                 imeAction = ImeAction.Done,
-                onDone = { if (typed.passphrase.isNotEmpty()) actions.onImportPassphrase(typed.passphrase) },
-            ) { typed.passphrase = it }
+                onDone = { if (typed.passphrase.isNotEmpty()) submitImportPassphrase(typed, actions) },
+            ) {
+                typed.passphrase = it
+                typed.edited = true
+            }
         }
         is FullBackupState.ImportReading -> {
             Text(
@@ -292,7 +334,7 @@ private fun ConfirmButton(
             ActionTextButton(onClick = actions.onDismiss) { Text(stringResource(R.string.close)) }
         is FullBackupState.ImportPassphrase -> ActionTextButton(
             enabled = typed.passphrase.isNotEmpty(),
-            onClick = { actions.onImportPassphrase(typed.passphrase) },
+            onClick = { submitImportPassphrase(typed, actions) },
         ) { Text(stringResource(R.string.full_backup_open_package)) }
         is FullBackupState.ImportConfirm ->
             ActionTextButton(onClick = actions.onConfirmImport) { Text(stringResource(R.string.full_backup_replace)) }
@@ -301,6 +343,11 @@ private fun ConfirmButton(
             if (panel.stage != FullBackupImportStage.Switching) CancelRunning(panel.cancelling, actions.onCancel)
         is FullBackupState.ImportReading, is FullBackupState.ImportDone -> Unit
     }
+}
+
+private fun submitImportPassphrase(typed: Typed, actions: FullBackupActions) {
+    typed.edited = false
+    actions.onImportPassphrase(typed.passphrase)
 }
 
 @Composable
@@ -336,7 +383,7 @@ private fun PassphraseField(
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        modifier = modifier.fillMaxWidth().bringIntoViewOnFocus(),
+        modifier = modifier.fieldError(error).fillMaxWidth().bringIntoViewOnFocus(),
         label = { Text(stringResource(label)) },
         isError = error != null,
         supportingText = { FieldSupportingText(error) },
