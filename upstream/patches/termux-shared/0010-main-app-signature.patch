@@ -1,0 +1,131 @@
+--- a/termux-shared/src/main/java/com/termux/shared/termux/TermuxUtils.java
++++ b/termux-shared/src/main/java/com/termux/shared/termux/TermuxUtils.java
+@@ -198,12 +198,29 @@
+     public static String isTermuxAppAccessible(@NonNull final Context currentPackageContext) {
+         // The plugins run apart from the environment: neither the app's code nor its prefix
+         // directory can be opened from here, and the main app checks what it runs itself, so only
+-        // its presence is checked.
++        // its presence and its signature are checked.
+         String errmsg = isTermuxAppInstalled(currentPackageContext);
+         if (errmsg != null)
+             return errmsg + " " + currentPackageContext.getString(R.string.msg_termux_app_required_by_app,
+                 PackageUtils.getAppNameForPackage(currentPackageContext));
+-        return null;
++        return isTermuxAppSignatureSame(currentPackageContext);
++    }
++
++    /**
++     * Check if the Termux app is signed with the same key as the current app. The main app guards
++     * its services and providers with a signature permission, so a plugin signed with another key
++     * is refused with a {@link SecurityException} on the first call, instead of getting an error
++     * it can show. Only call this after {@link #isTermuxAppInstalled(Context)} succeeded.
++     *
++     * @param currentPackageContext The context of current package.
++     * @return Returns {@code errmsg} if the signatures differ, otherwise {@code null}.
++     */
++    public static String isTermuxAppSignatureSame(@NonNull final Context currentPackageContext) {
++        int result = currentPackageContext.getPackageManager().checkSignatures(
++            currentPackageContext.getPackageName(), TermuxConstants.TERMUX_PACKAGE_NAME);
++        if (result == PackageManager.SIGNATURE_MATCH) return null;
++        return currentPackageContext.getString(R.string.error_termux_app_signature_mismatch,
++            PackageUtils.getAppNameForPackage(currentPackageContext));
+     }
+ 
+ 
+--- a/termux-shared/src/main/java/com/termux/shared/zerotermux/ZeroTermuxFiles.java
++++ b/termux-shared/src/main/java/com/termux/shared/zerotermux/ZeroTermuxFiles.java
+@@ -7,6 +7,8 @@
+ import android.os.ParcelFileDescriptor;
+ import android.provider.OpenableColumns;
+ 
++import com.termux.shared.termux.TermuxUtils;
++
+ import java.io.File;
+ import java.io.FileNotFoundException;
+ import java.io.FileOutputStream;
+@@ -66,8 +68,9 @@
+      * empty when the main app has no default Termux environment.
+      */
+     public static List<String> listDirectory(Context context, String which) {
+-        Uri uri = Uri.parse("content://" + MAIN_PACKAGE + PROVIDER_SUFFIX + "/" + which);
+         List<String> names = new ArrayList<>();
++        if (mainAppError(context) != null) return names;
++        Uri uri = Uri.parse("content://" + MAIN_PACKAGE + PROVIDER_SUFFIX + "/" + which);
+         try (Cursor cursor = context.getContentResolver().query(
+                 uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+             if (cursor == null) return names;
+@@ -85,6 +88,8 @@
+      */
+     public static ParcelFileDescriptor openListedFile(Context context, String which, String name)
+             throws FileNotFoundException {
++        String error = mainAppError(context);
++        if (error != null) throw new FileNotFoundException(error);
+         Uri uri = Uri.parse("content://" + MAIN_PACKAGE + PROVIDER_SUFFIX).buildUpon()
+                 .appendPath(which).appendPath(name).build();
+         ParcelFileDescriptor descriptor = context.getContentResolver().openFileDescriptor(uri, "r");
+@@ -102,6 +107,7 @@
+      * has no default Termux environment. The copy is replaced by the next call for the same name.
+      */
+     public static File fetchConfigFile(Context context, String name) {
++        if (mainAppError(context) != null) return null;
+         File copy = new File(new File(context.getCacheDir(), "zerotermux-config"), name);
+         for (String which : new String[] {"config", "config-xdg"}) {
+             try (ParcelFileDescriptor descriptor = openListedFile(context, which, name)) {
+@@ -124,6 +130,8 @@
+ 
+     private static ParcelFileDescriptor open(Context context, Intent intent, String extra, String mode)
+             throws FileNotFoundException {
++        String error = mainAppError(context);
++        if (error != null) throw new FileNotFoundException(error);
+         String value = intent.getStringExtra(extra);
+         if (value == null) {
+             throw new FileNotFoundException("No file was passed in " + extra);
+@@ -144,6 +152,15 @@
+         return descriptor;
+     }
+ 
++    /**
++     * The reason this plugin cannot use the main app, or null when it can. Every call into the main
++     * app goes through the signature permission, so this is checked before each one: a refused call
++     * is a SecurityException, not an error the plugin can show.
++     */
++    private static String mainAppError(Context context) {
++        return TermuxUtils.isTermuxAppAccessible(context);
++    }
++
+     private static void release(Context context, Intent intent) {
+         String lease = intent.getStringExtra(LEASE_EXTRA);
+         if (lease == null) return;
+--- a/termux-shared/src/main/res/values/strings.xml
++++ b/termux-shared/src/main/res/values/strings.xml
+@@ -2,7 +2,7 @@
+ 
+ <!DOCTYPE resources [
+     <!ENTITY TERMUX_PACKAGE_NAME "com.termux">
+-    <!ENTITY TERMUX_APP_NAME "Termux">
++    <!ENTITY TERMUX_APP_NAME "ZeroTermux">
+     <!ENTITY TERMUX_API_APP_NAME "Termux:API">
+     <!ENTITY TERMUX_BOOT_APP_NAME "Termux:Boot">
+     <!ENTITY TERMUX_FLOAT_APP_NAME "Termux:Float">
+@@ -93,6 +93,7 @@
+         even result in **temporary or permanent** ban. Check %1$s/wiki/Hacking for details.</string>
+ 
+     <string name="msg_termux_app_required_by_app">The &TERMUX_APP_NAME; is required by the %1$s app to run termux commands.</string>
++    <string name="error_termux_app_signature_mismatch">The %1$s app and &TERMUX_APP_NAME; app have different APK signatures. Install both apps from the same source.</string>
+     <string name="error_termux_app_package_context_not_accessible">The &TERMUX_APP_NAME; app (package context) is not accessible.</string>
+     <string name="error_termux_prefix_dir_path_not_accessible">The &TERMUX_APP_NAME; app $PREFIX directory is not accessible by the %1$s app.
+         This may be because you have not installed or setup &TERMUX_APP_NAME; app or
+--- /dev/null
++++ b/termux-shared/src/main/res/values-zh/strings.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++
++<!DOCTYPE resources [
++    <!ENTITY TERMUX_APP_NAME "ZeroTermux">
++    ]>
++
++<resources>
++    <string name="error_app_not_installed_or_disabled_warning">%1$s（%2$s）未安装或已停用。</string>
++    <string name="msg_termux_app_required_by_app">%1$s 运行终端命令需要 &TERMUX_APP_NAME;，请先安装它。</string>
++    <string name="error_termux_app_signature_mismatch">%1$s 与 &TERMUX_APP_NAME; 签名不一致，需要从同一来源安装。</string>
++</resources>
