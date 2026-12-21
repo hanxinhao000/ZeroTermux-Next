@@ -144,7 +144,7 @@
     <string name="green_theme">Hijau pinus</string>
     <string name="terracotta_theme">Terakota</string>
     <string name="debug_tools">Alat debug</string>
-    <string name="native_environment">Termux native</string>
+    <string name="native_environment">Termux kompatibel</string>
     <string name="close">Tutup</string>
     <string name="my_environments">Lingkungan</string>
     <string name="environments_unreadable_title">Daftar lingkungan tidak dapat dibaca</string>
@@ -301,7 +301,7 @@
     <string name="distro_other">Linux</string>
     <string name="package_shared_by">Dibagikan oleh %1$s</string>
     <string name="from_local">Impor dari file</string>
-    <string name="termux_default_environment">Termux native</string>
+    <string name="termux_default_environment">Termux kompatibel</string>
     <string name="confirm_environment">Konfirmasi lingkungan</string>
     <string name="local_import_preview">Pilih file cadangan lingkungan: ekspor dari aplikasi ini, cadangan ZeroTermux asli, atau paket rootfs.</string>
     <string name="import_unreadable">File ini tidak dapat dibaca. Mungkin rusak; pilih lagi atau gunakan salinan lain.</string>
@@ -365,7 +365,7 @@
     <string name="other_ways">Opsi lain</string>
     <string name="home_empty_title">Tidak ada yang ditampilkan</string>
     <string name="home_empty_body">Lingkungan di perangkat ini dan host SSH disembunyikan di pengaturan tampilan, atau belum ada.</string>
-    <string name="add_termux">Tambahkan Termux native</string>
+    <string name="add_termux">Tambahkan Termux kompatibel</string>
     <string name="other_distributions">Unduh distro lain</string>
     <string name="from_cloud_body">Unduh Ubuntu, Debian, atau distro lain. Memerlukan internet.</string>
     <string name="from_local_body">Pulihkan lingkungan dari ekspor ZeroTermux, cadangan Termux, atau arsip rootfs.</string>

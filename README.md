@@ -22,7 +22,7 @@ English · [简体中文](doc/readme/README.zh.md) · [Français](doc/readme/REA
 
 ## Features
 
-- **Distributions and Native Termux**: Download Linux distributions or enable Native Termux using the official repositories.
+- **Distributions and Termux-compatible**: Download Linux distributions or enable Termux-compatible using the official repositories.
 - **Multiple runtime engines**: Switch a distribution rootfs between PRoot, chroot-ng, and ruri chroot, with reusable configurations.
 - **Local and SSH in one place**: Manage local environments and SSH hosts together, with multi-session switching, IME composition, hardware keyboard support, and automatic reconnection.
 - **Backup and encrypted sync**: Export and import environments independently, browse home directories via the system file picker, and sync settings with AES-GCM encrypted SSH keys over WebDAV, Cloudflare Workers, or SFTP.

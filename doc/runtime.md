@@ -103,7 +103,7 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
   - 嵌有发行版的原版备份包（启动脚本的 `-r` 参数，或 `home` 下含 os-release 的目录）：默认只把发行版导入为独立的发行版环境，Termux 环境作为可选项；不支持更早的 `.tar.Z`。
   - 新版的发行版导出包：按包里的说明文件导入，名称、发行版、运行方式预填为记录的值。
   - 普通 rootfs 压缩包（根目录直接是 `etc`、`usr`，或整体放在 `rootfs/` 下）：作为发行版环境导入，发行版从 `etc/os-release` 读取。
-  - Termux 初始文件包（zip，含 `SYMLINKS.txt` 与第二阶段脚本）：先按 `upstream/termux-bootstrap.json` 登记的 sha256 核对，匹配才按新建原生 Termux 环境处理，不匹配按不被本应用认可的引导包拒绝。
+  - Termux 初始文件包（zip，含 `SYMLINKS.txt` 与第二阶段脚本）：先按 `upstream/termux-bootstrap.json` 登记的 sha256 核对，匹配才按新建兼容 Termux 环境处理，不匹配按不被本应用认可的引导包拒绝。
 - 包里程序的架构与本机不同时不导入，写明两者的架构。
 - 导出 Termux 环境时写出原版应用的包：gzip 的 tar，文件名 `yyyy_MM_dd_HH_mm_ss.tar.gz`（原版恢复只列出 `tar.gz`、`tar.bz2`、`tar.xz`，所以这里不用 zstd），成员是 `data/data/com.termux/files/usr/…` 与 `…/home/…`，没有开头的斜杠和 `./`，与原版 `tar` 写出的一样。不再加别的东西：没有 `zerotermux-next.json`，也不记录环境名称，导入时按通常的规则命名（包里带 `xinhao_system.infoJson` 时用其中的名称）。原版能恢复它（用原版自己的恢复命令验证过），官方 Termux 用 `tar -xf` 能解开，本应用也能导回。与原版自己跑命令相比去不掉的差别：tar 在 PRoot 里运行，成员的属主是 PRoot 报的值；`usr/opt/zerotermux` 下应用的辅助挂载点不打包，所以包里多一个空的 `usr/opt` 目录；原版包里写成前缀内绝对路径的符号链接，这里存的是导入时改写成的相对链接（指向相同）；`apps/`、`Aria/`、`menu/` 属于原版应用而不是 Termux 环境，不写。
 - 克隆 Termux 环境沿用同一条 tar 流，但用 zstd 压缩，因为克隆的解包端读的是它。

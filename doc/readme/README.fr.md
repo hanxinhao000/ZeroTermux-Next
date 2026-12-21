@@ -17,7 +17,7 @@
 
 ## Fonctionnalités
 
-- **Distributions et Termux natif** : téléchargez des distributions Linux ou activez Termux natif avec les dépôts officiels.
+- **Distributions et Termux compatible** : téléchargez des distributions Linux ou activez Termux compatible avec les dépôts officiels.
 - **Plusieurs moteurs d'exécution** : basculez un même rootfs entre PRoot, chroot-ng et ruri chroot, avec des profils d'exécution réutilisables.
 - **Local et SSH réunis** : gérez les environnements locaux et les hôtes SSH depuis l'accueil, avec multisessions, composition IME, clavier physique et reconnexion automatique.
 - **Sauvegarde et synchronisation chiffrée** : importez et exportez les environnements indépendamment, accédez au dossier personnel via le sélecteur système et synchronisez la configuration ainsi que les clés SSH chiffrées en AES-GCM via WebDAV, Cloudflare Workers ou SFTP.

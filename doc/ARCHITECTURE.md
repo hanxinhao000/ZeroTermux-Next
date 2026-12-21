@@ -155,7 +155,7 @@ flowchart TD
 
 目前只有一个 Gradle 模块，按包划分，界限由 `checkArchitecture` 保障。是否拆成多个模块待讨论，结论开 issue 定；在那之前 `ui/` 与 `data/` 的分层规则不变。
 
-- 现状：主源码约 3.7 万行（`git ls-files` 统计 `app/src/main`），测试另有约 1.7 万行。运行核心各部分（PRoot、chroot-ng、ruri chroot、Termux 原生环境、SSH、下载站与签名清单、插件、同步、AI、问题报告）都只有真实实现。
+- 现状：主源码约 3.7 万行（`git ls-files` 统计 `app/src/main`），测试另有约 1.7 万行。运行核心各部分（PRoot、chroot-ng、ruri chroot、Termux 兼容环境、SSH、下载站与签名清单、插件、同步、AI、问题报告）都只有真实实现。
 - Kotlin 的 `internal` 只在模块之间起作用，分包后跨包仍可见，所以界限靠检查保障。检查是测试源码集里的 `dev.zerotermux.verify.ArchitectureCheck`（`checkArchitecture` 任务在单元测试的类路径上运行它，自身也有单元测试），仍是文本规则，不需要新增依赖。
 - 已知要在拆模块时处理的：约束 4 表中带 † 的边是现状的循环依赖，要按依赖方向整理；插件目录的数据里存的是资源 ID，要先拆资源或改模型。
 - 不采用：只拆文件仍然一个包（约束没有东西保障）；用 detekt 或 Konsist 写架构规则（要新增依赖和测试源集，而规则只有几条）。

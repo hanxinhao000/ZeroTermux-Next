@@ -383,7 +383,7 @@ mirror.ztplugin
 | `feedback` | 字符串 | 可选。问题反馈或工单页面地址，必须是完整的 https 链接；详情页只在提供时显示反馈入口 |
 | `icon` | 字符串 | 可选。指向包内单色 SVG 图标的相对路径（如 `icon.svg`）；须为 `viewBox="0 0 24 24"` 且只含 `<path d="…">`（可带 `fill-rule="evenodd"`），不含颜色、`<style>`、`<script>`、外部引用与其他元素，由应用按主题色着色；不合格式时清单检查报出具体问题，插件仍可安装但显示首字头像；老版本应用忽略未知顶层字段，无需提高 `minAppVersion` |
 | `settings` | 字符串 | 可选。指向本插件 `pages` 或 `panels` 里声明的一个界面 id；插件详情页出现“设置”入口，用该插件适用且最近使用过的环境打开这个界面，没有适用环境时入口不出现 |
-| `environments` | 字符串数组 | 可选。插件适用的系统：每个词与环境 `/etc/os-release` 的 `ID` 或 `ID_LIKE` 逐词匹配（如 `debian`、`ubuntu`、`fedora`、`arch`、`alpine`、`kali`、`rocky`、`opensuse`、`void`、`openeuler`），字面量 `termux` 匹配原生 Termux 环境；词不限于上列取值，匹配不分大小写；省略表示所有环境 |
+| `environments` | 字符串数组 | 可选。插件适用的系统：每个词与环境 `/etc/os-release` 的 `ID` 或 `ID_LIKE` 逐词匹配（如 `debian`、`ubuntu`、`fedora`、`arch`、`alpine`、`kali`、`rocky`、`opensuse`、`void`、`openeuler`），字面量 `termux` 匹配Termux 兼容环境；词不限于上列取值，匹配不分大小写；省略表示所有环境 |
 | `capabilities` | 字符串数组 | 可选。脚本需要的执行能力，取值 `network`（访问网络）、`modify-files`（修改环境中的文件）、`background`（应用关闭后继续运行）、`modify-environment`（脚本可请求修改环境本身，每次修改先经用户确认），以及宿主能力 `notify`（发通知）、`clipboard`（读写剪贴板）、`share`（分享文本或文件）、`open`（打开地址）、`pick-file`（系统选文件）、`save-file`（系统保存文件）、`vibrate`（振动）；省略表示不声明 |
 | `dependencies` | 对象数组 | 可选。依赖的其他插件，每项含 `id` 与最低版本 `minVersion`；不能依赖自身或重复声明 |
 | `exports` | 对象数组 | 可选。公开给依赖本插件的其他插件通过 `call` 调用的操作，每项含 `id` 与 `script` |

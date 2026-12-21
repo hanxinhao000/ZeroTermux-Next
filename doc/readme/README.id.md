@@ -17,7 +17,7 @@
 
 ## Fitur
 
-- **Distribusi dan Termux native**: Unduh distribusi Linux atau aktifkan Termux native menggunakan repositori resmi.
+- **Distribusi dan Termux kompatibel**: Unduh distribusi Linux atau aktifkan Termux kompatibel menggunakan repositori resmi.
 - **Beberapa mesin runtime**: Pindahkan rootfs distribusi antara PRoot, chroot-ng, dan ruri chroot dengan profil runtime yang dapat digunakan ulang.
 - **Lokal dan SSH di satu tempat**: Kelola lingkungan lokal dan host SSH bersama, lengkap dengan banyak sesi, komposisi IME, dukungan keyboard fisik, dan sambung ulang otomatis.
 - **Cadangan dan sinkronisasi terenkripsi**: Ekspor dan impor lingkungan secara terpisah, akses direktori home melalui pemilih berkas sistem, serta sinkronkan pengaturan dan kunci SSH terenkripsi AES-GCM lewat WebDAV, Cloudflare Workers, atau SFTP.

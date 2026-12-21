@@ -144,7 +144,7 @@
     <string name="green_theme">파인 그린</string>
     <string name="terracotta_theme">테라코타</string>
     <string name="debug_tools">디버그 도구</string>
-    <string name="native_environment">네이티브 Termux</string>
+    <string name="native_environment">호환 Termux</string>
     <string name="close">닫기</string>
     <string name="my_environments">환경</string>
     <string name="environments_unreadable_title">환경 목록을 읽을 수 없습니다</string>
@@ -301,7 +301,7 @@
     <string name="distro_other">Linux</string>
     <string name="package_shared_by">%1$s 제공</string>
     <string name="from_local">파일에서 가져오기</string>
-    <string name="termux_default_environment">네이티브 Termux</string>
+    <string name="termux_default_environment">호환 Termux</string>
     <string name="confirm_environment">환경 확인</string>
     <string name="local_import_preview">환경 백업 파일을 선택하세요. 이 앱의 내보내기</string>
     <string name="import_unreadable">이 파일을 읽을 수 없습니다. 손상되었을 수 있으니 다시 선택하거나 다른 사본을 사용하세요.</string>
@@ -365,7 +365,7 @@
     <string name="other_ways">다른 방법</string>
     <string name="home_empty_title">표시할 항목이 없습니다</string>
     <string name="home_empty_body">이 기기의 환경과 SSH 호스트가 표시 설정에서 숨겨져 있거나 아직 없습니다.</string>
-    <string name="add_termux">네이티브 Termux 추가</string>
+    <string name="add_termux">호환 Termux 추가</string>
     <string name="other_distributions">다른 배포판 다운로드</string>
     <string name="from_cloud_body">Ubuntu, Debian 등의 배포판을 다운로드합니다. 인터넷 연결이 필요합니다.</string>
     <string name="from_local_body">ZeroTermux에서 내보낸 백업, Termux 백업 또는 rootfs 압축 파일로 환경을 복원합니다.</string>

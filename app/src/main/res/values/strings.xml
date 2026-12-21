@@ -163,7 +163,7 @@
     <string name="distro_opensuse" translatable="false">openSUSE</string>
     <string name="distro_openeuler" translatable="false">openEuler</string>
     <string name="distro_void" translatable="false">Void Linux</string>
-    <string name="native_environment">Native Termux</string>
+    <string name="native_environment">Termux-compatible</string>
     <string name="close">Close</string>
     <string name="my_environments">Environments</string>
     <string name="environments_unreadable_title">Environment list could not be read</string>
@@ -335,7 +335,7 @@
     <string name="distro_other">Linux</string>
     <string name="package_shared_by">Shared by %1$s</string>
     <string name="from_local">Import from a file</string>
-    <string name="termux_default_environment">Native Termux</string>
+    <string name="termux_default_environment">Termux-compatible</string>
     <string name="confirm_environment">Confirm environment</string>
     <string name="local_import_preview">Choose an environment backup file: an export from this app, an original ZeroTermux backup, or a rootfs package.</string>
     <string name="import_unreadable">This file could not be read. It may be damaged; choose it again or use another copy.</string>
@@ -439,7 +439,7 @@
     <string name="other_ways">Other options</string>
     <string name="home_empty_title">Nothing to show</string>
     <string name="home_empty_body">Environments on this device and SSH hosts are hidden in display settings, or there are none yet.</string>
-    <string name="add_termux">Add Native Termux</string>
+    <string name="add_termux">Add Termux-compatible</string>
     <string name="other_distributions">Download another distribution</string>
     <string name="from_cloud_body">Download Ubuntu, Debian, or another distribution. Requires internet.</string>
     <string name="from_local_body">Restore an environment from a ZeroTermux export, a Termux backup or a rootfs archive.</string>
