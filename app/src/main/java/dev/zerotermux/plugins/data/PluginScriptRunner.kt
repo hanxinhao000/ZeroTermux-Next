@@ -49,7 +49,7 @@ import dev.zerotermux.runtime.feedStdinScript
  * The spawned process leads its own little world: a `sh` wrapper reports its
  * pid through a file and `exec`s the engine, so the engine keeps the wrapper's
  * pid and standard streams. Killing walks the parent-child table read from
- * /proc (or `ps` where /proc does not exist) and signals every descendant —
+ * /proc and signals every descendant —
  * the JDK's process-inspection API is absent from the Android SDK, so it
  * cannot be used here even though the JVM provides it. Tracking parents
  * rather than process groups also survives engines that re-session children.
