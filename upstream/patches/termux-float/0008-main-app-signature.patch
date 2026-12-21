@@ -1,0 +1,26 @@
+diff --git a/app/src/main/java/com/termux/window/TermuxFloatService.java b/app/src/main/java/com/termux/window/TermuxFloatService.java
+--- a/app/src/main/java/com/termux/window/TermuxFloatService.java
++++ b/app/src/main/java/com/termux/window/TermuxFloatService.java
+@@ -18,6 +18,7 @@ import com.termux.shared.data.IntentUtils;
+ import com.termux.shared.logger.Logger;
+ import com.termux.shared.notification.NotificationUtils;
+ import com.termux.shared.termux.TermuxConstants;
++import com.termux.shared.termux.TermuxUtils;
+ import com.termux.shared.termux.TermuxConstants.TERMUX_FLOAT_APP.TERMUX_FLOAT_SERVICE;
+ import com.termux.terminal.TerminalSession;
+ 
+@@ -191,6 +192,14 @@ public class TermuxFloatService extends Service {
+         mFloatingWindow.getTerminalView().attachSession(mSession);
+         mFloatingWindow.reloadViewStyling();
+ 
++        // A main app that is missing or signed with another key refuses the bind with a SecurityException.
++        String errmsg = TermuxUtils.isTermuxAppAccessible(this);
++        if (errmsg != null) {
++            Logger.showToast(this, errmsg, true);
++            requestStopService();
++            return false;
++        }
++
+         if (!mMainApp.connect()) {
+             onMainAppFailed(MainAppSession.FAILED_MAIN_APP_UNAVAILABLE);
+             return false;
