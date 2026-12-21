@@ -160,6 +160,7 @@ import dev.zerotermux.common.withCrashGuard
 import dev.zerotermux.plugins.TERMINAL_FONT_SIZES
 import dev.zerotermux.plugins.TerminalAction
 import dev.zerotermux.plugins.layout.TerminalBinding
+import dev.zerotermux.plugins.layout.PluginDecoration
 import dev.zerotermux.plugins.layout.TerminalInteraction
 import dev.zerotermux.plugins.layout.TerminalLayoutKey
 import dev.zerotermux.plugins.layout.TerminalLayoutState
@@ -870,6 +871,7 @@ internal fun TerminalScreen(
                     gestures = interaction.gestures,
                     onGestureAction = ::runBinding,
                     wordCharacters = interaction.wordCharacters,
+                    decorations = interaction.decorations,
                     onKey = onKey,
                     keyboardHeld = keyboardHeld,
                     focusRequests = focusRequests,
@@ -1408,6 +1410,7 @@ private fun SessionViews(
     gestures: Map<String, TerminalBinding>,
     onGestureAction: (TerminalBinding) -> Unit,
     wordCharacters: String,
+    decorations: List<PluginDecoration>,
     onKey: ((KeyEvent) -> Boolean)?,
     /** A plugin keeps the soft keyboard down until the person asks for it. */
     keyboardHeld: Boolean,
@@ -1489,6 +1492,7 @@ private fun SessionViews(
                 gestures = gestures,
                 onGestureAction = onGestureAction,
                 wordCharacters = wordCharacters,
+                decorations = decorations,
                 onKey = onKey,
                 modifier = Modifier.fillMaxSize(),
             )

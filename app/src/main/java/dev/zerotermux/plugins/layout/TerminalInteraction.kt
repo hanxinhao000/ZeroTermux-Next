@@ -3,6 +3,7 @@ package dev.zerotermux.plugins.layout
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginIcon
 import dev.zerotermux.plugins.TerminalAction
+import dev.zerotermux.plugins.TerminalDecorationRule
 import dev.zerotermux.plugins.TerminalGesturesContribution
 import dev.zerotermux.plugins.TerminalKeyboardContribution
 import dev.zerotermux.plugins.TerminalToolbarContribution
@@ -13,7 +14,11 @@ internal data class TerminalInteractionChanges(
     val gestures: TerminalGesturesContribution? = null,
     val keyboard: TerminalKeyboardContribution? = null,
     val toolbar: TerminalToolbarContribution? = null,
+    val decorations: List<TerminalDecorationRule> = emptyList(),
 )
+
+/** A decoration rule of terminal.decorations@1 with the plugin that declared it. */
+internal data class PluginDecoration(val pluginId: String, val rule: TerminalDecorationRule)
 
 /** A gesture or key a plugin rebound; a null [action] takes the default response away. */
 internal data class TerminalBinding(val pluginId: String, val action: TerminalAction?)
@@ -52,6 +57,8 @@ internal data class TerminalInteraction(
     /** Rebound keys by [canonicalKey] name. */
     val keys: Map<String, TerminalBinding> = emptyMap(),
     private val toolbarChanges: List<Pair<String, TerminalToolbarContribution>> = emptyList(),
+    /** Decoration rules, outermost plugin first: where matches overlap the earlier rule wins. */
+    val decorations: List<PluginDecoration> = emptyList(),
     /** Changes that named something absent and were left out, for the run record. */
     val ignored: List<String> = emptyList(),
 ) {
@@ -106,15 +113,18 @@ internal data class TerminalInteraction(
 
         /**
          * Each list ordered from the innermost link to the outermost, one per region, since the
-         * person orders each region's plugins on its own; one list serves all three when the
+         * person orders each region's plugins on its own; one list serves all four when the
          * order is the same.
          */
         fun compose(
             gestures: List<TerminalInteractionChanges>,
             keyboard: List<TerminalInteractionChanges> = gestures,
             toolbar: List<TerminalInteractionChanges> = gestures,
+            decorations: List<TerminalInteractionChanges> = gestures,
         ): TerminalInteraction {
-            if (gestures.all { it.gestures == null } && keyboard.all { it.keyboard == null } && toolbar.all { it.toolbar == null }) {
+            if (gestures.all { it.gestures == null } && keyboard.all { it.keyboard == null } && toolbar.all { it.toolbar == null } &&
+                decorations.all { it.decorations.isEmpty() }
+            ) {
                 return None
             }
             val bound = linkedMapOf<String, TerminalBinding>()
@@ -150,6 +160,7 @@ internal data class TerminalInteraction(
                 showKeyboardOnOpen = showOnOpen,
                 keys = keys,
                 toolbarChanges = toolbar.mapNotNull { c -> c.toolbar?.let { c.pluginId to it } },
+                decorations = decorations.asReversed().flatMap { c -> c.decorations.map { PluginDecoration(c.pluginId, it) } },
                 ignored = ignored,
             )
         }

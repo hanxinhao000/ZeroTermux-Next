@@ -3,6 +3,7 @@ package dev.zerotermux.terminal.data
 import android.content.Context
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import dev.zerotermux.terminal.DecorationLooks
 import dev.zerotermux.terminal.DecorationPattern
 import dev.zerotermux.terminal.TerminalRendering
 import java.io.File
@@ -91,7 +92,7 @@ internal object TerminalRenderingFile {
         if (match == "prompt") {
             if (style != "marker") throw Invalid("rule $id: prompt rules take the marker style")
             json.onlyKeys("rule $id", "id", "match", "style", "color")
-            return TerminalDecorationRule.PromptMarks(id, if (json.has("color")) color(json, "color") else PROMPT_MARK)
+            return TerminalDecorationRule.PromptMarks(id, if (json.has("color")) color(json, "color") else DecorationLooks.PROMPT_MARK)
         }
         val look = style(id, style, json)
         return when (match) {
@@ -115,10 +116,8 @@ internal object TerminalRenderingFile {
     private fun style(id: String, style: String, json: JSONObject): TerminalDecorationStyle {
         if (json.has("color")) throw Invalid("rule $id: only prompt rules take a color")
         val base = when (style) {
-            "link", "underline" -> TerminalDecorationStyle(underline = true)
-            "highlight" -> TerminalDecorationStyle(background = HIGHLIGHT)
             "marker" -> throw Invalid("rule $id: the marker style is for prompt rules")
-            else -> throw Invalid("rule $id: style $style is not link, highlight, underline or marker")
+            else -> DecorationLooks.of(style) ?: throw Invalid("rule $id: style $style is not link, highlight, underline or marker")
         }
         return TerminalDecorationStyle(
             foreground = if (json.has("foreground")) color(json, "foreground") else base.foreground,
@@ -152,10 +151,4 @@ internal object TerminalRenderingFile {
     private fun JSONObject.int(key: String): Int = (opt(key) as? Int) ?: throw Invalid("$key must be a whole number")
 
     private fun JSONObject.array(key: String): JSONArray = opt(key) as? JSONArray ?: throw Invalid("$key must be a list")
-
-    /** The host's highlight: a marker-pen yellow translucent enough for the text's own color to read. */
-    private val HIGHLIGHT = Color(0x59FFD54F)
-
-    /** The host's prompt mark, a calm accent on the always-dark terminal. */
-    private val PROMPT_MARK = Color(0xFF7FB6FF)
 }

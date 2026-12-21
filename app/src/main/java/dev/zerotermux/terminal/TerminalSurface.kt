@@ -17,6 +17,7 @@ import kotlin.math.roundToInt
 import dev.zerotermux.plugins.TERMINAL_FONT_SIZES
 import dev.zerotermux.plugins.layout.TerminalBinding
 import dev.zerotermux.R
+import dev.zerotermux.plugins.layout.PluginDecoration
 import androidx.core.content.res.ResourcesCompat
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
@@ -104,6 +105,8 @@ internal fun TerminalSurface(
     onGestureAction: (TerminalBinding) -> Unit = {},
     /** Characters a word selection also takes as part of a word. */
     wordCharacters: String = "",
+    /** Plugins' terminal.decorations@1 rules, outermost plugin first, drawn over the session's own rendering. */
+    decorations: List<PluginDecoration> = emptyList(),
     /** Asked first for every key event (terminal.keyboard@1); true means it was handled. */
     onKey: ((KeyEvent) -> Boolean)? = null,
     modifier: Modifier = Modifier,
@@ -111,6 +114,7 @@ internal fun TerminalSurface(
     val background = terminalColor(terminalColors.background)
     val foreground = terminalColor(terminalColors.foreground)
     val rendering = runtime.rendering
+    val drawnDecorations = remember(rendering.decorations, decorations) { rendering.decorations.withPlugin(decorations) }
     val context = LocalContext.current
     // The app's own monospace font: some phone makers replace the system monospace font with one
     // whose glyphs are not equally wide, which spaced letters unevenly and broke the borders
@@ -295,7 +299,7 @@ internal fun TerminalSurface(
                 ),
                 onPasteRequest = onPasteRequest,
                 onComposeControllerAvailable = { runtime.composeController = it },
-                decorations = rendering.decorations,
+                decorations = drawnDecorations,
                 // Clickable decorations are links until rules can carry actions: the matched
                 // text opens like a link the program printed, http and https only.
                 onDecorationClick = { click -> openTerminalUrl(context, click.text) },

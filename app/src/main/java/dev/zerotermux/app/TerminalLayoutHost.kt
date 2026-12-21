@@ -90,7 +90,7 @@ internal fun terminalLayoutFor(
 }
 
 /**
- * The enabled plugins' gesture, key and toolbar changes for a terminal in [environment].
+ * The enabled plugins' gesture, key, toolbar and decoration changes for a terminal in [environment].
  * [ordered] gives each region's plugins in chain order, outermost first (the person's order,
  * then install time); they apply innermost first, so the outermost wins a conflict. A plugin
  * held back in a region, by the breaker or by the person, contributes nothing there.
@@ -106,12 +106,16 @@ internal fun terminalInteractionFor(
         suspensions.none { it.pluginId == plugin.id && it.region == region }
     }).asReversed().map { plugin ->
         val contributions = plugin.manifest.contributions
-        TerminalInteractionChanges(plugin.id, contributions.terminalGestures, contributions.terminalKeyboard, contributions.terminalToolbar)
+        TerminalInteractionChanges(
+            plugin.id, contributions.terminalGestures, contributions.terminalKeyboard, contributions.terminalToolbar,
+            contributions.terminalDecorations,
+        )
     }
     return TerminalInteraction.compose(
         gestures = changes(RegionContracts.TerminalGesture.id),
         keyboard = changes(RegionContracts.TerminalKeyboard.id),
         toolbar = changes(RegionContracts.TerminalToolbar.id),
+        decorations = changes(RegionContracts.TerminalDecorations.id),
     )
 }
 
