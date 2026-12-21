@@ -11,6 +11,9 @@ internal object ZtRootFixtures {
 
     val isRoot: Boolean get() = System.getProperty("user.name") == "root"
 
+    /** The mount-point check reads the Linux mount table; the program compiles it out elsewhere. */
+    val isLinux: Boolean get() = System.getProperty("os.name") == "Linux"
+
     fun uid(path: Path, follow: Boolean = false): Int = attribute(path, "unix:uid", follow)
 
     fun gid(path: Path, follow: Boolean = false): Int = attribute(path, "unix:gid", follow)

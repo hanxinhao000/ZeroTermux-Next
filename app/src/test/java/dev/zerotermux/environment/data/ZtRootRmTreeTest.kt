@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -165,6 +166,8 @@ class ZtRootRmTreeTest {
 
     @Test
     fun refusesTheRootOfAMountOnTheSameDevice() {
+        // Only Linux compiles the mount-point check in; macOS has no mount table to consult.
+        assumeTrue("the mount-point check is Linux only", ZtRootFixtures.isLinux)
         // A bind mount of the same filesystem keeps st_dev, so only the mount table gives it away.
         val root = tree()
         val table = ZtRootFixtures.mountTable(temporaryFolder.root, "${root.canonicalPath}/a/b")
@@ -178,6 +181,8 @@ class ZtRootRmTreeTest {
 
     @Test
     fun refusesAGivenPathThatIsAMountPoint() {
+        // Only Linux compiles the mount-point check in; macOS has no mount table to consult.
+        assumeTrue("the mount-point check is Linux only", ZtRootFixtures.isLinux)
         val root = tree()
         val table = ZtRootFixtures.mountTable(temporaryFolder.root, root.canonicalPath)
         val result = remove(root.path, environment = table)

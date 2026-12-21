@@ -1399,6 +1399,8 @@ class PluginScriptTest {
 
     @Test
     fun runnerTimeoutKillsTheWholeProcessTree() = runBlocking {
+        // The runner finds the process tree in /proc; macOS has no such table, so only Linux can run this.
+        assumeTrue("/proc is required", File("/proc/self/stat").isFile)
         // The subshell would write the marker ~2s in; killing only the engine leaves it alive.
         val marker = File.createTempFile("zt-grandchild-", null)
         marker.delete()
@@ -1416,6 +1418,8 @@ class PluginScriptTest {
 
     @Test
     fun runnerTimeoutKillsGrandchildrenToo() = runBlocking {
+        // The runner finds the process tree in /proc; macOS has no such table, so only Linux can run this.
+        assumeTrue("/proc is required", File("/proc/self/stat").isFile)
         // The background sleep reports its pid; the timeout must reap it, not just
         // the engine — killing only the root would leave it running for 300s.
         val pidFile = File.createTempFile("zt-grandchild-pid-", null)
@@ -1574,6 +1578,8 @@ class PluginScriptTest {
 
     @Test
     fun runnerHandsASuSpecItsScriptThenTheRequestOnStdin() = runBlocking {
+        // A su-rooted engine is started and killed through the libztroot program, which needs /proc.
+        assumeTrue("/proc is required", File("/proc/self/stat").isFile)
         // A su spec hands its command to the root shell on stdin and keeps the
         // pipe open for the request JSON; the runner must sequence the two so
         // the shell cannot read past its `exec` line and swallow the request.
@@ -1650,6 +1656,8 @@ class PluginScriptTest {
 
     @Test
     fun suSpecTimeoutKillsTheSessionThroughSu() = runBlocking {
+        // A su-rooted engine is started and killed through the libztroot program, which needs /proc.
+        assumeTrue("/proc is required", File("/proc/self/stat").isFile)
         // Before the fix the timeout sweep signalled as the app uid: on a real
         // chroot the engine and its orphan are root-owned, so both survived.
         // The fake su tees every stdin script to a log — a `kill` line there
@@ -1725,6 +1733,8 @@ class PluginScriptTest {
 
     @Test
     fun suSpecKillFailureIsReportedWhenSuRefuses() = runBlocking {
+        // A su-rooted engine is started and killed through the libztroot program, which needs /proc.
+        assumeTrue("/proc is required", File("/proc/self/stat").isFile)
         // The fake su passes the launch script through but refuses any
         // kill-session line — a revoked or broken su must surface the same
         // way, and the refusal must land on the result's stderr tail.
@@ -2030,6 +2040,8 @@ class PluginScriptTest {
 
     @Test
     fun forcedCancelEndsAChildStartedAfterTheFirstScan() = runBlocking {
+        // The runner finds the process tree in /proc; macOS has no such table, so only Linux can run this.
+        assumeTrue("/proc is required", File("/proc/self/stat").isFile)
         assumeTrue("pgrep is required", File("/usr/bin/pgrep").canExecute() || File("/bin/pgrep").canExecute())
         // The loop starts a fresh `sleep` after every SIGTERM; one still holding the pipe
         // after the run ends is a child the kill missed.

@@ -49,6 +49,8 @@ class ZtRootSessionTest {
 
     @Test
     fun execRecordWritesItsPidAndStartTimeThenBecomesTheCommand() {
+        // exec-record reads its own start time from /proc, which macOS does not have.
+        assumeTrue("/proc is required", File("/proc/self/stat").isFile)
         val record = File(temporaryFolder.root, "engine.pid")
         val ready = File(temporaryFolder.root, "ready")
         val result = ZtRootHost.run(
@@ -76,6 +78,8 @@ class ZtRootSessionTest {
 
     @Test
     fun execRecordLeavesStandardInputToTheCommand() {
+        // exec-record reads its own start time from /proc, which macOS does not have.
+        assumeTrue("/proc is required", File("/proc/self/stat").isFile)
         val record = File(temporaryFolder.root, "engine.pid")
         val result = ZtRootHost.run(
             listOf("exec-record", record.path, "--", "/bin/cat"),
@@ -86,6 +90,8 @@ class ZtRootSessionTest {
 
     @Test
     fun execRecordReportsAMissingCommand() {
+        // exec-record reads its own start time from /proc, which macOS does not have.
+        assumeTrue("/proc is required", File("/proc/self/stat").isFile)
         val record = File(temporaryFolder.root, "engine.pid")
         val result = ZtRootHost.run(listOf("exec-record", record.path, "--", "/no/such/engine"))
         assertEquals(1, result.exitCode)
@@ -98,6 +104,8 @@ class ZtRootSessionTest {
 
     @Test
     fun execRecordReportsAnUnwritableRecord() {
+        // exec-record reads its own start time from /proc, which macOS does not have.
+        assumeTrue("/proc is required", File("/proc/self/stat").isFile)
         val result = ZtRootHost.run(
             listOf("exec-record", File(temporaryFolder.root, "missing/dir/pid").path, "--", "/bin/true"),
         )
@@ -109,6 +117,8 @@ class ZtRootSessionTest {
 
     @Test
     fun execRecordDoesNotFollowASymlinkedRecord() {
+        // exec-record reads its own start time from /proc, which macOS does not have.
+        assumeTrue("/proc is required", File("/proc/self/stat").isFile)
         val target = temporaryFolder.newFile("victim")
         val link = File(temporaryFolder.root, "record")
         java.nio.file.Files.createSymbolicLink(link.toPath(), target.toPath())
@@ -181,6 +191,8 @@ class ZtRootSessionTest {
 
     @Test
     fun killSessionTreatsAVanishedProcessAsDone() {
+        // kill-session --verify lists /proc to find the survivors, which macOS does not have.
+        assumeTrue("/proc is required", File("/proc/self/stat").isFile)
         val result = ZtRootHost.run(listOf("kill-session", "--verify", "--pid", "999999", "--start-time", "5", "999998"))
         assertEquals(0, result.exitCode)
     }
