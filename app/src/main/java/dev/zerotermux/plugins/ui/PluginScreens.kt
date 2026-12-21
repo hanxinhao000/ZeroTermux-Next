@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import androidx.compose.runtime.LaunchedEffect
@@ -119,6 +120,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import dev.zerotermux.common.ActionIconButton
+import dev.zerotermux.common.fieldError
 import dev.zerotermux.plugins.PluginSecretRow
 import dev.zerotermux.plugins.PluginSecretState
 import dev.zerotermux.plugins.LocalizedText
@@ -375,7 +377,8 @@ internal fun PluginMarket(
 internal fun PluginIcon(entry: PluginEntry, size: androidx.compose.ui.unit.Dp = 44.dp) {
     val accent = MaterialTheme.colorScheme.primary
     Surface(shape = RoundedCornerShape(12.dp), color = accent.copy(alpha = 0.14f)) {
-        Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        // The initial stands in for a picture; the name beside it is what a reader should say.
+        Box(Modifier.size(size).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
             when {
                 entry.vectorIcon != null -> Icon(entry.vectorIcon, contentDescription = null, tint = accent, modifier = Modifier.size(size * 0.5f))
                 entry.icon != null -> Icon(painterResource(entry.icon), contentDescription = null, tint = accent, modifier = Modifier.size(size * 0.5f))
@@ -1072,7 +1075,7 @@ internal fun PluginImportConfirm(
                                 shape = RoundedCornerShape(12.dp),
                                 color = colors.primary.copy(alpha = 0.14f),
                             ) {
-                                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                                Box(Modifier.size(44.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
                                     Text(name.take(1), style = MaterialTheme.typography.titleMedium, color = colors.primary)
                                 }
                             }
@@ -1512,9 +1515,11 @@ private fun PluginSecretDialog(
             OutlinedTextField(
                 value = value,
                 onValueChange = { value = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fieldError(
+                    stringResource(R.string.plugin_secret_unreadable).takeIf { secret.state == PluginSecretState.Unreadable },
+                ).fillMaxWidth(),
                 label = { Text(stringResource(R.string.plugin_secret_value)) },
-                placeholder = if (secret.state == PluginSecretState.Saved) { { Text("••••••••••••") } } else null,
+                placeholder = if (secret.state == PluginSecretState.Saved) { { Text("••••••••••••", Modifier.clearAndSetSemantics {}) } } else null,
                 isError = secret.state == PluginSecretState.Unreadable,
                 supportingText = {
                     FieldSupportingText(

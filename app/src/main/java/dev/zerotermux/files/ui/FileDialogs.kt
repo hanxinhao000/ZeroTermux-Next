@@ -33,6 +33,7 @@ import dev.zerotermux.common.facts
 import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
+import dev.zerotermux.common.fieldError
 import dev.zerotermux.files.FileFailure
 import dev.zerotermux.files.FileJob
 import dev.zerotermux.files.FileJobKind
@@ -116,7 +117,9 @@ internal fun FileNameDialog(
                     },
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { if (valid) onConfirm(name) }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    modifier = Modifier.fieldError(
+                        stringResource(R.string.files_name_invalid).takeIf { showInvalid },
+                    ).fillMaxWidth().focusRequester(focus),
                 )
             }
         },

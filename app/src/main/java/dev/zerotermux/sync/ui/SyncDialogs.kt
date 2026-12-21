@@ -26,6 +26,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -34,6 +37,7 @@ import kotlinx.coroutines.launch
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppDialog
 import dev.zerotermux.common.FieldSupportingText
+import dev.zerotermux.common.fieldError
 import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SegmentOption
@@ -341,6 +345,7 @@ internal fun SyncPassphraseSetupDialog(
                             )
                             else -> stringResource(shown.label)
                         },
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (failure != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -383,7 +388,7 @@ private fun PassphraseField(
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fieldError(error ?: supporting.takeIf { tooShort }).fillMaxWidth(),
         label = { Text(stringResource(label)) },
         enabled = enabled,
         isError = error != null || tooShort,

@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
@@ -76,6 +77,7 @@ import java.net.URI
 import java.net.URISyntaxException
 import androidx.compose.foundation.layout.PaddingValues
 import dev.zerotermux.common.SwitchRow
+import dev.zerotermux.common.fieldError
 
 /**
  * The sync settings page: the destination's connection fields on top, then the actions — sync
@@ -188,7 +190,7 @@ internal fun SyncSettingsPage(
                     OutlinedTextField(
                         value = address,
                         onValueChange = { address = it },
-                        modifier = input,
+                        modifier = input.fieldError(addressProblem(method, address)?.let { stringResource(it) }),
                         label = { Text(stringResource(addressLabel)) },
                         isError = addressProblem(method, address) != null,
                         supportingText = {
@@ -205,7 +207,7 @@ internal fun SyncSettingsPage(
                                 onValueChange = { apiToken = it.trim() },
                                 modifier = input,
                                 label = { Text(stringResource(R.string.sync_api_token)) },
-                                placeholder = if (workersTokenSet) { { Text("••••••••••••") } } else null,
+                                placeholder = if (workersTokenSet) { { Text("••••••••••••", Modifier.clearAndSetSemantics {}) } } else null,
                                 supportingText = {
                                     FieldSupportingText(
                                         if (workersTokenUnreadable) stringResource(R.string.sync_secret_unreadable) else null,
@@ -226,7 +228,7 @@ internal fun SyncSettingsPage(
                         OutlinedTextField(
                             value = port,
                             onValueChange = { port = it },
-                            modifier = input,
+                            modifier = input.fieldError(portProblem(port)?.let { stringResource(it) }),
                             label = { Text(stringResource(R.string.ssh_port)) },
                             isError = portProblem(port) != null,
                             supportingText = {
@@ -241,7 +243,10 @@ internal fun SyncSettingsPage(
                             OutlinedTextField(
                                 value = username,
                                 onValueChange = { username = it },
-                                modifier = input,
+                                modifier = input.fieldError(
+                                    usernameProblem(username)?.takeIf { method == SyncMethod.Sftp }
+                                        ?.let { stringResource(it) },
+                                ),
                                 label = {
                                     Text(stringResource(
                                         if (method == SyncMethod.WebDav) R.string.sync_optional_user else R.string.ssh_username,
@@ -274,7 +279,7 @@ internal fun SyncSettingsPage(
                                 onValueChange = { webdavPassword = it },
                                 modifier = input,
                                 label = { Text(stringResource(R.string.sync_webdav_password)) },
-                                placeholder = if (webdavPasswordSet) { { Text("••••••••••••") } } else null,
+                                placeholder = if (webdavPasswordSet) { { Text("••••••••••••", Modifier.clearAndSetSemantics {}) } } else null,
                                 supportingText = {
                                     FieldSupportingText(
                                         if (webdavPasswordUnreadable) stringResource(R.string.sync_secret_unreadable) else null,

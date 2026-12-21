@@ -115,6 +115,7 @@ import dev.zerotermux.plugins.submittedPluginPageValues
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import dev.zerotermux.common.appBottomSheetInsets
+import dev.zerotermux.common.fieldError
 
 /**
  * A plugin's interface as one bottom sheet (doc/plugins.md, "插件界面"): component-model pages
@@ -698,7 +699,7 @@ private fun PageComponent(
                 isError = problem != null,
                 supportingText = problem?.let { { Text(numberProblemText(component, it)) } },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Inset.fillMaxWidth(),
+                modifier = Inset.fieldError(problem?.let { numberProblemText(component, it) }).fillMaxWidth(),
             )
         }
         is PluginToggle -> SwitchRow(

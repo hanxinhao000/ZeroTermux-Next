@@ -52,6 +52,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -311,7 +312,7 @@ private fun DisclaimerBlockView(block: DisclaimerBlock) {
             style = typography.bodyMedium,
         )
         is DisclaimerBlock.Bullet -> Row(Modifier.padding(start = 8.dp, top = 2.dp, bottom = 2.dp)) {
-            Text("•", Modifier.width(16.dp), style = typography.bodyMedium)
+            Text("•", Modifier.width(16.dp).clearAndSetSemantics {}, style = typography.bodyMedium)
             Text(remember(block) { keepWordsTogether(block.text) }, style = typography.bodyMedium)
         }
         DisclaimerBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 16.dp))
