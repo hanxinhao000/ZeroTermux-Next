@@ -49,6 +49,24 @@ internal object TermuxGuestPaths {
     const val OFFICIAL_PACKAGE = "com.termux"
 }
 
+/**
+ * The absolute guest path a command's path names, as the official client prints it: a relative
+ * path joins [workingDirectory], then `.` and `..` components are folded lexically. Symbolic
+ * links are not followed, so the path reads as the user wrote it.
+ */
+internal fun absoluteGuestPath(path: String, workingDirectory: String): String {
+    val joined = if (path.startsWith("/")) path else "${workingDirectory.trimEnd('/')}/$path"
+    val parts = ArrayList<String>()
+    for (part in joined.split('/')) {
+        when (part) {
+            "", "." -> Unit
+            ".." -> if (parts.isNotEmpty()) parts.removeAt(parts.size - 1)
+            else -> parts += part
+        }
+    }
+    return "/" + parts.joinToString("/")
+}
+
 /** Intent names of the file hand-over between the main app and its plugins. */
 internal object TermuxFileIntents {
     /** Sent by a plugin, explicitly to the main app, once it has opened the granted file. */

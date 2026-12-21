@@ -127,14 +127,26 @@ class TermuxFileBrokerTest {
     }
 
     @Test
-    fun aRelativeNameIsKeptAsTheUserWroteIt() {
+    fun aRelativeNameIsPrintedAsTheAbsolutePathInTheCallersDirectory() {
         val args = listOf(
             "broadcast", "-n", "$plugin/.TermuxApiReceiver",
             "--es", "api_method", "Share",
             "--es", "file", "shot.jpg",
         )
-        val rewritten = ready(broker.forward(args, env, home))
-        assertEquals("shot.jpg", rewritten[rewritten.indexOf(TermuxFileIntents.PATH_EXTRA_PREFIX + "file") + 1])
+        File(env, "files/home/pics").mkdirs()
+        File(env, "files/home/pics/shot.jpg").writeText("new")
+        val rewritten = ready(broker.forward(args, env, "/data/data/com.termux/files/home/pics"))
+        // The file is resolved in that directory too, and the plugin prints the expanded path.
+        assertEquals(
+            "/data/data/com.termux/files/home/pics/shot.jpg",
+            rewritten[rewritten.indexOf(TermuxFileIntents.PATH_EXTRA_PREFIX + "file") + 1],
+        )
+    }
+
+    @Test
+    fun anAbsoluteNameIsPrintedWithDotsFolded() {
+        val rewritten = ready(broker.forward(camera("$home/./new.jpg"), env, home))
+        assertEquals("/data/data/com.termux/files/home/new.jpg", rewritten[rewritten.indexOf(TermuxFileIntents.PATH_EXTRA_PREFIX + "file") + 1])
     }
 
     @Test

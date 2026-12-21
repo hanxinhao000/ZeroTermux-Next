@@ -75,12 +75,12 @@ The official Termux plugins (Termux:API, Boot, Widget, Float, Tasker) stay separ
 
 | Plugin | Application id | Name | Source commit | Patch lines |
 | --- | --- | --- | --- | --- |
-| termux-api | `dev.zerotermux.api` | API:Termux | v0.54.1 (7d907a4) | 1636 |
+| termux-api | `dev.zerotermux.api` | API:Termux | v0.54.1 (7d907a4) | 1701 |
 | termux-boot | `dev.zerotermux.boot` | Boot:Termux | v0.8.1 (613dc98) | 307 |
 | termux-widget | `dev.zerotermux.widget` | Widget:Termux | v0.15.0 (289c629) | 1087 |
 | termux-float | `dev.zerotermux.window` | Float:Termux | v0.17.0 (b435f4b) | 629 |
 | termux-tasker | `dev.zerotermux.tasker` | Tasker:Termux | v0.9.0 (f08f83b) | 632 |
-| termux-shared (with terminal-view, terminal-emulator) | library, no package of its own | | 8aca6dbb | 882 |
+| termux-shared (with terminal-view, terminal-emulator) | library, no package of its own | | 8aca6dbb | 916 |
 | termux-am-library | library, no package of its own | | v2.0.0 (d979ee3) | 40 |
 
 The patches change only these: the package and application names in `TermuxConstants` (`TERMUX_PACKAGE_NAME` becomes `dev.zerotermux`; the class-name constants of the plugins still point to their Java packages `com.termux.*`, because only the application id changed), each plugin's `applicationId`, manifest placeholders and strings that carry the package name, the shared user id removed from the manifest, the names, the launcher icon kept from upstream, in-app titles `NAME(ZeroTermux)` with the launcher label kept as `NAME` (title patches), and termux-shared coming from local modules (`settings.gradle` adds the sibling source trees such as `../termux-shared-src` to the build instead of JitPack, and the termux-am-library that termux-shared depends on is compiled from source too). termux-shared is pinned to commit 8aca6dbb, the one the plugins themselves resolve through JitPack, not to the earlier v0.118.3 release, which lacks changes the plugins already use.
