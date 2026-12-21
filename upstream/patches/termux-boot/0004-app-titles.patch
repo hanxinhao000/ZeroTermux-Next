@@ -22,3 +22,13 @@
      <string name="app_name">Boot:Termux</string>
 +    <string name="app_title">Boot:Termux(ZeroTermux)</string>
  </resources>
+--- a/app/src/main/java/com/termux/boot/BootActivity.java
++++ b/app/src/main/java/com/termux/boot/BootActivity.java
+@@ -11,6 +11,7 @@
+     @Override
+     protected void onCreate(@Nullable Bundle savedInstanceState) {
+         super.onCreate(savedInstanceState);
++        setTitle(R.string.app_title);
+         WebView webView = new WebView(this);
+         webView.loadUrl("file:///android_asset/overview.html");
+         setContentView(webView);
