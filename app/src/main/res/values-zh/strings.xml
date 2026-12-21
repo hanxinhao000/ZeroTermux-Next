@@ -146,7 +146,7 @@
     <string name="green_theme">松绿</string>
     <string name="terracotta_theme">陶土</string>
     <string name="debug_tools">调试工具</string>
-    <string name="native_environment">Termux 原生环境</string>
+    <string name="native_environment">Termux 兼容环境</string>
     <string name="close">关闭</string>
     <string name="my_environments">环境</string>
     <string name="environments_unreadable_title">环境列表无法读取</string>
@@ -312,7 +312,7 @@
     <string name="distro_other">Linux</string>
     <string name="package_shared_by">%1$s 分享</string>
     <string name="from_local">从文件导入</string>
-    <string name="termux_default_environment">Termux 原生环境</string>
+    <string name="termux_default_environment">Termux 兼容环境</string>
     <string name="confirm_environment">确认环境</string>
     <string name="local_import_preview">选择环境备份文件：本应用的导出、原版 ZeroTermux 备份或 rootfs 安装包。</string>
     <string name="import_unreadable">无法读取这个文件，它可能已损坏。请重新选择，或换一份副本。</string>
@@ -406,7 +406,7 @@
     <string name="other_ways">其他方式</string>
     <string name="home_empty_title">没有可显示的内容</string>
     <string name="home_empty_body">本机环境和 SSH 主机在显示设置中被隐藏，或者还没有添加。</string>
-    <string name="add_termux">添加 Termux 原生环境</string>
+    <string name="add_termux">添加 Termux 兼容环境</string>
     <string name="other_distributions">下载其他发行版</string>
     <string name="from_cloud_body">下载 Ubuntu、Debian 等发行版。需要联网。</string>
     <string name="from_local_body">从本应用导出的备份、Termux 备份或 rootfs 压缩包恢复环境。</string>

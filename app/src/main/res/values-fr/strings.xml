@@ -144,7 +144,7 @@
     <string name="green_theme">Vert pin</string>
     <string name="terracotta_theme">Terre cuite</string>
     <string name="debug_tools">Outils de débogage</string>
-    <string name="native_environment">Termux natif</string>
+    <string name="native_environment">Termux compatible</string>
     <string name="close">Fermer</string>
     <string name="my_environments">Environnements</string>
     <string name="environments_unreadable_title">La liste des environnements n\'a pas pu être lue</string>
@@ -301,7 +301,7 @@
     <string name="distro_other">Linux</string>
     <string name="package_shared_by">Partagé par %1$s</string>
     <string name="from_local">Importer depuis un fichier</string>
-    <string name="termux_default_environment">Termux natif</string>
+    <string name="termux_default_environment">Termux compatible</string>
     <string name="confirm_environment">Confirmer l\'environnement</string>
     <string name="local_import_preview">Choisissez un fichier de sauvegarde d\'environnement : un export de cette application, une sauvegarde ZeroTermux d\'origine ou une archive rootfs.</string>
     <string name="import_unreadable">Impossible de lire ce fichier. Il est peut-être endommagé ; choisissez-le à nouveau ou utilisez une autre copie.</string>
@@ -365,7 +365,7 @@
     <string name="other_ways">Autres options</string>
     <string name="home_empty_title">Aucun élément à afficher</string>
     <string name="home_empty_body">Les environnements sur cet appareil et les hôtes SSH sont masqués dans les paramètres d\'affichage, ou il n\'y en a pas encore.</string>
-    <string name="add_termux">Ajouter Termux natif</string>
+    <string name="add_termux">Ajouter Termux compatible</string>
     <string name="other_distributions">Télécharger une autre distribution</string>
     <string name="from_cloud_body">Téléchargez Ubuntu, Debian ou une autre distribution. Connexion Internet requise.</string>
     <string name="from_local_body">Restaurez un environnement à partir d\'une exportation ZeroTermux, d\'une sauvegarde Termux ou d\'une archive rootfs.</string>
