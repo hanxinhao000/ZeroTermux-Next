@@ -20,7 +20,7 @@ index 82357ab..f207408 100644
 -        manifestPlaceholders.TERMUX_FLOAT_APP_NAME = "Termux:Float"
 +        manifestPlaceholders.TERMUX_PACKAGE_NAME = "dev.zerotermux"
 +        manifestPlaceholders.TERMUX_APP_NAME = "ZeroTermux"
-+        manifestPlaceholders.TERMUX_FLOAT_APP_NAME = "ZeroTermux:Float"
++        manifestPlaceholders.TERMUX_FLOAT_APP_NAME = "Float:Termux"
      }
  
      signingConfigs {
@@ -66,7 +66,7 @@ index 8530161..9e69e8d 100644
 -    <!ENTITY TERMUX_FLOAT_APP_NAME "Termux:Float">
 +    <!ENTITY TERMUX_PACKAGE_NAME "dev.zerotermux">
 +    <!ENTITY TERMUX_APP_NAME "ZeroTermux">
-+    <!ENTITY TERMUX_FLOAT_APP_NAME "ZeroTermux:Float">
++    <!ENTITY TERMUX_FLOAT_APP_NAME "Float:Termux">
      ]>
  
  <resources>

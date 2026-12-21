@@ -1,0 +1,54 @@
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -7,7 +7,7 @@
+     <uses-permission android:name="dev.zerotermux.permission.TERMINAL_SERVICE" />
+     <application
+         android:name=".TermuxTaskerApplication"
+-        android:label="@string/application_name"
++        android:label="@string/app_title"
+         android:icon="@drawable/ic_launcher"
+         android:allowBackup="true"
+         android:fullBackupOnly="false"
+@@ -21,6 +21,7 @@
+ 
+         <activity-alias
+             android:name=".activities.TermuxTaskerLauncherActivity"
++            android:label="@string/application_name"
+             android:exported="true"
+             android:targetActivity=".activities.TermuxTaskerMainActivity">
+             <intent-filter>
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -4,6 +4,7 @@
+     <!ENTITY TERMUX_PACKAGE_NAME "dev.zerotermux">
+     <!ENTITY TERMUX_APP_NAME "ZeroTermux">
+     <!ENTITY TERMUX_TASKER_APP_NAME "Tasker:Termux">
++    <!ENTITY TERMUX_TASKER_APP_TITLE "Tasker:Termux(ZeroTermux)">
+     <!ENTITY TERMUX_PREFIX_DIR_PATH "/data/data/dev.zerotermux/files/usr">
+     <!ENTITY TERMUX_TASKER_SCRIPTS_DIR_PATH_SHORT "~/.termux/tasker">
+     <!ENTITY TERMUX_PROPERTIES_PRIMARY_PATH_SHORT "~/.termux/termux.properties">
+@@ -13,19 +14,20 @@
+     <!-- The app_name is the name of the app that is visible when listing installed apps.
+          It's also used by plugin caller app as plugin name like in Tasker in "Select Action Category" > "Plugin" dialog, so keep this one short -->
+     <string name="application_name">&TERMUX_TASKER_APP_NAME;</string>
++    <string name="app_title">&TERMUX_TASKER_APP_TITLE;</string>
+     <string name="shared_user_label">&TERMUX_APP_NAME; user</string>
+-    <string name="plugin_info">&TERMUX_TASKER_APP_NAME; is a plugin app for the &TERMUX_APP_NAME; app
++    <string name="plugin_info">&TERMUX_TASKER_APP_TITLE; is a plugin app for the &TERMUX_APP_NAME; app
+         that allows &TERMUX_APP_NAME; commands to be executed from Tasker and other plugin host apps.
+-        Check &TERMUX_APP_NAME; app github %1$s and &TERMUX_TASKER_APP_NAME; app github %2$s for more info.</string>
++        Check &TERMUX_APP_NAME; app github %1$s and &TERMUX_TASKER_APP_TITLE; app github %2$s for more info.</string>
+     <string name="plugin_api_help">Visit %1$s for more info on plugin usage.</string>
+ 
+     <!-- TermuxTaskerMainActivity -->
+-    <string name="msg_change_launcher_activity_state_info">The &TERMUX_TASKER_APP_NAME; app does not
++    <string name="msg_change_launcher_activity_state_info">The &TERMUX_TASKER_APP_TITLE; app does not
+         require a require launcher activity/icon to function. You can optionally disable the launcher
+         activity if you want and enable it again from the main activity if required.
+         \n\nThe launcher activity is an alias for the current main activity of the app which can
+         still be opened after disabling the launcher activity. The main activity can be opened
+-        from `&TERMUX_APP_NAME; app settings` -> `&TERMUX_TASKER_APP_NAME;` -> `Open App` if the
++        from `&TERMUX_APP_NAME; app settings` -> `&TERMUX_TASKER_APP_TITLE;` -> `Open App` if the
+         option has been implemented in your installed &TERMUX_APP_NAME; app version. Otherwise,
+         running the `am start "%1$s/%2$s"` command in the &TERMUX_APP_NAME; app should open it.
+         \n\nNote that on some devices the APIs may not function properly if the launcher activity is

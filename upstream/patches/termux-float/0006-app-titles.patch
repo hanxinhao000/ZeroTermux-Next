@@ -1,0 +1,36 @@
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -22,7 +22,7 @@
+         android:allowBackup="true"
+         android:extractNativeLibs="true"
+         android:icon="@drawable/ic_launcher"
+-        android:label="@string/app_name"
++        android:label="@string/app_title"
+         android:theme="@style/AppTheme"
+         tools:targetApi="m">
+         <activity
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -4,10 +4,12 @@
+     <!ENTITY TERMUX_PACKAGE_NAME "dev.zerotermux">
+     <!ENTITY TERMUX_APP_NAME "ZeroTermux">
+     <!ENTITY TERMUX_FLOAT_APP_NAME "Float:Termux">
++    <!ENTITY TERMUX_FLOAT_APP_TITLE "Float:Termux(ZeroTermux)">
+     ]>
+ 
+ <resources>
+     <string name="app_name">&TERMUX_FLOAT_APP_NAME;</string>
++    <string name="app_title">&TERMUX_FLOAT_APP_TITLE;</string>
+ 	<string name="initial_instruction_toast">Long press on window to move or resize\n\nDouble tap and drag finger up or down to change font size</string>
+ 	<string name="after_long_press">Drag to position and pinch to resize</string>
+ 
+--- a/app/src/main/res/values-zh/strings.xml
++++ b/app/src/main/res/values-zh/strings.xml
+@@ -5,6 +5,7 @@
+     ]>
+ 
+ <resources>
++    <string name="app_title">Float:Termux(ZeroTermux)</string>
+     <string name="main_app_unavailable">&TERMUX_APP_NAME; 未安装，或它与本插件的签名不同。</string>
+     <string name="main_app_no_environment">请先在 &TERMUX_APP_NAME; 中打开一个 Termux 环境。</string>
+     <string name="main_app_cannot_start">&TERMUX_APP_NAME; 无法在它的 Termux 环境里启动会话。</string>

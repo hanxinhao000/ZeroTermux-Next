@@ -20,7 +20,7 @@ index 92675c8..3ae6d01 100644
 -        manifestPlaceholders.TERMUX_TASKER_APP_NAME = "Termux:Tasker"
 +        manifestPlaceholders.TERMUX_PACKAGE_NAME = "dev.zerotermux"
 +        manifestPlaceholders.TERMUX_APP_NAME = "ZeroTermux"
-+        manifestPlaceholders.TERMUX_TASKER_APP_NAME = "ZeroTermux:Tasker"
++        manifestPlaceholders.TERMUX_TASKER_APP_NAME = "Tasker:Termux"
      }
  
      signingConfigs {
@@ -70,7 +70,7 @@ index 2a6b959..b146a0f 100644
 -    <!ENTITY TERMUX_PREFIX_DIR_PATH "/data/data/com.termux/files/usr">
 +    <!ENTITY TERMUX_PACKAGE_NAME "dev.zerotermux">
 +    <!ENTITY TERMUX_APP_NAME "ZeroTermux">
-+    <!ENTITY TERMUX_TASKER_APP_NAME "ZeroTermux:Tasker">
++    <!ENTITY TERMUX_TASKER_APP_NAME "Tasker:Termux">
 +    <!ENTITY TERMUX_PREFIX_DIR_PATH "/data/data/dev.zerotermux/files/usr">
      <!ENTITY TERMUX_TASKER_SCRIPTS_DIR_PATH_SHORT "~/.termux/tasker">
      <!ENTITY TERMUX_PROPERTIES_PRIMARY_PATH_SHORT "~/.termux/termux.properties">

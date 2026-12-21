@@ -20,7 +20,7 @@ index 0f676d4..76ffe4f 100644
 -        manifestPlaceholders.TERMUX_WIDGET_APP_NAME = "Termux:Widget"
 +        manifestPlaceholders.TERMUX_PACKAGE_NAME = "dev.zerotermux"
 +        manifestPlaceholders.TERMUX_APP_NAME = "ZeroTermux"
-+        manifestPlaceholders.TERMUX_WIDGET_APP_NAME = "ZeroTermux:Widget"
++        manifestPlaceholders.TERMUX_WIDGET_APP_NAME = "Widget:Termux"
      }
  
      signingConfigs {
@@ -86,7 +86,7 @@ index 3071bcf..4752bdd 100644
 -    <!ENTITY TERMUX_WIDGET_APP_NAME "Termux:Widget">
 +    <!ENTITY TERMUX_PACKAGE_NAME "dev.zerotermux">
 +    <!ENTITY TERMUX_APP_NAME "ZeroTermux">
-+    <!ENTITY TERMUX_WIDGET_APP_NAME "ZeroTermux:Widget">
++    <!ENTITY TERMUX_WIDGET_APP_NAME "Widget:Termux">
      <!ENTITY TERMUX_SHORTCUT_SCRIPTS_DIR_PATH_SHORT "~/.shortcuts/">
      <!ENTITY TERMUX_SHORTCUT_SCRIPT_ICONS_DIR_PATH_SHORT "~/.shortcuts/icons">
      ]>

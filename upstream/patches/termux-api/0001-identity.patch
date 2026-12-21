@@ -20,7 +20,7 @@ index 414a0d8..aa71189 100644
 -        manifestPlaceholders.TERMUX_API_APP_NAME = "Termux:API"
 +        manifestPlaceholders.TERMUX_PACKAGE_NAME = "dev.zerotermux"
 +        manifestPlaceholders.TERMUX_APP_NAME = "ZeroTermux"
-+        manifestPlaceholders.TERMUX_API_APP_NAME = "ZeroTermux:API"
++        manifestPlaceholders.TERMUX_API_APP_NAME = "API:Termux"
      }
  
      signingConfigs {
@@ -91,7 +91,7 @@ index dd2ac5b..6378420 100644
 -    <!ENTITY TERMUX_PREFIX_DIR_PATH "/data/data/com.termux/files/usr">
 +    <!ENTITY TERMUX_PACKAGE_NAME "dev.zerotermux">
 +    <!ENTITY TERMUX_APP_NAME "ZeroTermux">
-+    <!ENTITY TERMUX_API_APP_NAME "ZeroTermux:API">
++    <!ENTITY TERMUX_API_APP_NAME "API:Termux">
 +    <!ENTITY TERMUX_PREFIX_DIR_PATH "/data/data/dev.zerotermux/files/usr">
      ]>
  
