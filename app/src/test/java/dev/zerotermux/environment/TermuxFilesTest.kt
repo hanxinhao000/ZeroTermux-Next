@@ -20,6 +20,25 @@ class TermuxFilesTest {
     }
 
     @Test
+    fun absoluteGuestPathJoinsARelativeNameToTheWorkingDirectory() {
+        val home = "/data/data/com.termux/files/home"
+        assertEquals("$home/r.m4a", absoluteGuestPath("r.m4a", home))
+        assertEquals("$home/a/b", absoluteGuestPath("./a//b", "$home/"))
+    }
+
+    @Test
+    fun absoluteGuestPathFoldsParentComponentsLexically() {
+        val home = "/data/data/com.termux/files/home"
+        assertEquals("/data/data/com.termux/usr/x", absoluteGuestPath("../../usr/x", home))
+        assertEquals("/", absoluteGuestPath("/../..", home))
+    }
+
+    @Test
+    fun absoluteGuestPathKeepsAnAbsoluteNameAsItIs() {
+        assertEquals("/data/data/com.termux/files/home/r.m4a", absoluteGuestPath("/data/data/com.termux/files/home/r.m4a", "/x"))
+    }
+
+    @Test
     fun stringExtraValueIndexFindsTheValueAfterTheKey() {
         val args = listOf("broadcast", "-n", "x/y", "--es", "api_method", "Share", "-e", "file", "/p")
         assertEquals(5, AmArguments.stringExtraValueIndex(args, "api_method"))

@@ -2,8 +2,10 @@ package dev.zerotermux.environment.data
 
 import dev.zerotermux.environment.AmArguments
 import dev.zerotermux.environment.TermuxFileAccess
+import dev.zerotermux.environment.TermuxFileExtra
 import dev.zerotermux.environment.TermuxFileIntents
 import dev.zerotermux.environment.TermuxFileTable
+import dev.zerotermux.environment.absoluteGuestPath
 import java.io.File
 
 /** Grants content URIs to plugins. The Android implementation is [AndroidPluginFileGrants]. */
@@ -43,6 +45,12 @@ internal class TermuxFileBroker(
 
     private class Lease(val pluginPackage: String, val grants: List<Grant>, val cancel: () -> Unit)
 
+    /**
+     * A file extra of the call: its extra, the index of its value in the arguments, the path as
+     * named, and the absolute path the plugin prints for it.
+     */
+    private class Named(val extra: TermuxFileExtra, val index: Int, val path: String, val shown: String)
+
     private val leases = HashMap<String, Lease>()
 
     /** The outcome of [forward]: the arguments to send on, or the output a refused call gets. */
@@ -63,7 +71,9 @@ internal class TermuxFileBroker(
             ?.let { args[it] } ?: return Forwarded.Ready(args)
         val extras = TermuxFileTable.BY_METHOD[method] ?: return Forwarded.Ready(args)
         val named = extras.mapNotNull { extra ->
-            AmArguments.stringExtraValueIndex(args, extra.key)?.let { index -> Triple(extra.access, index, args[index]) }
+            AmArguments.stringExtraValueIndex(args, extra.key)?.let { index ->
+                Named(extra, index, args[index], absoluteGuestPath(args[index], workingDirectory))
+            }
         }
         if (named.isEmpty()) return Forwarded.Ready(args)
 
@@ -73,10 +83,10 @@ internal class TermuxFileBroker(
         }
 
         val lookup = GuestPathLookup(environmentDir)
-        val resolved = ArrayList<Pair<Int, Grant>>(named.size)
-        for ((access, index, path) in named) {
-            when (val outcome = resolve(lookup, path, workingDirectory, access)) {
-                is Resolution.Ok -> resolved += index to Grant(grants.uriFor(outcome.file), access)
+        val resolved = ArrayList<Pair<Named, Grant>>(named.size)
+        for (file in named) {
+            when (val outcome = resolve(lookup, file.path, workingDirectory, file.extra.access)) {
+                is Resolution.Ok -> resolved += file to Grant(grants.uriFor(outcome.file), file.extra.access)
                 is Resolution.Failed -> return Forwarded.Refused(outcome.output)
             }
         }
@@ -84,7 +94,10 @@ internal class TermuxFileBroker(
         val token = nextToken()
         val grantList = resolved.map { it.second }
         val rewritten = args.toMutableList()
-        for ((index, grant) in resolved) rewritten[index] = grant.uri
+        for ((file, grant) in resolved) rewritten[file.index] = grant.uri
+        for ((file, _) in resolved) {
+            rewritten += listOf("--es", TermuxFileIntents.PATH_EXTRA_PREFIX + file.extra.key, file.shown)
+        }
         rewritten += listOf("--es", TermuxFileIntents.LEASE_EXTRA, token)
 
         val cancel = timer.schedule(leaseMillis) { release(token) }

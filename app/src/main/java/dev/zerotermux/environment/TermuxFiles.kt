@@ -49,6 +49,24 @@ internal object TermuxGuestPaths {
     const val OFFICIAL_PACKAGE = "com.termux"
 }
 
+/**
+ * The absolute guest path a command's path names, as the official client prints it: a relative
+ * path joins [workingDirectory], then `.` and `..` components are folded lexically. Symbolic
+ * links are not followed, so the path reads as the user wrote it.
+ */
+internal fun absoluteGuestPath(path: String, workingDirectory: String): String {
+    val joined = if (path.startsWith("/")) path else "${workingDirectory.trimEnd('/')}/$path"
+    val parts = ArrayList<String>()
+    for (part in joined.split('/')) {
+        when (part) {
+            "", "." -> Unit
+            ".." -> if (parts.isNotEmpty()) parts.removeAt(parts.size - 1)
+            else -> parts += part
+        }
+    }
+    return "/" + parts.joinToString("/")
+}
+
 /** Intent names of the file hand-over between the main app and its plugins. */
 internal object TermuxFileIntents {
     /** Sent by a plugin, explicitly to the main app, once it has opened the granted file. */
@@ -56,6 +74,13 @@ internal object TermuxFileIntents {
 
     /** The lease token: one per forwarded call, carried by every brokered command. */
     const val LEASE_EXTRA = "dev.zerotermux.FILE_LEASE"
+
+    /**
+     * The prefix of the extra that carries the path the command named for a file extra, as the
+     * user wrote it (the file extra's key follows). The plugin prints this path, never the
+     * content URI, as the official client prints the path it was given.
+     */
+    const val PATH_EXTRA_PREFIX = "dev.zerotermux.FILE_PATH."
 
     /** The signature permission guarding the release receiver, and the file provider. */
     const val PLUGIN_FILES_PERMISSION = "dev.zerotermux.permission.PLUGIN_FILES"

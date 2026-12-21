@@ -1,0 +1,65 @@
+diff --git a/app/src/main/java/com/termux/api/apis/MediaPlayerAPI.java b/app/src/main/java/com/termux/api/apis/MediaPlayerAPI.java
+index d8508e2..21c8541 100644
+--- a/app/src/main/java/com/termux/api/apis/MediaPlayerAPI.java
++++ b/app/src/main/java/com/termux/api/apis/MediaPlayerAPI.java
+@@ -4,7 +4,6 @@ import android.app.Service;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.media.MediaPlayer;
+-import android.net.Uri;
+ import android.os.IBinder;
+ import android.os.ParcelFileDescriptor;
+ import android.os.PowerManager;
+@@ -13,6 +12,7 @@ import com.termux.api.util.ResultReturner;
+ import com.termux.shared.logger.Logger;
+ import com.termux.shared.zerotermux.ZeroTermuxFiles;
+ 
++import java.io.File;
+ import java.io.IOException;
+ 
+ /**
+@@ -220,7 +220,7 @@ public class MediaPlayerAPI {
+ 
+                 player.start();
+                 hasTrack = true;
+-                trackName = Uri.parse(intent.getStringExtra("file")).getLastPathSegment();
++                trackName = new File(ZeroTermuxFiles.originalPath(intent, "file")).getName();
+                 result.message = "Now Playing: " + trackName;
+                 return result;
+             }
+diff --git a/app/src/main/java/com/termux/api/apis/MicRecorderAPI.java b/app/src/main/java/com/termux/api/apis/MicRecorderAPI.java
+index a5b1217..5750b3f 100644
+--- a/app/src/main/java/com/termux/api/apis/MicRecorderAPI.java
++++ b/app/src/main/java/com/termux/api/apis/MicRecorderAPI.java
+@@ -61,7 +61,8 @@ public class MicRecorderAPI {
+         // are we currently recording using the microphone?
+         protected static boolean isRecording;
+ 
+-        // file we're recording to: the content URI the main app granted, or a plain path
++        // the path shown to the user: the path the command named (for a granted file the recording
++        // goes to a content URI the main app granted, which the user never sees)
+         protected static String outputName;
+ 
+         // the granted file, kept open while the recorder writes to it
+@@ -269,7 +270,7 @@ public class MicRecorderAPI {
+                 int srate = intent.getIntExtra("srate", 0);
+                 int channels = intent.getIntExtra("channels", 0);
+ 
+-                outputName = filename;
++                outputName = granted ? ZeroTermuxFiles.originalPath(intent, "file") : filename;
+ 
+                 Logger.logInfo(LOG_TAG, "MediaRecording file is: " + outputName);
+ 
+diff --git a/app/src/main/java/com/termux/api/apis/ShareAPI.java b/app/src/main/java/com/termux/api/apis/ShareAPI.java
+index 5c5d566..6e9352f 100644
+--- a/app/src/main/java/com/termux/api/apis/ShareAPI.java
++++ b/app/src/main/java/com/termux/api/apis/ShareAPI.java
+@@ -79,7 +79,7 @@ public class ShareAPI {
+                 try (ParcelFileDescriptor ignored = ZeroTermuxFiles.openForRead(context, intent, "file")) {
+                     // Closed at once: the share below hands the granted URI on, not this descriptor.
+                 } catch (FileNotFoundException e) {
+-                    out.println("ERROR: Not a readable file: '" + fileExtra + "'");
++                    out.println("ERROR: Not a readable file: '" + ZeroTermuxFiles.originalPath(intent, "file") + "'");
+                     return;
+                 }
+ 

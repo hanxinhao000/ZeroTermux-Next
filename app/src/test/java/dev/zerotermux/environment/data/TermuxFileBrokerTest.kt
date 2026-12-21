@@ -116,6 +116,47 @@ class TermuxFileBrokerTest {
     }
 
     @Test
+    fun theNamedPathRidesAlongWithTheGrantForThePluginToPrint() {
+        val args = camera("$home/new.jpg")
+        val rewritten = ready(broker.forward(args, env, home))
+
+        // The plugin prints the path the user wrote, so the rewrite keeps it next to the URI.
+        val index = rewritten.indexOf(TermuxFileIntents.PATH_EXTRA_PREFIX + "file")
+        assertEquals("$home/new.jpg", rewritten[index + 1])
+        assertEquals("--es", rewritten[index - 1])
+    }
+
+    @Test
+    fun aRelativeNameIsPrintedAsTheAbsolutePathInTheCallersDirectory() {
+        val args = listOf(
+            "broadcast", "-n", "$plugin/.TermuxApiReceiver",
+            "--es", "api_method", "Share",
+            "--es", "file", "shot.jpg",
+        )
+        File(env, "files/home/pics").mkdirs()
+        File(env, "files/home/pics/shot.jpg").writeText("new")
+        val rewritten = ready(broker.forward(args, env, "/data/data/com.termux/files/home/pics"))
+        // The file is resolved in that directory too, and the plugin prints the expanded path.
+        assertEquals(
+            "/data/data/com.termux/files/home/pics/shot.jpg",
+            rewritten[rewritten.indexOf(TermuxFileIntents.PATH_EXTRA_PREFIX + "file") + 1],
+        )
+    }
+
+    @Test
+    fun anAbsoluteNameIsPrintedWithDotsFolded() {
+        val rewritten = ready(broker.forward(camera("$home/./new.jpg"), env, home))
+        assertEquals("/data/data/com.termux/files/home/new.jpg", rewritten[rewritten.indexOf(TermuxFileIntents.PATH_EXTRA_PREFIX + "file") + 1])
+    }
+
+    @Test
+    fun aRefusedCallGrantsNothing() {
+        val output = refusal(broker.forward(camera("$home/missing/new.jpg"), env, home))
+        assertTrue(output.startsWith("ERROR: "))
+        assertTrue(grants.granted.isEmpty())
+    }
+
+    @Test
     fun relativePathResolvesAgainstTheWorkingDirectory() {
         val args = listOf(
             "broadcast", "-n", "$plugin/.TermuxApiReceiver",
