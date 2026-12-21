@@ -795,6 +795,7 @@ export default {
   "plugin_panel_submit": "提交",
   "plugin_pause": "暂停",
   "plugin_pause_in": "在{2}中暂停{1}",
+  "plugin_paused_crash": "多次崩溃后已暂停",
   "plugin_paused_failure": "多次失败后已暂停",
   "plugin_paused_person": "已由你暂停",
   "plugin_paused_timeout": "多次超时后已暂停",

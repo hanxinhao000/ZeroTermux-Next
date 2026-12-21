@@ -795,6 +795,7 @@ export default {
   "plugin_panel_submit": "제출",
   "plugin_pause": "일시 중지",
   "plugin_pause_in": "{2}에서 {1} 일시 중지",
+  "plugin_paused_crash": "반복 충돌로 일시 중지됨",
   "plugin_paused_failure": "반복 실패로 일시 중지됨",
   "plugin_paused_person": "사용자가 일시 중지함",
   "plugin_paused_timeout": "반복 시간 초과로 일시 중지됨",

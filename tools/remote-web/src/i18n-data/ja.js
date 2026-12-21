@@ -795,6 +795,7 @@ export default {
   "plugin_panel_submit": "送信",
   "plugin_pause": "一時停止",
   "plugin_pause_in": "{2}で{1}を一時停止",
+  "plugin_paused_crash": "クラッシュが続いたため一時停止しました",
   "plugin_paused_failure": "失敗が続いたため一時停止しました",
   "plugin_paused_person": "あなたが一時停止しました",
   "plugin_paused_timeout": "タイムアウトが続いたため一時停止しました",

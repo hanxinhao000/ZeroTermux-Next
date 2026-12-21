@@ -795,6 +795,7 @@ export default {
   "plugin_panel_submit": "Envoyer",
   "plugin_pause": "Mettre en pause",
   "plugin_pause_in": "Mettre {1} en pause dans {2}",
+  "plugin_paused_crash": "Suspendu après des plantages répétés",
   "plugin_paused_failure": "Suspendu après des échecs répétés",
   "plugin_paused_person": "Mis en pause par vous",
   "plugin_paused_timeout": "Suspendu après des délais dépassés répétés",

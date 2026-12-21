@@ -813,6 +813,7 @@ export default {
   "plugin_panel_submit": "Submit",
   "plugin_pause": "Pause",
   "plugin_pause_in": "Pause {1} in {2}",
+  "plugin_paused_crash": "Paused after repeated crashes",
   "plugin_paused_failure": "Paused after repeated failures",
   "plugin_paused_person": "Paused by you",
   "plugin_paused_timeout": "Paused after repeated timeouts",

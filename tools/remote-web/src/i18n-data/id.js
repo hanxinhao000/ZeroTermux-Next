@@ -795,6 +795,7 @@ export default {
   "plugin_panel_submit": "Kirim",
   "plugin_pause": "Jeda",
   "plugin_pause_in": "Jeda {1} di {2}",
+  "plugin_paused_crash": "Dijeda setelah mogok berulang kali",
   "plugin_paused_failure": "Dijeda setelah gagal berulang kali",
   "plugin_paused_person": "Dijeda oleh Anda",
   "plugin_paused_timeout": "Dijeda setelah waktu habis berulang kali",
