@@ -300,9 +300,17 @@ internal fun TerminalSurface(
                 onPasteRequest = onPasteRequest,
                 onComposeControllerAvailable = { runtime.composeController = it },
                 decorations = drawnDecorations,
-                // Clickable decorations are links until rules can carry actions: the matched
-                // text opens like a link the program printed, http and https only.
-                onDecorationClick = { click -> openTerminalUrl(context, click.text) },
+                // A rule with an action runs it (the same fixed actions a gesture takes); a link
+                // without one opens its matched text like a link the program printed, http and https only.
+                onDecorationClick = { click ->
+                    val rule = decorations.firstOrNull { "${it.pluginId}/${it.rule.id}" == click.ruleId }
+                    val action = rule?.rule?.action
+                    if (rule != null && action != null) {
+                        currentOnGestureAction(TerminalBinding(rule.pluginId, action))
+                    } else {
+                        openTerminalUrl(context, click.text)
+                    }
+                },
                 cursorShape = rendering.cursorShape,
                 cursorColor = termux?.style?.cursorColor?.let(::terminalColor) ?: Color.Unspecified,
                 cursorBlinkRateMillis = TermuxViewRules.blinkIntervalMs(properties, CURSOR_BLINK_DEFAULT_MS),

@@ -1,6 +1,7 @@
 package dev.zerotermux.terminal
 
 import androidx.compose.ui.graphics.Color
+import dev.zerotermux.common.DecorationPattern
 import org.connectbot.terminal.SemanticSegment
 import org.connectbot.terminal.SemanticType
 import org.connectbot.terminal.TerminalDecorationClick

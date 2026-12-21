@@ -1,11 +1,11 @@
 package dev.zerotermux.app
 
 import androidx.compose.ui.graphics.Color
+import dev.zerotermux.common.DecorationPattern
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.data.ManifestResult
 import dev.zerotermux.plugins.data.parsePluginManifestV3
 import dev.zerotermux.plugins.region.RegionId
-import dev.zerotermux.terminal.DecorationPattern
 import dev.zerotermux.terminal.DecorationLooks
 import dev.zerotermux.terminal.withPlugin
 import org.connectbot.terminal.TerminalDecorationRule
@@ -13,6 +13,7 @@ import org.connectbot.terminal.TerminalDecorationStyle
 import org.connectbot.terminal.TerminalDecorations
 import org.connectbot.terminal.TerminalLine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -100,16 +101,44 @@ class TerminalDecorationWiringTest {
     }
 
     @Test
-    fun aPatternOutsideTheLinearSyntaxIsLeftOutAndTheOthersStay() {
+    fun aRuleWithoutAMatchingStyleIsLeftOutAndTheOthersStay() {
         val p = plugin(
             "dev.example.a",
-            """[{"id":"look","match":"pattern","pattern":"(?=x)x","style":"highlight"},
-               {"id":"ok","match":"pattern","pattern":"ok","style":"underline"},
+            """[{"id":"ok","match":"pattern","pattern":"ok","style":"underline"},
                {"id":"mark","match":"prompt","style":"marker"},
                {"id":"bad","match":"osc8-link","style":"marker"}]""",
         )
         val decorations = TerminalDecorations.None.withPlugin(interaction(p).decorations)
         assertEquals(setOf("dev.example.a/ok", "dev.example.a/mark"), decorations.rules.map { it.id }.toSet())
+    }
+
+    @Test
+    fun aPatternTheLinearEngineCannotRunIsRefusedWhenTheManifestIsRead() {
+        for (pattern in listOf("(?=x)x", "(a)\\1", "(?<!x)y")) {
+            val result = parsePluginManifestV3(
+                manifest("dev.example.a", """[{"id":"r","match":"pattern","pattern":"${pattern.replace("\\", "\\\\")}","style":"highlight"}]"""), 6,
+            )
+            assertTrue("$pattern: $result", result is ManifestResult.Failure)
+            assertTrue(
+                (result as ManifestResult.Failure).problems.any { it.path == "contributes.terminalDecorations[0].pattern" },
+            )
+        }
+    }
+
+    @Test
+    fun aRuleWithAnActionIsClickableAndKeepsTheAction() {
+        val p = plugin(
+            "dev.example.a",
+            """[{"id":"hash","match":"pattern","pattern":"[0-9a-f]{7}","style":"highlight",
+                "action":{"kind":"send-text","text":"git show\r"}},
+               {"id":"plain","match":"pattern","pattern":"zz","style":"highlight"}]""",
+        )
+        val found = interaction(p).decorations
+        assertTrue(found.first { it.rule.id == "hash" }.rule.action != null)
+        val rules = dev.zerotermux.terminal.pluginDecorationRules(found)
+        fun clickable(id: String) = (rules.first { it.id.endsWith("/$id") } as TerminalDecorationRule.Pattern).clickable
+        assertTrue(clickable("hash"))
+        assertFalse(clickable("plain"))
     }
 
     @Test

@@ -1,30 +1,26 @@
 package dev.zerotermux.terminal
 
+import dev.zerotermux.common.DecorationPattern
 import dev.zerotermux.plugins.layout.PluginDecoration
-import java.util.regex.PatternSyntaxException
 import org.connectbot.terminal.TerminalDecorationRule
 import org.connectbot.terminal.TerminalDecorations
 
 /**
  * The rules plugins declare in terminal.decorations@1, as termlib rules. Ids carry the plugin so
- * two plugins may use the same rule id. A rule the renderer cannot draw is left out: a pattern
- * outside the linear-time syntax (the manifest reader only checks the platform's syntax), or a
- * style that does not go with its match.
+ * two plugins may use the same rule id. The manifest reader has checked every pattern against
+ * the linear-time syntax, so compiling one cannot fail here. A rule whose style does not go with
+ * its match is left out. A tap on a rule with an action runs that action, so such a rule is
+ * clickable whatever its style.
  */
 internal fun pluginDecorationRules(decorations: List<PluginDecoration>): List<TerminalDecorationRule> =
     decorations.mapNotNull { (pluginId, rule) ->
         val id = "$pluginId/${rule.id}"
+        val clickable = rule.style == "link" || rule.action != null
         when (rule.match) {
             "prompt" -> if (rule.style == "marker") TerminalDecorationRule.PromptMarks(id, DecorationLooks.PROMPT_MARK) else null
-            "osc8-link" -> DecorationLooks.of(rule.style)?.let {
-                TerminalDecorationRule.Osc8Links(id, it, clickable = rule.style == "link")
-            }
-            "pattern" -> DecorationLooks.of(rule.style)?.let { look ->
-                try {
-                    TerminalDecorationRule.Pattern(id, DecorationPattern.compile(checkNotNull(rule.pattern)), look, clickable = rule.style == "link")
-                } catch (_: PatternSyntaxException) {
-                    null
-                }
+            "osc8-link" -> DecorationLooks.of(rule.style)?.let { TerminalDecorationRule.Osc8Links(id, it, clickable) }
+            "pattern" -> DecorationLooks.of(rule.style)?.let {
+                TerminalDecorationRule.Pattern(id, DecorationPattern.compile(checkNotNull(rule.pattern)), it, clickable)
             }
             else -> null
         }

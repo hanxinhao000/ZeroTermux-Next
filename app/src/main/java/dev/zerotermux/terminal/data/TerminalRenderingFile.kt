@@ -3,8 +3,8 @@ package dev.zerotermux.terminal.data
 import android.content.Context
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import dev.zerotermux.common.DecorationPattern
 import dev.zerotermux.terminal.DecorationLooks
-import dev.zerotermux.terminal.DecorationPattern
 import dev.zerotermux.terminal.TerminalRendering
 import java.io.File
 import java.util.regex.PatternSyntaxException

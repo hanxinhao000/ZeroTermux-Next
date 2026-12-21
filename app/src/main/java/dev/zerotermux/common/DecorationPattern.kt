@@ -1,4 +1,4 @@
-package dev.zerotermux.terminal
+package dev.zerotermux.common
 
 import java.util.regex.PatternSyntaxException
 import org.connectbot.terminal.TerminalTextMatcher

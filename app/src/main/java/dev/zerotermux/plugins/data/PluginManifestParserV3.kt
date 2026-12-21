@@ -18,6 +18,7 @@ import dev.zerotermux.plugins.Schema3Capability
 import dev.zerotermux.plugins.SettingsEntryContribution
 import dev.zerotermux.plugins.SettingsEntryKind
 import dev.zerotermux.plugins.TerminalAction
+import dev.zerotermux.common.DecorationPattern
 import dev.zerotermux.plugins.TerminalDecorationRule
 import dev.zerotermux.plugins.TerminalGestureBinding
 import dev.zerotermux.plugins.TerminalGesturesContribution
@@ -981,8 +982,9 @@ private class V3Reader(private val document: JSONObject) {
 
     private fun validPattern(pattern: String): Boolean {
         if (pattern.isEmpty() || pattern.length > MAX_PATTERN) return false
+        // The terminal draws with its own linear-time engine, so the platform's syntax is not the test.
         return try {
-            Regex(pattern)
+            DecorationPattern.compile(pattern)
             true
         } catch (e: PatternSyntaxException) {
             false
