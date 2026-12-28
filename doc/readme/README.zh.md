@@ -1,5 +1,10 @@
 [English](../../README.md) · 简体中文 · [Français](README.fr.md) · [Bahasa Indonesia](README.id.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
+> [!IMPORTANT]
+> **ZeroTermux-Next 已迁移。** 后续开发请访问 [ZeroTermuxDev/ZeroTermux-Next](https://github.com/ZeroTermuxDev/ZeroTermux-Next)，在[新发布页](https://github.com/ZeroTermuxDev/ZeroTermux-Next/releases)下载版本，在[新问题跟踪页](https://github.com/ZeroTermuxDev/ZeroTermux-Next/issues)反馈问题。
+>
+> 如果之前已克隆本仓库，请在本地仓库目录运行 `git remote set-url origin https://github.com/ZeroTermuxDev/ZeroTermux-Next.git`。
+
 <p align="center">
   <img src="../icon/zerotermux-next-icon.svg" width="72" alt="ZeroTermux-Next">
 </p>

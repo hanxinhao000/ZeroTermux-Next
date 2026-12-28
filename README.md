@@ -1,5 +1,10 @@
 English · [简体中文](doc/readme/README.zh.md) · [Français](doc/readme/README.fr.md) · [Bahasa Indonesia](doc/readme/README.id.md) · [日本語](doc/readme/README.ja.md) · [한국어](doc/readme/README.ko.md)
 
+> [!IMPORTANT]
+> **ZeroTermux-Next has moved.** Development continues at [ZeroTermuxDev/ZeroTermux-Next](https://github.com/ZeroTermuxDev/ZeroTermux-Next). Download releases from the [new Releases page](https://github.com/ZeroTermuxDev/ZeroTermux-Next/releases) and report issues in the [new issue tracker](https://github.com/ZeroTermuxDev/ZeroTermux-Next/issues).
+>
+> If you already cloned this repository, run `git remote set-url origin https://github.com/ZeroTermuxDev/ZeroTermux-Next.git` from your local checkout.
+
 <p align="center">
   <img src="doc/icon/zerotermux-next-icon.svg" width="72" alt="ZeroTermux-Next">
 </p>
