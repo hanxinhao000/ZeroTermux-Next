@@ -636,13 +636,14 @@
     },
     {
       "id": "jetbrains-mono",
-      "name": "JetBrains Mono",
+      "name": "JetBrains Mono Nerd Font",
       "purpose": { "en": "Terminal font", "zh": "终端字体" },
       "license": "OFL-1.1",
       "licenseText": "OFL-1.1-jetbrains-mono.txt",
-      "source": "https://github.com/JetBrains/JetBrainsMono",
-      "version": "2.304",
-      "modified": false
+      "source": "https://github.com/ryanoasis/nerd-fonts",
+      "version": "3.5.1",
+      "modified": true,
+      "modifications": { "en": "Patched from JetBrains Mono 2.304 with Nerd Fonts 3.5.1 (Mono variant, includes Nerd Fonts icon glyphs).", "zh": "由 JetBrains Mono 2.304 经 Nerd Fonts 3.5.1 补丁生成（Mono 变体，包含 Nerd Fonts 图标字形）。" }
     },
     {
       "id": "material-symbols",

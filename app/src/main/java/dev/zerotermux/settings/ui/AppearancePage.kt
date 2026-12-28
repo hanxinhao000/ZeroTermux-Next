@@ -279,7 +279,7 @@ private fun SchemeSwatches(colors: PluginTerminalColors) {
 /** A prompt and a few colored words drawn in the terminal's font, colors and size. */
 @Composable
 internal fun TerminalSample(colors: PluginTerminalColors, fontSize: Int) {
-    val family = remember { FontFamily(Font(R.font.jetbrains_mono_nl_regular)) }
+    val family = remember { FontFamily(Font(R.font.jetbrains_mono_nerd_font_mono_regular)) }
     val style = TextStyle(fontFamily = family, fontSize = fontSize.sp, lineHeight = (fontSize * 1.35f).sp)
     val foreground = terminalColor(colors.foreground)
     val ansi = colors.ansi.map(::terminalColor)

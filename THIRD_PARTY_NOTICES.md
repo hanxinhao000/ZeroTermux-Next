@@ -102,12 +102,12 @@ This application ships the third-party components listed below. Each entry gives
 
 ## Fonts, icons and logos / 字体、图标与标志
 
-- **JetBrains Mono 2.304** — OFL-1.1. Terminal font. License text: `licenses/OFL-1.1-jetbrains-mono.txt`. Source: <https://github.com/JetBrains/JetBrainsMono>.
+- **JetBrains Mono Nerd Font 3.5.1 (JetBrains Mono 2.304)** — OFL-1.1. Terminal font; icon glyphs retain their upstream licenses. License text: `licenses/OFL-1.1-jetbrains-mono.txt`. Source: <https://github.com/ryanoasis/nerd-fonts>. Modified: patched from JetBrains Mono 2.304 with Nerd Fonts 3.5.1 (Mono variant).
 - **Material Symbols** — Apache-2.0. Interface icons. License text: `licenses/Apache-2.0.txt`. Source: <https://github.com/google/material-design-icons>.
 - **Debian logo** — CC-BY-SA-3.0. Debian distribution artwork. License text: `licenses/CC-BY-SA-3.0.txt`. Source: <https://www.debian.org/logos/>.
 - **Ubuntu logo** — Ubuntu trademark terms. Ubuntu distribution artwork. License text: `licenses/ubuntu-trademark.txt`. Source: <https://ubuntu.com/legal/trademarks>.
 
-- **JetBrains Mono 2.304** — OFL-1.1。终端字体。 许可证全文：`licenses/OFL-1.1-jetbrains-mono.txt`。 源码：<https://github.com/JetBrains/JetBrainsMono>。
+- **JetBrains Mono Nerd Font 3.5.1 (JetBrains Mono 2.304)** — OFL-1.1。终端字体；图标字形沿用各自上游许可证。 许可证全文：`licenses/OFL-1.1-jetbrains-mono.txt`。 源码：<https://github.com/ryanoasis/nerd-fonts>。 修改说明：由 JetBrains Mono 2.304 经 Nerd Fonts 3.5.1 补丁生成（Mono 变体）。
 - **Material Symbols** — Apache-2.0。界面图标。 许可证全文：`licenses/Apache-2.0.txt`。 源码：<https://github.com/google/material-design-icons>。
 - **Debian logo** — CC-BY-SA-3.0。Debian 发行版标识。 许可证全文：`licenses/CC-BY-SA-3.0.txt`。 源码：<https://www.debian.org/logos/>。
 - **Ubuntu logo** — Ubuntu 商标条款。Ubuntu 发行版标识。 许可证全文：`licenses/ubuntu-trademark.txt`。 源码：<https://ubuntu.com/legal/trademarks>。

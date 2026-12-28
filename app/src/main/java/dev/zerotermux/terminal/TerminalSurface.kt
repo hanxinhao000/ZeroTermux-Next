@@ -119,7 +119,7 @@ internal fun TerminalSurface(
     // The app's own monospace font: some phone makers replace the system monospace font with one
     // whose glyphs are not equally wide, which spaced letters unevenly and broke the borders
     // of text interfaces drawn with box characters.
-    val bundledTypeface = remember(context) { checkNotNull(ResourcesCompat.getFont(context, R.font.jetbrains_mono_nl_regular)) }
+    val bundledTypeface = remember(context) { checkNotNull(ResourcesCompat.getFont(context, R.font.jetbrains_mono_nerd_font_mono_regular)) }
     val termux = runtime.termuxView
     // A Termux environment's own ~/.termux/font.ttf replaces it; an unreadable file keeps the app's font.
     val fontFile = termux?.style?.fontFile
